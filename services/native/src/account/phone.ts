@@ -80,6 +80,8 @@ export class Phone {
     this.leaveOther()
     this.device = this.read()
     this.list()
+    // The keys that ended since, of runners that may never be dialed again.
+    for (const runner of Object.keys(this.records())) this.session(runner)
   }
 
   /// Another account was signed in here, and its sign-in ended without a sign-out: its keys go.

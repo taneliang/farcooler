@@ -1,7 +1,10 @@
 /// What the account and the connection say (ov-2022): one plain sentence for
-/// each word the code under them answers. An unknown word is said as it is.
+/// each word the code under them answers. `saysWhy` gives an unknown word back
+/// as it is, so the screens say `saysFailure` and `saysStatus` (ov-2075), which
+/// never show one.
 
 import type { Standing } from '../notices/register'
+import type { SourceStatus } from '../runner/source'
 import { CANARY } from './channel'
 
 /// The web page that saves a browser's runners for the app with one touch (services/web src/client/for-app.ts).
@@ -21,6 +24,8 @@ const FAILED: Record<string, string> = {
   not_enrolled: 'The runner doesn’t know this passkey. Let it in from a browser that’s already connected.',
   device_unlisted: 'This passkey isn’t one of the account’s devices. Sign in with it on the web first.',
   signed_out: 'You’ve been signed out. Sign in again.',
+  lost: 'The connection to the runner was lost.',
+  closed: 'The connection to the runner was lost.',
   runner_offline: 'The runner is offline.',
   runner_too_old: 'The runner needs an update.',
   no_sshd: 'The runner has no SSH server running.',
@@ -37,6 +42,21 @@ const FAILED: Record<string, string> = {
 }
 
 export const saysWhy = (word: string): string => Object.hasOwn(FAILED, word) ? FAILED[word]! : word
+
+/// The same for a screen: a word with no sentence is said as `otherwise`.
+export const saysFailure = (word: string, otherwise = FAILED.failed!): string => Object.hasOwn(FAILED, word) ? saysWhy(word) : otherwise
+
+const NOT_CONNECTED = 'The connection to the runner failed.'
+/// How the connection stands, in a line. `scheme` is the app's own, for the link that opens a runner's address.
+export const saysStatus = (status: SourceStatus | null, scheme: string): string =>
+  !status ? `The native screens read the stand-in runner. Sign in under Account to use yours, or open ${scheme}://runner?at=<the address farcooler web printed>.`
+    : status.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(w => w.name ?? w.id).join(', ') || 'none'}.`
+    : status.state === 'stopped' ? saysFailure(status.why, NOT_CONNECTED)
+    : status.state === 'lost' ? `${saysFailure(status.why, NOT_CONNECTED)} Trying again in ${Math.round(status.retryMs / 1000)} s.`
+    : status.state === 'refused' ? 'That address didn’t work. Run farcooler web again and open the new one.'
+    : status.state === 'dialing' ? 'Connecting…'
+    : status.state === 'closed' ? 'Closed.'
+    : 'Signing in…'
 
 const NOTICES: Partial<Record<Standing, string>> = {
   ask: 'Get a notification when something needs you.',

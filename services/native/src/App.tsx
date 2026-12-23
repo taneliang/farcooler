@@ -35,7 +35,7 @@ import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
 import { phoneNow, remoteParts } from './account/native'
 import type { Phone } from './account/phone'
-import { saysWhy } from './account/words'
+import { saysStatus } from './account/words'
 import { age } from './age'
 import type { Bridge } from './core/bridge'
 import { CoreProvider, useCore } from './core/CoreProvider'
@@ -49,7 +49,7 @@ import { addressOf, runnerSource, type RunnerSource } from './runner/source'
 import { keepTold, notices, onTap } from './notices/native'
 import type { Goes } from './notices/shown'
 import { Watch } from './notices/Watch'
-import { Account, usePhone } from './screens/Account'
+import { Account, Button, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
 import { boardKit } from './screens/board-kit'
@@ -111,38 +111,23 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
       {link('Board', screens.board, 'The one screen, as Needs you is')}
       {testSetup ? testSetup.screens.map(s => link(s.name, s.title, s.about)) : link('Device', 'This device', 'Which update is running, and when the app last checked')}
       {link('Account', 'Account', 'Sign in, and your runners')}
-      {link('Runner', source ? originOf(source.address) ?? source.address : 'The runner', saysStatus(status))}
+      {link('Runner', source ? originOf(source.address) ?? source.address : 'The runner', saysStatus(status, SCHEME))}
     </ScrollView>
   )
 }
-
-/// How the connection stands, in a line.
-const saysStatus = (status: RunnerSource['status'] | null): string =>
-  !status ? `The native screens read the stand-in runner. Sign in under Account to use yours, or open ${SCHEME}://runner?at=<the address farcooler web printed>.`
-    : status.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(w => w.name ?? w.id).join(', ') || 'none'}.`
-    : status.state === 'stopped' ? saysWhy(status.why)
-    : status.state === 'lost' ? `${saysWhy(status.why)} Trying again in ${Math.round(status.retryMs / 1000)} s.`
-    : status.state === 'refused' ? `Refused: ${status.why}`
-    : status.state === 'dialing' ? 'Connecting…'
-    : status.state === 'closed' ? 'Closed.'
-    : 'Signing in…'
 
 /// How the connection to the runner stands (ov-1964). One that waits for the person has the button that tries it.
 /// So has one waiting for the phone to be unlocked: before Android 15 a face unlock leaves the key locked, and the passkey still gets in.
 function Runner({ source }: { source: RunnerSource | null }): ReactNode {
   const t = useTheme()
   const status = useStatus(source)
-  const said = saysStatus(status)
+  const said = saysStatus(status, SCHEME)
   const waits = status?.state === 'stopped' || (status?.state === 'lost' && status.why === 'key_locked')
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home}>
       {source && <Text style={{ color: t.textMuted }}>{originOf(source.address) ?? source.address}</Text>}
       <Text style={{ color: t.text, fontSize: 17 }} accessibilityLiveRegion="polite">{said}</Text>
-      {source?.again && waits && (
-        <Pressable testID="runner-again" onPress={source.again} accessibilityRole="button" style={({ pressed }) => [styles.link, { backgroundColor: t.accent, opacity: pressed ? 0.7 : 1 }]}>
-          <Text style={{ color: t.onAccent, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>Connect</Text>
-        </Pressable>
-      )}
+      {source?.again && waits && <Button id="runner-again" title="Connect" onPress={source.again} filled />}
     </ScrollView>
   )
 }
@@ -232,7 +217,7 @@ function Starting(): ReactNode {
       // The first calls' cost, the wasm's load among it, for the report.
       note?.('core: start', { ok: true, loadMs: core.loadMs, firstMs: performance.now() - start, calls: core.costs })
     }, e => {
-      setLoaded(String(e))
+      setLoaded('Far Cooler couldn’t start. Close it and open it again.')
       note?.('core: start', { ok: false, text: String(e) })
     })
   }, [core])

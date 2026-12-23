@@ -143,6 +143,63 @@ again on the phone said "Notifications are on" though the relay had forgotten it
 so none came until the app was next started afresh. The app now registers again at
 every new sign-in.
 
+The branch was then rebased onto main, which has ov-2022 as it landed and ov-2048.
+The agent that did it checked by hand where they meet: a key ov-2048 finds is a
+software one is deleted, and its notice key goes with it. A phone that can't make a
+session key makes no notice key.
+
+**A second agent then read the rebased code, and it passes too: nothing exploitable.**
+It ran nothing. **Fixed from it:** a notice key that had expired stayed on the phone
+until its runner was next dialed. The app now deletes expired keys as it starts.
+Four small things are left as they are:
+
+- Someone holding Apple's token for your phone could stop its notifications without
+  signing in, through sign-out. No answer or log shows that token, and the app
+  registers again.
+- If the app is killed while a runner enrolls a key, that notice key stays until you
+  sign out.
+- If this phone's sign-in ends without a sign-out, it can still show notices until
+  you sign in or out again. "Sign out everywhere" does stop them.
+- If notifications were off when the app started, signing out doesn't tell the relay
+  to forget the phone. The app tells Apple itself.
+
+## What a screen says when a connection drops
+
+- **A drop now reads "The connection to the runner was lost. Trying again in 1 s."**
+  It showed the internal word "lost".
+- **A word with no sentence never shows.** The Runner screen and its row on Home say
+  "The connection to the runner failed." Account says "That didn't work. Try again."
+- **Two raw errors are gone too:** a refused runner address, and the app failing to
+  start. Each now has a sentence.
+- **Connect is the Account screen's own button:** 48 px high, with the 12 px corner.
+
+ov-2022's test expects `saysWhy` to give an unknown word back, and it had to pass
+unchanged. So `saysWhy` still does, and screens call `saysFailure` or `saysStatus`.
+
+## What this adds to ov-2022's files
+
+Each starts from main's version. Files of ov-2022's not listed are main's, unchanged.
+Its report, the `/app` page and that page's tests are among those.
+
+| File | What this ticket adds |
+|---|---|
+| `.github/workflows/native.yml` | The Simulator job checks that the extension is in the app, and runs its Swift |
+| `services/native/README.md` | The section on notifications |
+| `app.json`, `package.json`, `package-lock.json` | The extension's plugin, and `expo-application` named as a dependency |
+| `scripts/remote-walk.mjs` | Checks that the runner kept the notice key, and that signing out deleted it |
+| `src/App.tsx` | Opens what a tap names and watches for handled items. The status sentences moved to `words.ts`, and Connect is Account's button |
+| `src/account/native.ts`, `relay.ts` | Signing out hands the relay the phone's push token to forget |
+| `src/account/phone.ts` | Makes, lists and deletes notice keys with the session keys |
+| `src/account/words.ts` | The notification sentences, the ones for a dropped connection, and the fallback |
+| `src/dom/GlacierCore.tsx` | Passes the notice key's public half when enrolling |
+| `src/runner/remote.ts` | Makes that key beside the session key, and passes on Needs you as it is read |
+| `src/screens/Account.tsx` | Turning notifications on. Its button is now a component |
+| `test/account.test.mjs`, `test/remote.test.mjs` | New tests and lines. No assertion of theirs changed, only one import |
+| `test/phone.mjs` | The stand-in iPhone makes notice keys |
+
+`modules/fc-device/index.ts`, `FcDeviceModule.swift` and `src/signin/device.ts`, which
+ov-2048 changed, each gain the three notice-key calls.
+
 ## What only the phone can show
 
 - That the extension compiles in Xcode. CI's Simulator job does this after landing.
@@ -157,21 +214,19 @@ every new sign-in.
 
 ## Checks
 
+All were run after the rebase, on the code as committed.
+
 | Check | Result |
 |---|---|
-| Relay: types and all tests | 971 passed |
-| Native app: types and all tests | 178 passed, 6 skipped. An earlier run with the real core passed four of those six |
+| Relay: types and all tests | 974 passed |
+| Native app: types and all tests | 187 passed, 2 skipped, with the core's wasm built |
+| Main's own copies of ov-2022's and ov-2048's native tests, on this code | 60 passed |
+| The Runner screen and Home's row, drawn at 390, 744, 1024 and 1280 px, light and dark | The sentences and the button are as above |
 | `expo prebuild` for iOS, on Linux | The Xcode project has the extension and its Swift. Both entitlement files match what the signing job expects |
-| `expo export` for iOS, then `remote-walk.mjs` and `runner-walk.mjs` on it | Pass. A real runner kept the notice key the stand-in phone made, and signing out deleted it |
+| `expo export` for iOS, then `remote-walk.mjs` and `runner-walk.mjs` on it | Pass: 24 and 20 checks. A dropped connection came back by itself. A real runner kept the notice key the stand-in phone made, and signing out deleted it |
 | Workflow lint, and CI's own script checks | Pass |
 
-Two of the skipped tests need a Mac's Swift and Java, the other four the core's
-wasm module, which this ticket doesn't change. The Swift one opens a notice the
-runner's Rust sealed, so **the extension's Swift has not been compiled or run yet**.
-CI's Simulator job does both.
-
-No Rust changed, so its tests weren't run. The fixes for the leftover row, for
-TestFlight builds, for the runner's name and for signing out everywhere were made
-after the security review, and each has its own test. The prebuild and the walks
-weren't run again after the last three. The relay's tests weren't run again after
-the last one, which changes only the app.
+The two skipped tests need a Mac's Swift and Java. The Swift one opens a notice
+the runner's Rust sealed, so **the extension's Swift has not been compiled or run
+yet**. CI's Simulator job does both. No Rust or web client code changed, so their
+tests weren't run.

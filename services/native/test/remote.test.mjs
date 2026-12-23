@@ -409,7 +409,8 @@ test('C-6: signing out deletes every session key, and one being enrolled as it h
   // The runner's answer, then everything the app does with it, none of which waits for anything.
   await enrolling
   await new Promise(done => setImmediate(done))
-  assert.deepEqual([device.keys.size, device.notices.size], [0, 0])
+  assert.equal(device.keys.size, 0)
+  assert.equal(device.notices.size, 0)
   assert.ok(!store.get('fc.sessions'))
 })
 
@@ -444,6 +445,17 @@ test('an iPhone enrolls a notice key beside each session key, and it goes when t
   assert.equal(device.notices.size, 1)
   newPhone({ id: 'u2', email: '' })
   assert.equal(device.notices.size, 0)
+})
+
+test('a key that ended goes as the app starts, though its runner is never dialed again (ov-2075)', async () => {
+  const { remote, device, keyKept, clock, newPhone } = await setup()
+  await remote.dial(true)
+  await keyKept(1)
+  newPhone()
+  assert.deepEqual([device.keys.size, device.notices.size], [1, 1])
+  clock.now += 8 * 86_400_000
+  newPhone()
+  assert.deepEqual([device.keys.size, device.notices.size], [0, 0])
 })
 
 test('a phone that can make no notice key still signs in, and one the runner didn\'t enroll is deleted', async () => {

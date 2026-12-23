@@ -10,7 +10,7 @@ import { test } from 'node:test'
 
 import { CANARY } from '../src/account/channel.ts'
 import { Relay } from '../src/account/relay.ts'
-import { saysWhy } from '../src/account/words.ts'
+import { saysFailure, saysStatus, saysWhy } from '../src/account/words.ts'
 import { until } from './until.mjs'
 
 const app = new URL('..', import.meta.url)
@@ -156,4 +156,18 @@ test('each word has a sentence, and an unknown one is said as it is', () => {
   assert.equal(saysWhy('constructor'), 'constructor')
   // Each way the passkey can find no runners names the page that saves them.
   for (const word of ['not_found', 'unverified', 'no_provider']) assert.ok(saysWhy(word).includes(`${CANARY.appHost}/app in this phone`), word)
+})
+
+test('a dropped connection is said in a plain sentence, and no screen shows an unknown word (ov-2075)', () => {
+  const scheme = 'farcooler-spike'
+  const status = (state, why) => saysStatus({ state, why, retryMs: 1000 }, scheme)
+  assert.equal(status('lost', 'lost'), 'The connection to the runner was lost. Trying again in 1 s.')
+  for (const word of ['some_new_word', 'constructor', 'the core didn\'t answer linkDial in 5 ms', '']) {
+    assert.equal(status('lost', word), 'The connection to the runner failed. Trying again in 1 s.')
+    assert.equal(status('stopped', word), 'The connection to the runner failed.')
+    assert.equal(status('refused', word), 'That address didn’t work. Run farcooler web again and open the new one.')
+    assert.equal(saysFailure(word), 'That didn’t work. Try again.')
+  }
+  assert.equal(status('stopped', 'passkey_needed'), saysWhy('passkey_needed'))
+  assert.equal(saysFailure('declined'), 'You closed the prompt.')
 })

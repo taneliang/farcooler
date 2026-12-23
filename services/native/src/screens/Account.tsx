@@ -8,9 +8,9 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, Vi
 
 import { phoneNow, relay, signOut } from '../account/native'
 import type { Phone } from '../account/phone'
-import { saysNotices, saysWhy } from '../account/words'
+import { saysFailure, saysNotices } from '../account/words'
 import { leaveNotices, onStanding, standing, turnOn } from '../notices/native'
-import { useTheme } from '../shared/theme'
+import { radius, space, useTheme } from '../shared/theme'
 
 const none = (): (() => void) => () => {}
 /// This phone, as the account signs in and out.
@@ -20,6 +20,17 @@ export function usePhone(): Phone | null {
 /// The runners it holds.
 export function useRunners(phone: Phone | null): Phone['runners'] | null {
   return useSyncExternalStore(phone ? listener => phone.onChange(listener) : none, () => phone?.runners ?? null)
+}
+
+/// The account's button, which the runner's Connect is too (App.tsx).
+export function Button({ id, title, onPress, filled = false, disabled = false }: { id: string; title: string; onPress: () => void; filled?: boolean; disabled?: boolean }): ReactNode {
+  const t = useTheme()
+  return (
+    <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
+      style={({ pressed }) => [styles.button, { backgroundColor: filled ? t.accent : t.bgCard, opacity: pressed || disabled ? 0.6 : 1 }]}>
+      <Text style={[styles.buttonText, { color: filled ? t.onAccent : t.text }]}>{title}</Text>
+    </Pressable>
+  )
 }
 
 export function Account({ current, onRunner, onSignOut }: { current: string | null; onRunner: (id: string) => void; onSignOut: () => void }): ReactNode {
@@ -35,13 +46,10 @@ export function Account({ current, onRunner, onSignOut }: { current: string | nu
   const run = (work: () => Promise<unknown>) => () => {
     setBusy(true)
     setSaid(null)
-    void work().catch(e => setSaid(saysWhy((e as Error).message))).finally(() => setBusy(false))
+    void work().catch(e => setSaid(saysFailure((e as Error).message))).finally(() => setBusy(false))
   }
   const button = (id: string, title: string, press: () => void, filled = false) => (
-    <Pressable key={id} testID={id} onPress={press} disabled={busy} accessibilityRole="button" accessibilityState={{ disabled: busy }}
-      style={({ pressed }) => [styles.button, { backgroundColor: filled ? t.accent : t.bgCard, opacity: pressed || busy ? 0.6 : 1 }]}>
-      <Text style={[styles.buttonText, { color: filled ? t.onAccent : t.text }]}>{title}</Text>
-    </Pressable>
+    <Button key={id} id={id} title={title} onPress={press} filled={filled} disabled={busy} />
   )
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.page} contentInsetAdjustmentBehavior="automatic">
@@ -74,7 +82,7 @@ export function Account({ current, onRunner, onSignOut }: { current: string | nu
 const styles = StyleSheet.create({
   page: { padding: 16, gap: 12 },
   text: { fontSize: 17, lineHeight: 23 },
-  button: { minHeight: 48, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  button: { minHeight: space['12'], paddingHorizontal: space['4'], borderRadius: radius.xl, alignItems: 'center', justifyContent: 'center' },
   buttonText: { fontSize: 17, fontWeight: '600' },
   runner: { borderRadius: 14, padding: 16, gap: 4 },
   name: { fontSize: 17, fontWeight: '600' },
