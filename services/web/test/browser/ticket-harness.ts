@@ -62,7 +62,7 @@ host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;
 document.body.append(host)
 shell.set({ screen: 'work' })
 const book = new TicketBook(() => runner, (held, lines) => ticketHits(held, JSON.stringify(lines), 'delivery'))
-const view = mountTicketTerminal(host, 'build', {
+const mount = (at: HTMLElement) => mountTicketTerminal(at, 'build', {
   current: () => runner as any,
   failure: ({ message }) => message,
   rules: { inputChange: terminalInputChange, keyAction: terminalKeyAction },
@@ -73,6 +73,7 @@ const view = mountTicketTerminal(host, 'build', {
     open: hit => void state.opened.push(hit.task),
   },
 }, { size: () => {}, typing: () => {}, note: () => {} })
+const view = mount(host)
 const shortcuts = new Shortcuts(`ticket-part-${viewer}`, document.getElementById('shortcuts') as HTMLDialogElement, webShortcuts,
   () => ({ page: 'terminal', workspace: true, start_work: null, screen: true, terminal: null }), () => {},
   effect => { if (effect.kind === 'tickets') view.listTickets() })
@@ -82,6 +83,13 @@ Object.assign(window, {
     state,
     size: () => ({ columns: term!.cols, rows: term!.rows }),
     print: (text: string) => output(new TextEncoder().encode(text)),
+    /// A second terminal, closed in the task that opened it.
+    flash: () => {
+      const at = document.createElement('div')
+      document.body.append(at)
+      mount(at).dispose()
+      at.remove()
+    },
     run: (command: any) => shortcuts.run(command),
   },
 })

@@ -222,6 +222,15 @@ await test('a card goes while the pointer wanders plain text, on a key nobody fi
   await list(page).waitFor({ state: 'detached', timeout: 1500 })
 })
 
+await test('a terminal closed as soon as it opened throws nothing', async page => {
+  await page.evaluate(async () => {
+    for (let i = 0; i < 10; i++) {
+      window.__ticket.flash()
+      await new Promise(done => setTimeout(done, 30))
+    }
+  })
+})
+
 await test('with no tickets on screen, and with tickets that can’t be read, the list says so', async page => {
   await print(page, 'nothing to see')
   await page.evaluate(() => window.__ticket.run('tickets'))

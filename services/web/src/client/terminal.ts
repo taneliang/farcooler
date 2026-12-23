@@ -141,9 +141,9 @@ export class PaneView {
     this.watching.disconnect()
     window.removeEventListener('pagehide', this.onPageHide)
     this.host.remove()
-    // xterm measures itself in a timer it sets as it opens and never clears, which throws once it is disposed: a pane
-    // closed as soon as it opened (another agent picked) lets that run first.
-    window.setTimeout(() => this.term.dispose(), 0)
+    // xterm measures itself in a timer it sets as it opens and in the frame after a reset, clears neither, and throws in
+    // them once it is disposed: a pane closed as soon as it opened (another agent picked) lets both run first.
+    requestAnimationFrame(() => window.setTimeout(() => this.term.dispose(), 0))
   }
 
   /// Show `terminal` from `runner`, replacing whatever was shown.
