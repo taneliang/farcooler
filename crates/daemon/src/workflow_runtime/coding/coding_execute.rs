@@ -789,7 +789,7 @@ impl Exec {
                     }
                     spotlight::exclude_builds(&tree).await;
                     if matches!(kind, StageKind::Run) && tree.try_exists()? { self.settle_run_tree(binding, &tree).await?; }
-                    if !matches!(kind, StageKind::Build) { self.verify_candidate(binding, &tree).await?; }
+                    if !matches!(kind, StageKind::Build) { self.ready_for_review(binding, &tree).await?; }
                     if matches!(kind, StageKind::Ci) { self.verify_landing(binding).await?; }
                     if matches!(kind, StageKind::Review(Reviewer::Agent)) {
                         self.choose_review_model(binding, &tree).await?;
@@ -1226,7 +1226,7 @@ impl Exec {
                                 .unwrap_or_else(|| "The reviewer rejected the candidate.".into());
                             let name = path.file_name().expect("provider receipt filename").to_string_lossy().into_owned();
                             review_rejection = Some((with_leftovers(summary, &leftovers), name, receipt.broken));
-                        } else if !leftovers.is_empty() {
+                        } else if !leftovers.is_empty() && !binding.effect.rejected {
                             // A pass would carry them on toward landing, where a person meets them with no context. Another
                             // review would end the same way while they're there, so it fails now and spends no attempt.
                             return Ok(Outcome::LaunchRefused(format!("The reviewer passed the candidate, but its turn \
@@ -1271,8 +1271,8 @@ impl Exec {
 /// The note goes to the next build with a rejection, so it is kept within a rework reason's length.
 fn with_leftovers(text: String, leftovers: &[String]) -> String {
     if leftovers.is_empty() { return text; }
-    let note = format!("\n\nThe reviewer also left changes that aren't committed in the worktree: {}. They aren't part of \
-        the candidate; remove them unless the work needs them.", shown_changes(leftovers));
+    let note = format!("\n\nAfter this review the worktree had changes that aren't committed: {}. They aren't part of the \
+        candidate; if they're still there, remove them unless the work needs them.", shown_changes(leftovers));
     let (text, _) = cut_at(&text, farcooler_workflow::MAX_REWORK_REASON_BYTES.saturating_sub(note.len()));
     format!("{text}{note}")
 }

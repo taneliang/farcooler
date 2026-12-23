@@ -92,6 +92,29 @@ impl Run {
 }
 fn finding(review: &str) -> String { format!("Changes needed:\n- {review} one\n- {review} two") }
 
+/// Each step after a rejection is told the commit is already rejected, a retried one too, so files the rejecting reviewer
+/// left don't stop it. The first review and the rebuild aren't: a dirty tree still matters to them.
+#[test]
+fn a_step_is_told_when_its_commit_is_already_rejected() {
+    let mut d = definition();
+    d.stages[4].max_attempts = 2;
+    let mut run = Run::new(d);
+    let told = |effects: Vec<Effect>| { let [e] = &effects[..] else { panic!("{effects:?}") }; e.rejected };
+    run.build();
+    assert!(told(run.reject("- One", Some(false))), "the design route");
+    let e = run.evidence();
+    assert!(told(run.answer(Outcome::Labeled("design".into(), e))), "the design review");
+    assert!(told(run.answer(Outcome::SafeFailure)), "its second attempt");
+    assert!(told(run.reject("- Two", Some(false))), "the architecture route");
+    for next in ["sec", "build"] {
+        let e = run.evidence();
+        assert_eq!(told(run.answer(Outcome::Labeled("skip".into(), e))), next == "sec", "{next}");
+        assert_eq!(run.at(), next);
+    }
+    run.builds += 1;
+    assert!(!told(run.pass()), "the new commit's code review");
+}
+
 /// Every set of reviewers rejecting, from none to all four: each review the files call for runs once, on one commit, and
 /// the ticket goes back once, with every rejecting reviewer's findings, for one round and one send-back.
 #[test]

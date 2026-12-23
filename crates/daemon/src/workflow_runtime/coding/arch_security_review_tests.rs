@@ -76,13 +76,34 @@ async fn fixture() -> (tempfile::TempDir, Runtime, super::coding_native::tests::
     (dir, runtime, fake, d)
 }
 
-async fn settled(runtime: &mut Runtime) -> State {
+async fn settled(runtime: &mut Runtime) -> State { settled_in(runtime, "w").await }
+async fn settled_in(runtime: &mut Runtime, workspace: &str) -> State {
     for time in 2..300 {
         runtime.pump(time).await.unwrap();
-        let state = runtime.state("w").unwrap().unwrap();
+        let state = runtime.state(workspace).unwrap().unwrap();
         if !matches!(state.items["one"].phase, Phase::Running | Phase::Blocked) { return state; }
     }
-    panic!("never settled: {:?}", runtime.state("w").unwrap());
+    panic!("never settled: {:?}", runtime.state(workspace).unwrap());
+}
+
+/// Start `one` in a named worktree the app lists, in a workspace of its own. Its workspace.
+fn start_named(runtime: &mut Runtime, dir: &std::path::Path, definition: Definition) -> String {
+    use super::coding_tests::{rerun_command, rerun_tree};
+    use farcooler_workflow::Command;
+    let host = uuid::Uuid::now_v7();
+    let repo = runtime.repository();
+    let root = runtime.store.create_repository_root(host, repo.to_str().unwrap(), 0).unwrap();
+    let repository = runtime.store.create_repository(host, root.id, "named", repo.join(".git").to_str().unwrap(), "").unwrap();
+    let workspace = runtime.store.create_workspace(repository.id, "Named", "nm").unwrap().id.to_string();
+    runtime.host = Some(super::WorktreeHost { dir: dir.join("trees"), install_id: "test".into(), locks: Default::default() });
+    let resource = super::Exec::item_resource(&workspace, "one");
+    rerun_command(runtime, &workspace, Command::Enqueue { item: "one".into(), definition: Definition::ticket(), policy_pin: "p".into(),
+        resource: resource.clone(), dependencies: Default::default(), initial_candidate: Some("one".into()) });
+    let tree = rerun_tree(dir, "named", &runtime.base.clone());
+    rerun_command(runtime, &workspace, Command::Start { start_load: None, item: "one".into(), definition, policy_pin: "p".into(),
+        resource, dependencies: Default::default(), initial_candidate: None, models: Default::default(),
+        tree: Some(Box::new(tree)), with: vec![] });
+    workspace
 }
 
 /// Each file a ticket changes, and the labels `arch` and `sec` answer for a ticket that changes only it.
@@ -268,4 +289,67 @@ async fn every_review_judges_the_commit_before_one_send_back_with_all_the_findin
     let told = |round: u8| std::fs::read_to_string(dir.path().join(format!("told-{round}"))).unwrap();
     assert!(told(1).contains("gate-0:\n- Bound the retry loop\n\nsecurity:\n- A member can read another's policy"), "{}", told(1));
     assert!(told(2).contains("The reason it was sent back:\n\nIt doesn't build."), "{}", told(2));
+}
+
+/// ov-2054's architecture review: gate-0 rejects a commit and leaves a new file and an edit behind, uncommitted. Every
+/// other review still judges the commit, whether a route or a review comes next, and the ticket goes back once. In the
+/// engine's own tree they find it as committed. A named tree may hold a person's files, so there the engine removes nothing.
+#[test]
+fn a_rejecting_reviewers_leftovers_stop_no_other_review() {
+    const EDITED: &str = "crates/store/src/member_login_policy.rs";
+    let rows = [("private, routes between", (false, true)), ("private, review after review", (false, false)),
+        ("named, routes between", (true, true)), ("named, review after review", (true, false))];
+    super::coding_tests::table(rows.map(|(name, row)| (name.to_owned(), row)), |(named, routes): (bool, bool)| async move {
+        let (dir, mut runtime, fake, mut d) = fixture().await;
+        if !routes { d.stages.retain(|s| !["ui", "arch", "sec"].contains(&s.id.as_str())); d.validate().unwrap(); }
+        fake.agents().before("build", step(|agent| async move {
+            let round = agent.var("FARCOOLER_ITERATION").unwrap().to_owned();
+            let prompt = std::fs::read_to_string(agent.var("TEST_LAUNCHED_PROMPT_FILE").unwrap()).unwrap();
+            std::fs::write(agent.shared(&format!("told-{round}")), prompt).unwrap();
+            let _ = std::fs::remove_file(agent.path("stray.txt"));
+            for file in ["services/web/src/client/glacier/screens/Plan.tsx", EDITED] {
+                std::fs::create_dir_all(agent.path(file).parent().unwrap()).unwrap();
+                std::fs::write(agent.path(file), format!("round {round}")).unwrap();
+                agent.commit(std::path::Path::new(file), &format!("{file} round {round}")).await;
+            }
+            agent.stop().await;
+            Some(0)
+        }));
+        fake.agents().before("review", step(|agent| async move {
+            if agent.var("FARCOOLER_ITERATION") != Some("0") { return None; }
+            let model = agent.var("FARCOOLER_WORKFLOW_MODEL").unwrap().to_owned();
+            let prompt = std::fs::read_to_string(agent.var("TEST_LAUNCHED_PROMPT_FILE").unwrap()).unwrap();
+            let saw = format!("{model} stray={} edit={} warned={}\n", agent.path("stray.txt").exists(),
+                std::fs::read_to_string(agent.path(EDITED)).unwrap() == "scribble",
+                prompt.contains("Another review has already asked for changes on this commit"));
+            let seen = agent.shared("saw");
+            std::fs::write(&seen, std::fs::read_to_string(&seen).unwrap_or_default() + &saw).unwrap();
+            let finding = match model.as_str() {
+                "claude:sonnet" => {
+                    std::fs::write(agent.path("stray.txt"), "scratch").unwrap();
+                    std::fs::write(agent.path(EDITED), "scribble").unwrap();
+                    "- Bound the retry loop"
+                }
+                "claude:security" => "- A member can read another's policy",
+                _ => return None,
+            };
+            agent.reviewed();
+            assert!(agent.rejects(finding, false).await, "the verdict wasn't taken");
+            agent.stop().await;
+            Some(0)
+        }));
+        let workspace = if named { start_named(&mut runtime, dir.path(), d) } else { enqueue(&mut runtime, "w", "one", d); "w".into() };
+        let state = settled_in(&mut runtime, &workspace).await;
+        let item = &state.items["one"];
+        assert_eq!(super::gate_tests::at(&state), ("join".into(), Phase::WaitingJoin), "{:?} {:?}", item.failure, item.failed_reason());
+        let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+        let all = "claude:sonnet\nclaude:opus\nclaude:architect\nclaude:security\n";
+        assert_eq!(read("reviews"), format!("{all}{all}"));
+        assert_eq!((item.review_rounds, item.iteration), (1, 1), "one send-back");
+        assert_eq!(read("saw"), format!("claude:sonnet stray=false edit=false warned=false\n{}",
+            ["claude:opus", "claude:architect", "claude:security"].map(|m| format!("{m} stray={named} edit={named} warned=true\n")).concat()));
+        let told = read("told-1");
+        assert!(told.contains("gate-0:\n- Bound the retry loop") && told.contains("security:\n- A member can read another's policy")
+            && told.contains("stray.txt") && !told.contains("failed without an answer"), "{told}");
+    });
 }

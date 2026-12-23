@@ -1265,7 +1265,8 @@ pub(crate) fn emit(item: &mut Item, id: &str, input: &Input, kind: EffectKind, e
         model_chosen: item.moved.contains(&item.definition.stages[item.stage].id), tree: item.tree.clone(),
         brief: item.brief.clone().filter(|_| item.definition.stages[item.stage].kind == StageKind::Build),
         with: item.followers.clone(), ci_retry: item.ci_retry.clone(),
-        machine_env: item.definition.machine.as_ref().map(|m| m.environment()).unwrap_or_default() });
+        machine_env: item.definition.machine.as_ref().map(|m| m.environment()).unwrap_or_default(),
+        rejected: review_round::open(item) });
 }
 fn evidence_matches(item: &Item, e: &Evidence) -> Result<(), Refusal> {
     if !valid_id(&e.candidate) || !valid_id(&e.manifest) || !valid_id(&e.receipt)

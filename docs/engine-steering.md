@@ -163,6 +163,11 @@ it to run, and the round ends before anything that isn't one of them: a check, a
 person's review or the landing. A review that fails without a verdict doesn't
 hold the others' findings back.
 
+Files a rejecting reviewer left uncommitted don't stop the reviews after it. In
+the engine's own worktree they are removed before the next step. In a named
+worktree they may be a person's, so they stay, and each later reviewer is told
+to judge the commit alone.
+
 A reviewer whose verdict carries `--broken true` says the change doesn't work at
 all, and the ticket goes back at once. A `send-back` during a round (when a
 review has stopped for a person) takes the findings so far with it.

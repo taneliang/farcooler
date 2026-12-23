@@ -309,6 +309,22 @@ impl Exec {
         { return Err(Error::Refused("candidate changed or dirty")); }
         Ok(())
     }
+    /// `verify_candidate`, before a step starts. Once a review has rejected the commit only the commit counts, since that
+    /// reviewer may have left files here and nothing in this tree can land (ov-2054). A private tree is the engine's, and
+    /// was clean when the rejecting review began, so it is put back to the commit first. In a named tree the files may be
+    /// a person's, so they stay, and the reviewer is told (`review_prompt`). Files that can't be cleared stop nothing.
+    pub(in crate::workflow_runtime) async fn ready_for_review(&self, binding: &Binding, tree: &Path) -> Result<()> {
+        if !binding.effect.rejected { return self.verify_candidate(binding, tree).await; }
+        let candidate = binding.effect.candidate.as_ref().ok_or(Error::Refused("missing candidate"))?;
+        if self.git_recorded(binding, tree, &["rev-parse", "HEAD"]).await? != *candidate {
+            return Err(Error::Refused("the branch is no longer at the commit under review"));
+        }
+        if binding.effect.tree.is_none() && !self.tree_changes(binding, tree).await?.is_empty()
+            && let Err(error) = self.settle_run_tree(binding, tree).await {
+            tracing::warn!(effect = %binding.effect.id, %error, "a rejecting reviewer's leftovers could not be cleared");
+        }
+        Ok(())
+    }
     /// The paths `git status` finds changed in a run's tree, past Far Cooler's own untracked hooks files. The app
     /// writes those into every worktree it opens a pane in, and a commit never holds them, so they say nothing
     /// about the candidate (ov-1074). Anything else is somebody's change.

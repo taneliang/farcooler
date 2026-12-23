@@ -120,6 +120,12 @@ impl Exec {
             let candidate = binding.effect.candidate.as_deref().ok_or(Error::Refused("missing review candidate"))?;
             brief.push_str(&format!("\n\nThe engine gave you review range `{base}..{candidate}`. Include this range in a rejection summary."));
         }
+        // Fixed text, not a list of the files, so a recovery rebuilds the same command.
+        if binding.effect.rejected {
+            brief.push_str("\n\nAnother review has already asked for changes on this commit, and it goes back once you've reported. \
+                This worktree may hold uncommitted files that aren't part of the commit (see `git status`). Judge the commit \
+                alone, and leave those files as they are.");
+        }
         Ok(match Self::review_options(binding).and_then(|o| o.prompt) {
             Some(prompt) => format!("{brief}\n\n{prompt}"),
             None => brief,

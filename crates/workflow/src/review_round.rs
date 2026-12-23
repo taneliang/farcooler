@@ -69,6 +69,12 @@ pub(super) fn rejected(item: &mut Item, id: &str, input: &Input, rejection: Reje
     take_route(item, id, input, ("passed", Some(&evidence)), next, None, out)
 }
 
+/// Whether the run is at a later step of a round a rejection opened. A run going back is at the rejecting step or before.
+pub(super) fn open(item: &Item) -> bool {
+    item.rejections.first().is_some_and(|first| item.candidate.as_ref() == Some(&first.evidence.candidate)
+        && item.definition.stages.iter().position(|s| s.id == first.step).is_some_and(|at| at < item.stage))
+}
+
 /// With a rejection kept, whether a step's answer ends the round rather than taking its route.
 pub(super) fn ends(item: &Item, target: &Target) -> bool { !item.rejections.is_empty() && !stays(item, target) }
 

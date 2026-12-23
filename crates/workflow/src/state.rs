@@ -1020,6 +1020,10 @@ pub struct Effect {
     /// recovery rebuilds the same command from the effect alone.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub machine_env: BTreeMap<String, String>,
+    /// Another review has already rejected `candidate`, so the run goes back to its build whatever this step answers
+    /// (ov-2054). Uncommitted files in the tree, which that reviewer may have left, then don't stop the step.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rejected: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transition {

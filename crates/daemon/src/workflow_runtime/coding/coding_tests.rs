@@ -1022,7 +1022,7 @@ fn live_process(live: &farcooler_protocol::workflow_config::CodingConfig) -> far
 }
 
 // ov-1122: use the same ticket through cancel/reopen/start, as the app does.
-fn rerun_command(runtime: &Runtime, workspace: &str, command: Command) {
+pub(in crate::workflow_runtime) fn rerun_command(runtime: &Runtime, workspace: &str, command: Command) {
     let state = runtime.state(workspace).unwrap();
     let sequence = state.as_ref().and_then(|s| s.source_sequences.get("controller").copied()).unwrap_or(0) + 1;
     let receipt = runtime.apply(Request { id: format!("rerun-{sequence}"), workspace: workspace.into(),
@@ -1047,7 +1047,7 @@ fn rerun_start(runtime: &Runtime, workspace: &str, tree: RunTree) {
         policy_pin: "p".into(), resource: Exec::item_resource(workspace, "ticket"), dependencies: BTreeSet::new(),
         initial_candidate: None, models: Default::default(), tree: Some(Box::new(tree)), with: vec![] });
 }
-fn rerun_tree(dir: &Path, name: &str, base: &str) -> RunTree {
+pub(in crate::workflow_runtime) fn rerun_tree(dir: &Path, name: &str, base: &str) -> RunTree {
     RunTree { name: name.into(), branch: name.into(), path: dir.join(name).to_string_lossy().into_owned(), base: base.into(), adopted: false }
 }
 #[tokio::test]

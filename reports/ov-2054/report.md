@@ -15,6 +15,9 @@ the ticket goes back once.
 - **A change that doesn't work at all** goes back at once: the reviewer adds `--broken true` to its rejection.
 - **A review that ends without a verdict** after its retries no longer stops the ticket if another review has already
   rejected the commit. The ticket goes back with what was found, and the build is told which step didn't answer.
+- **Files a rejecting reviewer leaves uncommitted** don't stop the reviews after it. The engine clears them from its own
+  worktree. In a named worktree they may be a person's, so they stay, and the later reviewers are told to judge the
+  commit alone.
 - **The card** says who has asked for changes while the others are still to report.
 
 A rejected commit can't get past its reviews. While a finding is kept, the run can only enter another agent review
@@ -82,7 +85,9 @@ The table above is `rounds.py --until 1797992600000`. It can shift slightly late
   reviews the files call for. Also `--broken true`, the third round, a review with no verdict, retry and send-back
   during a round, where a round ends, and long findings.
 - `arch_security_review_tests.rs`: the real runtime with scripted agents. gate-0 and security reject one commit, all
-  four reviews run on it, and the one rebuild is told both findings. Then a broken rebuild goes back at once.
+  four reviews run on it, and the one rebuild is told both findings. Then a broken rebuild goes back at once. Another
+  test has gate-0 leave a new file and an edit behind: all four reviews still run, in a private and a named worktree,
+  with routes between the reviews and without.
 - `crates/store/src/workflow/tests.rs`: two reviews of one commit leave two findings and count as one round.
 
 **Results on Dec 22**, run from this ticket's build step:

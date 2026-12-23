@@ -253,7 +253,7 @@ impl Exec {
         let text = binding.effect.operation.arguments.get(1).ok_or(Error::Refused("missing route rules"))?;
         if let Some(rules) = crate::review_agent::ReviewRoute::read(text) {
             let tree = self.tree(binding);
-            self.verify_candidate(binding, &tree).await?;
+            self.ready_for_review(binding, &tree).await?;
             let candidate = binding.effect.candidate.as_deref().filter(|c| sha(c)).ok_or(Error::Refused("missing candidate"))?;
             let base = self.route_base(binding, candidate).await?;
             let stat = self.git_recorded(binding, &tree, &["--no-replace-objects", "diff", "--numstat", "--no-renames", "--no-color",
@@ -264,7 +264,7 @@ impl Exec {
         }
         let rules = crate::path_routes::PathRules::read(text).ok_or(Error::Refused("unsound path rules"))?;
         let tree = self.tree(binding);
-        self.verify_candidate(binding, &tree).await?;
+        self.ready_for_review(binding, &tree).await?;
         let candidate = binding.effect.candidate.clone().filter(|c| sha(c)).ok_or(Error::Refused("missing candidate"))?;
         let base = self.route_base(binding, &candidate).await?;
         let changed = self.git_recorded(binding, &tree, &["--no-replace-objects", "-c", "core.quotepath=off", "diff", "--name-only",
