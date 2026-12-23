@@ -156,7 +156,8 @@ export interface ShellHandlers {
   mountChanges(host: HTMLElement, at: ChangesAt): () => void
   pickRunner(id: string): void
   addRunner(): void
-  devices(): void
+  /// The Devices sheet; with `add`, at Add a Device.
+  devices(add?: boolean): void
   tool(tool: ShellTool): void
   startWork(): void
 }

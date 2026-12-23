@@ -154,6 +154,7 @@ function runTool(store: ShellStore, id: string): void {
   else if (id === 'runner') openSheet('runner-sheet')
   else if (id === 'add-runner') store.handlers.addRunner()
   else if (id === 'devices') store.handlers.devices()
+  else if (id === 'add-device') store.handlers.devices(true)
   else if (id === 'lost') openSheet('lost-sheet')
 }
 

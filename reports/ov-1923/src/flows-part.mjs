@@ -43,6 +43,10 @@
 // WORKDAY_WORKFLOW=1 with --only review walks a board with a published workflow, whose
 // engine holds every open ticket: the verdicts move them through it, and none
 // has an agent, which the runner refuses to put on such a ticket by hand.
+//
+// --only devices walks only the three devices' sign-in, the phone approved from the laptop (ov-2037's acceptance), and
+// writes OUT/devices.json. It exits 1 unless the phone took 8 taps, the laptop reached Devices in 1 tap from Settings,
+// its sheet said the phone was added and listed it by name, and no two session keys read the same.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -63,7 +67,7 @@ if (!shots) throw new Error('--shots OUT is required')
 const only = flag('--only') ?? null
 // `--only runner`: the phone and the laptop, and only adding, switching and reopening a runner (ov-2035).
 const quick = only === 'runner'
-if (only && !['orchestrator', 'review', 'runner', 'start'].includes(only)) throw new Error(`--only takes orchestrator, review, runner or start, not ${only}`)
+if (only && !['devices', 'orchestrator', 'review', 'runner', 'start'].includes(only)) throw new Error(`--only takes devices, orchestrator, review, runner or start, not ${only}`)
 // A daemon serves a pane's live output from the farcoolerd beside its own program (`fanout_binary`), and the workday
 // runner's program is in Cargo's examples/. Without one there, a terminal shows its opening picture and no more.
 {
@@ -171,6 +175,14 @@ async function asDevice(page, name) {
   await page.setViewportSize({ width: d.width, height: d.height })
   await page.__cdp.send('Emulation.setTouchEmulationEnabled', { enabled: d.touch, maxTouchPoints: d.touch ? 5 : 1 })
   await page.__cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: d.touch, configuration: 'mobile' })
+  // The phone says it is one, so its name isn't the laptop's.
+  if (name === 'phone') {
+    const { version, brands } = await page.evaluate(() => ({ version: /Chrome\/([\d.]+)/.exec(navigator.userAgent)?.[1] ?? '143.0.0.0', brands: navigator.userAgentData?.brands ?? [] }))
+    await page.__cdp.send('Emulation.setUserAgentOverride', {
+      userAgent: `Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Mobile Safari/537.36`,
+      userAgentMetadata: { brands, platform: 'Android', platformVersion: '16', architecture: '', model: 'Pixel 10', mobile: true },
+    })
+  }
   if (d.touch) await page.__cdp.send('Emulation.setDeviceMetricsOverride', { width: d.width, height: d.height, deviceScaleFactor: 2, mobile: true })
   else await page.__cdp.send('Emulation.clearDeviceMetricsOverride')
 }
@@ -251,7 +263,8 @@ const atWork = page => page.locator('.page[data-screen="work"]').waitFor({ state
 /// The sign-in screens, one at a time, as they come: whatever the page shows, the owner does what it asks. `how`
 /// says what the owner has: `synced` a passkey this device already holds (a synced iCloud or Google passkey), and
 /// `approve(f, offer)` how a new browser's code is approved (the runner's CLI, or another device), answering the
-/// reply to paste, or null when the approving device carries on by itself.
+/// reply to paste, or null when the approving device carries on by itself. `byDevice` says it is another device, so
+/// the runner CLI's fold stays shut.
 async function signIn(f, how) {
   await f.act('tap', 'open the app', () => f.page.goto(origin))
   await screens(f, how)
@@ -272,7 +285,7 @@ function joinAt(target, code) {
 
 /// The screens before work, whichever come. `pick` is the runner to choose on the runner list ('new' for Add a New
 /// Runner), `joinTarget` the runner whose terminal runs a door's join command.
-async function screens(f, { synced = false, approve, pick = 'new', joinTarget }) {
+async function screens(f, { synced = false, byDevice = false, approve, pick = 'new', joinTarget }) {
   const { page } = f
   let joining = null
   const seen = new Set()
@@ -330,23 +343,23 @@ async function screens(f, { synced = false, approve, pick = 'new', joinTarget })
       continue
     }
     if (await page.locator('#enroll:not([hidden])').count()) {
-      if (!(await page.locator('#cli-offer').isVisible())) await tapOn(f, 'tap', 'Approve from the runner CLI', page.getByText('Approve from the runner CLI', { exact: true }))
+      if (!byDevice && !(await page.locator('#cli-offer').isVisible())) await tapOn(f, 'tap', 'Approve from the runner CLI', page.getByText('Approve from the runner CLI', { exact: true }))
       const offer = await page.locator('#cli-offer').inputValue()
       const copy = page.locator('#enroll').getByRole('button', { name: /^Copy/ })
       if (await visible(copy).count()) await tapOn(f, 'tap', `${(await visible(copy).innerText()).trim()} (the offer)`, copy)
       else { f.note('confusion', 'no Copy beside the offer: it has to be selected by hand'); f.count.tap++ }
       const reply = await approve(f, offer)
       if (reply) {
+        if (byDevice) await tapOn(f, 'tap', 'Approve from the runner CLI', page.getByText('Approve from the runner CLI', { exact: true }))
         await f.act('type', 'paste the reply', () => page.locator('#cli-reply').fill(reply))
         await tapOn(f, 'tap', 'Compare', page.locator('#cli-compare'))
-      }
+      } else await f.wait('the other device’s answer', () => page.locator('#compare:not([hidden])').waitFor({ timeout: 30_000 }), 31_000)
       continue
     }
-    // The status screens: name what they ask, and take their main action (or, on Reconnect without a synced
-    // passkey, the second).
-    if (/Reconnect with your passkey/.test(s.status) && !synced) {
-      f.note('confusion', 'a browser that has never had a passkey opens on “Reconnect with your passkey”; the way on is the second button, Make a New Passkey')
-      await tapOn(f, 'tap', 'Make a New Passkey', page.locator('#status-cancel'))
+    // The status screens: name what they ask, and take their main action (or, on Make a Passkey with a synced one,
+    // the second).
+    if (/Make a passkey for this browser/.test(s.status) && synced) {
+      await tapOn(f, 'tap', `${(await page.locator('#status-cancel').innerText()).trim()} (passkey touch)`, page.locator('#status-cancel'))
       continue
     }
     const label = (await page.locator('#status-action').innerText()).trim()
@@ -484,6 +497,8 @@ await appWalk(async stub => {
   let f = new Flow('Sign in and connect', 'laptop', laptop)
   await signIn(f, { pick: 'new', joinTarget: runner, approve: byCli(runner) })
   f.end()
+  // Without the laptop in there is no device to approve the phone from.
+  if (only === 'devices' && f.notes.some(n => n.kind === 'dead-end')) throw new Error(`the laptop didn’t sign in: ${f.notes.find(n => n.kind === 'dead-end').text}`)
 
   // The tablet: an iPad whose passkey is the laptop's, synced (iCloud Keychain).
   const [held] = await session.passkeys.held()
@@ -503,17 +518,17 @@ await appWalk(async stub => {
   await asDevice(phone, 'phone')
   f = new Flow('Add a browser', 'phone', phone)
   let lf = null
-  await signIn(f, { pick: 'studio', approve: async (pf, offer) => {
+  const devicesWalk = { phoneTaps: null, fromSettings: null, said: '', listed: [], keys: [] }
+  await signIn(f, { pick: 'studio', byDevice: true, approve: async (pf, offer) => {
     // (lf is closed, below, once the phone is in.)
     await pf.act('offDevice', 'send the code to the laptop (a message to self, AirDrop)', async () => {}, { shot: false })
     lf = new Flow('Add a browser', 'laptop', laptop)
-    const foot = laptop.locator('.g-sidebar').getByRole('button', { name: /studio/ })
-    if (await visible(foot).count()) await tapOn(lf, 'tap', 'the runner at the sidebar’s foot', foot)
-    else await search(lf, 'Runner')
-    const devices = laptop.getByRole('button', { name: /^Devices/ })
-    if (await visible(devices).count()) await tapOn(lf, 'tap', 'Devices', devices)
-    else { lf.note('confusion', 'the runner sheet has no Devices; went through Search'); await laptop.keyboard.press('Escape'); await search(lf, 'Devices') }
+    // As the phone's approval screen says: Settings, then Devices.
+    await tapOn(lf, 'tap', 'Settings', laptop.locator('.g-sb-foot [data-stop="settings"]'))
+    const atSettings = lf.count.tap
+    await tapOn(lf, 'tap', 'Devices', laptop.locator('#settings').getByRole('button', { name: 'Devices', exact: true }))
     const sheet = laptop.locator('#devices')
+    if (await sheet.isVisible()) devicesWalk.fromSettings = lf.count.tap - atSettings
     await lf.wait('the device list', () => sheet.locator('#devices-list li').first().waitFor({ timeout: 20_000 }))
     await lf.act('type', 'paste the phone’s code', () => sheet.locator('#device-code').fill(offer))
     await tapOn(lf, 'tap', 'Check', sheet.locator('#device-check'))
@@ -532,11 +547,36 @@ await appWalk(async stub => {
     return byCli(runner)(pf, offer)
   } })
   f.end()
+  devicesWalk.phoneTaps = f.count.tap
   if (lf?.laterClose) {
+    const sheet = laptop.locator('#devices')
+    const said = sheet.locator('#device-result').filter({ hasText: / was added, / })
+    if (await lf.wait('the sheet to say the phone was added', () => said.waitFor({ timeout: 20_000 }))) devicesWalk.said = (await said.innerText()).trim()
+    await lf.wait('every device’s session key on it', () => sheet.locator('#session-keys-list li').nth(quick ? 1 : 2).waitFor({ timeout: 15_000 }))
+    devicesWalk.listed = await sheet.locator('#devices-list li > span').allInnerTexts()
+    devicesWalk.keys = await sheet.locator('#session-keys-list li > span').allInnerTexts()
+    lf.note('observe', `the sheet says “${devicesWalk.said}”, lists ${JSON.stringify(devicesWalk.listed)} and the keys ${JSON.stringify(devicesWalk.keys)}`)
     await lf.shot('the laptop, once the phone is in')
+    await sheet.locator('#session-keys').evaluate(e => e.scrollIntoView({ block: 'center' }))
+    await lf.shot('its session keys')
     const close = laptop.locator('#devices').getByRole('button', { name: /^Close/ })
     await tapOn(lf, 'tap', 'Close the devices sheet', close)
     lf.end()
+  }
+
+  if (only === 'devices') {
+    writeFileSync(join(shots, 'devices.json'), JSON.stringify(devicesWalk, null, 2))
+    const { phoneTaps, fromSettings, said, listed, keys } = devicesWalk
+    if (phoneTaps !== 8) wrong.push(`the phone took ${phoneTaps} taps, not 8`)
+    if (fromSettings !== 1) wrong.push(`the laptop reached Devices in ${fromSettings} taps from Settings, not 1`)
+    if (said !== 'Chrome on Android was added, and it opens studio now.') wrong.push(`the approving sheet said “${said}”`)
+    if (!listed.includes('Chrome on Android')) wrong.push(`the list doesn’t name the phone: ${JSON.stringify(listed)}`)
+    const names = keys.map(key => key.split(' on studio. ')[0])
+    if (keys.length !== 3 || new Set(names).size !== 3) wrong.push(`the session keys don’t read as three devices: ${JSON.stringify(names)}`)
+    for (const each of flows) for (const n of each.notes) if (n.kind === 'dead-end') wrong.push(`${each.name} on ${each.device}: ${n.text}`)
+    if (wrong.length) throw new Error(`${wrong.length} wrong:\n${[...new Set(wrong)].join('\n')}`)
+    console.log(`\nthe phone took ${phoneTaps} taps, the laptop reached Devices in ${fromSettings} from Settings, and its sheet lists the phone by name`)
+    return
   }
 
   // The runner's state: tickets in several statuses and a question for each device to answer.

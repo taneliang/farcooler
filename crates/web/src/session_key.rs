@@ -99,6 +99,8 @@ pub struct Row {
     pub fingerprint: String,
     /// The browser's name, as it gave it.
     pub label: String,
+    /// The name its device was approved under (ov-2037).
+    pub device: String,
     /// Milliseconds since the epoch.
     pub expires_at: i64,
     /// When it was enrolled, ms; 0 from a runner that doesn't say (ov-1944).

@@ -42,6 +42,13 @@ pub enum Say {
     OwnPasskey { fingerprint: String },
     /// The runner took this browser, and the account never heard of it.
     NotInAccount,
+
+    // A browser with no passkey here, on an account that has one (ov-2037).
+    // The page can't ask whether the password manager holds it.
+    /// `replaces`: the account has a passkey the page can't name, which a new
+    /// one made here could take the place of.
+    PasskeyHereOrElsewhere { replaces: bool },
+    UsePasskeyElsewhere,
     AddedTitle { runner: String },
     AddedDetail,
     /// When the directory last heard from a runner; both are in milliseconds.
@@ -89,6 +96,8 @@ pub enum Say {
     Adding { runner: String },
     ReplyNotSent,
     CheckCode { failed: Vec<String> },
+    /// The device just approved has opened a runner (ov-2037).
+    DeviceAdded { device: String, runner: String, failed: Vec<String> },
 
     // Connect a Runner (ov-1612): a runner `farcooler runner connect` named,
     // asking to join this account. Connecting lets no browser in.
@@ -176,6 +185,12 @@ pub fn words(say: Say) -> String {
         Say::CodeExpired => "That code expired, so here’s a new one. Scan or copy it again.".into(),
         Say::OwnPasskey { fingerprint } => format!("This browser’s passkey: {fingerprint}"),
         Say::NotInAccount => "Far Cooler couldn’t tell your runner that the codes matched, so it hasn’t let this browser in. Here’s a new command.".into(),
+        Say::PasskeyHereOrElsewhere { replaces } => {
+            let ask = "Far Cooler can’t tell whether this browser already has your passkey from another device. If it might, choose Use a Passkey From Another Device. If not, make one here.";
+            let cost = " If this browser’s password manager does hold one, a new passkey replaces it there, and your other browsers that use it stop connecting to your runners until you add them again.";
+            format!("{ask}{}", if replaces { cost } else { "" })
+        }
+        Say::UsePasskeyElsewhere => "Use a Passkey From Another Device".into(),
         Say::AddedTitle { runner } => format!("{runner} is in your account and opens here"),
         Say::AddedDetail => "Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser.".into(),
         Say::LastHeard { at, now } => last_heard(at, now),
@@ -256,6 +271,9 @@ pub fn words(say: Say) -> String {
         Say::CheckCode { failed } => {
             let check = "Check that the new device shows this code, then select They Match there. If it shows another, remove it above.";
             std::iter::once(check.to_string()).chain(failed).collect::<Vec<_>>().join(" ")
+        }
+        Say::DeviceAdded { device, runner, failed } => {
+            std::iter::once(format!("{device} was added, and it opens {runner} now.")).chain(failed).collect::<Vec<_>>().join(" ")
         }
     }
 }
@@ -348,6 +366,62 @@ fn ago(at: i64, now: i64) -> String {
     }
 }
 
+/// One session key to be named among the others listed with it (ov-2037).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyToName {
+    pub fingerprint: String,
+    /// The browser's own name for itself, as it enrolled the key.
+    pub label: String,
+    /// The name its device was approved under. A synced passkey is one device
+    /// in several browsers, so this can be another browser's.
+    pub device: String,
+    pub runner: String,
+    /// Milliseconds; 0 from a runner that doesn't say.
+    pub created_at: i64,
+    pub here: bool,
+}
+
+/// What to call each of `keys`, in their order, so that no two on one runner
+/// read the same: the browser's name, the name it was approved under when that
+/// is another, then "this browser", or the day it was added when another key
+/// shares the name, or the end of the key's fingerprint when the day is shared
+/// too. `utc_offset_minutes` puts the days in the person's own time zone.
+pub fn session_key_names(keys: &[KeyToName], now: i64, utc_offset_minutes: i64) -> Vec<String> {
+    let day = |at: i64| (at + utc_offset_minutes * 60_000).div_euclid(24 * 60 * 60_000);
+    let added = |key: &KeyToName| match day(now) - day(key.created_at) {
+        _ if key.created_at <= 0 => None,
+        ..=0 => Some("added today".to_string()),
+        1 => Some("added yesterday".to_string()),
+        days => Some(format!("added {days} days ago")),
+    };
+    let mut parts: Vec<Vec<String>> = keys
+        .iter()
+        .map(|key| {
+            let approved = (!key.device.is_empty() && key.device != key.label).then(|| format!("approved as {}", key.device));
+            approved.into_iter().chain(key.here.then(|| "this browser".to_string())).collect()
+        })
+        .collect();
+    // Which of `keys` another on the same runner shares its words so far with.
+    let shared = |parts: &[Vec<String>], but_for: &str| -> Vec<bool> {
+        let said = |at: usize| (&keys[at].runner, &keys[at].label, parts[at].iter().filter(|p| *p != but_for).collect::<Vec<_>>());
+        (0..keys.len()).map(|at| (0..keys.len()).any(|other| other != at && said(other) == said(at))).collect()
+    };
+    // Beside this browser's own row, a twin still says when it was added.
+    for (at, twin) in shared(&parts, "this browser").into_iter().enumerate() {
+        if twin && !keys[at].here {
+            parts[at].extend(added(&keys[at]));
+        }
+    }
+    for (at, twin) in shared(&parts, "").into_iter().enumerate() {
+        if twin {
+            let tail: Vec<char> = keys[at].fingerprint.chars().collect();
+            parts[at].push(format!("key ending {}", tail[tail.len().saturating_sub(6)..].iter().collect::<String>()));
+        }
+    }
+    keys.iter().zip(parts).map(|(key, parts)| if parts.is_empty() { key.label.clone() } else { format!("{} ({})", key.label, parts.join(", ")) }).collect()
+}
+
 /// Whether a runner answered the connect screen's check (ov-1873).
 fn runner_answers(answer: &str) -> &'static str {
     match answer {
@@ -422,6 +496,54 @@ mod tests {
         assert_eq!(aged, "Safari on studio. Created 2 days ago, last used 90 minutes ago, expires in 1 hour");
         assert_eq!(said(r#"{"say":"revoke_label","device":"Chrome on Mac","runner":"studio"}"#), "Revoke Chrome on Mac on studio");
         assert_eq!(said(r#"{"say":"revoked","device":"Chrome on Mac","runner":"studio"}"#), "Chrome on Mac needs its passkey to open studio again.");
+    }
+
+    #[test]
+    fn no_two_session_keys_on_a_runner_read_the_same() {
+        const HOUR: i64 = 60 * 60_000;
+        // 01:00 UTC on day 10.
+        let now = (10 * 24 + 1) * HOUR;
+        let key = |fingerprint: &str, label: &str, device: &str, ago: i64, here: bool| KeyToName {
+            fingerprint: fingerprint.into(),
+            label: label.into(),
+            device: device.into(),
+            runner: "studio".into(),
+            created_at: now - ago * HOUR,
+            here,
+        };
+        let named = |keys: &[KeyToName], offset: i64| session_key_names(keys, now, offset);
+        // The laptop, and the tablet its passkey is synced to.
+        assert_eq!(
+            named(&[key("SHA256:aaaaaa1", "Chrome on Linux", "Chrome on Linux", 0, true), key("SHA256:bbbbbb2", "Chrome on Linux", "Chrome on Linux", 0, false)], 0),
+            ["Chrome on Linux (this browser)", "Chrome on Linux (added today)"]
+        );
+        // A name nothing shares stands alone, and one approved under another name says it.
+        assert_eq!(
+            named(&[key("SHA256:a", "Chrome on Android", "Chrome on Android", 0, false), key("SHA256:b", "Safari on iPhone", "Safari on Mac", 0, false)], 0),
+            ["Chrome on Android", "Safari on iPhone (approved as Safari on Mac)"]
+        );
+        // The day is the person's own: two hours ago was yesterday in UTC, and today at UTC+8.
+        let two = [key("SHA256:aaaaaa1", "Edge on Mac", "Edge on Mac", 2, false), key("SHA256:bbbbbb2", "Edge on Mac", "Edge on Mac", 72, false)];
+        assert_eq!(named(&two, 0), ["Edge on Mac (added yesterday)", "Edge on Mac (added 3 days ago)"]);
+        assert_eq!(named(&two, 8 * 60), ["Edge on Mac (added today)", "Edge on Mac (added 3 days ago)"]);
+        // The same day, or a runner that doesn't say when: the key's own end.
+        let same = [key("SHA256:aaaaaa1", "Edge on Mac", "Edge on Mac", 0, false), key("SHA256:bbbbbb2", "Edge on Mac", "Edge on Mac", 0, false)];
+        assert_eq!(named(&same, 0), ["Edge on Mac (added today, key ending aaaaa1)", "Edge on Mac (added today, key ending bbbbb2)"]);
+        let silent: Vec<KeyToName> = same.iter().cloned().map(|k| KeyToName { created_at: 0, ..k }).collect();
+        assert_eq!(named(&silent, 0), ["Edge on Mac (key ending aaaaa1)", "Edge on Mac (key ending bbbbb2)"]);
+        // The row names its runner, so one browser's keys on two runners need nothing more.
+        let elsewhere = KeyToName { runner: "mini".into(), ..same[1].clone() };
+        assert_eq!(named(&[same[0].clone(), elsewhere], 0), ["Edge on Mac", "Edge on Mac"]);
+    }
+
+    #[test]
+    fn a_new_browser_is_told_what_the_page_cannot_know() {
+        let plain = said(r#"{"say":"passkey_here_or_elsewhere","replaces":false}"#);
+        assert!(plain.contains("can’t tell whether this browser already has your passkey"));
+        assert!(plain.contains(&said(r#"{"say":"use_passkey_elsewhere"}"#)), "the button it names is the one shown");
+        assert!(!plain.contains("replaces"));
+        assert!(said(r#"{"say":"passkey_here_or_elsewhere","replaces":true}"#).contains("a new passkey replaces it there"));
+        assert_eq!(said(r#"{"say":"device_added","device":"Chrome on Android","runner":"studio","failed":[]}"#), "Chrome on Android was added, and it opens studio now.");
     }
 
     #[test]

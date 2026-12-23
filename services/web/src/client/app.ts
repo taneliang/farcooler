@@ -197,13 +197,13 @@ async function notePrf(session: Session, answer: Signed): Promise<void> {
   void keepCopy(session, true).catch(e => console.error('Far Cooler couldn’t keep the sealed copy', e))
 }
 
-/// A browser with nothing kept, on an account with sealed copies: one touch
-/// of the passkey brings the runners back, with no enrollment. Make a New
-/// Passkey is the way to add the browser afresh instead.
-function restoreScreen(session: Session, migrated: boolean, notice = ''): void {
+/// Bringing the runners back with a passkey the account already has didn't
+/// work: why, and another try. Make a New Passkey is the way to add the
+/// browser afresh instead.
+function restoreScreen(session: Session, migrated: boolean, notice: string): void {
   status(
     'Reconnect with your passkey',
-    notice || 'Far Cooler keeps your runners for your passkey. Touch your passkey once to use them here, with no need to add this browser again.',
+    notice,
     { label: 'Use Passkey', run: () => void restoreWith(session, migrated) },
     () => passkeyScreen(session, migrated),
     'Make a New Passkey',
@@ -255,18 +255,27 @@ function enter(session: Session, onward: () => void = () => void work(session)):
 /// (ov-1596). So Make Passkey never names a passkey the page knows by id
 /// (`exists` instead), and when the account has one it can't name, the screen
 /// says what a new one replaces before the person chooses it.
+///
+/// A browser with no passkey of its own always opens here (ov-2037). The page
+/// can't ask whether a synced one is in its password manager, so on an account
+/// whose runners a passkey can bring back, the second button uses that one: one
+/// touch, with no enrollment.
 function passkeyScreen(session: Session, migrated: boolean, notice = ''): void {
   const why = migrated ? 'Far Cooler now signs in to your runners with a passkey instead of a key kept in this site’s storage, so this browser needs adding again. ' : ''
   const held = session.passkeyDevices > 0
+  const known = knownPasskeys(session)
+  const elsewhere = session.vaults.length > 0 || session.pins.length > 0
   status(
     'Make a passkey for this browser',
     notice ||
-      (held
+      (elsewhere
+        ? why + say({ say: 'passkey_here_or_elsewhere', replaces: session.passkeyDevices > known.length })
+        : held
         ? `${why}Your account already has a Far Cooler passkey. If this browser’s password manager holds it, a new passkey replaces it there, and your other browsers that use it stop connecting to your runners until you add them again.`  // platform copy: this browser's own passkey in its password manager (ov-1596)
         : `${why}Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner.`),
-    { label: held ? 'Make New Passkey' : 'Make Passkey', run: () => void makeAndKeep(session, migrated, knownPasskeys(session)) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
-    session.vaults.length || session.pins.length ? () => restoreScreen(session, migrated) : undefined,
-    'Use Existing Passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
+    { label: held && !elsewhere ? 'Make New Passkey' : 'Make Passkey', run: () => void makeAndKeep(session, migrated, known) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
+    elsewhere ? () => void restoreWith(session, migrated) : undefined,
+    say({ say: 'use_passkey_elsewhere' }),
   )
 }
 
@@ -784,7 +793,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   shell.handle({
     pickRunner: id => location.assign(destination(id, null)),
     addRunner: toAddRunner,
-    devices: () => devices.open(),
+    devices: add => devices.open(add),
   })
   $('side-unenrolled').hidden = true
   void nameRunners(session)
@@ -1327,7 +1336,9 @@ async function start(watch: StartWatch): Promise<void> {
   // Opened at /app (ov-2022): said once, and from here on the page is at /.
   session.forApp = location.pathname === '/app'
   if (session.forApp) history.replaceState(history.state, '', '/')
-  if (!device.passkey && (vaults.length || pins.length)) restoreScreen(session, migrated)
+  // A passkey elsewhere may hold runners for the app, so that screen comes before /app's.
+  const elsewhere = vaults.length > 0 || pins.length > 0
+  if (!device.passkey && elsewhere) passkeyScreen(session, migrated)
   else if (!device.passkey) enter(session, () => passkeyScreen(session, migrated))
   else if (device.runners?.length && loadDoor()?.at !== 'let-in') enter(session)
   else enter(session, () => void firstScreen(session))

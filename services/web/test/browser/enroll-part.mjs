@@ -44,7 +44,7 @@ async function evictionWalk() {
   await clearSite(session.context, page)
   reports.vaults?.clear()
   // And the earlier walks' pin statements (ov-1597), whose passkey this
-  // browser doesn't hold: either would offer Reconnect rather than Make Passkey.
+  // browser doesn't hold: either would offer Use a Passkey From Another Device too.
   reports.pins = []
   await page.goto(origin)
   await makePasskey(page)
@@ -99,10 +99,10 @@ async function evictionWalk() {
   await clearSite(session.context, page)
   if (await device(page)) failures.push('clearing the site left the device behind')
   await page.reload()
-  await statusSays(page, 'Reconnect with your passkey')
+  await statusSays(page, 'can’t tell whether this browser already has your passkey')
   await shoot(page, 'restore')
   const at = touches
-  await page.click('#status-action')
+  await page.click('#status-cancel')
   await statusSays(page, 'Connect to studio')
   const restoring = touches - at
   const restored = await device(page)
@@ -112,7 +112,7 @@ async function evictionWalk() {
   await connect(page)
   // The sibling-domain step after this asks for this passkey.
   await session.passkeys.held(enrolled.passkey.id)
-  console.log(`after the site's storage was cleared, Use Passkey cost ${restoring} touch and no ceremony, and Connect opened the terminal at ${touches - at - restoring} more`)
+  console.log(`after the site's storage was cleared, Use a Passkey From Another Device cost ${restoring} touch and no ceremony, and Connect opened the terminal at ${touches - at - restoring} more`)
 }
 
 // The dial ends on a refusal or the work screen. Observe either so an
@@ -387,6 +387,9 @@ await appWalk(async () => {
   await evictionWalk()
   page = session.page
   await page.goto(origin)
+  // It reopens its runner by itself, at a touch: let that be over before the
+  // sibling's touches are counted.
+  await page.waitForFunction(() => document.querySelector('.page[data-screen="work"]') || (!document.getElementById('status')?.hidden && !document.getElementById('status-action')?.hidden), null, { timeout: 60_000 })
 
   // ov-767 acceptance 2: the passkey, made for the app host, can't be used
   // from the parent domain's other child. Chromium refuses both asks: for
@@ -417,10 +420,8 @@ await appWalk(async () => {
   else console.log(`from ${SIBLING} Chromium refused the passkey: ${JSON.stringify(refused)}`)
   // The shell itself, served from that host, can't make one for the app host.
   await sibling.goto(`https://${SIBLING}/`)
-  // The account has a sealed copy now (evictionWalk), so the shell opens on Reconnect; Make a New Passkey is the way to
-  // the same ask.
-  await statusSays(sibling, 'Reconnect with your passkey')
-  await sibling.click('#status-cancel')
+  // The account has a sealed copy now (evictionWalk), so the shell offers that passkey too; Make Passkey is still first.
+  await statusSays(sibling, 'can’t tell whether this browser already has your passkey')
   await statusSays(sibling, 'Make a passkey')
   await sibling.click('#status-action')
   await statusSays(sibling, 'couldn’t make a passkey')

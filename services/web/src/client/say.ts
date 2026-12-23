@@ -5,7 +5,7 @@ import { enrollWords } from 'fc-web'
 
 type Plain =
   | 'add_new_runner' | 'add_new_lead' | 'checking_runners' | 'open_here' | 'all_runners' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
-  | 'code_expired' | 'not_in_account' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
+  | 'code_expired' | 'not_in_account' | 'use_passkey_elsewhere' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
   | 'runners_title' | 'not_here_title' | 'connect_to' | 'or_another_runner'
   | 'finding_runner' | 'which_runner' | 'open_runner'
   | 'session_keys_detail' | 'revoke_button'
@@ -37,6 +37,8 @@ export type Say =
   | { say: 'code_refused'; word: string }
   | { say: 'not_connected'; runners: string[] }
   | { say: 'check_code'; failed: string[] }
+  | { say: 'device_added'; device: string; runner: string; failed: string[] }
+  | { say: 'passkey_here_or_elsewhere'; replaces: boolean }
   | { say: 'connect_title' | 'connect_does' | 'connect_answer_title' | 'connect_answer_detail' | 'connect_add_browser'; name: string }
   | { say: 'connect_origin'; created_at: number; now: number; place: string | null }
   | { say: 'connect_refused'; word: 'wrong' | 'limited' | 'offline'; command: string }

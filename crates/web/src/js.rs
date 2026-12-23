@@ -340,7 +340,7 @@ pub fn join_command(offer: &str, ticket: &str, team: &str) -> Result<String, JsV
     Ok(farcooler_ceremony::join_command(&code))
 }
 
-/// A new browser's code, checked: `{name, fingerprint}`, or the ceremony's
+/// A new browser's code, checked: `{clientId, name, fingerprint}`, or the ceremony's
 /// word (`wrong_account`, `not_a_browser`, `wrong_target` for this browser's
 /// own).
 #[wasm_bindgen(js_name = approvalAsking)]
@@ -366,6 +366,14 @@ pub fn seal_approval(code: &str, account: &str, own_key_line: &str, runners: &st
 pub fn enroll_words(say: &str) -> Result<String, JsValue> {
     let say = serde_json::from_str(say).map_err(|e| failure("protocol", &e.to_string()))?;
     Ok(farcooler_client::enroll_view::words(say))
+}
+
+/// What the Devices sheet calls each session key it lists (`keys`, a JSON list
+/// of `enroll_view::KeyToName`), as a JSON list in the same order.
+#[wasm_bindgen(js_name = sessionKeyNames)]
+pub fn session_key_names(keys: &str, now: f64, utc_offset_minutes: f64) -> Result<String, JsValue> {
+    let keys: Vec<farcooler_client::enroll_view::KeyToName> = serde_json::from_str(keys).map_err(|e| failure("protocol", &e.to_string()))?;
+    Ok(serde_json::json!(farcooler_client::enroll_view::session_key_names(&keys, now as i64, utc_offset_minutes as i64)).to_string())
 }
 
 /// The runners the account has that this browser can't open:
@@ -600,7 +608,7 @@ impl WebRunner {
         Ok(serde_json::json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at }).to_string())
     }
 
-    /// The session keys on this runner, as `[{clientId, fingerprint, label, expiresAt}]`.
+    /// The session keys on this runner, as `[{clientId, fingerprint, label, device, expiresAt, …}]`.
     #[wasm_bindgen(js_name = sessionKeys)]
     pub async fn session_keys(&self) -> Result<String, JsValue> {
         let runner = self.0.clone();

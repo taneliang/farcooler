@@ -56,14 +56,14 @@ function joining(stub) {
   const rewrite = change => writeFileSync(keys, readFileSync(keys, 'utf8').split('\n').map(change).join('\n'))
   const shot = (page, name, focus) => shoot(page, `join-${name}`, focus)
   /// A new browser on an account whose passkey signed its runners' pins
-  /// (ov-1597): it opens on Reconnect, which proves the statement reached the
-  /// relay. This browser's authenticator doesn't hold that passkey, so it
-  /// takes Make a New Passkey instead.
+  /// (ov-1597): it opens on Make Passkey, with a passkey from another device
+  /// as the second choice (ov-2037), which proves the statement reached the
+  /// relay. This browser's authenticator doesn't hold that passkey.
   const newPasskey = async (page, toDevice) => {
-    await statusSays(page, 'Reconnect with your passkey', 30_000).catch(() => {
-      throw new Error('a new browser didn’t offer Reconnect, so the first browser’s pin statement never reached the relay')
+    await statusSays(page, 'can’t tell whether this browser already has your passkey', 30_000).catch(() => {
+      throw new Error('a new browser didn’t offer a passkey from another device, so the first browser’s pin statement never reached the relay')
     })
-    await page.click('#status-cancel')
+    assert((await page.textContent('#status-cancel')) === 'Use a Passkey From Another Device', 'the second choice is a passkey from another device')
     await makePasskey(page, toDevice)
   }
   /// On the screen without scrolling to it by hand.
@@ -420,8 +420,13 @@ export async function revokeWalk(stub) {
   await shot(b, 'approve-new-device')
   const bPasskey = (await b.textContent('#offer-fingerprint')).split(': ')[1]
 
-  await runCommand(a, 'Devices')
+  await runCommand(a, 'Add a Device')
   const sheet = a.locator('#devices')
+  await sheet.waitFor(wait)
+  assert((await a.evaluate(() => document.activeElement?.id)) === 'device-add', 'Add a Device opens the sheet at that heading')
+  await onScreen(a, '#device-add')
+  await sheet.locator('#devices-close').click()
+  await runCommand(a, 'Devices')
   await sheet.locator('#devices-list li').first().waitFor(wait)
   await fits(a, 'Devices')
   await shot(a, 'devices')
@@ -454,6 +459,11 @@ export async function revokeWalk(stub) {
   assert(lines().length === 2, 'the runner holds the new browser’s line')
   await b.click('#compare-yes')
   await open(b, 'studio', 'approved-browser-open')
+  // The approving sheet says so by itself, in the code's place, and lists it.
+  await sheet.locator('#device-result').filter({ hasText: /^.+ was added, and it opens studio now\.$/ }).waitFor(wait)
+  assert(await sheet.locator('#device-compare').isHidden(), 'the code stays up once the device is in')
+  assert((await sheet.locator('#devices-list li').count()) === 2, 'the sheet lists the device it added')
+  await shot(a, 'device-added', '#device-result')
   console.log('join: a second browser was approved from the first, both showed one code, and it opened the runner')
 
   // Its session key, revoked from the first browser. It is cut off, though its passkey made the connection it is on,
@@ -467,7 +477,7 @@ export async function revokeWalk(stub) {
   const keyRow = sheet.locator('#session-keys-list li').filter({ hasNotText: '(this browser)' })
   // The row says when the key was made and last used (ov-1944): the second browser opened with its passkey, so its
   // key has signed in to nothing yet.
-  await keyRow.filter({ hasText: / on studio\. Created just now, last used never, expires in 6 days/ }).waitFor(wait)
+  await keyRow.filter({ hasText: /\(added today\) on studio\. Created just now, last used never, expires in 6 days/ }).waitFor(wait)
   await fits(a, 'Session Keys')
   await shot(a, 'session-keys', '#session-keys')
   let before = touches

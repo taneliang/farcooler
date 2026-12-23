@@ -18,7 +18,10 @@ use crate::enroll::Granted;
 /// What another browser's code says, for the person to check before they
 /// approve it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Asking {
+    /// The id a runner lists it under once it is approved (`enroll_args`).
+    pub client_id: String,
     pub name: String,
     /// Its passkey's fingerprint, as the new browser shows it.
     pub fingerprint: String,
@@ -32,7 +35,7 @@ pub fn asking(code: &str, account: &str, own_key_line: &str) -> Result<(Offer, A
     if ceremony::fingerprint(own_key_line).as_deref() == Some(fingerprint.as_str()) {
         return Err(CeremonyError::WrongTarget);
     }
-    let asking = Asking { name: offer.name.clone(), fingerprint };
+    let asking = Asking { client_id: ceremony::client_id(&offer.key_a).unwrap_or_default(), name: offer.name.clone(), fingerprint };
     Ok((offer, asking))
 }
 
@@ -219,8 +222,8 @@ pub fn session_keys(list: &str) -> Result<Vec<crate::session_key::Row>, serde_js
         .clients
         .into_iter()
         .flat_map(|c| {
-            let client_id = c.client_id;
-            c.session_keys.into_iter().map(move |k| crate::session_key::Row { client_id: client_id.clone(), fingerprint: k.fingerprint, label: shown(&k.label), expires_at: k.expires_at, created_at: k.created_at, last_used_at: k.last_used_at })
+            let (client_id, device) = (c.client_id, shown(&c.label));
+            c.session_keys.into_iter().map(move |k| crate::session_key::Row { client_id: client_id.clone(), fingerprint: k.fingerprint, label: shown(&k.label), device: device.clone(), expires_at: k.expires_at, created_at: k.created_at, last_used_at: k.last_used_at })
         })
         .collect())
 }
@@ -280,9 +283,9 @@ mod tests {
         ]})
         .to_string();
         let rows = session_keys(&list).unwrap();
-        assert_eq!(rows.iter().map(|r| (r.client_id.as_str(), r.fingerprint.as_str(), r.label.as_str(), r.expires_at)).collect::<Vec<_>>(), [
-            ("web-1", "SHA256:a", "Chrome on Mac", 7),
-            ("web-1", "SHA256:b", "Safari on iPhone", 9),
+        assert_eq!(rows.iter().map(|r| (r.client_id.as_str(), r.fingerprint.as_str(), r.label.as_str(), r.device.as_str(), r.expires_at)).collect::<Vec<_>>(), [
+            ("web-1", "SHA256:a", "Chrome on Mac", "Chrome", 7),
+            ("web-1", "SHA256:b", "Safari on iPhone", "Chrome", 9),
         ]);
     }
 

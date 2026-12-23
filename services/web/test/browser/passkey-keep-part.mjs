@@ -10,7 +10,7 @@
 // virtual authenticator holds such a passkey, as a second browser holds a
 // synced copy whose PRF secret didn't sync (reports/ov-1589.md §2):
 //
-// - with a sealed copy the passkey can't open: Make a New Passkey names the
+// - with a sealed copy the passkey can't open: Make Passkey names the
 //   copy's credential in excludeCredentials, the browser refuses, and the page
 //   offers the existing passkey. The old credential is still held, which is
 //   the check that fails without the fix. Replacing it takes Replace Passkey,
@@ -142,12 +142,12 @@ try {
     const holdsOld = async () => (await credentials()).some(c => c.credentialId === old.credentialId)
     await page.goto(origin)
 
-    await step('a browser holding the passkey is offered it first', async () => {
-      await statusSays(page, 'Reconnect with your passkey')
-      if ((await label(page, 'status-cancel')) !== 'Make a New Passkey') throw new Error('no Make a New Passkey')
+    await step('a browser with nothing kept is offered Make Passkey, then a passkey from another device', async () => {
+      await statusSays(page, 'can’t tell whether this browser already has your passkey')
+      if ((await label(page, 'status-action')) !== 'Make Passkey') throw new Error(`the action is ${await label(page, 'status-action')}`)
+      if ((await label(page, 'status-cancel')) !== 'Use a Passkey From Another Device') throw new Error(`the other button is ${await label(page, 'status-cancel')}`)
     })
     await step('Make Passkey keeps the passkey the browser holds', async () => {
-      await page.click('#status-cancel')
       await statusSays(page, 'Make a passkey for this browser')
       await page.click('#status-action')
       await titleIsNot(page, 'Make a passkey for this browser')

@@ -12,7 +12,7 @@
  ],
  "needs-aggregate": [],
  "ratchet": {
-  "services/web/src/client/app.ts": 36,
+  "services/web/src/client/app.ts": 35,
   "services/web/src/client/chat-copy.ts": 2,
   "services/web/src/client/copy.ts": 60,
   "services/web/src/client/device.ts": 3,
@@ -24,7 +24,7 @@
   "services/web/src/client/workflow-session.ts": 22
  },
  "exempt": {
-  "services/web/src/client/app.ts": 12,
+  "services/web/src/client/app.ts": 11,
   "services/web/src/client/copy.ts": 14,
   "services/web/src/client/device-name.ts": 1,
   "services/web/src/client/device.ts": 2,

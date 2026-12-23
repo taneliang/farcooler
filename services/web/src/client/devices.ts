@@ -11,6 +11,8 @@
 /// (ov-1899), each with how long it has and a Revoke. Revoking asks for no
 /// passkey: that browser only goes back to asking for its own.
 
+import { sessionKeyNames } from 'fc-web'
+
 import type { Granted } from './device'
 import { say } from './say'
 
@@ -30,6 +32,8 @@ export interface SessionKeyRow {
   clientId: string
   fingerprint: string
   label: string
+  /// The name its device was approved under.
+  device: string
   expiresAt: number
   /// When it was enrolled and last signed in, ms; 0 for none noted (ov-1944).
   createdAt: number
@@ -39,6 +43,8 @@ export interface SessionKeyRow {
 }
 
 export interface Asking {
+  /// What a runner lists it under once it is approved.
+  clientId: string
   name: string
   fingerprint: string
 }
@@ -68,10 +74,19 @@ export interface DevicesDeps {
   scan: (video: HTMLVideoElement, found: (text: string) => boolean) => Promise<{ stop: () => void }>
 }
 
+/// How often the sheet asks whether the device it approved has come in, and
+/// for how long: the ceremony's window, and as long again to connect. Then how
+/// long for its session key, which it enrolls once it has connected.
+const JOINED_EVERY_MS = 2_000
+const JOINED_WITHIN_MS = 240_000
+const KEY_WITHIN_MS = 10_000
+
 export class DevicesSheet {
   private camera: { stop: () => void } | null = null
   private removing: string | null = null
   private asked = ''
+  /// The device being approved, as its code named it.
+  private asking: Asking | null = null
   private busy = false
   private generation = 0
 
@@ -88,7 +103,8 @@ export class DevicesSheet {
     }
   }
 
-  open(): void {
+  /// With `add`, at Add a Device, below the lists.
+  open(add = false): void {
     this.reset()
     const front = this.deps.runners()[0]
     const runner = front?.grant.label ?? null
@@ -97,8 +113,17 @@ export class DevicesSheet {
     this.$('session-keys-detail').textContent = say({ say: 'session_keys_detail' })
     this.$('session-keys').hidden = true
     this.dialog.showModal()
-    void this.list()
-    void this.listKeys()
+    const listed = Promise.all([this.list(), this.listKeys()])
+    if (!add) return
+    const mine = this.generation
+    const heading = this.$('device-add')
+    const show = () => heading.scrollIntoView({ block: 'start' })
+    heading.focus()
+    show()
+    // The lists fill in above it, which would push it down.
+    void listed.then(() => {
+      if (mine === this.generation && document.activeElement === heading) show()
+    })
   }
 
   private reset(): void {
@@ -114,6 +139,7 @@ export class DevicesSheet {
 
   private forget(): void {
     this.asked = ''
+    this.asking = null
     this.$('device-confirm').hidden = true
     this.$('device-compare').hidden = true
   }
@@ -198,40 +224,45 @@ export class DevicesSheet {
   }
 
   /// Each browser's session key on each runner connected now. One that can't
-  /// be read is left out: its devices above say what is wrong with it.
-  private async listKeys(): Promise<void> {
+  /// be read is left out: its devices above say what is wrong with it. Answers
+  /// whose keys it found.
+  private async listKeys(): Promise<Set<string>> {
     const mine = this.generation
     const listed = await Promise.all(this.deps.runners().map(async runner => {
       const rows = await runner.sessionKeys().catch(() => [])
       return rows.map(row => ({ runner, row }))
     }))
-    if (mine !== this.generation) return
     const keys = listed.flat()
+    const whose = new Set(keys.map(({ row }) => row.clientId))
+    if (mine !== this.generation) return whose
+    const now = Date.now()
+    const names: string[] = JSON.parse(sessionKeyNames(JSON.stringify(keys.map(({ runner, row }) => ({ ...row, runner: runner.grant.label }))), now, -new Date().getTimezoneOffset()))
     this.$('session-keys').hidden = !keys.length
     this.$('session-keys-list').replaceChildren(
-      ...keys.map(({ runner, row }) => {
+      ...keys.map(({ runner, row }, at) => {
+        const label = names[at] ?? row.label
         const item = document.createElement('li')
         const name = document.createElement('span')
-        const label = row.here ? say({ say: 'this_browser_row', label: row.label }) : row.label
-        name.textContent = say({ say: 'session_key_row', label, runner: runner.grant.label, created_at: row.createdAt, last_used_at: row.lastUsedAt, expires_at: row.expiresAt, now: Date.now() })
+        name.textContent = say({ say: 'session_key_row', label, runner: runner.grant.label, created_at: row.createdAt, last_used_at: row.lastUsedAt, expires_at: row.expiresAt, now })
         const button = document.createElement('button')
         button.type = 'button'
         button.className = 'quiet'
         button.textContent = say({ say: 'revoke_button' })
-        button.setAttribute('aria-label', say({ say: 'revoke_label', device: row.label, runner: runner.grant.label }))
-        button.onclick = () => void this.revokeKey(runner, row)
+        button.setAttribute('aria-label', say({ say: 'revoke_label', device: label, runner: runner.grant.label }))
+        button.onclick = () => void this.revokeKey(runner, row, label)
         item.append(name, button)
         return item
       }),
     )
+    return whose
   }
 
-  private async revokeKey(runner: LiveRunner, row: SessionKeyRow): Promise<void> {
+  private async revokeKey(runner: LiveRunner, row: SessionKeyRow, label: string): Promise<void> {
     if (this.busy) return
     this.busy = true
     try {
       await runner.revokeKey(row)
-      this.say(say({ say: 'revoked', device: row.label, runner: runner.grant.label }))
+      this.say(say({ say: 'revoked', device: label, runner: runner.grant.label }))
     } catch (error) {
       this.say(this.deps.failure(error as Error, runner.grant.label))
     } finally {
@@ -302,6 +333,7 @@ export class DevicesSheet {
     }
     this.say('')
     this.asked = code.trim()
+    this.asking = asking
     this.$('device-asking').textContent = say({ say: 'asking', name: asking.name })
     this.$('device-fingerprint').textContent = asking.fingerprint
     const choices = this.$('device-runners')
@@ -329,7 +361,8 @@ export class DevicesSheet {
 
   private async approve(): Promise<void> {
     const code = this.asked
-    if (!code || this.busy) return
+    const asking = this.asking
+    if (!code || !asking || this.busy) return
     const chosen = new Set([...this.$('device-runners').querySelectorAll<HTMLInputElement>('input:checked')].map(box => box.value))
     const runners = this.deps.runners().filter(r => chosen.has(r.grant.id))
     if (!runners.length) {
@@ -339,6 +372,7 @@ export class DevicesSheet {
     this.busy = true
     const mine = this.generation
     const granted: Granted[] = []
+    const added: LiveRunner[] = []
     const failed: string[] = []
     try {
       for (const runner of runners) {
@@ -346,6 +380,7 @@ export class DevicesSheet {
         try {
           await runner.approve(code)
           granted.push({ ...runner.grant, token: '', why: '', cause: '' })
+          added.push(runner)
         } catch (error) {
           failed.push(this.deps.failure(error as Error, runner.grant.label))
         }
@@ -355,6 +390,8 @@ export class DevicesSheet {
         this.say(failed.join(' '))
         return
       }
+      // Before the reply is sent: a device approved again has connected before.
+      const before = await this.lastUsed(added, asking.clientId)
       const reply = this.deps.seal(code, granted)
       const posted = await this.deps.post(reply.ceremony, reply.sealed).catch(() => null)
       if (posted?.status !== 200) {
@@ -366,10 +403,54 @@ export class DevicesSheet {
       this.$('device-compare').textContent = reply.compare
       this.$('device-compare').hidden = false
       this.say(say({ say: 'check_code', failed }))
+      void this.joined(added, asking, before, failed)
       await this.list()
       if (mine === this.generation) this.$('device-compare').scrollIntoView({ block: 'center' })
     } finally {
       this.busy = false
+    }
+  }
+
+  /// When device `clientId` last connected to each of `runners`, in their
+  /// order: 0 for never, null for a runner that didn't answer.
+  private async lastUsed(runners: LiveRunner[], clientId: string): Promise<{ at: number | null; label: string }[]> {
+    return await Promise.all(runners.map(async runner => {
+      const rows = await runner.devices().catch(() => null)
+      const row = rows?.find(d => d.clientId === clientId)
+      return { at: rows && (row?.lastUsedAt ?? 0), label: row?.label ?? '' }
+    }))
+  }
+
+  /// Once the device just approved opens one of `runners`, say it was added,
+  /// in place of the code its person has now matched (ov-2037). Ends when the
+  /// sheet closes or another code is checked.
+  private async joined(runners: LiveRunner[], asking: Asking, before: { at: number | null }[], failed: string[]): Promise<void> {
+    const mine = this.generation
+    const compare = this.$('device-compare')
+    const code = compare.textContent
+    const current = () => mine === this.generation && !compare.hidden && compare.textContent === code
+    for (const until = Date.now() + JOINED_WITHIN_MS; Date.now() < until;) {
+      await new Promise(resolve => setTimeout(resolve, JOINED_EVERY_MS))
+      if (!current()) return
+      const used = await this.lastUsed(runners, asking.clientId)
+      if (!current()) return
+      const at = used.findIndex(({ at: now }, i) => {
+        const was = before[i]?.at ?? null
+        return now !== null && was !== null && now > was
+      })
+      if (at < 0) continue
+      compare.hidden = true
+      this.$<HTMLTextAreaElement>('device-code').value = ''
+      this.say(say({ say: 'device_added', device: used[at]!.label || asking.name, runner: runners[at]!.grant.label, failed }))
+      const [, whose] = await Promise.all([this.list(), this.listKeys()])
+      if (mine === this.generation) this.$('device-result').scrollIntoView({ block: 'nearest' })
+      let listed = whose.has(asking.clientId)
+      for (const end = Date.now() + KEY_WITHIN_MS; !listed && Date.now() < end;) {
+        await new Promise(resolve => setTimeout(resolve, JOINED_EVERY_MS))
+        if (mine !== this.generation) return
+        listed = (await this.listKeys()).has(asking.clientId)
+      }
+      return
     }
   }
 }

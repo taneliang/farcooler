@@ -55,8 +55,8 @@ Under the frame there is only Glacier (ov-1778): no old footer, nav row or
 Terminals list. The landing, and every old `#page=terminals` link, is the
 Board; a terminal opens from the Agents list, which lists live agents and one
 orchestrator. The runner at the sidebar's foot opens its sheet (health, switch
-runner, Add a New Runner, Devices), Settings opens the account's (Account, Saved
-Copies, Web Push, Sign Out), one line under Agents opens the lost terminals,
+runner, Add a New Runner, Devices), Settings opens the account's (Account, Devices,
+Saved Copies, Web Push, Sign Out), one line under Agents opens the lost terminals,
 and the palette runs Commands, New Terminal and the rest.
 `test/browser/shell-part.mjs` holds it at 390, 1100, 1280 and 1600 px.
 

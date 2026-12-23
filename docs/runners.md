@@ -685,7 +685,7 @@ who can use that browser in those 7 days can open the runner. After 7 days, or
 once the key is revoked, the browser asks for the passkey once more, which makes
 the next key. The key can't extend itself.
 
-To end one sooner, open **Settings** > **Devices and Session Keys** and choose
+To end one sooner, open **Settings** > **Devices** and choose, under Session Keys,
 **Revoke**. That browser is disconnected and needs its passkey to come back. To
 keep a browser out altogether, choose **Remove** beside the device: its session
 keys go too. From a terminal, `farcooler client list` shows each device's session

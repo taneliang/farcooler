@@ -96,7 +96,7 @@
       </div>
       <div class="door-way door-nocommand" id="door-nocommand" hidden>
         <h2 id="door-from-browser"></h2>
-        <p>No command needed. In that browser, select the runner’s name, then Devices, then paste this browser’s code.</p>
+        <p>No command needed. In that browser, open Settings, select Devices, then paste this browser’s code.</p>
         <div class="actions">
           <button class="ui-button" data-ui id="door-copy-code" type="button">Copy Code</button>
           <button class="ui-button" data-ui id="door-show-code" type="button">Show QR Code</button>
@@ -158,7 +158,7 @@
         <figcaption id="offer-fingerprint"></figcaption>
       </figure>
       <ol class="steps">
-        <li>On the other device, open Far Cooler, connect to a runner and select Devices.</li>
+        <li>On the other device, open Far Cooler and connect to a runner. Then open Settings and select Devices.</li>
         <li>Under Add a Device, scan this code, or copy it and paste it there.<br><button class="quiet" id="offer-copy" type="button">Copy Code</button></li>
         <li>Check that the passkey there matches the one under this code, then approve.</li>
         <li>Both screens then show a short code: check that they match. If nothing arrives, select Start Over.</li>
@@ -250,7 +250,7 @@
     <p id="session-keys-detail"></p>
     <ul id="session-keys-list"></ul>
   </section>
-  <h3>Add a Device</h3>
+  <h3 id="device-add" tabindex="-1">Add a Device</h3>
   <p>Let a new browser or phone open your runners. Do this with it in front of you: open Far Cooler there, sign in, choose this runner, and select Copy Code or Show QR Code.</p>
   <div class="actions">
     <button class="quiet" id="device-scan" type="button">Scan Its Code</button>
@@ -281,7 +281,7 @@
     <button class="quiet" id="web-push" type="button" aria-pressed="false" hidden>Web Push</button>
     <span class="note-line" id="web-push-note" role="status" hidden>Couldn’t change browser notifications. Check browser permissions and try again.</span>
     <button class="quiet" id="show-account" type="button">Account</button>
-    <button class="quiet" id="settings-devices" type="button" hidden>Devices and Session Keys</button>
+    <button class="quiet" id="settings-devices" type="button" hidden>Devices</button>
     <button class="quiet" id="show-saved-copies" type="button">Saved Copies</button>
     <form id="sign-out-form" method="post" action="/sign-out"><button class="quiet" type="submit">Sign Out</button></form>
   </div>

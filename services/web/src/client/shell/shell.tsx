@@ -158,7 +158,7 @@ export function legacyTools(state: ShellState): { id: string; label: string; dis
   if (state.startWork) tools.push({ id: 'start', label: state.startWork })
   tools.push({ id: 'shortcuts', label: state.tools.shortcuts.label, disabled: state.tools.shortcuts.disabled })
   tools.push({ id: 'runner', label: state.runner.label ? `Runner: ${state.runner.label}` : 'Runner' })
-  if (!state.local) tools.push({ id: 'add-runner', label: 'Add a New Runner' }, { id: 'devices', label: 'Devices' })
+  if (!state.local) tools.push({ id: 'add-runner', label: 'Add a New Runner' }, { id: 'devices', label: 'Devices' }, { id: 'add-device', label: 'Add a Device' })
   if (state.lost) tools.push({ id: 'lost', label: `Lost Terminals (${state.lost})` })
   return tools
 }
