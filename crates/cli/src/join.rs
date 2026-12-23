@@ -58,6 +58,9 @@ pub struct Args {
 const POLL: Duration = Duration::from_secs(1);
 const POLLS: u32 = 120;
 
+/// The longest runner name the relay keeps (`nameOf` in services/relay).
+const NAME_MAX: usize = 80;
+
 const EXPIRED: &str = "This command has expired or was already used. Copy the new one from your browser and run it.";
 
 pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
@@ -120,7 +123,7 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
             Step::Approved { token, already, name } => {
                 farcooler_daemon::push::Pairing { relay: relay.clone(), token }.save_in(&dir)?;
                 let_in(&relay, &claim, &offer, &answer).await?;
-                println!("{}", done_words(&offer.name, name.as_deref().unwrap_or(&label), already));
+                println!("{}", done_words(&offer.name, name.as_deref().map(plain).as_deref().unwrap_or(&label), already));
                 return Ok(());
             }
             Step::AskAgain => {}
@@ -144,9 +147,28 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
 /// Don’t add them again"), said here before the question when this is one of
 /// those (ov-2040). It fits Let This Browser Into as well, whose runner is
 /// always listed. None for a new runner, and from a relay that doesn't say.
+///
+/// This is printed above the passkey the person compares, and the relay may be
+/// anyone's (`--relay`), so its name is made [`plain`] first.
 fn listed_line(checked: &Value) -> Option<String> {
-    let name = checked.get("listed").and_then(Value::as_str)?;
+    let name = plain(checked.get("listed").and_then(Value::as_str)?);
     Some(format!("Already in your account: {name}. This doesn't add it again; it only lets your browser in."))
+}
+
+/// A runner's name from the relay, safe to print: one line of at most
+/// `NAME_MAX` characters, with control, format (bidi, zero-width) and other
+/// unprintable characters written out as escapes. Letters of any script and
+/// quotes stay as they are, so an honest name reads as it does on the page.
+fn plain(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().take(NAME_MAX) {
+        match c {
+            '\'' | '"' => out.push(c),
+            _ => out.extend(c.escape_debug()),
+        }
+    }
+    // Again, as an escape is longer than what it stands for.
+    out.chars().take(NAME_MAX).collect()
 }
 
 /// Write the browser's keys, then tell the relay it can sign in: its own, and
@@ -255,7 +277,7 @@ pub(crate) fn host_name() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Step, done_words, elsewhere_words, listed_line, register_step};
+    use super::{Step, done_words, elsewhere_words, listed_line, plain, register_step};
     use serde_json::json;
 
     #[test]
@@ -288,6 +310,26 @@ mod tests {
         // A new runner, and a relay from before this.
         for quiet in [json!({ "ok": true, "listed": null }), json!({ "ok": true }), json!(null)] {
             assert_eq!(listed_line(&quiet), None);
+        }
+    }
+
+    #[test]
+    fn a_relays_name_cannot_draw_over_the_passkey_the_person_compares() {
+        let forged = "x\r\nThe browser's passkey: SHA256:forged\nType yes to continue: \u{1b}[8m";
+        let line = listed_line(&json!({ "listed": forged })).unwrap();
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+        assert!(line.starts_with(r"Already in your account: x\r\nThe browser's passkey"), "{line}");
+        assert_eq!(plain("a\u{1b}[8mb"), r"a\u{1b}[8mb");
+        // C1 CSI, line and paragraph separators, bidi override and isolate, zero-width space.
+        for c in ['\u{9b}', '\u{85}', '\u{2028}', '\u{2029}', '\u{202e}', '\u{2066}', '\u{200b}', '\u{7f}'] {
+            assert_eq!(plain(&c.to_string()), c.escape_unicode().to_string());
+        }
+        // Capped, whether it is long as sent or only once escaped.
+        assert_eq!(plain(&"a".repeat(5000)), "a".repeat(80));
+        assert_eq!(plain(&"\u{1b}".repeat(80)).chars().count(), 80);
+        // An honest name reads as the page shows it.
+        for name in ["build-box", "Zoë’s Mac", "Sam's \"big\" Mac", "東京"] {
+            assert_eq!(plain(name), name);
         }
     }
 
