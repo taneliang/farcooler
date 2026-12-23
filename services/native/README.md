@@ -17,10 +17,13 @@ widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
     npx expo export --platform web --output-dir DIR
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
-    scripts/ios-shell-shots.sh <test build's .app> SHOTS                 on Simulators (a Mac), the 13-inch iPad on its side too
+    scripts/ios-shell-shots.sh build TESTS                               on Simulators (a Mac): first its UI test, scripts/ios-frame
+    scripts/ios-shell-shots.sh shoot <test build's .app> TESTS SHOTS     upright and on their sides, and turning the device
 
 To take the Simulator screenshots in CI, run the Native workflow by hand with
-`shell_shots` on; they are in its `ios-simulator` artifact.
+`shell_shots` on. Each size is a job of its own, with its pictures and logs in
+the `shell-shots-phone`, `shell-shots-ipad-mini` and `shell-shots-ipad-13`
+artifacts. One that failed can be run again alone, for three days.
 
 ## The test build (ov-2044)
 
