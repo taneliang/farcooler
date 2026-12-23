@@ -29,7 +29,10 @@ before you install anything.
    - **"No runners to save yet"** or **"Make a passkey for this browser"**: Safari can't open any runner. Go on to Far
      Cooler and add a runner there. A browser that already opens it, on any device, can let Safari in. **If you have no
      such browser, someone must run the command Safari shows in the runner's own terminal.** An SSH app on the phone
-     would do. Then open `/app` again.
+     would do. Then open `app.canary.farcooler.com/app` again.
+   - **"Your runners weren't saved"**: your account already keeps 16 saved lists, the most it can. In the
+     app, use a passkey from another browser that opens your runners. Nothing removes a saved list yet, and signing out
+     of a browser doesn't either, so a control for that needs its own ticket.
 
    Install only once it says "Your runners are ready for the app", and names the runners you want.
 4. **Install the app.** Follow `reports/ov-2067/README.md`: `check`, `upload`, then install from
@@ -110,8 +113,8 @@ Tests are in `services/native/test/remote.test.mjs` unless another file is named
 | `services/native`: `npm test`, `tsc`, theme check | 153 pass, 1 skipped (needs Java) |
 | `services/native`: `expo export` for iOS and `remote-walk.mjs` on it | Pass |
 | The same for Android, and `runner-walk.mjs` | Passed before the review fixes; not run again |
-| `services/web`: `npm test`, both type checks, token lint, production bundle | 843 pass, all clean |
-| `services/web`: `walk-device.mjs dist` in Chrome | Pass |
+| `services/web`: `npm test`, both type checks, token lint, production bundle | 844 pass, all clean |
+| `services/web`: `walk-device.mjs dist` in Chrome, `/app` for a full account and with no runner included | Pass |
 | `scripts/lint-gate.sh`, every repository lint | Pass. The shared-core baseline records 14 new exemptions, none for runner data |
 | Rust: the app's sign-in in `crates/web`, and the sign-in, step-up and session-key tests in `crates/daemon` and `crates/protocol` | Passed before the review fixes. The Rust didn't change |
 

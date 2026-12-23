@@ -27,6 +27,8 @@ export interface Reports {
   /// lists them, newest first. A check may rewrite them to play a relay that
   /// forges or swaps a pin.
   pins?: { id: string; credential: string; statement: string; authenticatorData: string; clientDataJSON: string; signature: string }[]
+  /// When true, a new statement is refused as for a full account: 409 `full`.
+  pinsFull?: boolean
 }
 
 export interface ShellOptions {
@@ -128,6 +130,7 @@ export function shellHandler(dist: (path: string) => Uint8Array | null, reports:
       if (!sent || !text(sent.credential) || !text(sent.statement) || !text(sent.authenticatorData) || !text(sent.clientDataJSON) || !text(sent.signature)) {
         return withHeaders('{"error":"body"}', 400, { 'content-type': 'application/json' })
       }
+      if (reports.pinsFull) return withHeaders('{"error":"full"}', 409, { 'content-type': 'application/json' })
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sent.statement)))
       const id = btoa(String.fromCharCode(...digest)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
       const replaces = Array.isArray(sent.replaces) ? sent.replaces : []

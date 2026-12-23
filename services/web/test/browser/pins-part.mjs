@@ -18,6 +18,8 @@
 //   gets them back from the statement too, and the copy is made again;
 // - A, opened at /app from its sealed copy with no statement at the relay,
 //   says the phone app lacks its runner, and one touch saves it (ov-2022);
+//   for a full account it says what to do in the app, with no second touch,
+//   and with no runner here it names its own address to come back to;
 // - a statement whose host key the relay swapped is refused, and so is one
 //   the relay signed with a key of its own under A's credential id: nothing
 //   is kept, and the screen says so.
@@ -120,6 +122,26 @@ async function profile({ held = null, prf }) {
 
 const statusSays = (page, text, timeout = 60_000) =>
   page.waitForFunction(text => !document.getElementById('status')?.hidden && document.getElementById('status')?.textContent?.includes(text), text, { timeout })
+
+/// The screen's one button goes on in this browser.
+async function onlyContinues(page) {
+  const buttons = await page.locator('#status button:visible').allTextContents()
+  if (buttons.join() !== 'Continue in This Browser') throw new Error(`the buttons are ${JSON.stringify(buttons)}`)
+}
+
+/// Pictures for a design review, with `--shots DIR`.
+async function shots(page, name) {
+  const dir = flag('--shots')
+  if (!dir) return
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme })
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.screenshot({ path: join(dir, `${name}-${width}-${colorScheme}.png`) })
+    }
+  }
+  await page.emulateMedia({ colorScheme: null })
+}
 
 const device = page =>
   page.evaluate(async () => {
@@ -256,16 +278,41 @@ try {
     await A.page.click('#status-action')
     await statusSays(A.page, 'Save your runners for the app')
     if (reports.pins.length) throw new Error('a statement was saved before its touch was asked for')
+    reports.pinsFull = true
+    await A.page.click('#status-action')
+    await statusSays(A.page, 'Your runners weren’t saved')
+    await onlyContinues(A.page)
+    await shots(A.page, 'full')
+    reports.pinsFull = false
+    await A.page.goto(`${origin}/app`)
+    await statusSays(A.page, 'Save your runners for the app')
     await A.page.click('#status-action')
     await statusSays(A.page, 'Your runners are ready for the app')
     const pins = reports.pins.flatMap(p => JSON.parse(p.statement).runners.map(r => r.host_key))
     if (pins.length !== 1 || pins[0] !== HOST_KEY) throw new Error(`the statement vouches for ${JSON.stringify(pins)}`)
+    await onlyContinues(A.page)
+    await shots(A.page, 'ready')
     await A.page.click('#status-action')
     // On to the runner: the click just made lets the page start connecting, so it says either "Connect to" or "Connecting to".
     await statusSays(A.page, 'to studio')
     if (new URL(A.page.url()).pathname !== '/') throw new Error(`left at ${A.page.url()}`)
   })
   await A.context.close()
+
+  await step('/app in a browser with no passkey names its own address, and goes on in this browser', async () => {
+    const { vaults, pins } = reports
+    Object.assign(reports, { vaults: new Map(), pins: [] })
+    const N = await profile({ prf: false })
+    await N.page.goto(`${origin}/app`)
+    await statusSays(N.page, `open ${HOST}/app again`)
+    if (new URL(N.page.url()).pathname !== '/') throw new Error(`at ${N.page.url()}`)
+    await onlyContinues(N.page)
+    await shots(N.page, 'none')
+    await N.page.click('#status-action')
+    await statusSays(N.page, 'Make a passkey for this browser')
+    await N.context.close()
+    Object.assign(reports, { vaults, pins })
+  })
 
   // 4. The relay forges a pin: the host key swapped inside A's statement.
   await step('a statement whose host key the relay swapped is refused, and nothing is kept', async () => {

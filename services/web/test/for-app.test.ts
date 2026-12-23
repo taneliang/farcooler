@@ -101,9 +101,6 @@ describe('a browser that opens its runners with no statement saved', () => {
     await forAppScreen(page)
     last().action!.run()
     await vi.waitFor(() => expect(last().detail).toContain('didn’t get your passkey'))
-    relay.save = 409
-    last().action!.run()
-    await vi.waitFor(() => expect(last().detail).toContain('as many passkeys as it can'))
     expect(last().action!.label).toBe('Use Passkey')
     last().cancel!()
     expect(open).toHaveBeenCalledOnce()
@@ -113,10 +110,27 @@ describe('a browser that opens its runners with no statement saved', () => {
     expect(last().action!.label).toBe('Try Again')
   })
 
+  it('with no room at the relay, asks for no second touch and says what to do in the app', async () => {
+    const { page, relay, last, sign, open, settled } = await setup()
+    relay.save = 409
+    await forAppScreen(page)
+    last().action!.run()
+    await settled('Your runners weren’t saved')
+    expect(last().detail).toContain('use a passkey from another browser')
+    expect(last().action!.label).toBe('Continue in This Browser')
+    expect(last().cancel).toBeUndefined()
+    last().action!.run()
+    expect(open).toHaveBeenCalledOnce()
+    expect(sign).toHaveBeenCalledOnce()
+  })
+
   it('has nothing to save, and asks for no touch, in a browser that opens no runner', async () => {
     const { page, last, sign } = await setup([{ ...STUDIO, why: 'pending' }])
     await forAppScreen(page)
     expect(last().title).toBe('No runners to save yet')
+    // The address bar says / by now, so the page's address is in the words.
+    expect(last().detail).toContain(`open ${RP}/app again`)
+    expect(last().action!.label).toBe('Continue in This Browser')
     expect(sign).not.toHaveBeenCalled()
   })
 })
