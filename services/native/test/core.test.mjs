@@ -137,7 +137,7 @@ test('the core makes the fixture\'s Landings: each one\'s state, reason and tick
     ['gate', 'run', undefined, undefined, undefined],
     ['waiting', 'ask', 'after your review', undefined, '3 review rounds'],
     ['waiting', 'todo', 'after the landing in the gate', undefined, undefined],
-    ['failed', 'fail', 'rust-tests timed out', undefined, '5 review rounds'],
+    ['failed', 'fail', 'The merge conflicts with main in services/web/src/client/app.tsx', undefined, '5 review rounds'],
     ['day:2026-12-18', 'done', undefined, '3 tickets', undefined],
   ])
   assert.deepEqual(rows[0].steps.map(s => [s.title, s.now]), [['Base', false], ['Rebase', false], ['Tests', true], ['Merge', false], ['CI', false]])

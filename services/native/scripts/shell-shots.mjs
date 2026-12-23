@@ -122,12 +122,22 @@ const columns = async (list, width) => {
   return under.length
 }
 
+/// The failed landing's reason (src/fixture.ts), longer than its row has room for.
+const REASON = 'The merge conflicts with main in services/web/src/client/app.tsx'
+/// The nearest fill behind each of a list's words.
+const fills = (list, all) => list.evaluate((node, all) => all.map(words => {
+  let n = [...node.querySelectorAll('*')].find(m => !m.children.length && m.textContent === words)
+  while (n && getComputedStyle(n).backgroundColor === 'rgba(0, 0, 0, 0)') n = n.parentElement
+  return n && getComputedStyle(n).backgroundColor
+}), all)
+const SELECTED = { light: 'rgba(16, 24, 36, 0.07)', dark: 'rgba(230, 236, 245, 0.08)' }
+
 /// Landings from its tab, as the size draws it: the words of each kind of landing, none past the page's edge.
 const landings = async (page, width, colorScheme) => {
   await page.getByTestId('nav-Landings').tap()
   const list = page.getByTestId('landings-list')
   const row = words => list.getByRole('button', { name: words })
-  await row(/^Failed · ov-1958, Push: one notice per question, 5 review rounds, rust-tests timed out$/).waitFor()
+  await row(/^Failed · ov-1958, Push: one notice per question, 5 review rounds, The merge conflicts with main in /).waitFor()
   await row(/^Waiting for you · ov-1956, Relay regions, 3 review rounds, after your review$/).waitFor()
   await row(/^Landed · ov-1940, ov-1941, ov-1942, The Keystore, the kept tab and the Plan, 3 tickets/).waitFor()
   const said = await list.innerText()
@@ -135,18 +145,27 @@ const landings = async (page, width, colorScheme) => {
   const failed = row(/^Failed · ov-1958/)
   // The row's reason and rounds give way where the web's do: with no room for them, the opened row says them.
   const roomy = width === 390
-  assert.equal(await failed.getByText('rust-tests timed out').count(), roomy || width >= 1024 ? 1 : 0)
+  assert.equal(await failed.getByText(REASON).count(), roomy || width >= 1024 ? 1 : 0)
   assert.equal(await failed.getByText('ov-1958', { exact: true }).count(), width >= 1024 ? 1 : 0, 'the id shows where the page is wide enough')
+  if (width >= 1024) {
+    // The reason is cut, and the title beside it is whole.
+    const [title, reason] = await Promise.all(['Push: one notice per question', REASON].map(words => failed.getByText(words, { exact: true }).evaluate(n => ({ has: n.clientWidth, needs: n.scrollWidth }))))
+    assert.ok(title.needs <= title.has && reason.needs > reason.has, `the title gives way to the reason: ${JSON.stringify({ title, reason })}`)
+  }
   assert.ok((await failed.boundingBox()).height >= 44)
   assert.equal(await list.evaluate(node => [...node.querySelectorAll('*')].every(n => n.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1)), true, 'a part of a row is cut off')
   assert.equal(await columns(list, width), 0)
   await page.screenshot({ path: join(out, `native-${width}-landings-${colorScheme}.png`) })
   await failed.tap()
-  await list.getByText('rust-tests timed out').waitFor()
+  await list.getByText(REASON).waitFor()
   await list.getByText('Open changes').waitFor()
   await row(/ov-1955/).tap()
   await list.getByText('Open changes').nth(1).waitFor()
   assert.equal(await columns(list, width), 4, 'a commit and its button under each of the two')
+  // An opened row has the selected fill; the gate's card, opened too, is the one card.
+  const [row1, gate] = await fills(list, [REASON, 'Rebase'])
+  assert.equal(row1, SELECTED[colorScheme])
+  assert.notEqual(gate, row1, 'an opened row looks like the gate card')
   await page.screenshot({ path: join(out, `native-${width}-landings-opened-${colorScheme}.png`) })
 }
 

@@ -94,7 +94,7 @@ export function landingsRead(now: number): { workspace: string; today: string; l
       }),
       landing(1956, now - 52 * MINUTE, 'ready_to_land', [commit(1956, 'Relay regions', 3)]),
       landing(1957, now - 30 * MINUTE, 'waiting_for_previous_landing', [commit(1957, 'Search: rank exact keys first')]),
-      landing(1958, now - 80 * MINUTE, 'stalled', [commit(1958, 'Push: one notice per question', 5)], { reason: 'rust-tests timed out' }),
+      landing(1958, now - 80 * MINUTE, 'stalled', [commit(1958, 'Push: one notice per question', 5)], { reason: 'The merge conflicts with main in services/web/src/client/app.tsx' }),
       ...Array.from({ length: 40 }, (_, i) => landing(1940 - i, now - (i * 3 + 2) * 60 * MINUTE, 'landed',
         i ? [commit(1940 - i, TITLES[i % TITLES.length], i % 4)] : [commit(1940, TITLES[0], 2), commit(1941, TITLES[1]), commit(1942, TITLES[2])],
         i ? {} : { summary: 'The Keystore, the kept tab and the Plan' })),

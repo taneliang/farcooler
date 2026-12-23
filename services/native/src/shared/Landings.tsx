@@ -232,16 +232,18 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
   // The row's own buttons are stops only on the keyboard's row: the list is one stop.
   const stop = active ? 0 : -1
   const tall = { minHeight: rowHeight(narrow, true) }
+  // Faint words are too quiet on an opened row's fill, as on the web.
+  const quiet = opened && s.quiet
   const under = steps ? (narrow ? s.gateUnderNarrow : s.gateUnder) : narrow ? s.underNarrow : s.under
   const line = press([s.line, tall, !!steps && s.gateLine], s.pressed, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
     [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => shared.onToggle(id),
     <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
-    (WEB || !narrow) && say(s.id, { className: 'g-key' }, landing.key),
-    say(s.title, { className: 'g-title', title }, title),
-    meta && say(s.meta, { className: 'g-landing-meta' }, meta),
-    rounds && (fits.rounds || (opened && !narrow)) && say(s.meta, { className: 'g-landing-meta g-landing-rounds' }, rounds),
+    (WEB || !narrow) && say([s.id, quiet], { className: 'g-key' }, landing.key),
+    say([s.title, !narrow && s.titleFloor], { className: 'g-title', title }, title),
+    meta && say([s.meta, quiet], { className: 'g-landing-meta' }, meta),
+    rounds && (fits.rounds || (opened && !narrow)) && say([s.meta, quiet], { className: 'g-landing-meta g-landing-rounds' }, rounds),
     note && !steps && !time && !opened && fits.note && say(s.note, { className: 'g-landing-note', title: note }, note),
-    steps ? <Age since={landing.since} age={shared.age} s={s} /> : !!time && say(s.time, { className: 'g-landing-time' }, time))
+    steps ? <Age since={landing.since} age={shared.age} style={[s.time, quiet]} /> : !!time && say([s.time, quiet], { className: 'g-landing-time' }, time))
   return box([!!steps && s.gate, opened && (steps ? s.gateOpened : s.opened)], {
     className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
   },
@@ -266,12 +268,12 @@ function CommitLine({ commit, several, stop, tall, shared }: { commit: Commit; s
   return press([s.commit, tall], s.pressed, { className: 'g-commit', tabIndex: stop, title: words.openChanges }, undefined, () => shared.onChanges(commit),
     say(s.sha, { as: 'code' }, commit.sha),
     say(s.commitTitle, { className: 'g-commit-title' }, several ? `${commit.key} ${commit.title}` : commit.title),
-    several && commit.rounds && (WEB || !narrow) && say(s.meta, { className: 'g-landing-meta g-landing-rounds' }, commit.rounds))
+    several && commit.rounds && (WEB || !narrow) && say([s.meta, s.quiet], { className: 'g-landing-meta g-landing-rounds' }, commit.rounds))
 }
 
 /// How long the gate has been at its step, on the beat of the `Minutes` around the list.
-function Age(props: { since: number; age(ms: number): string; s: Styles }): ReactNode {
-  return say(props.s.time, { className: 'g-landing-time' }, useAge(props.age, props.since))
+function Age(props: { since: number; age(ms: number): string; style: object }): ReactNode {
+  return say(props.style, { className: 'g-landing-time' }, useAge(props.age, props.since))
 }
 
 /// A row's ⋯ menu. What it offers is asked each time it opens, and dropped as it closes.
@@ -331,17 +333,22 @@ const make = (t: Theme) => StyleSheet.create({
   head: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 6 },
   headText: { color: t.textMuted, fontSize: 13, fontWeight: '600' },
   headCount: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
-  opened: { backgroundColor: t.bgCard, paddingBottom: 8 },
+  // The selected fill, not the card's: the gate is the page's one card (ov-1751).
+  opened: { backgroundColor: t.bgSelected, paddingBottom: 8 },
+  quiet: { color: t.textMuted },
   gate: { backgroundColor: t.bgCard, borderRadius: 14, marginHorizontal: 8, marginVertical: 4, paddingBottom: 12, overflow: 'hidden' },
   gateOpened: { paddingBottom: 8 },
   top: { flexDirection: 'row', alignItems: 'center', paddingRight: 8 },
   line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
   pressed: { backgroundColor: t.bgSelected },
-  id: { width: 60, color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  // Only the title and the reason give way to a line's width.
+  id: { flexShrink: 0, width: 60, color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
   title: { flex: 1, color: t.text, fontSize: 16 },
-  meta: { color: t.textFaint, fontSize: 13 },
+  // A long reason is cut before the title is, off a phone: glacier.css's floor (ov-2018).
+  titleFloor: { minWidth: '47%' },
+  meta: { flexShrink: 0, color: t.textFaint, fontSize: 13 },
   note: { flexShrink: 1, maxWidth: '50%', color: t.textMuted, fontSize: 13 },
-  time: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  time: { flexShrink: 0, color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
   // What is under a row's line starts where its title does.
   under: { paddingLeft: 110, paddingRight: 16 },
   underNarrow: { paddingLeft: 38, paddingRight: 16 },
