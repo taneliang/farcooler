@@ -273,7 +273,8 @@ function StartAgent({ ticket, start, line }: { ticket: string; start: NonNullabl
   const { actions } = useGlacier()
   const launch = useSelector(useMemo(() => launchOf(ticket), [ticket]))
   const [picked, pick] = useState<string | null>(null)
-  const agent = picked ?? start.agents.find(each => !each.unavailable)?.id ?? ''
+  // With none to pick, the first still names itself: a value no option has draws an empty box.
+  const agent = picked ?? (start.agents.find(each => !each.unavailable) ?? start.agents[0])?.id ?? ''
   const off = !!start.refused || !!launch?.sending
   return (
     <div className="g-seat g-ticket-stopped">

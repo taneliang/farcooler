@@ -252,6 +252,25 @@ await test('with no agent the Terminal tab starts one, whose terminal takes its 
   assert.match((await page.locator('.g-ticket-meta').innerText()).replace(/\s+/g, ' '), /Starting ?Cursor/, 'the head names its agent')
 }))
 
+await test('with no agent installed the picker still names one, beside Start agent, and both are off (ov-2033)', async () => {
+  for (const width of [390, 768, 1024, 1280]) for (const colorScheme of ['light', 'dark']) await withPage({ width, colorScheme, query: at('ov-1760') }, async page => {
+    await page.evaluate(() => {
+      const held = window.__frame.store.read().server.page.byId.get('ov-1760')
+      const agents = [['claude', 'Claude Code'], ['codex', 'Codex'], ['cursor', 'Cursor']].map(([id, name]) => ({ id, label: `${name} · Not Installed`, unavailable: true }))
+      window.__frame.runner.push({ kind: 'ticket', id: 'ov-1760' }, { page: { put: [{ ...held, v: held.v + 1, start: { ...held.start, agents, refused: 'The runner has no agent installed.' } }] } })
+    })
+    await tab(page, 'Terminal').click()
+    await page.getByText('The runner has no agent installed.').waitFor()
+    const start = page.getByRole('button', { name: 'Start agent' })
+    const agent = page.getByRole('combobox', { name: 'Agent' })
+    const where = `${width} ${colorScheme}`
+    assert.equal(await agent.evaluate(select => select.selectedOptions[0]?.label ?? ''), 'Claude Code · Not Installed', where)
+    assert.deepEqual([await start.isDisabled(), await agent.isDisabled()], [true, true], where)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${where}: no sideways scroll`)
+    if (out) await page.screenshot({ path: resolve(out, `ticket-noagents-${width}-${colorScheme}.png`) })
+  })
+})
+
 await test('the terminal is made when its tab opens and gone when it closes; the pane is a rail meanwhile', () => withPage({ width: 1280 }, async page => {
   assert.equal((await told(page)).attaches, 0, 'no terminal before its tab opens')
   assert.equal(await page.locator('.xterm').count(), 0)
