@@ -30,7 +30,9 @@ on:
 
 # The repository's one background Mac (scripts/ci-macos-capacity.py): the
 # Simulator job queues there behind Nightly and Canary, never beside a landing's
-# four, so the spike costs CI no Mac.
+# four, so the spike costs CI no Mac. On main, a run still waiting here is
+# cancelled once a newer commit has its own (native-supersede.yml, ov-2059), and
+# ci-runner-retry.yml reruns a job that never got a machine, not a red one.
 concurrency:
   group: background-macos
   cancel-in-progress: false

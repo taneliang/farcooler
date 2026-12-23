@@ -3,6 +3,11 @@
 
 On main, and on a landing group's candidate branch (`landing/<id>`, ov-1269):
 a candidate's run is the verdict main reuses, so it gets main's retries.
+
+Native (ov-2059) gets only the retry of runner acquisition. Its runs on main
+take turns at the one background Mac, so one a newer commit's run replaces is
+not brought back, and `--supersede` (native-supersede.yml) cancels those still
+waiting for their turn.
 """
 import html
 import json
@@ -13,8 +18,10 @@ import sys
 import time
 
 MESSAGE = "The job was not acquired by Runner of type hosted even after multiple attempts"
-# ci-runner-retry.yml's `workflows`: CI, and the Mac lane beside it (ov-1723).
-WORKFLOWS = ("CI", "macOS")
+NATIVE = "Native"
+# ci-runner-retry.yml's `workflows`: CI, the Mac lane beside it (ov-1723), and
+# the native app's builds (ov-2059).
+WORKFLOWS = ("CI", "macOS", NATIVE)
 # Count the original attempt and any manual attempts against this ceiling.
 MAX_ATTEMPTS = 8
 SUBMISSION_TRIES = 3
@@ -27,13 +34,27 @@ def retried_branch(branch):
     return branch == "main" or (branch.startswith("landing/") and len(branch) > len("landing/"))
 
 
+def newer_native(run, other):
+    """Whether both are Native runs on main, and `other` is for a later commit."""
+    # A pull request from a fork's own `main` names that branch too.
+    return (all(r["head_branch"] == "main" and r["event"] in ("push", "workflow_dispatch") for r in (run, other))
+            and other["run_number"] > run["run_number"] and other["head_sha"] != run["head_sha"])
+
+
 def replaced(run, get):
-    """Whether a candidate branch has moved off this run's commit, or is gone.
+    """Whether a newer run has taken this one's place.
+
+    For Native, a later main commit has its own run. For the others, a
+    candidate branch has moved off this run's commit, or is gone.
 
     Its runs share one concurrency group that cancels (ci.yml), so rerunning a
     replaced candidate would cancel the run of the one that replaced it.
     """
     branch = run["head_branch"]
+    if run["name"] == NATIVE:
+        # Newest first, so one page holds a newer run if there is any.
+        runs = get("actions/workflows/native.yml/runs?branch=main&per_page=100")["workflow_runs"]
+        return any(newer_native(run, other) for other in runs)
     if branch == "main":
         return False
     return not any(ref["ref"] == f"refs/heads/{branch}" and ref["object"]["sha"] == run["head_sha"]
@@ -57,7 +78,9 @@ def failed_tests(log):
 
 def failed_retry(event, api):
     run = event["workflow_run"]
-    if (not retried_branch(run["head_branch"]) or run["event"] != "push"
+    # A red Native build or walk holds nothing up, and a rerun costs up to an
+    # hour of the background Mac's queue.
+    if (run["name"] == NATIVE or not retried_branch(run["head_branch"]) or run["event"] != "push"
             or run["conclusion"] != "failure" or run["run_attempt"] != 1):
         return None
     jobs = api(f"actions/runs/{run['id']}/attempts/1/jobs?per_page=100")["jobs"]
@@ -141,6 +164,32 @@ def source_attempt(event, get, recover):
     return int(match[2]), get(f"actions/runs/{match[1]}")
 
 
+def supersede(event, get, post):
+    """Cancel the Native runs on main that wait behind the queue for an older commit.
+
+    Only `pending` ones: GitHub gives that status to a run its concurrency group
+    holds back. One that has had its turn finishes, even while a job of it waits
+    for a runner.
+    """
+    newest = event["workflow_run"]
+    if newest["name"] != NATIVE:
+        return
+    waiting = get("actions/workflows/native.yml/runs?branch=main&status=pending&per_page=100")["workflow_runs"]
+    failed = []
+    for run in waiting:
+        # Read again: its turn may have come since the list was made.
+        if not newer_native(run, newest) or get(f"actions/runs/{run['id']}")["status"] != "pending":
+            continue
+        try:
+            post(f"actions/runs/{run['id']}/cancel")
+            print(f"Cancelled Native run {run['id']} ({run['head_sha']}): {newest['head_sha']} has its own", flush=True)
+        except subprocess.SubprocessError as error:
+            print(f"Could not cancel Native run {run['id']}: {error}", flush=True)
+            failed.append(run["id"])
+    if failed:
+        raise RuntimeError(f"Native runs left waiting: {failed}")
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
@@ -158,6 +207,10 @@ def main():
         if path.startswith("check-runs/"):
             return [item for page in pages for item in page]
         return {"jobs": [job for page in pages for job in page["jobs"]]}
+
+    if "--supersede" in sys.argv[1:]:
+        supersede(event, get, lambda path: gh(path, "--method", "POST"))
+        return
 
     attempt, run = source_attempt(event, get, "--recover" in sys.argv[1:])
     if run["run_attempt"] < attempt:
@@ -184,7 +237,7 @@ def main():
         raise RuntimeError("GitHub has not published the completed CI attempt yet")
 
     if replaced(run, get):
-        print("The candidate branch has moved on; its replaced run is not retried")
+        print("A newer commit has replaced this run; it is not retried")
         return
 
     source_event = {"workflow_run": run}

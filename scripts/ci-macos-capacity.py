@@ -49,6 +49,8 @@ LINUX = {
     "claude-prices.yml": "group: claude-prices\ncancel-in-progress: false",
     "openai-prices.yml": "group: openai-prices\ncancel-in-progress: false",
     "site-analytics.yml": "group: site-analytics\ncancel-in-progress: false",
+    # Cancels Native runs a newer one replaces, so it can't wait in their queue (ov-2059).
+    "native-supersede.yml": "group: native-supersede\ncancel-in-progress: false",
     "doc-comments.yml": "",
     "relay.yml": "group: relay-${{ inputs.environment || 'canary' }}\ncancel-in-progress: false\nqueue: max",
     "site.yml": "group: site\ncancel-in-progress: false\nqueue: max",

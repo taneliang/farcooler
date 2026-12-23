@@ -78,6 +78,15 @@ verdict main reuses, so without them a flaky test would send a whole group back.
 A candidate whose branch has moved on or is gone is not rerun: its rerun would
 cancel the newer candidate's run.
 
+## Native runs
+
+The controller also reruns a job of a Native run on main that never got a
+machine, up to the same attempt limit as CI and macOS (ov-2059). It does not
+rerun a red Native build or walk, which holds no landing. Native runs take turns
+at the one background Mac, so once a newer main commit has its own run,
+`native-supersede.yml` cancels the older ones still waiting for their turn, and
+the controller does not bring them back. A run that has started finishes.
+
 ## Changing a published workflow to candidate-first
 
 A workflow published before ov-1269 pushes the target and then waits for CI, and

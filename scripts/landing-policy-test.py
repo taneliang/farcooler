@@ -164,6 +164,7 @@ class LandingTests(unittest.TestCase):
 
     def test_retry_diff_runs_only_script_checks(self):
         paths = [".github/workflows/ci-runner-retry.yml", ".github/workflows/ci-runner-retry-recover.yml",
+                 ".github/workflows/native-supersede.yml",
                  "scripts/ci-runner-retry.py", "scripts/ci-runner-retry-test.py"]
         for diff in ([p] for p in paths):
             with self.subTest(diff=diff):

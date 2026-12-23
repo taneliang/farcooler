@@ -41,6 +41,7 @@ SCRIPT_USERS = {
     '.github/workflows/macos-rust-soak-round.yml': {'wire'},  # Wire checks workflow syntax and macOS capacity; live shards run only in Actions.
     '.github/workflows/macos-rust-soak.yml': {'wire'},  # Wire checks workflow syntax and controller capacity.
     '.github/workflows/nightly.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
+    '.github/workflows/native-supersede.yml': {'wire'},  # Workflow lint, capacity and the retry tests cover it; it calls only the Actions API (ov-2059).
     '.github/workflows/native.yml': {'wire'},  # Wire lints workflow syntax; the native app's jobs (ov-1945) run only in Actions, never in a landing.
     '.github/workflows/openai-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/perf.yml': {'wire'},  # Wire lints workflow syntax; the measurements run only in Actions on main and judge against stored baselines, never in a landing.
@@ -342,7 +343,7 @@ NO_SELF_TEST_READS = (
     "scripts/test-proof.py", "scripts/test-proof-setup.sh", ".github/workflows/test-proof.yml",
     ".github/workflows/web.yml", ".github/workflows/site.yml", ".github/workflows/relay.yml",
     ".github/workflows/claude-prices.yml", ".github/workflows/openai-prices.yml",
-    ".github/workflows/site-analytics.yml",
+    ".github/workflows/site-analytics.yml", ".github/workflows/native-supersede.yml",
 )
 # Outside scripts/, only these can change without running a self-test that does
 # not list them: documentation and product source. Everything else runs them all.
