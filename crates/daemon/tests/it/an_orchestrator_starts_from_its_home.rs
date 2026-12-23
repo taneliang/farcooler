@@ -447,9 +447,19 @@ async fn a_tell_reaches_an_orchestrator_just_started_with_a_browser_on_it() {
         types.payload = bytes(b"\x1b[I");
         browser.call(types.clone()).await.expect("the browser still has its input");
     }
-    let log = std::fs::read_to_string(home.join("claude-log")).unwrap();
-    let submitted: Vec<&str> = log.lines().filter_map(|l| l.strip_prefix("SUBMIT ")).collect();
-    assert_eq!(submitted, ["what is next?", "and after that?"], "{log}");
+    // One sent before the watcher reads it idle is held (Queued), and typed
+    // a moment after it does.
+    let submitted = || -> Vec<String> {
+        let log = std::fs::read_to_string(home.join("claude-log")).unwrap_or_default();
+        log.lines().filter_map(|l| l.strip_prefix("SUBMIT ")).map(str::to_string).collect()
+    };
+    for _ in 0..300 {
+        if submitted().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(submitted(), ["what is next?", "and after that?"], "{:?}", std::fs::read_to_string(home.join("claude-log")));
     assert_eq!(lease(browser.call(watch(Action::Status)).await.unwrap()), held);
 
     types.payload = bytes(b"x");
