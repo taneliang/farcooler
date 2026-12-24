@@ -430,7 +430,9 @@ file is, is in `reports/ov-1661.md`.
    orchestrators and lanes again from the board: panes and agents don't move.
 
 8. **Keep the old copy.** Step 2 retired it, so it stays stopped. Delete it
-   once the new runner has landed real work.
+   once the new runner has landed real work. To put a different runner on that
+   computer later, delete the old copy first, then install one as usual: the
+   install turns the service back on.
 
 ### Which runs survive a move
 

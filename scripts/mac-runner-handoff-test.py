@@ -133,6 +133,8 @@ def clean_install(home, feed, profile):
     env = environment(home)
     try:
         publish(feed, 1, profile)
+        # A runner retired here before, whose data was deleted, leaves its job turned off (ov-1701).
+        run("/bin/launchctl", "disable", JOB, env=env)
         result = run("/bin/bash", feed.installer, env=env)
         assert "is running" in result.stdout, result.stdout
         assert (home / RUNTIME / "install-id").is_file()
@@ -155,6 +157,7 @@ def clean_install(home, feed, profile):
                 time.sleep(0.1)
             print("Login bootstrap: the Aqua LaunchAgent restored the background job.", flush=True)
     finally:
+        run("/bin/launchctl", "enable", JOB, env=env, check=False)
         unload_login(env)
         unload(env)
 

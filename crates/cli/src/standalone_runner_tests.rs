@@ -556,3 +556,27 @@ async fn ov_1682_the_dry_run_reports_an_accepted_workflow_command() {
     let line = rehearse_a_workflow_command(&mut busy, Some(first)).await.unwrap();
     assert!(line.contains("tmux is unavailable") && line.contains("didn't refuse the caller"), "{line}");
 }
+
+/// `runner retire` leaves the job turned off in launchd after the retired runner's data is deleted, and launchd refuses
+/// to load a job that's off, so an install turns it on first.
+#[test]
+fn ov_1701_an_install_turns_a_retired_runners_job_back_on_before_loading_it() {
+    use std::os::unix::process::ExitStatusExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().to_owned();
+    // uid 999 has no jobs, so the real launchctl finds none loaded.
+    let install = Install { root: install_root(&home), home, uid: 999 };
+    write_plist(&install.plist_path(), install.plist().as_bytes(), false).unwrap();
+    let job = LaunchAgent::inspect(&install, LABEL, install.plist_path(), Some(install.plist())).unwrap();
+    let (on, loaded) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+    job.bootstrap_by(&|_: &str, args: &[&str]| {
+        match args[0] {
+            "enable" => on.set(args[1].ends_with(LABEL)),
+            "bootstrap" => loaded.set(on.get()),
+            other => panic!("launchctl {other}"),
+        }
+        let code = if on.get() { 0 } else { 5 << 8 };
+        Ok(std::process::Output { status: std::process::ExitStatus::from_raw(code), stdout: vec![], stderr: vec![] })
+    }).unwrap();
+    assert!(on.get() && loaded.get());
+}

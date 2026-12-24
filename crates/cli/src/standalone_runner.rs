@@ -17,7 +17,7 @@ use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 
 use crate::Fallible;
-use crate::daemon_link;
+use crate::{daemon_link, runner_retire};
 use crate::standalone_shared::{
     POLL, atomic_link, drain, publish_links, release_build, reserve, success, version_of, wait_for_runtime_stop,
 };
@@ -985,10 +985,16 @@ impl LaunchAgent {
     }
 
     fn bootstrap(&self) -> Fallible {
+        self.bootstrap_by(&runner_retire::command)
+    }
+
+    /// Turn the job on for the account and load it. A runner retired here before may have left it off after its data,
+    /// and the mark with it, was deleted (ov-1701).
+    fn bootstrap_by(&self, run: runner_retire::Run) -> Fallible {
+        runner_retire::launchctl_each(run, "enable", self.uid, self.label)?;
         if !self.is_loaded()? {
             let domain = self.domain()?;
-            let output = Command::new("/bin/launchctl").args(["bootstrap", &domain])
-                .arg(&self.path).output()?;
+            let output = run("/bin/launchctl", &["bootstrap", &domain, &self.path.to_string_lossy()])?;
             if !output.status.success() && !self.is_loaded()? {
                 success(output, &format!("register LaunchAgent {domain}/{}", self.label))?;
             }

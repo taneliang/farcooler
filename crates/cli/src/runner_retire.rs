@@ -25,9 +25,9 @@ pub(crate) struct Args {
 
 type Error = Box<dyn std::error::Error>;
 /// Runs a program with arguments: the real one, or a test's.
-type Run<'a> = &'a dyn Fn(&str, &[&str]) -> std::io::Result<Output>;
+pub(crate) type Run<'a> = &'a dyn Fn(&str, &[&str]) -> std::io::Result<Output>;
 
-fn command(program: &str, args: &[&str]) -> std::io::Result<Output> {
+pub(crate) fn command(program: &str, args: &[&str]) -> std::io::Result<Output> {
     std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).output()
 }
 
@@ -142,8 +142,9 @@ impl Service {
 }
 
 /// `launchctl disable` or `enable` for `label` in both of the account's domains. One of them may not exist now, with
-/// nobody logged in, so either is enough.
-fn launchctl_each(run: Run, verb: &str, uid: u32, label: &str) -> Result<(), Error> {
+/// nobody logged in, so either is enough. launchd keeps `disable` for the account, outside the runtime directory, and
+/// won't load a disabled job, so an install that finds no mark still has to `enable` its label.
+pub(crate) fn launchctl_each(run: Run, verb: &str, uid: u32, label: &str) -> Result<(), Error> {
     let gui = run("/bin/launchctl", &[verb, &format!("gui/{uid}/{label}")])?;
     let user = run("/bin/launchctl", &[verb, &format!("user/{uid}/{label}")])?;
     if gui.status.success() { Ok(()) } else { ok(user, verb, label) }

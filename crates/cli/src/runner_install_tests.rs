@@ -345,3 +345,38 @@ fn an_install_finds_a_retired_or_moving_runner() {
     let used = paths::default_runtime_dir_for(farcooler_protocol::CHANNEL).unwrap();
     assert_eq!(used.file_name(), if cfg!(target_os = "macos") { &mac } else { &linux }.file_name());
 }
+
+/// ov-1701: launchd keeps `runner retire`'s `disable` after the retired runner's data is deleted, and refuses to load a
+/// disabled job, so an install turns it on first.
+#[test]
+fn an_install_on_a_mac_turns_a_retired_runners_job_back_on_before_loading_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    // A launchctl that has com.test turned off, and has only the domains named in $DOMAINS.
+    let dir = tempfile::tempdir().unwrap();
+    let fake = dir.path().join("launchctl");
+    std::fs::write(&fake, r#"#!/bin/sh
+case " $DOMAINS " in *" ${2%%/*} "*) ;; *) echo "no domain $2"; exit 112;; esac
+case $1 in
+  enable) [ "${2##*/}" = com.test ] && : > "$HOME/on";;
+  bootstrap) [ -e "$HOME/on" ] || { echo "Bootstrap failed: 5: Input/output error"; exit 5; }; echo "loaded $3";;
+esac
+"#).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let load = |domains: &str| {
+        let _ = std::fs::remove_file(dir.path().join("on"));
+        let out = std::process::Command::new("/bin/sh").args(["-c", &launchd_load("com.test")]).env("HOME", dir.path())
+            .env("DOMAINS", domains).env("PATH", format!("{}:/usr/bin:/bin", dir.path().display())).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        (String::from_utf8(out.stdout).unwrap(), dir.path().join("on").exists())
+    };
+    let plist = dir.path().join("Library/LaunchAgents/com.test.plist");
+    for domains in ["gui user", "gui"] {
+        let (said, on) = load(domains);
+        assert!(on && said.contains(&format!("loaded {}", plist.display())) && !said.contains("FAILED"), "{domains}: {said}");
+    }
+    // Nobody logged in: turned on, so the next login loads it.
+    let (said, on) = load("user");
+    assert!(on && said.contains("FARCOOLER_BOOTSTRAP_FAILED") && !said.contains("ENABLE"), "{said}");
+    let (said, on) = load("");
+    assert!(!on && said.contains("FARCOOLER_ENABLE_FAILED") && !said.contains("BOOTSTRAP"), "{said}");
+}

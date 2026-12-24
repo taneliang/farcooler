@@ -485,16 +485,13 @@ async fn register_service(target: &str, wanted: Persistence) -> Result<Persisten
             // a failure to report as an error: the plist is in place and will
             // load when someone logs in, and until then the daemon still starts
             // on demand for anyone who connects.
-            let loaded = remote_capture(
-                target,
-                &format!(
-                    "launchctl bootstrap gui/$(id -u) \
-                     ~/Library/LaunchAgents/{}.plist 2>&1 \
-                     || echo FARCOOLER_BOOTSTRAP_FAILED",
-                    launchd_label()
-                ),
-            )
-            .await?;
+            let loaded = remote_capture(target, &launchd_load(launchd_label())).await?;
+            if loaded.contains("FARCOOLER_ENABLE_FAILED") {
+                return Err(format!(
+                    "The agent is installed, but launchd on {target} wouldn't turn it on, so it won't start: {}",
+                    loaded.replace("FARCOOLER_ENABLE_FAILED", "").trim()
+                ).into());
+            }
             if loaded.contains("FARCOOLER_BOOTSTRAP_FAILED") {
                 println!("    The agent is installed but not started: {target} has no GUI");
                 println!("    session to load it into. It will start when someone logs in.");
@@ -519,6 +516,18 @@ async fn register_service(target: &str, wanted: Persistence) -> Result<Persisten
 
         other => Ok(other),
     }
+}
+
+/// The shell that turns `label` on for the account and loads its plist. `runner retire` turns it off, and launchd keeps
+/// that after the retired runner's data and mark are deleted: a job still off is refused now and at every login
+/// (ov-1701). Either domain is enough to turn it on, since the login session's may not exist.
+fn launchd_load(label: &str) -> String {
+    format!(
+        "u=$(id -u); launchctl enable gui/$u/{label} 2>&1; on=$?; \
+         if launchctl enable user/$u/{label} 2>&1 || [ $on -eq 0 ]; then \
+         launchctl bootstrap gui/$u ~/Library/LaunchAgents/{label}.plist 2>&1 || echo FARCOOLER_BOOTSTRAP_FAILED; \
+         else echo FARCOOLER_ENABLE_FAILED; fi"
+    )
 }
 
 /// Where the Linux `farcooler`/`farcoolerd` this executable would upload live.
