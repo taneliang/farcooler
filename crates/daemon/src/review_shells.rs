@@ -343,3 +343,21 @@ mod linux {
             if said.trim().is_empty() { "the review's command server went away".to_owned() } else { said.trim().to_owned() }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// Only the engine's own hooks run in the view; any other command, however like one, goes to the server.
+    #[test]
+    fn the_prefix_runs_the_hooks_and_hands_over_the_rest() {
+        let script = super::prefix_script(&["echo 'the hook'".to_owned()], Path::new("/bin/echo"), Path::new("/a socket"));
+        let run = |command: &str| {
+            let out = std::process::Command::new("/bin/sh").args(["-c", &script, "prefix", command]).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert_eq!(run("echo 'the hook'"), "the hook\n");
+        assert_eq!(run("echo 'the hook'; id"), "--review-shell /a socket echo 'the hook'; id\n");
+    }
+}

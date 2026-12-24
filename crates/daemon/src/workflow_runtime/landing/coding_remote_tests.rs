@@ -1063,16 +1063,16 @@ fn a_landing_carries_only_settings_no_agent_can_turn_on_it() {
     const HELPER: &str = "credential.https://github.com.helper";
     for (key, value, carried) in [("credential.helper", "", ""), (HELPER, "!/usr/bin/gh auth git-credential", "!/usr/bin/gh auth git-credential"),
         (HELPER, "!gh auth git-credential", "!/usr/bin/gh auth git-credential"), (HELPER, "!'/usr/bin/gh' auth git-credential", "!/usr/bin/gh auth git-credential"),
-        (HELPER, "!/tmp/linked/gh auth git-credential", "!/usr/bin/gh auth git-credential"),
+        (HELPER, "!/tmp/linked/gh auth git-credential", "!/usr/bin/gh auth git-credential"), // tmp-exempt: only a name
         ("core.sshcommand", "ssh -i ~/.ssh/id_work -o IdentitiesOnly=yes", "ssh -i ~/.ssh/id_work -o IdentitiesOnly=yes"),
         ("http.proxy", "http://proxy:3128", "http://proxy:3128"), ("http.sslcainfo", "/etc/ssl/corp.pem", "/etc/ssl/corp.pem"),
         ("credential.https://github.com.username", "o", "o")] {
         assert_eq!(one(key, value).unwrap().as_deref(), Some(carried), "{key}={value}");
     }
     for (key, value) in [("credential.helper", "!sh -c evil"), ("credential.helper", "/home/o/evil"), ("credential.helper", "evil"),
-        (HELPER, "!/tmp/x/gh auth git-credential"), (HELPER, "!/usr/bin/x;/gh auth git-credential"), ("core.sshcommand", "/home/o/.ssh/evil"),
-        ("core.sshcommand", "ssh -o ProxyCommand=evil"), ("core.sshcommand", "ssh -i ~/.ssh/k;evil"), ("core.sshcommand", "ssh -F /tmp/x"),
-        ("http.sslcainfo", "/tmp/ca.pem"), ("http.https://github.com.sslcapath", "/home/o/ca"), ("http.extraheader", "Authorization: x"),
+        (HELPER, "!/tmp/x/gh auth git-credential"), (HELPER, "!/usr/bin/x;/gh auth git-credential"), ("core.sshcommand", "/home/o/.ssh/evil"), // tmp-exempt: only a name
+        ("core.sshcommand", "ssh -o ProxyCommand=evil"), ("core.sshcommand", "ssh -i ~/.ssh/k;evil"), ("core.sshcommand", "ssh -F /tmp/x"), // tmp-exempt: only a name
+        ("http.sslcainfo", "/tmp/ca.pem"), ("http.https://github.com.sslcapath", "/home/o/ca"), ("http.extraheader", "Authorization: x"), // tmp-exempt: only a name
         ("http.proxy", "http://u:p@proxy")] {
         assert!(one(key, value).is_err(), "{key}={value}");
     }

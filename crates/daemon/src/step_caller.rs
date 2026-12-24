@@ -71,7 +71,21 @@ fn a_step_may(method: Method, reads: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::in_a_view;
+    use super::{admit, in_a_view};
+
+    #[test]
+    fn a_caller_in_a_view_starts_no_pane_and_one_outside_may() {
+        assert!(admit(true, "terminal.create", false).is_err());
+        assert!(admit(false, "terminal.create", false).is_ok());
+        assert!(admit(true, "task.note", false).is_ok());
+    }
+
+    /// macOS has no view, so nothing there is refused as a step's.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn no_caller_is_in_a_view() {
+        assert!(!in_a_view(std::process::id() as i32) && !in_a_view(i32::MAX));
+    }
 
     /// The kernel's answer, not the caller's: this process is in the daemon's namespace, one in a bwrap isn't, and one
     /// that is gone is taken for a step's.

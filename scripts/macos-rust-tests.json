@@ -49,7 +49,10 @@
       "yielding::heavy_queue": "The lane-gate ticket's holder lookup: on the Mac a flock ticket is read by its named PID, with no /proc/locks.",
       "yielding::held_locks": "not(linux) cfg in held_locks.rs: a Mac lists no lock holders, so its look at the package-cache lock is a separate build (ov-2068).",
       "workflow_runtime::coding::review_shell": "macOS cfg in review_shell.rs: the review's shell, its confinement profile and which folders it hides (ov-1947).",
-      "workflow_runtime::landing::gate_tests": "macOS cfg tests; the folders a review hides differ on macOS (ov-1947)."
+      "workflow_runtime::landing::gate_tests": "macOS cfg tests; the folders a review hides differ on macOS (ov-1947).",
+      "review_shells": "not(linux) cfg in review_shells.rs: a Mac has no view, so its flags do nothing (ov-2140).",
+      "step_caller": "not(linux) cfg in step_caller.rs: no caller on a Mac is in a view (ov-2140).",
+      "view_check": "not(linux) cfg in view_check.rs; its mount-table reading is plain text and runs anywhere (ov-2140)."
     },
     "farcooler-core": {
       "shell": "Darwin directory-service-backed passwd lookup used for the login shell.",

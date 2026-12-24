@@ -1352,7 +1352,7 @@ mod macos_tests {
     fn the_review_shell_is_zsh_and_its_wrapper_confines_with_sandbox_exec() {
         assert_eq!(REVIEW_SHELL, "/bin/zsh");
         let script = wrapper_script(&[], &Confinement { root: "/r".into(), writable: vec![], protected: vec![], temp: "/t".into(),
-            hidden: vec![], shown: vec![] });
+            hidden: vec![], shown: vec![], masked: vec![], opened: vec![] });
         assert!(script.contains("/usr/bin/sandbox-exec"), "{script}");
     }
 
