@@ -269,12 +269,12 @@ impl Store {
 
     /// Everyone who worked `task`, oldest first.
     pub fn work_on(&self, task: Uuid) -> Result<Vec<TicketWork>> {
-        works(&self.conn(), "task_id", task)
+        works(&self.read(), "task_id", task)
     }
 
     /// Every ticket `agent` worked, oldest first.
     pub fn work_of(&self, agent: Uuid) -> Result<Vec<TicketWork>> {
-        works(&self.conn(), "agent_id", agent)
+        works(&self.read(), "agent_id", agent)
     }
 }
 

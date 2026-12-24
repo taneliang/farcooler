@@ -585,7 +585,7 @@ impl Store {
 
     /// Every subagent `task` ever had, oldest first.
     pub fn workers_for(&self, task: Uuid) -> Result<Vec<TaskWorker>> {
-        workers_where(&self.conn(), "w.task_id = ?1", "w.started_at, a.id", params![uuid_blob(task)])
+        workers_where(&self.read(), "w.task_id = ?1", "w.started_at, a.id", params![uuid_blob(task)])
     }
 
     /// The subagents the runner follows: those open, and those that ended
@@ -593,12 +593,12 @@ impl Store {
     /// workspace of its task. Only ones recorded with a session.
     pub fn followed_workers(&self, since: i64) -> Result<Vec<(TaskWorker, Uuid)>> {
         let workers = workers_where(
-            &self.conn(),
+            &self.read(),
             "a.session_id IS NOT NULL AND a.harness = 'claude' AND (w.ended_at IS NULL OR w.ended_at >= ?1)",
             "w.started_at, a.id",
             params![since],
         )?;
-        let conn = self.conn();
+        let conn = self.read();
         workers
             .into_iter()
             .map(|w| {
@@ -613,7 +613,7 @@ impl Store {
     /// Every record of one subagent, on any task, newest first.
     pub fn workers_of_agent(&self, harness: &str, agent: &str) -> Result<Vec<TaskWorker>> {
         workers_where(
-            &self.conn(),
+            &self.read(),
             "a.harness = ?1 AND a.subagent_id = ?2",
             "w.started_at DESC, a.id DESC",
             params![harness, agent],

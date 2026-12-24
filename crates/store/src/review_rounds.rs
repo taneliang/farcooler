@@ -28,7 +28,7 @@ pub fn is_round(kind: NoteKind, actor: &Actor, extra: &serde_json::Value) -> boo
 impl Store {
     /// The review rounds of one ticket, over all its runs.
     pub fn review_rounds(&self, task: Uuid) -> Result<u32> {
-        let conn = self.conn();
+        let conn = self.read();
         conn.query_row(&format!("SELECT ({ROUNDS_OF_TASK}) FROM tasks WHERE id = ?1"), params![uuid_blob(task)], |r| r.get(0))
             .map_err(map_err)
     }

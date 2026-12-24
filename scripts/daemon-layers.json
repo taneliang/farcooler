@@ -249,7 +249,9 @@
    "review_shells",
    "view_check",
    "pane_runner",
-   "process_reads"
+   "process_reads",
+   "request_executor",
+   "request_executor_tests"
   ]
  }
 }

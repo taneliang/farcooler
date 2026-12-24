@@ -143,7 +143,7 @@ impl Store {
 
     /// `handle`'s login id, if they have one now.
     pub fn member_login(&self, handle: &str) -> Result<Option<String>> {
-        self.conn()
+        self.read()
             .query_row("SELECT login_id FROM member_logins WHERE handle = ?1", [handle], |r| r.get(0))
             .optional()
             .map_err(map_err)
@@ -152,13 +152,13 @@ impl Store {
     /// Whether any member has a login now: the cheap form of
     /// `member_login_ids` for a path that only asks whether there is a choice.
     pub fn any_member_login(&self) -> Result<bool> {
-        self.conn().query_row("SELECT EXISTS(SELECT 1 FROM member_logins)", [], |r| r.get(0)).map_err(map_err)
+        self.read().query_row("SELECT EXISTS(SELECT 1 FROM member_logins)", [], |r| r.get(0)).map_err(map_err)
     }
 
     /// Every member's login id now (ov-588): logins no removal may wipe.
     pub fn member_login_ids(&self) -> Result<Vec<String>> {
         crate::read_counts::note_whole_table_read();
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT login_id FROM member_logins").map_err(map_err)?;
         let ids = stmt.query_map([], |r| r.get(0)).map_err(map_err)?;
         ids.collect::<rusqlite::Result<Vec<String>>>().map_err(map_err)
@@ -228,7 +228,7 @@ impl Store {
 
     /// Every member with a note on their login, by handle.
     pub fn login_flags(&self) -> Result<Vec<LoginFlags>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare("SELECT handle, stopped_at, asked_at, codex_asked_at, cursor_asked_at FROM member_logins
                  WHERE stopped_at IS NOT NULL OR asked_at IS NOT NULL OR codex_asked_at IS NOT NULL OR cursor_asked_at IS NOT NULL ORDER BY handle")
@@ -241,7 +241,7 @@ impl Store {
 
     /// `handle`'s notes, if they have a login row.
     pub fn login_flags_of(&self, handle: &str) -> Result<Option<LoginFlags>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT handle, stopped_at, asked_at, codex_asked_at, cursor_asked_at FROM member_logins WHERE handle = ?1",
                 [handle],
@@ -286,7 +286,7 @@ impl Store {
 
     /// The login `terminal` records, or `None` for the runner's.
     pub fn terminal_login(&self, terminal: Uuid) -> Result<Option<TerminalLogin>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT handle, login_id, config_dir, shared FROM terminal_logins WHERE terminal_id = ?1",
                 [uuid_blob(terminal)],
@@ -300,7 +300,7 @@ impl Store {
     /// pane is the owner's, and no walk from a local caller to its pane can
     /// name anyone else (`caller_person`, ov-747).
     pub fn any_terminal_login(&self) -> Result<bool> {
-        self.conn().query_row("SELECT EXISTS(SELECT 1 FROM terminal_logins)", [], |r| r.get(0)).map_err(map_err)
+        self.read().query_row("SELECT EXISTS(SELECT 1 FROM terminal_logins)", [], |r| r.get(0)).map_err(map_err)
     }
 
     /// Every pane's recorded login, by pane (ov-588): which panes are on a
@@ -309,7 +309,7 @@ impl Store {
     /// everyone else's.
     pub fn terminal_logins(&self) -> Result<Vec<(Uuid, TerminalLogin)>> {
         crate::read_counts::note_whole_table_read();
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT terminal_id, handle, login_id, config_dir, shared FROM terminal_logins").map_err(map_err)?;
         let rows = stmt
             .query_map([], |r| {

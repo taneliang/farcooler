@@ -30,7 +30,8 @@ impl Service {
         let handle = runtime.command_handle(&runtime.controller())?;
         let (stop, signal) = watch::channel(false);
         let notices = tokio::spawn(crate::workflow_notices::run(self.store.clone(),self.inventory.clone(),self.workflow_notice_wake.clone(),signal.clone()));
-        let task = tokio::spawn(async move { runtime.run(signal).await });
+        // On a thread of its own: its commits wait on the disk, and would hold a worker of the runtime while they do.
+        let task = tokio::spawn(crate::request_executor::on_a_thread(async move { runtime.run(signal).await }));
         *owner = Some(Owner { handle,stop,task,notices });
         Ok(())
     }
@@ -45,6 +46,12 @@ impl Service {
     pub(crate) fn workflow_handle(&self) -> Option<CommandHandle> {
         self.workflow_owner.lock().ok()?.as_ref()
             .filter(|o| !o.task.is_finished() && !o.handle.is_closed()).map(|o| o.handle.clone())
+    }
+    /// Read each board's workflow once, beside everything else a start does (ov-2162).
+    pub fn know_workflows(self: &std::sync::Arc<Self>) {
+        let Some(handle) = self.workflow_handle() else { return };
+        let service = self.clone();
+        tokio::spawn(async move { handle.know_every_board(&service).await });
     }
     pub async fn stop_workflows(&self) -> Result<()> {
         let owner = self.workflow_owner.lock().map_err(|_| Error::Refused("workflow owner lock poisoned"))?.take();

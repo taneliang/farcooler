@@ -178,8 +178,12 @@ impl WorkflowPages {
         self.snapshot.push_str(&page.chunk);
         let Some(offset) = page.next_offset else {
             if farcooler_workflow::digest(&self.snapshot) != self.digest { return Err(invalid()); }
-            let raw = serde_json::from_str(&self.snapshot).map_err(|_| invalid())?;
-            return complete_workflow(raw).map(ControlFlow::Break);
+            let mut snapshot: Value = serde_json::from_str(&self.snapshot).map_err(|_| invalid())?;
+            // An earlier read says so on the page, outside the snapshot its digest is of (ov-2162).
+            for mark in ["as_of_ms", "age_ms"] {
+                if let (Some(said), Some(fields)) = (raw.get(mark), snapshot.as_object_mut()) { fields.insert(mark.into(), said.clone()); }
+            }
+            return complete_workflow(snapshot).map(ControlFlow::Break);
         };
         if offset != self.snapshot.len() { return Err(invalid()); }
         let action = Action::GetPage { offset: offset as u64, digest: self.digest.clone() };

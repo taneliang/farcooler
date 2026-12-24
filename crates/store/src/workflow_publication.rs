@@ -212,15 +212,15 @@ impl Store {
     /// ov-1267 (the retired neutral-pipeline design, section 9). Read again at command consumption; a reservation also stops
     /// receipt replay.
     pub fn orchestrator_publishes_workflow(&self, workspace: &str) -> Result<bool> {
-        Ok(self.conn().query_row("SELECT json_extract(receipt,'$.change.enabled') FROM workflow_wire_receipts
+        Ok(self.read().query_row("SELECT json_extract(receipt,'$.change.enabled') FROM workflow_wire_receipts
             WHERE workspace=?1 AND json_extract(receipt,'$.change.kind')='grant' ORDER BY rowid DESC LIMIT 1",
             [workspace],|r|r.get::<_,bool>(0)).optional()?.unwrap_or(true))
     }
     pub fn workflow_publication_history(&self, workspace: &str) -> Result<Vec<Receipt>> {
-        history(&self.conn(), workspace)
+        history(&self.read(), workspace)
     }
     pub fn workflow_configuration(&self, workspace: &str) -> Result<Option<Configuration>> {
-        let pin: Option<String> = self.conn().query_row(
+        let pin: Option<String> = self.read().query_row(
             "SELECT pin FROM workflow_bundle_selections WHERE workspace=?1", [workspace], |r| r.get(0)).optional()?;
         match pin { Some(pin) => self.workflow_bundle(&pin), None => Ok(None) }
     }
@@ -237,25 +237,25 @@ impl Store {
         Ok(pin)
     }
     pub fn workflow_bundle(&self, pin: &str) -> Result<Option<Configuration>> {
-        let raw: Option<(String, String)> = self.conn().query_row(
+        let raw: Option<(String, String)> = self.read().query_row(
             "SELECT d.definition,b.adapter FROM workflow_bundles b JOIN workflow_definitions d ON d.pin=b.definition_pin WHERE b.pin=?1",
             [pin], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
         raw.map(|(definition,adapter)| {
             let definition = serde_json::from_str(&definition)?;
             let adapter: Option<AdapterConfiguration> = serde_json::from_str(&adapter)?;
-            let notifications: Option<String> = self.conn().query_row("SELECT policy FROM workflow_notification_policies WHERE bundle_pin=?1", [pin], |r| r.get(0)).optional()?;
+            let notifications: Option<String> = self.read().query_row("SELECT policy FROM workflow_notification_policies WHERE bundle_pin=?1", [pin], |r| r.get(0)).optional()?;
             let notifications: Option<NotificationPolicy> = notifications.map(|s| serde_json::from_str(&s)).transpose()?;
             if notification_configuration_pin(&definition, adapter.as_ref(), notifications.as_ref()) != pin { return Err(WorkflowError::IdentityConflict); }
             Ok(Configuration { pin:pin.into(),definition,adapter,notifications })
         }).transpose()
     }
     pub fn workflow_definition(&self, pin: &str) -> Result<Option<Definition>> {
-        let raw: Option<String> = self.conn().query_row("SELECT definition FROM workflow_definitions WHERE pin=?1", [pin], |r| r.get(0)).optional()?;
+        let raw: Option<String> = self.read().query_row("SELECT definition FROM workflow_definitions WHERE pin=?1", [pin], |r| r.get(0)).optional()?;
         raw.map(|r| serde_json::from_str(&r).map_err(Into::into)).transpose()
     }
     /// Called before any current-state validation; identity includes authenticated principal.
     pub fn workflow_wire_receipt(&self, workspace: &str, id: &str, payload: &str) -> Result<Option<Receipt>> {
-        cached(&self.conn(), workspace, id, payload)
+        cached(&self.read(), workspace, id, payload)
     }
     pub fn workflow_wire_write(&self, workspace: &str, id: &str, payload: &str, write: Write<'_>) -> Result<Receipt> {
         self.workflow_wire_write_by(workspace, id, payload, None, write)

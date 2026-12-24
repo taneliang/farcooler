@@ -115,7 +115,7 @@ impl Store {
     /// The devices `handle`'s devices enrolled that no member is bound to,
     /// sorted: what removing them revokes beside their own.
     pub fn unbound_enrolled_by(&self, handle: &str) -> Result<Vec<String>> {
-        unbound_enrolled_in(&self.conn(), handle)
+        unbound_enrolled_in(&self.read(), handle)
     }
 
     /// Whether `client_id` reads as the owner's device: bound to no member

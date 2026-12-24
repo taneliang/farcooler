@@ -67,7 +67,7 @@ impl Store {
     /// The cleanups that left something running, newest first. One known by its processes is returned however old it
     /// is, since the caller can look for them. Any other is returned only if it was recorded at `since_ms` or later.
     pub fn workflow_unfinished_cleanups(&self, since_ms: i64) -> Result<Vec<UnfinishedCleanup>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT i.workspace, t.key, n.at, n.body, json_extract(n.extra, '$.cleanup_left')
              FROM workflow_owned_items i JOIN tasks t ON t.id=i.task_id

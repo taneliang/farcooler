@@ -67,7 +67,7 @@ pub(crate) fn prioritize_board_tasks(tx: &rusqlite::Transaction<'_>, workspace: 
 impl Store {
     /// The board's order by key, without loading card bodies or workflow state.
     pub fn board_task_keys(&self, workspace: Uuid) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(&format!(
             "SELECT key FROM tasks {BOARD_ORDER_JOIN} WHERE workspace_id = ?1 ORDER BY {BOARD_ORDER}"
         )).map_err(map_err)?;

@@ -293,6 +293,10 @@ pub async fn move_state(request: MoveRequest) -> Result<MoveReport, String> {
         return Err("farcooler.db-journal is next to the database: it was copied while the runner was writing. \
             Stop the old runner and copy farcooler.db again.".into());
     }
+    if std::fs::metadata(root.join("farcooler.db-wal")).is_ok_and(|m| m.len() > 0) {
+        return Err("farcooler.db-wal is next to the database: the old runner hadn't stopped cleanly when it was copied. \
+            Start the old runner, stop it, and copy farcooler.db again.".into());
+    }
     let _daemon = hold(&root.join("farcoolerd.lock"))?;
     let _engine = hold(&root.join("workflow").join("writer.lock"))?;
     let runs = engine_runs_at(&db).map_err(|e| format!("Couldn't read the engine's runs: {e}"))?;

@@ -231,7 +231,7 @@ impl Store {
     /// Every signature, most recently seen first: `(signature, detail,
     /// count, last_build)`. `OVERFLOW` among them once the cap was passed.
     pub fn crash_signatures(&self) -> Result<Vec<(String, String, u32, String)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare("SELECT signature, detail, count, last_build FROM crash_signatures ORDER BY last_seen DESC, signature")
             .map_err(map_err)?;

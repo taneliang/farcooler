@@ -256,7 +256,12 @@ impl Store {
     /// a repository without one. The derivation happens once, here, and is
     /// stored: renaming the repository later changes nothing.
     pub fn ensure_main_workspace(&self, repository: Uuid) -> Result<Workspace> {
-        {
+        // A read first, and a write only where there is none yet, so asking for it waits for no commit (ov-2162).
+        let known = self.read()
+            .query_row("SELECT 1 FROM workspaces WHERE repository_id = ?1 AND is_main = 1", params![uuid_blob(repository)], |_| Ok(()))
+            .optional()
+            .map_err(map_err)?;
+        if known.is_none() {
             let mut conn = self.conn();
             let tx = conn.transaction().map_err(map_err)?;
             let existing: Option<Uuid> = tx
@@ -290,7 +295,7 @@ impl Store {
     }
 
     pub fn get_workspace(&self, id: Uuid) -> Result<Workspace> {
-        self.conn()
+        self.read()
             .query_row(
                 &format!("SELECT {WORKSPACE_COLUMNS} FROM workspaces WHERE id = ?1"),
                 params![uuid_blob(id)],
@@ -302,7 +307,7 @@ impl Store {
     /// `repository`'s Main, or `NotFound` if it has none yet (see
     /// `ensure_main_workspace`).
     pub fn main_workspace(&self, repository: Uuid) -> Result<Workspace> {
-        self.conn()
+        self.read()
             .query_row(
                 &format!(
                     "SELECT {WORKSPACE_COLUMNS} FROM workspaces WHERE repository_id = ?1 AND is_main = 1"
@@ -316,7 +321,7 @@ impl Store {
     /// Every workspace in `repository`, or on the runner, in order: grouped
     /// by repository, then Main first and the rest as they were made.
     pub fn list_workspaces(&self, repository: Option<Uuid>) -> Result<Vec<Workspace>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {WORKSPACE_COLUMNS} FROM workspaces
@@ -697,7 +702,7 @@ impl Store {
     pub fn unended_orchestrators(&self, workspace: Uuid) -> Result<Vec<Terminal>> {
         let (stopped, failed) = ended_intents();
         let ids: Vec<Uuid> = {
-            let conn = self.conn();
+            let conn = self.read();
             let mut stmt = conn
                 .prepare(&format!(
                     "SELECT id FROM terminals

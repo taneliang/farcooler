@@ -7,6 +7,9 @@ pub(super) mod publication_classes;
 pub(super) mod plan_moved_tests;
 #[cfg(test)]
 pub(super) mod plan_sections_tests;
+pub(super) mod known_reads;
+#[cfg(test)]
+pub(super) mod slow_disk_tests;
 pub(super) mod wire_commands;
 pub(super) mod wire_history;
 pub(super) mod named_tree;

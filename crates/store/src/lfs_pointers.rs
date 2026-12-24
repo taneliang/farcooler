@@ -69,16 +69,14 @@ impl Store {
 
     /// The worktree's recorded pointer paths, sorted.
     pub fn lfs_pointer_paths(&self, worktree: Uuid) -> Result<Vec<String>> {
-        let mut conn = self.conn();
-        let tx = conn.transaction().map_err(map_err)?;
-        let mut paths = pointer_paths(&tx, worktree)?;
+        let mut paths = pointer_paths(&self.read(), worktree)?;
         paths.sort();
         Ok(paths)
     }
 
     /// How many pointer paths this worktree has recorded.
     pub fn lfs_pointer_count(&self, worktree: Uuid) -> Result<u32> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT COUNT(*) FROM worktree_lfs_pointers WHERE worktree_id = ?1",
                 params![uuid_blob(worktree)],
@@ -90,7 +88,7 @@ impl Store {
     /// How many pointer paths each worktree has recorded, for the fleet.
     /// Worktrees with none are absent.
     pub fn lfs_pointer_counts(&self) -> Result<HashMap<Uuid, u32>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare("SELECT worktree_id, COUNT(*) FROM worktree_lfs_pointers GROUP BY worktree_id")
             .map_err(map_err)?;
@@ -106,7 +104,7 @@ impl Store {
     }
 }
 
-fn pointer_paths(tx: &Transaction, worktree: Uuid) -> Result<Vec<String>> {
+fn pointer_paths(tx: &rusqlite::Connection, worktree: Uuid) -> Result<Vec<String>> {
     let mut stmt = tx
         .prepare("SELECT path FROM worktree_lfs_pointers WHERE worktree_id = ?1")
         .map_err(map_err)?;

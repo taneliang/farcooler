@@ -72,7 +72,7 @@ impl Store {
 
     /// Whether `pr` has been nudged (or claimed).
     pub fn pr_nudged(&self, repo: &str, pr: u32) -> Result<bool> {
-        let conn = self.conn();
+        let conn = self.read();
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM pr_nudges WHERE repo = ?1 AND pr_number = ?2", params![repo.to_lowercase(), pr], |r| r.get(0))
             .map_err(map_err)?;

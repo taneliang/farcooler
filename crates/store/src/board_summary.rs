@@ -84,7 +84,7 @@ struct Board {
     revision: u64,
     /// `(total_changes, data_version)` at the last look: unchanged means no
     /// write happened, here or on another connection.
-    stamp: (i64, i64),
+    stamp: (u64, i64, i64),
     rows: HashMap<Uuid, (u64, SummaryRow)>,
     /// Cards that left, with when, and whether they still exist elsewhere.
     gone: HashMap<Uuid, (u64, bool)>,
@@ -98,8 +98,10 @@ impl Ledger {
     }
 }
 
-fn stamp(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
+fn stamp(conn: &crate::readers::Reading<'_>) -> rusqlite::Result<(u64, i64, i64)> {
     Ok((
+        // Both counts are the connection's own, so they say nothing beside another's.
+        conn.id(),
         conn.query_row("SELECT total_changes()", [], |r| r.get(0))?,
         conn.query_row("PRAGMA data_version", [], |r| r.get(0))?,
     ))
@@ -178,7 +180,7 @@ impl Store {
     /// connection.
     fn with_board<T>(&self, workspace: Uuid, read: impl FnOnce(&Board) -> T) -> Result<T> {
         let mut ledger = self.board_ledger.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let conn = self.conn();
+        let conn = self.read();
         let now = stamp(&conn).map_err(map_err)?;
         if ledger.boards.get(&workspace).is_none_or(|board| board.stamp != now) {
             let rows = read_rows(&conn, workspace).map_err(map_err)?;

@@ -309,6 +309,35 @@ mod tests {
         std::fs::remove_dir_all(next.parent().unwrap()).ok();
     }
 
+    /// A runner that crashed left its last commits in the log beside the file. The backup is a copy of the file alone,
+    /// so they are in it before it is taken (ov-2162).
+    #[test]
+    fn a_backup_holds_the_commits_a_crash_left_beside_the_file() {
+        let dir = farcooler_core::scratch::dir("crashed");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (running, path) = (dir.join("running.db"), dir.join("store.db"));
+        let mut conn = Connection::open(&running).unwrap();
+        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())).unwrap();
+        conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);").unwrap();
+        let tx = conn.transaction().unwrap();
+        for (m, _) in &MIGRATIONS[..19] { m(&tx).unwrap(); }
+        crate::usage::migration_0020_agent_turns(&tx).unwrap();
+        tx.execute("INSERT INTO meta (key, value) VALUES ('schema_version', '20')", []).unwrap();
+        tx.commit().unwrap();
+        // As a crash leaves them: the log whole, and nothing of it in the file.
+        for beside in ["", "-wal"] {
+            std::fs::copy(format!("{}{beside}", running.display()), format!("{}{beside}", path.display())).unwrap();
+        }
+        assert!(std::fs::metadata(dir.join("store.db-wal")).unwrap().len() > 0);
+
+        drop(Store::open_fixture(&path).unwrap());
+        // Read on its own, away from any log.
+        let alone = dir.join("alone.db");
+        std::fs::copy(dir.join("store.db.bak-v20"), &alone).unwrap();
+        assert_eq!(read_schema_version(&Connection::open(&alone).unwrap()).unwrap(), 20);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// A fresh file holding a store, with its `meta` rewritten as given, the
     /// way a newer build would have left it.
     fn database_left_by_a_newer_build(schema: u32, floor: Option<u32>) -> std::path::PathBuf {

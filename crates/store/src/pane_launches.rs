@@ -115,7 +115,7 @@ impl Store {
     /// The pane whose current launch is `launch`, or `None` when no pane's
     /// is: a retired launch, or one this runner never made.
     pub fn terminal_for_launch(&self, launch: Uuid) -> Result<Option<Uuid>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare("SELECT key FROM meta WHERE value = ?1 AND key LIKE 'pane_launch/%'")
             .map_err(map_err)?;
@@ -140,7 +140,7 @@ impl Store {
     /// Pane `terminal`'s current launch, if it has one.
     pub fn current_launch(&self, terminal: Uuid) -> Result<Option<Uuid>> {
         let launch: Option<String> = self
-            .conn()
+            .read()
             .query_row("SELECT value FROM meta WHERE key = ?1", params![key(terminal)], |r| r.get(0))
             .optional()
             .map_err(map_err)?;

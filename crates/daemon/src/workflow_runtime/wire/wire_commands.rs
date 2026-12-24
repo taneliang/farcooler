@@ -1,7 +1,8 @@
 //! Only the RPC admission seam supplies principal; the wire vocabulary has none.
 use super::*;
+use super::known_reads::StillWanted;
 use super::process_logs::LOG_PREVIEW_BYTES;
-use super::wire_history::{ListOrder::{NewestFirst, OldestFirst}, WorkflowRead, archived_value, preview, recent};
+use super::wire_history::{Earlier, ListOrder::{NewestFirst, OldestFirst}, WorkflowRead, archived_value, preview, recent};
 use farcooler_protocol::workflow_commands::{Action, MAX_BYTES};
 use farcooler_store::{workflow::{Receipt, WorkflowActor}, workflow_publication::Write};
 
@@ -9,7 +10,10 @@ use farcooler_store::{workflow::{Receipt, WorkflowActor}, workflow_publication::
 /// replaced by `HIDDEN`, and the names stay, so a member sees what a gate is given without what it is given.
 /// The definitions are left whole: their pins are checked by the apps, and they carry no environment values.
 pub(in crate::workflow_runtime) fn hide_environment(reply: &mut serde_json::Value) {
-    if let Some(adapter) = reply.pointer_mut("/configuration/adapter") { hide_adapter_environment(adapter); }
+    // The re-pinned adapter is the published one with other digests, environments and all.
+    for adapter in ["/configuration/adapter", "/repinned_adapter"] {
+        if let Some(adapter) = reply.pointer_mut(adapter) { hide_adapter_environment(adapter); }
+    }
     if let Some(history) = reply.get_mut("publication_history").and_then(|v|v.as_array_mut()) {
         for entry in history {
             if let Some(actor) = entry.get_mut("actor").and_then(|v|v.as_object_mut()) {
@@ -84,8 +88,10 @@ pub(in crate::workflow_runtime) const NO_WAIT_LINE: &str = "A ticket waits on a 
 /// Keep headroom for the protobuf envelope around a workflow reply's JSON.
 const PLAN_WORKFLOW_BYTES: usize = farcooler_protocol::MAX_CONTROL_ENVELOPE_BYTES - 1024;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum GetView {
-    Full,
+    /// With the first draft's settings for a workspace that has never published, if `suggest`.
+    Full { suggest: bool },
     Summary,
     Plan,
 }
@@ -196,14 +202,15 @@ impl Exec {
 
     /// Reads committed records, local stop receipts and the latest disk sample without driving effects.
     pub(in crate::workflow_runtime) fn read_get(&self, workspace:&str) -> Result<serde_json::Value> {
-        Ok(self.read_preview(workspace)?.value)
+        Ok(self.read_preview(workspace, &StillWanted::always())?.value)
     }
-    fn read_preview(&self, workspace:&str) -> Result<WorkflowRead> {
+    fn read_preview(&self, workspace:&str, wanted: &StillWanted) -> Result<WorkflowRead> {
         let deliveries = self.store.workflow_notice_deliveries(workspace)?;
         let (mut state, waiting) = match self.execution_snapshot(workspace)? {
             Some((state, waiting)) => (Some(state), waiting),
             None => (None, Vec::new()),
         };
+        wanted.check()?;
         let preview = match &mut state {
             Some(state) => preview(state)?,
             None => Default::default(),
@@ -230,6 +237,7 @@ impl Exec {
             "source_sequences_omitted":0});
         let fields = reply.as_object_mut().expect("a JSON object");
         fields.insert("disk_usage".into(), self.disk_usage_reply(workspace));
+        wanted.check()?;
         recent(fields, "build_cleanup", self.store.workflow_cleanups(workspace)?, OldestFirst, 96 * 1024)?;
         recent(fields, "process_logs", self.failed_process_logs(workspace, state.as_ref())?, OldestFirst, LOG_PREVIEW_BYTES)?;
         recent(fields, "publication_history", self.store.workflow_publication_history(workspace)?, NewestFirst, 32 * 1024)?;
@@ -238,41 +246,69 @@ impl Exec {
         }).collect();
         recent(fields, "notices", notices, NewestFirst, 16 * 1024)?;
         recent(fields, "notice_deliveries", deliveries, NewestFirst, 32 * 1024)?;
-        Ok(WorkflowRead { value: reply, preview })
+        Ok(WorkflowRead { value: reply, preview, earlier: None })
     }
 }
 impl CommandHandle {
-    /// A read has no receipt or reducer input, so it need not join the single writer's inbox.
-    /// SQLite, file reads and JSON construction run on a blocking worker; authority is rechecked
-    /// after the wait before any reply (including owner-only configuration values) is released.
+    /// A read has no receipt or reducer input, so it need not join the single writer's inbox. It is answered from
+    /// what is known when a new read takes longer than `known_reads::GRACE` (ov-2162), marked with `Earlier`.
+    /// Authority is rechecked after the wait before any reply (including owner-only configuration values) is released.
     pub(crate) async fn read_get(&self, admission:Admission, view:GetView) -> Result<WorkflowRead> {
         if self.is_closed() { return Err(Error::Refused("runtime inbox closed")); }
         admission.recheck().and_then(|()| admission.permits(&Action::Get)).map_err(Error::Domain)?;
-        let reader = self.reader.clone();
-        let workspace = admission.workspace();
-        if !matches!(view, GetView::Plan) && let Some(sample) = reader.refresh_disk_usage() {
-            // Let a small inventory complete for the first reply. Large inventories
-            // finish in the background, with the previous sample still available.
-            let _ = tokio::time::timeout(Duration::from_millis(200), sample).await;
-        }
-        let mut read = tokio::task::spawn_blocking(move || {
-            if matches!(view, GetView::Plan) {
-                return Ok::<_, Error>(WorkflowRead {
-                    value: reader.read_plan_get(&workspace)?,
-                    preview: Default::default(),
-                });
-            }
-            let mut read = reader.read_preview(&workspace)?;
-            if matches!(view, GetView::Summary) { read.value = summarize(read.value); }
-            Ok(read)
-        }).await.map_err(|_| Error::Refused("workflow read worker failed"))??;
+        let answer = self.known_get(admission.service(), admission.workspace(), view).await?;
         admission.recheck().and_then(|()| admission.permits(&Action::Get)).map_err(Error::Domain)?;
         if self.is_closed() { return Err(Error::Refused("runtime inbox closed")); }
+        let mut read = answer.known.read.clone();
         let value = &mut read.value;
         let epoch = value.pointer("/state/epoch").and_then(|v| v.as_u64()).unwrap_or(1);
         value["context"] = admission.context(epoch);
         if !admission.is_owner() { hide_environment(value); }
+        read.earlier = answer.age.map(|age| Earlier { as_of_ms: answer.known.as_of_ms, age_ms: age.as_millis() as u64 });
         Ok(read)
+    }
+    async fn known_get(&self, service: &std::sync::Arc<crate::service::Service>, workspace: String, view: GetView)
+        -> Result<super::known_reads::Answer<WorkflowRead>>
+    {
+        let (reader, store) = (self.reader.clone(), self.reader.store.clone());
+        let (board, service) = (workspace.clone(), service.clone());
+        self.known.get((workspace, view), move || store.writes_ended(), move |wanted| {
+            #[cfg(test)]
+            if let Some(slow) = &reader.seams.slow_read { slow(); }
+            wanted.check()?;
+            if matches!(view, GetView::Plan) {
+                return Ok(WorkflowRead { value: reader.read_plan_get(&board)?, preview: Default::default(), earlier: None });
+            }
+            if let Some(sample) = reader.refresh_disk_usage() {
+                // Let a small inventory complete for the first reply. Large inventories
+                // finish in the background, with the previous sample still available.
+                let _ = tokio::runtime::Handle::current()
+                    .block_on(async { tokio::time::timeout(Duration::from_millis(200), sample).await });
+                wanted.check()?;
+            }
+            let mut read = reader.read_preview(&board, wanted)?;
+            match view {
+                GetView::Summary => read.value = summarize(read.value),
+                GetView::Full { suggest } => if let Ok(id) = Uuid::parse_str(&board) {
+                    // It reads the pinned files, so it belongs to the read and not to each caller.
+                    wanted.check()?;
+                    read.value = crate::workflow_starter::add_to_get(&service, id, read.value, suggest);
+                },
+                GetView::Plan => {}
+            }
+            Ok(read)
+        }).await
+    }
+    /// Read every board once, so the first caller after a start is answered from what is known too.
+    pub(crate) async fn know_every_board(&self, service: &std::sync::Arc<crate::service::Service>) {
+        let Ok(boards) = self.reader.store.workflow_workspaces() else { return };
+        for board in boards {
+            for view in [GetView::Plan, GetView::Summary, GetView::Full { suggest: true }] {
+                if let Err(error) = self.known_get(service, board.clone(), view).await {
+                    tracing::debug!(%board, %error, "could not read a board's workflow at the start");
+                }
+            }
+        }
     }
     /// Read one selected bundle without loading execution state, history, or runner suggestions.
     pub(crate) async fn read_bundle(&self, admission: Admission) -> Result<String> {
@@ -743,7 +779,7 @@ mod tests {
             "context": {"capabilities": {"decision_principal": "owner"}},
             "publication_history": [{"body": "x".repeat(PLAN_WORKFLOW_BYTES)}]
         });
-        let encoded = WorkflowRead { value: reply, preview: Default::default() }
+        let encoded = WorkflowRead { value: reply, preview: Default::default(), earlier: None }
             .into_json(false).unwrap();
         assert!(encoded.len() <= PLAN_WORKFLOW_BYTES);
         let decoded: serde_json::Value = serde_json::from_str(&encoded).unwrap();
@@ -761,7 +797,7 @@ mod tests {
                 }}},
             "places": {"waiting": [{"item": "waiting", "position": 2}]}
         });
-        let encoded = WorkflowRead { value: reply, preview: Default::default() }
+        let encoded = WorkflowRead { value: reply, preview: Default::default(), earlier: None }
             .into_json(false).unwrap();
         assert!(encoded.len() <= PLAN_WORKFLOW_BYTES);
         let decoded: serde_json::Value = serde_json::from_str(&encoded).unwrap();

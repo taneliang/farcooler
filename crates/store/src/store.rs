@@ -30,14 +30,16 @@ use crate::models::{
 pub const IDEMPOTENCY_RETENTION_MILLIS: i64 = 24 * 60 * 60 * 1000;
 
 pub struct Store {
-    /// Behind a mutex so the store is `Sync`.
+    /// The one connection that writes, behind a mutex so the store is `Sync`.
     ///
     /// rusqlite's `Connection` holds its handle in a `RefCell` and is `Send`
     /// but not `Sync`. The daemon serves connections from a multi-threaded
     /// runtime and one `Service` is shared by all of them, so the store has to
     /// cross threads. A mutex is also the honest model of the thing underneath:
-    /// SQLite serializes writes regardless, and every call here is short.
-    db: std::sync::Mutex<Connection>,
+    /// SQLite serializes writes regardless. No call here is short on a busy
+    /// disk, so the daemon's reads go elsewhere: see `readers`.
+    pub(crate) db: std::sync::Mutex<Connection>,
+    pub(crate) readers: crate::readers::Readers,
     pub(crate) workflow_notice_waker: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
     pub(crate) workflow_board_listener: std::sync::Mutex<Option<crate::workflow_projection::BoardListener>>,
     pub(crate) workflow_commit_listener: std::sync::Mutex<Option<crate::workflow_projection::CommitListener>>,
@@ -48,15 +50,6 @@ pub struct Store {
 }
 
 impl Store {
-    /// The connection, locked.
-    ///
-    /// A poisoned lock means a previous caller panicked mid-query. The
-    /// connection itself is unaffected, and refusing every later request
-    /// because of one panic would turn a single bug into an outage.
-    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
     /// How much of the database the runner's one connection keeps in memory:
     /// 64 MiB, not SQLite's default 2 MiB (ov-1770). A runner's database is
     /// hundreds of megabytes (372 MB on carson), and one board's tickets did
@@ -91,14 +84,14 @@ impl Store {
     }
 
     fn on(conn: Connection) -> Store {
-        Store { db: std::sync::Mutex::new(conn), workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default() }
+        Store { db: std::sync::Mutex::new(conn), readers: Default::default(), workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default() }
     }
 
     /// This database's schema, as `read_schema` reads a file's: what
     /// `host.get` tells a client deciding whether installing its own build
     /// here would be a downgrade.
     pub fn schema(&self) -> Result<DatabaseSchema> {
-        let conn = self.conn();
+        let conn = self.read();
         Ok(DatabaseSchema {
             version: migrate::read_schema_version(&conn)?,
             compatible_down_to: migrate::read_compatible_down_to(&conn)?,
@@ -114,7 +107,7 @@ impl Store {
     }
 
     /// rusqlite's own default, put back after a migration waits longer.
-    const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+    pub(crate) const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
     fn init(conn: &mut Connection, backup_source: Option<&Path>) -> Result<()> {
         // `recursive_triggers` is not decoration: without it, task_notes's
@@ -194,7 +187,7 @@ impl Store {
     }
 
     pub fn get_repository_root(&self, id: Uuid) -> Result<RepositoryRoot> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT id, host_id, path, created_at, resource_version
                  FROM repository_roots WHERE id = ?1",
@@ -205,7 +198,7 @@ impl Store {
     }
 
     pub fn list_repository_roots(&self) -> Result<Vec<RepositoryRoot>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 "SELECT id, host_id, path, created_at, resource_version
@@ -263,7 +256,7 @@ impl Store {
     }
 
     pub fn get_repository(&self, id: Uuid) -> Result<Repository> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT id, host_id, repository_root_id, display_name, canonical_git_dir, remote_summary, resource_version
                  FROM repositories WHERE id = ?1",
@@ -274,7 +267,7 @@ impl Store {
     }
 
     pub fn list_repositories_for_root(&self, repository_root_id: Uuid) -> Result<Vec<Repository>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 "SELECT id, host_id, repository_root_id, display_name, canonical_git_dir, remote_summary, resource_version
@@ -379,7 +372,7 @@ impl Store {
     }
 
     pub fn get_worktree(&self, id: Uuid) -> Result<Worktree> {
-        self.conn()
+        self.read()
             .query_row(
                 &format!("SELECT {} FROM worktrees WHERE id = ?1", Self::WORKTREE_COLUMNS),
                 params![uuid_blob(id)],
@@ -394,7 +387,7 @@ impl Store {
     /// the sidebar's are. Hidden worktrees are left out: the user said not to
     /// see them, and that applies to a summary as much as to a list.
     pub fn list_all_worktrees(&self) -> Result<Vec<Worktree>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 // By the user's rank. This used to order by path, which was
@@ -411,7 +404,7 @@ impl Store {
     }
 
     pub fn list_worktrees_for_repository(&self, repository_id: Uuid) -> Result<Vec<Worktree>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {} FROM worktrees WHERE repository_id = ?1 {}",
@@ -436,7 +429,7 @@ impl Store {
     /// `worktrees` and `repositories` share `id`, `host_id` and
     /// `resource_version`, and a join would make `WORKTREE_COLUMNS` ambiguous.
     pub fn list_worktrees_in_order(&self) -> Result<Vec<Worktree>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {} FROM worktrees
@@ -747,7 +740,7 @@ impl Store {
     }
 
     pub fn get_terminal(&self, id: Uuid) -> Result<Terminal> {
-        self.conn()
+        self.read()
             .query_row(
                 r#"SELECT id, worktree_id, title, command_preset, intent, runtime_confirmed,
                           exit_code, exit_signal, lease_generation, epoch,
@@ -761,7 +754,7 @@ impl Store {
     }
 
     pub fn list_terminals_for_worktree(&self, worktree_id: Uuid) -> Result<Vec<Terminal>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 r#"SELECT id, worktree_id, title, command_preset, intent, runtime_confirmed,
@@ -778,7 +771,7 @@ impl Store {
     /// The terminals opened for `task` (`create_terminal_for_task`), oldest
     /// first. Any state: a caller that wants the live ones asks tmux.
     pub fn terminals_for_task(&self, task: Uuid) -> Result<Vec<Terminal>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 r#"SELECT id, worktree_id, title, command_preset, intent, runtime_confirmed,
@@ -815,7 +808,7 @@ impl Store {
     /// that here would be this layer guessing which pane a conversation belongs
     /// to; the caller refuses instead.
     pub fn terminals_with_agent_session(&self, agent_session_id: &str) -> Result<Vec<Terminal>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 r#"SELECT id, worktree_id, title, command_preset, intent, runtime_confirmed,
@@ -992,7 +985,7 @@ impl Store {
     }
 
     pub fn get_idempotency(&self, key: &str, client_id: Uuid) -> Result<Option<IdempotencyRecord>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT key, client_id, request_hash, created_at FROM idempotency
                  WHERE key = ?1 AND client_id = ?2",

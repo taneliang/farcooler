@@ -242,7 +242,7 @@ impl Store {
         live: &dyn Fn(Uuid) -> Option<bool>,
     ) -> Result<Plan> {
         let mut plan = self.plan(workspace, closed_since_ms)?;
-        let fleet = crate::plan_agents::agents_of(&self.conn(), workspace, plan.now_ms, live)?;
+        let fleet = crate::plan_agents::agents_of(&self.read(), workspace, plan.now_ms, live)?;
         plan.agents = fleet.agents;
         plan.agents_spend = fleet.spend;
         Ok(plan)
@@ -253,7 +253,7 @@ impl Store {
     /// items; one cheap query, since the runner's count is taken on every
     /// notice.
     pub fn theme_asks(&self) -> Result<HashMap<Uuid, u32>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 "SELECT workspace_id, COUNT(*) FROM board_themes
@@ -269,7 +269,7 @@ impl Store {
     /// history and don't age out: the last `SETTLED_READ_CAP` of them, or all
     /// when `closed_since_ms` is 0 or less.
     pub fn plan(&self, workspace: Uuid, closed_since_ms: i64) -> Result<Plan> {
-        let conn = self.conn();
+        let conn = self.read();
         crate::agents::board_exists(&conn, workspace)?;
         let now_ms = now_millis();
         let ws = uuid_blob(workspace);
@@ -444,7 +444,7 @@ impl Store {
             let replaced = superseded.contains(&view.landing.id);
             crate::landing_closures::settle(view, &closures, done, replaced);
         }
-        let conn = self.conn();
+        let conn = self.read();
         let mut board_counts = StatusCounts::default();
         let mut unthemed_open = 0;
         for card in statuses.values() {

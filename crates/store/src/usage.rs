@@ -429,7 +429,7 @@ impl Store {
     }
 
     fn usage_rows(&self, f: &UsageFilter) -> Result<(Vec<Row>, ModelRows)> {
-        let conn = self.conn();
+        let conn = self.read();
         let blob = |id: Option<Uuid>| id.map(uuid_blob);
         let mut stmt = conn
             .prepare(

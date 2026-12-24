@@ -76,7 +76,7 @@ impl MemberLoginPolicy {
 impl Store {
     /// This runner's policy now: off for every harness never set.
     pub fn member_login_policy(&self) -> Result<MemberLoginPolicy> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT harness, members_own FROM member_login_policy").map_err(map_err)?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))).map_err(map_err)?;
         let mut policy = MemberLoginPolicy::default();
@@ -115,7 +115,7 @@ impl Store {
 
     /// Who last set `harness`'s policy, and when: `None` for one never set.
     pub fn member_login_policy_set(&self, harness: &str) -> Result<Option<(String, i64)>> {
-        self.conn()
+        self.read()
             .query_row("SELECT set_by, set_at FROM member_login_policy WHERE harness = ?1", [harness], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()
             .map_err(map_err)

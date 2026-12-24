@@ -181,6 +181,7 @@ impl UnixListenerServer {
         self.accept(idle, move |stream| {
             let session = session.clone();
             let pid = peer_pid(&stream);
+            let gone = far_end_gone(&stream);
             async move {
                 let (mut read_half, write_half) = stream.into_split();
                 let opening = match read_opening(&mut read_half).await {
@@ -199,7 +200,14 @@ impl UnixListenerServer {
                 // caller (the Mac app, a pane) has no such log identity.
                 let device = preamble.as_ref().map(|p| (p.client.clone().unwrap_or_else(|| "-".into()), p.scope.clone()));
                 let reader = std::io::Cursor::new(buffered).chain(read_half);
-                let (cfg, handler) = match session(preamble, pid) {
+                // Off the executor: admitting a caller reads what it may do.
+                let admitted = tokio::task::spawn_blocking(move || session(preamble, pid)).await;
+                let admitted = match admitted {
+                    Ok(admitted) => admitted,
+                    Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+                    Err(_) => return,
+                };
+                let (cfg, handler) = match admitted {
                     Ok(Some(session)) => session,
                     Ok(None) => {
                         tracing::warn!("refused a session whose preamble was not admitted");
@@ -214,6 +222,9 @@ impl UnixListenerServer {
                 };
 
                 let mut conn = Connection::new(reader, write_half);
+                if let Some(gone) = gone {
+                    conn.gone_when(gone);
+                }
                 if let Some((client, scope)) = &device {
                     tracing::info!(%client, %scope, "a device session began");
                     conn.log_as(client.clone());
@@ -289,6 +300,28 @@ fn log_session_end(
     let idle_ms = idle.as_millis() as u64;
     let client_idle_ms = said.map(|s| s.idle_ms);
     tracing::info!(%client, %reason, %cause, idle_ms, client_idle_ms, "a device session ended");
+}
+
+/// Resolves once `stream`'s far end has closed both ways, which a read can't
+/// tell from one that only finished sending (ov-2162). On a second descriptor
+/// of the socket, because the two halves are owned by the reader and the
+/// writer. `None` when there's no descriptor to spare: the connection is then
+/// served without it.
+fn far_end_gone(stream: &tokio::net::UnixStream) -> Option<impl std::future::Future<Output = ()> + Send + 'static + use<>> {
+    use std::os::fd::AsFd;
+    let watched = std::os::unix::net::UnixStream::from(stream.as_fd().try_clone_to_owned().ok()?);
+    Some(async move {
+        let Ok(watched) = tokio::net::UnixStream::from_std(watched) else { return std::future::pending().await };
+        loop {
+            match watched.ready(tokio::io::Interest::WRITABLE).await {
+                Ok(ready) if ready.is_write_closed() => return,
+                Ok(_) => {}
+                Err(_) => return std::future::pending().await,
+            }
+            // Room to write is not news. Clearing it makes the next wait one for a change.
+            let _ = watched.try_io(tokio::io::Interest::WRITABLE, || Err::<(), _>(std::io::ErrorKind::WouldBlock.into()));
+        }
+    })
 }
 
 /// The process on the other end of a local connection, as the kernel says.

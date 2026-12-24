@@ -36,7 +36,7 @@ pub struct ReviewedMark {
 
 impl Store {
     pub fn review_base(&self, worktree_id: Uuid) -> Result<Option<String>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT base_ref FROM review_bases WHERE worktree_id = ?1",
                 params![uuid_blob(worktree_id)],
@@ -140,7 +140,7 @@ impl Store {
 
     /// `reader`'s last mark on a worktree's branch, if they ever made one.
     pub fn reviewed_mark_of(&self, reader: Reader, worktree_id: Uuid, branch: &str) -> Result<Option<ReviewedMark>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT head_commit, worktree_digest, gate_head, gate_index, marked_at
@@ -166,7 +166,7 @@ impl Store {
     // ---- stack parents ----
 
     pub fn stack_parent(&self, repository_id: Uuid, branch: &str) -> Result<Option<String>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT parent_branch FROM review_stack_parents
                  WHERE repository_id = ?1 AND branch = ?2",

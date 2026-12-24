@@ -124,7 +124,7 @@ impl Store {
 
     /// The oldest message held for `terminal`.
     pub fn first_compose_hold(&self, terminal: Uuid) -> Result<Option<ComposeHold>> {
-        let conn = self.conn();
+        let conn = self.read();
         let head = conn
             .query_row(
                 "SELECT seq, id, text, files, enqueued_at, claimed_at FROM compose_holds
@@ -155,14 +155,14 @@ impl Store {
 
     /// Whether any message is held for `terminal`.
     pub fn holds_compose(&self, terminal: Uuid) -> Result<bool> {
-        self.conn()
+        self.read()
             .query_row("SELECT EXISTS (SELECT 1 FROM compose_holds WHERE terminal_id = ?1)", params![uuid_blob(terminal)], |r| r.get(0))
             .map_err(map_err)
     }
 
     /// Every terminal with a message held, for a teller to resume after a restart.
     pub fn compose_hold_terminals(&self) -> Result<Vec<Uuid>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT DISTINCT terminal_id FROM compose_holds").map_err(map_err)?;
         let ids = stmt.query_map([], |r| get_uuid(r, 0)).map_err(map_err)?.collect::<rusqlite::Result<Vec<_>>>().map_err(map_err)?;
         Ok(ids)

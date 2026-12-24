@@ -395,7 +395,7 @@ impl Store {
     /// first (ov-756). A ruling reversed since is no longer kept and isn't
     /// here. What the lead's Needs You reads to say who kept what.
     pub fn member_kept_rulings_since(&self, since_ms: i64) -> Result<Vec<Ruling>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {COLS} FROM board_rulings
@@ -411,7 +411,7 @@ impl Store {
 
     /// A ruling by id.
     pub fn ruling(&self, ruling: Uuid) -> Result<Ruling> {
-        ruling_in(&self.conn(), ruling)
+        ruling_in(&self.read(), ruling)
     }
 }
 

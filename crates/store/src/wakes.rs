@@ -108,7 +108,7 @@ impl Store {
     }
 
     pub(crate) fn pending_wakes(&self, kind: WakeKind) -> Result<Vec<PendingWake>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT w.note_id, w.task_id, n.body, n.actor, w.enqueued_at, w.claimed_at, w.pasted_at, {}
@@ -276,7 +276,7 @@ impl Store {
     /// Whether any answer is waiting to be told. Cheap enough to ask every
     /// tick: an indexed probe of an almost always empty set.
     pub fn any_pending_answer_wake(&self) -> Result<bool> {
-        self.conn()
+        self.read()
             .query_row(&format!("SELECT EXISTS (SELECT 1 FROM answer_wakes w WHERE w.done_at IS NULL AND {})", crate::engine_manual::visible("w")), [], |r| r.get(0))
             .map_err(map_err)
     }

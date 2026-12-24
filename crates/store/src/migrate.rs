@@ -136,6 +136,12 @@ pub(crate) use crate::compat::{Older, read_compatible_down_to, read_meta_u32, st
 pub(crate) fn upgrade(conn: &mut Connection, backup_source: Option<&std::path::Path>) -> farcooler_core::Result<u32> {
     // Longer than the other process's backup and migration take.
     conn.busy_timeout(std::time::Duration::from_secs(60)).map_err(map_err)?;
+    // A runner that didn't stop in order left commits in the log beside the file (`Store::settle`). They go into the
+    // file first, because the backup is a copy of the file alone (ov-2162).
+    if let Some(path) = backup_source && (1..CURRENT_SCHEMA_VERSION).contains(&read_schema_version(conn)?) {
+        let kept: String = conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0)).map_err(map_err)?;
+        tracing::debug!(kept, path = %path.display(), "one file, before its backup");
+    }
     let _source; // Dropped after the transaction: see `write_checksummed_backup`.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(map_err)?;
     let found = read_schema_version(&tx)?;

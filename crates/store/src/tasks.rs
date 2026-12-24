@@ -450,7 +450,7 @@ impl Store {
     }
 
     pub fn get_task(&self, task: Uuid) -> Result<Task> {
-        self.conn()
+        self.read()
             .query_row(
                 &format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1"),
                 params![uuid_blob(task)],
@@ -463,7 +463,7 @@ impl Store {
     /// Cancelled, in the order they were filed: what `Worktree.open_tasks`
     /// carries, so a row can name its task without a board read.
     pub fn open_tasks_in_worktree(&self, worktree: Uuid) -> Result<Vec<Task>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&open_tasks_sql())
             .map_err(map_err)?;
@@ -514,7 +514,7 @@ impl Store {
     /// Ordered like `list_tasks`, for the same reason: a listing read twice
     /// reads the same both times.
     pub fn tasks_with_key(&self, repository: Option<Uuid>, key: &str) -> Result<Vec<Task>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {TASK_COLUMNS} FROM tasks
@@ -535,7 +535,7 @@ impl Store {
     /// Manual board order, with unplaced cards following in filing order.
     pub fn list_tasks(&self, scope: TaskScope, status: Option<TaskStatus>) -> Result<Vec<Task>> {
         let (within, id) = scope.clause();
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {TASK_COLUMNS} FROM tasks {BOARD_ORDER_JOIN}
@@ -799,7 +799,7 @@ impl Store {
     /// answers "why is it like this" without reading a wall of progress
     /// chatter.
     pub fn notes_for(&self, task: Uuid, kind: Option<NoteKind>) -> Result<Vec<TaskNote>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {NOTE_COLUMNS} FROM task_notes
@@ -836,7 +836,7 @@ impl Store {
         limit: usize,
         kind: Option<NoteKind>,
     ) -> Result<(Vec<TaskNote>, bool)> {
-        let conn = self.conn();
+        let conn = self.read();
         let (at, rowid): (i64, i64) = match before {
             None => (i64::MAX, i64::MAX),
             Some(note) => conn
@@ -1035,7 +1035,7 @@ impl Store {
     /// on. `rowid` orders it, so a listing read twice reads the same both
     /// times -- the same reasoning `notes_for` and `list_tasks` follow.
     pub fn blocks_for(&self, task: Uuid) -> Result<Vec<TaskBlock>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!("SELECT {BLOCK_COLUMNS} FROM task_blocks WHERE task_id = ?1 ORDER BY rowid"))
             .map_err(map_err)?;
@@ -1100,7 +1100,7 @@ impl Store {
         kind: Option<NoteKind>,
     ) -> Result<Vec<NoteHit>> {
         let pattern = format!("%{}%", escape_like(query));
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 "SELECT tn.id, tn.task_id, tn.kind, tn.actor, tn.at, tn.body, tn.extra, tn.supersedes,
@@ -1147,7 +1147,7 @@ impl Store {
     pub fn list_tasks_stale_for(&self, scope: TaskScope, threshold: Duration) -> Result<Vec<Task>> {
         let (within, id) = scope.clause();
         let cutoff = now_millis() - threshold.as_millis() as i64;
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {TASK_COLUMNS} FROM tasks

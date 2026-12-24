@@ -303,13 +303,13 @@ impl Store {
 
     /// An agent by id.
     pub fn agent(&self, id: Uuid) -> Result<Agent> {
-        agent_in(&self.conn(), id)
+        agent_in(&self.read(), id)
     }
 
     /// `workspace`'s agents, oldest first: the open ones, and with `ended` the
     /// finished ones as well.
     pub fn agents(&self, workspace: Uuid, ended: bool) -> Result<Vec<Agent>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {AGENT_COLS} FROM agents WHERE workspace_id = ?1 AND (?2 OR ended_at IS NULL)
@@ -326,7 +326,7 @@ impl Store {
     /// its agent, whatever its id (ov-872); a row with no session recorded
     /// yet is still matched.
     pub fn subagent(&self, harness: &str, id: &str, session: Option<&str>) -> Result<Option<Agent>> {
-        let conn = self.conn();
+        let conn = self.read();
         conn.query_row(
             &format!(
                 "SELECT {AGENT_COLS} FROM agents WHERE harness = ?1 AND subagent_id = ?2
@@ -343,7 +343,7 @@ impl Store {
     /// The pane working `task` now: the newest open pane agent with open work
     /// on it.
     pub fn pane_of_ticket(&self, task: Uuid) -> Result<Option<Uuid>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT a.terminal_id FROM ticket_work w JOIN agents a ON a.id = w.agent_id
                   WHERE w.task_id = ?1 AND w.ended_at IS NULL AND a.kind = 'pane' AND a.ended_at IS NULL
@@ -366,7 +366,7 @@ impl Store {
 
     /// The open agent in pane `terminal`, if one is recorded.
     pub fn pane_agent(&self, terminal: Uuid) -> Result<Option<Agent>> {
-        let conn = self.conn();
+        let conn = self.read();
         conn.query_row(
             &format!(
                 "SELECT {AGENT_COLS} FROM agents WHERE terminal_id = ?1 AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1"

@@ -145,11 +145,11 @@ impl Store {
 
     /// `board_reads`, as `reader` has read the board.
     pub fn board_reads_of(&self, reader: Reader, workspace: Uuid, now_ms: i64) -> Result<BoardReads> {
-        let mut conn = self.conn();
         // A read first, and a write only for a board's first look: a board
         // read at `read` scope takes no write lock once the row exists.
         let w = uuid_blob(workspace);
-        let known: Option<i64> = conn
+        let reading = self.read();
+        let known: Option<i64> = reading
             .query_row(
                 &format!("SELECT floor_ms FROM {} WHERE workspace_id = ?1{}", reader.floors(), reader.and_handle(2, "")),
                 params_from_iter(reader.bind(vec![&w])),
@@ -157,10 +157,13 @@ impl Store {
             )
             .optional()
             .map_err(map_err)?;
-        let tx = conn.transaction().map_err(map_err)?;
-        if known.is_none() {
-            floor_row(&tx, reader, workspace, now_ms)?;
+        if known.is_some() {
+            return load(&reading, reader, workspace);
         }
+        drop(reading);
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(map_err)?;
+        floor_row(&tx, reader, workspace, now_ms)?;
         let reads = load(&tx, reader, workspace)?;
         tx.commit().map_err(map_err)?;
         Ok(reads)
@@ -273,7 +276,7 @@ fn floor_row(tx: &Transaction, reader: Reader, workspace: Uuid, now_ms: i64) -> 
     floor_of(tx, reader, workspace)
 }
 
-fn floor_of(tx: &Transaction, reader: Reader, workspace: Uuid) -> Result<i64> {
+fn floor_of(tx: &rusqlite::Connection, reader: Reader, workspace: Uuid) -> Result<i64> {
     let w = uuid_blob(workspace);
     tx.query_row(
         &format!("SELECT floor_ms FROM {} WHERE workspace_id = ?1{}", reader.floors(), reader.and_handle(2, "")),
@@ -283,7 +286,7 @@ fn floor_of(tx: &Transaction, reader: Reader, workspace: Uuid) -> Result<i64> {
     .map_err(map_err)
 }
 
-fn load(tx: &Transaction, reader: Reader, workspace: Uuid) -> Result<BoardReads> {
+fn load(tx: &rusqlite::Connection, reader: Reader, workspace: Uuid) -> Result<BoardReads> {
     let w = uuid_blob(workspace);
     let floor_ms = floor_of(tx, reader, workspace)?;
     let mut stmt = tx

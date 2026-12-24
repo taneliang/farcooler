@@ -468,7 +468,7 @@ impl crate::Store {
         use crate::error::map_err;
         use crate::models::uuid_blob;
         use rusqlite::{OptionalExtension, params};
-        self.conn().query_row(
+        self.read().query_row(
             "SELECT message_text FROM check_in_occurrences WHERE id = ?1 AND attempt_id = ?2 AND state = 'claimed' AND message_text IS NOT NULL",
             params![uuid_blob(occurrence), uuid_blob(attempt)], |r| r.get(0),
         ).optional().map_err(map_err)
@@ -747,7 +747,7 @@ impl crate::Store {
         use crate::models::{get_uuid, uuid_blob};
         use rusqlite::{OptionalExtension, params};
 
-        let conn = self.conn();
+        let conn = self.read();
         let mut status = conn.query_row(
             concat!("SELECT s.workspace_id, s.task_id, s.generation, s.authorizer_device, s.authorizer_source, s.authorized_at, s.next_due,
                     CASE WHEN s.state = 'enabled' AND NOT ", authorizer_still_valid!(), " THEN 'suspended' ELSE s.state END,
@@ -899,7 +899,7 @@ impl crate::Store {
         use crate::models::{get_uuid, uuid_blob};
         use rusqlite::{OptionalExtension, params};
 
-        self.conn().query_row(
+        self.read().query_row(
             "SELECT rollout_path, rollout_device, rollout_inode, rollout_offset, terminal_id, thread_id, admitted_at,
                     pane_id, terminal_lease, terminal_epoch, message_text, process_id, process_started, workspace_id, tty, process_incarnation
                FROM check_in_occurrences WHERE id = ?1 AND attempt_id = ?2 AND state = 'submitted'
@@ -933,7 +933,7 @@ impl crate::Store {
         use crate::models::get_uuid;
         use rusqlite::params;
 
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT s.workspace_id FROM check_in_schedules s WHERE s.state = 'enabled' AND s.next_due <= ?1
               AND NOT EXISTS (SELECT 1 FROM check_in_occurrences o WHERE o.workspace_id = s.workspace_id
@@ -949,7 +949,7 @@ impl crate::Store {
     pub fn submitted_check_ins(&self) -> farcooler_core::Result<Vec<(uuid::Uuid, uuid::Uuid)>> {
         use crate::error::map_err;
         use crate::models::get_uuid;
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT id, attempt_id FROM check_in_occurrences WHERE state = 'submitted' AND attempt_id IS NOT NULL ORDER BY rowid",
         ).map_err(map_err)?;
@@ -961,7 +961,7 @@ impl crate::Store {
         use crate::error::map_err;
         use crate::models::get_uuid;
 
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT o.id, o.workspace_id, o.task_id, o.generation FROM check_in_occurrences o
                JOIN check_in_schedules s ON s.workspace_id = o.workspace_id
@@ -1105,7 +1105,7 @@ impl crate::Store {
     /// binding. The local socket is separately verified by its caller seat.
     pub fn is_check_in_owner_device(&self, device: &str) -> farcooler_core::Result<bool> {
         use crate::error::map_err;
-        self.conn().query_row(
+        self.read().query_row(
             "SELECT EXISTS (SELECT 1 FROM owner_devices WHERE client_id = ?1 AND state = 'confirmed')
                 AND NOT EXISTS (SELECT 1 FROM device_caps WHERE client_id = ?1)
                 AND NOT EXISTS (SELECT 1 FROM member_devices WHERE client_id = ?1)
@@ -1133,7 +1133,7 @@ impl crate::Store {
     pub fn check_in_target_holds(&self, device: Option<&str>) -> farcooler_core::Result<Vec<CheckInTargetHold>> {
         use crate::error::map_err;
         use crate::models::get_uuid;
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT token, workspace_id, terminal_id, operation, phase, process_id, process_started, created_at
                FROM check_in_target_reservations
@@ -1209,7 +1209,7 @@ impl crate::Store {
     /// first. `None` when nothing does. Runner-wide, not per workspace.
     pub fn check_in_arm_blocker(&self) -> farcooler_core::Result<Option<String>> {
         use crate::error::map_err;
-        self.conn().query_row(
+        self.read().query_row(
             "SELECT CASE
                 WHEN EXISTS (SELECT 1 FROM check_in_enter_fences) THEN 'enter_unknown'
                 WHEN EXISTS (SELECT 1 FROM check_in_cleanup_fence) THEN 'cleanup_unknown'

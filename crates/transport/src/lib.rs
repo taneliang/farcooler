@@ -123,6 +123,27 @@ pub trait Handler: Send + Sync + 'static {
         event
     }
 
+    /// `event` as this connection is told it, or `None` when it isn't: what
+    /// the connection's loop awaits, beside its requests.
+    ///
+    /// `admits` then `shape`, in place. A handler whose answer to either can
+    /// wait on something slow overrides this to ask off the executor
+    /// (ov-2162): in place, one slow answer stops every connection the thread
+    /// serves.
+    fn told(
+        &self,
+        event: farcooler_protocol::v1::Event,
+    ) -> impl std::future::Future<Output = Option<farcooler_protocol::v1::Event>> + Send {
+        async move { self.admits(&event).then(|| self.shape(event)) }
+    }
+
+    /// Whether a running request for `method` is dropped once its caller has
+    /// gone (ov-2162). Only for a read: what was started is otherwise finished
+    /// whoever is listening, so nothing is left half done.
+    fn ends_with_its_caller(&self, _method: &str) -> bool {
+        false
+    }
+
     /// Events addressed to THIS connection, if the handler produces any.
     ///
     /// The pair to `events` above, and deliberately not the same channel. A

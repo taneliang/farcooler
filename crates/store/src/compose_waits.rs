@@ -59,7 +59,7 @@ impl Store {
 
     /// Every wait kept, oldest first.
     pub fn compose_waits(&self) -> Result<Vec<ComposeWait>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT id, terminal_id, wait, kept_at FROM compose_waits ORDER BY kept_at, rowid").map_err(map_err)?;
         let rows = stmt
             .query_map([], |r| Ok(ComposeWait { id: get_uuid(r, 0)?, terminal: get_uuid(r, 1)?, wait: r.get(2)?, kept_at: r.get(3)? }))

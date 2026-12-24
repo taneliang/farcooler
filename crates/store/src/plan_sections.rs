@@ -56,7 +56,7 @@ pub struct Initiative {
 impl Store {
     /// The board's tickets in To Do, In Progress, In Review and Needs Decision, in board order.
     pub fn open_tickets(&self, workspace: Uuid) -> Result<Vec<OpenTicket>> {
-        let conn = self.conn();
+        let conn = self.read();
         crate::agents::board_exists(&conn, workspace)?;
         let mut blocks = blocked_by(&conn, workspace)?;
         let mut stmt = conn
@@ -93,7 +93,7 @@ impl Store {
 
     /// The board's initiatives that aren't done or dropped: the active ones first, each in the owner's order.
     pub fn live_initiatives(&self, workspace: Uuid) -> Result<Vec<Initiative>> {
-        let conn = self.conn();
+        let conn = self.read();
         crate::agents::board_exists(&conn, workspace)?;
         let mut counts: HashMap<Uuid, StatusCounts> = HashMap::new();
         {
@@ -154,12 +154,12 @@ impl Store {
 
     /// The newest `limit` of the board's standing rulings, and how many stand in all.
     pub fn standing_rulings(&self, workspace: Uuid, limit: usize) -> Result<(Vec<Ruling>, usize)> {
-        rulings_standing(&self.conn(), workspace, limit)
+        rulings_standing(&self.read(), workspace, limit)
     }
 
     /// The agents at work on the board (`plan_with_agents` without the plan).
     pub fn agents_at_work(&self, workspace: Uuid, live: &dyn Fn(Uuid) -> Option<bool>) -> Result<Vec<AgentView>> {
-        Ok(crate::plan_agents::agents_of(&self.conn(), workspace, now_millis(), live)?.agents)
+        Ok(crate::plan_agents::agents_of(&self.read(), workspace, now_millis(), live)?.agents)
     }
 }
 

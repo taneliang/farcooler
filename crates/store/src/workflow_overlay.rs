@@ -235,7 +235,7 @@ impl Store {
             return Ok((Vec::new(), None));
         };
         if !state.items.values().any(is_group) && !state.archive.values().any(|a| a.group.is_some()) { return Ok((Vec::new(), None)); }
-        let conn = self.conn();
+        let conn = self.read();
         let owned: BTreeMap<String, Uuid> = {
             let mut stmt = conn
                 .prepare("SELECT item, task_id FROM workflow_owned_items WHERE workspace = ?1 AND task_id IS NOT NULL")
@@ -322,7 +322,7 @@ impl Store {
     fn landing_entries(&self, workspace: Uuid) -> Result<(Vec<(GroupLanding, crate::plan_read::LandingView)>, TicketKeys)> {
         let (groups, _) = self.workflow_groups_and_main_ci(workspace)?;
         let (ci, names) = {
-            let conn = self.conn();
+            let conn = self.read();
             let ci = crate::board_ci::ci_of(&conn, workspace)?;
             let mut stmt = conn.prepare_cached(&format!("SELECT key, title, status, ({}) FROM tasks WHERE id = ?1",
                 crate::review_rounds::ROUNDS_OF_TASK)).map_err(map_err)?;

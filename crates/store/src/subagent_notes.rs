@@ -57,7 +57,7 @@ impl Store {
 
     /// What subagent `agent_id` was called, when anything kept it.
     pub fn subagent_description(&self, agent_id: &str) -> Result<Option<String>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT description FROM subagent_descriptions WHERE agent_id = ?1",
                 params![agent_id],

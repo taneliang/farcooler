@@ -58,7 +58,7 @@ impl Store {
 
     /// How many devices `added_by` added at or after `since` milliseconds.
     pub fn added_by_since(&self, added_by: &str, since: i64) -> Result<u32> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT COUNT(*) FROM device_added_by WHERE added_by = ?1 AND added_at >= ?2",
                 params![added_by, since],
@@ -70,7 +70,7 @@ impl Store {
     /// Who added `client_id` and when, in milliseconds: `("", at)` for this
     /// runner's socket. `None` for a device enrolled before ov-838 recorded it.
     pub fn added_by_of(&self, client_id: &str) -> Result<Option<(String, i64)>> {
-        self.conn()
+        self.read()
             .query_row("SELECT added_by, added_at FROM device_added_by WHERE client_id = ?1", [client_id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()
             .map_err(map_err)
@@ -93,7 +93,7 @@ impl Store {
     /// ov-982 recorded it.
     pub fn paired_via(&self, client_id: &str) -> Result<Option<PairedVia>> {
         let said: Option<String> =
-            self.conn().query_row("SELECT value FROM meta WHERE key = ?1", [paired_via_key(client_id)], |r| r.get(0)).optional().map_err(map_err)?;
+            self.read().query_row("SELECT value FROM meta WHERE key = ?1", [paired_via_key(client_id)], |r| r.get(0)).optional().map_err(map_err)?;
         Ok(said.as_deref().and_then(PairedVia::parse))
     }
 
@@ -115,13 +115,13 @@ impl Store {
     /// The model `client_id` said at pairing, or empty.
     pub fn device_model(&self, client_id: &str) -> Result<String> {
         let said: Option<String> =
-            self.conn().query_row("SELECT value FROM meta WHERE key = ?1", [device_model_key(client_id)], |r| r.get(0)).optional().map_err(map_err)?;
+            self.read().query_row("SELECT value FROM meta WHERE key = ?1", [device_model_key(client_id)], |r| r.get(0)).optional().map_err(map_err)?;
         Ok(said.unwrap_or_default())
     }
 
     /// Every device's enroller, as `(device, added_by)`, sorted by device.
     pub fn added_by_all(&self) -> Result<Vec<(String, String)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT client_id, added_by FROM device_added_by ORDER BY client_id").map_err(map_err)?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(map_err)?;
         rows.collect::<rusqlite::Result<Vec<(String, String)>>>().map_err(map_err)

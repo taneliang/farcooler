@@ -470,6 +470,19 @@ async fn paging_restarts_on_a_changed_workflow_snapshot() {
     assert_eq!(snapshot, serde_json::from_str::<Value>(new).unwrap());
 }
 
+/// A runner whose disk is slow answers an earlier read and says how old it is, on the page and not in the snapshot.
+#[tokio::test]
+async fn an_earlier_snapshot_keeps_its_age_when_it_came_in_pages() {
+    let whole = r#"{"revision":42}"#;
+    let snapshot = read_workflow(uuid::Uuid::from_u128(7), async |_| Ok(pb::result::Value::WorkflowReply(pb::WorkflowReply {
+        schema: 1,
+        json: json!({"schema": 1, "as_of_ms": 900, "age_ms": 100, "workflow_page": {
+            "offset": 0, "next_offset": null, "digest": farcooler_workflow::digest(&whole), "chunk": whole,
+        }}).to_string(),
+    }))).await.unwrap();
+    assert_eq!(snapshot, json!({"revision": 42, "as_of_ms": 900, "age_ms": 100}));
+}
+
 /// A ticket's engine run (ov-1040) reaches the JSON the plan view reads, and is left out when the runner said nothing.
 #[test]
 fn a_ticket_s_engine_run_reaches_the_json_and_is_left_out_when_unsaid() {

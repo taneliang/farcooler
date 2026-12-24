@@ -206,17 +206,28 @@ pub fn recent() -> Option<Recent> {
     FREEZES.lock().ok()?.recent(now_ms())
 }
 
-pub fn start() {
+/// A heartbeat on `executor`, once a second.
+fn heartbeat(executor: &tokio::runtime::Handle) -> Arc<AtomicU64> {
     let beat = Arc::new(AtomicU64::new(0));
     let heartbeat = beat.clone();
-    tokio::spawn(async move {
+    executor.spawn(async move {
         loop {
             heartbeat.fetch_add(1, Ordering::Relaxed);
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     });
+    beat
+}
+
+/// Watch the executor `requests` are served on, and the one this is called on,
+/// which does the rest. A freeze of the second is logged and no more: no
+/// request waits for it (ov-2162).
+pub fn start(requests: &tokio::runtime::Handle) {
+    let beat = heartbeat(requests);
+    let work_beat = heartbeat(&tokio::runtime::Handle::current());
     if let Err(error) = std::thread::Builder::new().name("request-watchdog".into()).spawn(move || {
         let mut watch = Watch::new(Instant::now());
+        let mut work = Watch::new(Instant::now());
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let now = Instant::now();
@@ -234,6 +245,9 @@ pub fn start() {
                     FREEZES.lock().unwrap().note(freeze);
                 }
                 None => {}
+            }
+            if let Some(Seen::Ended(freeze)) = work.look(now, now_ms(), work_beat.load(Ordering::Relaxed), None) {
+                tracing::warn!(length_ms = freeze.length.as_millis(), "the runner's own work stalled; requests did not wait for it");
             }
             for (method, elapsed) in calls {
                 tracing::warn!(method, elapsed_ms = elapsed.as_millis(), "runner request still in flight");

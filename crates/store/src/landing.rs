@@ -134,7 +134,7 @@ pub(crate) fn migration_0029_workspace_landing(tx: &Transaction) -> rusqlite::Re
 impl Store {
     /// What `workspace` has said about landing. Nothing said is `Landing::default()`.
     pub fn get_landing(&self, workspace: Uuid) -> Result<Landing> {
-        let conn = self.conn();
+        let conn = self.read();
         read(&conn, workspace)
     }
 

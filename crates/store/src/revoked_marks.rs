@@ -49,7 +49,7 @@ impl Store {
 
     /// Every device still marked revoked, sorted.
     pub fn revoked_marks(&self) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT client_id FROM revoked_marks ORDER BY client_id").map_err(map_err)?;
         let rows = stmt.query_map([], |r| r.get(0)).map_err(map_err)?;
         rows.collect::<rusqlite::Result<Vec<String>>>().map_err(map_err)

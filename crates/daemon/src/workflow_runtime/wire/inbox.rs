@@ -27,6 +27,8 @@ pub struct CommandHandle {
     pub(in crate::workflow_runtime) send: mpsc::Sender<Inbox>,
     // Reads use the committed store without waiting for the effect owner or its git/cleanup work.
     pub(in crate::workflow_runtime) reader: Exec,
+    /// What `workflow.get` last read, for every caller of every connection (ov-2162).
+    pub(in crate::workflow_runtime) known: super::known_reads::KnownReads<(String, super::wire_commands::GetView), super::wire_history::WorkflowRead>,
 }
 pub(in crate::workflow_runtime) enum Authority { Controller(Uuid), Decision(Uuid, String) }
 pub(in crate::workflow_runtime) enum Inbox {

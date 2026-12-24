@@ -147,19 +147,19 @@ fn delivery(raw: DeliveryRow) -> Result<Delivery> {
 impl Store {
     /// Indexed pending queue; caller walks sequence once per real wake, not revision-zero history.
     pub fn workflow_pending_notices(&self, after: i64) -> Result<Vec<(i64, Delivery)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT sequence,payload,payload_hash,state,attempt_id,target,evidence FROM workflow_notice_outbox WHERE state='pending' AND sequence>?1 AND sequence>COALESCE((SELECT floor FROM engine_notice_eligibility WHERE singleton=1),0) ORDER BY sequence LIMIT 32")?;
         let rows = stmt.query_map([after], |r| Ok((r.get(0)?, (r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?))))?;
         rows.map(|r| { let (sequence, raw) = r?; Ok((sequence,delivery(raw)?)) }).collect()
     }
     /// Inspection is bounded; returned identities can be used for exact subsequent lookup.
     pub fn workflow_notice_deliveries(&self, workspace: &str) -> Result<Vec<Delivery>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT payload,payload_hash,state,attempt_id,target,evidence FROM workflow_notice_outbox WHERE workspace=?1 ORDER BY sequence DESC LIMIT 32")?;
         stmt.query_map([workspace],decode)?.map(|r| delivery(r?)).collect()
     }
     pub fn workflow_notice_delivery(&self, id: &str) -> Result<Option<Delivery>> {
-        self.conn().query_row("SELECT payload,payload_hash,state,attempt_id,target,evidence FROM workflow_notice_outbox WHERE id=?1",[id],decode).optional()?.map(delivery).transpose()
+        self.read().query_row("SELECT payload,payload_hash,state,attempt_id,target,evidence FROM workflow_notice_outbox WHERE id=?1",[id],decode).optional()?.map(delivery).transpose()
     }
     pub fn workflow_prepare_notice(&self, notice: &Notice, attempt: &str, target: &str) -> Result<bool> {
         if target.len()>8192 || attempt.len()>100 { return Err(WorkflowError::Oversized); }
@@ -206,7 +206,7 @@ fn target_fingerprint(conn:&rusqlite::Connection, workspace:uuid::Uuid, terminal
 }
 impl Store {
     pub fn workflow_native_target(&self, workspace:uuid::Uuid, terminal:uuid::Uuid, thread:&str) -> Result<Option<NativeTarget>> {
-        Ok(target_fingerprint(&self.conn(),workspace,terminal,thread)?.map(|fingerprint|
+        Ok(target_fingerprint(&self.read(),workspace,terminal,thread)?.map(|fingerprint|
             NativeTarget { workspace,terminal,thread:thread.into(),fingerprint }))
     }
     pub fn workflow_native_target_identity(&self, proof:&NativeTarget) -> serde_json::Value {

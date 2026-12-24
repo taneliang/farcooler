@@ -556,13 +556,13 @@ impl Store {
 
     /// A ticket's place on the line.
     pub fn ticket_line(&self, task: Uuid) -> Result<TicketLine> {
-        line_in(&self.conn(), task)
+        line_in(&self.read(), task)
     }
 
     /// Every ticket on `workspace`'s line: the plan in order, then the rest by
     /// how long they have been where they are.
     pub fn ticket_lines(&self, workspace: Uuid) -> Result<Vec<TicketLine>> {
-        lines_of(&self.conn(), workspace)
+        lines_of(&self.read(), workspace)
     }
 
     /// A theme's, a ticket's or a landing's timeline since `since_ms`, oldest
@@ -573,7 +573,7 @@ impl Store {
             LineSubject::Ticket(id) => ("task_id", id),
             LineSubject::Landing(id) => ("landing_id", id),
         };
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT id, at, actor, theme_id, task_id, landing_id, kind, body, extra FROM line_events

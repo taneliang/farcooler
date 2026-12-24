@@ -72,22 +72,21 @@ impl Rpc {
                 let full = wants(accepts::WORKFLOW_FULL);
                 let summary = wants("workflow_summary_v1") && !full;
                 let plan = !full && page.is_none() && wants(accepts::WORKFLOW_PLAN);
-                let view = if plan { GetView::Plan } else if summary { GetView::Summary } else { GetView::Full };
+                let published_only = wants("workflow_repin_v1");
+                let suggest = !published_only && (page.is_none() || full);
+                let view = if plan { GetView::Plan } else if summary { GetView::Summary } else { GetView::Full { suggest } };
                 let mut read = handle.read_get(admission, view).await.map_err(domain_error)?;
+                let earlier = read.earlier;
+                let marked = |json| match earlier { Some(earlier) => earlier.mark(json), None => json };
                 if plan {
                     let cursor = req.accepts.iter().find_map(|value| value.strip_prefix(accepts::WORKFLOW_PLAN_PAGE));
-                    return Ok(result::Value::WorkflowReply(WorkflowReply { schema: 1, json: encode_plan_get(read.value, cursor)? }));
+                    return Ok(result::Value::WorkflowReply(WorkflowReply { schema: 1, json: marked(encode_plan_get(read.value, cursor)?) }));
                 }
-                let published_only = wants("workflow_repin_v1");
                 if published_only { read.keep_publication(); }
-                if !summary {
-                    let include_suggestion = !published_only && (page.is_none() || full);
-                    read.value = crate::workflow_starter::add_to_get(svc, workspace, read.value, include_suggestion);
-                }
-                match page {
+                marked(match page {
                     Some((offset, digest)) => read.into_paged_json(offset, digest),
                     None => read.into_json(summary || full),
-                }.map_err(|_| DomainError::OperationFailed)?
+                }.map_err(|_| DomainError::OperationFailed)?)
             }
             _ => {
                 let value = handle.wire_command(admission, action).await

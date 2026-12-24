@@ -93,13 +93,13 @@ impl Store {
     /// `person`'s generation: the owner's is `""`, a member's their handle.
     /// Zero until something about them has changed.
     pub fn access_generation(&self, person: &str) -> Result<u32> {
-        let conn = self.conn();
+        let conn = self.read();
         Ok(crate::migrate::read_meta_u32(&conn, &generation_key(person))?.unwrap_or(0))
     }
 
     /// Whether any table holds something about `device`.
     pub fn device_has_rows(&self, device: &str) -> Result<bool> {
-        let conn = self.conn();
+        let conn = self.read();
         for table in DEVICE_TABLES {
             let found: bool = conn
                 .query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE client_id = ?1)"), [device], |r| r.get(0))
@@ -116,7 +116,7 @@ impl Store {
     /// older marks itself (`record_member_enrolled` unbinds and releases the id
     /// first), so only these are left over for it.
     pub fn device_has_access_rows(&self, device: &str) -> Result<bool> {
-        let conn = self.conn();
+        let conn = self.read();
         for table in ["owner_devices", "device_caps", "step_up_keys"] {
             let found: bool = conn
                 .query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE client_id = ?1)"), [device], |r| r.get(0))
@@ -131,7 +131,7 @@ impl Store {
     /// Whether `device` is bound to the runner's owner and confirmed: the
     /// positive binding, never "nobody's, so the owner's" (ov-974, B1).
     pub fn is_confirmed_owner_device(&self, device: &str) -> Result<bool> {
-        self.conn()
+        self.read()
             .query_row("SELECT EXISTS(SELECT 1 FROM owner_devices WHERE client_id = ?1 AND state = 'confirmed')", [device], |r| r.get(0))
             .map_err(map_err)
     }
@@ -258,7 +258,7 @@ impl Store {
 
     /// Every released device id.
     pub fn released_all(&self) -> Result<BTreeSet<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT client_id FROM released_devices").map_err(map_err)?;
         let rows = stmt.query_map([], |r| r.get(0)).map_err(map_err)?;
         rows.collect::<rusqlite::Result<_>>().map_err(map_err)

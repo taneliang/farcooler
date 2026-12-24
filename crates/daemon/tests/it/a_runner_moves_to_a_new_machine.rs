@@ -82,6 +82,7 @@ impl Host {
         self.stop.notify_one();
         self.server.await.unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(15), self.service.stop_workflows()).await.unwrap().unwrap();
+        self.service.store.settle().unwrap(); // the daemon's last write, too
         farcooler_tmux::reap_server(self.service.tmux.socket());
     }
 }
@@ -311,6 +312,14 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
         let refused = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: true }).await.unwrap_err();
         assert!(refused.contains("A daemon holds") && refused.contains(lock.rsplit('/').next().unwrap()), "{refused}");
     }
+
+    // So does a copy taken without the commits still in the log beside it (ov-2162).
+    let log = new_root.join("farcooler.db-wal");
+    assert!(!log.exists(), "a runner that has stopped leaves one file");
+    std::fs::write(&log, "commits").unwrap();
+    let refused = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: true }).await.unwrap_err();
+    assert!(refused.contains("farcooler.db-wal"), "{refused}");
+    std::fs::remove_file(&log).unwrap();
 
     // So does a queued run, in another copy.
     let queued = top.join("queued");

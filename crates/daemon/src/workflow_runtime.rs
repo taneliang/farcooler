@@ -213,7 +213,7 @@ impl Runtime {
     }
     pub fn command_handle(&self, controller: &Controller) -> Result<CommandHandle> {
         self.authorize(controller.instance)?;
-        Ok(CommandHandle { send: self.send.clone(), reader: self.exec.clone() })
+        Ok(CommandHandle { send: self.send.clone(), reader: self.exec.clone(), known: Default::default() })
     }
     pub fn resource(&self) -> &str { &self.resource }
     pub fn controller(&self) -> Controller { Controller { instance: self.instance } }

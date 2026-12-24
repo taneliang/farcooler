@@ -92,7 +92,7 @@ impl Store {
     /// The connectors `handle` lets their rep use, by name, sorted. Empty
     /// for a member who turned none on, and for nobody by that handle.
     pub fn member_connectors(&self, handle: &str) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt =
             conn.prepare("SELECT server FROM member_connectors WHERE handle = ?1 ORDER BY server").map_err(map_err)?;
         let rows = stmt.query_map([handle], |r| r.get(0)).map_err(map_err)?;

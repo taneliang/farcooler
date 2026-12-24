@@ -25,6 +25,7 @@ use std::time::Duration;
 use farcooler_fence::{scope_from_word, scope_word};
 use farcooler_daemon::{
     paths,
+    request_executor::on_a_thread,
     rpc::RpcFactory,
     service::Service,
     sessions::admit_preamble,
@@ -300,7 +301,11 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
         eprintln!("cannot clear the legacy landing update fence: {error}");
         1
     })?;
-    farcooler_daemon::request_watchdog::start();
+    let connections = farcooler_daemon::request_executor::start().map_err(|error| {
+        eprintln!("cannot start the threads requests are served on: {error}");
+        1
+    })?;
+    farcooler_daemon::request_watchdog::start(connections);
     service.start_workflows().map_err(|error| {
         eprintln!("cannot start workflow service: {error}"); 1
     })?;
@@ -308,6 +313,8 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // Every open card on a board with a published workflow is an engine item (ov-951, ov-962); a card made
     // later is tracked when it is made. A board with none keeps its cards as they were.
     service.track_tickets(None).await;
+
+    service.know_workflows();
 
     // This process holds the daemon lock. Claimed and submitted check-ins
     // cannot be replayed after a crash; admitted fences remain held until the
@@ -375,8 +382,9 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // One watcher for the runner, shared by every connection. Deriving activity
     // once and pushing it is the whole point: N clients must not mean N
     // processes reading the same screens.
+    // Each of the daemon's own loops runs on a thread of its own, because each reads and writes the store.
     let watcher = Watcher::new(service.clone());
-    tokio::spawn(watcher.clone().run());
+    tokio::spawn(on_a_thread(watcher.clone().run()));
     // A published workflow that pins the engine's own hook files keeps running on them across an update; when this
     // build writes them differently, the engine files the re-pin draft for a person itself (ov-1259).
     for draft in farcooler_daemon::workflow_starter::file_repin_drafts(&service, &watcher) {
@@ -385,23 +393,23 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     #[cfg(unix)]
     let (check_in_shutdown, check_in_shutdown_rx) = tokio::sync::watch::channel(false);
     #[cfg(unix)]
-    let check_in_task = tokio::spawn(watcher.clone().run_check_in_scheduler(uuid::Uuid::now_v7(), check_in_shutdown_rx));
+    let check_in_task = tokio::spawn(on_a_thread(watcher.clone().run_check_in_scheduler(uuid::Uuid::now_v7(), check_in_shutdown_rx)));
 
     // The CI watch reads GitHub Actions through `gh` for commits pushed by
     // landing groups. It runs here, outside the `--stdio` session.
-    tokio::spawn(farcooler_daemon::ci_watch::run(service.clone(), watcher.clone()));
+    tokio::spawn(on_a_thread(farcooler_daemon::ci_watch::run(service.clone(), watcher.clone())));
 
     // The PR watch (ov-312): re-reads the pull requests of lanes in review or
     // landing every minute, and reads nothing while none is.
-    tokio::spawn(farcooler_daemon::pr_watch::run(service.clone(), watcher.clone()));
+    tokio::spawn(on_a_thread(farcooler_daemon::pr_watch::run(service.clone(), watcher.clone())));
 
     // The review requests of this runner's `gh` login (ov-315): read only
     // while a board lands through pull requests.
-    tokio::spawn(farcooler_daemon::pr_review::run(service.clone(), watcher.clone()));
+    tokio::spawn(on_a_thread(farcooler_daemon::pr_review::run(service.clone(), watcher.clone())));
 
     // How each repository lands work (ov-313): re-read daily per workspace, so
     // a base branch that came to refuse direct pushes is said, never switched.
-    tokio::spawn(farcooler_daemon::landing_read::run(service.clone(), watcher.clone()));
+    tokio::spawn(on_a_thread(farcooler_daemon::landing_read::run(service.clone(), watcher.clone())));
 
     // Expire pasted images. Once at startup and hourly after that, because the
     // host this runs on is a laptop that is asleep more often than it is
@@ -417,7 +425,10 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
         }
     });
 
-    let server = UnixListenerServer::bind(&socket).map_err(|e| {
+    let server = {
+        let _on = connections.enter();
+        UnixListenerServer::bind(&socket)
+    }.map_err(|e| {
         eprintln!("cannot bind {}: {e}", socket.display());
         1
     })?;
@@ -449,8 +460,9 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     let sessions = socket_sessions(service.clone(), watcher.clone(), stop.clone());
 
     farcooler_protocol::capability::offer(farcooler_protocol::capability::LANDING_UPDATE_LOCK);
+    let mut serving = connections.spawn(async move { server.serve_with_pid(sessions).await });
     let result = tokio::select! {
-        served = server.serve_with_pid(sessions) => served.map_err(|e| {
+        served = &mut serving => served.unwrap_or_else(|e| Err(std::io::Error::other(e))).map_err(|e| {
             tracing::error!(error = %e, "listener stopped");
             1
         }),
@@ -468,7 +480,8 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // itself doesn't keep a stopping runner serving. The lock is the signal a
     // replacement waits on, and it goes with the process.
     tracing::info!(limit_s = farcooler_daemon::shutdown::LIMIT.as_secs(), "stopping: no new connections or web sessions");
-    drop(server);
+    serving.abort();
+    let _ = (&mut serving).await;
     let _ = std::fs::remove_file(&socket);
     let mut stop = farcooler_daemon::shutdown::Stop::within(farcooler_daemon::shutdown::LIMIT);
     stop.step("web sessions", web_door.shut()).await;
@@ -492,6 +505,12 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // the engine recovers its runs at the next start. Not a failed exit, which
     // a launchd job would answer by starting the runner that is being stopped.
     let result = result.and(match workflow_stop { Some(Err(_)) => Err(1), _ => Ok(()) });
+    // Last of the writes: the database goes back to its one file, for whoever copies it next.
+    let settling = service.clone();
+    let settled = tokio::task::spawn_blocking(move || settling.store.settle());
+    if let Some(Ok(Err(error))) = stop.step("database", settled).await {
+        tracing::warn!(%error, "the database's log was left beside it; the next start takes it in");
+    }
     match stop.overran() {
         Some(step) => tracing::warn!(step, "stopped at the limit"),
         None => tracing::info!("stopped"),
@@ -831,7 +850,7 @@ async fn serve_stdio_runner(selected: &paths::RuntimeSelection) -> Result<(), i3
         1
     })?;
     let stop = Arc::new(tokio::sync::Notify::new());
-    let sessions = socket_sessions(service, watcher, stop.clone());
+    let sessions = socket_sessions(service.clone(), watcher, stop.clone());
     let serve = listener.serve_until_idle(IDLE, move |preamble, pid| {
         // Preserve the first client's refusal when it names an unknown device.
         sessions(preamble, pid).ok_or(farcooler_core::DomainError::NotYours { what: "not_yours" })
@@ -847,6 +866,12 @@ async fn serve_stdio_runner(selected: &paths::RuntimeSelection) -> Result<(), i3
     drop(listener);
     watching.abort();
     let _ = watching.await;
+    // Before the socket goes, which is what says this runner is over and its lock is free.
+    let settling = tokio::task::spawn_blocking(move || service.store.settle());
+    let mut stopping = farcooler_daemon::shutdown::Stop::within(farcooler_daemon::shutdown::LIMIT);
+    if let Some(Ok(Err(error))) = stopping.step("database", settling).await {
+        tracing::warn!(%error, "the database's log was left beside it; the next start takes it in");
+    }
     let _ = std::fs::remove_file(&socket);
     result
 }

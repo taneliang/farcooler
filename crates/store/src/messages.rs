@@ -152,7 +152,7 @@ impl Store {
     pub fn message_from(&self, note: Uuid) -> Result<Option<String>> {
         use rusqlite::OptionalExtension;
         let from: Option<Option<String>> = self
-            .conn()
+            .read()
             .query_row(
                 "SELECT json_extract(extra, '$.message.from') FROM task_notes WHERE id = ?1",
                 params![uuid_blob(note)],
@@ -170,7 +170,7 @@ impl Store {
     pub fn message_in_pane(&self, note: Uuid) -> Result<bool> {
         use rusqlite::OptionalExtension;
         let said: Option<Option<bool>> = self
-            .conn()
+            .read()
             .query_row(
                 "SELECT json_extract(extra, '$.message.in_pane') FROM task_notes WHERE id = ?1",
                 params![uuid_blob(note)],
@@ -189,7 +189,7 @@ impl Store {
     /// How many messages wait for `to` (`None`: an orchestrator) on
     /// `workspace`'s board, not yet told.
     pub fn messages_waiting(&self, workspace: Uuid, to: Option<Uuid>) -> Result<u32> {
-        self.conn()
+        self.read()
             .query_row(
                 &format!("SELECT count(*) FROM message_wakes m JOIN tasks t ON t.id = m.task_id
                   WHERE m.done_at IS NULL AND t.workspace_id = ?1 AND m.to_terminal IS ?2 AND {}", crate::engine_manual::visible("m")),
@@ -202,7 +202,7 @@ impl Store {
     /// How many messages `actor` sent to `to` (`None`: an orchestrator) on
     /// `workspace`'s board since `since` (Unix milliseconds), told or not.
     pub fn messages_sent_since(&self, workspace: Uuid, actor: Actor, to: Option<Uuid>, since: i64) -> Result<u32> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT count(*) FROM message_wakes m JOIN tasks t ON t.id = m.task_id
                    JOIN task_notes n ON n.id = m.note_id
@@ -217,7 +217,7 @@ impl Store {
     /// `actor` wrote on `task` since `since`: a note, a message, a move. What
     /// a turn-end notice is skipped for (`watch::answer_wake::notices`).
     pub fn reported_since(&self, task: Uuid, actor: Actor, since: i64) -> Result<bool> {
-        self.conn()
+        self.read()
             .query_row(
                 &format!("SELECT EXISTS (SELECT 1 FROM task_notes WHERE task_id = ?1 AND actor = ?2 AND at >= ?3)
                      OR EXISTS (SELECT 1 FROM message_wakes m JOIN task_notes n ON n.id = m.note_id

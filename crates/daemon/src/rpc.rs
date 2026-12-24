@@ -232,9 +232,19 @@ pub struct RpcFactory {
     client_name: Arc<std::sync::OnceLock<String>>,
     /// The caller is an engine step's process, which gets no more than a step may ask (`step_caller`, ov-2140).
     in_a_view: bool,
+    /// Requests run on threads of their own (`request_executor`). Off in this crate's own tests, whose stand-ins are
+    /// kept per thread, unless one asks for it.
+    on_threads: bool,
 }
 
 impl RpcFactory {
+    /// Serve as the daemon does, in a test of this crate.
+    #[cfg(test)]
+    pub(crate) fn on_threads(mut self) -> Self {
+        self.on_threads = true;
+        self
+    }
+
     /// Explicit fixture embedding only; ordinary daemon construction never calls this.
     pub fn with_workflow_fixture(mut self, handle: crate::workflow_runtime::CommandHandle) -> Self {
         self.workflow = Some(handle);
@@ -326,7 +336,46 @@ impl RpcFactory {
             caller_pane: Arc::default(),
             device_vouched: Arc::default(),
             client_name: Arc::default(),
+            on_threads: !cfg!(test),
         }
+    }
+
+    async fn answer(&self, req: Request) -> Response {
+        let session = self.session.clone();
+        let compose_log = (req.method == "terminal.compose").then(|| crate::compose_log::ComposeLog::begin(
+            self.client_name.get().map(String::as_str), self.peer.client_id.as_deref()));
+        let response = async {
+            let _request = crate::request_watchdog::Request::begin(&req.method);
+            let mut rpc = Rpc::new(self.service.clone(), self.watcher.clone(), crate::person_access::live_peer(&self.service.store, &self.peer), session.clone(), self.stop.clone(), self.push.clone(), self.attachment.clone());
+            rpc.workflow = self.workflow.clone();
+            rpc.caller_pid = self.caller_pid;
+            rpc.in_a_view = self.in_a_view;
+            rpc.caller_pane = self.caller_pane.clone();
+            let vouched = self.device_vouched.clone();
+            // The one request a closed connection could still serve.
+            //
+            // `serve_connection` returns the moment a session is closed and
+            // dispatches nothing after that, so this only ever catches a
+            // request that was ALREADY in flight when the close landed —
+            // microseconds, and exactly the microseconds in which somebody is
+            // revoking a device they no longer trust. Answering it would be a
+            // call served by a device whose access had already been withdrawn.
+            if session.is_closed() {
+                return error_response(req.request_id, DomainError::AuthRequired);
+            }
+            // Before whom it says it is: a device it names, or a pane, is only its word.
+            if let Err(err) = crate::step_caller::admit(self.in_a_view, &req.method, required_scope(&req.method) == Some(Scope::Read)) {
+                return error_response(req.request_id, err);
+            }
+            if let Err(err) = crate::person_access::refuse_a_device_named_from_a_pane(&rpc.service, &rpc.peer, rpc.caller_pid, &req.method, &vouched).await {
+                return error_response(req.request_id, err);
+            }
+            rpc.handle(req).await
+        }.await;
+        if let Some(log) = compose_log {
+            log.answered(&response);
+        }
+        response
     }
 }
 
@@ -344,44 +393,36 @@ impl Handler for RpcFactory {
         }
     }
 
+    /// On a thread of its own, so a store read, a commit or a process walk in one request holds up no other
+    /// connection's (ov-2162).
     fn handle(&self, req: Request) -> impl std::future::Future<Output = Response> + Send {
-        let session = self.session.clone();
+        let this = self.clone();
         async move {
-            let compose_log = (req.method == "terminal.compose").then(|| crate::compose_log::ComposeLog::begin(
-                self.client_name.get().map(String::as_str), self.peer.client_id.as_deref()));
-            let response = async {
-                let _request = crate::request_watchdog::Request::begin(&req.method);
-                let mut rpc = Rpc::new(self.service.clone(), self.watcher.clone(), crate::person_access::live_peer(&self.service.store, &self.peer), session.clone(), self.stop.clone(), self.push.clone(), self.attachment.clone());
-                rpc.workflow = self.workflow.clone();
-                rpc.caller_pid = self.caller_pid;
-                rpc.in_a_view = self.in_a_view;
-                rpc.caller_pane = self.caller_pane.clone();
-                let vouched = self.device_vouched.clone();
-                // The one request a closed connection could still serve.
-                //
-                // `serve_connection` returns the moment a session is closed and
-                // dispatches nothing after that, so this only ever catches a
-                // request that was ALREADY in flight when the close landed —
-                // microseconds, and exactly the microseconds in which somebody is
-                // revoking a device they no longer trust. Answering it would be a
-                // call served by a device whose access had already been withdrawn.
-                if session.is_closed() {
-                    return error_response(req.request_id, DomainError::AuthRequired);
-                }
-                // Before whom it says it is: a device it names, or a pane, is only its word.
-                if let Err(err) = crate::step_caller::admit(self.in_a_view, &req.method, required_scope(&req.method) == Some(Scope::Read)) {
-                    return error_response(req.request_id, err);
-                }
-                if let Err(err) = crate::person_access::refuse_a_device_named_from_a_pane(&rpc.service, &rpc.peer, rpc.caller_pid, &req.method, &vouched).await {
-                    return error_response(req.request_id, err);
-                }
-                rpc.handle(req).await
-            }.await;
-            if let Some(log) = compose_log {
-                log.answered(&response);
+            if this.on_threads {
+                crate::request_executor::request(async move { this.answer(req).await }).await
+            } else {
+                this.answer(req).await
             }
-            response
         }
+    }
+
+    /// `admits` and `shape` read the store, so they are asked where they may wait.
+    fn told(&self, event: farcooler_protocol::v1::Event) -> impl std::future::Future<Output = Option<farcooler_protocol::v1::Event>> + Send {
+        let this = self.clone();
+        async move {
+            let ask = move |this: &Self| this.admits(&event).then(|| this.shape(event));
+            if this.on_threads {
+                crate::request_executor::on_a_thread(async move { ask(&this) }).await
+            } else {
+                ask(&this)
+            }
+        }
+    }
+
+    /// The manager and the phone ask for the workflow again once an ask of theirs has timed out, so an answer to
+    /// the first is work for nobody (ov-2162). It changes nothing: `workflow_command` gives it no other action.
+    fn ends_with_its_caller(&self, method: &str) -> bool {
+        method == "workflow.get"
     }
 
     /// Every connection is subscribed to the push stream.

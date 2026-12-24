@@ -152,7 +152,7 @@ const MIGRATED: &str = "access_migrated";
 impl Store {
     /// Whether the access migration has run.
     pub fn access_migrated(&self) -> Result<bool> {
-        let conn = self.conn();
+        let conn = self.read();
         crate::migrate::read_meta_u32(&conn, MIGRATED).map(|v| v.is_some())
     }
 
@@ -196,7 +196,7 @@ impl Store {
     /// from before the migration ran).
     pub fn member_access(&self, handle: &str) -> Result<Option<Access>> {
         let stored: Option<String> = self
-            .conn()
+            .read()
             .query_row("SELECT access FROM member_access WHERE handle = ?1", [handle], |r| r.get(0))
             .optional()
             .map_err(map_err)?;
@@ -206,13 +206,13 @@ impl Store {
     /// `device`'s stored cap, if it has one.
     pub fn device_cap(&self, device: &str) -> Result<Option<Cap>> {
         let stored: Option<String> =
-            self.conn().query_row("SELECT cap FROM device_caps WHERE client_id = ?1", [device], |r| r.get(0)).optional().map_err(map_err)?;
+            self.read().query_row("SELECT cap FROM device_caps WHERE client_id = ?1", [device], |r| r.get(0)).optional().map_err(map_err)?;
         Ok(stored.as_deref().and_then(Cap::from_stored))
     }
 
     /// Everything the access tables hold, sorted.
     pub fn stored_access(&self) -> Result<StoredAccess> {
-        let conn = self.conn();
+        let conn = self.read();
         let pairs = |sql: &str| -> Result<Vec<(String, String)>> {
             let mut stmt = conn.prepare(sql).map_err(map_err)?;
             let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(map_err)?;

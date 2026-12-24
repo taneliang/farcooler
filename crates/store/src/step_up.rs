@@ -43,7 +43,7 @@ pub struct StepUpKeyRow {
 impl Store {
     /// `device`'s step-up key, if it has one.
     pub fn step_up_key(&self, device: &str) -> Result<Option<StepUpKeyRow>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT client_id, alg, pubkey, state, registered_at, sign_count FROM step_up_keys WHERE client_id = ?1",
                 [device],
@@ -65,7 +65,7 @@ impl Store {
     /// Every device whose step-up key is trusted (ov-988: whether the owner
     /// already has one, so a first-key code has nothing left to do).
     pub fn trusted_step_up_devices(&self) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT client_id FROM step_up_keys WHERE state = 'trusted' ORDER BY client_id").map_err(map_err)?;
         let rows = stmt.query_map([], |r| r.get(0)).map_err(map_err)?;
         rows.collect::<rusqlite::Result<Vec<String>>>().map_err(map_err)
@@ -180,7 +180,7 @@ impl Store {
     pub fn step_up_vouched_by(&self, device: &str) -> Result<Option<String>> {
         let Some(key) = self.step_up_key(device)?.filter(|k| k.trusted) else { return Ok(None) };
         let said: Option<String> =
-            self.conn().query_row("SELECT value FROM meta WHERE key = ?1", [vouch_key(device)], |r| r.get(0)).optional().map_err(map_err)?;
+            self.read().query_row("SELECT value FROM meta WHERE key = ?1", [vouch_key(device)], |r| r.get(0)).optional().map_err(map_err)?;
         Ok(said.and_then(|said| said.strip_prefix(&format!("{} ", fingerprint(&key))).map(str::to_string)))
     }
 

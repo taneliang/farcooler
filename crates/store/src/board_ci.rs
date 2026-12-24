@@ -272,7 +272,7 @@ impl Store {
 
     /// One subject's last read on `workspace`'s board.
     pub fn ci_read(&self, workspace: Uuid, subject: &str) -> Result<Option<CiRead>> {
-        read_in(&self.conn(), workspace, subject)
+        read_in(&self.read(), workspace, subject)
     }
 }
 

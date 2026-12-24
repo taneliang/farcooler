@@ -127,7 +127,7 @@ impl Store {
     /// `handle`'s role. `NotFound` for nobody by that handle.
     pub fn member_role(&self, handle: &str) -> Result<Role> {
         let word: Option<String> = self
-            .conn()
+            .read()
             .query_row("SELECT role FROM members WHERE handle = ?1", [handle], |r| r.get(0))
             .optional()
             .map_err(map_err)?;
@@ -136,7 +136,7 @@ impl Store {
 
     /// Every member's role, by handle.
     pub fn member_roles(&self) -> Result<HashMap<String, Role>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT handle, role FROM members").map_err(map_err)?;
         let rows = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
@@ -172,7 +172,7 @@ impl Store {
 
     /// The people log, newest first, `limit` lines at most.
     pub fn people_events(&self, limit: u32) -> Result<Vec<PeopleEvent>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 "SELECT id, at, actor, handle, workspace_id, kind, detail FROM people_events

@@ -334,7 +334,7 @@ impl Store {
 
     /// Whether `client_id` was a member's and is nobody's now.
     pub fn device_released(&self, client_id: &str) -> Result<bool> {
-        self.conn()
+        self.read()
             .query_row("SELECT EXISTS(SELECT 1 FROM released_devices WHERE client_id = ?1)", [client_id], |r| r.get(0))
             .map_err(map_err)
     }
@@ -347,7 +347,7 @@ impl Store {
     /// never one bound to a member, whatever an older build or a hand edit
     /// left in `released_devices`. Sorted.
     pub fn released_to_sweep(&self) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 "SELECT r.client_id FROM released_devices r
@@ -364,19 +364,19 @@ impl Store {
     /// Whether any member has a rep anywhere: the cheap check before working
     /// out which pane a local caller runs in.
     pub fn any_reps(&self) -> Result<bool> {
-        self.conn().query_row("SELECT EXISTS(SELECT 1 FROM reps)", [], |r| r.get(0)).map_err(map_err)
+        self.read().query_row("SELECT EXISTS(SELECT 1 FROM reps)", [], |r| r.get(0)).map_err(map_err)
     }
 
     /// Whether this runner has any member at all: the cheap check before
     /// refusing a caller no pane walk can place (ov-649).
     pub fn any_members(&self) -> Result<bool> {
-        self.conn().query_row("SELECT EXISTS(SELECT 1 FROM members)", [], |r| r.get(0)).map_err(map_err)
+        self.read().query_row("SELECT EXISTS(SELECT 1 FROM members)", [], |r| r.get(0)).map_err(map_err)
     }
 
     /// Every member, by handle.
     pub fn members(&self) -> Result<Vec<Member>> {
         crate::read_counts::note_whole_table_read();
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 "SELECT m.handle, m.name, d.client_id, m.account, m.email FROM members m
@@ -411,7 +411,7 @@ impl Store {
     /// `handle`'s name alone, by one lookup; `None` for nobody. For a path
     /// that labels one thing and must not read every member.
     pub fn member_name(&self, handle: &str) -> Result<Option<String>> {
-        self.conn()
+        self.read()
             .query_row("SELECT name FROM members WHERE handle = ?1", [handle], |r| r.get(0))
             .optional()
             .map_err(map_err)
@@ -425,7 +425,7 @@ impl Store {
     /// Whose device `client_id` is: a member's handle, or `None` for the
     /// owner's.
     pub fn member_of_device(&self, client_id: &str) -> Result<Option<String>> {
-        self.conn()
+        self.read()
             .query_row("SELECT handle FROM member_devices WHERE client_id = ?1", [client_id], |r| r.get(0))
             .optional()
             .map_err(map_err)
@@ -433,7 +433,7 @@ impl Store {
 
     /// The member who leads `workspace`, or `None` when the owner does.
     pub fn workspace_lead(&self, workspace: Uuid) -> Result<Option<String>> {
-        self.conn()
+        self.read()
             .query_row("SELECT handle FROM workspace_leads WHERE workspace_id = ?1", [uuid_blob(workspace)], |r| r.get(0))
             .optional()
             .map_err(map_err)
@@ -469,7 +469,7 @@ impl Store {
 
     /// `handle`'s desk card in `workspace`, if one was made.
     pub fn rep_desk(&self, workspace: Uuid, handle: &str) -> Result<Option<Uuid>> {
-        self.conn()
+        self.read()
             .query_row(
                 "SELECT task_id FROM rep_desks WHERE workspace_id = ?1 AND handle = ?2",
                 params![uuid_blob(workspace), handle],
@@ -520,7 +520,7 @@ impl Store {
 
     /// Every rep `handle` has, one per workspace.
     pub fn reps_of(&self, handle: &str) -> Result<Vec<Rep>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT terminal_id, workspace_id, handle FROM reps WHERE handle = ?1").map_err(map_err)?;
         let rows = stmt
             .query_map([handle], |r| Ok(Rep { terminal: get_uuid(r, 0)?, workspace: get_uuid(r, 1)?, handle: r.get(2)? }))
@@ -531,7 +531,7 @@ impl Store {
     /// Every rep on the runner: one read for a walk that asks which panes
     /// are reps (ov-744), not one per pane.
     pub fn reps(&self) -> Result<Vec<Rep>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT terminal_id, workspace_id, handle FROM reps ORDER BY handle").map_err(map_err)?;
         let rows = stmt
             .query_map([], |r| Ok(Rep { terminal: get_uuid(r, 0)?, workspace: get_uuid(r, 1)?, handle: r.get(2)? }))
@@ -545,7 +545,7 @@ impl Store {
     }
 
     fn reps_where(&self, clause: &str, value: Vec<u8>) -> Result<Vec<Rep>> {
-        let conn = self.conn();
+        let conn = self.read();
         let sql = format!("SELECT terminal_id, workspace_id, handle FROM reps WHERE {clause} ORDER BY handle");
         let mut stmt = conn.prepare(&sql).map_err(map_err)?;
         let rows = stmt

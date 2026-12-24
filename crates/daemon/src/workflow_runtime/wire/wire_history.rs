@@ -32,7 +32,7 @@ fn spend(budget: &mut usize, value: &impl Serialize) -> Result<bool> {
     Ok(false)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::workflow_runtime) struct Preview {
     pub groups_omitted: usize,
     pub archive_omitted: usize,
@@ -103,9 +103,31 @@ pub(in crate::workflow_runtime) fn preview(state: &mut State) -> Result<Preview>
     Ok(preview)
 }
 
+#[derive(Clone)]
 pub(crate) struct WorkflowRead {
     pub(crate) value: Value,
     pub(in crate::workflow_runtime) preview: Preview,
+    /// Set when this is an earlier read, answered because a new one is taking long (ov-2162).
+    pub(crate) earlier: Option<Earlier>,
+}
+
+/// When an earlier read was taken, by the runner's clock, and how old it is now.
+#[derive(Clone, Copy)]
+pub(crate) struct Earlier {
+    pub(crate) as_of_ms: i64,
+    pub(crate) age_ms: u64,
+}
+
+impl Earlier {
+    /// Say so on `reply`, a whole JSON object. It goes on the finished reply, a page's envelope included, because the
+    /// pages of one snapshot are matched by its digest and the age is different for each.
+    pub(crate) fn mark(self, mut reply: String) -> String {
+        if reply.pop() == Some('}') {
+            let comma = if reply == "{" { "" } else { "," };
+            reply.push_str(&format!("{comma}\"as_of_ms\":{},\"age_ms\":{}}}", self.as_of_ms, self.age_ms));
+        }
+        reply
+    }
 }
 
 fn omitted(reply: &mut Value, field: &str, count: usize) {
@@ -118,7 +140,8 @@ impl WorkflowRead {
     /// Re-pin reads only the published workflow.
     pub(crate) fn keep_publication(&mut self) {
         if let Some(fields) = self.value.as_object_mut() {
-            fields.retain(|key, _| matches!(key.as_str(), "schema" | "configuration" | "context"));
+            fields.retain(|key, _| matches!(key.as_str(), "schema" | "configuration" | "context"
+                | "engine_codex_hooks" | "repinned_adapter" | "repinned_definition"));
         }
     }
 
@@ -413,7 +436,7 @@ mod tests {
             "state": {"items":{"ticket":live}, "epoch":1, "revision":42, "source_sequences":{"wire:owner":4}},
             "process_logs":[{"tail":"x".repeat(140 * 1024)}], "process_logs_omitted":9
         });
-        let encoded = WorkflowRead { value, preview: Preview::default() }.into_json(false).unwrap();
+        let encoded = WorkflowRead { value, preview: Preview::default(), earlier: None }.into_json(false).unwrap();
         assert!(encoded.len() < farcooler_protocol::MAX_CONTROL_ENVELOPE_BYTES);
         let read: Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(read["process_logs_omitted"], 10);
@@ -433,7 +456,7 @@ mod tests {
                 groups: vec!["group".into()],
                 ..Preview::default()
             };
-            let encoded = WorkflowRead { value: value.clone(), preview }.into_json(script_read).unwrap();
+            let encoded = WorkflowRead { value: value.clone(), preview, earlier: None }.into_json(script_read).unwrap();
             let read: Value = serde_json::from_str(&encoded).unwrap();
             assert_eq!(read["landing_groups_omitted"], 1);
             assert!(read["state"]["items"].get("group").is_none());

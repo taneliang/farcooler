@@ -39,7 +39,7 @@ impl Store {
     /// or replaced owner is never evidence of quiescence; the runtime decides what an `uncertain`
     /// owner's run means (ov-1516).
     pub fn workflow_cleanup_owner_state(&self, effect: &CleanupEffect, owner: &str) -> Result<Option<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         Ok(conn.query_row("SELECT dispatch_state FROM workflow_outbox
             WHERE workspace=?1 AND id=?2 AND (active=0 OR dispatch_state='uncertain')",
             params![effect.workspace, owner], |r| r.get(0)).optional()?)
@@ -82,7 +82,7 @@ impl Store {
 
     /// Read recorded landing holds without decoding unrelated cleanup history.
     pub fn workflow_landing_tree_holds(&self, workspace: &str) -> Result<Vec<(String, CleanupResult)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT json_extract(payload,'$.item'),result FROM engine_build_cleanup
             WHERE workspace=?1 AND json_type(result,'$.retained_tree')='object' ORDER BY rowid DESC")?;
         let rows = stmt.query_map([workspace], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
@@ -94,7 +94,7 @@ impl Store {
 
     /// Every output directory a pending cleanup still names, across all boards.
     pub fn workflow_pending_output_paths(&self) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT json_extract(payload,'$.directory.path') FROM engine_build_cleanup
             WHERE json_extract(payload,'$.directory.path') IS NOT NULL
             AND (result IS NULL OR json_extract(result,'$.retry')=1)")?;
@@ -102,7 +102,7 @@ impl Store {
     }
 
     fn read_workflow_cleanups(&self, workspace: &str, pending_only: bool) -> Result<Vec<CleanupRecord>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT payload,result FROM engine_build_cleanup WHERE workspace=?1
             AND (NOT ?2 OR result IS NULL OR json_extract(result,'$.retry')=1) ORDER BY rowid")?;
         let rows = stmt.query_map(params![workspace, pending_only], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
@@ -112,7 +112,7 @@ impl Store {
     }
 
     pub fn workflow_unsettled_writers(&self, workspace: &str) -> Result<Vec<farcooler_workflow::Effect>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT payload FROM workflow_outbox WHERE workspace=?1
             AND dispatch_state IN ('admitted','uncertain') AND json_type(payload,'$.kind.Execute') IS NOT NULL")?;
         let rows = stmt.query_map([workspace], |r| r.get::<_, String>(0))?;
@@ -121,7 +121,7 @@ impl Store {
     /// Every worktree a run was provisioned with, whatever became of the run. The outbox is never pruned. Which of them
     /// a run made, and didn't find there, isn't in it.
     pub fn workflow_provisioned_trees(&self) -> Result<Vec<ProvisionedTree>> {
-        let conn = self.conn();
+        let conn = self.read();
         // The LIKE spares parsing the payloads of every other step.
         let mut stmt = conn.prepare("SELECT o.workspace,o.payload,t.status,t.status_since FROM workflow_outbox o
             LEFT JOIN workflow_owned_items w ON w.workspace=o.workspace AND w.item=json_extract(o.payload,'$.item')
@@ -139,7 +139,7 @@ impl Store {
 
     /// The build folders the workflow published for this item, as its last cleanup recorded them.
     pub fn workflow_published_build_folders(&self, workspace: &str, item: &str) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let payload: Option<String> = conn.query_row("SELECT payload FROM engine_build_cleanup WHERE workspace=?1
             AND json_extract(payload,'$.item')=?2 AND json_extract(payload,'$.directory') IS NULL ORDER BY rowid DESC LIMIT 1",
             params![workspace, item], |r| r.get(0)).optional()?;
@@ -148,7 +148,7 @@ impl Store {
 
     /// The key of a ticket still open that names this worktree, on its card or its line.
     pub fn open_ticket_naming_worktree(&self, worktree: uuid::Uuid) -> Result<Option<String>> {
-        Ok(self.conn().query_row("SELECT key FROM tasks t WHERE status NOT IN ('done','cancelled') AND (worktree_id=?1
+        Ok(self.read().query_row("SELECT key FROM tasks t WHERE status NOT IN ('done','cancelled') AND (worktree_id=?1
             OR EXISTS(SELECT 1 FROM ticket_lines l WHERE l.task_id=t.id AND l.worktree_id=?1)) LIMIT 1",
             [crate::models::uuid_blob(worktree)], |r| r.get(0)).optional()?)
     }

@@ -78,6 +78,7 @@ pub mod proc_cwd;
 pub mod proc_table;
 pub mod relay_proof;
 mod process_reads;
+pub mod request_executor;
 pub mod request_watchdog;
 pub mod push;
 pub mod read_only_folders;

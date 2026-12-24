@@ -151,21 +151,21 @@ impl Store {
     /// store with no boards at all: a real one always has Main, and a runtime opened alone has none to compare with.
     pub fn workflow_board_deleted(&self, workspace: &str) -> Result<bool> {
         let Ok(id) = workspace.parse::<uuid::Uuid>() else { return Ok(false) };
-        let conn = self.conn();
+        let conn = self.read();
         let boards: i64 = conn.query_row("SELECT count(*) FROM workspaces", [], |r| r.get(0))?;
         let found: Option<i64> = conn.query_row("SELECT 1 FROM workspaces WHERE id = ?1", [crate::models::uuid_blob(id)], |r| r.get(0)).optional()?;
         Ok(boards > 0 && found.is_none())
     }
     /// Recovery discovers persisted aggregates without a connected controller.
     pub fn workflow_workspaces(&self) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT workspace FROM workflow_states ORDER BY workspace")?;
         Ok(stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Published constraints apply even before a board has its first tracked ticket or run.
     pub fn workflow_scheduling_workspaces(&self) -> Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT workspace FROM workflow_states
             UNION SELECT workspace FROM workflow_bundle_selections ORDER BY workspace")?;
         Ok(stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
@@ -174,41 +174,40 @@ impl Store {
     /// Recover the runner-wide load gap from accepted starts, even after completion or archival.
     /// Events contain only accepted commands, so a refused start cannot postpone admission.
     pub fn workflow_last_automatic_start_ms(&self) -> Result<Option<i64>> {
-        Ok(self.conn().query_row("SELECT max(json_extract(payload, '$.now_ms')) FROM workflow_events
+        Ok(self.read().query_row("SELECT max(json_extract(payload, '$.now_ms')) FROM workflow_events
             WHERE json_extract(payload, '$.source') = 'runtime'
             AND json_type(payload, '$.command.Start') = 'object'", [], |r| r.get(0))?)
     }
 
     /// Cheap cache invalidation without loading the aggregate JSON.
     pub fn workflow_state_revision(&self, workspace: &str) -> Result<Option<u64>> {
-        Ok(self.conn().query_row("SELECT revision FROM workflow_states WHERE workspace=?1", [workspace], |r| r.get(0)).optional()?)
+        Ok(self.read().query_row("SELECT revision FROM workflow_states WHERE workspace=?1", [workspace], |r| r.get(0)).optional()?)
     }
     /// Only needed when classifying a changed board without a start policy. Tracker-only boards can be skipped.
     pub fn workflow_has_runs(&self, workspace: &str) -> Result<bool> {
-        Ok(self.conn().query_row("SELECT EXISTS(SELECT 1 FROM workflow_states s, json_each(s.state, '$.items') i
+        Ok(self.read().query_row("SELECT EXISTS(SELECT 1 FROM workflow_states s, json_each(s.state, '$.items') i
             WHERE s.workspace=?1 AND json_extract(i.value, '$.definition.source') != ?2)",
             params![workspace, farcooler_workflow::TICKET_SOURCE], |r| r.get(0))?)
     }
 
     /// Confirmed red CI holds for the runner's shared landing targets.
     pub fn workflow_landing_holds(&self) -> Result<BTreeMap<String, String>> {
-        landing_ci::holds(&self.conn(), None)
+        landing_ci::holds(&self.read(), None)
     }
 
     /// The landing targets whose latest verdict is red, for the runner to read their CI again (ov-1618).
     pub fn workflow_red_mains(&self) -> Result<Vec<RedMain>> {
-        landing_ci::red_mains(&self.conn())
+        landing_ci::red_mains(&self.read())
     }
 
     /// Whether a main CI including `sha`, which `workspace` pushed, has since passed (ov-1958).
     pub fn workflow_green_since(&self, workspace: &str, sha: &str) -> Result<bool> {
-        landing_ci::green_since(&self.conn(), workspace, sha)
+        landing_ci::green_since(&self.read(), workspace, sha)
     }
 
     /// Check the hold and the fix mark against the same snapshot before a push.
     pub fn workflow_landing_held(&self, workspace: &str, item: &str, resource: &str) -> Result<bool> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
+        let tx = self.read();
         let state: String = tx.query_row("SELECT state FROM workflow_states WHERE workspace = ?1",
             [workspace], |row| row.get(0))?;
         let state: State = serde_json::from_str(&state)?;
@@ -220,11 +219,11 @@ impl Store {
 
     /// The board and ticket currently marked as the red-main fix on this runner.
     pub fn workflow_red_main_fix(&self) -> Result<Option<(String, String)>> {
-        red_main_fix(&self.conn())
+        red_main_fix(&self.read())
     }
 
     pub fn workflow_state(&self, workspace: &str) -> Result<Option<State>> {
-        let raw: Option<String> = self.conn().query_row(
+        let raw: Option<String> = self.read().query_row(
             "SELECT state FROM workflow_states WHERE workspace = ?1", [workspace], |r| r.get(0),
         ).optional()?;
         raw.map(|s| serde_json::from_str(&s)).transpose().map_err(Into::into)
@@ -254,7 +253,7 @@ impl Store {
                 AND json_extract(i.value, '$.group_of') IS NOT NULL)")
     }
     fn workflow_failures_where(&self, prefix: &str, matches: &str) -> Result<Vec<WorkflowFailure>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(&format!(
             "SELECT s.workspace, i.key, COALESCE(json_extract(i.value, '$.limit_stop.since_ms'),
                         json_extract(i.value, '$.since_ms'), 0),
@@ -279,20 +278,20 @@ impl Store {
     }
     /// The card a run's item is, if it is one (a standalone item has none).
     pub fn workflow_item_task(&self, workspace: &str, item: &str) -> Result<Option<uuid::Uuid>> {
-        let raw: Option<Option<Vec<u8>>> = self.conn().query_row(
+        let raw: Option<Option<Vec<u8>>> = self.read().query_row(
             "SELECT task_id FROM workflow_owned_items WHERE workspace = ?1 AND item = ?2", [workspace, item], |r| r.get(0),
         ).optional()?;
         Ok(raw.flatten().and_then(|b| uuid::Uuid::from_slice(&b).ok()))
     }
     /// The workspace and item of the run a card is, if the engine owns it (`workflow_item_task` the other way).
     pub fn workflow_item_of_task(&self, task: uuid::Uuid) -> Result<Option<(String, String)>> {
-        Ok(self.conn().query_row(
+        Ok(self.read().query_row(
             "SELECT workspace, item FROM workflow_owned_items WHERE task_id = ?1", [task.as_bytes().as_slice()], |r| Ok((r.get(0)?, r.get(1)?)),
         ).optional()?)
     }
     /// The last refused send-back for each current run. Old requests stay in their immutable receipts.
     pub fn workflow_send_back_refusals(&self, state: &State) -> Result<std::collections::BTreeMap<String, String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT payload, receipt FROM workflow_wire_receipts
              WHERE workspace = ?1 AND json_type(receipt, '$.result.Err.SendBackRefused') = 'text'
@@ -315,7 +314,7 @@ impl Store {
         Ok(reasons)
     }
     pub fn workflow_events(&self, workspace: &str) -> Result<Vec<Input>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT payload FROM workflow_events WHERE workspace = ?1 ORDER BY revision")?;
         let rows = stmt.query_map([workspace], |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
@@ -323,11 +322,11 @@ impl Store {
     /// A command's stored receipt by its id, as a failure reason cites it (ov-1593): the command, then its receipt,
     /// both JSON. `None` when this workspace has none by that id.
     pub fn workflow_stored_receipt(&self, workspace: &str, id: &str) -> Result<Option<(String, String)>> {
-        Ok(self.conn().query_row("SELECT payload, receipt FROM workflow_receipts WHERE workspace = ?1 AND id = ?2",
+        Ok(self.read().query_row("SELECT payload, receipt FROM workflow_receipts WHERE workspace = ?1 AND id = ?2",
             params![workspace, id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
     }
     pub fn workflow_notices(&self, workspace: &str, after_revision: u64) -> Result<Vec<WorkflowNotice>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare(
             "SELECT revision, notices FROM workflow_events WHERE workspace = ?1 AND revision > ?2 ORDER BY revision"
         )?;
@@ -385,7 +384,7 @@ impl Store {
 
     fn read_outbox(&self, filter: &str, params: impl rusqlite::Params) -> Result<Vec<StoredEffect>> {
         let raw = {
-            let conn = self.conn();
+            let conn = self.read();
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT payload, active, dispatch_state, resource_generation, lease_until FROM workflow_outbox WHERE {filter} ORDER BY revision, id"
             ))?;

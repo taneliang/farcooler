@@ -2146,6 +2146,7 @@ impl Service {
     async fn open_with(root: PathBuf, open: fn(&Path) -> Result<Store>) -> Result<Self> {
         let install_id = paths::load_or_create_install_id_in(&root)?;
         let store = Arc::new(open(&root.join(DATABASE))?);
+        store.read_beside_writes();
 
         // Where the runner's git may write, whatever a worktree says its repository is.
         for root in store.list_repository_roots()? {

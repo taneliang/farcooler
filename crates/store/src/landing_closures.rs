@@ -109,12 +109,12 @@ pub(crate) fn settle(view: &mut LandingView, closures: &HashMap<Uuid, Closure>, 
 impl Store {
     /// The newest closure of each landing closed on `workspace`.
     pub(crate) fn landing_closures_on(&self, workspace: Uuid) -> Result<HashMap<Uuid, Closure>> {
-        Ok(closures_where(&self.conn(), "workspace_id", workspace)?.into_iter().map(|c| (c.landing_id, c)).collect())
+        Ok(closures_where(&self.read(), "workspace_id", workspace)?.into_iter().map(|c| (c.landing_id, c)).collect())
     }
 
     /// A landing's closures, oldest first.
     pub fn landing_closures(&self, landing: Uuid) -> Result<Vec<Closure>> {
-        closures_where(&self.conn(), "landing_id", landing)
+        closures_where(&self.read(), "landing_id", landing)
     }
 
     /// Close `landing` on `workspace`'s board, which must read Red or Stalled

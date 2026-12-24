@@ -539,7 +539,7 @@ impl Store {
 
     /// The cards last named for `workspace`'s build line, with a run or without (ov-1914).
     pub fn manual_build_line(&self, workspace: Uuid) -> Result<std::collections::HashSet<Uuid>> {
-        let named: Option<String> = self.conn()
+        let named: Option<String> = self.read()
             .query_row("SELECT value FROM meta WHERE key = ?1", [build_line_key(workspace)], |r| r.get(0))
             .optional().map_err(map_err)?;
         Ok(named.iter().flat_map(|list| list.split(',')).filter_map(|id| Uuid::parse_str(id).ok()).collect())
@@ -548,7 +548,7 @@ impl Store {
     /// The earliest time a held task is due, if any task is held until one. A card the engine owns is not
     /// waited for, unless it is a ticket with no run: that one's hold is its own note (ov-962).
     pub fn next_hold_due(&self) -> Result<Option<i64>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn
             .prepare(
                 "SELECT id, wait_until, status FROM tasks WHERE wait_kind = 'until' AND status IN ('backlog', 'todo')
@@ -612,7 +612,7 @@ impl Store {
     /// line's position and who is ahead, the unfinished tasks each is
     /// blocked on, and its subagents.
     pub fn task_facts(&self, tasks: &[Task]) -> Result<Vec<TaskFacts>> {
-        let conn = self.conn();
+        let conn = self.read();
         // One read transaction for every ticket's statements (ov-1770). Outside one, each of the three statements a
         // ticket takes opened its own: a shared lock, a hot-journal check and an unlock, about half of a
         // 1,900-ticket board's `task.list` in a profile. Read-only, so dropping it unended is a rollback of nothing.
@@ -653,7 +653,7 @@ impl Store {
     /// finishes, or comes back.
     pub fn dependents_of(&self, task: Uuid) -> Result<Vec<Task>> {
         let ids: Vec<Uuid> = {
-            let conn = self.conn();
+            let conn = self.read();
             let mut stmt =
                 conn.prepare("SELECT task_id FROM task_blocks WHERE blocked_by = ?1 ORDER BY rowid").map_err(map_err)?;
             let rows = stmt.query_map(params![uuid_blob(task)], |r| get_uuid(r, 0)).map_err(map_err)?;

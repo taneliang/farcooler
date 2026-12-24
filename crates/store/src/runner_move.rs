@@ -430,13 +430,13 @@ impl Store {
 
     /// `plan_paths` on this store, read only.
     pub fn plan_paths(&self, prefixes: &Prefixes) -> crate::workflow::Result<PathPlan> {
-        plan_paths(&self.conn(), prefixes)
+        plan_paths(&self.read(), prefixes)
     }
 
     /// The prefixes of the move that published `pin` for `workspace`, if a move did: what its `runner move` receipt
     /// records. The engine reads them to tell a moved publication from a changed one (ov-1700).
     pub fn runner_move_prefixes(&self, workspace: &str, pin: &str) -> crate::workflow::Result<Option<Prefixes>> {
-        let raw: Option<String> = self.conn().query_row(
+        let raw: Option<String> = self.read().query_row(
             "SELECT payload FROM workflow_wire_receipts WHERE workspace = ?1 AND id = ?2",
             [workspace, &format!("runner-move:{pin}")], |r| r.get(0)).optional()?;
         let Some(raw) = raw else { return Ok(None) };
@@ -447,18 +447,18 @@ impl Store {
     }
 
     /// `engine_runs` on this store.
-    pub fn engine_runs(&self) -> crate::workflow::Result<EngineRuns> { engine_runs(&self.conn()) }
+    pub fn engine_runs(&self) -> crate::workflow::Result<EngineRuns> { engine_runs(&self.read()) }
 
     /// A workspace's name, for the report.
     pub fn workspace_name(&self, workspace: &str) -> Option<String> {
         let id = uuid::Uuid::parse_str(workspace).ok()?;
-        self.conn().query_row("SELECT name FROM workspaces WHERE id = ?1", [id.as_bytes().as_slice()], |r| r.get(0))
+        self.read().query_row("SELECT name FROM workspaces WHERE id = ?1", [id.as_bytes().as_slice()], |r| r.get(0))
             .optional().ok().flatten()
     }
 
     /// Each workspace with a selected workflow, by id.
     pub fn workflow_selections(&self) -> crate::workflow::Result<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT workspace FROM workflow_bundle_selections ORDER BY workspace")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)

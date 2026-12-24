@@ -36,6 +36,7 @@ mod lane_migrations;
 mod line_migration;
 pub mod lfs_pointers;
 mod migrate;
+mod readers;
 pub mod read_counts;
 pub mod plan;
 pub mod plan_read;
@@ -114,7 +115,7 @@ impl Store {
     /// Open cards no run owns: (workspace, key, column), for the engine to track (ov-951). Only a board
     /// with a published workflow is tracked; a board without one keeps its cards as they always were (ov-962).
     pub fn untracked_tickets(&self, only: Option<uuid::Uuid>) -> farcooler_core::Result<Vec<(uuid::Uuid, String, models::TaskStatus)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut found = workflow_projection::untracked(&conn, only).map_err(error::map_err)?;
         found.retain(|(workspace, _, _)| conn.query_row("SELECT 1 FROM workflow_bundle_selections WHERE workspace=?1",
             [workspace.to_string()], |_| Ok(())).is_ok());
@@ -122,15 +123,15 @@ impl Store {
     }
     /// Whether the engine holds this card as a ticket at rest: a column, no run (ov-962).
     pub fn task_is_tracked_ticket(&self, task: uuid::Uuid) -> farcooler_core::Result<bool> {
-        workflow_projection::is_ticket(&self.conn(), task).map_err(error::map_err)
+        workflow_projection::is_ticket(&self.read(), task).map_err(error::map_err)
     }
     /// Refuse a manual write to a run-owned card before any caller/runtime waits. Tickets at rest
     /// still reach the authenticated engine move path. The store transaction repeats this guard.
     pub fn refuse_run_write(&self, task: uuid::Uuid) -> farcooler_core::Result<()> {
-        workflow_projection::refuse_unless_at_rest(&self.conn(), task)
+        workflow_projection::refuse_unless_at_rest(&self.read(), task)
     }
     /// Whether the engine holds this card (a ticket at rest or a run).
     pub fn task_is_engine_owned(&self, task: uuid::Uuid) -> farcooler_core::Result<bool> {
-        workflow_projection::is_owned(&self.conn(), task).map_err(error::map_err)
+        workflow_projection::is_owned(&self.read(), task).map_err(error::map_err)
     }
 }

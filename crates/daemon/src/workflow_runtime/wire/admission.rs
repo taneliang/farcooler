@@ -80,6 +80,7 @@ impl Admission {
     /// This caller, `in_a_view` or not, as its connection was found to be.
     pub(crate) fn held_to_a_step(self, in_a_view: bool) -> Self { Self { in_a_view, ..self } }
 
+    pub(in crate::workflow_runtime) fn service(&self) -> &Arc<Service> { &self.service }
     pub(in crate::workflow_runtime) fn workspace(&self) -> String { self.workspace.to_string() }
     /// Whom the engine records and decides for. An orchestrator pane is `orchestrator`, whoever leads it;
     /// a member in person is `member:<handle>` (ov-1000), so one member's commands and receipts are never

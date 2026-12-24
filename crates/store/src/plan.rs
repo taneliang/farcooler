@@ -404,7 +404,7 @@ impl Store {
 
     /// A bounded page of non-dropped theme names in a workspace.
     pub fn board_theme_names(&self, workspace: Uuid, after: Option<Uuid>) -> Result<Vec<(Uuid, String)>> {
-        let conn = self.conn();
+        let conn = self.read();
         let mut stmt = conn.prepare("SELECT id, name FROM board_themes WHERE workspace_id = ?1 AND state <> 'dropped' AND (?2 IS NULL OR id > ?2) ORDER BY id LIMIT 100").map_err(map_err)?;
         let rows = stmt.query_map(params![uuid_blob(workspace), after.map(uuid_blob)], |r| Ok((get_uuid(r, 0)?, r.get(1)?))).map_err(map_err)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_err)
@@ -412,7 +412,7 @@ impl Store {
 
     /// A theme by id.
     pub fn board_theme(&self, theme: Uuid) -> Result<BoardTheme> {
-        theme_in(&self.conn(), theme)
+        theme_in(&self.read(), theme)
     }
 }
 

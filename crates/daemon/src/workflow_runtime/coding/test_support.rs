@@ -36,6 +36,8 @@ pub(crate) struct ExecSeams {
     pub(in crate::workflow_runtime) boot: Option<crate::boot_session::Boot>,
     /// A test's runner for every native step's panes, in place of each step's private tmux server (ov-1858).
     pub(in crate::workflow_runtime) pane_runner: Option<std::sync::Arc<dyn crate::pane_runner::PaneRunner>>,
+    /// Runs as each `workflow.get` read begins, where a test makes the disk as slow as it wants (ov-2162).
+    pub(crate) slow_read: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl ExecSeams {
@@ -45,7 +47,7 @@ impl ExecSeams {
             test_clock: None, user_home: None, break_view: None, build_free_bytes: Some(u64::MAX), target_cap_bytes: None,
             process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }),
             seed_clone: None, seed_load: None, scratch_base: None, build_base: None, cleanup_check: None,
-            cleanup_test_probe: None, native_unfinished_waiting: None, boot: None, pane_runner: None,
+            cleanup_test_probe: None, native_unfinished_waiting: None, boot: None, pane_runner: None, slow_read: None,
         }
     }
 }

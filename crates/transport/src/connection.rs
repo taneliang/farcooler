@@ -114,7 +114,13 @@ pub struct Connection<R> {
     /// The device's client id, when this is a device's link: the name its
     /// `link.opening` line is logged under (ov-1623).
     log_as: Option<String>,
+    /// Resolves once the far end is gone for both directions, where the
+    /// stream can say so. A closed read side alone doesn't: a client may close
+    /// its write half and still wait for its answer.
+    far_end_gone: Option<FarEndGone>,
 }
+
+type FarEndGone = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
 /// Why a client said it was about to end the link (`link.ending`, ov-1513).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +152,11 @@ impl<R> Connection<R> {
     /// id. A link with no name logs none.
     pub fn log_as(&mut self, client: String) {
         self.log_as = Some(client);
+    }
+
+    /// How this connection learns that its far end is gone altogether.
+    pub(crate) fn gone_when(&mut self, gone: impl std::future::Future<Output = ()> + Send + 'static) {
+        self.far_end_gone = Some(Box::pin(gone));
     }
 
     /// Log a `link.opening` notice (ov-1623): why the client opened this link
@@ -278,6 +289,7 @@ impl<R: AsyncRead + Unpin> Connection<R> {
             last_received: TokioInstant::now(),
             client_ending: None,
             log_as: None,
+            far_end_gone: None,
         }
     }
 
@@ -671,8 +683,13 @@ where
     let written = conn.written.clone();
 
     // The requests read and not yet finished.
-    let start = |lane, request| dispatch(handler, lane, request);
+    let (nobody_waits, caller_gone) = watch::channel(false);
+    let start = |lane, request| dispatch(handler, lane, request, caller_gone.clone());
     let mut requests = Requests::new();
+
+    // The event being asked about (`Handler::told`). One at a time, so they
+    // stay in order, and beside the requests rather than ahead of them.
+    let mut telling = None;
 
     let (outcome, ending) = loop {
         // Read before the `select!`, because `conn.recv()` below holds `conn`.
@@ -753,18 +770,9 @@ where
                 requests.take_in(request, start);
             }
 
-            event = next_event(&mut events) => {
-                let Some(event) = event else {
-                    // The broadcaster is gone, or this handler emits nothing.
-                    // Neither is a reason to drop a working connection, so stop
-                    // listening and keep serving requests.
-                    events = None;
-                    continue;
-                };
-                if !handler.admits(&event) {
-                    continue;
-                }
-                let event = handler.shape(event);
+            told = next_told(&mut telling) => {
+                telling = None;
+                let Some(event) = told else { continue };
                 if let Err(err) = conn.send(&WireEnvelope {
                     protocol_version: PROTOCOL_VERSION,
                     message_id: ids::new_id(),
@@ -772,6 +780,17 @@ where
                 }).await {
                     break (Err(err), Ending::Unanswerable);
                 }
+            }
+
+            event = next_event(&mut events), if telling.is_none() => {
+                let Some(event) = event else {
+                    // The broadcaster is gone, or this handler emits nothing.
+                    // Neither is a reason to drop a working connection, so stop
+                    // listening and keep serving requests.
+                    events = None;
+                    continue;
+                };
+                telling = Some(Box::pin(handler.told(event)));
             }
 
             // Last in the biased order, behind the broadcast, so a pane writing
@@ -810,10 +829,22 @@ where
     // rather than cancelled — see `Ending` for why, and for which of it.
     drop(pushes);
     drop(events);
+    drop(telling);
     let in_flight = requests.unfinished();
     if in_flight > 0 && ending != Ending::NoMoreRequests {
         tracing::warn!(in_flight, reason = ?ending, error = ?outcome.as_ref().err(), "requests cannot be answered after the connection ended");
     }
+    if ending != Ending::NoMoreRequests {
+        nobody_waits.send_replace(true);
+    }
+    let far_end_gone = conn.far_end_gone.take();
+    let notice_gone = async {
+        if let Some(gone) = far_end_gone {
+            gone.await;
+            nobody_waits.send_replace(true);
+        }
+        std::future::pending::<()>().await
+    };
     let drain = async {
         let mut answering = ending == Ending::NoMoreRequests;
         if ending == Ending::Revoked {
@@ -832,6 +863,12 @@ where
                 }
             }
             requests.finished(lane, start);
+        }
+    };
+    let drain = async {
+        tokio::select! {
+            () = drain => {}
+            () = notice_gone => {}
         }
     };
     let finished = tokio::time::timeout(DRAIN_DEADLINE, drain).await;
@@ -916,10 +953,38 @@ async fn say_farewell<R: AsyncRead + Unpin, H: Handler>(conn: &mut Connection<R>
 
 /// One request, answered, and labeled with what the loop needs to file the
 /// answer: the lane to release, and the id to echo.
-async fn dispatch<H: Handler>(handler: &H, lane: Lane, request: Request) -> (Lane, Bytes, Response) {
+async fn dispatch<H: Handler>(
+    handler: &H,
+    lane: Lane,
+    request: Request,
+    mut caller_gone: watch::Receiver<bool>,
+) -> (Lane, Bytes, Response) {
     let request_id = request.request_id.clone();
-    let response = handler.handle(request).await;
+    if !handler.ends_with_its_caller(&request.method) {
+        return (lane, request_id, handler.handle(request).await);
+    }
+    let method = request.method.clone();
+    let response = tokio::select! {
+        biased;
+        response = handler.handle(request) => response,
+        // An empty answer, to nobody.
+        Ok(_) = caller_gone.wait_for(|gone| *gone) => {
+            tracing::debug!(method, "dropped a read whose caller has gone");
+            Response::default()
+        }
+    };
     (lane, request_id, response)
+}
+
+/// What the event being asked about comes to, or never, when none is.
+async fn next_told<F>(telling: &mut Option<std::pin::Pin<Box<F>>>) -> Option<Event>
+where
+    F: std::future::Future<Output = Option<Event>>,
+{
+    match telling {
+        Some(telling) => telling.await,
+        None => std::future::pending().await,
+    }
 }
 
 /// Whichever running request finishes first, or never, when none is running.
