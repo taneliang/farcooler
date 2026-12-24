@@ -129,9 +129,15 @@ test('the shared tokens bring the app our accent, amber, green, diffs and spacin
 })
 
 test('the header has no color of ours, and what scrolls goes under iOS\'s', () => {
-  const all = `${read('src/screens/header.tsx')}${read('src/App.tsx')}`
-  for (const set of ['headerStyle', 'headerTintColor', 'headerTitleStyle']) assert.ok(!all.includes(set), `the header's ${set} is the system's`)
-  assert.ok(!read('src/App.tsx').includes('headerBlurEffect'), 'the header\'s material is header.tsx\'s to say')
+  // Every file that can give a screen its options: App.tsx, what registers each one (src/wiring/), and the screens. Listed, so a new one is held too.
+  const files = ['src/App.tsx', ...['src/wiring', 'src/screens'].flatMap(dir => readdirSync(join(app, dir), { recursive: true })
+    .filter(file => /\.tsx?$/.test(file)).map(file => join(dir, file)))]
+  for (const file of ['src/screens/header.tsx', 'src/wiring/stack.ts', 'src/wiring/screens/home.tsx']) assert.ok(files.includes(file), `${file} is read`)
+  for (const file of files) {
+    const source = read(file)
+    for (const set of ['headerStyle', 'headerTintColor', 'headerTitleStyle']) assert.ok(!source.includes(set), `${file}: the header's ${set} is the system's`)
+    if (file !== 'src/screens/header.tsx') assert.ok(!source.includes('headerBlurEffect'), `${file}: the header's material is header.tsx's to say`)
+  }
 })
 
 /// A file of the app's as a module, with `had` for what it imports. JSX comes out as `{ type, props }`.

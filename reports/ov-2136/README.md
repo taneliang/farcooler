@@ -38,10 +38,17 @@ conflicts: two tickets can share a file and still merge.
 - Attachments were never in `App.tsx`: ov-2112 put them in `screens/attaching.tsx` and `runner/uploads.ts`, and they stay there.
 - "This device" keeps its one line in `App.tsx`, as do the list of screens that offer a key and the catch round each screen: tests read them there.
 
-## One test changed
+## One test file changed, in two places
 
-`system-look.test.mjs` reads the source of Home and The runner by path. Those two paths now name `src/screens/Home.tsx` and
-`src/screens/Runner.tsx`; what it checks is the same. The ticket asked for both the move and unchanged tests, and this is the only place they disagree.
+The ticket asked for both the move and unchanged tests. They disagree in `system-look.test.mjs`, which reads source files by path:
+
+- **Two paths.** Home and The runner are now read from `src/screens/Home.tsx` and `src/screens/Runner.tsx`. What is checked is the same.
+- **The header's guard.** "The header has no color of ours" read only `header.tsx` and `App.tsx`. The screens' options moved out of `App.tsx`,
+  so it still passed but no longer saw them. Review found this. It now lists and reads every file in `src/wiring/` and `src/screens/`, so a new
+  screen is held too. That is wider than before: the other screens' files weren't read.
+
+The guard was tried with each of `headerStyle`, `headerTintColor`, `headerTitleStyle` and `headerBlurEffect` in Home's and the account's
+registration, `wiring/pane.tsx`, `screens/Home.tsx`, `App.tsx` and a new screen's file. It failed all 24 times, naming the file.
 
 ## What was run
 
