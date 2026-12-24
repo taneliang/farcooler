@@ -294,6 +294,24 @@ enum Asked {
     Failed { at: Instant },
 }
 
+/// Puts something in front of a command, or leaves it as it is.
+pub type Wrap = fn(Vec<OsString>) -> Vec<OsString>;
+static ASK_IN: OnceLock<Wrap> = OnceLock::new();
+
+/// Start the person's shell through `wrap` whenever this process only asks it something. Their startup files run then
+/// with nobody watching, and what those run may not be only theirs: the daemon has it see no sign-in (ov-2140).
+pub fn ask_shell_in(wrap: Wrap) { let _ = ASK_IN.set(wrap); }
+
+/// A command for `shell` with `args`, through what `ask_shell_in` was given.
+pub fn asking(shell: &Path, args: &[&str]) -> std::process::Command {
+    let mut argv = vec![shell.as_os_str().to_owned()];
+    argv.extend(args.iter().map(OsString::from));
+    let argv = ASK_IN.get().map_or_else(|| argv.clone(), |wrap| wrap(argv.clone()));
+    let mut command = std::process::Command::new(&argv[0]);
+    command.args(&argv[1..]);
+    command
+}
+
 impl LoginPath {
     fn new(shell: PathBuf, timeout: Duration, retry_after: Duration) -> Self {
         Self { shell, timeout, retry_after, state: Mutex::new(Asked::Never), answered: Condvar::new() }
@@ -333,11 +351,10 @@ impl LoginPath {
         use std::io::Read;
         use std::os::unix::process::CommandExt;
 
-        let mut child = std::process::Command::new(&self.shell)
+        let mut child = asking(&self.shell, &["-lc", "printf %s \"$PATH\""])
             // `-l` for the profile, `-c` for the one command. Printing `$PATH`
             // rather than `command -v <name>` so ONE shell spawn answers for
             // every program this is ever asked about.
-            .args(["-lc", "printf %s \"$PATH\""])
             // No stdin, and stderr discarded: a profile that prints a banner or
             // a warning is extremely common and none of it is this function's
             // news.

@@ -58,6 +58,7 @@ async fn daemon_main() {
         eprintln!("this is an engine step's own view: the runner starts outside it");
         std::process::exit(1);
     }
+    farcooler_daemon::ask_the_shell_where_no_sign_in_shows(selected.root());
     // stderr always: in --stdio mode stdout IS the wire, and one log line
     // on it would corrupt the first frame.
     let builder = tracing_subscriber::fmt().with_env_filter(

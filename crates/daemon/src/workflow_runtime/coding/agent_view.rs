@@ -218,6 +218,42 @@ fn arguments(places: &BTreeMap<(usize, PathBuf), Sees>, empty: &Path) -> Vec<Str
     args
 }
 
+/// The daemon asks the owner's shell for its `PATH`, and that runs the startup files, with programs from folders a step can
+/// write, `~/.nvm` say. So from now on it asks where no sign-in shows, nothing can be written, and what was started ends
+/// with the answer.
+pub fn ask_the_shell_where_no_sign_in_shows(data: &Path) {
+    let _ = DATA.set(data.to_path_buf());
+    if cfg!(target_os = "linux") { farcooler_core::programs::ask_shell_in(unseen); }
+}
+/// The daemon's data folder, which its shell has no use for.
+static DATA: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+fn unseen(argv: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    static WORKS: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    let works = WORKS.get_or_init(|| BWRAP.iter().copied().find(|path| Path::new(path).is_file()).filter(|bwrap| {
+        let tried = std::process::Command::new(bwrap).args(["--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "--proc", "/proc", "--", "/bin/sh", "-c", ":"])
+            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        tried.is_ok_and(|status| status.success())
+    }));
+    let Some(bwrap) = works else { return argv };
+    let home = std::env::var_os("HOME").map(PathBuf::from).and_then(|home| std::fs::canonicalize(home).ok());
+    let data = DATA.get().and_then(|data| std::fs::canonicalize(data).ok());
+    unseen_in(bwrap, home.as_deref(), data, argv)
+}
+/// `argv` in a bwrap where all is read-only, and the sign-ins of `home`, the owner's servers and `data` are empty.
+fn unseen_in(bwrap: &str, home: Option<&Path>, data: Option<PathBuf>, argv: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    let mut wrapped: Vec<std::ffi::OsString> = [bwrap, "--unshare-user", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+        .map(Into::into).to_vec();
+    let hidden = home.map(sign_ins).unwrap_or_default().into_iter().chain(servers().into_iter().map(|(path, _)| path))
+        .chain(data.filter(|data| !home.is_some_and(|home| home.starts_with(data))));
+    for path in hidden.flat_map(|path| crate::view_check::everywhere(&path).unwrap_or_else(|_| vec![path])) {
+        if path.is_dir() { wrapped.push("--tmpfs".into()); } else { wrapped.extend(["--ro-bind".into(), "/dev/null".into()]); }
+        wrapped.push(path.into());
+    }
+    wrapped.push("--".into());
+    wrapped.extend(argv);
+    wrapped
+}
+
 /// `bwrap`, once it has been seen to make a view here. One that fails is tried again at the next step.
 async fn working_bwrap() -> Option<&'static str> {
     static WORKS: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();

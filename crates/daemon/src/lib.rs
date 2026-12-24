@@ -90,6 +90,7 @@ pub mod step_up;
 pub mod step_caller;
 pub mod review_shells;
 mod view_check;
+pub use workflow_runtime::ask_the_shell_where_no_sign_in_shows;
 mod step_up_rpc;
 mod approvals;
 pub mod release_sweep;

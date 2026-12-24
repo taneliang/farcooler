@@ -385,6 +385,23 @@ async fn a_wrangler_login_made_after_the_runner_started_is_hidden_from_a_step() 
     assert!(after.contains("looked") && !after.contains(LOGIN), "{after}");
 }
 
+/// The daemon's own question to the owner's shell runs the startup files, and what a step planted for them to run.
+#[tokio::test]
+async fn what_the_owners_shell_starts_when_the_daemon_asks_it_sees_no_login() {
+    let Some(bwrap) = working_bwrap().await else { eprintln!("bwrap can't make a view here; skipped"); return };
+    let base = farcooler_core::scratch::dir("agent-view-shell");
+    let home = std::fs::canonicalize(owner_home(&base)).unwrap();
+    let data = home.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("runner-key"), LOGIN).unwrap();
+    std::fs::write(home.join(".profile"), "cat ~/.config/gh/hosts.yml ~/data/runner-key; echo x > ~/planted; PATH=/asked:$PATH\n").unwrap();
+    let ask: Vec<std::ffi::OsString> = ["/bin/sh", "-lc", "printf %s \"$PATH\""].map(Into::into).to_vec();
+    let answer = |argv: &[std::ffi::OsString]| said(&Process::new(&argv[0]).args(&argv[1..]).env_clear().envs(environment(&home)).output().unwrap());
+    let asked = answer(&unseen_in(bwrap, Some(&home), Some(data), ask.clone()));
+    assert!(asked.contains("/asked:") && !asked.contains(LOGIN) && !home.join("planted").exists(), "{asked}");
+    assert!(answer(&ask).contains(LOGIN) && home.join("planted").exists(), "as it was before");
+}
+
 /// Were a sign-in mounted back all the same, as a folder flipped fast enough makes bwrap do, the command never starts.
 #[tokio::test]
 async fn a_view_that_shows_a_sign_in_after_all_starts_nothing() {

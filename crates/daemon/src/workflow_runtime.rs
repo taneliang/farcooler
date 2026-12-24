@@ -29,6 +29,7 @@ use tokio::sync::{mpsc, oneshot};
 use background_task::{BackgroundTask, Slot, effect_slot, next_finished};
 pub(crate) use coding::execution;
 pub(crate) use execution::PlanFacts;
+pub use coding::agent_view::ask_the_shell_where_no_sign_in_shows;
 pub use inbox::{CommandHandle, Controller, DecisionSession, MoveBy, Request};
 use inbox::Inbox;
 #[cfg(test)]

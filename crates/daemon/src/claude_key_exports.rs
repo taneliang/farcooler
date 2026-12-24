@@ -65,9 +65,9 @@ pub(crate) async fn ask_within(shell: &str, wait: Duration) -> Vec<String> {
 /// `ask_within` as a daemon whose own environment holds `inherited` would
 /// start it: the three variables are dropped from it all the same.
 pub(crate) async fn ask_inheriting(shell: &str, wait: Duration, inherited: &[(&str, &str)]) -> Vec<String> {
-    let mut command = tokio::process::Command::new(shell);
+    let mut command = tokio::process::Command::from(farcooler_core::programs::asking(std::path::Path::new(shell), &["-ilc", &payload()]));
     command.envs(inherited.iter().copied());
-    command.args(["-ilc", &payload()]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).process_group(0);
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).process_group(0);
     for name in NAMES {
         command.env_remove(name);
     }
