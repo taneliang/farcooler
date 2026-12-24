@@ -38,13 +38,15 @@ board was read on Dec 23 at 16:47 PST, git at main `05c7ad7f8`. Times are PST un
 ## Per theme
 
 ### 1. Native apps
-- **Moving.** Needs you, the Board, the ticket page, Landings and the orchestrator are one React Native codebase on the
-  phone and the web. The app reaches a real runner and has notifications. The iPhone Duo layout landed today. ov-2088,
+- **Moving.** Needs you, the Board, the ticket page and Landings are each one React Native screen on the phone and the web.
+  The app reaches a real runner and has notifications. The iPhone Duo layout landed today. ov-2088,
   which settles the system parts for the native look (R-169), is in review.
 - **Missing.**
   - Any report from the phone when something breaks (ticket 1).
   - A walk of the owner's day in the app (ticket 3). Known gaps: no Plan yet (ov-2074), no attaching files to a message,
     and only a runner's first workspace opens.
+  - The orchestrator as one screen. The main surface (R-159) still has two versions, one for the app and one for the web, and
+    no ticket joins them. ov-2094 restyles the conversation, so that is the time to do it.
   - Proof of notifications on a real phone. They were in the second build, and no note says that one has arrived.
   - A way to ship small fixes. The app takes no over-the-air updates until the owner makes a signing key, and
     `updates.farcooler.com` isn't served (ticket 5).
@@ -201,7 +203,8 @@ since Nov 26. If ticket 3 or the owner says they matter, switching moves up.
 - Read the first Native run with Xcode 27.1 before the next TestFlight build. No live build of ov-2098 had been
   read when this was written.
 - Apply ov-2088's changes to ov-2089 to ov-2095 when it lands. It also found that no ticket covers the message bar above the
-  tabs, and suggests adding it to ov-2094.
+  tabs, and suggests adding it to ov-2094. That ticket should also replace the web's own orchestrator pane, and then
+  needs splitting.
 - Rewrite the Next lines. Suggested:
   - Work from any device: the app's flows review (ticket 3).
   - Orchestrator runs the engine: ov-1701, then ov-1686 and ov-2100.
