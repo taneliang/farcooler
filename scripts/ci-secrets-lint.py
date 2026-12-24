@@ -31,6 +31,9 @@ What this lint refuses:
     (ov-2067). Such a run may be rerun by the owner or by this repository's own
     token, which is how ci-runner-retry.yml brings back a job that never got a
     machine (ov-2084); `github.actor` stays whoever started it
+  * a job that reads a secret, or names one of those environments, using a
+    cache: other jobs' code writes caches, so what signs or holds a key reads
+    none (ov-2131)
 
 `secrets.GITHUB_TOKEN` is the run's own token, not a stored secret, and is not
 counted. Uses proto-lint.py's small workflow reader: no PyYAML, which this
@@ -68,6 +71,8 @@ OWNER_ON_MAIN = re.compile(r"\$\{\{ " + re.escape(OWNERS_RUN) + r"( && [^|]*)? \
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
 SECRET_NAME = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)|\bsecrets\s*\[\s*'([^']+)'\s*\]")
 WHOLE_CONTEXT = re.compile(r"\bsecrets\b(?!\s*[.\[])")
+# actions/cache and its restore, other people's cache actions, and setup-*'s `cache:`.
+CACHE = re.compile(r"\buses:\s*['\"]?([\w./-]*cache[\w./-]*)@|^\s*(cache):\s*(?!['\"]?(?:false)?['\"]?\s*$)", re.MULTILINE | re.IGNORECASE)
 LOCAL_CALL = re.compile(r"^\./\.github/workflows/([^@\s]+)$")
 
 
@@ -202,6 +207,10 @@ def problems(files):
                     out.append(f"{name}: job `{job_name}` passes secrets to a workflow outside this repository")
                 elif not reach(call.group(1), files):
                     out.append(f"{name}: job `{job_name}` passes secrets to {call.group(1)}, which reads none")
+            cache = CACHE.search(strip_comments(body))
+            if cache and (names or environment_of(job) in ENVIRONMENTS):
+                out.append(f"{name}: job `{job_name}` holds a key and reads a cache (`{cache.group(1) or 'cache:'}`), "
+                           "which another job's code could have written; build in a job without the key")
             if not names:
                 continue
             want = wanted_environment(names)
@@ -280,6 +289,16 @@ def self_test():
     check({"a.yml": mine.replace("github.ref == 'refs/heads/main' && ", "").replace("APP_STORE_KEY_P8", "app_store_key_p8")}, ["must ask for main"])
     for event in ("schedule", "workflow_call", "workflow_run", "pull_request"):
         check({"a.yml": mine.replace("on:\n", f"on:\n  {event}:\n")}, ["only workflow_dispatch"])
+    # A job that holds a key reads no cache; one that holds none may.
+    held = job.format(env="    environment: release\n", secret="APPLE_ID")
+    pin = "@0057852bfaa89a56745cba8c7296529d2fc39830 # v4\n"
+    for step in ("uses: actions/cache" + pin, "uses: actions/cache/restore" + pin, "name: x\n        uses: Swatinem/rust-cache" + pin,
+                 "uses: actions/setup-node" + pin + "        with:\n          cache: npm\n"):
+        cached = held + "      - " + step
+        check({"a.yml": cached}, ["reads a cache"])
+        check({"a.yml": cached.replace("secrets.APPLE_ID", "github.sha")}, ["reads a cache"])
+        check({"a.yml": cached.replace("secrets.APPLE_ID", "github.sha").replace("    environment: release\n", "")}, [])
+    check({"a.yml": held + "      # uses: actions/cache@v4\n      - run: scripts/clear-cache.sh\n"}, [])
     # Indexed and whole-context reads count; GITHUB_TOKEN and comments do not.
     check({"a.yml": job.format(env="", secret="X }} ${{ secrets['APPLE_ID']")}, ["APPLE_ID, X"])
     check({"a.yml": job.format(env="", secret="X }} ${{ toJSON(secrets)")},

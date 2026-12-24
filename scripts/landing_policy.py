@@ -193,6 +193,7 @@ SCRIPT_USERS = {
     'scripts/migration-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/merge-runner-manifest.sh': None,  # Full: runner manifest merge and verify run by canary.yml and both package tests; retain conservative fallback.
     'scripts/nightly-report.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/npm-retry.sh': {'wire'},  # ci.yml wire runs its self-test; its only callers are native.yml and testflight.yml, never in a landing (ov-2131).
     'scripts/notarytool-retry.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/openai-prices.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/ov-1324-report.md': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -339,6 +340,7 @@ NO_SELF_TEST_READS = (
     "scripts/dependency-seed.py", "scripts/device-keys-readiness.py", "scripts/file-size-budget.py",
     "scripts/file-size-budget.txt", "scripts/fixtures/", "scripts/gate-vitest-record.mjs", "scripts/landing-timing.py",
     "scripts/macos-rust-soak-test.py", "scripts/macos-rust-soak.py", "scripts/migration-lint.py", "scripts/net-lines.py",
+    "scripts/npm-retry.sh",
     "scripts/openai-prices.py", "scripts/plan-layer-lint.py", "scripts/site-proof-fixtures/",
     "scripts/site-proof.py", "scripts/web-link-soak-test.py", "scripts/web-link-soak.py",
     "scripts/test-proof.py", "scripts/test-proof-setup.sh", ".github/workflows/test-proof.yml",
