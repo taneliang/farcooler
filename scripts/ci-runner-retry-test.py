@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import datetime
 import importlib.util
 import json
 import os
@@ -11,6 +12,8 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location("retry", "scripts/ci-runner-retry.py")
 retry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(retry)
+
+CREATED = "2026-12-23T18:20:00Z"
 
 
 class RetryTest(unittest.TestCase):
@@ -255,15 +258,25 @@ class RetryTest(unittest.TestCase):
             dict(id=157953231221, name="iOS Simulator build and smoke test", conclusion="cancelled",
                  steps=[], runner_name="", completed_at="2026-12-22T18:36:00Z")]}
 
-    def run_main(self, newer=(), annotation=retry.MESSAGE):
-        """The paths main() posts to for the event, with `newer` listed beside its own run."""
+    def run_main(self, newer=(), annotation=retry.MESSAGE, hours=0, issues=(), recover=False, refuse=False):
+        """The paths main() posts to for the event, with `newer` listed beside its own run.
+
+        `hours` after the run was started; the issues it opens go to self.told."""
         run = self.event["workflow_run"]
-        current, posts = dict(run), []
+        current, posts, self.told = dict(run), [], []
+        started = datetime.datetime.fromisoformat(CREATED.replace("Z", "+00:00")).timestamp()
 
         def gh(args, **kwargs):
             path = args[-1].removeprefix("repos/owner/repo/")
+            if path == "issues":
+                self.told.append(dict(a.split("=", 1) for a in args if a.startswith(("title=", "body="))))
+                return b""
+            if path.startswith("issues?"):
+                return json.dumps([{"title": title} for title in issues]).encode()
             if "--method" in args:
                 posts.append(path)
+                if refuse:
+                    raise subprocess.CalledProcessError(1, args)
                 current.update(run_attempt=run["run_attempt"] + 1, status="queued", conclusion=None)
                 return b""
             if path == f"actions/runs/{run['id']}":
@@ -279,12 +292,20 @@ class RetryTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             event = pathlib.Path(d) / "event"
-            event.write_text(json.dumps(self.event))
+            event.write_text(json.dumps({"workflow_run": {
+                "display_title": f"Retry CI {run['id']} attempt {run['run_attempt']}"}} if recover else self.event))
             env = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_EVENT_PATH": str(event),
                    "GITHUB_STEP_SUMMARY": str(pathlib.Path(d) / "summary")}
+            argv = ["ci-runner-retry.py"] + ["--recover"] * recover
             with mock.patch.dict(os.environ, env), mock.patch.object(
-                    retry.subprocess, "check_output", side_effect=gh), mock.patch.object(retry.time, "sleep"):
-                retry.main()
+                    retry.subprocess, "check_output", side_effect=gh), mock.patch.object(retry.time, "sleep"), \
+                    mock.patch.object(retry.time, "time", return_value=started + hours * 3600), \
+                    mock.patch.object(retry.sys, "argv", argv):
+                if refuse:
+                    with self.assertRaisesRegex(RuntimeError, "Could not confirm"):
+                        retry.main()
+                else:
+                    retry.main()
         return posts
 
     def test_workflow_lists_match_the_script(self):
@@ -314,6 +335,7 @@ class RetryTest(unittest.TestCase):
             dict(id=51379360579, name="TestFlight upload", display_title="TestFlight upload",
                  path=retry.TESTFLIGHT_PATH, event="workflow_dispatch",
                  actor={"login": "owner"}, triggering_actor={"login": "owner"},
+                 created_at=CREATED,
                  run_number=1, head_sha="a" * 40, run_attempt=1, conclusion="cancelled"), **run)
         done = dict(conclusion="success", steps=[{"name": "Set up job"}], runner_name="GitHub Actions 1000039596",
                     completed_at="2026-12-23T18:20:00Z")
@@ -325,11 +347,47 @@ class RetryTest(unittest.TestCase):
     def test_testflight_job_that_never_got_a_machine_is_rerun(self):
         self.testflight()
         self.assertEqual(self.run_main(), ["actions/jobs/3/rerun"])
-        # The same ceiling as CI and macOS, over reruns this controller made.
-        for attempt, posts in ((retry.MAX_ATTEMPTS - 1, 1), (retry.MAX_ATTEMPTS, 0)):
-            self.testflight(run_attempt=attempt, triggering_actor={"login": "github-actions[bot]"})
-            self.attempts.update({n: self.attempts[1] for n in range(2, attempt + 1)})
-            self.assertEqual(len(self.run_main()), posts)
+
+    def later_testflight(self, attempt):
+        self.testflight(run_attempt=attempt, triggering_actor={"login": "github-actions[bot]"})
+        self.attempts.update({n: self.attempts[1] for n in range(2, attempt + 1)})
+
+    def test_testflight_is_retried_for_12_hours_then_the_manager_is_told(self):
+        for attempt, hours in ((8, 2.6), (45, 11.99)):  # Run 51644338729 stopped at 8.
+            self.later_testflight(attempt)
+            self.assertEqual(self.run_main(hours=hours), ["actions/jobs/3/rerun"])
+            self.assertEqual(self.told, [])
+        for attempt, hours, why in ((46, 12, "retried for 12 hours"), (51, 11, "no more than 50 reruns")):
+            self.later_testflight(attempt)
+            self.assertEqual(self.run_main(hours=hours), [])
+            [issue] = self.told
+            self.assertIn("no Mac took run 51379360579", issue["title"])
+            self.assertIn("https://github.com/owner/repo/actions/runs/51379360579", issue["body"])
+            self.assertIn(why, issue["body"])
+        # Once: not again while the issue is open.
+        self.assertEqual(self.run_main(hours=13, issues=[issue["title"]]), [])
+        self.assertEqual(self.told, [])
+
+    def test_only_a_run_no_mac_took_is_told_about(self):
+        self.later_testflight(46)
+        self.run_main(hours=12, annotation="The run was canceled by @owner.")
+        self.assertEqual(self.told, [])
+        newer = dict(self.event["workflow_run"], id=2, run_number=2)
+        self.run_main([newer], hours=12)
+        self.assertEqual(self.told, [])
+        # CI and macOS stop at 8, as they did.
+        self.native(run_attempt=8, path=".github/workflows/native.yml", event="push")
+        self.assertEqual((self.run_main(hours=1), self.told), ([], []))
+
+    def test_testflight_rerun_github_never_takes_is_told_by_the_recovery_alone(self):
+        for recover, told in ((False, 0), (True, 1)):
+            self.testflight()
+            self.assertEqual(len(self.run_main(hours=1, recover=recover, refuse=True)), retry.SUBMISSION_TRIES)
+            self.assertEqual(len(self.told), told)
+
+    def test_both_controllers_can_open_the_issue(self):
+        for name in ("ci-runner-retry.yml", "ci-runner-retry-recover.yml"):
+            self.assertIn("\n  issues: write\n", pathlib.Path(".github/workflows", name).read_text())
 
     def test_testflight_real_failure_or_cancel_is_not_rerun(self):
         failed = dict(id=4, name="Sign and upload", conclusion="failure", steps=[{"name": "Sign and upload"}],

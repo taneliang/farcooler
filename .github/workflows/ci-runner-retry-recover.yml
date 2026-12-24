@@ -8,6 +8,8 @@ permissions:
   actions: write
   checks: read
   contents: read
+  # Says when a TestFlight run's retries end without a Mac (ov-2163).
+  issues: write
 jobs:
   recover:
     if: github.event.workflow_run.conclusion != 'success'

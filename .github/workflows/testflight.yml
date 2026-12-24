@@ -9,7 +9,8 @@
 # which a rerun keeps), so a run another workflow's token starts does nothing.
 # Only the owner or the repository's own token can rerun one: when a job never
 # got a machine, ci-runner-retry.yml reruns that job, the same commit with the
-# same inputs, as it does for macOS (ov-2084). A real failure is not rerun.
+# same inputs, for up to 12 hours, then opens an issue (ov-2084, ov-2163). A real
+# failure is not rerun.
 #
 # What keeps a changed copy of this file on a branch from the secrets is not in
 # this file: it is the `release` environment, which GitHub gives to main (and v*
@@ -22,8 +23,9 @@
 # uses a cache, not even of npm's downloads: any job on main can write one, and
 # restoring it can write any file on the machine (ov-2149).
 # scripts/ci-secrets-lint.py holds this.
-# Both use the `xcode-27` image, GitHub's own as `macos-latest` is and the one
-# canary-mac.yml signs on: only the iOS 27.1 SDK fills iPhone Duo (ov-2098).
+# The build uses the `xcode-27` image, GitHub's own as `macos-latest` is: only the
+# iOS 27.1 SDK fills iPhone Duo (ov-2098). Signing runs on `macos-latest`, and on
+# `xcode-27` if the older Xcode there refuses the archive (ov-2163).
 # It is the normal build, never the test build (test-build.js, ov-2044), and it
 # takes no over-the-air updates until the owner commits a certificate
 # (app.config.js, ov-2007). The last job records the build's runtime, for
@@ -188,9 +190,14 @@ jobs:
     name: Sign and upload
     needs: archive
     if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' }}
-    runs-on: xcode-27
+    # Signing needs no iOS 27.1 SDK, and Apple takes uploads from older Xcodes, so
+    # it needn't wait for the scarce image (ov-2163, reports/ov-2163/README.md).
+    runs-on: macos-latest
     timeout-minutes: 45
     environment: release
+    outputs:
+      refused: ${{ steps.sign.outputs.refused }}
+      uploaded: ${{ steps.sign.outputs.uploaded }}
     concurrency:
       group: testflight-macos
       cancel-in-progress: false
@@ -207,6 +214,45 @@ jobs:
           name: testflight-archive
           path: ${{ runner.temp }}/unsigned
       - name: Sign and upload
+        id: sign
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_KEY_P8: ${{ secrets.APP_STORE_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUILD: ${{ needs.archive.outputs.build }}
+          OTHER_MAC: xcode-27
+        run: services/native/scripts/testflight-sign.sh "$RUNNER_TEMP/unsigned/archive.tar" "$BUILD"
+
+  # Only when the ordinary Mac's Xcode refused to export the archive, with nothing
+  # uploaded. The same steps, which testflight.test.mjs holds, on the image that built it.
+  sign-again:
+    name: Sign and upload on xcode-27
+    needs: [archive, sign]
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' && needs.sign.outputs.refused == 'true' }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: release
+    outputs:
+      uploaded: ${{ steps.sign.outputs.uploaded }}
+    concurrency:
+      group: testflight-macos
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: testflight-archive
+          path: ${{ runner.temp }}/unsigned
+      - name: Sign and upload
+        id: sign
         shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
         env:
           APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
@@ -220,8 +266,9 @@ jobs:
   # The name is the record, kept as long as Apple keeps the build, 90 days.
   record:
     name: Record the build
-    needs: [archive, sign]
-    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' }}
+    needs: [archive, sign, sign-again]
+    # `!cancelled()` because one that skips sign-again would skip this too.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' && (needs.sign.outputs.uploaded == 'true' || needs.sign-again.outputs.uploaded == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

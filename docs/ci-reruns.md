@@ -104,11 +104,16 @@ ahead of another. Two things keep it short (ov-2084):
 
 ## TestFlight runs
 
-The controller reruns a TestFlight job that never got a machine, up to the same
-limit, if the repository's owner started the run from main and hasn't started
+The controller reruns a TestFlight job that never got a machine, for up to 12
+hours after the run was started (ov-2163), if the repository's owner started the run from main and hasn't started
 another upload since. It never reruns a real failure. The rerun is the same run:
 same commit, same inputs, same `github.actor`, which every job in
 `testflight.yml` requires to be the owner.
+
+When the 12 hours end without a Mac, or GitHub's limit of 50 reruns does, the
+controller opens an issue naming the run. Nothing on GitHub can message the
+manager's session, so the manager checks the open issues, as for a red nightly.
+A new upload gets 12 hours of its own.
 
 ## Changing a published workflow to candidate-first
 

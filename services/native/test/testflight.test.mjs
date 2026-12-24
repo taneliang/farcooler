@@ -200,6 +200,21 @@ test('a build with no committed certificate takes no updates, and one with it pi
   else assert.ok(!codeSigningCertificate && enabled === false)
 })
 
+test('signing runs on an ordinary Mac, and the same way on xcode-27 if that one refuses the archive (ov-2163)', () => {
+  const workflow = readFileSync(resolve(app, '../../.github/workflows/testflight.yml'), 'utf8')
+  const job = name => workflow.match(new RegExp(`\\n  ${name}:\\n((?:    .*\\n|\\n)+)`))[1].trimEnd()
+  const steps = name => job(name).split('\n    steps:\n')[1]
+  assert.match(job('archive'), /^    runs-on: xcode-27$/m)
+  assert.match(job('sign'), /^    runs-on: macos-latest$/m)
+  assert.match(job('sign-again'), /^    runs-on: xcode-27$/m)
+  assert.match(job('sign-again'), /if: .* && needs\.sign\.outputs\.refused == 'true' \}\}$/m)
+  for (const name of ['sign', 'sign-again']) assert.match(job(name), /^    environment: release$/m)
+  assert.equal(steps('sign').replace('          OTHER_MAC: xcode-27\n', ''), steps('sign-again'))
+  assert.notEqual(steps('sign'), steps('sign-again'))
+  // Only an upload is recorded, whichever job made it.
+  assert.match(job('record'), /\(needs\.sign\.outputs\.uploaded == 'true' \|\| needs\.sign-again\.outputs\.uploaded == 'true'\) \}\}$/m)
+})
+
 // Apple's tools, as far as the script uses them. Each call is written down.
 const TOOLS = {
   plutil: `import json, plistlib, sys
@@ -255,19 +270,21 @@ test('the signing script uploads the normal build once, and refuses everything e
     writeFileSync(join(at, 'Info.plist'), info(bundle, build))
     execFileSync('tar', ['-cf', join(temp, 'archive.tar'), '-C', temp, 'FarCooler.xcarchive'])
     rmSync(join(temp, 'FarCooler.xcarchive'), { recursive: true })
-    const calls = join(temp, 'calls')
+    const [calls, output] = [join(temp, 'calls'), join(temp, 'output')]
     writeFileSync(calls, '')
+    writeFileSync(output, '')
     const { status, stdout, stderr } = spawnSync(join(app, 'scripts/testflight-sign.sh'), [join(temp, 'archive.tar'), asked], { encoding: 'utf8',
-      env: { PATH: `${bin}:${process.env.PATH}`, HOME: temp, RUNNER_TEMP: temp, NODE_OPTIONS: `--import=${stub}`, T_CALLS: calls, T_SIGNED_AS: BUNDLE_ID, ...env, ...more } })
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: temp, RUNNER_TEMP: temp, GITHUB_OUTPUT: output, NODE_OPTIONS: `--import=${stub}`, T_CALLS: calls, T_SIGNED_AS: BUNDLE_ID, ...env, ...more } })
     // The key and everything made on the way are gone, whatever happened.
-    assert.deepEqual(readdirSync(temp).sort(), ['archive.tar', 'calls'])
+    assert.deepEqual(readdirSync(temp).sort(), ['archive.tar', 'calls', 'output'])
     const said = stdout + stderr
     for (const secret of ['PRIVATE KEY', 'issuer-secret', 'KEYID12345', TEAM, 'Private Person', 'private@']) assert.ok(!said.includes(secret), `${secret} in ${said}`)
-    return { status, said, uploads: readFileSync(calls, 'utf8').split('\n').filter(l => l.startsWith('xcrun altool --upload-app')).length }
+    return { status, said, output: readFileSync(output, 'utf8'), uploads: readFileSync(calls, 'utf8').split('\n').filter(l => l.startsWith('xcrun altool --upload-app')).length }
   }
   const good = sign()
   assert.equal(good.status, 0, good.said)
   assert.equal(good.uploads, 1)
+  assert.equal(good.output, 'uploaded=true\n')
   assert.match(good.said, /Build 7001\.1\.1 of .* is with Apple/)
   // Secrets pasted with a newline after them, as the check takes them.
   const pasted = sign({ APP_STORE_KEY_ID: 'KEYID12345\n', APP_STORE_ISSUER_ID: 'issuer-secret\n', APPLE_TEAM_ID: `${TEAM}` })
@@ -291,10 +308,22 @@ test('the signing script uploads the normal build once, and refuses everything e
     [{ T_EXPORT: 'No profiles for x were found' }, /there is no profile for com\.farcooler[^]*failed three times/],
     [{ T_EXPORT: 'something new' }, /a reason this script doesn't know/],
   ]) {
-    const { status, said, uploads } = sign(how)
+    const { status, said, output, uploads } = sign(how)
     assert.notEqual(status, 0, JSON.stringify(how))
     assert.match(said, says)
     assert.equal(uploads, 0, JSON.stringify(how))
+    assert.equal(output, '')
+  }
+  // An older Xcode that won't export the archive leaves it to xcode-27 (ov-2163).
+  const refused = sign({ T_EXPORT: 'something new', OTHER_MAC: 'xcode-27' })
+  assert.deepEqual([refused.status, refused.output, refused.uploads], [0, 'refused=true\n', 0], refused.said)
+  assert.match(refused.said, /Nothing was uploaded[^]*on xcode-27/)
+  // No other Mac mends the account, the network or a wrongly signed app, so those still fail.
+  for (const how of [{ T_EXPORT: 'No profiles for x were found' }, { T_EXPORT: 'Cloud signing permission error' }, { T_EXPORT: 'network connection lost' },
+    { T_SIGNED_AS: 'other' }, { T_INNER: 'aps-environment' }, { T_UPLOAD: 'UPLOAD FAILED' }]) {
+    const { status, output } = sign({ ...how, OTHER_MAC: 'xcode-27' })
+    assert.notEqual(status, 0, JSON.stringify(how))
+    assert.equal(output, '')
   }
   // altool that says it failed, whatever it ends with, and one that says neither.
   for (const [how, says] of [

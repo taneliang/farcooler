@@ -12,7 +12,11 @@ waiting for their turn.
 TestFlight (ov-2084) gets the same one retry, on the runs the repository's owner
 started from main and no others. The rerun is the owner's run still: the same
 commit and inputs, with `github.actor` unchanged, which testflight.yml asks for.
+It goes on for 12 hours rather than MAX_ATTEMPTS, and when it ends without a Mac
+an issue says so (ov-2163), as nightly-report.py does for a red night: a GitHub
+runner has no way to reach the manager's own computer.
 """
+import datetime
 import html
 import json
 import os
@@ -34,6 +38,11 @@ WORKFLOWS = ("CI", "macOS", NATIVE, TESTFLIGHT)
 ACQUISITION_ONLY = (NATIVE, TESTFLIGHT)
 # Count the original attempt and any manual attempts against this ceiling.
 MAX_ATTEMPTS = 8
+# A TestFlight run nobody's Mac takes is retried for this long after it was first
+# started. Each attempt waits about 15 minutes, so 12 hours is about 45 of them.
+TESTFLIGHT_HOURS = 12
+# GitHub reruns a run 50 times at most, so attempt 51 is the last.
+GITHUB_LAST_ATTEMPT = 51
 SUBMISSION_TRIES = 3
 RECONCILE_DELAY = 10
 REQUEST_TIMEOUT = 20
@@ -61,6 +70,30 @@ def retried_run(run):
         return (run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
                 and ((run.get("actor") or {}).get("login") or "").lower() == owner.lower())
     return run["event"] == "push" and retried_branch(run["head_branch"])
+
+
+def over(run, now):
+    """Why this TestFlight run gets no more retries, in words, or None."""
+    started = datetime.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")).timestamp()
+    if now - started >= TESTFLIGHT_HOURS * 3600:
+        return f"It was retried for {TESTFLIGHT_HOURS} hours."
+    if run["run_attempt"] >= GITHUB_LAST_ATTEMPT:
+        return f"GitHub allows no more than {GITHUB_LAST_ATTEMPT - 1} reruns of a run."
+    return None
+
+
+def tell(run, why, get, create):
+    """Open one issue saying no Mac took this TestFlight run and nothing will retry it."""
+    title = f"{TESTFLIGHT}: no Mac took run {run['id']}, and its retries have ended"
+    # The recovery controller, or a rerun by hand, can come here again.
+    if any(issue["title"] == title for issue in get("issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")):
+        print("An open issue already says so")
+        return
+    url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run['id']}"
+    create(title, f"{url} still has a job no Mac took, after {run['run_attempt']} attempts. {why}\n\n"
+                  "Nothing retries it now, and this run uploaded no build. To try again, start a new upload, which gets "
+                  f"{TESTFLIGHT_HOURS} hours of its own. Then close this issue.")
+    print(f"::error::{title}")
 
 
 def newer_native(run, other):
@@ -130,7 +163,7 @@ def retry_job(event, api):
     run = event["workflow_run"]
     if (not retried_run(run)
             or run["conclusion"] not in ("failure", "cancelled")
-            or run["run_attempt"] >= MAX_ATTEMPTS):
+            or (workflow_of(run) != TESTFLIGHT and run["run_attempt"] >= MAX_ATTEMPTS)):
         return None
     # A job-specific rerun can copy a sibling's cancellation to a new check ID
     # without copying its annotation. Correlate by name and original completion.
@@ -242,6 +275,9 @@ def main():
             return [item for page in pages for item in page]
         return {"jobs": [job for page in pages for job in page["jobs"]]}
 
+    def create_issue(title, body):
+        gh("issues", "--method", "POST", "-f", f"title={title}", "-f", f"body={body}")
+
     if "--supersede" in sys.argv[1:]:
         supersede(event, get, lambda path: gh(path, "--method", "POST"))
         return
@@ -255,7 +291,8 @@ def main():
     if (workflow_of(run) not in WORKFLOWS or not retried_run(run)
             or run["conclusion"] not in ("failure", "cancelled")):
         return
-    if attempt >= MAX_ATTEMPTS:
+    testflight = workflow_of(run) == TESTFLIGHT
+    if attempt >= MAX_ATTEMPTS and not testflight:
         print(f"Automatic runner acquisition retries stop at attempt {MAX_ATTEMPTS}")
         return
 
@@ -296,8 +333,18 @@ def main():
         if job is None:
             print("No eligible runner acquisition failure")
             return
+        ended = over(run, time.time()) if testflight else None
+        if ended:
+            tell(run, ended, get, create_issue)
+            return
         path = f"actions/jobs/{job}/rerun"
-    submit_rerun(attempt, current_run, lambda: gh(path, "--method", "POST"))
+    try:
+        submit_rerun(attempt, current_run, lambda: gh(path, "--method", "POST"))
+    except RuntimeError:
+        # Nothing follows the recovery controller, so this is the end too.
+        if testflight and "--recover" in sys.argv[1:]:
+            tell(run, "GitHub would not take the next rerun.", get, create_issue)
+        raise
 
 
 if __name__ == "__main__":

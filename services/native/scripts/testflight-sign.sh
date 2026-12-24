@@ -12,6 +12,11 @@
 # -allowProvisioningUpdates, which also makes the profile. No certificate is
 # imported, and none is created: a runner's own would be lost with it, and the
 # account may hold only a few (docs/releasing.md before ov-1497).
+#
+# OTHER_MAC, if set, names the image to export on when this Mac's Xcode, older
+# than the one that built the app, refuses the archive (ov-2163). The script then
+# ends well with `refused=true` in the step's outputs and nothing uploaded. Any
+# other fault still fails. `uploaded=true` says Apple has the build.
 set -euo pipefail
 
 archive_tar=$1 build=$2
@@ -28,7 +33,8 @@ fail() { echo "::error::$1"; exit 1; }
 # so none of them is printed: only what is matched here, and Apple's number for it.
 why() {
   local log=$1 said='' code
-  known() { if grep -qiE "$1" "$log"; then echo "Apple's tool: $2"; said=1; fi; }
+  known=''
+  known() { if grep -qiE "$1" "$log"; then echo "Apple's tool: $2"; said=1 known=1; fi; }
   known 'agreement|PLA Update' "an agreement has to be signed at developer.apple.com/account"
   known 'unauthenticated|not authenticated|authentication (failed|credentials)|unable to authenticate|No Accounts' "the App Store Connect key was not accepted"
   known 'No profiles? for|requires a provisioning profile' "there is no profile for $bundle, and none was made"
@@ -101,7 +107,16 @@ for attempt in 1 2 3; do
     -authenticationKeyPath "$API_PRIVATE_KEYS_DIR/AuthKey_$APP_STORE_KEY_ID.p8" > "$work/export.log" 2>&1; then break; fi
   if grep -q 'Cloud signing permission error' "$work/export.log"; then fail "The App Store Connect key is not an Admin key. Make a new one with the Admin role"; fi
   why "$work/export.log"
-  [ "$attempt" -lt 3 ] || fail "The export failed three times"
+  if [ "$attempt" -eq 3 ]; then
+    # Apple documents no wording for a refused archive, so any reason `why` doesn't
+    # know counts as one. The export sends nothing, so another Mac can repeat it.
+    if [ -n "${OTHER_MAC:-}" ] && [ -z "$known" ]; then
+      echo "::warning::This Mac's Xcode would not export the app. Nothing was uploaded. The next job signs it on $OTHER_MAC"
+      echo "refused=true" >> "$GITHUB_OUTPUT"
+      exit 0
+    fi
+    fail "The export failed three times"
+  fi
   sleep 20
 done
 
@@ -130,4 +145,5 @@ grep -qiE 'No errors uploading|UPLOAD SUCCEEDED' "$work/upload.log" ||
   fail "Apple's tool did not say whether it took the build. Look for build $build in TestFlight before you upload again"
 said="Build $build of $bundle is with Apple. TestFlight usually shows it within 15 minutes; Apple emails you if it finds a problem."
 echo "$said"
+echo "uploaded=true" >> "${GITHUB_OUTPUT:-/dev/null}"
 echo "$said" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

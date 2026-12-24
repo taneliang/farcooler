@@ -9,6 +9,8 @@ permissions:
   actions: write
   checks: read
   contents: read
+  # Says when a TestFlight run's retries end without a Mac (ov-2163).
+  issues: write
 jobs:
   retry:
     # TestFlight: only a run the owner started, from main (ov-2084), known by its
