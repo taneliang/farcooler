@@ -6,14 +6,14 @@
 // What a device does is native.yml's run.
 
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
-import { promisify } from 'node:util'
 
 import { rowHeight } from '@farcooler/glacier-core/select/layout'
+import { expoExport } from '../scripts/one-export.mjs'
 import { FIRST_ROWS, MOST_ROWS, viewsFor } from '../src/screens/list-window.ts'
 import { CHROME, openPage } from './chrome-page.mjs'
 
@@ -55,8 +55,9 @@ const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'igno
 test('the list itself, scrolled hard through 600 tickets in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-board-list-'))
   after(() => rmSync(scratch, { recursive: true, force: true }))
-  await promisify(execFile)('npx', ['expo', 'export:embed', '--platform', 'web', '--entry-file', 'test/board-list/page.tsx', '--bundle-output', join(scratch, 'page.js'), '--dev', 'false'], { cwd: app, maxBuffer: 1 << 26 })
-  const page = join(scratch, 'page.html')
+  const built = join(scratch, 'export')
+  await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/board-list/page.tsx', '--dev', 'false'], built, { share: true })
+  const page = join(built, 'page.html')
   writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify(SIZES.map(([, narrow, ...heights]) => [heights, rowHeight(narrow, true), HEAD])))}</title><body><script src="page.js"></script>`)
   const { all, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'measured' || type === 'failed'), seconds: 180 })
   assert.ok(all, why)

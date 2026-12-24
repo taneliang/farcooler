@@ -3,6 +3,8 @@
 The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
 
     npm ci && npm test       the Node tests (test/*.test.mjs)
+                             one `expo export` at a time on a machine, and one for an
+                             unchanged tree (`scripts/one-export.mjs`)
     npm run updates:serve    the local test setup: update server and stand-in runner, on 127.0.0.1 only
     npm run updates:publish  export the JavaScript, unsigned, to the local update server
     npm run release:check -- <apk>  may this APK be given to anyone?

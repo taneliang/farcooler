@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 
+import { expoExport, updateArgs } from '../scripts/one-export.mjs'
+
 const app = resolve(import.meta.dirname, '..')
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-lock-walk-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
@@ -35,13 +37,9 @@ const run = (command, args, env) => new Promise((done, fail) => {
   child.once('close', code => done({ code, said }))
 })
 
-// Publishing bundles the app, which needs the core's files to be there, not to work (npm run core makes the real ones).
-const core = {}
-if (!existsSync(join(app, '.fc-web/farcooler_web.js'))) {
-  core.FC_WEB_DIR = join(scratch, 'fc-web')
-  mkdirSync(core.FC_WEB_DIR)
-  for (const file of ['farcooler_web.js', 'bytes.js']) writeFileSync(join(core.FC_WEB_DIR, file), "export default ''\n")
-}
+// Both publishes below use this one export. Made here, so a wait for another export is said by this file, not in the step's log.
+const shared = { FC_SHARE_EXPORT: '1' }
+before(() => expoExport(updateArgs('android'), join(scratch, 'export'), { share: true, env: { ...process.env, FC_TEST_BUILD: '1' } }))
 
 /// An update published once for the walks below; the first test has the step publish its own.
 let published = ''
@@ -56,7 +54,7 @@ async function walk(lets, { update = published, key = false } = {}) {
     writeFileSync(join(temp, 'throwaway-update-key/private-key.pem'), generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }))
   }
   const { code, said } = await run('bash', ['-e', '-c', commands], {
-    ...core, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, GITHUB_ENV: join(temp, 'env'), LAST: '0', FC_TEST_BUILD: '1', FC_TEST_UPDATE_KEY: '', LOCK_UPDATE: update,
+    ...shared, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, GITHUB_ENV: join(temp, 'env'), LAST: '0', FC_TEST_BUILD: '1', FC_TEST_UPDATE_KEY: '', LOCK_UPDATE: update,
     LOCAL_PORT: String(await freePort()), LOCK_WAIT: '5', LOCK_SETTLE: '0', UPDATE_SETTLE: '0', PHONE_STATE: join(temp, 'phone.json'), PHONE_LETS: JSON.stringify(lets),
   })
   const summary = (await run(process.execPath, ['scripts/android-summary.mjs', join(temp, 'walk')], { RUNNER_TEMP: temp })).said
@@ -80,7 +78,7 @@ test('the step publishes an update the app would take, signed, and tries from it
 
 describe('the step on a stand-in phone', { concurrency: 4 }, () => {
   before(async () => {
-    const { code, said } = await run(process.execPath, ['local/publish.mjs', '--platform', 'android'], { ...core, FC_TEST_BUILD: '1', FC_UPDATE_SIGNING_KEY: '' })
+    const { code, said } = await run(process.execPath, ['local/publish.mjs', '--platform', 'android'], { ...shared, FC_TEST_BUILD: '1', FC_UPDATE_SIGNING_KEY: '' })
     assert.equal(code, 0, said)
     published = JSON.parse(said.trim().split('\n').findLast(l => l.startsWith('{'))).dir
   })

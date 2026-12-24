@@ -4,16 +4,16 @@
 // scripts/lock-walk.sh).
 
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { promisify } from 'node:util'
 
+import { expoExport, updateArgs } from '../scripts/one-export.mjs'
 import { CSP, ownMessage, pack, samePage, unpack, watchPage, webViewOptions } from '../src/dom/lock.ts'
 import { CONTROL, controlPage } from '../src/test-setup/control-page.ts'
 import { CHROME, openPage } from './chrome-page.mjs'
@@ -208,13 +208,7 @@ describe('the exported pages in Chrome', { skip: !chrome && !process.env.CI && `
     return join(dir, html)
   }
   before(async () => {
-    const env = { ...process.env, FC_TEST_BUILD: '1' }
-    if (!core) {
-      env.FC_WEB_DIR = join(scratch, 'fc-web')
-      mkdirSync(env.FC_WEB_DIR)
-      for (const file of ['farcooler_web.js', 'bytes.js']) writeFileSync(join(env.FC_WEB_DIR, file), "export default ''\n")
-    }
-    await promisify(execFile)('npx', ['expo', 'export', '--platform', 'android', '--output-dir', join(scratch, 'export')], { cwd: app, env, maxBuffer: 1 << 26 })
+    await expoExport(updateArgs('android'), join(scratch, 'export'), { share: true, env: { ...process.env, FC_TEST_BUILD: '1' } })
     www = join(scratch, 'export/www.bundle')
   })
 

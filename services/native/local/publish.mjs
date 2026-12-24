@@ -16,6 +16,10 @@
 // --app is another checkout's services/native, --store where the update goes.
 // --fresh installs the packages and builds the core's wasm first, for a
 // checkout that has neither.
+//
+// It waits its turn to export (scripts/one-export.mjs). FC_SHARE_EXPORT=1, for
+// tests, lets a test build's update reuse the export of an unchanged tree; the
+// real app's is always made afresh.
 
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,6 +27,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
+import { expoExport, updateArgs } from '../scripts/one-export.mjs'
 import testBuild from '../test-build.js'
 import { STORE } from './server.mjs'
 import { signUpdate } from './signing.mjs'
@@ -56,7 +61,7 @@ if (process.argv.includes('--fresh')) {
 const runtime = JSON.parse(run(['expo-updates', 'runtimeversion:resolve', '--platform', platform])).runtimeVersion
 const expoClient = JSON.parse(run(['expo', 'config', '--json', '--type', 'public']))
 const started = Date.now()
-run(['expo', 'export', '--platform', platform, '--output-dir', join(out, 'update')], loud)
+await expoExport(updateArgs(platform), join(out, 'update'), { app, share: testBuild.on() && process.env.FC_SHARE_EXPORT === '1' && !process.argv.includes('--fresh') })
 const exported = Date.now() - started
 if (process.argv.includes('--fresh')) {
   const core = readFileSync(join(app, '.fc-web/bytes.js'), 'utf8').match(/'([A-Za-z0-9+/=]+)'/)[1]

@@ -7,16 +7,15 @@
 // system's rules. What a device does is native.yml's run.
 
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { promisify } from 'node:util'
 
+import { expoExport } from '../scripts/one-export.mjs'
 import { CHROME, openPage } from './chrome-page.mjs'
 
-const app = resolve(import.meta.dirname, '..')
 // native.yml's emulators, in dp, with the 48 dp of Android's three buttons: at the foot, or at a turned phone's side.
 const PHONE = { width: 411, height: 914, insets: { top: 24, right: 0, bottom: 48, left: 0 } }
 const PHONE_TURNED = { width: 914, height: 411, insets: { top: 24, right: 48, bottom: 0, left: 0 } }
@@ -37,9 +36,10 @@ const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'igno
 test('the tabs around the orchestrator, turned and tapped, on each system\'s rules', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-tab-frame-'))
   after(() => rmSync(scratch, { recursive: true, force: true }))
-  await promisify(execFile)('npx', ['expo', 'export:embed', '--platform', 'web', '--entry-file', 'test/tab-frame/page.tsx', '--bundle-output', join(scratch, 'page.js'), '--dev', 'true', '--max-workers', '2'], { cwd: app, maxBuffer: 1 << 26, env: { ...process.env, EXPO_OVERRIDE_METRO_CONFIG: 'test/tab-frame/metro.config.js' } })
+  const built = join(scratch, 'export')
+  await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/tab-frame/page.tsx', '--dev', 'true'], built, { share: true, env: { ...process.env, EXPO_OVERRIDE_METRO_CONFIG: 'test/tab-frame/metro.config.js' } })
   // A build for release would have the web's name for the system written into it, and page.tsx gives it another: hence `--dev true`.
-  const page = join(scratch, 'page.html')
+  const page = join(built, 'page.html')
   const seenOn = async (os, runs) => {
     writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify({ os, runs }))}</title><body><script src="page.js"></script>`)
     const seen = await openPage(page, { until: heard => heard.find(({ type }) => type === 'ran' || type === 'failed'), seconds: 120 })

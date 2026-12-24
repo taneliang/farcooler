@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -13,6 +13,7 @@ import { after, test } from 'node:test'
 import { promisify } from 'node:util'
 
 import { getStateFromPath } from '@react-navigation/core'
+import { expoExport, updateArgs } from '../scripts/one-export.mjs'
 import { isOrchestrator, linkPaths } from '../src/links.ts'
 
 const app = resolve(import.meta.dirname, '..')
@@ -24,27 +25,26 @@ after(() => rmSync(scratch, { recursive: true, force: true }))
 /// This process's environment, with the flag as given and no other setting of it.
 function env(flag) {
   const { FC_TEST_BUILD: _, ...rest } = process.env
-  // The core's wasm needs a Rust build; the bundle around it is the same without it.
-  if (!existsSync(join(app, '.fc-web/farcooler_web.js'))) {
-    rest.FC_WEB_DIR = join(scratch, 'fc-web')
-    mkdirSync(rest.FC_WEB_DIR, { recursive: true })
-    for (const file of ['farcooler_web.js', 'bytes.js']) writeFileSync(join(rest.FC_WEB_DIR, file), "export default ''\n")
-  }
   return { ...rest, ...(flag === undefined ? {} : { FC_TEST_BUILD: flag }) }
 }
 const run = async (args, flag) => (await promisify(execFile)('npx', ['expo', ...args], { cwd: app, env: env(flag), maxBuffer: 1 << 26 })).stdout
 
 /// Every file an export writes: each platform's Hermes bundle, and the DOM components' pages.
-async function exported(flag) {
-  const out = join(scratch, `export-${flag ?? 'default'}`)
-  await run(['export', '--platform', 'android', '--platform', 'ios', '--output-dir', out], flag)
+let exports = 0
+async function exported(args, flag) {
+  const out = join(scratch, `export-${++exports}`)
+  await expoExport(args, out, { share: true, env: env(flag) })
   const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => join(f.parentPath, f.name))
   return { hbc: files.filter(f => f.endsWith('.hbc')), files: files.map(f => [f.slice(out.length + 1), readFileSync(f)]) }
 }
 const holding = (files, text) => files.filter(([, bytes]) => bytes.includes(text)).map(([name]) => name)
 
 test('a normal bundle has no device check, no log and no loopback address', async () => {
-  const [normal, checks] = await Promise.all([exported(), exported('1')])
+  const normal = await exported(['export', '--platform', 'android', '--platform', 'ios'])
+  // The test build one platform at a time: Android's is the export the page lock's tests use too.
+  const [android, ios] = [await exported(updateArgs('android'), '1'), await exported(updateArgs('ios'), '1')]
+  for (const { hbc } of [android, ios]) assert.equal(hbc.length, 1)
+  const checks = { hbc: [...android.hbc, ...ios.hbc], files: [...android.files, ...ios.files] }
   for (const { hbc } of [normal, checks]) assert.equal(hbc.length, 2, 'a bundle for Android and one for iOS')
   for (const text of ['127.0.0.1:8787', '/session/options', '/passkey/login', 'fc-test-session', 'runner: needs', 'runner: thread', 'device: ', 'lock: tries', 'lock: control', 'ask=0', 'parts: tabs', 'parts: rows']) {
     assert.deepEqual(holding(normal.files, text), [], `a normal export holds "${text}"`)

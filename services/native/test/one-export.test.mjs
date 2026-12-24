@@ -1,0 +1,171 @@
+// One `expo export` at a time on a machine, and one for each unchanged tree
+// (scripts/one-export.mjs, ov-2125). expo is a stand-in here that notes when it
+// starts and ends, and the turn is a lock of this test's own.
+
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
+import { after, test } from 'node:test'
+
+import { BESIDE, expoExport, LOCK, WORKERS } from '../scripts/one-export.mjs'
+import { until } from './until.mjs'
+
+const real = resolve(import.meta.dirname, '..')
+const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-one-export-'))
+after(() => rmSync(scratch, { recursive: true, force: true }))
+
+/// Says what it was given and what it saw, once the file EXPO_UNTIL is there; `touch` in its arguments changes a file as it runs.
+const EXPO = `
+const { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require('fs')
+const args = process.argv.slice(2)
+const note = what => appendFileSync(process.env.EXPO_NOTES, JSON.stringify({ what, pid: process.pid, app: process.cwd(), args }) + '\\n')
+note('start')
+if (args.includes('touch')) writeFileSync('src.txt', 'changed meanwhile')
+const look = setInterval(() => {
+  if (process.env.EXPO_UNTIL && !existsSync(process.env.EXPO_UNTIL)) return
+  clearInterval(look)
+  const to = args[args.indexOf('--output-dir') + 1]
+  mkdirSync(to, { recursive: true })
+  writeFileSync(to + '/out.txt', JSON.stringify({ src: readFileSync('src.txt', 'utf8'), test: process.env.FC_TEST_BUILD, other: process.env.FC_OTHER, core: !!process.env.FC_WEB_DIR }))
+  note('end')
+}, 20)
+`
+let made = 0
+/// A checkout with an app in it, what its exports note, and a lock and a store.
+function tree(shared = {}) {
+  const root = join(scratch, `tree-${++made}`)
+  const app = join(root, 'services/native')
+  mkdirSync(join(app, 'node_modules/expo/bin'), { recursive: true })
+  mkdirSync(join(root, 'services/glacier-core'))
+  writeFileSync(join(app, 'node_modules/expo/bin/cli'), EXPO)
+  writeFileSync(join(app, '.gitignore'), 'node_modules/\n.fc-web/\n')
+  writeFileSync(join(app, 'src.txt'), 'first')
+  writeFileSync(join(root, 'services/glacier-core/model.ts'), '1')
+  assert.equal(spawnSync('git', ['init', '--quiet', root]).status, 0)
+  const notes = shared.notes ?? join(root, '../', `notes-${made}`)
+  const opts = { lock: shared.opts?.lock ?? join(scratch, `lock-${made}`), store: shared.opts?.store ?? join(scratch, `store-${made}`), app }
+  const heard = () => (existsSync(notes) ? readFileSync(notes, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [])
+  return { root, app, notes, opts, heard, exports: () => heard().filter(n => n.what === 'start').length }
+}
+let outs = 0
+const out = () => join(scratch, `out-${++outs}`)
+const ANDROID = ['export', '--platform', 'android']
+const wrote = dir => JSON.parse(readFileSync(join(dir, 'out.txt'), 'utf8'))
+const env = (t, more = {}) => ({ PATH: process.env.PATH, EXPO_NOTES: t.notes, ...more })
+
+/// The same call from a process of its own, as another test file or another agent makes it.
+function elsewhere(t, more, opts = {}) {
+  const script = `import(${JSON.stringify(join(real, 'scripts/one-export.mjs'))}).then(m => m.expoExport(${JSON.stringify(ANDROID)}, ${JSON.stringify(out())}, ${JSON.stringify({ ...t.opts, ...opts, env: env(t, more) })}))`
+  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const ran = { child, said: '' }
+  child.stderr.setEncoding('utf8').on('data', d => { ran.said += d })
+  ran.ended = new Promise(done => child.once('close', done))
+  return ran
+}
+
+test('exports from several processes and worktrees run one at a time, and the one that waits says for what', async () => {
+  const one = tree()
+  const two = tree(one)
+  const go = join(scratch, 'go-first')
+  const first = elsewhere(one, { EXPO_UNTIL: go })
+  await until('the first export', () => one.exports() === 1)
+  const rest = [elsewhere(two, {}), elsewhere(one, {}), elsewhere(two, {}, { share: true })]
+  await until('all the others waiting', () => rest.every(r => r.said.includes('waiting')))
+  writeFileSync(go, '')
+  assert.deepEqual(await Promise.all([first, ...rest].map(r => r.ended)), [0, 0, 0, 0], [first, ...rest].map(r => r.said).join('\n'))
+  const notes = one.heard()
+  assert.equal(notes.length, 8)
+  for (let i = 0; i < notes.length; i += 2) assert.deepEqual([notes[i].what, notes[i + 1].what, notes[i + 1].pid], ['start', 'end', notes[i].pid])
+  for (const { args } of notes) assert.equal(args[args.indexOf('--max-workers') + 1], '2')
+  assert.doesNotMatch(first.said, /waiting/)
+  for (const { said } of rest) assert.ok(said.includes(`waiting for expo export --platform android in ${one.app} (process ${first.child.pid}) to end`), said)
+})
+
+test('an export whose caller was killed still holds the turn until it ends', async () => {
+  const t = tree()
+  const go = join(scratch, 'go-killed')
+  const killed = elsewhere(t, { EXPO_UNTIL: go })
+  await until('the export', () => t.exports() === 1)
+  killed.child.kill('SIGKILL')
+  await killed.ended
+  const next = elsewhere(t, {})
+  await until('the next one waiting', () => next.said.includes('waiting'))
+  writeFileSync(go, '')
+  assert.equal(await next.ended, 0, next.said)
+  assert.deepEqual(t.heard().map(n => n.what), ['start', 'end', 'start', 'end'])
+})
+
+test('a turn is given back by an export that fails, and the failure says why', async () => {
+  const t = tree()
+  writeFileSync(join(t.app, 'node_modules/expo/bin/cli'), 'console.error("no such module"); process.exit(3)')
+  await assert.rejects(expoExport(ANDROID, out(), { ...t.opts, share: true, env: env(t) }), /failed \(3\):\nno such module/)
+  writeFileSync(join(t.app, 'node_modules/expo/bin/cli'), EXPO)
+  await expoExport(ANDROID, out(), { ...t.opts, share: true, env: env(t) })
+  assert.equal(t.exports(), 1)
+})
+
+test('the same export of the same tree is made once, and each caller has a copy of its own', async () => {
+  const t = tree()
+  const [a, b, c] = [out(), out(), out()]
+  const share = { ...t.opts, share: true, env: env(t) }
+  await Promise.all([a, b].map(to => expoExport(ANDROID, to, share)))
+  writeFileSync(join(a, 'out.txt'), 'changed by its test')
+  await expoExport(ANDROID, c, share)
+  assert.equal(t.exports(), 1)
+  assert.deepEqual([wrote(b), wrote(c)], [{ src: 'first', core: true }, { src: 'first', core: true }])
+  // One that didn't ask to share is its own: a release is never made from a kept export.
+  await expoExport(ANDROID, out(), { ...share, share: false })
+  assert.equal(t.exports(), 2)
+})
+
+test('anything an export could read makes a new one, and only the last tree is kept', async () => {
+  const t = tree()
+  let last = 0
+  const again = async (what, args = ANDROID, more = {}) => {
+    const to = out()
+    for (const dir of [to, out()]) await expoExport(args, dir, { ...t.opts, share: true, env: env(t, more) })
+    assert.equal(t.exports(), ++last, what)
+    return wrote(to)
+  }
+  await again('the first')
+  writeFileSync(join(t.app, 'src.txt'), 'second')
+  assert.equal((await again('a source file')).src, 'second')
+  for (const [file, text] of [['new.ts', ''], ['../glacier-core/model.ts', '2'], ['node_modules/expo/index.js', '1'], ['.fc-web/farcooler_web.js', 'the core']]) {
+    mkdirSync(join(t.app, file, '..'), { recursive: true })
+    writeFileSync(join(t.app, file), text)
+    await again(file)
+  }
+  assert.equal(readdirSync(t.opts.store).filter(f => f !== 'no-core').length, 1)
+  await again('other arguments', ['export', '--platform', 'ios'])
+  assert.equal((await again('a test build', ANDROID, { FC_TEST_BUILD: '1' })).test, '1')
+  await again("expo's own settings", ANDROID, { EXPO_PUBLIC_A: '1' })
+  assert.equal(readdirSync(t.opts.store).filter(f => f !== 'no-core').length, 4)
+  // A setting that doesn't part two exports is not seen by either.
+  await expoExport(ANDROID, out(), { ...t.opts, share: true, env: env(t, { FC_OTHER: '1' }) })
+  assert.equal(t.exports(), last)
+})
+
+test('an export is not shared when a file changed while it ran', async () => {
+  const t = tree()
+  const touch = [...ANDROID, 'touch']
+  await expoExport(touch, out(), { ...t.opts, share: true, env: env(t) })
+  assert.deepEqual(readdirSync(t.opts.store).filter(f => f !== 'no-core'), [])
+})
+
+test('the tree counts every folder Metro watches', () => {
+  const { watchFolders } = createRequire(import.meta.url)('../metro.config.js')
+  const counted = ['.', ...BESIDE].map(dir => resolve(real, dir))
+  for (const folder of watchFolders) assert.ok(folder === process.env.FC_WEB_DIR || counted.some(dir => folder === dir || folder.startsWith(dir + sep)), `${folder} is not in BESIDE (scripts/one-export.mjs)`)
+})
+
+test('no test or publish exports any other way', () => {
+  assert.deepEqual([LOCK, WORKERS], ['/tmp/farcooler-expo-export.lock', 2])
+  for (const dir of ['test', 'local']) {
+    for (const file of readdirSync(join(real, dir)).filter(f => f.endsWith('.mjs'))) {
+      assert.doesNotMatch(readFileSync(join(real, dir, file), 'utf8'), /expo['"],\s*['"]export|npx expo export[ '"]/, `${dir}/${file}: use expoExport (scripts/one-export.mjs)`)
+    }
+  }
+})
