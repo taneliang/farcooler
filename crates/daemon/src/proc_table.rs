@@ -586,7 +586,9 @@ mod tests {
     fn a_process_is_owned_by_the_user_it_runs_as() {
         // SAFETY: plain libc getter.
         assert_eq!(uid_of(std::process::id() as i32), Some(unsafe { libc::geteuid() }));
-        assert_eq!(uid_of(1), Some(0), "pid 1 is root's");
+        // Root is 0, but for a test in a workflow step's view, which shows root's things as nobody's (ov-2140).
+        let root = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/").unwrap());
+        assert_eq!(uid_of(1), Some(root), "pid 1 is root's");
         assert_eq!(uid_of(i32::MAX - 7), None, "a pid no process has");
     }
 

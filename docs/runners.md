@@ -468,8 +468,9 @@ new runner.
 - **bubblewrap** (`bwrap`) 0.10 or newer, or an older one your distribution
   patched to take `--bind-fd`, for workflows. Each step's agent runs in a view of
   this machine where your sign-ins (`~/.config/gh`, `~/.ssh`, npm, Cloudflare and
-  the rest) are empty. Without it, a step on a runner that is signed in to GitHub
-  or has an ssh key fails and says to install it.
+  the rest) are empty, and your ssh agent and Docker are out of reach. Without
+  it, a step on a runner that is signed in to GitHub or has an ssh key fails and
+  says to install it.
 - **systemd with user sessions**, for the daemon to survive logout. Almost every
   modern distribution has this.
 - **OpenSSH 8.4 or newer, for a browser to connect.** A browser's SSH key is a

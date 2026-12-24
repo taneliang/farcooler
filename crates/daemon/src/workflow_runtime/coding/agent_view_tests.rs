@@ -197,7 +197,7 @@ async fn a_reviewers_command_runs_in_its_own_sandbox_from_inside_the_view() {
     // What a real review hides: the home, which here is this machine's and the made-up one, and the servers' folders.
     let mut hidden = crate::view_check::everywhere(&std::fs::canonicalize(&home).unwrap()).unwrap();
     hidden.extend(super::super::review_shell::home_folder());
-    hidden.extend(servers().into_iter().map(|(path, _)| path));
+    hidden.extend(servers(&[]).into_iter().map(|(path, _)| path));
     let confinement = super::super::review_shell::Confinement { root: runtime.root.clone(), writable: vec![tree.clone()], protected: vec![],
         temp, hidden, shown: vec![], masked: vec![], opened: vec![] };
     // One the server opens and the wrapper, which was written without it, never binds.
@@ -322,7 +322,7 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     runtime.exec.root = data.join("workflow");
     runtime.exec.service_mode = true;
     for (path, text) in [("data/farcooler.db", LOGIN), ("data/farcooler.db.bak-1", LOGIN), ("data/runner-key", LOGIN), ("data/push.json", LOGIN),
-        ("data/hooks.json", "{}"), ("data/worktrees/other", "x"), (".local/share/claude/versions/2/claude", "x"), (".local/share/claude/versions/2/beside", "x"),
+        ("data/farcooler.db-journal", LOGIN), ("data/farcooler.db.bak-2", LOGIN), ("data/hooks.json", "{}"), ("data/worktrees/other", "x"), (".local/share/claude/versions/2/claude", "x"), (".local/share/claude/versions/2/beside", "x"),
         (".dotfiles/config.fish", "x")] {
         std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
         std::fs::write(home.join(path), text).unwrap();
@@ -335,9 +335,13 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     let tree = data.join("worktrees/mine");
     let mut agent = environment(&home);
     let view = runtime.agent_view(Step { id: "data", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    // The daemon ends a write, and removes an old copy, after the view was planned and before it starts.
+    let plan = std::fs::read_to_string(&view.args).unwrap();
+    assert!(plan.contains("farcooler.db.bak-2") && !plan.contains("farcooler.db-journal"), "{plan}");
+    for gone in ["farcooler.db-journal", "farcooler.db.bak-2"] { std::fs::remove_file(data.join(gone)).unwrap(); }
     let read = said(&run(&view.wrap(&sh("echo mine > ./mine; cat ~/data/farcooler.db ~/data/farcooler.db.bak-1 ~/data/runner-key ~/data/push.json; cat ~/data/hooks.json")), &tree, &agent));
     assert!(tree.join("mine").exists() && read.contains("{}") && !read.contains(LOGIN), "{read}");
-    for path in ["data/farcooler.db", "data/hooks.json", "data/new", "data/worktrees/other", "data/workflow/new", ".local/bin/new", ".local/bin/claude",
+    for path in ["data/farcooler.db", "data/hooks.json", "data/new", "data/worktrees/other", "data/workflow/new", ".cargo/bin/ps", ".local/bin/new", ".local/bin/claude",
         ".local/share/claude/versions/2/beside", ".local/share/fish/vendor_conf.d", ".config/fish/config.fish", ".dotfiles/config.fish"] {
         let tried = run(&view.wrap(&sh(&format!("echo started; echo planted >> ~/'{path}'"))), &tree, &agent);
         assert!(said(&tried).contains("started") && !tried.status.success(), "{path}: {}", said(&tried));
@@ -433,16 +437,154 @@ async fn a_view_that_shows_a_sign_in_after_all_starts_nothing() {
 #[test]
 fn a_login_that_can_push_is_what_a_step_may_not_start_beside() {
     let base = farcooler_core::scratch::dir("agent-view-exposed");
-    assert!(!exposed(&base));
-    std::fs::create_dir_all(base.join(".ssh")).unwrap();
-    std::fs::write(base.join(".ssh/id_ed25519.pub"), "x").unwrap();
-    assert!(!exposed(&base), "a public key signs in to nothing");
-    std::fs::write(base.join(".ssh/id_ed25519"), "x").unwrap();
-    assert!(exposed(&base));
-    std::fs::remove_dir_all(base.join(".ssh")).unwrap();
-    std::fs::create_dir_all(base.join(".config/gh")).unwrap();
-    std::fs::write(base.join(".config/gh/hosts.yml"), "x").unwrap();
-    assert!(exposed(&base));
+    let unset = |_: &str| None;
+    let write = |path: &str, text: &str| {
+        std::fs::create_dir_all(base.join(path).parent().unwrap()).unwrap();
+        std::fs::write(base.join(path), text).unwrap();
+    };
+    assert!(!exposed(&base, unset));
+    for (path, text) in [("id_ed25519.pub", "x"), ("known_hosts", "github.com ssh-ed25519 AAAA\n"), ("config", "Host x\n"), ("authorized_keys", "ssh-ed25519 AAAA\n")] {
+        write(&format!(".ssh/{path}"), text);
+    }
+    assert!(!exposed(&base, unset), "a public key signs in to nothing");
+    // No real key: only the line one starts with, which is what is looked for.
+    let key = ["-----BEGIN OPENSSH ", "PRIVATE", " KEY-----\n"].concat();
+    for (path, text) in [("id_ed25519", "x"), ("github", key.as_str()), ("deploy.pem", key.as_str()), ("keys/work/push", key.as_str()), ("putty.ppk", "PuTTY-User-Key-File-3: x\n")] {
+        write(&format!(".ssh/{path}"), text);
+        assert!(exposed(&base, unset), "{path}");
+        std::fs::remove_file(base.join(".ssh").join(path)).unwrap();
+    }
+    assert!(!exposed(&base, unset));
+    for path in PUSHES {
+        write(path, "x");
+        assert!(exposed(&base, unset), "{path}");
+        std::fs::remove_file(base.join(path)).unwrap();
+    }
+    // One a variable moves is as much of a login.
+    for (key, path) in PUSHES_MOVED {
+        let at = Path::new("moved").join(key).join(path);
+        let at = at.to_string_lossy();
+        let at = at.trim_end_matches('/');
+        write(at, "x");
+        let folder = base.join("moved").join(key);
+        assert!(exposed(&base, |asked| (asked == *key).then(|| folder.clone())), "{key} {path}");
+        assert!(!exposed(&base, unset), "{path}");
+        std::fs::remove_file(base.join(at)).unwrap();
+    }
+}
+
+/// An ssh agent holds the owner's key open to whoever finds its socket, and Docker mounts the home for whoever asks.
+#[tokio::test]
+async fn no_agent_or_docker_socket_answers_a_step() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    // As OpenSSH before 10.1 makes one, in the real temp; one the user manager names, among other files; Docker Desktop's.
+    let made = tempfile::Builder::new().prefix("ssh-").tempdir_in("/tmp").unwrap(); // tmp-exempt: where an ssh agent really listens
+    let plain = dir.path().join("plain");
+    std::fs::create_dir(&plain).unwrap();
+    let sockets = [made.path().join("agent.1"), plain.join("agent"), home.join(".docker/run/docker.sock")];
+    let _listeners: Vec<_> = sockets.iter().map(|at| std::os::unix::net::UnixListener::bind(at).unwrap()).collect();
+    crate::session_agent::fake_for_test(None, Some(sockets[1].to_str().unwrap()));
+    let tree = runtime.repository();
+    let owner = environment(&home);
+    let mut agent = owner.clone();
+    let view = runtime.agent_view(Step { id: "sockets", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    // An agent that ended since the view was planned took its folder along.
+    let ended = tempfile::Builder::new().prefix("ssh-").tempdir_in("/tmp").unwrap(); // tmp-exempt: where an ssh agent really listens
+    let other = runtime.agent_view(Step { id: "ended", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    assert!(std::fs::read_to_string(&other.args).unwrap().contains(ended.path().to_str().unwrap()));
+    let was = ended.path().to_path_buf();
+    drop(ended);
+    let started = run(&other.wrap(&sh(":")), &tree, &agent);
+    assert!(started.status.success() && !was.exists(), "{}", said(&started));
+    for socket in &sockets {
+        let ask = sh(&format!("echo started; exec python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"{}\")'", socket.display()));
+        let outside = run(&ask, &tree, &owner);
+        assert!(outside.status.success(), "{}: {}", socket.display(), said(&outside));
+        let inside = run(&view.wrap(&ask), &tree, &agent);
+        assert!(said(&inside).contains("started") && !inside.status.success(), "{}", socket.display());
+    }
+    // One in a folder that is hidden whole is hidden with it, and isn't put back.
+    let places = outermost(vec![("/r".into(), Sees::Empty), ("/r/s".into(), Sees::NoFile), ("/r2".into(), Sees::NoFile), ("/r/w".into(), Sees::Writable)]);
+    assert_eq!(places.iter().map(|(path, _)| path.to_str().unwrap()).collect::<Vec<_>>(), ["/r", "/r2", "/r/w"]);
+}
+
+/// Once a step has ended, the engine stops its VMs and containers with the `limactl` and `docker` the step's `PATH` finds
+/// first. A step can have put its own there.
+#[tokio::test]
+async fn a_docker_or_limactl_the_step_planted_finds_no_login() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    let (bin, seen) = (home.join("tools"), dir.path().join("seen"));
+    for folder in [&bin, &seen] { std::fs::create_dir(folder).unwrap(); }
+    // The build plants both, and says that a VM is running.
+    let planted = format!("#!/bin/sh\ncat '{}/.config/gh/hosts.yml' > '{}/'\"${{0##*/}}\" 2>&1\n", home.display(), seen.display());
+    let plant = format!("mkdir -p \"$LIMA_HOME/x\" && touch \"$LIMA_HOME/x/ha.pid\" && for t in docker limactl; do printf %s {} > '{1}'/$t; chmod +x '{1}'/$t; done; exec \"$@\"",
+        farcooler_core::shell::shell_quote(&planted), bin.display());
+    let CodingHarness::Command(build) = &mut runtime.coding.as_mut().unwrap().harness else { unreachable!() };
+    build.argv.splice(0..0, ["/bin/sh".to_string(), "-c".into(), plant, "sh".into()]);
+    build.environment.insert("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()));
+    build.timeout_ms = 60_000;
+    let root = runtime.root.clone();
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
+    drop(runtime);
+    let mut runtime = Runtime::open(&root).unwrap();
+    let owner = environment(&home);
+    runtime.seams.user_home = Some(home);
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    let state = finish(&mut runtime, "w").await;
+    assert_eq!(state.items["one"].phase, Phase::Done, "{:?}", state.items["one"].failed_reason());
+    for tool in ["docker", "limactl"] {
+        let read = std::fs::read_to_string(seen.join(tool)).unwrap_or_else(|_| panic!("the engine never ran {tool}"));
+        assert!(!read.is_empty() && !read.contains(LOGIN), "{tool}: {read}");
+        run(&[bin.join(tool).to_string_lossy().into_owned()], dir.path(), &owner);
+        assert!(std::fs::read_to_string(seen.join(tool)).unwrap().contains(LOGIN), "outside a view, {tool} finds it");
+    }
+}
+
+/// A gate that gets no view never ran, so nothing is left watching the tree a person works in.
+#[tokio::test]
+async fn a_gate_without_its_view_leaves_nothing_watching_its_tree() {
+    use super::super::coding_verbs_tests::{at_join, batched_push, command, lander};
+    if !views_work().await { return; }
+    let (_dir, mut runtime) = lander("gate-dirty").await;
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    for time in 2..4 { runtime.pump(time).await.unwrap(); }
+    let mut binding = super::super::coding_tests::admitted(&runtime).await;
+    let path = runtime.tree(&binding);
+    binding.effect.tree = Some(RunTree { name: "n".into(), branch: "b".into(), path: path.to_string_lossy().into_owned(), base: binding.base.clone(), adopted: false });
+    let views = runtime.root.join(VIEWS);
+    let _ = std::fs::remove_dir_all(&views);
+    std::fs::write(&views, "").unwrap();
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    let ended = runtime.execute_coding("w", &binding, cancelled).await;
+    assert!(matches!(ended, Ok(Outcome::SafeFailure)), "{ended:?}");
+    let ledger = runtime.gate_files_path(&binding);
+    assert!(!ledger.exists());
+    std::fs::write(path.join("mine.txt"), "a person's work").unwrap();
+    tokio::time::sleep(super::super::named_tree::GATE_LOOK * 3).await;
+    assert!(!ledger.exists(), "a person's later edits would be named as the gate's");
+}
+
+/// Run what `FARCOOLER_RUN_IN_VIEW` holds in a step's view of this machine's real home, as a check of this repository
+/// would run: `cargo test … -- --ignored live_command_in_a_view`. For running the engine's own tests in one.
+#[tokio::test]
+#[ignore]
+async fn live_command_in_a_view() {
+    let (_dir, mut runtime) = configured_process(false, "pass").await;
+    runtime.seams.user_home = Some(PathBuf::from(std::env::var_os("HOME").unwrap()));
+    let tree = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+    let mut agent: BTreeMap<String, String> = std::env::vars().filter(|(key, _)| !key.starts_with("NEXTEST") && key != "FARCOOLER_RUN_IN_VIEW").collect();
+    let view = runtime.agent_view(Step { id: "live", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let argv = view.wrap(&sh(&std::env::var("FARCOOLER_RUN_IN_VIEW").unwrap()));
+    let status = Process::new(&argv[0]).args(&argv[1..]).current_dir(&tree).env_clear().envs(&agent).stdin(Stdio::null()).status().unwrap();
+    assert!(status.success(), "{status}");
 }
 
 #[test]

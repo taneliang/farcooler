@@ -127,7 +127,13 @@ async fn lander_as(mode: &str, process: bool, configure: impl FnOnce(&mut Coding
     configure(&mut config);
     std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
     drop(runtime);
-    (dir, reopened(&root))
+    let mut runtime = reopened(&root);
+    // A home of its own: a landing reads the git config there, and one that names a helper only root can change is
+    // refused where root's files don't show as root's, as in a step's own view (ov-2140).
+    let home = dir.path().join("landers-home");
+    std::fs::create_dir(&home).unwrap();
+    runtime.seams.user_home = Some(home);
+    (dir, runtime)
 }
 
 /// `configured`'s `adapter.py` made the lander's: a file per run, the landing gate, and its CI modes.

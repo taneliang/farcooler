@@ -29,6 +29,15 @@ pub async fn socket() -> Option<String> {
     }
 }
 
+/// Every agent `socket` could answer with: what is kept from a workflow step, which could push with one (ov-2140).
+pub async fn every() -> Vec<String> {
+    #[cfg(test)]
+    if let Some((own, session)) = FAKE.with(|f| f.borrow().clone()) { return own.into_iter().chain(session).collect(); }
+    tokio::task::spawn_blocking(every_now).await.unwrap_or_default()
+}
+/// `every`, for a caller that may wait on a process.
+pub fn every_now() -> Vec<String> { own().into_iter().chain(session()).collect() }
+
 /// For this test thread's `socket` calls: the process's own `SSH_AUTH_SOCK` and the login session's agent, in place
 /// of the real environment and launchd's. A test of a runner whose job has no agent must not pass or fail with the
 /// variable of the shell that ran `cargo test`.

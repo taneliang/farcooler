@@ -5,7 +5,8 @@
 //! or landing gate, a decision script, the dependency seed) runs in `bwrap`, in a mount namespace where:
 //! - each of the owner's sign-ins ([`SIGN_INS`]) is an empty folder or an empty file, whatever the environment says;
 //! - so is every folder where a server of the owner's listens that would hand one out or run a line outside the view:
-//!   the runtime folder (the keyring, D-Bus, systemd, gpg and ssh agents), tmux's folder, X11's, the ssh agent's own;
+//!   the runtime folder (the keyring, D-Bus, systemd, gpg and ssh agents), tmux's folder, X11's, every ssh agent's, and
+//!   Docker's and its kind's, which would mount the home folder for whoever asks;
 //! - the daemon's data folder, with the engine's root in it, is read-only but for what a step writes there, so no step can change what the engine, which does
 //!   hold the login, runs or reads next to it (`landing.git`, another step's view). The daemon's database and keys are
 //!   empty. The folder the runner is installed in is read-only too, and what the daemon or a login runs from the home
@@ -58,6 +59,8 @@ pub(in crate::workflow_runtime) const SIGN_INS: &[&str] = &[
     // Clouds and deploys.
     ".aws", ".azure", ".config/gcloud", ".kube", ".docker/config.json", ".terraform.d", ".vercel", ".local/share/com.vercel.cli",
     ".config/configstore", ".config/netlify", ".fly", ".expo", ".appstoreconnect", ".private_keys",
+    // The owner's own VMs, which see the home folder, and the key and sockets that lead into them.
+    ".lima", ".colima", ".docker/run", ".docker/desktop",
     // Browsers' and mail's signed-in sessions.
     ".mozilla", "snap", ".thunderbird", ".config/evolution", ".local/share/evolution", ".config/google-chrome", ".config/google-chrome-beta",
     ".config/google-chrome-unstable", ".config/google-chrome-headless", ".config/chromium", ".config/BraveSoftware", ".config/vivaldi",
@@ -71,12 +74,21 @@ const READ_ONLY: &[&str] = &[".gitconfig", ".config/git", ".local/bin", ".cargo/
     ".config/fish", ".local/share/fish", ".tmux.conf", ".config/tmux"];
 /// Where a tool's own variable moves one of them, as the daemon's environment names it: the variable, and the file in it.
 const MOVED: &[(&str, &str)] = &[("GH_CONFIG_DIR", ""), ("XDG_CONFIG_HOME", "gh"), ("XDG_CONFIG_HOME", "git/credentials"),
+    ("XDG_CONFIG_HOME", "hub"), ("XDG_CONFIG_HOME", "glab-cli"),
     ("XDG_DATA_HOME", "keyrings"), ("GNUPGHOME", ""), ("CARGO_HOME", "credentials.toml"), ("CARGO_HOME", "credentials"),
     ("NPM_CONFIG_USERCONFIG", ""), ("DOCKER_CONFIG", "config.json"), ("AWS_SHARED_CREDENTIALS_FILE", ""), ("CLOUDSDK_CONFIG", ""),
     ("KUBECONFIG", ""), ("NETRC", "")];
+/// The files of those that hold a login that can push, by the home folder and by each variable that moves one.
+const PUSHES: &[&str] = &[".config/gh/hosts.yml", ".config/hub", ".config/glab-cli/config.yml", ".git-credentials", ".config/git/credentials", ".netrc"];
+const PUSHES_MOVED: &[(&str, &str)] = &[("GH_CONFIG_DIR", "hosts.yml"), ("XDG_CONFIG_HOME", "gh/hosts.yml"), ("XDG_CONFIG_HOME", "hub"),
+    ("XDG_CONFIG_HOME", "glab-cli/config.yml"), ("XDG_CONFIG_HOME", "git/credentials"), ("NETRC", "")];
+/// Folders where a service listens that runs a container or a VM with the home folder in it, for whoever may ask. Docker's
+/// own socket is a file in `/run`.
+const CONTAINERS: &[&str] = &["/run/podman", "/run/containerd", "/run/libvirt", "/var/lib/incus", "/var/lib/lxd", "/var/snap/lxd/common/lxd"];
+const DOCKER: &str = "/run/docker.sock";
 /// What names a server of the owner's, or carries a token: never in a step's environment.
 const UNSET: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "GNOME_KEYRING_CONTROL", "DBUS_SESSION_BUS_ADDRESS",
-    "XDG_RUNTIME_DIR", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
+    "XDG_RUNTIME_DIR", "DOCKER_HOST", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
 /// The engine's folder of views, under its root. No step sees it.
 const VIEWS: &str = "views";
@@ -91,14 +103,19 @@ pub(in crate::workflow_runtime) const REFUSAL: &str = "This runner's owner is si
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::workflow_runtime) enum Sees { Pinned, Empty, EmptyShared, ReadOnly, Writable, NoFile }
 
-/// The sign-ins of `home` that are there, each where it really is on disk.
-pub(in crate::workflow_runtime) fn sign_ins(home: &Path) -> Vec<PathBuf> {
-    let moved = MOVED.iter().filter_map(|(key, name)| {
-        let at = PathBuf::from(std::env::var_os(key)?);
+/// Where the variables in `listed` put each file, as `var` reads them.
+fn moved(listed: &[(&str, &str)], var: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
+    listed.iter().filter_map(|(key, name)| {
+        let at = var(key)?;
         // A step's own gh folder holds no login of the owner's, and this process may itself be under a step (tests).
         (at.is_absolute() && !at.ends_with(super::agent_github::FOLDER)).then(|| if name.is_empty() { at } else { at.join(name) })
-    });
-    let found: BTreeSet<PathBuf> = SIGN_INS.iter().map(|path| home.join(path)).chain(moved)
+    }).collect()
+}
+fn variable(key: &str) -> Option<PathBuf> { std::env::var_os(key).map(PathBuf::from) }
+
+/// The sign-ins of `home` that are there, each where it really is on disk.
+pub(in crate::workflow_runtime) fn sign_ins(home: &Path) -> Vec<PathBuf> {
+    let found: BTreeSet<PathBuf> = SIGN_INS.iter().map(|path| home.join(path)).chain(moved(MOVED, variable))
         .filter_map(|path| std::fs::canonicalize(path).ok()).collect();
     // One seen before is hidden for as long as it is there, though what led to it was changed since.
     static SEEN: std::sync::Mutex<BTreeSet<PathBuf>> = std::sync::Mutex::new(BTreeSet::new());
@@ -112,17 +129,27 @@ pub(in crate::workflow_runtime) fn sign_ins(home: &Path) -> Vec<PathBuf> {
 }
 
 /// Whether a login that can push is there to be read: what a step may never start beside.
-fn exposed(home: &Path) -> bool {
-    let filled = |path: &str| std::fs::metadata(home.join(path)).is_ok_and(|m| m.is_file() && m.len() > 0);
-    let key = std::fs::read_dir(home.join(".ssh")).into_iter().flatten().flatten().any(|entry| {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        name.starts_with("id_") && !name.ends_with(".pub")
-    });
-    key || [".config/gh/hosts.yml", ".git-credentials", ".config/git/credentials", ".netrc"].into_iter().any(filled)
+fn exposed(home: &Path, var: impl Fn(&str) -> Option<PathBuf>) -> bool {
+    let filled = |path: &PathBuf| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
+    has_a_private_key(&home.join(".ssh"), 4) || PUSHES.iter().map(|path| home.join(path)).chain(moved(PUSHES_MOVED, var)).any(|path| filled(&path))
+}
+/// Whether a private key is in `folder`, or in one `deeper` below it, whatever its name. One that can't be read may be.
+fn has_a_private_key(folder: &Path, deeper: u8) -> bool {
+    use std::io::Read;
+    std::fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| {
+        let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+        let Ok(meta) = std::fs::metadata(&path) else { return false };
+        if meta.is_dir() { return deeper > 0 && has_a_private_key(&path, deeper - 1); }
+        if !meta.is_file() || name.ends_with(".pub") { return false; }
+        let mut text = Vec::new();
+        name.starts_with("id_") || std::fs::File::open(&path).and_then(|file| file.take(64 << 10).read_to_end(&mut text)).is_err()
+            || text.starts_with(b"PuTTY-User-Key-File") || text.windows(11).any(|w| w == b"PRIVATE KEY")
+    })
 }
 
-/// Where servers of the owner's listen that hand out a login, or run a line as the owner outside the view.
-pub(in crate::workflow_runtime) fn servers() -> Vec<(PathBuf, Sees)> {
+/// Where servers of the owner's listen that hand out a login, or run a line as the owner outside the view. `agents` are
+/// the sockets of the ssh agents a landing could sign in with (`session_agent::every`), wherever they are.
+pub(in crate::workflow_runtime) fn servers(agents: &[String]) -> Vec<(PathBuf, Sees)> {
     let uid = unsafe { libc::geteuid() };
     let var = |key: &str| std::env::var_os(key).map(PathBuf::from).filter(|p| p.is_absolute());
     let mut found = vec![(PathBuf::from(format!("/run/user/{uid}")), Sees::Empty)];
@@ -135,13 +162,27 @@ pub(in crate::workflow_runtime) fn servers() -> Vec<(PathBuf, Sees)> {
         found.push((folder, Sees::Empty));
     }
     found.push(("/tmp/.X11-unix".into(), Sees::EmptyShared)); // tmp-exempt: where X really listens
-    // An ssh agent outside those listens in a folder of its own.
-    if let Some(folder) = var("SSH_AUTH_SOCK").and_then(|socket| socket.parent().map(Path::to_path_buf))
-        && folder.file_name().is_some_and(|name| name.to_string_lossy().starts_with("ssh-")) { found.push((folder, Sees::Empty)); }
-    found.into_iter().filter_map(|(path, sees)| {
-        let path = std::fs::canonicalize(path).ok().filter(|p| p.is_dir() && p.parent().is_some())?;
+    // OpenSSH before 10.1 puts each agent, one a login forwards included, in a folder of its own there.
+    for base in [PathBuf::from("/tmp"), std::env::temp_dir()] { // tmp-exempt: where sshd and ssh-agent really listen
+        found.extend(std::fs::read_dir(base).into_iter().flatten().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("ssh-")
+            && entry.metadata().is_ok_and(|m| m.is_dir() && m.uid() == uid)).map(|entry| (entry.path(), Sees::Empty)));
+    }
+    // One this user can't enter answers no step of theirs.
+    found.extend(CONTAINERS.iter().filter(|path| rustix::fs::access(**path, rustix::fs::Access::EXEC_OK).is_ok()).map(|path| (PathBuf::from(path), Sees::Empty)));
+    // A single socket, in a folder that has more in it.
+    let docker = std::env::var("DOCKER_HOST").ok().and_then(|host| host.strip_prefix("unix://").map(PathBuf::from));
+    found.extend(agents.iter().map(PathBuf::from).chain(docker).chain([DOCKER.into()]).map(|path| (path, Sees::NoFile)));
+    let found: BTreeMap<PathBuf, Sees> = found.into_iter().filter_map(|(path, sees)| {
+        let path = std::fs::canonicalize(path).ok().filter(|p| p.is_dir() == (sees != Sees::NoFile) && p.parent().is_some())?;
         Some((path, sees))
-    }).collect()
+    }).collect();
+    outermost(found.into_iter().collect())
+}
+/// `places` but for what is hidden in a folder that is hidden whole.
+fn outermost(places: Vec<(PathBuf, Sees)>) -> Vec<(PathBuf, Sees)> {
+    let empty: Vec<PathBuf> = places.iter().filter(|(_, sees)| matches!(sees, Sees::Empty | Sees::EmptyShared)).map(|(path, _)| path.clone()).collect();
+    places.into_iter().filter(|(path, sees)| !matches!(sees, Sees::Empty | Sees::EmptyShared | Sees::NoFile)
+        || !empty.iter().any(|folder| path != folder && path.starts_with(folder))).collect()
 }
 
 /// The folder this daemon was installed in, when it was: its releases, and the link that says which of them systemd and
@@ -181,12 +222,24 @@ fn programs(home: &Path) -> BTreeSet<PathBuf> {
     found.iter().filter(|path| !path.ancestors().skip(1).any(|above| found.contains(above))).cloned().collect()
 }
 
+/// Make the folders in the home that the daemon's own `PATH` names and that aren't there, with those of [`READ_ONLY`] a
+/// login puts there. Only a folder that is there can be read-only, and a step that made one could put a `ps` or a `gh` in
+/// it for the daemon to run.
+fn make_missing_program_folders(home: &Path) {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for folder in std::env::split_paths(&path).filter(|path| path.starts_with(home)).chain([".local/bin", ".cargo/bin"].map(|path| home.join(path))) {
+        if folder.symlink_metadata().is_ok() { continue; }
+        if let Err(error) = std::fs::create_dir_all(&folder) { tracing::warn!(%error, folder = %folder.display(), "a folder on the PATH can't be made, so a step could make it"); }
+    }
+}
+
 /// What in the daemon's data folder no step needs: the database, which says what the engine runs, with its copies, the
-/// runner's key and push token, and the other people's logins.
+/// runner's key and push token, and the other people's logins. What SQLite keeps beside the database only while it writes
+/// is left out: it is gone again by the time a mount could be made over it, and that would keep the step from starting.
 fn kept_from_steps(data: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(data).into_iter().flatten().flatten().filter(|entry| {
         let name = entry.file_name().to_string_lossy().into_owned();
-        name.starts_with("farcooler.db") || ["runner-key", "push.json", "claude", "codex"].contains(&name.as_str())
+        name.starts_with("farcooler.db") && !["-journal", "-wal", "-shm"].iter().any(|end| name.ends_with(end)) || ["runner-key", "push.json", "claude", "codex"].contains(&name.as_str())
     }).filter_map(|entry| std::fs::canonicalize(entry.path()).ok()).collect()
 }
 
@@ -243,7 +296,7 @@ fn unseen(argv: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
 fn unseen_in(bwrap: &str, home: Option<&Path>, data: Option<PathBuf>, argv: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
     let mut wrapped: Vec<std::ffi::OsString> = [bwrap, "--unshare-user", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
         .map(Into::into).to_vec();
-    let hidden = home.map(sign_ins).unwrap_or_default().into_iter().chain(servers().into_iter().map(|(path, _)| path))
+    let hidden = home.map(sign_ins).unwrap_or_default().into_iter().chain(servers(&crate::session_agent::every_now()).into_iter().map(|(path, _)| path))
         .chain(data.filter(|data| !home.is_some_and(|home| home.starts_with(data))));
     for path in hidden.flat_map(|path| crate::view_check::everywhere(&path).unwrap_or_else(|_| vec![path])) {
         if path.is_dir() { wrapped.push("--tmpfs".into()); } else { wrapped.extend(["--ro-bind".into(), "/dev/null".into()]); }
@@ -347,14 +400,21 @@ impl Exec {
         let base = self.data_root().unwrap_or_else(|| root.clone());
         // Where wrangler signs in, made before it does: a folder that is there can be hidden from a step that is already
         // running. It uses `~/.wrangler` only if that is there first.
-        if home.join(".config").is_dir() {
+        // A test's home is the developer's, unless the test names one.
+        #[cfg(test)]
+        let mine = self.seams.user_home.is_some();
+        #[cfg(not(test))]
+        let mine = true;
+        if mine && home.join(".config").is_dir() {
             use std::os::unix::fs::DirBuilderExt;
             let _ = std::fs::DirBuilder::new().mode(0o700).create(home.join(".config/.wrangler"));
         }
+        if mine { make_missing_program_folders(&home); }
         let mut places: Vec<(PathBuf, Sees)> = vec![(base.clone(), Sees::ReadOnly), (root.clone(), Sees::ReadOnly), (views.clone(), Sees::Empty)];
         let kept = if base == root { Vec::new() } else { kept_from_steps(&base) };
         places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
-        places.extend(servers());
+        places.extend(servers(&crate::session_agent::every().await));
+        let mut places = outermost(places);
         places.extend(runner().map(|path| (path, Sees::ReadOnly)));
         // Where one of these leads into a hidden folder, or out of the home, showing it would show what is hidden.
         let hidden: Vec<PathBuf> = places.iter().filter(|(_, sees)| !matches!(sees, Sees::ReadOnly)).map(|(path, _)| path.clone()).collect();
@@ -434,8 +494,9 @@ impl Exec {
     fn must_hide(&self, home: &Path) -> bool {
         // A test's home is the developer's, unless the test names one.
         #[cfg(test)]
-        if self.seams.user_home.is_none() { return false; }
-        exposed(home)
+        return self.seams.user_home.is_some() && exposed(home, |_| None);
+        #[cfg(not(test))]
+        exposed(home, variable)
     }
 
     /// Why a step of this kind may not start here, asked before anything of it does.

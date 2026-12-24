@@ -122,24 +122,36 @@ mod linux {
     /// Become bwrap, with every folder and file it binds opened here. Only an error returns.
     pub(super) fn enter(bwrap: &str, arguments: &Path, command: &[String]) -> std::io::Error {
         let prepared = || -> std::io::Result<Vec<String>> {
-            let plan: Plan = serde_json::from_slice(&std::fs::read(arguments)?)?;
+            let mut plan: Plan = serde_json::from_slice(&std::fs::read(arguments)?)?;
             let (mut given, mut arguments, mut placed) = (Vec::new(), plan.arguments.into_iter(), Vec::new());
             while let Some(argument) = arguments.next() {
+                // A place that is gone since the plan was made, an ended ssh agent's folder or an old copy of the database
+                // say, has nothing to hide or protect. bwrap would make it again, and can't in a folder that is read-only.
+                let there = |seen: &str| Ok::<_, std::io::Error>(open(Path::new(seen))?.is_some());
                 if argument == "--tmpfs" && let Some(seen) = arguments.next() {
+                    if !there(&seen)? { for _ in 0..2 { given.pop(); } continue; }
                     placed.push((String::new(), PathBuf::from(&seen), None));
                     given.extend([argument, seen]);
                     continue;
                 }
                 if !matches!(argument.as_str(), "--bind" | "--ro-bind") { given.push(argument); continue; }
                 let (Some(source), Some(seen)) = (arguments.next(), arguments.next()) else { return Err(std::io::Error::other("a mount names no place")) };
+                if argument == "--ro-bind" && !there(&seen)? {
+                    plan.read_only.retain(|path| path != Path::new(&seen));
+                    continue;
+                }
                 let opened = open(Path::new(&source))?.ok_or_else(|| std::io::Error::other(format!("{source} is gone")))?;
                 placed.push((String::new(), PathBuf::from(&seen), Some(PathBuf::from(&source))));
                 given.extend([format!("{argument}-fd"), kept(opened)?.to_string(), seen]);
             }
+            // The source of a place that must be seen as it is, is that place. Any other is empty.
+            let nothing: Vec<bool> = placed.iter().map(|(_, at, source)| source.as_ref() != Some(at)).collect();
+            let mut placed = crate::view_check::place(placed)?;
+            for (place, nothing) in placed.iter_mut().zip(nothing) { place.nothing = nothing; }
             let given: Vec<u8> = given.iter().flat_map(|argument| [argument.as_bytes(), b"\0"].concat()).collect();
             let listed = kept(held(&given)?)?.to_string();
             let [program, wanted] = check_with(&Wanted { hidden: crate::view_check::locate(plan.hidden)?, read_only: plan.read_only,
-                placed: crate::view_check::place(placed)? })?;
+                placed })?;
             Ok(vec!["--args".into(), listed, "--".into(), format!("/proc/self/fd/{}", kept(program)?), crate::view_check::CHECK.into(),
                 kept(wanted)?.to_string(), "all".into(), "--".into()])
         };

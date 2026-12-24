@@ -34,6 +34,10 @@ pub(crate) struct Placed {
     source: Option<(String, PathBuf)>,
     /// How many mounts are at `at` outside, each of which a mount of a folder above it brings along again.
     outside: usize,
+    /// Nothing is what was to be seen here, so a place that is gone by now is as good: an ssh agent's folder in `/tmp`, or
+    /// an old copy of the database. Its mount goes with it.
+    #[serde(default)]
+    pub nothing: bool,
 }
 /// A place that must show nothing.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -75,13 +79,17 @@ pub(crate) fn locate(paths: impl IntoIterator<Item = (PathBuf, bool)>) -> std::i
     }).collect()
 }
 /// `path`, and every other path the same file or folder is seen at: a disk mounted twice, or a folder of one bound
-/// elsewhere, shows it at each. A place is hidden, or read-only, only when it is at all of them.
+/// elsewhere, shows it at each. A place is hidden, or read-only, only when it is at all of them. One that is gone since it
+/// was listed is only itself: `review_shells::enter` leaves it out.
 pub(crate) fn everywhere(path: &Path) -> std::io::Result<Vec<PathBuf>> {
     use std::os::unix::fs::MetadataExt;
     if !cfg!(target_os = "linux") { return Ok(vec![path.into()]); }
     let table = std::fs::read_to_string("/proc/self/mountinfo")?;
     let itself = locate([(path.to_path_buf(), false)])?.remove(0);
-    let is = std::fs::symlink_metadata(path)?;
+    let is = match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(vec![path.into()]),
+        found => found?,
+    };
     let mut all = vec![path.to_path_buf()];
     for mount in mounts(&table).iter().filter(|mount| mount.device == itself.device) {
         let Ok(rest) = itself.within.strip_prefix(&mount.within) else { continue };
@@ -105,7 +113,7 @@ pub(crate) fn place(asked: impl IntoIterator<Item = (String, PathBuf, Option<Pat
     let outside = mounts(&std::fs::read_to_string("/proc/self/mountinfo")?);
     asked.into_iter().map(|(id, at, source)| {
         let source = source.map(|path| locate([(path, false)])).transpose()?.and_then(|mut found| found.pop()).map(|h| (h.device, h.within));
-        Ok(Placed { id, outside: outside.iter().filter(|mount| mount.at == at).count(), at, source })
+        Ok(Placed { id, outside: outside.iter().filter(|mount| mount.at == at).count(), at, source, nothing: false })
     }).collect()
 }
 
@@ -137,6 +145,8 @@ fn astray(hidden: &[Hidden], table: &str) -> Option<String> {
     }).map(|hidden| format!("{} would show at {}", hidden.path.display(), mount.at.display())))
 }
 
+fn gone(path: &Path) -> bool { std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) }
+
 /// Whether nothing is to be read at `path`.
 fn nothing_at(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else { return std::fs::symlink_metadata(path).is_err_and(|e|
@@ -150,6 +160,7 @@ fn holds(wanted: &Wanted, bound: &str) -> Result<(), String> {
     let table = std::fs::read_to_string("/proc/self/mountinfo").map_err(|e| format!("its mounts can't be read: {e}"))?;
     if let Some(why) = astray(&wanted.hidden, &table) { return Err(why); }
     let placed: Vec<&Placed> = wanted.placed.iter().filter(|place| bound == "all" || bound.split(',').any(|id| id == place.id)).collect();
+    let placed: Vec<&Placed> = placed.into_iter().filter(|place| !(place.nothing && gone(&place.at))).collect();
     if let Some(at) = missing(&placed, &table) { return Err(format!("{} isn't what was to be there", at.display())); }
     if let Some(shown) = wanted.hidden.iter().find(|hidden| hidden.empty && !nothing_at(&hidden.path)) {
         return Err(format!("{} isn't empty", shown.path.display()));
@@ -217,7 +228,7 @@ mod tests {
 
     #[test]
     fn a_mount_that_landed_elsewhere_leaves_its_own_place_without() {
-        let place = |at: &str, source: Option<&str>, outside| Placed { id: at.into(), at: at.into(), source: source.map(|s| ("8:1".into(), s.into())), outside };
+        let place = |at: &str, source: Option<&str>, outside| Placed { id: at.into(), at: at.into(), source: source.map(|s| ("8:1".into(), s.into())), outside, nothing: false };
         let line = |within: &str, at: &str, device: &str| format!("5 1 {device} {within} {at} rw - ext4 /dev/x rw\n");
         // The home is bound over itself, and brings the disk mounted in it along.
         let asked = [place("/h", Some("/h"), 0), place("/h/disk", Some("/disk"), 1), place("/h/gh", None, 0), place("/h/made", Some("/h/made"), 0)];

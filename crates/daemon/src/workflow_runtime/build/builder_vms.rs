@@ -4,6 +4,8 @@
 //! left it running and the step waiting on it. A Build or Review gets Lima and Colima homes inside its
 //! scratch, and what is running there when the agent has ended is the step's, so the engine stops it. So is
 //! a Docker container that mounts the scratch, or the worktree for a Build in a tree of the engine's own.
+//! `docker` and `limactl` are the step's to choose, by its PATH and what it can write there, so they run in a view like its
+//! own, where the owner's sign-ins are empty (ov-2140).
 //! What it can't stop, it names on the ticket with the command. A VM the agent put somewhere else is only
 //! named (`native_hold::leftover_reason`): the engine can't tell it from one the owner means to keep.
 use farcooler_store::process_cleanups::CleanupLeft;
@@ -46,21 +48,33 @@ impl Exec {
         if !matches!(kind, EffectKind::Execute(StageKind::Build | StageKind::Review(_))) { return 0; }
         let Ok(scratch) = self.step_scratch(binding) else { return 0 };
         // The step's own PATH and HOME find its tools and the Docker context the agent used.
-        let environment = self.bound_command(binding, false, true).map(|command| command.environment).unwrap_or_default();
+        let mut environment = self.bound_command(binding, false, true).map(|command| command.environment).unwrap_or_default();
         // A named tree is one people work in, and a Review shares its tree with a check running beside it.
         let tree = (matches!(kind, EffectKind::Execute(StageKind::Build)) && binding.effect.tree.is_none())
             .then(|| self.tree(binding));
         let mut stopped = 0;
         let mut unstopped = Vec::new();
-        for home in [scratch.join(LIMA_DIR), scratch.join(COLIMA_DIR).join("_lima")] {
-            for name in running_instances(&home) {
+        let homes = [scratch.join(LIMA_DIR), scratch.join(COLIMA_DIR).join("_lima")].map(|home| (running_instances(&home), home));
+        let needed = homes.iter().any(|(running, _)| !running.is_empty()) || tool("docker", &environment).is_some();
+        let id = format!("{}/machines", super::digest(&binding.effect));
+        let step = super::agent_view::Step { id: &id, tree: &scratch, writable: Vec::new(), review: None };
+        // With no view, none of them runs: a VM is named on the ticket instead.
+        let view = if !needed { Ok(None) } else { self.agent_view(step, &mut environment).await.inspect_err(|error|
+            tracing::warn!(effect = %binding.effect.id, %error, "no view to stop the step's VMs and containers from")) };
+        let run = async |program: &str, args: &[&str], environment: &BTreeMap<String, String>, limit: Duration| match &view {
+            Ok(view) => run(program, args, environment, limit, view.as_ref()).await,
+            Err(_) => None,
+        };
+        for (running, home) in homes {
+            for name in running {
                 let mut lima = environment.clone();
                 lima.insert(LIMA_ENV.into(), home.to_string_lossy().into_owned());
                 if run("limactl", &["stop", "--force", &name], &lima, STOP_WAIT).await.is_some() { stopped += 1; }
                 else { unstopped.push(crate::native_hold::lima_stop(&home.to_string_lossy(), &name)); }
             }
         }
-        // No answer means no Docker here, or no daemon running, so nothing of the step's is running in one.
+        // No answer means no Docker here, no daemon running, or one that is kept from every step, this view included. So
+        // nothing of the step's is running in one.
         let format = "{{.ID}}\t{{.Mounts}}\t{{.Label \"com.docker.compose.project.working_dir\"}}";
         if let Some(listed) = run("docker", &["ps", "--no-trunc", "--format", format], &environment, LIST_WAIT).await {
             let roots: Vec<&Path> = std::iter::once(scratch.as_path()).chain(tree.as_deref()).collect();
@@ -120,13 +134,21 @@ fn containers_under(listed: &str, roots: &[&Path]) -> Vec<String> {
     }).collect()
 }
 
-/// Run a VM tool found on the step's PATH, or where Homebrew and Docker put them. Its output when it succeeded.
-async fn run(program: &str, args: &[&str], environment: &BTreeMap<String, String>, limit: Duration) -> Option<String> {
-    let path = environment.get("PATH").map_or("/usr/bin:/bin", String::as_str);
-    let found = path.split(':').chain(["/opt/homebrew/bin", "/usr/local/bin"]).filter(|dir| dir.starts_with('/'))
-        .map(|dir| Path::new(dir).join(program)).find(|candidate| candidate.is_file())?;
-    let mut command = tokio::process::Command::new(found);
-    command.args(args).env_clear().envs(environment).env("PATH", format!("{path}:/opt/homebrew/bin:/usr/local/bin"))
+fn path(environment: &BTreeMap<String, String>) -> &str { environment.get("PATH").map_or("/usr/bin:/bin", String::as_str) }
+
+/// A VM tool on the step's PATH, or where Homebrew and Docker put them.
+fn tool(program: &str, environment: &BTreeMap<String, String>) -> Option<PathBuf> {
+    path(environment).split(':').chain(["/opt/homebrew/bin", "/usr/local/bin"]).filter(|dir| dir.starts_with('/'))
+        .map(|dir| Path::new(dir).join(program)).find(|candidate| candidate.is_file())
+}
+
+/// Run a VM tool in `view`. Its output when it succeeded.
+async fn run(program: &str, args: &[&str], environment: &BTreeMap<String, String>, limit: Duration, view: Option<&super::agent_view::AgentView>) -> Option<String> {
+    let path = path(environment);
+    let argv: Vec<String> = std::iter::once(tool(program, environment)?.to_str()?.to_owned()).chain(args.iter().map(|arg| arg.to_string())).collect();
+    let argv = view.map_or_else(|| argv.clone(), |view| view.wrap(&argv));
+    let mut command = tokio::process::Command::new(&argv[0]);
+    command.args(&argv[1..]).env_clear().envs(environment).env("PATH", format!("{path}:/opt/homebrew/bin:/usr/local/bin"))
         .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
     let output = tokio::time::timeout(limit, command.output()).await.ok()?.ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())

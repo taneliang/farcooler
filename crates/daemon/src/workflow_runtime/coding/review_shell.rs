@@ -130,7 +130,11 @@ impl Exec {
         protected.extend(hook_programs(hooks));
         let mut hidden = engine_socket_folders(&self.build_base()?);
         // macOS refuses unix socket connects outside the writable folders, and its deny would cover the tree under it.
-        if !cfg!(target_os = "macos") { hidden.extend(self.data_root()); }
+        if !cfg!(target_os = "macos") {
+            hidden.extend(self.data_root());
+            // The rest of these are in `/run`, `/tmp` or the home, each hidden whole here.
+            hidden.extend(super::agent_view::servers(&[]).into_iter().map(|(path, _)| path).filter(|path| path.starts_with("/var")));
+        }
         // Round twelve: every folder the user can write is hidden, the home folder first, so no socket bound there later
         // shows through; only the toolchains and the tree's git folder come back, read-only.
         let mut shown = Vec::new();
@@ -147,7 +151,7 @@ impl Exec {
         // or holds one by another path than its own, isn't shown at all (ov-2140).
         let signs = home_folder().map(|home| super::agent_view::sign_ins(&home)).unwrap_or_default();
         // Nor one that leads to a server's folder, such as tmux's, which would run a line outside.
-        let servers: Vec<PathBuf> = super::agent_view::servers().into_iter().map(|(path, _)| path).collect();
+        let servers: Vec<PathBuf> = super::agent_view::servers(&[]).into_iter().map(|(path, _)| path).collect();
         // Each is resolved here once, and the sandbox gets the place that was checked, whatever leads there later.
         let engine: Vec<PathBuf> = [root.clone()].into_iter().chain(self.data_root()).collect();
         let mut opened = Vec::new();
@@ -342,7 +346,7 @@ impl Confinement {
         let claude = [home_folder().map(|home| home.join(".claude")), std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from)];
         Ok(crate::review_shells::Folders { writable, temp,
             // Where a disk mounted twice shows one again, `user_folders` hides that folder too, and it is checked.
-            hidden: signs.iter().chain(super::agent_view::servers().iter().map(|(path, _)| path))
+            hidden: signs.iter().chain(super::agent_view::servers(&[]).iter().map(|(path, _)| path))
                 .map(|path| crate::view_check::everywhere(path)).collect::<std::io::Result<Vec<_>>>()?.concat(),
             shown: self.opened.clone(),
             snapshots: claude.iter().flatten().filter_map(real).map(|path| path.join("shell-snapshots")).collect() })

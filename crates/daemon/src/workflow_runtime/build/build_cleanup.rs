@@ -694,6 +694,10 @@ fn lsof(#[cfg(test)] probe: Option<&CleanupTestProbe>) -> tokio::process::Comman
     #[cfg(test)]
     let program = probe.map(|probe| probe.program.as_path()).or(shim.as_deref()).unwrap_or_else(|| Path::new(program));
     let mut command = tokio::process::Command::new(program);
+    // These tests also run in a step's view, whose empty runtime folder covers the desktop's mount in it. lsof warns that
+    // it can't look at that one, and the engine, which is never in a view, takes any warning as no answer (ov-2140).
+    #[cfg(test)]
+    if probe.is_none() && shim.is_none() { command.arg("-w"); }
     command.args(["-nP", "-F"]).kill_on_drop(true);
     command
 }

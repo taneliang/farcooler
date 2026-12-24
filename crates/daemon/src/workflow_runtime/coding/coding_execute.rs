@@ -510,6 +510,9 @@ impl Exec {
             .or_else(|| command.environment.get(super::owned_directories::SCRATCH_ENV)) {
             self.seed_scratch(Path::new(scratch), &binding.base).await;
         }
+        // Its processes see none of the owner's sign-ins (ov-2140). Kept until the step has ended. Made before anything
+        // watches the step, so one that can't be made leaves no watch running.
+        let view = self.step_view(binding, &mut command.environment).await?;
         // The build folder is held to target_cap_gb while the step runs (ov-1776). Over it while cargo builds, the
         // watch stops the step as a cancel would, and the step fails saying why.
         let (capped, cancel) = {
@@ -540,8 +543,6 @@ impl Exec {
             }
             None => None,
         };
-        // Its processes see none of the owner's sign-ins (ov-2140). Kept until the step has ended.
-        let view = self.step_view(binding, &mut command.environment).await?;
         let mut timed_out = false;
         let exit = async {
             if self.is_native_agent(binding) {
