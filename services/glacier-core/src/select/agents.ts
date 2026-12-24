@@ -82,9 +82,9 @@ export const agentOfTicket = (ticket: string | null, asked: string | null = null
   return best?.id ?? null
 }
 
-/// Whether `workspace`'s agents are read and up to date: until then, none on a ticket says nothing about it.
-export const agentsRead = (workspace: string | null) => (state: State): boolean =>
-  workspace !== null && state.topics[topicKey({ kind: 'agents', workspace })]?.status === 'live'
+/// Whether the agents on `ticket` are read and up to date: until then, holding none says nothing about it.
+export const agentsRead = (ticket: string) => (state: State): boolean =>
+  state.topics[topicKey({ kind: 'ticketAgents', ticket })]?.status === 'live'
 
 /// `workspace`'s orchestrator seat, while nothing runs in it.
 export const seatOf = (workspace: string) => (state: State): Entity<'seat'> | undefined => state.server.seat.byId.get(workspace)

@@ -418,7 +418,7 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
                     onOpen={id => navigation.navigate('Ticket', { id })} /></Connected>}
                 </Stack.Screen>
                 <Stack.Screen name="Ticket" options={{ title: '' }}>
-                  {({ navigation, route: { params } }) => <Connected topic={`ticket:${params.id}`}><TicketScreen key={params.id} ticket={params.id} workspace={workspace} tab={params.tab ?? null} agent={params.agent ?? null}
+                  {({ navigation, route: { params } }) => <Connected topic={`ticket:${params.id}`}><TicketScreen key={params.id} ticket={params.id} tab={params.tab ?? null} agent={params.agent ?? null}
                     onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })}
                     onKey={title => navigation.setOptions({ title })} words={ticketWords} thread={words.thread} rules={rules} runner={pages} runnerName={source ? originOf(source.address) ?? source.address : 'the stand-in runner'}
                     narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} notTaken={needsWords.refused} onAsks={setAsking} onPrimary={setPagePrimary}

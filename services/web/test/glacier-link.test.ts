@@ -7,6 +7,9 @@ import { describe, expect, it } from 'vitest'
 
 import { PushTransport, type Delay } from '@farcooler/glacier-core/protocol/push'
 import type { Message } from '@farcooler/glacier-core/protocol/messages'
+import { agentOfTicket, agentsRead } from '@farcooler/glacier-core/select/agents'
+import { Store } from '@farcooler/glacier-core/store/store'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 import { eventFeed } from '../src/client/runner-events'
 
@@ -62,6 +65,52 @@ describe('runnerLink', () => {
     expect(delta.type).toBe('delta')
     // One row of two crossed the wire: the one whose version changed.
     if (delta.type === 'delta') expect(delta.changes.agent?.put?.map(a => a.id)).toEqual(['a'])
+  })
+
+  it('an open ticket\'s agents are asked for by the ticket, whatever workspace it or the page is in (ov-2114)', async () => {
+    const { runner, calls, say } = fake()
+    // The ticket is on `side`'s board; its agent's terminal stayed in `main`, where it was opened.
+    let terminals = [{ id: 'a', workspace: 'main', task: 't' }, { id: 'b', workspace: 'side', task: 'u' }]
+    runner.terminals = async () => { calls.terminals++; return JSON.stringify(terminals) }
+    const project = {
+      agents: (request: string) => {
+        const { workspace, ticket, terminals } = JSON.parse(request) as { workspace?: string; ticket?: string; terminals: { id: string; workspace: string; task: string }[] }
+        return JSON.stringify({ changes: { agent: { put: terminals.filter(t => (ticket ? t.task === ticket : t.workspace === workspace))
+          .map(t => ({ id: t.id, v: 1, terminal: t.id, label: t.id, glyph: 'run', rank: 0, workspace: t.workspace, ticket: t.task })) } } })
+      },
+      needs: () => '{"changes":{}}', reads: () => '{"first":[],"tabs":{}}', board: () => '{"changes":{}}',
+    }
+    const transport = new PushTransport(delay)
+    const store = new Store()
+    const sync = new Sync(store, transport, { linger: 0 })
+    const shown = () => agentOfTicket('t')(store.read())
+    const leave = [sync.want({ kind: 'agents', workspace: 'main' }), sync.want({ kind: 'agents', workspace: 'side' })]
+    sync.want({ kind: 'ticketAgents', ticket: 't' })
+    expect(agentsRead('t')(store.read())).toBe(false)
+    transport.connect(runnerLink(runner, project))
+    await settle()
+    expect([shown(), agentsRead('t')(store.read())]).toEqual(['a', true])
+    expect(calls.terminals).toBe(1)
+
+    // No workspace's list is open any more, and its linger has ended: the page still has its agent.
+    leave.forEach(stop => stop())
+    await new Promise(done => setTimeout(done, 10))
+    expect(store.read().topics['agents:main']).toBeUndefined()
+    expect(shown()).toBe('a')
+
+    // Another ticket's news reads nothing; this one's agent going, and a new one in any workspace, are heard.
+    say({ kind: 'task_changed', task: 'u', workspace: 'side' })
+    await settle()
+    expect(calls.terminals).toBe(1)
+    terminals = []
+    say({ kind: 'terminal_changed', terminal: 'a' })
+    await settle()
+    expect([shown(), agentsRead('t')(store.read())]).toEqual([null, true])
+    terminals = [{ id: 'c', workspace: 'third', task: 't' }]
+    say({ kind: 'terminal_changed', terminal: 'c' })
+    await settle()
+    expect(shown()).toBe('c')
+    sync.dispose()
   })
 
   it('a needs_you_changed event alone moves an agent row to ask and back', async () => {

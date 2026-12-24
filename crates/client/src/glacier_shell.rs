@@ -346,8 +346,14 @@ pub(crate) fn entity_of(model: &impl serde::Serialize) -> Value {
 /// page offered lost ones Recover; the frame offers them once, apart). A
 /// workspace has one orchestrator: the first live one listed is it, and any
 /// other terminal flagged as an orchestrator is a leftover, not an agent.
+///
+/// With `ticket` in place of `workspace`, only the agents on that ticket, by
+/// their own link to it and whatever workspace each is in (ov-2114): a ticket
+/// moved to another board leaves its agent's terminal in the one it was opened
+/// in. Each row is the same as in its own workspace's list.
 pub fn agents(request: &Value) -> Value {
     let workspace = request["workspace"].as_str();
+    let ticket = request["ticket"].as_str();
     let empty = Vec::new();
     let terminals = request["terminals"].as_array().unwrap_or(&empty);
     let items = request["needs"]["items"].as_array().unwrap_or(&empty);
@@ -408,10 +414,11 @@ pub fn agents(request: &Value) -> Value {
             progress: None, doing: None, calm_doing: None, harness: None,
             // Whose list it is in, so a workspace's list leaves out another's
             // rows its topic still holds; a shell placed in none is every one's.
-            workspace: here.and(workspace).map(str::to_string),
+            workspace: here.filter(|_| workspace.or(ticket).is_some()).map(str::to_string),
             stopped: stopped.then(|| stopped_row(terminal, control)),
             line: None, calm_line: None,
         };
+        if ticket.is_some() && row.ticket.as_deref() != ticket { continue }
         if agent && !orchestrator {
             // Its ticket page's state line: what it is doing, and how far through its own list.
             let steps = match (terminal["planDone"].as_u64(), terminal["planTotal"].as_u64()) {
@@ -787,6 +794,31 @@ mod tests {
         assert_eq!((&row("a")["progress"], &row("a")["harness"]), (&json!(0.25), &json!("Claude Code")));
         assert!(row("o").get("ticket").is_none() && row("o").get("doing").is_none());
         assert_eq!((&row("x")["ticket"], &row("x")["doing"]), (&json!("t8"), &json!("Failed")));
+    }
+
+    /// ov-2114: a ticket's agents are found by their link to it, whatever workspace each terminal is in, and each is the
+    /// very row its own workspace's list has, so the two never disagree.
+    #[test]
+    fn a_tickets_agents_are_found_in_any_workspace() {
+        let at = |id: &str, workspace: &str, task: &str, orchestrator: bool| {
+            let mut t = terminal(id, id, true, orchestrator, "running");
+            t["workspace"] = json!(workspace);
+            t["task"] = json!(task);
+            t
+        };
+        let mut stopped = at("s", "main", "t7", false);
+        stopped["state"] = json!("exited");
+        let terminals = json!([at("o", "main", "t7", true), at("x", "side", "t8", false), at("a", "main", "t7", false), at("b", "side", "t7", false), stopped]);
+        let of = |request: Value| agents(&request)["changes"].clone();
+        let found = of(json!({ "ticket": "t7", "terminals": terminals }));
+        let rows = found["agent"]["put"].as_array().unwrap();
+        assert_eq!(rows.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "b", "s"]);
+        assert!(found.get("seat").is_none(), "a ticket has no orchestrator's seat");
+        for row in rows {
+            let list = of(json!({ "workspace": row["workspace"], "terminals": terminals }));
+            assert!(list["agent"]["put"].as_array().unwrap().contains(row), "{row}");
+        }
+        assert_eq!(of(json!({ "ticket": "t9", "terminals": terminals }))["agent"]["put"], json!([]));
     }
 
     /// ov-1778: the owner's runner listed ten "Orchestrator" rows and two old

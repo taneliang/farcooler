@@ -6,7 +6,8 @@
 ///   and again only when a terminal, fleet or task event says it moved
 ///   (`touches` in glacier-core protocol/push.ts), so a runner where nothing
 ///   happens is sent nothing, and only the rows whose `v` changed reach the
-///   store.
+///   store. `ticketAgents:<id>` is the same read, projected to the agents on
+///   an open ticket in any workspace (ov-2114).
 /// - `needs` is each runner's `needs_you.list` (`glacierNeeds`), read again
 ///   on `needs_you_changed`: only what is open, and the push transport hands
 ///   the store only the rows that changed. The Engine's drafts waiting for
@@ -254,6 +255,16 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       return { changes: { page: { put: [{ id, v: 0, key: '', title: '', glyph: 'todo', state: '', tabs: [], brief: [], missing }] } }, more: null }
     }
   }
+  /// What the agents are read from. An event moves both the Agents list and an open ticket's agents, so reads begun
+  /// together share one; a later read asks again, since this one may not have seen what it is for.
+  let begun: Promise<[string, string]> | null = null
+  const fleet = (): Promise<[string, string]> => {
+    if (!begun) {
+      begun = Promise.all([runner.terminals(), runner.needsYou()])
+      queueMicrotask(() => { begun = null })
+    }
+    return begun
+  }
   const board = new BoardLink(runner, project)
   const landings = new LandingsLink(runner, project.landings)
   const plan = new PlanLink(runner, project.plan)
@@ -293,10 +304,11 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         void withdrawHandled(runners.flatMap(r => (r.id || id) ? [{ runner: r.id || id, ids: ids(r.items) }] : []))
         return JSON.parse(project.needs(JSON.stringify({ runners }))) as TopicRead
       }
-      if (topic.kind === 'agents') {
-        const [terminals, needs] = await Promise.all([runner.terminals(), runner.needsYou()])
+      if (topic.kind === 'agents' || topic.kind === 'ticketAgents') {
+        const [terminals, needs] = await fleet()
         const control = runner.may_operate?.() ?? true
-        const request = JSON.stringify({ workspace: topic.workspace, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs) })
+        const whose = topic.kind === 'agents' ? { workspace: topic.workspace } : { ticket: topic.ticket }
+        const request = JSON.stringify({ ...whose, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs) })
         return JSON.parse(project.agents(request)) as TopicRead
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)

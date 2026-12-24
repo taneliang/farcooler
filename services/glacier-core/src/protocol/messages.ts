@@ -121,6 +121,8 @@ export type Topic =
   | { kind: 'search'; workspace: string }
   | { kind: 'needs' }
   | { kind: 'agents'; workspace: string }
+  /// The agents on one ticket, whatever workspace each one's terminal is in (ov-2114).
+  | { kind: 'ticketAgents'; ticket: string }
   | { kind: 'thread'; terminal: string }
   | { kind: 'landings'; workspace: string }
   /// The Plan's sections (ov-1758). More of Next is `older`.
@@ -137,6 +139,7 @@ export const topicKey = (topic: Topic): string => {
     case 'search': return `search:${topic.workspace}`
     case 'needs': return 'needs'
     case 'agents': return `agents:${topic.workspace}`
+    case 'ticketAgents': return `ticketAgents:${topic.ticket}`
     case 'thread': return `thread:${topic.terminal}`
     case 'landings': return `landings:${topic.workspace}`
     case 'plan': return `plan:${topic.workspace}`

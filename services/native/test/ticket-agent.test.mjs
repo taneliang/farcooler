@@ -30,6 +30,9 @@ test('a ticket in another workspace shows its agent, and offers to start one onl
   has('unread', { unread: true, none: false, start: null, attached: [] })
   has('read', { unread: false, none: false, start: null, attached: ['term-s'], doing: true, bar: true })
   has('first', { unread: false, none: false, start: null, attached: ['term-m'], doing: true, bar: true })
+  // The ticket is in one workspace and its agent's terminal in the other: whichever the app is on.
+  has('far', { unread: false, none: false, start: null, attached: ['term-far'], doing: true, bar: true })
+  has('left', { unread: false, none: false, start: null, attached: ['term-left'], doing: true, bar: true })
 
   has('offered', { unread: false, none: true, start: 'on', unsent: false })
   has('unsent', { unsent: true, start: 'on', codex: 'true' })

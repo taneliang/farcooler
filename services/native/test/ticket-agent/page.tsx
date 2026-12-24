@@ -1,7 +1,8 @@
 /// A ticket of a second workspace, opened from Needs you while the app is on
 /// the first (ov-2114), for ticket-agent.test.mjs. The app's own Needs you and
 /// ticket screens over a runner in memory with two workspaces, each with its
-/// own Agents list, which can be kept back as a slow read of it would be.
+/// own Agents list. A ticket's agents can be in either (a ticket that moved
+/// leaves its agent behind), and their read can be kept back as a slow one.
 
 import { NavigationContainer } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
@@ -31,7 +32,7 @@ const words = {
   terminal: { none: 'NO AGENT', unread: 'AGENTS NOT READ', unsent: 'NOT SENT: NO CONNECTION', bar: 'tmux · {key} · {columns} × {rows}', typing: 'Typing' },
   copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
 } as never
-const thread = { thread: 'Thread', composer: '', send: '', stop: '', refused: {}, firstRun: { asks: [] } } as never
+const thread = { thread: 'Thread', composer: '', send: '', stop: '', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
 
 /// A runner whose topics can each be kept from answering.
@@ -62,15 +63,26 @@ const need = (rank: number, task: string, workspace: string): object => ({
   since: 0, workspace, text: 'Which way?', counted: true, glyph: 'ask', answers: [],
 })
 
+/// `row` as the runner says it once it runs: in its workspace's list, and to its ticket's page.
+function runs(runner: Runner, row: ReturnType<typeof agent>): void {
+  const { workspace, ticket: on } = row as { workspace: string; ticket: string }
+  for (const topic of [{ kind: 'agents', workspace }, { kind: 'ticketAgents', ticket: on }] as const) runner.push(topic, { agent: { put: [row] } } as Changes)
+}
+
 function makeRunner(): Runner {
   const runner = new Runner()
   const push = (topic: Topic, changes: object): void => runner.push(topic, changes as Changes)
-  push({ kind: 'needs' }, { need: { put: [need(0, 'sd-1', SIDE), need(1, 'sd-2', SIDE), need(2, 'mn-1', MAIN)] } })
-  push({ kind: 'agents', workspace: MAIN }, { agent: { put: [agent('m', MAIN, 'mn-1')] } })
-  push({ kind: 'agents', workspace: SIDE }, { agent: { put: [agent('s', SIDE, 'sd-1')] } })
+  push({ kind: 'needs' }, { need: { put: [need(0, 'sd-1', SIDE), need(1, 'sd-2', SIDE), need(2, 'mn-1', MAIN), need(3, 'sd-3', SIDE), need(4, 'mn-2', MAIN)] } })
+  runs(runner, agent('m', MAIN, 'mn-1'))
+  runs(runner, agent('s', SIDE, 'sd-1'))
+  // Each ticket moved to the other workspace after its agent's terminal was opened.
+  runs(runner, agent('left', MAIN, 'sd-3'))
+  runs(runner, agent('far', SIDE, 'mn-2'))
   push({ kind: 'ticket', id: 'sd-1' }, { page: { put: [ticket('sd-1', SIDE)] } })
   push({ kind: 'ticket', id: 'sd-2' }, { page: { put: [ticket('sd-2', SIDE)] } })
   push({ kind: 'ticket', id: 'mn-1' }, { page: { put: [ticket('mn-1', MAIN)] } })
+  push({ kind: 'ticket', id: 'sd-3' }, { page: { put: [ticket('sd-3', SIDE)] } })
+  push({ kind: 'ticket', id: 'mn-2' }, { page: { put: [ticket('mn-2', MAIN)] } })
   return runner
 }
 
@@ -95,7 +107,7 @@ function App(): ReactNode {
           {({ navigation }) => <Needs words={needsWords} kit={needsKit} clock={clock} canOpen={() => true} onTicket={need => { if (need.task) navigation.navigate('Ticket', { id: need.task }) }} onChanges={nothing} onTerminal={nothing} />}
         </Stack.Screen>
         <Stack.Screen name="Ticket">
-          {({ navigation, route: { params } }) => <TicketScreen ticket={params.id} workspace={MAIN} tab={params.tab ?? null} agent={params.agent ?? null}
+          {({ navigation, route: { params } }) => <TicketScreen ticket={params.id} tab={params.tab ?? null} agent={params.agent ?? null}
             onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })} words={words} thread={thread} rules={rules}
             runner={watched} runnerName="the runner" narrow notTaken="" onKey={nothing} onReply={nothing} onAsks={nothing} onPrimary={nothing} />}
         </Stack.Screen>
@@ -156,18 +168,30 @@ async function opened(id: string, prepare: (runner: Runner) => void, run: (at: {
   }
 }
 
-const side: Topic = { kind: 'agents', workspace: SIDE }
+const on = (id: string): Topic => ({ kind: 'ticketAgents', ticket: id })
 async function all(): Promise<object> {
   const out: Record<string, object> = {}
-  await opened('sd-1', runner => runner.keep(side), async at => {
+  await opened('sd-1', runner => runner.keep(on('sd-1')), async at => {
     out.unread = at.seen()
-    at.runner.answer(side)
+    at.runner.answer(on('sd-1'))
     await until('its terminal', () => attached.length && at.says('tmux · sd-1 ·'))
     out.read = at.seen()
   })
-  await opened('mn-1', runner => runner.keep(side), async at => {
+  await opened('mn-1', nothing, async at => {
     await until('its terminal', () => attached.length && at.says('tmux · mn-1 ·'))
     out.first = at.seen()
+  })
+  await opened('mn-2', nothing, async at => {
+    await until('its terminal', () => attached.length && at.says('tmux · mn-2 ·'))
+    out.far = at.seen()
+  })
+  await opened('sd-3', nothing, async at => {
+    await until('its terminal', () => attached.length && at.says('tmux · sd-3 ·'))
+    // The app's own list closes, as when it moves to another workspace: the page still has the agent.
+    const drop = { agent: { drop: ['left'] } } as Changes
+    at.runner.push({ kind: 'agents', workspace: MAIN }, drop)
+    await pause(100)
+    out.left = at.seen()
   })
   await opened('sd-2', nothing, async at => {
     await until('the offer', () => at.says('Start agent'))
@@ -183,18 +207,18 @@ async function all(): Promise<object> {
     await until('the runner’s reason', () => at.says('The runner’s own reason.'))
     out.refused = { ...at.seen(), asked: at.runner.writes.at(-1) }
     // The connection is replaced: every topic is read again.
-    at.runner.keep(side)
-    at.runner.reset(side)
+    at.runner.keep(on('sd-2'))
+    at.runner.reset(on('sd-2'))
     await until('the agents read again', () => at.says('AGENTS NOT READ'))
     out.again = at.seen()
-    at.runner.answer(side)
+    at.runner.answer(on('sd-2'))
     await until('the offer back', () => at.says('Start agent'))
     out.back = at.seen()
     at.runner.push({ kind: 'ticket', id: 'sd-2' }, { page: { put: [{ ...ticket('sd-2', SIDE), v: 2, start: { ...start, refused: 'This workspace’s workflow starts them.' } }] } } as Changes)
     await until('why it is off', () => at.says('This workspace’s workflow starts them.'))
     out.off = at.seen()
-    // One started, on its own workspace's list.
-    at.runner.push(side, { agent: { put: [agent('new', SIDE, 'sd-2')] } } as Changes)
+    // One started.
+    runs(at.runner, agent('new', SIDE, 'sd-2'))
     await until('its terminal', () => attached.length && at.says('tmux · sd-2 ·'))
     out.started = at.seen()
   })

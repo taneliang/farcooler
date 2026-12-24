@@ -108,6 +108,9 @@ export function touches(topic: Topic, event: RunnerEvent): boolean {
       return event.kind === 'terminal_changed' || event.kind === 'fleet_changed' || event.kind === 'needs_you_changed'
         || (event.kind === 'task_changed'
           && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace))
+    case 'ticketAgents':
+      return event.kind === 'terminal_changed' || event.kind === 'fleet_changed' || event.kind === 'needs_you_changed'
+        || (event.kind === 'task_changed' && (!event.task || event.task === topic.ticket))
     case 'thread': return false
     case 'ticket': return event.kind === 'task_changed' && (!event.task || event.task === topic.id) && (event.runner ?? '') === (topic.runner ?? '')
     case 'changed': return event.kind === 'change_set_changed' && event.worktree === topic.worktree

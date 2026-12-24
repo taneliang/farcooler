@@ -27,8 +27,6 @@ import { ticketKit } from './ticket-kit'
 
 export interface TicketScreenProps {
   ticket: string
-  /// The workspace the app is on; the ticket may be in another.
-  workspace: string
   tab: string | null
   agent: string | null
   /// Show a tab, of `agent`'s when it names one.
@@ -84,7 +82,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   ) : null, [ticket, narrow, rules, runner, onTab, primary])
   return (
     <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={header} style={[styles.page, { backgroundColor: t.bgPanel }]}>
-      <Ticket kit={ticketKit} ticket={ticket} workspace={props.workspace} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+      <Ticket kit={ticketKit} ticket={ticket} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
         age={age} notTaken={() => props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
         onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />
     </KeyboardAvoidingView>

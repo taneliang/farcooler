@@ -12,11 +12,13 @@
 /// - A ticket can have several agents. Everything here (the thread, the
 ///   Terminal tab, the composer, Stop, Rename, Close, Restart) is about one:
 ///   the one asked for (`agent`), else the newest (`agentOfTicket`).
-/// - Its agent is in the Agents list of the ticket's own workspace, whatever
-///   one the app is on (ov-2114), so the page reads that list itself.
+/// - The page reads the agents on the ticket itself (`ticketAgents`), by their
+///   link to it (ov-2114): no workspace's Agents list is sure to have them.
+///   The app may be on another one, and a ticket that moved left its agent's
+///   terminal in the workspace it was opened in.
 /// - With no agent on it, the Terminal tab offers to start one (ov-2033), and
-///   its terminal takes the offer's place there once it runs. Until that list
-///   has been read the tab says so, and offers nothing.
+///   its terminal takes the offer's place there once it runs. Until they
+///   have been read the tab says so, and offers nothing.
 /// - Terminal and Changes are the caller's to draw (`terminal`, `changes`):
 ///   pages of the web's own, which the app embeds. A terminal is made when its
 ///   tab opens and gone when it closes, and this screen never touches one.
@@ -137,8 +139,6 @@ export interface TicketProps {
   /// The ticket, by id, and the runner it is on when that isn't the one in front.
   ticket: string
   runner?: string
-  /// The workspace the app is on, whose agents are read until the page names the ticket's own.
-  workspace: string | null
   /// The tab showing, by the core's id; null for Activity. `files` is Changes at its file browser.
   tab: string | null
   onTab(tab: string | null): void
@@ -192,9 +192,8 @@ export function Ticket(props: TicketProps): ReactNode {
   const topic = useMemo(() => ({ kind: 'ticket', id: ticket, ...(runner ? { runner } : {}) }) as const, [ticket, runner])
   useTopic(topic)
   const page = useSelector(useMemo(() => pageOf(ticket), [ticket]))
-  const home = runner ? null : page?.workspace ?? props.workspace
-  useTopic(home === null ? null : { kind: 'agents', workspace: home })
-  const read = useSelector(useMemo(() => agentsRead(home), [home]))
+  useTopic(runner ? null : { kind: 'ticketAgents', ticket })
+  const read = useSelector(useMemo(() => agentsRead(ticket), [ticket]))
   // Kept here: the offer goes while the agents are read again, and what was picked on it stays.
   const [picked, pick] = useState<string | null>(null)
   const agentId = useSelector(useMemo(() => agentOfTicket(runner ? null : ticket, chosen), [ticket, runner, chosen]))

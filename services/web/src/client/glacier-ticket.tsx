@@ -62,7 +62,7 @@ export function TicketPage(props: TicketPageProps): ReactNode {
     return <TicketChanges key={`${page.worktree}:${files}`} store={store} workspace={workspace} ticket={ticket} files={files} links={page.review} toTab={onTab} onPrimary={onPrimary} />
   }, [store, ticket, onTab, onPrimary])
   return (
-    <Ticket ticket={ticket} runner={runner} workspace={store.read().space} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={props.onTerminal} words={deps.words} thread={props.thread} crumb={props.crumb} back={props.back}
+    <Ticket ticket={ticket} runner={runner} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={props.onTerminal} words={deps.words} thread={props.thread} crumb={props.crumb} back={props.back}
       phone={props.phone} age={deps.age} notTaken={props.notTaken} notStopped={props.notStopped} onReply={props.onReply} onPrimary={onPrimary} onAsks={onAsks} onWorktree={onWorktree}
       onMenu={async (action, page) => {
         if (action === 'copy') return copy(href(page.key))
