@@ -36,6 +36,7 @@ const CERTIFICATE = `${APP}/certs/certificate.pem`
 const PLATFORM = 'ios'
 export const ORIGIN = new URL(JSON.parse(readFileSync(resolve(import.meta.dirname, '../app.json'), 'utf8')).expo.updates.url).origin
 /// Both must be green on a commit, as before Canary publishes it (scripts/canary-gate.py).
+/// Neither tests the app or what signs, so the workflow's `tests` job does, and `check` asks for its result.
 const LANES = ['ci.yml', 'macos.yml']
 /// Where an update's code comes from. A change elsewhere is counted for the owner, not listed.
 const SOURCES = ['services/native', 'services/glacier-core', 'services/web/src/client', 'crates', 'proto', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain']
@@ -209,7 +210,9 @@ function page({ repo, env, commit, manifest, runtime, hash, build, last, certifi
     '',
     '| | |',
     '|---|---|',
-    `| Commit | \`${commit}\`, on main, CI green |`,
+    `| Commit | \`${commit}\`, on main |`,
+    '| Passed for it | CI and the Mac lane; in this run, the app\'s type check, the app\'s tests and the update server\'s tests |',
+    `| Passed for what signs it, main at \`${git(repo, 'rev-parse', 'HEAD').slice(0, 9)}\` | the same: CI and the Mac lane since its last change, the rest in this run |`,
     `| Platform | ${PLATFORM} |`,
     `| Runtime | \`${runtime}\`, the same as [the TestFlight build of ${build.at.slice(0, 10)}](${build.url}) |`,
     `| Last update, as the update server tells it | ${last ? `${last.manifest.createdAt}, \`${last.commit ?? 'commit unknown'}\`` : 'none yet for this build'} |`,
@@ -241,6 +244,7 @@ const inWork = async does => {
 /// Everything that can refuse the export in `env.EXPORT`, before the owner is asked.
 export async function check(repo, env, { origin = ORIGIN, now = new Date() } = {}) {
   const commit = need(env, 'COMMIT')
+  if (env.TESTS !== 'success') throw new Error(`the app's own checks did not pass, for ${commit} or for main, whose scripts sign it: ${plain(env.TESTS || 'no result')}`)
   const certificatePem = sameCertificate(repo, commit, now)
   const bytes = readFileSync(need(env, 'EXPORT'))
   const hash = sha256(bytes).toString('hex')
@@ -286,7 +290,7 @@ export async function main(verb, env, { repo = git(import.meta.dirname, 'rev-par
   if (verb === 'commit') {
     const commit = await pick(repo, env, now)
     output({ commit })
-    say(`${commit} is on main and CI is green`)
+    say(`${commit} is on main and CI is green. The app's own checks are next`)
   } else if (verb === 'pack') {
     writeFileSync(need(env, 'EXPORT'), pack(need(env, 'STORE')), { flag: 'wx' })
   } else if (verb === 'check') {

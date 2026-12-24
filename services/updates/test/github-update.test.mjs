@@ -107,7 +107,7 @@ function setup({ certificate = temporary.certificate } = {}) {
   /// One run of the workflow, a job at a time. A step gets the variables the
   /// workflow names for it, and GitHub's own.
   let runs = 0
-  const run = ({ secrets = {}, asked = '' } = {}) => {
+  const run = ({ secrets = {}, asked = '', tests = 'success' } = {}) => {
     const work = join(scratch, `run${n}-${++runs}`)
     mkdirSync(join(work, 'export'), { recursive: true })
     // Each job checks out main as it was when the run started, whatever lands after.
@@ -122,7 +122,7 @@ function setup({ certificate = temporary.certificate } = {}) {
     const step = async verb => {
       const env = { GITHUB_API_URL: api, GITHUB_REPOSITORY: name, GITHUB_SERVER_URL: 'https://github.example', GITHUB_OUTPUT: join(work, 'output'), GITHUB_STEP_SUMMARY: page, RUNNER_TEMP: work }
       for (const [key, value] of Object.entries(stepEnv(verb))) {
-        env[key] = temp(value).replace('${{ inputs.commit }}', asked).replace('${{ github.token }}', 't')
+        env[key] = temp(value).replace('${{ inputs.commit }}', asked).replace('${{ github.token }}', 't').replace('${{ needs.tests.result }}', tests)
           .replace(/\$\{\{ secrets\.(\w+) \}\}/, (_, secret) => all[secret] ?? '').replace(/\$\{\{ (?:needs|steps)\.(\w+)\.outputs\.(\w+) \}\}/, (_, from, key) => outputs[from]?.[key] ?? '')
       }
       writeFileSync(env.GITHUB_OUTPUT, '')
@@ -242,6 +242,20 @@ test('no commit subject takes the page away or reaches the log', async () => {
   assert.ok(!run.said.join('\n').includes('add-mask'))
 })
 
+test("refused before the approval: the app's own checks red, or with no result", async () => {
+  const s = setup()
+  for (const tests of ['failure', 'cancelled', 'skipped', '']) {
+    const run = s.run({ tests })
+    await assert.rejects(run.ask('b'), error => error.message.includes(`own checks did not pass`) && error.message.endsWith(tests || 'no result'), tests)
+    assert.equal(run.page(), '')
+    assert.equal(run.outputs.check, undefined, 'the signing job is given no hash')
+  }
+  const run = s.run()
+  await run.ask('b')
+  assert.match(run.page(), /Passed for it \| CI and the Mac lane; in this run, the app's type check, the app's tests and the update server's tests/)
+  assert.match(run.page(), new RegExp(`Passed for what signs it, main at \`${s.first.slice(0, 9)}\``))
+})
+
 test('refused before the approval: a runtime no uploaded build has', async () => {
   const s = setup()
   await assert.rejects(s.run().ask('b', { of: 'f'.repeat(40) }), /no uploaded TestFlight build has the runtime f{40}/)
@@ -349,16 +363,36 @@ test('a phone takes nothing signed for a temporary certificate that has ended', 
   assert.throws(() => updateFor(at(31)), /not valid now/)
 })
 
+const jobsOf = text => Object.fromEntries(text.split(/^jobs:$/m)[1].split(/\n {2}(?=[a-z-]+:\n)/).slice(1).map(job => [job.split(':')[0], job]))
+const jobs = jobsOf(workflow)
+
+test("the commit and main's signer pass every check native.yml has, before the export and the approval", () => {
+  // Each `run` with the folder it runs in, npm's own flags and retries aside.
+  const checks = job => job.split(/\n {6}- /).slice(1).flatMap(step => {
+    const folder = /^ {8}working-directory: (.*)$/m.exec(step)?.[1] ?? 'services/native'
+    const script = /(?:^| {8})run: (?:\|\n((?: {10}.*(?:\n|$))+)|(.*))/m.exec(step)
+    return (script?.[1] ?? script?.[2] ?? '').split('\n').map(line => line.trim()).filter(line => /^(npx tsc|npm test|node .*--check)/.test(line)).map(line => `${folder}: ${line}`)
+  })
+  const native = checks(jobsOf(readFileSync(resolve(import.meta.dirname, '../../../.github/workflows/native.yml'), 'utf8')).fingerprint)
+  assert.equal(native.length, 4)
+  assert.deepEqual(checks(jobs.tests), native)
+  assert.match(jobs.tests, /part: \[commit, main\]/)
+  assert.match(jobs.tests, /ref: \$\{\{ matrix\.part == 'commit' && needs\.commit\.outputs\.commit \|\| github\.sha \}\}/)
+  // GitHub skips a job once one it needs isn't green, unless a job says otherwise.
+  const needs = Object.fromEntries(Object.entries(jobs).map(([name, job]) => [name, /^ {4}needs: (.*)$/m.exec(job)?.[1]]))
+  assert.deepEqual(needs, { commit: undefined, tests: 'commit', export: '[commit, tests]', check: '[commit, tests, export]', sign: '[commit, check]' })
+  assert.doesNotMatch(workflow, /continue-on-error|always\(\)|cancelled\(\)|failure\(\)/)
+})
+
 // scripts/ci-secrets-lint.py and ci-lock-check.py hold the rest: the triggers, the owner, main, no package, no cache.
 test('the key is in one step of one job, which waits for its environment, and the export has no secret', () => {
-  const jobs = Object.fromEntries(workflow.split(/^jobs:$/m)[1].split(/\n {2}(?=[a-z]+:\n)/).slice(1).map(text => [text.split(':')[0], text]))
-  assert.deepEqual(Object.keys(jobs), ['commit', 'export', 'check', 'sign'])
+  assert.deepEqual(Object.keys(jobs), ['commit', 'tests', 'export', 'check', 'sign'])
   for (const [name, text] of Object.entries(jobs)) {
     assert.equal(/secrets\./.test(text), name === 'sign', name)
     assert.equal(/environment: update-signing/.test(text), name === 'sign', name)
-    assert.equal(/npm|npx|rustup|publish\.mjs/.test(text), name === 'export', name)
+    assert.equal(/npm|npx|rustup|publish\.mjs/.test(text), ['tests', 'export'].includes(name), name)
   }
-  assert.doesNotMatch(jobs.export, /github\.token|actions: read/)
+  for (const job of [jobs.tests, jobs.export]) assert.doesNotMatch(job, /github\.token|actions: read/)
   assert.equal(workflow.match(/secrets\.APP_UPDATE_KEY/g).length, 1)
   assert.ok(!('APP_UPDATE_KEY' in stepEnv('upload')))
   // The build's record is made by a job after the one Apple took the build from.

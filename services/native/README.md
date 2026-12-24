@@ -404,9 +404,11 @@ A build with no certificate to pin takes no updates, says so, and never warns.
 
 The rules below are for the owner's own key. Until it exists, updates are
 signed by a temporary one in GitHub's `update-signing` environment, by
-`.github/workflows/native-update.yml`, each after the owner's approval. Its
-certificate is named temporary and ends after 30 days, and only the canary app
-pins it (`update-certificate.js`). Once the owner's own certificate is on
+`.github/workflows/native-update.yml`, each after the owner's approval. A run
+first passes the app's type check and tests and the update server's tests, for
+the commit and for `main`, whose scripts sign it: CI's landing lanes have none of
+them. The key's certificate is named temporary and ends after 30 days, and only
+the canary app pins it (`update-certificate.js`). Once the owner's own certificate is on
 `main`, that workflow refuses every run. `reports/ov-2159/README.md` has the
 steps, how to stop at once, and how the swap goes.
 

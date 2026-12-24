@@ -5,6 +5,10 @@
 # reports/ov-2159/README.md has the owner's steps and how to stop.
 #
 #   commit   picks the commit: the one asked for, or the newest CI passed
+#   tests    the app's own checks, for that commit and for main, whose scripts sign.
+#            No landing waits for them: only native.yml has them, and its run for a
+#            commit may be red, cancelled or not there. Packages' code runs here
+#            too, so it holds no secret, and it ends before the export starts
 #   export   builds the app's JavaScript. Hundreds of packages' code runs here, so
 #            this job has no secret, and no job believes what it says (ov-1953, U-1)
 #   check    refuses an update no uploaded build could run, and writes on the run's
@@ -59,9 +63,41 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node services/native/local/github-update.mjs commit
 
+  tests:
+    name: The app's own checks (${{ matrix.part }})
+    needs: commit
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        part: [commit, main]
+    defaults:
+      run:
+        working-directory: services/native
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # `sign` checks out github.sha.
+          ref: ${{ matrix.part == 'commit' && needs.commit.outputs.commit || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: ../../scripts/npm-retry.sh npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx tsc --noEmit -p .
+      - run: node ../web/scripts/native-theme.mjs --check
+      - run: npm test
+      - run: ../../scripts/npm-retry.sh npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: services/updates
+      - run: npm test
+        working-directory: services/updates
+
   export:
     name: Export the update
-    needs: commit
+    # After `tests`, so nothing that ran there can leave an artifact in its place.
+    needs: [commit, tests]
     if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -99,7 +135,7 @@ jobs:
 
   check:
     name: What would be signed
-    needs: [commit, export]
+    needs: [commit, tests, export]
     if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -125,6 +161,8 @@ jobs:
         id: check
         env:
           COMMIT: ${{ needs.commit.outputs.commit }}
+          # 'success' only if both of its runs passed.
+          TESTS: ${{ needs.tests.result }}
           EXPORT: ${{ runner.temp }}/export/export.json
           GITHUB_TOKEN: ${{ github.token }}
         run: node services/native/local/github-update.mjs check

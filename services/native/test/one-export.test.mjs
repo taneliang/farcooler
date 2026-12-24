@@ -48,7 +48,8 @@ function tree(shared = {}) {
   const notes = shared.notes ?? join(root, '../', `notes-${made}`)
   const opts = { lock: shared.opts?.lock ?? join(scratch, `lock-${made}`), store: shared.opts?.store ?? join(scratch, `store-${made}`), app }
   if (!shared.opts) writeFileSync(opts.lock, 'not ours to write', { mode: 0o444 })
-  const heard = () => (existsSync(notes) ? readFileSync(notes, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [])
+  // The file is there, empty, a moment before its first line is.
+  const heard = () => (existsSync(notes) ? readFileSync(notes, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : [])
   return { root, app, notes, opts, heard, exports: () => heard().filter(n => n.what === 'start').length }
 }
 const WAITING = /waiting for .+ to end, as one runs at a time on a machine; next: /

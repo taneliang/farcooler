@@ -33,13 +33,18 @@ Nothing here has run on GitHub, Cloudflare or a phone yet. It ran on Carson with
 ## Send an update
 
 1. Actions, **App update**, Run workflow, `main`. Leave the commit empty for the newest that CI passed. (Or `gh workflow run native-update.yml --ref main`.)
-2. In about 10 minutes, open the run. Read **What would be signed**: the commit, platform, runtime, and what changed since the last
-   update. Only that section counts: text under "Export the update" could be written by any package the app uses.
+2. In about 15 minutes, open the run. Read **What would be signed**: the commit, the checks it passed, platform, runtime, and what
+   changed since the last update. Only that section counts: text under "Export the update" could be written by any package the app uses.
 3. **Review deployments**, `update-signing`, Approve.
 4. Open the app, wait 30 seconds, close it fully and open it again. More, **This device** says "Running a downloaded update".
 
-A run that must not be signed ends red before it asks you. The error says why: CI isn't green, the commit isn't on `main`, no uploaded build has
-that runtime (it needs a TestFlight build), it is older than the last update, or the signing scripts on `main` changed and CI hasn't passed them yet. A new run replaces one still waiting.
+A run that must not be signed ends red before it asks you. The red job, or its error, says why: CI isn't green, the app's own
+checks failed, the commit isn't on `main`, no uploaded build has that runtime (it needs a TestFlight build), it is older than the last update, or the signing scripts on `main` changed and CI hasn't passed them yet. A new run replaces one still waiting.
+
+**What has to pass.** CI and the Mac lane hold landings, but neither tests the phone app or the signing scripts. So each run does that
+itself, in **The app's own checks**: the app's type check, its tests and the update server's tests, once for the commit you send and once for
+`main`, whose scripts sign it. If the commit's are red, name another. If `main`'s are red, nothing is sent until `main` is fixed.
+The page lists what passed.
 
 ## Stop at once
 
@@ -91,6 +96,7 @@ A bad update is different: send a newer good one. A phone that took the bad one 
 | Main with the owner's own certificate: a new run, and one already waiting | both refused |
 | The key deleted | nothing is signed; the phone's update stays |
 | The temporary certificate after its 30 days | refused |
+| The app's own checks red, cancelled, skipped or with no result | refused before the approval |
 | CI red or running, not on main, no uploaded build, a forged build record, an older date | each refused before the approval |
 | An export changed after the check, a wrong key, an approval older than the last update | nothing signed |
 | The owner's commands, with real keys and a stand-in for `gh` | the key isn't shown, on disk or in an argument; none is made for an unguarded environment |
