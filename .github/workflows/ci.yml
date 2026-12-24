@@ -174,6 +174,10 @@ jobs:
       # cannot pass the tree.
       - run: ./scripts/ci-lock-check.py --self-test
       - run: ./scripts/ci-lock-check.py
+      # Every npm lockfile is in a list of the advisory audit's (ov-2157). Here
+      # too, as a landing check runs this job and not dependency-audit.
+      - run: ./scripts/ci-npm-audit.py --self-test
+      - run: ./scripts/ci-npm-audit.py --lists
       # The test-refactor proof's table: kill rates, lost lines, an incomplete run (ov-1844).
       - run: ./scripts/test-proof.py --self-test
       # Which paths let a push skip the code jobs (ov-507): the allowlist against
@@ -377,12 +381,14 @@ jobs:
   #
   # Reads the live advisory databases, so it can go red with no change of ours
   # when a new advisory lands: that is the point. The answer is a patch or an
-  # entry in `deny.toml` (Rust) with the reason the code cannot reach it; for
-  # npm, only what ships is judged (`--omit=dev`), because the dev tooling's
-  # advisories (vitest, vite, wrangler's ws and sharp, zod) run on a developer
-  # machine or here, not in a deployed Worker or browser bundle (ov-1927's
-  # Dependencies table). `npm audit` reads the lockfile and installs nothing, so
-  # no package script runs. The tool is pinned, like nextest below. It waits for
+  # entry in `deny.toml` (Rust) with the reason the code cannot reach it. For
+  # npm, scripts/ci-npm-audit.py lists every lockfile and what is judged in it
+  # (ov-2157). For the relay, site and web client that is only what ships
+  # (`--omit=dev`), because the dev tooling's advisories (vitest, vite, wrangler's
+  # ws and sharp, zod) are not in a deployed Worker or browser bundle (ov-1927's
+  # Dependencies table). For the app, the update server and tools/ci-wrangler it
+  # is the whole tree. `npm audit` reads the lockfile and installs nothing, so no
+  # package script runs. The tool is pinned, like nextest below. It waits for
   # site, the last of the short jobs that follow Wire, and takes their place,
   # so a landing's 20 jobs still hold it (scripts/ci-macos-capacity.py). After
   # rust-tests, as it was, it ended at 9.4-13.8 min (ov-2017).
@@ -406,15 +412,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      - name: npm audit, what ships, high and above
-        run: |
-          failed=0
-          for service in relay site web; do
-            echo "::group::npm audit $service"
-            (cd "services/$service" && npm audit --omit=dev --audit-level=high) || failed=1
-            echo "::endgroup::"
-          done
-          exit "$failed"
+      # Fails too when a package-lock.json is in neither of the script's lists.
+      - name: npm audit, every lockfile, high and above
+        run: ./scripts/ci-npm-audit.py
 
   rust:
     name: Rust (${{ matrix.os }})
