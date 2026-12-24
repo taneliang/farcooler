@@ -13,7 +13,8 @@
 //   what the agent asks, its Brief, the message box, its terminal and its
 //   changes with Approve or Request changes, each inside the page and beside
 //   the docked orchestrator, with one filled button in the window; every tab's
-//   content starts and ends where the title does, 16 px in; Rename and Close
+//   content starts and ends where the title does, at the page's margin:
+//   16 px, or 24 on Material's tablets; Rename and Close
 //   each show a Cancel and a ✕, which change nothing; with no agent on it, the
 //   agents to pick are in rows of their own over Start agent, which is filled;
 //   its Brief's lines are one size, and a long branch wraps, whole; a Stop the
@@ -136,11 +137,24 @@ const fills = (list, all) => list.evaluate((node, all) => all.map(words => {
   while (n && getComputedStyle(n).backgroundColor === 'rgba(0, 0, 0, 0)') n = n.parentElement
   return n && getComputedStyle(n).backgroundColor
 }), all)
+/// The page's margin at a window's size: Material's is wider on a tablet (theme-material.ts).
+const marginAt = (width, height) => look === 'android' && Math.min(width, height) >= 600 ? 24 : 16
+/// How far in from the page's two sides the words of `all` start and end, by the words and not their boxes.
+const sides = (page, all) => all.evaluateAll(nodes => {
+  const page = document.querySelector('[data-testid="g-page"]').getBoundingClientRect()
+  return nodes.map(n => { const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect(); return [Math.round(r.left - page.left), Math.round(page.right - r.right)] })
+})
+/// Each of a list's times ends at the page's margin.
+const timesEnd = async (page, list, margin, what) => {
+  const times = (await sides(page, list.getByText(/^(\d{1,2}:\d\d|\d+[mhd])$/))).map(([, right]) => right)
+  assert.ok(times.length > 2, `${what} shows ${times.length} times`)
+  assert.deepEqual([...new Set(times)], [margin], `${what}'s times end at the margin`)
+}
 const channels = color => color.match(/[\d.]+/g).map(Number)
 const SELECTED = scheme => channels(rgba(values[scheme][look === 'android' ? 'surfaceContainerHigh' : 'secondarySystemFill']))
 
 /// Landings from its tab, as the size draws it: the words of each kind of landing, none past the page's edge.
-const landings = async (page, width, colorScheme) => {
+const landings = async (page, width, height, colorScheme) => {
   await page.getByTestId('nav-Landings').tap()
   const list = page.getByTestId('landings-list')
   const row = words => list.getByRole('button', { name: words })
@@ -152,6 +166,9 @@ const landings = async (page, width, colorScheme) => {
   const failed = row(/^Failed · ov-1958/)
   // The row's reason and rounds give way where the web's do: with no room for them, the opened row says them.
   const roomy = width === 390
+  // Both come once the page has been measured.
+  if (roomy || width >= 1024) await failed.getByText(REASON).waitFor()
+  if (width >= 1024) await failed.getByText('ov-1958', { exact: true }).waitFor()
   assert.equal(await failed.getByText(REASON).count(), roomy || width >= 1024 ? 1 : 0)
   assert.equal(await failed.getByText('ov-1958', { exact: true }).count(), width >= 1024 ? 1 : 0, 'the id shows where the page is wide enough')
   if (width >= 1024) {
@@ -162,6 +179,10 @@ const landings = async (page, width, colorScheme) => {
   assert.ok((await failed.boundingBox()).height >= 44)
   assert.equal(await list.evaluate(node => [...node.querySelectorAll('*')].every(n => n.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1)), true, 'a part of a row is cut off')
   assert.equal(await columns(list, width), 0)
+  const margin = marginAt(width, height)
+  assert.equal((await sides(page, list.getByText('Waiting to land', { exact: true })))[0][0], margin, "a group's head starts at the margin")
+  // The gate's time has its menu after it.
+  await timesEnd(page, list.locator('[aria-label^="Landed · "]'), margin, 'Landings')
   await page.screenshot({ path: join(out, `native-${width}-landings-${colorScheme}.png`) })
   await failed.tap()
   await list.getByText(REASON).waitFor()
@@ -186,12 +207,12 @@ const sizes = async colorScheme => {
       const nav = await boxOf(page.getByTestId('nav-Needs'))
       assert.ok(nav.height >= 44 && nav.width >= 44, `a tab is ${nav.width} x ${nav.height}`)
       assert.match(await page.getByTestId('nav-Needs').getAttribute('aria-label'), /^Needs you, \d+$/, 'Needs you says how many wait')
-      // Each tab has its icon, in the list's own font, 24 px over its name or 18 beside it.
+      // Each tab has its icon, in the list's own font, 24 px over its name, or a fifth more than its words beside them.
       const icons = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="nav-"]')].map(tab => {
         const icon = tab.querySelector('[style*="fc-icons-400"]')
         return icon && document.fonts.check('24px fc-icons-400', icon.textContent) ? Math.round(icon.getBoundingClientRect().width) : null
       }))
-      assert.deepEqual(icons, icons.map(() => width >= 1280 ? 18 : 24), 'the tabs\' icons')
+      assert.deepEqual(icons, icons.map(() => width < 1280 ? 24 : look === 'android' ? 17 : 18), 'the tabs\' icons')
       const now = await frame(page)
       assert.equal(now.sideways, false)
       if (dock === null) {
@@ -207,7 +228,7 @@ const sizes = async colorScheme => {
         await page.waitForTimeout(300)
         assert.deepEqual((await frame(page)).pane, null, 'a page is not left covered')
         await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
-        await landings(page, width, colorScheme)
+        await landings(page, width, height, colorScheme)
       } else {
         assert.deepEqual([now.page, now.pane], [{ left: side, width: width - side - dock }, { left: width - dock, width: dock }])
         assert.equal(await page.getByTestId('nav-orchestrator').count(), 0)
@@ -223,7 +244,7 @@ const sizes = async colorScheme => {
         await page.getByText('Native app: the session key in the Keystore').first().tap()
         await page.getByTestId('ticket-tab-activity').waitFor()
         assert.equal((await frame(page)).pane.width, dock, 'the pane stays beside the ticket')
-        await landings(page, width, colorScheme)
+        await landings(page, width, height, colorScheme)
         assert.equal((await frame(page)).pane.width, dock, 'the pane stays beside Landings')
       }
       assert.deepEqual(errors, [])
@@ -265,11 +286,12 @@ const ticketPages = async colorScheme => {
       await title.waitFor()
       const { x: edge } = await boxOf(title)
       const { x: from, width: across } = await boxOf(ticket)
-      assert.equal(edge, from + 16)
+      const margin = marginAt(width, height)
+      assert.equal(edge, from + margin)
       /// The content's own edges, by its first and last thing across, against the page's.
       const edges = async (first, last, what) => {
         const [a, b] = [await boxOf(first), await boxOf(last)]
-        assert.deepEqual([a.x, b.x + b.width], [edge, from + across - 16], `${what} keeps the page's edges`)
+        assert.deepEqual([a.x, b.x + b.width], [edge, from + across - margin], `${what} keeps the page's edges`)
       }
       const strip = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="ticket-tab-"]')].map(n => Math.round(n.getBoundingClientRect().left)))
       const tabsAt = await strip()
@@ -370,8 +392,9 @@ const longBranch = async colorScheme => {
       })
       const branch = page.getByTestId('g-page').getByText(`ov-1951${name}`, { exact: true })
       await branch.waitFor()
+      const margin = marginAt(width, 844)
       const [box, around] = [await boxOf(branch), await boxOf(page.getByTestId('g-page'))]
-      assert.ok(box.x === around.x + 16 && box.x + box.width <= around.x + around.width - 16, `inside the page: ${JSON.stringify({ box, around })}`)
+      assert.ok(box.x === around.x + margin && box.x + box.width <= around.x + around.width - margin, `inside the page: ${JSON.stringify({ box, around })}`)
       const { clipped, lines } = await branch.evaluate(n => ({ clipped: n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight, lines: n.clientHeight / parseFloat(getComputedStyle(n).lineHeight) }))
       assert.equal(clipped, false)
       if (width < 1024) assert.ok(lines > 1, `${lines} lines`)
@@ -412,8 +435,9 @@ const notStopped = async colorScheme => {
       const words = locator => locator.evaluate(n => { const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect(); return { left: Math.round(r.left), right: n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight), top: r.top, bottom: r.bottom } })
       const [line, title, branch, tabs] = [await words(said), await words(ticket.getByText('Board: keep the tab across a reload')), await words(ticket.getByText('ov-1951-keep-tab', { exact: true })), await boxOf(page.getByTestId('ticket-tab-activity'))]
       const around = await boxOf(ticket)
-      assert.deepEqual([line.left, title.left], [around.x + 16, around.x + 16], "on the title's edge")
-      assert.ok(line.right <= around.x + around.width - 16, `inside the page: ${JSON.stringify({ line, around })}`)
+      const margin = marginAt(width, 844)
+      assert.deepEqual([line.left, title.left], [around.x + margin, around.x + margin], "on the title's edge")
+      assert.ok(line.right <= around.x + around.width - margin, `inside the page: ${JSON.stringify({ line, around })}`)
       assert.ok(line.top >= branch.bottom + 4 && tabs.y >= line.bottom + 4, `clear of the state line and the tabs: ${JSON.stringify({ branch, line, tabs })}`)
       await page.waitForTimeout(300)
       await page.screenshot({ path: join(out, `native-${width}-ticket-notstopped-${colorScheme}.png`) })

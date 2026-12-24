@@ -66,6 +66,11 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
 - **Screens with their own fixed top stay below the header on iOS:** the Board and the ticket page. Needs you, Landings and Account scroll under it.
 - **Needs you's notes stay below the header on iOS, above the list.** They say that an answer was refused, or that a question was answered elsewhere. While one
   shows, the list starts under it and no longer passes under the header. They don't scroll with the list, so a person part way down still sees them.
+- **A landing opened from elsewhere is placed by the app's own sums.** React Native's own jump doesn't know iOS's header lies over the list, and left
+  a landing near the top behind it. The list now goes back to rest for one of those, and a landing behind the header counts as out of view.
+- **On an Android tablet, the 24 margin is on both sides.** Landings' times and a ticket's title, Terminal and Changes end where the rest does.
+  `shell-shots.mjs --look android` draws tablets with it and measures it.
+- **An icon takes the size and weight of our text beside it**, by ov-2090's rule. A ticket's ⋯ is in the system's header, so the system places it on iOS.
 - **A ticket's Terminal and Changes keep the web's colors.** They are the web client's own pages inside the app, so their background differs slightly from the page around them.
 - **A long landing's reason gives up more room to the title** on a wide page, as the systems' text is larger than ours was.
 
@@ -74,10 +79,11 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
 1. The header's glass on iOS 26, with a list passing under it, and that each list starts just below it. iPhone Duo and iPad too. On Needs you, also with a note showing:
    the note is just below the header, its button can be pressed, and the list starts right under it. When the note comes or goes, no row is left hidden or gap left open.
 2. The header on iOS 18 or earlier: rows passing under it are blurred and the title stays readable, light and dark. The material shows at the top of a list too.
-3. The keyboard on the ticket page: the message box should sit right on it. The header's height is counted differently now on iOS.
-4. iOS's real colors with Increase Contrast, the fills above all.
-5. A wallpaper's palette on Android 12 and later, and that it changes when the wallpaper does and the app is opened again.
-6. Android's contrast slider at medium and high: the accent should darken in light mode and lighten in dark.
-7. Bold Text turned on while the app is open on iOS. React Native keeps fonts it has made, so words may change only after the app is restarted.
-8. The largest accessibility text sizes on all four screens.
-9. The Board's scrolling speed. Each piece of text on iOS is now one component more.
+3. Landings, opened from the orchestrator's line for a landing, on iOS: one of the first rows is below the header, and one far down is in view.
+4. The keyboard on the ticket page: the message box should sit right on it. The header's height is counted differently now on iOS.
+5. iOS's real colors with Increase Contrast, the fills above all.
+6. A wallpaper's palette on Android 12 and later, and that it changes when the wallpaper does and the app is opened again.
+7. Android's contrast slider at medium and high: the accent should darken in light mode and lighten in dark.
+8. Bold Text turned on while the app is open on iOS. React Native keeps fonts it has made, so words may change only after the app is restarted.
+9. The largest accessibility text sizes on all four screens. On iOS an icon grows by one factor and its words by their own style's curve, so the two may differ a little there.
+10. The Board's scrolling speed. Each piece of text on iOS is now one component more.

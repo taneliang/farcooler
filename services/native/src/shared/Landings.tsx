@@ -236,7 +236,7 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
   // Faint words are too quiet on an opened row's fill, as on the web.
   const quiet = opened && s.quiet
   const under = steps ? (narrow ? s.gateUnderNarrow : s.gateUnder) : narrow ? s.underNarrow : s.under
-  const line = press([s.line, tall, !!steps && s.gateLine], s.pressed, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
+  const line = press([s.line, tall, !!steps && s.gateLine, !landing.retry && !landing.repairs && s.lineLast], s.pressed, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
     [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => shared.onToggle(id),
     <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
     (WEB || !narrow) && say([s.id, quiet], { className: 'g-key' }, landing.key),
@@ -345,6 +345,8 @@ const make = (t: Theme) => StyleSheet.create({
   gateOpened: { paddingBottom: space['2'] },
   top: { flexDirection: 'row', alignItems: 'center', paddingRight: space['2'] },
   line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: t.edge, paddingRight: space['2'], paddingVertical: space['2'] },
+  // With no button after it, what the line ends with is at the page's edge. A button's own room does that for its mark.
+  lineLast: { paddingRight: t.edge - space['2'] },
   pressed: { backgroundColor: t.bgPressed },
   // Only the title and the reason give way to a line's width.
   id: { ...t.type.meta, flexShrink: 0, width: 60, color: t.textFaint, fontVariant: ['tabular-nums'] },

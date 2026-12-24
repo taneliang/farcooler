@@ -1,19 +1,19 @@
 /// The page's header, by each system (ov-2089), and the one way to put a
 /// button in it (ov-2090).
 ///
-/// iOS's has no fill of ours, and
-/// what scrolls passes under it. From iOS 26 the system draws its Liquid Glass
-/// there by itself. Before that a header with no fill is clear, rows and all,
-/// so it is given the material iOS's own bars have. Asking for that on iOS 26
-/// too would lay it over the glass.
-/// Android's is Material's top bar, the page's own surface.
-/// The title is the system's in size, weight and color on both.
-/// Back is the system's own too, with its chevron and the title of the page before.
+/// iOS's has no fill of ours, and what scrolls passes under it. From iOS 26 the
+/// system draws its Liquid Glass there by itself. Before that a header with no
+/// fill is clear, rows and all, so it is given the material iOS's own bars
+/// have. Asking for that on iOS 26 too would lay it over the glass. Android's
+/// is Material's top bar, the page's own surface. The title is the system's in
+/// size, weight and color on both, and Back is the system's own, with its
+/// chevron and the title of the page before.
 ///
 /// A button always has a symbol and a title: iPhone Duo keeps the system's
 /// bars at the side, where a button of words alone can't go. iOS draws it as
 /// its own bar item; elsewhere the title is its name to a screen reader.
 
+import { useHeaderHeight } from '@react-navigation/elements'
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import type { ReactNode } from 'react'
 import { Platform, Pressable, StyleSheet } from 'react-native'
@@ -32,6 +32,12 @@ export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible
 /// The screens that scroll under iOS's header: a scroll view that starts at the page's top, which iOS insets by the
 /// header itself (`contentInsetAdjustmentBehavior`). Whatever else one draws goes in `BelowHeader`, or it is hidden.
 export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Landings', 'Runner', 'Account', 'Device'])
+
+/// How much of a scroll view that starts at the page's top is under the header.
+export const useCovered = (): number => {
+  const height = useHeaderHeight()
+  return IOS ? height : 0
+}
 
 /// A page in its place under the header: whole for one that scrolls under it, else below it. Android's header is
 /// above the page, never over it.

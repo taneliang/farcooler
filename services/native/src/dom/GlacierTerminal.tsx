@@ -27,6 +27,8 @@ export interface TerminalPageProps {
   /// The bar's words, `{columns}` and `{rows}` in them, and what it adds while what is typed goes to the agent.
   bar: string
   typing: string
+  /// How far in from the page's sides its content is, as the native page's is.
+  edge: number
   rules: RuleTable
   /// The connection it is on; null while there is none. A new one attaches again.
   link: number | null
@@ -111,7 +113,7 @@ export default function GlacierTerminal(props: TerminalPageProps) {
   }, [over])
 
   return (
-    <div className="g-ticket-page" style={pageBox}>
+    <div className="g-ticket-page" style={pageBox(props.edge)}>
       <TerminalScreen bar={({ columns, rows }) => props.bar.replace('{columns}', String(columns)).replace('{rows}', String(rows))} typing={props.typing} mount={mount} />
     </div>
   )

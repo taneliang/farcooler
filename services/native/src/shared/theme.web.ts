@@ -6,13 +6,13 @@
 ///
 /// Metro gives this to its web bundles alone. The web client gets theme.ts.
 
-import { useColorScheme } from 'react-native'
+import { useColorScheme, useWindowDimensions } from 'react-native'
 
 import { IOS, IOS_STATES } from './system-colors'
 import values from './system-values.json'
 import type { Theme } from './theme'
 import { apple } from './theme-apple'
-import { material } from './theme-material'
+import { isWide, material } from './theme-material'
 import { dark, light } from './tokens'
 
 export { space } from './tokens'
@@ -37,7 +37,8 @@ const made = new Map<string, Theme>()
 export const useTheme = (): Theme => {
   const isDark = useColorScheme() === 'dark'
   const android = typeof localStorage !== 'undefined' && localStorage.getItem('fc.look') === 'android'
-  const key = `${android} ${isDark}`
-  if (!made.has(key)) made.set(key, android ? material(isDark ? values.android.dark : values.android.light, isDark, false, false) : ios(isDark))
+  const wide = isWide(useWindowDimensions())
+  const key = `${android} ${isDark} ${android && wide}`
+  if (!made.has(key)) made.set(key, android ? material(isDark ? values.android.dark : values.android.light, isDark, false, wide) : ios(isDark))
   return made.get(key)!
 }

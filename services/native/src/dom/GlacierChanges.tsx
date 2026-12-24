@@ -22,6 +22,8 @@ export interface ChangesPageProps {
   links: ReviewLinks
   /// The page is a phone's width: the files above the diff, not beside it.
   narrow: boolean
+  /// How far in from the page's sides its content is, as the native page's is.
+  edge: number
   link: number | null
   /// The core's sentence for a connection that went.
   closed: string
@@ -113,7 +115,7 @@ export default function GlacierChanges(props: ChangesPageProps) {
   useEffect(() => { if (link !== null) again.current?.() }, [link])
 
   return (
-    <div className="g-ticket-page" data-phone={narrow || undefined} style={pageBox}>
+    <div className="g-ticket-page" data-phone={narrow || undefined} style={pageBox(props.edge)}>
       <div className="g-changes" ref={host} />
     </div>
   )

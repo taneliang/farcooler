@@ -13,12 +13,9 @@ import { AccessibilityInfo, Appearance, AppState, Dimensions } from 'react-nativ
 import { getMaterialColors } from '@expo/ui/jetpack-compose'
 
 import type { Theme } from './theme'
-import { material } from './theme-material'
+import { isWide, material } from './theme-material'
 
 export { space } from './tokens'
-
-/// Material's margins are wider from here.
-const TABLET = 600
 
 let highText = false
 let said = ''
@@ -28,8 +25,7 @@ const listeners = new Set<() => void>()
 function read(): void {
   const dark = Appearance.getColorScheme() === 'dark'
   const colors = getMaterialColors({ scheme: dark ? 'dark' : 'light' })
-  const { width, height } = Dimensions.get('window')
-  const wide = Math.min(width, height) >= TABLET
+  const wide = isWide(Dimensions.get('window'))
   const saying = JSON.stringify([colors, dark, highText, wide])
   if (saying === said) return
   said = saying

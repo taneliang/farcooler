@@ -8,6 +8,10 @@ import { dark, light, space } from './tokens'
 /// The roles this app draws with, each a `#RRGGBBAA`.
 export type Palette = Readonly<Record<(typeof ANDROID)[Neutral] | 'scrim', string>>
 
+/// Material's margins are wider from here: a tablet, by the window's shorter side.
+const TABLET = 600
+export const isWide = ({ width, height }: { width: number; height: number }): boolean => Math.min(width, height) >= TABLET
+
 /// `strong` is a person's ask for more contrast by another setting than the palette's own. `wide` is a tablet.
 export function material(colors: Palette, isDark: boolean, strong: boolean, wide: boolean): Theme {
   const ours = isDark ? dark : light

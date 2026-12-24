@@ -100,7 +100,7 @@ function Terminal({ terminal, runner, ...props }: { terminal: string; bar: strin
     const deaf = port.listen(heard => handle.current?.heard?.(heard))
     return () => { deaf(); port.leave() }
   }, [port])
-  return <TerminalPage ref={handle} {...props} terminal={terminal} link={useLink(runner)} ask={port.ask} style={styles.page} />
+  return <TerminalPage ref={handle} {...props} edge={useTheme().edge} terminal={terminal} link={useLink(runner)} ask={port.ask} style={styles.page} />
 }
 
 function Changes({ runner, onTab, onPrimary, ...props }: {
@@ -113,7 +113,7 @@ function Changes({ runner, onTab, onPrimary, ...props }: {
   const toTab = useCallback(async (tab: 'files' | 'changes') => onTab(tab), [onTab])
   const primary = useCallback(async (held: boolean) => onPrimary(held), [onPrimary])
   useEffect(() => () => onPrimary(false), [onPrimary])
-  return <ChangesPage {...props} primary={primary} link={useLink(runner)} kept={first} keep={keep} ask={port.ask} toTab={toTab} style={styles.page} />
+  return <ChangesPage {...props} edge={useTheme().edge} primary={primary} link={useLink(runner)} kept={first} keep={keep} ask={port.ask} toTab={toTab} style={styles.page} />
 }
 
 const styles = StyleSheet.create({ page: { flex: 1 } })
