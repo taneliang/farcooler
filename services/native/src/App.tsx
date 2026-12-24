@@ -350,7 +350,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
   if (TabFrame) {
     return (
       <GlacierContext.Provider value={glacier}>
-        <SafeAreaProvider><TabFrame dock={dock} pane={pane} words={words} boardWords={boardWords} workspace={workspace} theme={theme} /></SafeAreaProvider>
+        <AppLayout.Provider value={layout}><TabFrame dock={dock} pane={pane} words={words} boardWords={boardWords} workspace={workspace} theme={theme} /></AppLayout.Provider>
       </GlacierContext.Provider>
     )
   }

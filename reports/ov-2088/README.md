@@ -102,25 +102,25 @@ From Apple's [Designing for iPhone Duo](https://developer.apple.com/design/human
 | **System bars** | At the side, under the clock | At the side | Along the top and foot | On the window's outer edge, so left for the left app |
 | **Safe areas** | Unequal: about 84 pt on the bar's side (Expo) | Unequal | Top and foot | Unequal, on either side |
 | **Tab bar or sidebar** | Tab bar | Tab bar. iOS also offers a sidebar (`tabBarSidebarPreferredPlacement`) | Tab bar | Tab bar |
-| **Our orchestrator** | A tab | Docked, if 744 pt is left beside the bar | A tab, at the size we expect | A tab |
+| **Our orchestrator** | A tab | Docked, 340 wide | Docked, 300 wide, or 280 beside a system column, with the tabs at the foot | A tab |
 
 **What the SDK changes.** The code is the same. What it is built with decides:
 
 | Built with | On a Duo |
 |---|---|
-| iOS 26 SDK (CI's last image was Xcode 26.6) | Doesn't reach under the status bar and camera |
+| iOS 26 SDK | Doesn't reach under the status bar and camera |
 | iOS 27 SDK | Reaches the status bar |
-| **iOS 27.1 SDK** | The whole display, with system bars at the side |
+| **iOS 27.1 SDK**, CI's since ov-2098 | The whole display, with system bars at the side |
 
 - Only the system's bars move. Our `AppNav` would stay a row at the foot of a short display.
 - react-native-screens 4.30 and 4.31 already carry fixes for the Duo, one of them for tabs missing when the app starts unfolded.
 - A header button needs a symbol **and** a title. A button with only words stays in a horizontal bar.
 - iOS moves alerts, menus and sheets off the fold. Nothing of ours moves, so the edge of the docked orchestrator should fall on the fold.
-- `App.tsx` pads the pane on the right only. Each side needs its own inset.
+- Each box already leaves its own side's inset (`edgesOf`, ov-2098). The spike's docked pane does not: it takes the width alone, so on a Duo a column on its side would cover it.
 - **Open question for the Duo Simulator:** the spike puts the docked orchestrator beside the tabs, so the tabs don't reach the window's right edge. The side bar may then land
   between the two. If it does, let the tabs fill the window and lay the docked pane over them, as the spike already does on a phone.
 
-ov-2098 has the build with Xcode 27.1 and the exact sizes. The inner display's size in points isn't on the Apple pages read here.
+[ov-2098](../ov-2098/README.md) has the build with Xcode 27.1 and the sizes: 669 × 951 pt open, 466 × 678 folded. The layout in the orchestrator's row is its own.
 
 ## The spike
 
@@ -188,13 +188,13 @@ two "Native tab bar and list" steps, and `walk/parts/parts-phone.json` and `part
 |---|---|
 | **2 · ov-2089** Colors, type, corners | It can't be done from `theme.ts` and `tokens.css` alone. In the app, neutrals become system colors, which have no hex, so `native-theme.mjs` writes only our accent, amber, green, diffs and spacing. Drop "all colors from tokens" for the app. Add a contrast check of the accent. Fix the opaque header here |
 | **3 · ov-2090** Icons | Android's tab bar takes pictures only, so the five tab icons are needed as image files as well as symbols. Every header button needs a symbol and a title for the Duo |
-| **4 · ov-2091** Bars, headers, sheets | Start from the spike's `TabFrame`. **The Android tablet rail is ours.** iPad gets the system's top bar and sidebar, not Floe's glass rail. Five tabs is the limit, so Plan goes under More. Wait for the spike's CI run, and check the Duo's side bar beside the docked pane. It is large: move sheets and menus to a ticket of their own |
+| **4 · ov-2091** Bars, headers, sheets | Start from the spike's `TabFrame`. **The Android tablet rail is ours.** iPad gets the system's top bar and sidebar, not Floe's glass rail. Five tabs is the limit, so Plan goes under More. Wait for the spike's CI run, check the Duo's side bar beside the docked pane, and give that pane ov-2098's insets. It is large: move sheets and menus to a ticket of their own |
 | **5 · ov-2092** Lists, rows, buttons | Keep FlatList and the shared row. "Material lists" means their look, not Compose's `LazyColumn`. The 120-row limit now holds in the app at any height, with a test. A new row or head height has to go through `list-window.ts`, and never a fixed `windowSize` |
 | **6 · ov-2093** Ticket page, Landings | Replace three hand-drawn `Modal`s (two on the ticket page, one on Landings) with `formSheet`, menus and alerts. Its tabs become the system's segments. Landings' list still has a fixed `windowSize` of 7, so a tablet makes too many rows there as well. Its rows have no known height, so bound it by the lowest one |
 | **7 · ov-2094** Conversation | Say whether the orchestrator's message bar is in. Floe has it on every phone screen, and **no ticket in this plan does**. iOS draws its content twice, so its state has to live in the store. Recommended: add it here, after ov-2091 |
 | **8 · ov-2095** Home, motion, full pass | Add the Duo to the list of pictures: folded, open both ways, and beside another app. Reduce Transparency needs no work on system bars |
 
-**Order:** ov-2098 before ov-2091 is finished. Without the 27.1 SDK nobody can see where the bars go on the owner's own phone.
+**Order:** ov-2098 has landed, so CI builds with the 27.1 SDK. Take its Duo pictures before ov-2091 is finished: they show where the bars go on the owner's own phone.
 
 ## What only a device can show
 
