@@ -72,7 +72,7 @@ EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
 SECRET_NAME = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)|\bsecrets\s*\[\s*'([^']+)'\s*\]")
 WHOLE_CONTEXT = re.compile(r"\bsecrets\b(?!\s*[.\[])")
 # actions/cache and its restore, other people's cache actions, and setup-*'s `cache:`.
-CACHE = re.compile(r"\buses:\s*['\"]?([\w./-]*cache[\w./-]*)@|^\s*(cache):\s*(?!['\"]?(?:false)?['\"]?\s*$)", re.MULTILINE | re.IGNORECASE)
+CACHE = re.compile(r"\buses:\s*['\"]?([\w./-]*cache[\w./-]*)@|(?:^|[{,])[ \t]*(cache):(?![ \t]*['\"]?(?:false)?['\"]?[ \t]*(?:$|[,}]))", re.MULTILINE | re.IGNORECASE)
 LOCAL_CALL = re.compile(r"^\./\.github/workflows/([^@\s]+)$")
 
 
@@ -293,11 +293,14 @@ def self_test():
     held = job.format(env="    environment: release\n", secret="APPLE_ID")
     pin = "@0057852bfaa89a56745cba8c7296529d2fc39830 # v4\n"
     for step in ("uses: actions/cache" + pin, "uses: actions/cache/restore" + pin, "name: x\n        uses: Swatinem/rust-cache" + pin,
-                 "uses: actions/setup-node" + pin + "        with:\n          cache: npm\n"):
+                 "uses: actions/setup-node" + pin + "        with:\n          cache: npm\n",
+                 "uses: actions/setup-node" + pin + "        with: {node-version: 24, cache: npm}\n"):
         cached = held + "      - " + step
         check({"a.yml": cached}, ["reads a cache"])
         check({"a.yml": cached.replace("secrets.APPLE_ID", "github.sha")}, ["reads a cache"])
         check({"a.yml": cached.replace("secrets.APPLE_ID", "github.sha").replace("    environment: release\n", "")}, [])
+    for off in ("        with:\n          cache: false\n", "        with: {cache: false, node-version: 24}\n"):
+        check({"a.yml": held + "      - uses: actions/setup-go" + pin + off}, [])
     check({"a.yml": held + "      # uses: actions/cache@v4\n      - run: scripts/clear-cache.sh\n"}, [])
     # Indexed and whole-context reads count; GITHUB_TOKEN and comments do not.
     check({"a.yml": job.format(env="", secret="X }} ${{ secrets['APPLE_ID']")}, ["APPLE_ID, X"])
