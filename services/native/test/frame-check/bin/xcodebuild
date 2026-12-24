@@ -26,10 +26,31 @@ if [ "$1" = build-for-testing ]; then
   exit
 fi
 [ "$1" = test-without-building ]
-for name in FC_OUT FC_SIZE FC_LOOK; do
+for name in FC_OUT FC_SIZE FC_LOOK FC_STEPS; do
   from=TEST_RUNNER_$name
   [ -z "${!from-}" ] || export "$name=${!from}"
 done
+# With no Swift compiler: the steps and the pictures of FrameTests.swift's testPictures, and its hangs. The
+# test that has a compiler runs the same cases on the real one, which keeps this like it.
+if [ ! -e "$products/check" ]; then
+  IFS=: read -r what where nth <<< "${FC_HANG-}:::"
+  shots=0
+  hang() { [ "$what $where" != "$1 $FC_DEVICE" ] || [ "$2" -lt "${nth%%:*}" ] || sleep 600; }
+  [ "${only[*]}" = testPictures ] || exit 0
+  for turned in 0 1; do
+    for screen in needs board orchestrator; do
+      echo "launch $screen" >> "$FC_STEPS"
+      if [ "$turned $screen" = '1 needs' ]; then echo 'turn to the other' >> "$FC_STEPS"; hang turn 1; fi
+      name=$FC_SIZE dims='300 600'
+      if [ "$turned" = 1 ]; then name+=-landscape dims='600 300'; fi
+      echo "picture $name $screen" >> "$FC_STEPS"
+      shots=$((shots + 1))
+      hang picture "$shots"
+      echo "$dims" > "$FC_OUT/ios-$name-$screen-$FC_LOOK.png"
+    done
+  done
+  exit
+fi
 code=0
 for test in "${only[@]}"; do "$products/check" "$test" || code=65; done
 exit "$code"

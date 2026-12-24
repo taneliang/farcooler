@@ -2,16 +2,20 @@
 # Stands in for simctl in ios-frame.test.mjs: one device of each size, whose udid is the size's name,
 # and a runtime later than its SDK, whose devices the script is to leave alone.
 if [ "$1" = --sdk ]; then echo "${FC_SDK-27.1}"; exit; fi
+# FC_HANG=boot:<size> never boots, and won't be told to stop (ov-2137).
+if [ "$1 $2 ${FC_HANG-}" = "simctl bootstatus boot:${3-}" ]; then trap '' TERM; echo 'Waiting on Data Migration'; while :; do sleep 1; done; fi
+if [ "$1 $2 ${4-}" = 'simctl io screenshot' ]; then echo '1 1' > "$5"; exit; fi
+if [ "$1 $2 ${4-}" = 'simctl spawn launchctl' ]; then echo '- 0 dev.farcooler.spike.test'; exit; fi
 [ "$1 $2" = 'simctl list' ] || exit 0
 echo '{"devicetypes":[],"runtimes":[],"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[
-  {"name":"iPhone 18 Pro","udid":"too-new","isAvailable":true},
-  {"name":"iPhone Duo","udid":"too-new","isAvailable":true},
-  {"name":"iPad mini (A20 Pro)","udid":"too-new","isAvailable":true},
-  {"name":"iPad Pro 13-inch (M5)","udid":"too-new","isAvailable":true}],
+  {"name":"iPhone 18 Pro","udid":"too-new","state":"Shutdown","isAvailable":true},
+  {"name":"iPhone Duo","udid":"too-new","state":"Shutdown","isAvailable":true},
+  {"name":"iPad mini (A20 Pro)","udid":"too-new","state":"Shutdown","isAvailable":true},
+  {"name":"iPad Pro 13-inch (M5)","udid":"too-new","state":"Shutdown","isAvailable":true}],
  "com.apple.CoreSimulator.SimRuntime.iOS-27-1":[
-  {"name":"iPhone Duo","udid":"duo","isAvailable":true}],
+  {"name":"iPhone Duo","udid":"duo","state":"Booted","isAvailable":true}],
  "com.apple.CoreSimulator.SimRuntime.iOS-27-0":[
-  {"name":"iPhone 17 Pro","udid":"phone","isAvailable":true},
+  {"name":"iPhone 17 Pro","udid":"phone","state":"Booted","isAvailable":true},
   {"name":"iPad Air 11-inch (M3)","udid":"ipad-11","isAvailable":true},
-  {"name":"iPad mini (A17 Pro)","udid":"ipad-mini","isAvailable":true},
-  {"name":"iPad Pro 13-inch (M5)","udid":"ipad-13","isAvailable":true}]}}'
+  {"name":"iPad mini (A17 Pro)","udid":"ipad-mini","state":"Booted","isAvailable":true},
+  {"name":"iPad Pro 13-inch (M5)","udid":"ipad-13","state":"Booted","isAvailable":true}]}}'

@@ -11,17 +11,24 @@ final class FrameTests: XCTestCase {
   private lazy var app = XCUIApplication(bundleIdentifier: "dev.farcooler.spike.test")
   private let env = ProcessInfo.processInfo.environment
 
-  /// Each screen upright and on its side, in the look the Simulator has now.
+  /// Each screen upright and on its side, in the look the Simulator has now. First all three in the shape the app
+  /// opens in, which needs no turn: one that hangs or fails then costs only the other shape's (ov-2137).
   /// The script passes the pictures' folder and the names' two parts.
   func testPictures() throws {
     let out = try XCTUnwrap(env["FC_OUT"]), size = try XCTUnwrap(env["FC_SIZE"]), look = try XCTUnwrap(env["FC_LOOK"])
-    for screen in ["needs", "board", "orchestrator"] {
-      open(screen)
-      for (side, name) in [(UIDeviceOrientation.portrait, size), (.landscapeLeft, "\(size)-landscape")] {
-        guard turnsTo(side) else {
-          print("not taken: \(name) \(screen), the Simulator did not turn")
-          continue
+    var first: Bool?
+    for turned in [false, true] {
+      for screen in ["needs", "board", "orchestrator"] {
+        launch(screen)
+        let opened = first ?? isWide
+        first = opened
+        let wide = opened != turned
+        guard isWide == wide || turnsTo(wide ? .landscapeLeft : .portrait) else {
+          print("not taken: \(size) turned, the Simulator did not turn")
+          return
         }
+        let name = wide ? "\(size)-landscape" : size
+        step("picture \(name) \(screen)")
         let file = "\(out)/ios-\(name)-\(screen)-\(look).png"
         try picture().write(to: URL(fileURLWithPath: file))
         print("shot \(file)")
@@ -55,10 +62,12 @@ final class FrameTests: XCTestCase {
   func testTurningKeepsWhatIsTyped() {
     open("orchestrator")
     let box = found("pane-box")
+    step("type")
     box.tap()
     box.typeText("half a thought")
     for side in [UIDeviceOrientation.landscapeLeft, .portrait] {
       turn(side)
+      step("read what is typed")
       XCTAssertEqual(box.value as? String, "half a thought", "turned to \(side.rawValue)")
     }
   }
@@ -129,8 +138,18 @@ final class FrameTests: XCTestCase {
 
   // MARK: -
 
+  /// Names what is about to be done, in the file that scripts/ios-shoot.mjs follows and times. A call that hangs here
+  /// can't be timed here. The first word is the limit's, in LIMITS there. A file, since xcodebuild may hold back what is printed.
+  private func step(_ what: String) {
+    guard let path = env["FC_STEPS"], let file = FileHandle(forWritingAtPath: path) else { return }
+    file.seekToEndOfFile()
+    file.write(Data("\(what)\n".utf8))
+    file.closeFile()
+  }
+
   /// A test that failed keeps the screen as it was, and everything XCTest saw on it, beside the log (ov-2121).
   override func tearDown() async throws {
+    step("finish")
     if (testRun?.totalFailureCount ?? 0) > 0 { keepFailure() }
     try await super.tearDown()
   }
@@ -182,17 +201,29 @@ final class FrameTests: XCTestCase {
 
   private func found(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
 
-  /// Starts the app on one screen (src/test-setup/on.tsx), and waits until it draws: the core's wasm loads first.
+  /// Starts the app on one screen, with the device upright.
   private func open(_ screen: String) {
-    continueAfterFailure = false
+    step("turn upright")
     XCUIDevice.shared.orientation = .portrait
+    launch(screen)
+  }
+
+  /// Starts the app on one screen (src/test-setup/on.tsx), and waits until it draws: the core's wasm loads first.
+  private func launch(_ screen: String) {
+    continueAfterFailure = false
+    // Inside the script's limit for a launch, when it holds one.
+    let seconds: TimeInterval = env["FC_STEPS"] == nil ? 90 : 40
     app.launchArguments = ["-fcRun", screen]
     // Launched again when nothing came, as scripts/ios-smoke.sh does.
     for _ in 1...3 {
+      step("launch \(screen)")
       app.launch()
-      if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "nav-Needs").waitForExistence(timeout: 90) {
+      if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "nav-Needs").waitForExistence(timeout: seconds) {
         // `thread` says what is there in its place if it never comes.
-        if ["orchestrator", "tabs"].contains(screen) { _ = found("pane-thread").waitForExistence(timeout: 20) }
+        if ["orchestrator", "tabs"].contains(screen) {
+          step("read the thread, once it is there")
+          _ = found("pane-thread").waitForExistence(timeout: 20)
+        }
         Thread.sleep(forTimeInterval: 2) // the lists draw after the frame
         return
       }
@@ -225,11 +256,14 @@ final class FrameTests: XCTestCase {
     return done
   }
 
+  private var isWide: Bool { app.frame.width > app.frame.height }
+
   private func turned(to side: UIDeviceOrientation, _ wide: Bool) -> Bool {
+    step("turn to \(wide ? "landscape" : "portrait")")
     XCUIDevice.shared.orientation = !acrossTheFold ? side : wide ? .portrait : .landscapeLeft
     let end = Date().addingTimeInterval(stuck ? 1 : env["FC_TURN_SECONDS"].flatMap(Double.init) ?? 20)
-    while (app.frame.width > app.frame.height) != wide, Date() < end { Thread.sleep(forTimeInterval: 0.25) }
-    return (app.frame.width > app.frame.height) == wide
+    while isWide != wide, Date() < end { Thread.sleep(forTimeInterval: 0.25) }
+    return isWide == wide
   }
 
   /// The thread's box and the text in it, from one look at it. It is asked for by its own name: that iOS tells of a React
@@ -251,12 +285,14 @@ final class FrameTests: XCTestCase {
 
   /// The row at the top of the view, below the list's own 12 pt of padding (PAD, by the app's useKeptPlace). Nil among the questions.
   private func read() throws -> Reading? {
+    step("read the thread")
     let (box, pieces) = try thread()
     return reading(at: box.minY + 12, in: pieces)
   }
 
   /// Pulls the thread down, to older lines, and lets go when it is still.
   private func drag(by points: CGFloat) {
+    step("scroll the thread")
     guard let (box, _) = try? thread() else { return XCTFail("no thread to pull") }
     let screen = app.coordinate(withNormalizedOffset: .zero)
     let from = screen.withOffset(CGVector(dx: box.midX - app.frame.minX, dy: box.minY + box.height * 0.2 - app.frame.minY))

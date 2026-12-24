@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       shell_shots:
-        description: Also take the frame's screenshots on a phone, iPhone Duo and two iPads, upright and on their sides, and check that turning them keeps the conversation (ov-2060). Four more Mac jobs, one after another
+        description: Also take the frame's screenshots on iPhone Duo, a phone and two iPads, upright and on their sides, and check that turning them keeps the conversation (ov-2060). One more Mac job, of about half an hour
         type: boolean
         default: false
 
@@ -289,22 +289,19 @@ jobs:
             ${{ runner.temp }}/*.ips
           if-no-files-found: ignore
 
-  # Only when asked for by hand: a push or a pull request leaves it out. A
-  # machine and a time limit for each size, since one step for all of them ran
-  # out of its 30 minutes on the second (run 51361242073); one at a time, since
-  # this workflow has one Mac.
+  # Only when asked for by hand: a push or a pull request leaves it out. One Mac
+  # for every size (ov-2137): with one each, three of run 51530649657's four never
+  # got theirs. iPhone Duo goes first and is uploaded before the next begins.
+  # scripts/ios-shoot.mjs holds each step and each size to its time, 27 minutes
+  # from the set's start with Duo's upload inside them; the limits here are for when
+  # it can't. With the last upload, 29 of the 30 minutes are planned.
   ios-frame:
     name: The frame's screenshots
     # Also when the Simulator job failed after its smoke test, as the native tab bar's check may: the run stays red (ov-2121).
     if: ${{ !cancelled() && inputs.shell_shots && needs.ios-simulator.outputs.packed == 'success' }}
     needs: ios-simulator
     runs-on: xcode-27
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        part: [phone, duo, ipad-mini, ipad-13]
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: services/native
@@ -314,21 +311,41 @@ jobs:
         with:
           node-version-file: .nvmrc
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        timeout-minutes: 5
         with:
           name: ios-frame
           path: ${{ runner.temp }}
-      - name: Take them, and turn the device
-        timeout-minutes: 45
+      - name: Unpack the app and the UI test
+        id: unpack
+        timeout-minutes: 3
         run: |
           mkdir "$RUNNER_TEMP/pack"
           tar -xzf "$RUNNER_TEMP/ios-frame.tar.gz" -C "$RUNNER_TEMP/pack"
-          scripts/ios-shell-shots.sh shoot "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots" "$SIZE"
-        env:
-          SIZE: ${{ matrix.part }}
+          echo "FC_SET_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - name: iPhone Duo's pictures
+        timeout-minutes: 12
+        run: scripts/ios-shell-shots.sh shoot "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots" duo
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
+        timeout-minutes: 2
         with:
-          name: shell-shots-${{ matrix.part }}
+          name: shell-shots-duo
+          path: ${{ runner.temp }}/shell-shots
+          if-no-files-found: ignore
+      - name: The other sizes' pictures
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        timeout-minutes: 28
+        run: scripts/ios-shell-shots.sh shoot "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots" phone ipad-mini ipad-13
+      # In what time is left. Red when there is none, since nothing was checked.
+      - name: Turn the devices
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        timeout-minutes: 28
+        run: scripts/ios-shell-shots.sh turn "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        timeout-minutes: 2
+        with:
+          name: shell-shots
           path: ${{ runner.temp }}/shell-shots
           if-no-files-found: ignore
 

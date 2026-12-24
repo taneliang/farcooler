@@ -4,22 +4,24 @@
 // fails one that doesn't. The stand-ins are ours, so this says that the check
 // can tell the two apart, and nothing about iOS.
 //
-// FC_SWIFTC names a Swift compiler; without it only the words are checked.
+// FC_SWIFTC names a Swift compiler; without it the words are checked, and the time
+// limits (ov-2137) on a stand-in for the UI test too.
 // native.yml gives one on a `shell_shots` run and on no other.
 
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
+import { DONE_BY, LIMITS, SET_SECONDS } from '../scripts/ios-shoot.mjs'
 import { needsList, orchestratorThread } from '../src/fixture.ts'
 import { blocks } from '../src/prose.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const swiftc = process.env.FC_SWIFTC
-const SIZES = ['phone', 'duo', 'ipad-mini', 'ipad-13']
+const SIZES = ['duo', 'phone', 'ipad-mini', 'ipad-13']
 
 /// Each row's pieces of text, as the pane draws them.
 const thread = orchestratorThread().map(row => row.kind === 'turn' ? [row.text]
@@ -86,6 +88,79 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
   }
 })
 
+/// Runs the script on stand-ins that hang where `hang` says, in a folder of its own.
+function shoot(tests, scratch, hang, sizes, env = {}) {
+  const out = mkdtempSync(join(scratch, 'out-'))
+  return new Promise(done => {
+    const child = spawn(join(app, 'scripts/ios-shell-shots.sh'), ['shoot', 'App.app', tests, out, ...sizes], {
+      env: { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_HANG: hang, FC_LIMITS: 'boot=3,turn=3,picture=3', ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let said = ''
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { said += data })
+    child.on('close', status => done({ status, said, out, taken: size => readdirSync(out).filter(name => name.startsWith(`ios-${size}-`) && name.endsWith('.png')).length }))
+  })
+}
+
+for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test itself', !swiftc && 'FC_SWIFTC names no Swift compiler']]) {
+  test(`a Simulator that hangs is stopped, and said, and costs no other size its pictures, on ${kind} (ov-2137)`, { skip }, async () => {
+    const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-hang-'))
+    try {
+      const tests = join(scratch, 'tests')
+      writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
+      if (kind === 'the UI test itself') execFileSync(join(app, 'scripts/ios-shell-shots.sh'), ['build', tests], { env: { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}` }, stdio: ['ignore', 'ignore', 'inherit'] })
+      else {
+        mkdirSync(join(tests, 'Build/Products'), { recursive: true })
+        writeFileSync(join(tests, 'Build/Products/Frame.xctestrun'), '')
+      }
+      const late = String(Math.floor(Date.now() / 1000) - DONE_BY.duo)
+      const [boot, turn, picture, out] = await Promise.all([
+        shoot(tests, scratch, 'boot:duo', ['duo', 'phone']),
+        shoot(tests, scratch, 'turn:duo', ['duo', 'phone']),
+        shoot(tests, scratch, 'picture:ipad-13:5', ['ipad-13', 'ipad-mini']),
+        shoot(tests, scratch, '', ['duo', 'phone'], { FC_SET_STARTED: late }),
+      ])
+
+      assert.match(boot.said, /duo: STUCK: 'boot' passed its limit of 3 s/)
+      assert.match(readFileSync(join(boot.out, 'duo-boot.log'), 'utf8'), /Waiting on Data Migration/)
+      assert.deepEqual([boot.taken('duo'), boot.taken('phone')], [0, 12], boot.said)
+
+      // The three that need no turn are taken in each look.
+      assert.equal(turn.said.match(/duo: STUCK: 'turn to .*' passed its limit of 3 s/g)?.length, 2, turn.said)
+      assert.deepEqual([turn.taken('duo'), turn.taken('phone')], [6, 12], turn.said)
+
+      assert.equal(picture.said.match(/ipad-13: STUCK: 'picture ipad-13-landscape board' passed its limit of 3 s/g)?.length, 2, picture.said)
+      assert.deepEqual([picture.taken('ipad-13'), picture.taken('ipad-mini')], [8, 12], picture.said)
+
+      for (const [{ status, said, out }, size] of [[boot, 'duo'], [turn, 'duo'], [picture, 'ipad-13']]) {
+        assert.equal(status, 1, said)
+        assert.match(said, new RegExp(`${size}: +Simulator: Booted`), said)
+        assert.match(readFileSync(join(out, `stuck-${size}-1.txt`), 'utf8'), /passed its limit[\s\S]*Simulator: Booted\nrunning on it: .*dev\.farcooler\.spike\.test\nits screen: stuck-.*\.png\nthe Mac: load/)
+        assert.ok(existsSync(join(out, `stuck-${size}-1.png`)))
+      }
+
+      // A size whose time was used up is said, and the next one has its own.
+      assert.equal(out.status, 1)
+      assert.match(out.said, /duo: NOT TAKEN: its time was up/)
+      assert.equal(out.taken('phone'), 12, out.said)
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+}
+
+test('the set, iPhone Duo first, is planned inside 30 minutes with its uploads (ov-2137)', () => {
+  const job = /^  ios-frame:\n[\s\S]*?(?=^  \w)/m.exec(readFileSync(join(app, '../../.github/workflows/native.yml'), 'utf8'))[0]
+  const uploads = [...job.matchAll(/uses: actions\/upload-artifact.*\n(?: {8}.*\n)*?/g)].length
+  const limits = [...job.matchAll(/upload-artifact.*\n {8}if: always\(\)\n {8}timeout-minutes: (\d+)/g)].map(found => Number(found[1]) * 60)
+  assert.equal(limits.length, uploads, 'every upload has a limit')
+  assert.deepEqual(Object.keys(DONE_BY), SIZES)
+  assert.ok(job.indexOf('" duo') > 0 && job.indexOf('" duo') < job.indexOf('shell-shots-duo') && job.indexOf('shell-shots-duo') < job.indexOf('phone ipad-mini ipad-13'), 'Duo is uploaded before the next size')
+  assert.ok(Math.max(...Object.values(DONE_BY)) <= SET_SECONDS)
+  assert.ok(SET_SECONDS + limits.at(-1) <= 30 * 60)
+  assert.ok(LIMITS.boot < DONE_BY.duo)
+})
+
 test('turning the device: a pane that keeps its place passes, and one that doesn\'t fails', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler' }, t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-frame-'))
   try {
@@ -96,7 +171,9 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
 
     const run = fault => {
       const out = join(scratch, fault)
-      const { status, stdout, stderr } = spawnSync(script, ['shoot', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
+      const pictures = spawnSync(script, ['shoot', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
+      assert.equal(pictures.status, 0, pictures.stdout + pictures.stderr)
+      const { status, stdout, stderr } = spawnSync(script, ['turn', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
       const files = readdirSync(out)
       // Taken first, so a failed check loses none.
       assert.deepEqual(files.filter(name => /^ios-.*\.png$/.test(name)).sort(), SIZES.flatMap(size => ['', '-landscape'].flatMap(side =>
@@ -105,15 +182,15 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
         const [wide, tall] = readFileSync(join(out, name), 'utf8').split(' ').map(Number)
         assert.equal(wide > tall, name.includes('-landscape-'), `${name} is ${wide} by ${tall}`)
       }
-      assert.deepEqual(files.filter(name => name.endsWith('.log')).sort(), SIZES.flatMap(size => ['light', 'dark', 'turning'].map(part => `${size}-${part}.log`)).sort())
+      assert.deepEqual(files.filter(name => /-(light|dark|turning)\.log$/.test(name)).sort(), SIZES.flatMap(size => ['light', 'dark', 'turning'].map(part => `${size}-${part}.log`)).sort())
       return { status, log: size => readFileSync(join(out, `${size}-turning.log`), 'utf8') }
     }
 
     // A Duo that a test can't turn: a picture of each screen as it is, and the turning checks fail and say why.
     {
       const out = join(scratch, 'stuck')
-      const { status, stdout } = spawnSync(script, ['shoot', 'App.app', tests, out, 'duo'], { env: { ...env, FC_PANE: 'none', FC_STUCK: '1' }, encoding: 'utf8' })
-      assert.equal(status, 1)
+      const [{ status, stdout }, turned] = ['shoot', 'turn'].map(mode => spawnSync(script, [mode, 'App.app', tests, out, 'duo'], { env: { ...env, FC_PANE: 'none', FC_STUCK: '1' }, encoding: 'utf8' }))
+      assert.deepEqual([status, turned.status], [0, 1], stdout + turned.stdout)
       assert.match(stdout, /duo: 6 of 12 pictures, the Simulator did not turn/)
       assert.equal(readdirSync(out).filter(name => /^ios-.*\.png$/.test(name)).length, 6)
       assert.match(readFileSync(join(out, 'duo-turning.log'), 'utf8'), /error: .*the app did not turn/)

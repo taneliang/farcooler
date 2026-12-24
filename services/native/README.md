@@ -36,12 +36,15 @@ to every ground.
     node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
     npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
     scripts/ios-shell-shots.sh build TESTS                               on Simulators (a Mac): first its UI test, scripts/ios-frame
-    scripts/ios-shell-shots.sh shoot <test build's .app> TESTS SHOTS     upright and on their sides, and turning the device
+    scripts/ios-shell-shots.sh shoot <test build's .app> TESTS SHOTS     upright and on their sides, iPhone Duo first
+    scripts/ios-shell-shots.sh turn <test build's .app> TESTS SHOTS      and whether turning keeps the conversation
 
 To take the Simulator screenshots in CI, run the Native workflow by hand with
-`shell_shots` on. Each size is a job of its own, with its pictures and logs in
-the `shell-shots-phone`, `shell-shots-duo`, `shell-shots-ipad-mini` and `shell-shots-ipad-13`
-artifacts. One that failed can be run again alone, for three days.
+`shell_shots` on. One Mac takes every size: iPhone Duo's are in the
+`shell-shots-duo` artifact as soon as they are taken, and all of them, with the
+logs, in `shell-shots`. Each step has a time limit (`scripts/ios-shoot.mjs`): the
+job's log says `STUCK` and which one passed it, `stuck-*.txt` has the Simulator's
+state, and `steps.tsv` each step's time. The job can be run again for three days.
 
 With no Mac, `FC_SWIFTC=swiftc npm test` runs that script and its UI test on
 stand-ins, and shows the turn check failing on a pane that loses its place

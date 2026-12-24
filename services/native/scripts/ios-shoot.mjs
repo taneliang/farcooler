@@ -1,0 +1,309 @@
+#!/usr/bin/env node
+// Takes the frame's pictures on iOS Simulators, and turns them (ov-2137):
+// ios-shell-shots.sh's `shoot` and `turn`, which say what is taken.
+//
+// Every step has a time limit, held from here: a call that hangs in simctl, in
+// xcodebuild or in XCTest can't time itself. The UI test names each thing it is
+// about to do in a file ($FC_STEPS), and the step lasts until the next name. One that
+// passes its limit is said, with the Simulator's state beside the pictures
+// (stuck-*.txt and .png), and stopped. The next look, or the next size, still goes on.
+//
+// Each size also has a time to be done by, counted from the set's start, so a slow
+// one takes no time that is kept for another. One done early leaves its rest to those after it.
+//
+// FC_SET_STARTED (seconds since 1970): when the set began, if not now.
+// FC_LIMITS ("boot=1,turn=2"): other limits, for test/ios-frame.test.mjs.
+
+import { spawn } from 'node:child_process'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpus, freemem, loadavg } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+
+/// Seconds. The UI test's own are named by their first word, as FrameTests.swift's `step` has them.
+export const LIMITS = {
+  find: 30, // simctl's list, and making a device when there is none
+  boot: 540, // a first boot took 157 to 519 s (reports/ov-1972)
+  install: 60,
+  look: 15, // light or dark
+  start: 120, // xcodebuild, until the UI test names its first step
+  launch: 75, // the app, until it draws
+  turn: 45, // and until the app has the other shape
+  picture: 30,
+  read: 30, // the thread, from the screen
+  scroll: 30, // one pull of it
+  type: 30,
+  finish: 60, // a test's end, and a failure's picture
+  state: 10, // each thing asked of a Simulator that hung, all at once
+  stop: 20, // shutting it down, and 5 for ending what is left of a test
+  straighten: 10, // one picture, by sips
+}
+
+/// Seconds from the set's start by which each size has its pictures. The phone's time has the upload of iPhone Duo's in it.
+export const DONE_BY = { duo: 600, phone: 1020, 'ipad-mini': 1320, 'ipad-13': 1620 }
+/// The turning checks come after every size's pictures, in what is left until then.
+export const SET_SECONDS = 1620
+/// The most that one size's turning check takes of it.
+export const TURNING_SECONDS = 300
+
+/// Kept at a size's end, to stop what runs, ask for its state and shut it down.
+const CLOSING = 40
+
+const NAMES = { duo: /^iPhone Duo/, phone: /^iPhone 1[5-9]/, 'ipad-mini': /^iPad mini/, 'ipad-13': /^iPad (Pro|Air) .*13/ }
+const APP = 'dev.farcooler.spike.test'
+const RUNNER = 'dev.farcooler.spike.frame.xctrunner'
+
+const now = () => Date.now() / 1000
+const wait = seconds => new Promise(done => setTimeout(done, seconds * 1000))
+const say = words => console.log(`${new Date().toTimeString().slice(0, 8)} ${words}`)
+const text = file => existsSync(file) ? readFileSync(file, 'utf8') : ''
+
+class Stuck extends Error {}
+
+/// Runs a command with its output in `log`, and gives its exit code. `over()` is asked four times a second, and what
+/// it says ends the command and all it started. One that can't be ended is left: nothing waits for it.
+async function run(command, args, { log, env, over }) {
+  const out = openSync(log, 'a')
+  const child = spawn(command, args, { detached: true, stdio: ['ignore', out, out], env: { ...process.env, ...env } })
+  closeSync(out)
+  let code
+  const ended = new Promise(done => {
+    child.on('exit', (status, signal) => { code = status ?? signal; done() })
+    child.on('error', error => { appendFileSync(log, `${error}\n`); code = 'not started'; done() })
+  })
+  while (code === undefined) {
+    const why = over()
+    if (why) {
+      for (const signal of ['SIGTERM', 'SIGKILL']) {
+        // Its whole group, though the command itself may have ended.
+        try { process.kill(-child.pid, signal) } catch { break }
+        await Promise.race([ended, wait(2)])
+        if (signal === 'SIGTERM') await wait(0.2)
+      }
+      child.unref()
+      throw new Stuck(why)
+    }
+    await Promise.race([ended, wait(0.25)])
+  }
+  return code
+}
+
+/// One size's work: its Simulator, and the time it has.
+class Size {
+  constructor(size, set, end) {
+    Object.assign(this, { size, set, end, failed: false, stuck: 0 })
+  }
+
+  fail(words) {
+    this.failed = true
+    say(`${this.size}: ${words}`)
+  }
+
+  limit(name) { return this.set.limits[name.split(' ')[0]] ?? this.set.limits.launch }
+
+  /// Whether a step begun at `began` has had its time, in words, or the size has.
+  over(name, began) {
+    const took = now() - began
+    if (took >= this.limit(name)) return `'${name}' passed its limit of ${this.limit(name)} s`
+    if (now() >= this.end - CLOSING) return `out of time ${Math.round(took)} s into '${name}', whose own limit is ${this.limit(name)} s`
+  }
+
+  took(name, began) {
+    const seconds = (now() - began).toFixed(1)
+    say(`${this.size}: ${name}, ${seconds} s of ${this.limit(name)}`)
+    appendFileSync(join(this.set.out, 'steps.tsv'), `${this.size}\t${name}\t${seconds}\t${this.limit(name)}\n`)
+  }
+
+  /// One command that is one step.
+  async step(name, args, command = 'xcrun') {
+    const began = now(), log = join(this.set.out, `${this.size}-${name.split(' ')[0]}.log`)
+    const code = await run(command, args, { log, over: () => this.over(name, began) })
+    this.took(name, began)
+    if (code !== 0) throw new Error(`${name} failed (${code}): ${text(log).trim().split('\n').slice(-5).join(' / ')}`)
+    return text(log)
+  }
+
+  /// What went wrong, said; and when something hung, the Simulator's state.
+  async caught(error) {
+    this.fail(error instanceof Stuck ? `STUCK: ${error.message}` : error.message)
+    if (error instanceof Stuck) await this.state(error.message)
+  }
+
+  async state(why) {
+    const file = join(this.set.out, `stuck-${this.size}-${++this.stuck}`)
+    const ask = async (name, command, args) => {
+      const log = `${file}.${name}`, began = now()
+      const limit = this.set.limits.state
+      const ended = await run(command, args, { log, over: () => now() - began >= limit && `no answer in ${limit} s` }).then(code => code === 0 ? '' : `exit ${code}`, error => error.message)
+      return { said: text(log).trim(), ended }
+    }
+    const [listed, jobs, shot, processes] = await Promise.all([
+      ask('list', 'xcrun', ['simctl', 'list', 'devices', '-j']),
+      this.udid ? ask('jobs', 'xcrun', ['simctl', 'spawn', this.udid, 'launchctl', 'list']) : { said: '', ended: 'no Simulator yet' },
+      this.udid ? ask('shot', 'xcrun', ['simctl', 'io', this.udid, 'screenshot', `${file}.png`]) : { said: '', ended: 'no Simulator yet' },
+      ask('ps', 'ps', ['-Ao', 'pcpu,rss,comm']),
+    ])
+    let device = listed.ended
+    try { device = Object.values(JSON.parse(listed.said).devices).flat().find(d => d.udid === this.udid)?.state ?? 'not listed' } catch {}
+    const running = jobs.ended || jobs.said.split('\n').filter(line => line.includes('dev.farcooler')).join('; ') || 'neither the app nor its UI test'
+    const busiest = processes.said.split('\n').slice(1).sort((a, b) => parseFloat(b) - parseFloat(a)).slice(0, 8)
+    const lines = [
+      `Simulator: ${device}`,
+      `running on it: ${running}`,
+      `its screen: ${shot.ended || `${basename(file)}.png`}`,
+      `the Mac: load ${loadavg().map(n => n.toFixed(1)).join(' ')} on ${cpus().length} cores, ${Math.round(freemem() / 2 ** 20)} MB free`,
+    ]
+    writeFileSync(`${file}.txt`, [`${this.size}: ${why}`, ...lines, 'busiest (% CPU, KB, name):', ...busiest, processes.ended, ''].join('\n'))
+    for (const line of lines) say(`${this.size}:   ${line}`)
+  }
+
+  /// Finds, boots and fills the Simulator.
+  async up() {
+    // The device whose name matches, on the newest runtime that this Xcode's SDK covers, since the image has later
+    // ones too, then on any; one is made when the image has none booted or listed.
+    const sdk = (await this.step('find the SDK', ['--sdk', 'iphonesimulator', '--show-sdk-version'])).trim().split('\n').at(-1).split('.').map(Number)
+    const began = now(), log = join(this.set.out, `${this.size}-list.json`)
+    writeFileSync(log, '')
+    const code = await run('xcrun', ['simctl', 'list', '-j'], { log, over: () => this.over('find', began) })
+    this.took('find', began)
+    if (code !== 0) throw new Error(`find failed (${code})`)
+    const listed = text(log)
+    const { devices, devicetypes, runtimes } = JSON.parse(listed.slice(listed.indexOf('{')))
+    const match = NAMES[this.size]
+    const later = key => { const [major, minor = 0] = key.match(/iOS-(.*)$/)[1].split('-').map(Number); return (major - sdk[0] || minor - (sdk[1] ?? 0)) > 0 }
+    const newest = Object.entries(devices).filter(([key]) => key.includes('iOS')).sort(([a], [b]) => later(a) - later(b) || b.localeCompare(a, 'en', { numeric: true })).flatMap(([, all]) => all)
+    this.udid = newest.find(d => d.isAvailable && match.test(d.name))?.udid
+    if (!this.udid) {
+      const type = devicetypes.filter(d => match.test(d.name)).at(-1)
+      const runtime = runtimes.filter(r => r.isAvailable && r.identifier.includes('iOS')).at(-1)
+      if (!type || !runtime) throw new Error(`no ${this.size} Simulator`)
+      this.udid = (await this.step('find: make one', ['simctl', 'create', type.name, type.identifier, runtime.identifier])).trim().split('\n').at(-1)
+    }
+    // -b boots one that isn't up, and says in the log what the boot is at.
+    await this.step('boot', ['simctl', 'bootstatus', this.udid, '-b'])
+    await this.step('install', ['simctl', 'install', this.udid, this.set.app])
+  }
+
+  /// Runs tests of FrameTests.swift, each step they name inside its limit. Their log is `<size>-<part>.log`.
+  async tests(part, names, env, end = this.end) {
+    const log = join(this.set.out, `${this.size}-${part}.log`), steps = join(this.set.out, `${this.size}-${part}.steps`)
+    writeFileSync(log, '')
+    writeFileSync(steps, '')
+    let at = 'start', began = now(), seen = 0
+    const follow = () => {
+      const lines = text(steps).split('\n').slice(0, -1)
+      for (const line of lines.slice(seen)) {
+        this.took(at, began)
+        at = line
+        began = now()
+      }
+      seen = lines.length
+      if (now() >= end - CLOSING && end < this.end) return `out of time in '${at}': this check has ${this.set.turning} s`
+      return this.over(at, began)
+    }
+    try {
+      const code = await run('xcodebuild', ['test-without-building', '-xctestrun', this.set.tests, '-destination', `id=${this.udid}`, ...names.map(name => `-only-testing:Frame/FrameTests/${name}`)], {
+        log,
+        // xcodebuild hands the test each TEST_RUNNER_ variable, without the prefix.
+        env: Object.fromEntries(Object.entries({ FC_OUT: this.set.out, FC_SIZE: this.size, FC_STEPS: steps, ...env }).map(([name, value]) => [`TEST_RUNNER_${name}`, value])),
+        over: follow,
+      })
+      follow()
+      this.took(at, began)
+      if (code !== 0) this.fail(`${part}: the UI test failed (${code})\n${text(log).split('\n').slice(-30).join('\n')}`)
+    } catch (error) {
+      await this.caught(error)
+      // What is left of the test would go on turning the device.
+      await Promise.all([RUNNER, APP].map(id => this.quietly(['simctl', 'terminate', this.udid, id], 5)))
+    }
+    for (const line of text(log).split('\n')) if (/^shot |^not taken|^kept |^not kept|^turned to |error: |Test Case .*(passed|failed)/.test(line)) console.log(line)
+  }
+
+  /// A step of the closing, in the time kept for it: said when it fails, and nothing more.
+  async quietly(args, most = this.set.limits.stop) {
+    const began = now()
+    const limit = Math.min(most, Math.max(5, this.end - began))
+    await run('xcrun', args, { log: join(this.set.out, `${this.size}-stop.log`), over: () => now() - began >= limit && `${args[1]} passed ${Math.round(limit)} s` })
+      .catch(error => say(`${this.size}: ${error.message}`))
+  }
+
+  async pictures() {
+    await this.up()
+    for (const look of ['light', 'dark']) {
+      try {
+        await this.step(`look ${look}`, ['simctl', 'ui', this.udid, 'appearance', look])
+      } catch (error) {
+        await this.caught(error) // the pictures would be of the other look
+        continue
+      }
+      await this.tests(look, ['testPictures'], { FC_LOOK: look })
+    }
+  }
+
+  async turning() {
+    await this.up()
+    await this.tests('turning', ['testTurningKeepsThePlace', 'testTurningKeepsWhatIsTyped'], {}, Math.min(this.end, now() + this.set.turning))
+  }
+
+  async down() {
+    if (this.udid) await this.quietly(['simctl', 'shutdown', this.udid])
+  }
+
+  /// How many pictures there are, each the way up that its name says.
+  async count() {
+    const shots = readdirSync(this.set.out).filter(name => name.startsWith(`ios-${this.size}-`) && name.endsWith('.png'))
+    // A picture that is upright still was drawn by the device's own edges: turned so the app is.
+    const log = join(this.set.out, `${this.size}-straighten.log`)
+    for (const name of shots.filter(name => name.includes('-landscape-'))) {
+      const file = join(this.set.out, name), began = now()
+      const sips = args => run('sips', [...args, file], { log, over: () => now() - began >= this.set.limits.straighten && 'sips hung' })
+      try {
+        writeFileSync(log, '')
+        await sips(['-g', 'pixelWidth', '-g', 'pixelHeight'])
+        const [wide, tall] = [...text(log).matchAll(/pixel\w+: (\d+)/g)].map(found => Number(found[1]))
+        if (wide <= tall) await sips(['-r', '270'])
+      } catch (error) {
+        this.fail(`${name} is as it was drawn: ${error.message}`)
+        break
+      }
+    }
+    // iPhone Duo's Simulator may not turn for a test (developer.apple.com/forums/thread/854490): each picture in the one
+    // shape it has is then all there is, and the turning tests fail, saying so.
+    if (this.size === 'duo' && shots.length === 6 && !this.failed) return say('duo: 6 of 12 pictures, the Simulator did not turn')
+    if (shots.length === 12) say(`${this.size}: 12 of 12 pictures`)
+    else this.fail(`${shots.length} of 12 pictures`)
+  }
+}
+
+async function main([mode, app, tests, out, ...sizes]) {
+  mkdirSync(out, { recursive: true })
+  const products = resolve(tests, 'Build/Products')
+  const limits = { ...LIMITS, ...Object.fromEntries((process.env.FC_LIMITS ?? '').split(',').filter(Boolean).map(pair => pair.split('=')).map(([name, seconds]) => [name, Number(seconds)])) }
+  const set = {
+    limits,
+    turning: TURNING_SECONDS,
+    app,
+    out: resolve(out), // the test writes there from inside the Simulator
+    tests: join(products, readdirSync(products).find(name => name.endsWith('.xctestrun'))),
+  }
+  const started = Number(process.env.FC_SET_STARTED) || now()
+  if (!sizes.length) sizes = Object.keys(DONE_BY)
+  for (const size of sizes) if (!DONE_BY[size]) { console.error(`no size ${size}`); return 64 }
+
+  let failed = false
+  for (const size of sizes) {
+    const work = new Size(size, set, started + (mode === 'shoot' ? DONE_BY[size] : SET_SECONDS))
+    const left = work.end - CLOSING - now()
+    if (left <= 0) work.fail(mode === 'shoot' ? 'NOT TAKEN: its time was up before it began' : 'NOT CHECKED: no time was left to turn it')
+    else {
+      say(`${size}: ${mode === 'shoot' ? 'pictures' : 'turning'}, ${Math.round(left)} s left`)
+      try { await (mode === 'shoot' ? work.pictures() : work.turning()) } catch (error) { await work.caught(error) }
+      await work.down()
+      if (mode === 'shoot') await work.count()
+    }
+    failed ||= work.failed
+  }
+  return failed ? 1 : 0
+}
+
+// Not waiting for a command that could not be ended.
+if (import.meta.main) process.exit(await main(process.argv.slice(2)))

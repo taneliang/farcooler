@@ -53,6 +53,15 @@ public func XCTUnwrap<T>(_ value: T?, _ message: @autoclosure () -> String = "",
 /// In place of Foundation's: the modelled pane has settled by the time it is asked.
 public enum Thread { public static func sleep(forTimeInterval: TimeInterval) {} }
 
+/// FC_HANG=<what>:<size>[:<nth>] never comes back from a turn, or from the nth picture of a run (ov-2137).
+@MainActor private var asked: [String: Int] = [:]
+@MainActor func hang(_ what: String) {
+  asked[what, default: 0] += 1
+  let parts = (ProcessInfo.processInfo.environment["FC_HANG"] ?? "").split(separator: ":").map(String.init)
+  guard parts.count >= 2, parts[0] == what, parts[1] == pane.size, asked[what]! >= (parts.count > 2 ? Int(parts[2])! : 1) else { return }
+  while true { sleep(60) }
+}
+
 // MARK: The device
 
 public enum UIDeviceOrientation: Int {
@@ -62,7 +71,7 @@ public enum UIDeviceOrientation: Int {
 
 @MainActor public final class XCUIDevice {
   public static let shared = XCUIDevice()
-  public var orientation = UIDeviceOrientation.portrait { didSet { pane.turn(to: orientation.isLandscape != pane.acrossTheFold) } }
+  public var orientation = UIDeviceOrientation.portrait { didSet { hang("turn"); pane.turn(to: orientation.isLandscape != pane.acrossTheFold) } }
 }
 
 // MARK: The app
@@ -136,7 +145,7 @@ public struct UIImage {
 @MainActor public final class XCUIScreen {
   public static let main = XCUIScreen()
   public struct Shot { public let image: UIImage }
-  public func screenshot() -> Shot { Shot(image: UIImage(size: pane.screen.size)) }
+  public func screenshot() -> Shot { hang("picture"); return Shot(image: UIImage(size: pane.screen.size)) }
 }
 public final class UIGraphicsImageRendererFormat { public init() {}; public var scale: CGFloat = 1 }
 public final class UIGraphicsImageRenderer {
