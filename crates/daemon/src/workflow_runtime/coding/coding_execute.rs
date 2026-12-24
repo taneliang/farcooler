@@ -164,12 +164,19 @@ impl Exec {
     pub(in crate::workflow_runtime) fn process_log(&self, binding: &Binding) -> PathBuf {
         self.root.join("receipts").join(format!("{}.output", digest(&binding.effect)))
     }
-    /// A Provision, Build or review that failed before it started, and why.
+    /// A step that failed before it started, and why.
     fn unstarted_path(&self, binding: &Binding) -> PathBuf {
         self.root.join("receipts").join(format!("{}.provision-unstarted.json", digest(&binding.effect)))
     }
     pub(in crate::workflow_runtime) fn unstarted_recorded(&self, binding: &Binding) -> Result<bool> { Ok(self.unstarted_path(binding).try_exists()?) }
     pub(in crate::workflow_runtime) fn process_fact_recorded(&self, binding: &Binding) -> Result<bool> { Ok(self.fact_path(binding).try_exists()?) }
+    /// Why this step never started, once that was recorded.
+    fn why_unstarted(&self, binding: &Binding) -> Result<Option<String>> {
+        if !self.unstarted_recorded(binding)? { return Ok(None); }
+        let unstarted: Unstarted = serde_json::from_slice(&self.bytes(&self.unstarted_path(binding))?)?;
+        if unstarted.binding != *binding { return Err(Error::Refused("foreign unstarted refusal")); }
+        Ok(Some(unstarted.why))
+    }
     pub(in crate::workflow_runtime) fn refuse_unstarted(&self, binding: &Binding, why: String) -> Result<Outcome> {
         durable(&self.unstarted_path(binding), &serde_json::to_vec(&Unstarted { binding: binding.clone(), why: why.clone() })?)?;
         Ok(Outcome::SafeFailureBecause(why))
@@ -469,8 +476,9 @@ impl Exec {
             Ok(())
         }
     }
+    /// Run the step's process to its end. `Some` says why nothing of it was started.
     async fn run_coding(&self, binding: &Binding, owner: &str, mut command: CodingCommand,
-        reserved: Option<super::build_cap::Reservation>, cancel: tokio::sync::watch::Receiver<bool>) -> Result<()> {
+        reserved: Option<super::build_cap::Reservation>, cancel: tokio::sync::watch::Receiver<bool>) -> Result<Option<String>> {
         // Settle the pause before writing launch evidence or starting a landing gate.
         let landing_gate = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Run)) && self.state(&binding.workspace)?
             .is_some_and(|s| s.items.get(&binding.effect.item).is_some_and(|i| i.group_of.is_some()));
@@ -512,7 +520,19 @@ impl Exec {
         }
         // Its processes see none of the owner's sign-ins (ov-2140). Kept until the step has ended. Made before anything
         // watches the step, so one that can't be made leaves no watch running.
-        let view = self.step_view(binding, &mut command.environment).await?;
+        // One that can't be made has started nothing, and says so: the launch log alone would read as a step that may still run.
+        let view = match self.step_view(binding, &mut command.environment).await {
+            Ok(view) => view,
+            Err(error) => {
+                let why = match &error { Error::Refused(why) => (*why).to_string(), Error::Kept(why) => why.clone(), other => other.to_string() };
+                let why = format!("The step didn't start, because the engine couldn't hide the owner's sign-ins from it: {}.", why.trim_end_matches('.'));
+                // On a full disk it can't be kept either, and is still this step's answer.
+                if let Err(error) = self.refuse_unstarted(binding, why.clone()) {
+                    tracing::warn!(effect = %binding.effect.id, %error, "why the step didn't start could not be kept");
+                }
+                return Ok(Some(why));
+            }
+        };
         // The build folder is held to target_cap_gb while the step runs (ov-1776). Over it while cargo builds, the
         // watch stops the step as a cancel would, and the step fails saying why.
         let (capped, cancel) = {
@@ -586,7 +606,7 @@ impl Exec {
         drop(capped.0);
         // However the gate ended, its ledger goes with it; only a crash leaves one behind.
         if let Some(looking) = looking { looking.abort(); let _ = looking.await; }
-        if self.unstarted_path(binding).try_exists()? { return Ok(()); }
+        if self.unstarted_path(binding).try_exists()? { return Ok(None); }
         if let Err(error @ Error::Refused(_)) = exit { return Err(error); }
         if let Ok(exit) = &exit {
             let interrupted = exit.code.is_none() && exit.cancelled
@@ -606,7 +626,7 @@ impl Exec {
             self.write_process_fact(binding, argv, environment, exit.code, interrupted, timed_out)?;
         }
         if let Some(ledger) = &ledger { named_tree::end_gate(ledger)?; }
-        exit.map(|_| ())
+        exit.map(|_| None)
     }
     fn write_process_fact(&self, binding: &Binding, argv: Vec<String>, environment: std::collections::BTreeMap<String, String>,
         exit: Option<i32>, interrupted: bool, timed_out: bool) -> Result<()> {
@@ -852,13 +872,15 @@ impl Exec {
                     let (review, gate) = tokio::join!(
                         self.run_coding(binding, &binding.effect.id, command, reserved, cancel.clone()),
                         self.run_coding(&check, &binding.effect.id, check_command, None, cancel));
-                    review?; gate?;
-                } else if let Err(error) = self.run_coding(binding, &binding.effect.id, command, reserved, cancel).await {
-                    // run_coding exposes I/O as retryable only before launch or after quiescence.
-                    if matches!(kind, StageKind::Run) && matches!(&error, Error::Io(_)) {
-                        return Ok(Outcome::SafeFailure);
+                    if let Some(why) = review?.or(gate?) { return Ok(Outcome::SafeFailureBecause(why)); }
+                } else {
+                    match self.run_coding(binding, &binding.effect.id, command, reserved, cancel).await {
+                        Ok(None) => {}
+                        Ok(Some(why)) => return Ok(Outcome::SafeFailureBecause(why)),
+                        // run_coding exposes I/O as retryable only before launch or after quiescence.
+                        Err(Error::Io(_)) if matches!(kind, StageKind::Run) => return Ok(Outcome::SafeFailure),
+                        Err(error) => return Err(error),
                     }
-                    return Err(error);
                 }
             }
             StageKind::Land => {
@@ -888,6 +910,7 @@ impl Exec {
     /// a reason to leave the target stuck. With no fact the gate died with the daemon: whatever of it
     /// still runs is ended, and the step runs anew on a clean tree.
     async fn reconcile_run(&self, binding: &Binding, resume_review: bool) -> Result<Outcome> {
+        if let Some(why) = self.why_unstarted(binding)? { return Ok(Outcome::SafeFailureBecause(why)); }
         let raw = match self.bytes(&self.fact_path(binding)) {
             Ok(raw) => raw,
             Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1067,11 +1090,8 @@ impl Exec {
         if matches!(kind, StageKind::Run) { return self.reconcile_run(binding, false).await; }
         let mut facts = Vec::new();
         let mut check_rejection = None;
-        if matches!(kind, StageKind::Provision | StageKind::Build | StageKind::Review(_)) && self.unstarted_path(binding).try_exists()? {
-            let unstarted: Unstarted = serde_json::from_slice(&self.bytes(&self.unstarted_path(binding))?)?;
-            if unstarted.binding != *binding { return Err(Error::Refused("foreign unstarted refusal")); }
-            return Ok(Outcome::SafeFailureBecause(unstarted.why));
-        }
+        if matches!(kind, StageKind::Provision | StageKind::Build | StageKind::Check | StageKind::Review(_))
+            && let Some(why) = self.why_unstarted(binding)? { return Ok(Outcome::SafeFailureBecause(why)); }
         // The runner stopped, or the step was cancelled, while the review's base was being read (ov-1787).
         if self.review_never_launched(binding)? { return Ok(Outcome::Interrupted); }
         if matches!(kind, StageKind::Provision) && !self.git_settlement(binding).try_exists()? {

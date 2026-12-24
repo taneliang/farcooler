@@ -334,6 +334,11 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     std::fs::create_dir_all(home.join(".local/share/fish")).unwrap();
     let tree = data.join("worktrees/mine");
     let mut agent = environment(&home);
+    // What systemd and D-Bus start for the owner, in folders this home doesn't have yet.
+    let units = [".local/share/systemd/user/farcooler.service.d/x.conf", ".local/share/systemd/user/default.target.wants/x.service",
+        ".config/systemd/user/farcooler.service.d/x.conf", ".config/systemd/user.control/x.service", ".config/environment.d/x.conf",
+        ".config/autostart/x.desktop", ".local/share/dbus-1/services/x.service"];
+    assert!(MADE.iter().filter(|path| !path.starts_with(".local/bin")).all(|path| !home.join(path).exists()));
     let view = runtime.agent_view(Step { id: "data", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
     // The daemon ends a write, and removes an old copy, after the view was planned and before it starts.
     let plan = std::fs::read_to_string(&view.args).unwrap();
@@ -346,11 +351,149 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
         let tried = run(&view.wrap(&sh(&format!("echo started; echo planted >> ~/'{path}'"))), &tree, &agent);
         assert!(said(&tried).contains("started") && !tried.status.success(), "{path}: {}", said(&tried));
     }
+    for path in units {
+        let tried = run(&view.wrap(&sh(&format!("echo started; mkdir -p \"$(dirname ~/'{path}')\"; echo planted > ~/'{path}'"))), &tree, &agent);
+        assert!(said(&tried).contains("started") && !tried.status.success() && !home.join(path).exists(), "{path}: {}", said(&tried));
+    }
     // Other programs of the home's stay the step's to write, and a server in the data folder still answers it.
     let listener = std::os::unix::net::UnixListener::bind(data.join("s")).unwrap();
     let asked = run(&view.wrap(&sh("echo x > ~/.local/share/other && python3 -c 'import os,socket; socket.socket(socket.AF_UNIX).connect(os.path.expanduser(\"~/data/s\"))'")), &tree, &agent);
     assert!(asked.status.success(), "{}", said(&asked));
     drop(listener);
+}
+
+/// The owner's variables may move what systemd and D-Bus read. Each place is made if it isn't there, and is read-only.
+#[test]
+fn what_systemd_starts_is_followed_where_a_variable_moves_it() {
+    let home = std::fs::canonicalize(farcooler_core::scratch::dir("agent-view-moved")).unwrap();
+    let at = |path: &str| home.join(path);
+    let started = started_from(&home, |key| match key {
+        "XDG_CONFIG_HOME" => Some(at("conf")),
+        "XDG_DATA_HOME" => Some(at("data")),
+        "XDG_DATA_DIRS" => Some(std::env::join_paths(["/usr/share".into(), at("flatpak/share"), "relative".into()]).unwrap().into()),
+        _ => None,
+    });
+    let wanted = ["conf/systemd", "conf/environment.d", "conf/autostart", "data/systemd", "data/dbus-1", "flatpak/share/systemd", "flatpak/share/dbus-1"].map(at);
+    assert_eq!(started, wanted);
+    make_missing_program_folders(&home, &started);
+    let kept = programs(&home, &started).read_only(&home, &at("tree"));
+    for path in wanted.into_iter().chain(MADE.iter().map(|path| at(path))) { assert!(kept.contains(&path), "{}", path.display()); }
+}
+
+/// A repository with a script at its top that a link in `~/.local/bin` leads to, and a worktree of it.
+fn linked_repository(home: &Path, repository: &Path, worktree: &Path) {
+    let done = |script: String| { let output = run(&sh(&script), home, &environment(home)); assert!(output.status.success(), "{}", said(&output)); };
+    std::fs::create_dir_all(repository).unwrap();
+    done(format!("cd '{}' && git init -q -b main . && echo one > run.sh && chmod +x run.sh && git add . && git -c commit.gpgsign=false commit -qm one && git worktree add -q '{}'",
+        repository.display(), worktree.display()));
+    std::fs::create_dir_all(home.join(".local/bin")).unwrap();
+    std::os::unix::fs::symlink(repository.join("run.sh"), home.join(".local/bin").join(repository.file_name().unwrap())).unwrap();
+}
+
+/// The owner's `PATH` leads to a script in the very repository a step works on. The script is still not the step's to
+/// change, and a commit in a worktree of that repository still works.
+#[tokio::test]
+async fn a_step_commits_in_a_repository_the_owners_path_leads_to() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let home = std::fs::canonicalize(owner_home(&base)).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let root = std::fs::canonicalize(&runtime.root).unwrap();
+    let commit = "echo two > run.sh && git commit -qam two && git log -1 --format=%s";
+    let mut agent = environment(&home);
+    for repository in [home.join("src/org/tool"), base.join("disk/other")] {
+        let tree = root.join(repository.file_name().unwrap());
+        linked_repository(&home, &repository, &tree);
+        runtime.coding.as_mut().unwrap().repository = repository.clone();
+        let view = runtime.agent_view(Step { id: "linked", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+        assert_eq!(said(&run(&view.wrap(&sh(commit)), &tree, &agent)), "two\n", "{}", repository.display());
+        let tried = run(&view.wrap(&sh(&format!("echo started; echo planted >> '{}/run.sh'", repository.display()))), &tree, &agent);
+        assert!(said(&tried).contains("started") && !tried.status.success(), "{}", said(&tried));
+        // A ticket on the owner's own checkout is there to change it, the script too.
+        let own = runtime.agent_view(Step { id: "own", tree: &repository, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+        assert_eq!(said(&run(&own.wrap(&sh(commit)), &repository, &agent)), "two\n", "{}", repository.display());
+        // A `.git` that a step made name another folder doesn't open that one.
+        let git = repository.join(".git");
+        std::fs::rename(&git, repository.join("aside")).unwrap();
+        std::fs::write(&git, format!("gitdir: {}\n", home.join(".local/bin").display())).unwrap();
+        let refused = runtime.agent_view(Step { id: "forged", tree: &tree, writable: vec![], review: None }, &mut agent).await;
+        assert!(matches!(&refused, Err(Error::Kept(why)) if why.contains(".local/bin")), "{refused:?}");
+    }
+    // A repository that is itself a folder programs are run from: its worktrees commit, and it is not opened to a step.
+    let (repository, tree) = (home.join(".config/fish"), root.join("fish"));
+    linked_repository(&home, &repository, &tree);
+    runtime.coding.as_mut().unwrap().repository = repository.clone();
+    let view = runtime.agent_view(Step { id: "fish", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    assert_eq!(said(&run(&view.wrap(&sh(commit)), &tree, &agent)), "two\n");
+    assert!(!run(&view.wrap(&sh("echo planted > ~/.config/fish/config.fish")), &tree, &agent).status.success());
+    let refused = runtime.agent_view(Step { id: "in", tree: &repository, writable: vec![], review: None }, &mut agent).await;
+    assert!(matches!(&refused, Err(Error::Kept(why)) if why.contains("starts programs from")), "{refused:?}");
+}
+
+/// The owner may keep the worktrees on a bigger disk, by a link in the data folder. They are as much the engine's there.
+#[tokio::test]
+async fn worktrees_the_owner_linked_to_another_disk_are_a_steps_own_there() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let home = std::fs::canonicalize(owner_home(&base)).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let data = home.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::rename(&runtime.root, data.join("workflow")).unwrap();
+    runtime.exec.root = data.join("workflow");
+    runtime.exec.service_mode = true;
+    let (disk, more) = (base.join("disk/worktrees"), base.join("more/repo"));
+    for folder in [disk.join("repo/mine"), disk.join("repo/other"), more.join("mine")] { std::fs::create_dir_all(folder).unwrap(); }
+    std::os::unix::fs::symlink(&disk, data.join("worktrees")).unwrap();
+    std::os::unix::fs::symlink(&more, disk.join("moved")).unwrap();
+    let mut agent = environment(&home);
+    for (tree, real) in [("repo/mine", disk.join("repo/mine")), ("moved/mine", more.join("mine"))] {
+        let tree = data.join("worktrees").join(tree);
+        let view = runtime.agent_view(Step { id: "disk", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+        let tried = said(&run(&view.wrap(&sh(&format!("echo x > ./made; for p in '{0}/planted' '{0}/repo/other/planted' '{1}/planted' ~/data/worktrees/planted; do echo x > \"$p\"; done; echo ran",
+            disk.display(), more.display()))), &tree, &agent));
+        assert!(tried.contains("ran\n") && real.join("made").exists(), "{tried}");
+        for path in [disk.join("planted"), disk.join("repo/other/planted"), more.join("planted")] { assert!(!path.exists(), "{}", path.display()); }
+    }
+    // Any other link on the way is no one's the engine knows.
+    std::os::unix::fs::symlink(disk.join("repo/other"), disk.join("repo/link")).unwrap();
+    let refused = runtime.agent_view(Step { id: "other", tree: &data.join("worktrees/repo/link"), writable: vec![], review: None }, &mut agent).await;
+    assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
+}
+
+/// A step whose view can't be made has started nothing. It fails with the reason, and its ticket can go on from there,
+/// where the launch log alone left it Uncertain for good.
+#[tokio::test]
+async fn a_step_whose_view_cannot_be_made_fails_with_the_reason() {
+    if !views_work().await { return; }
+    for stage in [StageKind::Build, StageKind::Check, StageKind::Review(Reviewer::Dispatch)] {
+        let (dir, mut runtime) = configured_process(true, "pass").await;
+        runtime.seams.user_home = Some(owner_home(dir.path()));
+        let definition = runtime.configured_definition().unwrap();
+        enqueue(&mut runtime, "w", "one", definition);
+        let next = |runtime: &Runtime| runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.active).map(|s| s.effect.kind);
+        let mut time = 2;
+        while next(&runtime) != Some(EffectKind::Execute(stage.clone())) {
+            runtime.pump(time).await.unwrap();
+            time += 1;
+            assert!(time < 40, "{stage:?} never came: {:?}", next(&runtime));
+        }
+        let views = runtime.root.join(VIEWS);
+        let _ = std::fs::remove_dir_all(&views);
+        std::fs::write(&views, "").unwrap();
+        for _ in 0..30 {
+            if runtime.state("w").unwrap().unwrap().items["one"].phase == Phase::Failed { break; }
+            runtime.pump(time).await.unwrap();
+            time += 1;
+        }
+        let state = runtime.state("w").unwrap().unwrap();
+        let item = &state.items["one"];
+        assert_eq!(item.phase, Phase::Failed, "{stage:?}");
+        assert!(item.failed_reason().is_some_and(|why| why.contains("The step didn't start")), "{stage:?}: {:?}", item.failed_reason());
+        assert!(runtime.build_has_ended("w", item).unwrap(), "{stage:?}");
+    }
 }
 
 /// The owner may sign in to Cloudflare at any time: before a step or during one, by file or by variable.
@@ -564,7 +707,8 @@ async fn a_gate_without_its_view_leaves_nothing_watching_its_tree() {
     std::fs::write(&views, "").unwrap();
     let (_cancel, cancelled) = tokio::sync::watch::channel(false);
     let ended = runtime.execute_coding("w", &binding, cancelled).await;
-    assert!(matches!(ended, Ok(Outcome::SafeFailure)), "{ended:?}");
+    assert!(matches!(&ended, Ok(Outcome::SafeFailureBecause(why)) if why.contains("The step didn't start")), "{ended:?}");
+    assert_eq!(runtime.reconcile_coding(&binding).await.unwrap(), ended.unwrap(), "a restart reads the same");
     let ledger = runtime.gate_files_path(&binding);
     assert!(!ledger.exists());
     std::fs::write(path.join("mine.txt"), "a person's work").unwrap();

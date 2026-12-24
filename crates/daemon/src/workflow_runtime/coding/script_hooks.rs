@@ -51,7 +51,14 @@ impl Exec {
             // It judges what agents wrote, so it sees no more of the owner's than they do (ov-2140).
             let mut environment = BTreeMap::from([("FARCOOLER_RECEIPT".to_string(), self.hook_receipt(&binding.effect).to_string_lossy().into_owned())]);
             let view = self.agent_view(super::agent_view::Step { id: &binding.effect.id, tree: &checkout,
-                writable: vec![self.root.join("receipts")], review: None }, &mut environment).await?;
+                writable: vec![self.root.join("receipts")], review: None }, &mut environment).await;
+            let view = match view {
+                Ok(view) => view,
+                Err(error) => {
+                    tracing::warn!(effect = %binding.effect.id, %error, "a rule's script didn't start: its view couldn't be made");
+                    return Ok(Outcome::Hook(HookResult::Missing));
+                }
+            };
             let argv = vec![executable.to_string_lossy().into_owned()];
             let argv = view.as_ref().map_or_else(|| argv.clone(), |view| view.wrap(&argv));
             let mut command = tokio::process::Command::new(&argv[0]);

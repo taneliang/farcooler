@@ -69,9 +69,23 @@ pub(in crate::workflow_runtime) const SIGN_INS: &[&str] = &[
 ];
 /// What the daemon, its login shell, or systemd runs from the home folder with nobody asking: git's config, which names
 /// programs, the folders on the runner's `PATH`, and what a login starts. A step may read these and not change them.
-const READ_ONLY: &[&str] = &[".gitconfig", ".config/git", ".local/bin", ".cargo/bin", ".config/systemd", ".config/autostart",
-    ".config/environment.d", ".profile", ".bash_profile", ".bash_login", ".bashrc", ".zshenv", ".zprofile", ".zshrc", ".zlogin",
+const READ_ONLY: &[&str] = &[".gitconfig", ".config/git", ".local/bin", ".cargo/bin", ".config/systemd", ".config/environment.d",
+    ".config/autostart", ".local/share/systemd", ".local/share/dbus-1", ".profile", ".bash_profile", ".bash_login", ".bashrc", ".zshenv", ".zprofile", ".zshrc", ".zlogin",
     ".config/fish", ".local/share/fish", ".tmux.conf", ".config/tmux"];
+/// Those of [`READ_ONLY`] that are made when they aren't there, since only a folder that is there can be read-only. The
+/// owner's systemd reads units, drop-ins, variables and what a login starts from the first four, and D-Bus reads what it
+/// starts from the last.
+const MADE: &[&str] = &[".local/bin", ".cargo/bin", ".config/systemd", ".config/environment.d", ".config/autostart", ".local/share/systemd",
+    ".local/share/dbus-1"];
+/// Where a variable moves the folders systemd and D-Bus read, each of `XDG_DATA_DIRS` in the home included.
+fn started_from(home: &Path, var: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
+    let folders = |key: &str| var(key).map(|all| std::env::split_paths(&all).filter(|path| path.is_absolute()).collect::<Vec<_>>()).unwrap_or_default();
+    let in_home = |key: &str| folders(key).into_iter().filter(|path| path.starts_with(home)).collect::<Vec<_>>();
+    let config = folders("XDG_CONFIG_HOME").into_iter().chain(in_home("XDG_CONFIG_DIRS"));
+    let data = folders("XDG_DATA_HOME").into_iter().chain(in_home("XDG_DATA_DIRS"));
+    config.flat_map(|at| ["systemd", "environment.d", "autostart"].map(|name| at.join(name)))
+        .chain(data.flat_map(|at| ["systemd", "dbus-1"].map(|name| at.join(name)))).collect()
+}
 /// Where a tool's own variable moves one of them, as the daemon's environment names it: the variable, and the file in it.
 const MOVED: &[(&str, &str)] = &[("GH_CONFIG_DIR", ""), ("XDG_CONFIG_HOME", "gh"), ("XDG_CONFIG_HOME", "git/credentials"),
     ("XDG_CONFIG_HOME", "hub"), ("XDG_CONFIG_HOME", "glab-cli"),
@@ -194,14 +208,19 @@ fn runner() -> Option<PathBuf> {
     releases.parent().map(Path::to_path_buf)
 }
 
-/// What is run from the folders a program is looked for in, and from [`READ_ONLY`]: the folders, and what links in them
-/// lead to. A read-only link to a program that can be written protects nothing.
-fn programs(home: &Path) -> BTreeSet<PathBuf> {
+/// What is run from the home folder with nobody asking.
+struct Programs {
+    /// The folders a program is looked for in, those of [`READ_ONLY`], and `also`.
+    folders: BTreeSet<PathBuf>,
+    /// What links in them lead to. A read-only link to a program that can be written protects nothing.
+    led_to: BTreeSet<PathBuf>,
+}
+fn programs(home: &Path, also: &[PathBuf]) -> Programs {
     let uid = unsafe { libc::geteuid() };
     let path = farcooler_core::programs::search_path();
-    let folders = std::env::split_paths(&path).chain(READ_ONLY.iter().map(|path| home.join(path)))
+    let folders = std::env::split_paths(&path).chain(READ_ONLY.iter().map(|path| home.join(path))).chain(also.iter().cloned())
         .filter_map(|path| std::fs::canonicalize(path).ok());
-    let mut found = BTreeSet::new();
+    let (mut own, mut led_to) = (BTreeSet::new(), BTreeSet::new());
     let mut look: Vec<(PathBuf, u8)> = folders.map(|path| (path, 0)).collect();
     while let Some((at, depth)) = look.pop() {
         for entry in std::fs::read_dir(&at).into_iter().flatten().flatten() {
@@ -211,25 +230,75 @@ fn programs(home: &Path) -> BTreeSet<PathBuf> {
             let Ok(real) = std::fs::canonicalize(entry.path()) else { continue };
             // A program reads what is beside it. A folder near the top of the home, though, is more than one program's.
             if real.is_file() && let Some(beside) = real.parent().filter(|folder| folder.strip_prefix(home).map_or(true, |p| p.components().count() > 2)) {
-                found.insert(beside.to_path_buf());
+                led_to.insert(beside.to_path_buf());
             }
-            found.insert(real);
+            led_to.insert(real);
         }
-        found.insert(at);
+        own.insert(at);
     }
-    // Only the owner's own: root's can't be written anyway. Nor what is in one that is here already.
-    found.retain(|path| std::fs::metadata(path).is_ok_and(|m| m.uid() == uid) && !home.starts_with(path));
-    found.iter().filter(|path| !path.ancestors().skip(1).any(|above| found.contains(above))).cloned().collect()
+    // Only the owner's own: root's can't be written anyway.
+    let ours = |path: &PathBuf| std::fs::metadata(path).is_ok_and(|m| m.uid() == uid) && !home.starts_with(path);
+    own.retain(ours);
+    led_to.retain(ours);
+    Programs { folders: own, led_to }
+}
+impl Programs {
+    /// The places a step of `tree` may only read. What a link leads to in that tree is what the step is there to change.
+    fn read_only(&self, home: &Path, tree: &Path) -> BTreeSet<PathBuf> {
+        let its_own = |path: &Path| path.starts_with(tree) && !home.starts_with(tree);
+        let all: BTreeSet<&PathBuf> = self.folders.iter().chain(self.led_to.iter().filter(|path| !its_own(path))).collect();
+        // One in another is read-only with it, but for one in the tree, which is made writable again.
+        all.iter().filter(|path| its_own(path) || !path.ancestors().skip(1).any(|above| all.contains(&above.to_path_buf()))).map(|path| (*path).clone()).collect()
+    }
 }
 
-/// Make the folders in the home that the daemon's own `PATH` names and that aren't there, with those of [`READ_ONLY`] a
-/// login puts there. Only a folder that is there can be read-only, and a step that made one could put a `ps` or a `gh` in
-/// it for the daemon to run.
-fn make_missing_program_folders(home: &Path) {
+/// Where a commit in `repository`'s worktrees is written, and whether that is sure. A step may have changed what is in
+/// the repository, so a `.git` that names another folder, or a link on the way, is not taken at its word.
+fn common_git_dir(repository: &Path) -> Option<(PathBuf, bool)> {
+    let real = std::fs::canonicalize(repository).ok()?;
+    let git = real.join(".git");
+    let plain = real == repository;
+    match git.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => Some((git, plain)),
+        Ok(_) => {
+            let named = std::fs::read_to_string(&git).ok()?;
+            let folder = std::fs::canonicalize(real.join(named.strip_prefix("gitdir:")?.trim())).ok()?;
+            let common = std::fs::read_to_string(folder.join("commondir")).ok().and_then(|to| std::fs::canonicalize(folder.join(to.trim())).ok());
+            Some((common.unwrap_or(folder), false))
+        }
+        Err(_) => Some((real, plain)),
+    }
+}
+
+/// Links the owner put in place of the folder of worktrees, or of one in it, and where each leads: a bigger disk, say. A
+/// step can't have made one, as the data folder is read-only to it, and so is where one leads.
+fn moved_worktrees(base: &Path, home: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let leads = |link: &Path| {
+        if !link.symlink_metadata().is_ok_and(|m| m.is_symlink()) { return None; }
+        std::fs::canonicalize(link).ok().filter(|real| real.is_dir() && real.parent().is_some() && !home.starts_with(real) && !base.starts_with(real) && !real.starts_with(base))
+    };
+    let folder = base.join("worktrees");
+    let mut found: Vec<(PathBuf, PathBuf)> = leads(&folder).map(|real| (folder.clone(), real)).into_iter().collect();
+    let folder = found.first().map_or(folder, |(_, real)| real.clone());
+    found.extend(std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.path()).filter_map(|link| leads(&link).map(|real| (link, real))));
+    found
+}
+/// `path` with each of `links` on it followed, and no other.
+fn followed(path: PathBuf, links: &[(PathBuf, PathBuf)]) -> PathBuf {
+    links.iter().fold(path, |path, (link, real)| match path.strip_prefix(link) {
+        Ok(rest) if rest.as_os_str().is_empty() => real.clone(),
+        Ok(rest) => real.join(rest),
+        Err(_) => path,
+    })
+}
+
+/// Make the folders in the home that the daemon's own `PATH` names and that aren't there, with [`MADE`] and `also`. A step
+/// that made one could put a `ps` or a `gh` in it for the daemon to run, or a unit for systemd to start.
+fn make_missing_program_folders(home: &Path, also: &[PathBuf]) {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    for folder in std::env::split_paths(&path).filter(|path| path.starts_with(home)).chain([".local/bin", ".cargo/bin"].map(|path| home.join(path))) {
+    for folder in std::env::split_paths(&path).filter(|path| path.starts_with(home)).chain(MADE.iter().map(|path| home.join(path))).chain(also.iter().cloned()) {
         if folder.symlink_metadata().is_ok() { continue; }
-        if let Err(error) = std::fs::create_dir_all(&folder) { tracing::warn!(%error, folder = %folder.display(), "a folder on the PATH can't be made, so a step could make it"); }
+        if let Err(error) = std::fs::create_dir_all(&folder) { tracing::warn!(%error, folder = %folder.display(), "a folder programs are started from can't be made, so a step could make it"); }
     }
 }
 
@@ -409,18 +478,27 @@ impl Exec {
             use std::os::unix::fs::DirBuilderExt;
             let _ = std::fs::DirBuilder::new().mode(0o700).create(home.join(".config/.wrangler"));
         }
-        if mine { make_missing_program_folders(&home); }
+        let started = if mine { started_from(&home, variable) } else { Vec::new() };
+        if mine { make_missing_program_folders(&home, &started); }
         let mut places: Vec<(PathBuf, Sees)> = vec![(base.clone(), Sees::ReadOnly), (root.clone(), Sees::ReadOnly), (views.clone(), Sees::Empty)];
         let kept = if base == root { Vec::new() } else { kept_from_steps(&base) };
         places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
         places.extend(servers(&crate::session_agent::every().await));
         let mut places = outermost(places);
-        places.extend(runner().map(|path| (path, Sees::ReadOnly)));
+        let runner = runner();
+        places.extend(runner.iter().map(|path| (path.clone(), Sees::ReadOnly)));
+        // Worktrees the owner keeps on another disk are as much the engine's.
+        let links = moved_worktrees(&base, &home);
+        places.extend(links.iter().map(|(_, real)| (real.clone(), Sees::ReadOnly)));
         // Where one of these leads into a hidden folder, or out of the home, showing it would show what is hidden.
         let hidden: Vec<PathBuf> = places.iter().filter(|(_, sees)| !matches!(sees, Sees::ReadOnly)).map(|(path, _)| path.clone()).collect();
+        // As the engine names it, by a path that may itself lead through a link.
+        let named = |path: &Path| followed(path.strip_prefix(&self.root).map(|named| root.join(named))
+            .or_else(|_| path.strip_prefix(self.root.parent().filter(|_| base != root).unwrap_or(&base)).map(|named| base.join(named)))
+            .unwrap_or(path.to_path_buf()), &links);
         let sought = home.clone();
-        let programs = tokio::task::spawn_blocking(move || programs(&sought)).await.map_err(std::io::Error::other)?;
-        places.extend(programs.into_iter().filter(|path| !hidden.iter().any(|h| path.starts_with(h))).map(|path| (path, Sees::ReadOnly)));
+        let programs = tokio::task::spawn_blocking(move || programs(&sought, &started)).await.map_err(std::io::Error::other)?;
+        places.extend(programs.read_only(&home, &named(step.tree)).into_iter().filter(|path| !hidden.iter().any(|h| path.starts_with(h))).map(|path| (path, Sees::ReadOnly)));
         // A disk mounted twice shows each at another path too, where it would be neither hidden nor read-only.
         let mut elsewhere = Vec::new();
         for (path, sees) in &places {
@@ -431,25 +509,40 @@ impl Exec {
         // nothing where a sign-in used to be, and the engine would run what a step wrote where its root used to be.
         let uid = unsafe { libc::geteuid() };
         let ours = |path: &&Path| std::fs::metadata(path).is_ok_and(|m| m.uid() == uid);
+        // In one that is read-only none can be, and a mount of its own would make it writable.
+        let read_only: BTreeSet<PathBuf> = places.iter().filter(|(_, sees)| *sees == Sees::ReadOnly).map(|(path, _)| path.clone()).collect();
         let above: BTreeSet<PathBuf> = places.iter().flat_map(|(path, _)| path.ancestors().skip(1).take_while(ours)).map(Path::to_path_buf)
-            .filter(|path| !path.starts_with(&base)).collect();
+            .filter(|path| !path.ancestors().any(|above| read_only.contains(above))).collect();
         places.extend(above.into_iter().map(|path| (path, Sees::Pinned)));
-        // The step's own under the root, writable again: its tree and what it was given. Each is where the engine put it
-        // and no link: a step can write its tree, its `.git` file included, and what it leaves there must not choose
-        // what the next one may write. All else it writes is outside the root, where nothing is read-only.
+        // The step's own, writable again: its tree and what it was given. In the data folder each is where the engine put
+        // it and no link but the owner's: a step can write its tree, its `.git` file included, and what it leaves there
+        // must not choose what the next one may write.
         let logins = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"].iter().filter_map(|key| environment.get(*key)).map(PathBuf::from);
-        for path in [step.tree.to_path_buf(), root.join(super::agent_github::FOLDER)].into_iter().chain(step.writable).chain(logins) {
-            // As the engine names it, by a path that may itself lead through a link.
-            let path = path.strip_prefix(&self.root).map(|named| root.join(named))
-                .or_else(|_| path.strip_prefix(self.root.parent().filter(|_| base != root).unwrap_or(&base)).map(|named| base.join(named))).unwrap_or(path);
-            let Some(named) = path.strip_prefix(&base).ok().filter(|p| p.components().next().is_some()) else { continue };
-            let at = base.join(named);
+        let given = [step.tree.to_path_buf(), root.join(super::agent_github::FOLDER)].into_iter().chain(step.writable).chain(logins).map(|path| (named(&path), true));
+        // A commit is written in the repository's own `.git` too, wherever that is.
+        for (at, sure) in given.chain(common_git_dir(&self.repository())) {
             let found = match std::fs::canonicalize(&at) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 found => found?,
             };
-            if at.starts_with(&views) || at == root || found != at { return Err(Error::Refused("a step's own folder is not where the engine put it")); }
-            places.push((at, Sees::Writable));
+            let sure = sure && found == at;
+            if std::iter::once(&base).chain(links.iter().map(|(_, real)| real)).any(|data| at != *data && at.starts_with(data)) {
+                if at.starts_with(&views) || at == root || !sure { return Err(Error::Refused("a step's own folder is not where the engine put it")); }
+                places.push((at, Sees::Writable));
+                continue;
+            }
+            // Outside it all can be written, but for what is hidden, and what is beside a program the owner or the daemon
+            // runs. Where that is a repository, a step still has to commit.
+            let is_in = |folder: &Path| found.starts_with(folder);
+            if hidden.iter().any(|folder| is_in(folder)) { return Err(cannot_write(&found, "it is in a folder that steps see empty, as it may hold a sign-in")); }
+            if !read_only.iter().any(|folder| is_in(folder)) { continue; }
+            // The folders programs are looked for in stay read-only, whatever tree they hold. A `.git` in one is no program.
+            let git = found.file_name().is_some_and(|name| name == ".git");
+            if !git && programs.folders.iter().chain(&runner).any(|folder| is_in(folder)) {
+                return Err(cannot_write(&found, "it is in a folder this runner starts programs from"));
+            }
+            if !sure { return Err(cannot_write(&found, "it is beside a program this runner's PATH leads to, and is reached through a link or another worktree")); }
+            places.push((found, Sees::Writable));
         }
 
         for key in UNSET { environment.remove(*key); }
@@ -524,6 +617,11 @@ impl Exec {
         if agent_review && let Some(view) = &mut view { view.spent = Some(self.root.join("receipts").join(format!("{id}.launch-brief"))); }
         Ok(view)
     }
+}
+
+/// Why a step doesn't start that couldn't write what it has to.
+fn cannot_write(path: &Path, why: &str) -> Error {
+    Error::Kept(format!("a step can't write {}: {why}. Move it, or the program's link, then try again", path.display()))
 }
 
 /// The kinds of step that run an agent, or an agent's code.
