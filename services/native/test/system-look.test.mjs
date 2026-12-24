@@ -194,7 +194,7 @@ test('a ticket\'s message box sits on the keyboard, with the page in its place u
 
 /// The screens iOS's header is drawn over, and where each is written.
 const UNDER = {
-  Home: ['src/App.tsx', 'Home'], Runner: ['src/App.tsx', 'Runner'], Needs: ['src/shared/Needs.tsx', 'Needs', 'src/screens/needs-kit.tsx'],
+  Home: ['src/screens/Home.tsx', 'Home'], Runner: ['src/screens/Runner.tsx', 'Runner'], Needs: ['src/shared/Needs.tsx', 'Needs', 'src/screens/needs-kit.tsx'],
   Landings: ['src/shared/Landings.tsx', 'Landings', 'src/screens/landings-kit.tsx'], Account: ['src/screens/Account.tsx', 'Account'],
   Device: ['src/screens/Updates.tsx', 'ThisDevice'],
 }

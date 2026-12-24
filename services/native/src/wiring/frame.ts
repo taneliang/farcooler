@@ -1,0 +1,37 @@
+/// The window: its layout and edges, how tall the page's header is, and the navigator's colors.
+
+import { useHeaderHeight } from '@react-navigation/elements'
+import { DarkTheme, DefaultTheme } from '@react-navigation/native'
+import { useEffect, useMemo, useState } from 'react'
+import { useColorScheme } from 'react-native'
+
+import { edgesOf } from '@farcooler/glacier-core/select/layout'
+import { useRoom } from '../screens/room'
+import { useTheme } from '../shared/theme'
+
+export function useNavigatorTheme() {
+  const dark = useColorScheme() === 'dark'
+  const t = useTheme()
+  // The navigator says a color is a string; it hands each on to the system, whose own are objects. `card` is under
+  // Android's header only: iOS's has the system's material (screens/header.tsx).
+  return useMemo(() => {
+    const base = dark ? DarkTheme : DefaultTheme
+    const colors = { primary: t.accentText, background: t.bgPanel, card: t.bgPanel, text: t.text, border: t.border } as unknown as typeof base.colors
+    return { ...base, colors: { ...base.colors, ...colors } }
+  }, [dark, t])
+}
+
+export function useFrame() {
+  const [headHeight, setHeadHeight] = useState(0)
+  // From 744 px, and on iPhone Duo's inner display, the pane is docked beside the page; elsewhere it is full screen while `open`.
+  const { width, height, insets, layout } = useRoom()
+  const edges = useMemo(() => edgesOf(layout, insets), [layout, insets])
+  return { width, height, layout, dock: layout.dock, edges, headHeight, setHeadHeight }
+}
+
+/// Says how tall the page's header is, the safe area's top included: the platform's own, so the pane's head can match it.
+export function HeadHeight({ onHeight }: { onHeight(height: number): void }): null {
+  const height = useHeaderHeight()
+  useEffect(() => { if (height > 0) onHeight(height) }, [height, onHeight])
+  return null
+}

@@ -5,7 +5,7 @@
 /// It holds the runner's channels too (runner/wire.ts): the component asks for
 /// one with `wireOpen`, and each message from the runner goes back to it
 /// through the handle's `wire`. Where they go is `useCore().runner.at`, set
-/// once the launch token is traded (App.tsx). The component's `event`s are
+/// once the launch token is traded (wiring/connection.ts). The component's `event`s are
 /// handed to each of `runner.events`.
 ///
 /// For a runner somewhere else (runner/remote.ts) the component asks for its
@@ -32,7 +32,7 @@ export interface RunnerHost {
   readonly pages: Set<(link: number, heard: Heard) => void>
 }
 
-type CoreValue = Bridge & { runner: RunnerHost }
+export type CoreValue = Bridge & { runner: RunnerHost }
 const CoreContext = createContext<CoreValue | null>(null)
 
 export function useCore(): CoreValue {

@@ -1,0 +1,17 @@
+import type { ReactElement } from 'react'
+
+import { narrowPage } from '@farcooler/glacier-core/select/layout'
+import { originOf } from '../../runner/choice'
+import { Connected } from '../../screens/Connection'
+import { TicketScreen } from '../../screens/TicketScreen'
+import { Stack, type Wired } from '../stack'
+
+export const ticketScreen = ({ loaded: { words, ticketWords, rules }, connection: { source }, pages, frame: { layout, dock }, question, opening: { replyTo } }: Wired): ReactElement => (
+  <Stack.Screen name="Ticket" options={{ title: '' }}>
+    {({ navigation, route: { params } }) => <Connected topic={`ticket:${params.id}`}><TicketScreen key={params.id} ticket={params.id} tab={params.tab ?? null} agent={params.agent ?? null}
+      onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })}
+      onKey={title => navigation.setOptions({ title })} words={ticketWords} thread={words.thread} rules={rules} runner={pages} runnerName={source ? originOf(source.address) ?? source.address : 'the stand-in runner'}
+      narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} notTaken={words.needs.refused} onAsks={question.setAsking} onPrimary={question.setPagePrimary}
+      onReply={need => { replyTo(need.id); navigation.navigate('Needs') }} /></Connected>}
+  </Stack.Screen>
+)

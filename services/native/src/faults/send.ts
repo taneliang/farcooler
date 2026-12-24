@@ -1,6 +1,6 @@
 /// Sends what the phone kept (log.ts) to the runner in use, over its own
 /// connection (ov-2103): the session the hidden page holds, and nothing else.
-/// App.tsx starts it for a runner the owner's passkey pinned, never for one a
+/// wiring/faults.ts starts it for a runner the owner's passkey pinned, never for one a
 /// link opened. The core asks that runner whose this phone is first, and sends
 /// nothing unless it is the runner's owner's
 /// (crates/client/src/session/crash_report.rs).

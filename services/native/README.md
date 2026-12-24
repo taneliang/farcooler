@@ -14,7 +14,13 @@ The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
 `src/shared/Frame.tsx` is the one frame of the app and the web client: the
 navigation, the page, and the orchestrator docked beside it from 744 px. The
 widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
-`src/screens/AppNav.tsx` and the pane's head in `src/App.tsx`.
+`src/screens/AppNav.tsx` and the pane's head in `src/wiring/pane.tsx`.
+
+`src/App.tsx` only puts the app together (ov-2136). A screen registers from its
+own file in `src/wiring/screens/`, and what screens share (the connection,
+notifications, the workspace, the window) is wired in a file each in
+`src/wiring/`. Give a screen something new there: `Wired` in `stack.ts` is made of
+what those hooks return, so `App.tsx` needn't change.
 
 On iPhone Duo (ov-2098) the app fills the display only when it is built with the
 iOS 27.1 SDK, which `scripts/ios-sdk.sh` checks and GitHub's `xcode-27` image

@@ -1,4 +1,4 @@
-/// The app's own button: the account's, the runner's Connect (App.tsx), and a failed screen's (faults/Held.tsx).
+/// The app's own button: the account's, the runner's Connect (Runner.tsx), and a failed screen's (faults/Held.tsx).
 
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet } from 'react-native'

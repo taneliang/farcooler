@@ -1,0 +1,57 @@
+/// The navigator's screens, and what each is handed (ov-2136). A screen's own file in screens/ beside this registers it,
+/// and takes what it needs from the parts in `Wired`; each part is what its own file's hook gives. So a part that gives
+/// something more, and a screen that draws it, meet nobody in App.tsx.
+
+import { createNativeStackNavigator } from '@react-navigation/native-stack'
+
+import type { Loaded } from './loaded'
+import type { useBoardTab } from './screens/board'
+import type { useNeedsClock } from './screens/needs'
+import type { useConnection } from './connection'
+import type { useFrame } from './frame'
+import type { useOpening } from './opening'
+import type { usePages } from './pages'
+import type { usePlace } from './place'
+import type { useQuestion } from './question'
+import type { useRunnerInUse } from './runner-in-use'
+import type { useTapped } from './notices'
+
+export type Screens = {
+  Home: undefined
+  Needs: undefined
+  Board: undefined
+  Landings: undefined
+  /// The ticket by its id, the tab showing, and the agent it is about, by its terminal.
+  Ticket: { id: string; tab?: string; agent?: string }
+  /// This device's update (screens/Updates.tsx). A test build's has its checks too, and a link that opens it.
+  Device: { run?: string }
+  /// A test build's own (test-setup/): a normal build has none of them.
+  Core: { run?: string }
+  Lock: { run?: string }
+  RowsList: { run?: string }
+  RowsNative: { run?: string }
+  Runner: undefined
+  Account: undefined
+}
+export const Stack = createNativeStackNavigator<Screens>()
+
+/// What the app has once the core has answered.
+export interface Started {
+  loaded: Loaded
+  runner: ReturnType<typeof useRunnerInUse>
+  tap: ReturnType<typeof useTapped>
+}
+
+export interface Wired extends Started {
+  /// The launch address in use (runner/choice.ts), now that the app knows how it was opened.
+  address: string | null
+  connection: ReturnType<typeof useConnection>
+  pages: ReturnType<typeof usePages>
+  clock: ReturnType<typeof useNeedsClock>
+  workspace: string
+  frame: ReturnType<typeof useFrame>
+  place: ReturnType<typeof usePlace>
+  boardTab: ReturnType<typeof useBoardTab>
+  question: ReturnType<typeof useQuestion>
+  opening: ReturnType<typeof useOpening>
+}

@@ -4,7 +4,7 @@
 /// which the tests and the device checks use.
 ///
 /// The app is given the address as `farcooler-spike://runner?at=<address>`
-/// (App.tsx), and asks the owner first (choice.ts). The launch token is good once, so it is traded for the bridge
+/// (wiring/connection.ts), and asks the owner first (choice.ts). The launch token is good once, so it is traded for the bridge
 /// run's session token at once, and every channel after (a redial too) offers
 /// that.
 ///
