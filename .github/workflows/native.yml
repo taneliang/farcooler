@@ -197,14 +197,13 @@ jobs:
           node scripts/lap.mjs frame-tests
       - name: Prebuild and install pods
         run: |
-          # app.json pins the update-signing certificate (ov-2007). Until the
-          # owner commits theirs (README.md), this never-distributed build pins
-          # a throwaway one whose key is dropped with the runner.
-          if [ ! -f certs/certificate.pem ]; then
-            npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
-              --certificate-output-directory certs --certificate-validity-duration-years 1 \
-              --certificate-common-name 'Far Cooler CI (throwaway)'
-          fi
+          # app.json pins the update-signing certificate (ov-2007). This
+          # never-distributed build pins a throwaway one in its place, whose key
+          # is dropped with the runner: only the real app trusts the owner's.
+          rm -rf certs
+          npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
+            --certificate-output-directory certs --certificate-validity-duration-years 1 \
+            --certificate-common-name 'Far Cooler CI (throwaway)'
           npx expo prebuild --platform ios --clean
           node scripts/lap.mjs prebuild
       - name: Build for the Simulator
@@ -429,13 +428,12 @@ jobs:
       - name: Build the release APK
         id: apk
         run: |
-          # As the Simulator job: until the owner commits the update-signing
-          # certificate, this never-distributed build pins a throwaway one.
-          if [ ! -f certs/certificate.pem ]; then
-            npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
-              --certificate-output-directory certs --certificate-validity-duration-years 1 \
-              --certificate-common-name 'Far Cooler CI (throwaway)'
-          fi
+          # As the Simulator job: this never-distributed build pins a throwaway
+          # update-signing certificate, not the owner's.
+          rm -rf certs
+          npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
+            --certificate-output-directory certs --certificate-validity-duration-years 1 \
+            --certificate-common-name 'Far Cooler CI (throwaway)'
           npx expo prebuild --platform android --clean --no-install
           # The template's 512 MB of metaspace is used up by the end of this build.
           android/gradlew -p android :app:assembleRelease -PreactNativeArchitectures=x86_64 '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' \
@@ -490,8 +488,7 @@ jobs:
       # A DOM page that tries to get out (ov-2046), from the installed build's pages
       # and from an update's, where Android keeps file access on. Both are tried
       # and reported even if the first fails (ov-2065). The update is signed with
-      # the throwaway key; an APK that pins another certificate can't take one,
-      # and the step then fails, saying so.
+      # the throwaway key, whose certificate this APK pins.
       - name: Page lock
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         run: |

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Make and sign a release of the app's JavaScript (ov-2007, ov-2047), on the
 // owner's machine that holds the update-signing key: one where no agents run,
-// never the update host, CI or this repository.
+// never the update host, CI or this repository. (Until that key exists, a
+// temporary one signs in GitHub: local/github-update.mjs, ov-2159.)
 //
 //   node local/sign.mjs <commit> --key <private-key.pem> --origin <host URL>
 //     [--platform android|ios] [--message "..."]
@@ -87,7 +88,7 @@ export function exportEnv(work, env = process.env) {
 
 /// Text from the export or a commit as the terminal may show it: no control
 /// character that could redraw what the owner is about to approve.
-const plain = text => String(text).replace(/[\p{Cc}\p{Cf}]/gu, '?')
+export const plain = text => String(text).replace(/[\p{Cc}\p{Cf}]/gu, '?')
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 

@@ -1,5 +1,7 @@
 # ov-2106: your Jan 6 session
 
+**Using the temporary key in GitHub (ov-2159)?** Then start with `reports/ov-2159/README.md`. It uses parts A and B here, and says what changes on Jan 6.
+
 Do the parts in order. At the end, a change to the app's JavaScript reaches your iPhone without a TestFlight build.
 **Nothing here has been done to the live domain.** The server, the upload and the app's checks ran on this computer with a
 throwaway key.

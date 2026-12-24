@@ -31,7 +31,7 @@ cpSync(resolve(app, icon), resolve(scratch, 'app', icon))
 async function prebuild(name, change = () => {}, { flag, platform = 'android', certificate = true } = {}) {
   const dir = join(scratch, name)
   mkdirSync(join(dir, 'certs'), { recursive: true })
-  for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'notify-extension.js', 'test-build.js']) copyFileSync(join(app, file), join(dir, file))
+  for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'notify-extension.js', 'test-build.js', 'update-certificate.js']) copyFileSync(join(app, file), join(dir, file))
   cpSync(join(app, 'modules'), join(dir, 'modules'), { recursive: true })
   symlinkSync(join(app, 'node_modules'), join(dir, 'node_modules'))
   if (certificate) writeFileSync(join(dir, 'certs/certificate.pem'), 'not read by prebuild\n')

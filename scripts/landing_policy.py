@@ -43,6 +43,7 @@ SCRIPT_USERS = {
     '.github/workflows/macos-rust-soak.yml': {'wire'},  # Wire checks workflow syntax and controller capacity.
     '.github/workflows/nightly.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/native-supersede.yml': {'wire'},  # Workflow lint, capacity and the retry tests cover it; it calls only the Actions API (ov-2059).
+    '.github/workflows/native-update.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2159), never a landing.
     '.github/workflows/native.yml': {'wire'},  # Wire lints workflow syntax; the native app's jobs (ov-1945) run only in Actions, never in a landing.
     '.github/workflows/openai-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/perf.yml': {'wire'},  # Wire lints workflow syntax; the measurements run only in Actions on main and judge against stored baselines, never in a landing.

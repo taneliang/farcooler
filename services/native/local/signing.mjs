@@ -31,7 +31,8 @@ const TYPES = { '.hbc': 'application/javascript', '.bundle': 'application/javasc
 /// The manifest expo-updates reads for the update exported to `root`, its
 /// asset URLs under `origin` (the host's public address, fixed at signing
 /// because the signature covers them); null when it has no `platform` build.
-export function buildManifest(root, platform, runtime, origin) {
+/// `commit`, when given, says inside what is signed which commit it came from.
+export function buildManifest(root, platform, runtime, origin, commit) {
   const metadata = JSON.parse(readFileSync(join(root, 'metadata.json'), 'utf8'))
   const files = metadata.fileMetadata?.[platform]
   if (!files) return null
@@ -59,7 +60,7 @@ export function buildManifest(root, platform, runtime, origin) {
     // is an unsigned header, and a key here is what it can filter on, which would let
     // the server force a downgrade.
     metadata: {},
-    extra: { expoClient: published.expoClient },
+    extra: { expoClient: published.expoClient, ...(commit ? { commit } : {}) },
   }
 }
 

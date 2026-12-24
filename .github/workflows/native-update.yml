@@ -1,0 +1,170 @@
+# A signed update for the iPhone app, with no Mac (ov-2159). The owner starts it
+# by hand, from main, and approves what it signs. It is for the weeks until the
+# owner's own key replaces the temporary one: then the certificate on main is
+# no longer named temporary, and every run here is refused.
+# reports/ov-2159/README.md has the owner's steps and how to stop.
+#
+#   commit   picks the commit: the one asked for, or the newest CI passed
+#   export   builds the app's JavaScript. Hundreds of packages' code runs here, so
+#            this job has no secret, and no job believes what it says (ov-1953, U-1)
+#   check    refuses an update no uploaded build could run, and writes on the run's
+#            page what the owner is asked to approve
+#   sign     waits for the owner. Then, on a machine where no package was ever
+#            installed, signs the very file `check` read, and uploads it
+#
+# The `if:` on each job can't tell the owner from an agent that holds the owner's
+# GitHub login. The `update-signing` environment can: it is for main alone, waits
+# for the owner's approval, and alone holds the key and the bucket's token.
+name: App update
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit to send. Leave it empty for the newest on main that CI passed.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# A new run replaces one still waiting for approval.
+concurrency:
+  group: native-update
+  cancel-in-progress: true
+
+jobs:
+  commit:
+    name: Which commit?
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ steps.pick.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: On main, CI green, temporary certificate
+        id: pick
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node services/native/local/github-update.mjs commit
+
+  export:
+    name: Export the update
+    needs: commit
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FARCOOLER_CHANNEL: canary
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.commit.outputs.commit }}
+          persist-credentials: false
+          # scripts/version.sh reads tags and the commit count.
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat rust-toolchain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      # The core's wasm, as testflight.yml builds it for the app itself.
+      - run: crates/web/test-module.sh "$RUNNER_TEMP/fcweb"
+      - run: node services/native/scripts/core-module.mjs --from "$RUNNER_TEMP/fcweb"
+      - run: ../../scripts/npm-retry.sh npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: services/native
+      - run: node local/publish.mjs --platform ios --origin https://updates.farcooler.com --store "$RUNNER_TEMP/store"
+        working-directory: services/native
+      - run: node services/native/local/github-update.mjs pack
+        env:
+          STORE: ${{ runner.temp }}/store
+          EXPORT: ${{ runner.temp }}/export.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-update-export
+          path: ${{ runner.temp }}/export.json
+          if-no-files-found: error
+          # As long as GitHub lets a run wait for its approval.
+          retention-days: 30
+
+  check:
+    name: What would be signed
+    needs: [commit, export]
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha256: ${{ steps.check.outputs.sha256 }}
+      title: ${{ steps.check.outputs.title }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-update-export
+          path: ${{ runner.temp }}/export
+      - name: For a build TestFlight has, and newer than the last update
+        id: check
+        env:
+          COMMIT: ${{ needs.commit.outputs.commit }}
+          EXPORT: ${{ runner.temp }}/export/export.json
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node services/native/local/github-update.mjs check
+
+  sign:
+    # The approval's own page shows this name.
+    name: Sign ${{ needs.check.outputs.title }}
+    needs: [commit, check]
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: update-signing
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-update-export
+          path: ${{ runner.temp }}/export
+      - name: Sign
+        id: sign
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          COMMIT: ${{ needs.commit.outputs.commit }}
+          EXPORT: ${{ runner.temp }}/export/export.json
+          SHA256: ${{ needs.check.outputs.sha256 }}
+          OUT: ${{ runner.temp }}/signed
+          # To read main's certificate as it is now. It can only read the repository.
+          GITHUB_TOKEN: ${{ github.token }}
+          APP_UPDATE_KEY: ${{ secrets.APP_UPDATE_KEY }}
+        run: node services/native/local/github-update.mjs sign
+      - name: Upload
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          DIR: ${{ steps.sign.outputs.dir }}
+          APP_UPDATE_R2_ACCOUNT_ID: ${{ secrets.APP_UPDATE_R2_ACCOUNT_ID }}
+          APP_UPDATE_R2_KEY_ID: ${{ secrets.APP_UPDATE_R2_KEY_ID }}
+          APP_UPDATE_R2_SECRET: ${{ secrets.APP_UPDATE_R2_SECRET }}
+        run: node services/native/local/github-update.mjs upload

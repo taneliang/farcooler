@@ -26,7 +26,8 @@
 # canary-mac.yml signs on: only the iOS 27.1 SDK fills iPhone Duo (ov-2098).
 # It is the normal build, never the test build (test-build.js, ov-2044), and it
 # takes no over-the-air updates until the owner commits a certificate
-# (app.config.js, ov-2007): update signing stays off CI.
+# (app.config.js, ov-2007). The last job records the build's runtime, for
+# native-update.yml, which signs an update only for a build Apple has (ov-2159).
 name: TestFlight
 
 # scripts/ci-runner-retry.py reads `upload` here: the API lists no run's inputs.
@@ -111,6 +112,7 @@ jobs:
       queue: max
     outputs:
       build: ${{ steps.number.outputs.build }}
+      runtime: ${{ steps.archive.outputs.runtime }}
     defaults:
       run:
         working-directory: services/native
@@ -173,13 +175,16 @@ jobs:
             /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" -c "Set :CFBundleShortVersionString $VERSION" "$plist"
           done
       - name: Archive, unsigned
+        id: archive
         run: |
           xcodebuild -workspace ios/FarCooler.xcworkspace -scheme FarCooler -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" -archivePath "$RUNNER_TEMP/FarCooler.xcarchive" \
             CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO archive > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
             || { grep -nE 'error:|ARCHIVE FAILED' "$RUNNER_TEMP/xcodebuild.log" | tail -40; tail -40 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
           # The runtime an update must be made for: local/sign.mjs shows the same one, or the phone never takes it (ov-2106).
-          echo "Runtime: \`$(cat "$RUNNER_TEMP/FarCooler.xcarchive/Products/Applications/FarCooler.app/EXUpdates.bundle/fingerprint")\`" >> "$GITHUB_STEP_SUMMARY"
+          runtime=$(cat "$RUNNER_TEMP/FarCooler.xcarchive/Products/Applications/FarCooler.app/EXUpdates.bundle/fingerprint")
+          echo "Runtime: \`$runtime\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
           # A tar: an artifact keeps neither links nor modes.
           tar -cf "$RUNNER_TEMP/archive.tar" -C "$RUNNER_TEMP" FarCooler.xcarchive
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -220,3 +225,33 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BUILD: ${{ needs.archive.outputs.build }}
         run: services/native/scripts/testflight-sign.sh "$RUNNER_TEMP/unsigned/archive.tar" "$BUILD"
+
+  # Apple has the build: leave its runtime where native-update.yml looks (ov-2159).
+  # The name is the record, kept as long as Apple keeps the build, 90 days.
+  record:
+    name: Record the build
+    needs: [archive, sign]
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Which updates it takes
+        env:
+          BUILD: ${{ needs.archive.outputs.build }}
+          RUNTIME: ${{ needs.archive.outputs.runtime }}
+        run: |
+          [[ $RUNTIME =~ ^[0-9a-f]{40}$ ]]
+          echo "$BUILD" > "$RUNNER_TEMP/build.txt"
+          node services/native/local/github-update.mjs certificate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: testflight-ios-${{ needs.archive.outputs.runtime }}
+          path: ${{ runner.temp }}/build.txt
+          if-no-files-found: error
+          retention-days: 90

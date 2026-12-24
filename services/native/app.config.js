@@ -5,9 +5,10 @@
 // cleartext HTTP that needs (ov-2049). On an iPhone it asks for canary's passkeys
 // alone (ov-2053). The fingerprint covers all of them, so a test build's updates
 // never reach the real app.
-const { existsSync } = require('fs')
+const { existsSync, readFileSync } = require('fs')
 const { resolve } = require('path')
 const { on, ORIGIN, PACKAGE, SCHEME } = require('./test-build')
+const { mark, mayPin } = require('./update-certificate')
 
 const cleartext = plugin => Array.isArray(plugin) && plugin[0] === 'expo-build-properties'
   ? [plugin[0], { ...plugin[1], android: { ...plugin[1].android, usesCleartextTraffic: true } }]
@@ -31,10 +32,14 @@ const app = config => on() ? {
 
 /// A build that has no certificate to pin takes no updates at all (ov-2067):
 /// until the owner commits certs/certificate.pem (README.md), a TestFlight
-/// build runs only the JavaScript it was built with.
-const updates = ({ updates: { codeSigningCertificate, codeSigningMetadata, ...rest }, ...config }) => ({
-  ...config,
-  updates: existsSync(resolve(__dirname, codeSigningCertificate)) ? { ...rest, codeSigningCertificate, codeSigningMetadata } : { ...rest, enabled: false },
-})
+/// build runs only the JavaScript it was built with. So does any app but canary
+/// while that certificate is the temporary one (update-certificate.js, ov-2159).
+/// The certificate's hash is in the config so that another one is another runtime.
+const updates = ({ updates: { codeSigningCertificate, codeSigningMetadata, ...rest }, ...config }) => {
+  const file = resolve(__dirname, codeSigningCertificate)
+  const pem = existsSync(file) ? readFileSync(file, 'utf8') : null
+  if (!pem || !mayPin(pem, config.ios.bundleIdentifier)) return { ...config, updates: { ...rest, enabled: false } }
+  return { ...config, extra: { ...config.extra, updateCertificate: mark(pem) }, updates: { ...rest, codeSigningCertificate, codeSigningMetadata } }
+}
 
 module.exports = ({ config }) => updates(app(config))

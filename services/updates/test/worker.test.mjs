@@ -13,17 +13,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 
-import { convertV4MiniflareOptions, Miniflare } from 'miniflare'
-
 import { readMultipart } from '../../native/local/protocol.mjs'
 import { sha256 } from '../../native/local/server.mjs'
 import { signUpdate, updateFor } from '../../native/local/signing.mjs'
 import { BUCKET, plan, upload } from '../../native/local/upload.mjs'
 import worker from '../src/index.mjs'
+import { here, KEY, startHost } from './host.mjs'
 
-const here = resolve(import.meta.dirname, '..')
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-host-'))
-const KEY = { id: 'throwawayid', secret: 'throwawaysecret' }
 
 function keyAndCertificate(name) {
   const [key, certificate] = ['key', 'certificate'].map(what => join(scratch, `${name}-${what}.pem`))
@@ -35,16 +32,7 @@ const owner = keyAndCertificate('owner')
 const stranger = keyAndCertificate('stranger')
 
 let mf, host, bucket, endpoint
-before(async () => {
-  execFileSync(process.execPath, [join(here, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--dry-run', '--outdir', join(scratch, 'built')], { cwd: here, stdio: 'ignore', env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } })
-  mf = new Miniflare(convertV4MiniflareOptions({
-    modules: true, modulesRoot: join(scratch, 'built'), scriptPath: join(scratch, 'built/index.js'), compatibilityDate: '2026-01-15', host: '127.0.0.1', port: 0,
-    r2Buckets: { UPDATES: { id: BUCKET, s3Credentials: { accessKeyId: KEY.id, secretAccessKey: KEY.secret } } },
-  }))
-  host = (await mf.ready).origin
-  bucket = await mf.getR2Bucket('UPDATES')
-  endpoint = `${host}/cdn-cgi/local/r2/s3`
-})
+before(async () => { ({ mf, host, bucket, endpoint } = await startHost(scratch)) })
 after(async () => {
   await mf?.dispose()
   rmSync(scratch, { recursive: true, force: true })

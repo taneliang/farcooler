@@ -400,6 +400,16 @@ Nothing signed says "there is no newer update", so a server can hold one back.
 A build with no certificate to pin takes no updates, says so, and never warns.
 `src/updates.ts` holds the rules.
 
+### Until Jan 6, 2027: a temporary key in GitHub (ov-2159)
+
+The rules below are for the owner's own key. Until it exists, updates are
+signed by a temporary one in GitHub's `update-signing` environment, by
+`.github/workflows/native-update.yml`, each after the owner's approval. Its
+certificate is named temporary and ends after 30 days, and only the canary app
+pins it (`update-certificate.js`). Once the owner's own certificate is on
+`main`, that workflow refuses every run. `reports/ov-2159/README.md` has the
+steps, how to stop at once, and how the swap goes.
+
 ### Where the key lives
 
 - **The private key** (`private-key.pem`) stays on the owner's own machine,
@@ -417,12 +427,12 @@ A build with no certificate to pin takes no updates, says so, and never warns.
   header. Someone who controls the host can stop updates or serve old ones,
   but can't make the app run code the owner didn't sign. A test checks the
   server imports no signing code.
-- **Not in CI secrets** either. A key CI could read would be as easy to
+- **Not in CI secrets** either, but for the temporary key above. A key CI could read would be as easy to
   reach as the deploy itself (S-1, ov-1922 question 4). Releases are signed
   by hand, on the owner's machine.
 - **The certificate** (`certs/certificate.pem`) is public and committed. Each
-  build pins the certificate it was built with. Until the owner commits theirs,
-  CI's never-distributed Simulator build generates a throwaway one.
+  build pins the certificate it was built with. CI's never-distributed test
+  builds pin a throwaway one instead.
 
 ### How a release signs
 

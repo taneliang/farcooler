@@ -8,6 +8,8 @@ job that reads `secrets.*` names the GitHub environment its secrets live in,
     release  signing certificates, Apple, App Store, Play and Sparkle keys
     deploy   the Cloudflare token and account, and nothing else
     updates  the app update server's own Cloudflare token and account (ov-2106)
+    update-signing  the app's temporary update key, and the token of the bucket
+             its updates go in (ov-2159)
 
 so the owner can move every secret into those environments, limit them to main
 and release tags, and delete the repo-level copies (the other half, the
@@ -56,14 +58,15 @@ spec.loader.exec_module(proto)
 
 DEPLOY_SECRETS = {"CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"}
 UPDATES_SECRETS = {"UPDATES_CLOUDFLARE_API_TOKEN", "UPDATES_CLOUDFLARE_ACCOUNT_ID"}
-ENVIRONMENTS = ("release", "deploy", "updates")
+UPDATE_SIGNING_SECRETS = {"APP_UPDATE_KEY", "APP_UPDATE_R2_ACCOUNT_ID", "APP_UPDATE_R2_KEY_ID", "APP_UPDATE_R2_SECRET"}
+ENVIRONMENTS = ("release", "deploy", "updates", "update-signing")
 # Branch pushes that may reach a secret: main only. Its environments' branch
 # policy lets nothing else in.
 PROTECTED_BRANCHES = {"main"}
 
-# Read only by a run the owner started, on main (ov-2067, ov-2106).
+# Read only by a run the owner started, on main (ov-2067, ov-2106, ov-2159).
 # GitHub reads a secret's name in any case, and `*` is the whole context.
-BY_HAND = re.compile(r"APP_STORE_|IOS_CERTIFICATE|UPDATES_|\*", re.IGNORECASE)
+BY_HAND = re.compile(r"APP_STORE_|IOS_CERTIFICATE|UPDATES_|APP_UPDATE_|\*", re.IGNORECASE)
 OWNERS_RUN = ("github.ref == 'refs/heads/main' && github.actor == github.repository_owner && "
               "(github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]')")
 OWNER_ON_MAIN = re.compile(r"\$\{\{ " + re.escape(OWNERS_RUN) + r"( && [^|]*)? \}\}")
@@ -101,6 +104,8 @@ def secrets_read(text):
 def wanted_environment(names):
     if names and names <= UPDATES_SECRETS:
         return "updates"
+    if names and names <= UPDATE_SIGNING_SECRETS:
+        return "update-signing"
     return "deploy" if names and names <= DEPLOY_SECRETS else "release"
 
 
@@ -287,6 +292,11 @@ def self_test():
           ["must ask for main"])
     check({"a.yml": mine.replace("github.ref == 'refs/heads/main' && ", "")}, ["must ask for main"])
     check({"a.yml": mine.replace("github.ref == 'refs/heads/main' && ", "").replace("APP_STORE_KEY_P8", "app_store_key_p8")}, ["must ask for main"])
+    # The app's update key: the same, in an environment of its own.
+    update = mine.replace("APP_STORE_KEY_P8", "APP_UPDATE_KEY").replace("environment: release", "environment: update-signing")
+    check({"a.yml": update}, [])
+    check({"a.yml": update.replace("environment: update-signing", "environment: release")}, ["belongs in `update-signing`"])
+    check({"a.yml": update.replace("github.ref == 'refs/heads/main' && ", "")}, ["must ask for main"])
     for event in ("schedule", "workflow_call", "workflow_run", "pull_request"):
         check({"a.yml": mine.replace("on:\n", f"on:\n  {event}:\n")}, ["only workflow_dispatch"])
     # A job that holds a key reads no cache; one that holds none may.

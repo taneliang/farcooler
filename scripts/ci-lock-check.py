@@ -66,7 +66,7 @@ def check_doc(name, doc):
 
 
 SECRET = re.compile(r"secrets\.((?:UPDATES_)?CLOUDFLARE_API_TOKEN|CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD)")
-SIGNING = re.compile(r"secrets\.(CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD|IOS_CERTIFICATE\w*|APP_STORE_KEY_P8)")
+SIGNING = re.compile(r"secrets\.(CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD|IOS_CERTIFICATE\w*|APP_STORE_KEY_P8|APP_UPDATE_\w+)")
 INSTALL = re.compile(r"\bnpm\s+(ci|install|i)\b|\bnpx\b|\byarn\b|\bpnpm\b")
 SCRIPTY = re.compile(r"\bnpm\s+(test|run|exec)\b|\bnpx\b|\./build\.sh|\bcargo\b")
 
@@ -313,6 +313,10 @@ def self_test():
     bad = check_doc("bad", yaml.safe_load(BAD))
     assert len(bad) == 8 + 4, bad
     assert check_doc("good", yaml.safe_load(GOOD)) == [], check_doc("good", yaml.safe_load(GOOD))
+    # The app's update key (ov-2159): no package, and the scrubbed shell.
+    update = yaml.safe_load(BAD.replace("CLOUDFLARE_API_TOKEN", "APP_UPDATE_KEY").replace("CANARY_SPARKLE_KEY", "APP_UPDATE_KEY"))
+    found = check_doc("update", {"jobs": {"d": update["jobs"]["d"]}})
+    assert len(found) == 3 and "installs or fetches packages" in found[0] and all("scrubbed shell" in f for f in found[1:]), found
     swapped = GOOD.replace("--noprofile --norc -p -eo", "-p --noprofile --norc -eo")
     sw = check_doc("swapped", yaml.safe_load(swapped))
     assert len(sw) == 1 and "fails on a trivial script" in sw[0], sw
