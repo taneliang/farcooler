@@ -310,13 +310,17 @@ owner's runner files each as a ticket (`crates/daemon/src/crash_reports.rs`).
 - **Where it goes:** the runner the owner's passkey pinned, over the session the
   app already has, when it connects (`src/faults/send.ts`). The core first asks
   that runner whose this phone is, and sends nothing to a runner that is someone
-  else's. Signing out forgets them all.
+  else's. An error that keeps happening is one call a connection.
+- **Whose they are:** the account signed in. Signing out forgets them all, and so
+  does another account signing in after a sign-in that ended by itself
+  (`src/account/native.ts`). The same account finds its own again.
 - **An answer lost on the way:** each send has an id the phone keeps until the
   runner answers, and the runner counts an id once. Only `invalid-argument` drops
   a report for good; after a timeout or anything else it waits for the next
   connection.
 - **A failed screen** shows a sentence, Try Again and a way out
-  (`src/faults/Held.tsx`); a DOM page that fails does so through
+  (`src/faults/Held.tsx`). Try Again is filled only where nothing is docked
+  beside it: the window has one filled button. A DOM page that fails does so through
   `src/dom/locked-page.tsx`. A new screen in the stack has this already.
 - **Account** lists each one, how often it happened, and whether it was sent.
 

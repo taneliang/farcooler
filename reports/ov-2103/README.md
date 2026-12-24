@@ -17,7 +17,8 @@ release build, and Hermes's real stacks.
 - The phone keeps up to 10 items in its keychain. Each has a count.
 - They go when the app connects to the runner the owner's passkey pinned. A new
   one goes at once if a connection is open. A repeat of a sent one waits for the
-  next connection, so an error in a loop isn't a call each time.
+  next connection, so an error in a loop isn't a call each time, even when it
+  happens again during its own call.
 - If the runner's answer is lost, the phone sends the same report again under the
   same id, and the runner counts it once. A timeout never drops a report.
 - The runner files each as a ticket on Far Cooler's own board, and Account names
@@ -30,6 +31,8 @@ release build, and Hermes's real stacks.
 | ![](shots/board-light.png) | ![](shots/orchestrator-dark.png) | ![](shots/account-light.png) | ![](shots/app.png) |
 
 A docked orchestrator that fails leaves the page beside it alone: [docked](shots/docked.png).
+Beside the docked orchestrator, a failed page's Try Again isn't filled, so the
+window keeps one filled button: [wide](shots/board-1280-light.png).
 
 ## For the security review
 
@@ -45,8 +48,13 @@ A docked orchestrator that fails leaves the page beside it alone: [docked](shots
   An address opened from a link is never sent one.
 - **A DOM page** can tell the app only a class and some numbers.
 - **On the phone:** the keychain, this device only, in no backup. Crashes not yet
-  read by the app's JavaScript wait in its preferences, as signatures. Signing
-  out forgets the kept items, but not a crash iOS tells the app of later.
+  read by the app's JavaScript wait in its preferences, as signatures.
+- **Two accounts on one phone:** what is kept belongs to the account signed in.
+  Signing out drops it, and so does another account signing in after the relay
+  ended the first one's sign-in, waiting crashes included. One gap: a crash iOS
+  tells the app of only after the other account signed in goes to that one's
+  runner, since a crash doesn't say whose it was. It holds code offsets and
+  versions, as every report does.
 
 ## What was checked
 
@@ -58,7 +66,10 @@ A docked orchestrator that fails leaves the page beside it alone: [docked](shots
   crash with a marker in every private field; none got through. The MetricKit
   subscriber was only type-checked, against stand-in declarations.
 - `scripts/failed-screen-shots.mjs` breaks the Board, the orchestrator and the
-  app in Chromium, in light and dark.
+  app in Chromium, in light and dark, and checks that a window beside the docked
+  orchestrator has one filled button at 768, 1024 and 1280 px.
+- A test signs one account in, ends its sign-in with a 401 and signs in another,
+  over the app's own wiring: nothing of the first is sent or listed.
 
 ## On a phone
 
@@ -88,6 +99,13 @@ over-the-air update. Then:
 > **Constraints:** use `src/faults/`'s log and sender. The new fields are
 > additive and behind their own capability.
 
-Smaller gaps, each its own ticket if wanted: Android's native crashes
+Left as it is: JavaScript errors of one class share a ticket, and the runner adds
+at most three places a day to one. A place past that is counted, and its offsets
+are added only if it happens again on a later day. That cap is ov-797's, and the
+count still shows there is more.
+
+Smaller gaps, each its own ticket if wanted: a docked window whose Needs you
+page failed still shows the orchestrator's question as one line, as if that page
+had it open; Android's native crashes
 (`ApplicationExitInfo`), a web view iOS kills, and errors inside a DOM page that
 don't stop it from drawing.

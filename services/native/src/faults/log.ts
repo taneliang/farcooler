@@ -3,6 +3,11 @@
 /// again is one item with a count. At most `LIMIT`; the ones already sent go
 /// first.
 ///
+/// They are one account's: the one signed in, or the last that was. Another
+/// signing in here drops them (`claim`), so its runner is never sent them and its
+/// Account screen never lists them. A sign-in can end without a sign-out, when
+/// the relay refuses its token (account/relay.ts).
+///
 /// No React Native imports: the Node tests run it. native.ts has the platform's
 /// half.
 
@@ -43,17 +48,22 @@ export const keyOf = ({ frames, ...rest }: Report): string =>
   JSON.stringify([rest.kind, rest.exception_name, rest.exception_type, rest.exception_code, rest.signal, rest.screen, rest.app_version, rest.app_build, ...frames.map(f => [f.binary, f.offset])])
 
 const time = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
-function parsed(text: string | null): Item[] {
+function parsed(text: string | null): { account: string | null; items: Item[] } {
   try {
-    const all: unknown = JSON.parse(text ?? '[]')
-    return Array.isArray(all) ? all.filter((i): i is Item => Array.isArray(i?.report?.frames) && time(i.times) && time(i.sent) && time(i.at)) : []
+    const { account, items } = JSON.parse(text ?? '{}') as { account?: unknown; items?: unknown }
+    return {
+      account: typeof account === 'string' ? account : null,
+      items: Array.isArray(items) ? items.filter((i): i is Item => Array.isArray(i?.report?.frames) && time(i.times) && time(i.sent) && time(i.at)) : [],
+    }
   } catch {
-    return []
+    return { account: null, items: [] }
   }
 }
 
 export class FaultLog {
   private now: readonly Item[] = []
+  /// Whose they are, by the account's id; null for no one's yet, from before any sign-in or after a sign-out.
+  private account: string | null = null
   private read = false
   private readonly listeners = new Set<() => void>()
 
@@ -65,9 +75,27 @@ export class FaultLog {
     let text: string | null
     try { text = this.kept.get(KEY) } catch { return }
     this.read = true
+    const kept = parsed(text)
+    if (this.account !== null && kept.account !== null && kept.account !== this.account) {
+      // Claimed by another account before the store could be read. The early ones may be from before that too.
+      this.now = []
+      return this.write()
+    }
+    this.account ??= kept.account
     const early = this.now
-    this.now = parsed(text)
+    this.now = kept.items
     for (const { report, times } of early) this.put(report, times)
+  }
+
+  /// `account` is signed in: they are its from here on. Another account's are dropped, and this answers whether they were.
+  claim(account: string): boolean {
+    this.load()
+    if (this.account === account) return false
+    const others = this.account !== null
+    if (others) this.now = []
+    this.account = account
+    this.save()
+    return others
   }
 
   /// Oldest first; the same list until it changes.
@@ -129,13 +157,18 @@ export class FaultLog {
   /// Signing out: another account's runner is never sent this one's.
   forget(): void {
     this.now = []
+    this.account = null
     this.read = true
     this.save()
   }
 
-  private save(): void {
+  private write(): void {
     // Kept in memory if the store refuses. What it holds and this hasn't read is never written over.
-    try { if (this.read) this.kept.set(KEY, JSON.stringify(this.now)) } catch {}
+    try { if (this.read) this.kept.set(KEY, JSON.stringify({ account: this.account, items: this.now })) } catch {}
+  }
+
+  private save(): void {
+    this.write()
     for (const listener of [...this.listeners]) listener()
   }
 }

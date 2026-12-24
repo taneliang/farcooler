@@ -398,7 +398,7 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
                 screenLayout={({ children, route, navigation }) => <>
                   <HeadHeight onHeight={setHeadHeight} />
                   <UnderHeader scrolls={SCROLLS.has(route.name)}>
-                    <Held screen={route.name} back={wayBack(navigation, route.name, words)} under={SCROLLS.has(route.name)}>
+                    <Held screen={route.name} back={wayBack(navigation, route.name, words)} under={SCROLLS.has(route.name)} docked={dock !== null}>
                       {OFFERS.has(route.name) ? <KeyOffer phone={phone} current={at} source={source} onRenew={renewOther}>{children}</KeyOffer> : children}
                     </Held>
                   </UnderHeader>
@@ -444,7 +444,7 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
             </NavigationContainer>
           }
           pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'} left={edges.pane.left} right={edges.pane.right}>
-            <Held screen="Orchestrator" back={dock === null ? { title: `Go to ${words.screens.needs}`, press: () => go('Needs') } : undefined}>{pane}</Held>
+            <Held screen="Orchestrator" back={dock === null ? { title: `Go to ${words.screens.needs}`, press: () => go('Needs') } : undefined} docked={dock !== null}>{pane}</Held>
           </Pane>} />
       </AppLayout.Provider></Connection>
       <StatusBar style="auto" />

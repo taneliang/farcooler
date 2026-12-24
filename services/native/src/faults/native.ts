@@ -66,6 +66,20 @@ function takeCrashes(): void {
   } catch {}
 }
 
+/// The crashes the device module still holds go too: whose they are is not known.
+function dropCrashes(): void {
+  try { FcDevice.forgetCrashes?.((JSON.parse(FcDevice.crashes?.() ?? '[]') as unknown[]).length) } catch {}
+}
+/// `account` is signed in (account/native.ts). What another left here, its sign-in ended without a sign-out, is never sent to this one's runner.
+export function faultsOf(account: string): void {
+  if (faults.claim(account)) dropCrashes()
+}
+/// Signing out.
+export function forgetFaults(): void {
+  faults.forget()
+  dropCrashes()
+}
+
 interface Globals {
   ErrorUtils?: { getGlobalHandler(): (error: unknown, fatal?: boolean) => void; setGlobalHandler(handler: (error: unknown, fatal?: boolean) => void): void }
   HermesInternal?: { enablePromiseRejectionTracker?(options: { allRejections: boolean; onUnhandled(id: number, error: unknown): void }): void }

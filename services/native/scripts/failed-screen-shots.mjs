@@ -7,6 +7,8 @@
 //   navigation is still there, and Try Again draws it once it can;
 // - the orchestrator fails: a phone's leads to Needs you, and a docked one
 //   leaves the page beside it as it was;
+// - docked, a failed page or pane fills no button, as a question in the other
+//   may have the window's one filled one (ov-1751); a phone's Try Again is filled;
 // - the app fails: a sentence and Try Again, which starts it again;
 // - Account lists each once, with how often, and none of its message.
 //
@@ -54,6 +56,14 @@ async function open(width, height, colorScheme = 'light') {
 const breaks = (page, id) => page.evaluate(broken => { window.__broken = broken }, id)
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`) })
 const failed = page => page.getByTestId('screen-failed')
+/// How many of the buttons that can be pressed are filled, and whether Try Again is one: filled is the accent, as a phone's Try Again is.
+const accents = {}
+async function fills(page, scheme) {
+  const color = id => page.getByTestId(id).evaluate(el => getComputedStyle(el).backgroundColor)
+  accents[scheme] ??= await color('screen-again')
+  const filled = await page.evaluate(is => [...document.querySelectorAll('[role=button]:not([disabled])')].filter(el => el.checkVisibility() && getComputedStyle(el).backgroundColor === is).length, accents[scheme])
+  return { again: await color('screen-again') === accents[scheme], filled }
+}
 /// What is on screen says what it should, and nothing of the error.
 async function says(page, sentence) {
   await failed(page).waitFor({ timeout: 5000 })
@@ -62,12 +72,14 @@ async function says(page, sentence) {
 }
 
 try {
-  for (const scheme of ['light', 'dark']) {
+  // Light and dark side by side: neither reads the other's page.
+  await Promise.all(['light', 'dark'].map(async scheme => {
     const page = await open(390, 844, scheme)
     await breaks(page, 'board-list')
     await page.getByTestId('nav-Board').click()
     await says(page, 'Something went wrong, so this can’t be shown.')
     assert.ok(await page.getByTestId('nav-Needs').isVisible(), 'the navigation is still there')
+    assert.deepEqual(await fills(page, scheme), { again: true, filled: 1 }, 'a phone\'s one filled button')
     await shot(page, `board-${scheme}`)
     await page.getByTestId('screen-again').click()
     await says(page, 'Something went wrong')
@@ -99,7 +111,21 @@ try {
     await shot(page, `account-${scheme}`)
     await page.context().close()
     console.log(`ok   a phone, ${scheme}`)
-  }
+
+    for (const width of [768, 1024, 1280]) {
+      const docked = await open(width, 800, scheme)
+      await breaks(docked, 'board-list')
+      await docked.getByTestId('nav-Board').click()
+      await says(docked, 'Something went wrong')
+      assert.deepEqual(await fills(docked, scheme), { again: false, filled: 1 }, `${width}: the pane's question alone is filled`)
+      await shot(docked, `board-${width}-${scheme}`)
+      // Turned to a phone's width the page has the window to itself.
+      await docked.setViewportSize({ width: 390, height: 800 })
+      await docked.waitForFunction(is => getComputedStyle(document.querySelector('[data-testid=screen-again]')).backgroundColor === is, accents[scheme], { timeout: 5000 })
+      await docked.context().close()
+    }
+    console.log(`ok   a page beside the docked pane, ${scheme}`)
+  }))
 
   const wide = await open(1280, 800)
   await breaks(wide, 'pane')
@@ -107,6 +133,7 @@ try {
   await wide.setViewportSize({ width: 1280, height: 800 })
   await says(wide, 'Something went wrong')
   assert.equal(await wide.getByTestId('screen-back').count(), 0, 'the page beside a docked one is the way out')
+  assert.equal((await fills(wide, 'light')).again, false)
   await shot(wide, 'docked')
   await wide.getByTestId('nav-Board').click()
   await wide.getByTestId('board-list').waitFor({ timeout: 5000 })

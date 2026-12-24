@@ -9,7 +9,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { Platform } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
-import { faults } from '../faults/native'
+import { faultsOf, forgetFaults } from '../faults/native'
 import { installPinCrypto } from '../signin/web-crypto'
 import { CANARY } from './channel'
 import { Phone } from './phone'
@@ -45,6 +45,11 @@ export const relay = new Relay({
   random: getRandomBytes,
 })
 
+/// What this phone kept of its crashes is the account's that is signed in (ov-2103): before any screen or runner hears of it.
+const own = (): void => { if (relay.account) faultsOf(relay.account.id) }
+own()
+relay.onAccount(own)
+
 let phone: Phone | null = null
 /// This phone for the account signed in, or null.
 export function phoneNow(): Phone | null {
@@ -58,7 +63,7 @@ export function phoneNow(): Phone | null {
 /// `pushToken` is where Apple reaches this phone (notices/native.ts `leaveNotices`).
 export async function signOut(pushToken: string | null): Promise<void> {
   phoneNow()?.forget()
-  faults.forget()
+  forgetFaults()
   await relay.signOut(pushToken)
 }
 

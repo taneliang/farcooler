@@ -167,6 +167,72 @@ test('what waits goes at the next connection, once, with how often it happened',
   assert.deepEqual([sent.length, heard.size], [3, 0])
 })
 
+test('an error that keeps happening during its own call is one call on a connection, and the rest goes on the next', async () => {
+  for (const before of [0, 1]) {
+    const log = new FaultLog(store(), randomUUID)
+    const { count, take } = counting()
+    const { source, core, sent } = runner(args => { log.add(board()); log.add(board()); return take(args) })
+    sendFaults(log, { core, source })
+    if (before) {
+      // One the runner had on a connection before this.
+      log.add(board())
+      source.now('live', 1)
+      await settled()
+      assert.deepEqual([sent.length, log.waiting.length], [1, 1])
+      source.now('lost', null)
+    } else log.add(board())
+    sent.length = 0
+    source.now('live', 2)
+    await settled()
+    assert.equal(sent.length, 1)
+    // A different one still goes at once, and it brings none of the first with it.
+    log.add(errorReport(new RangeError('x'), BUILD))
+    await settled()
+    assert.deepEqual(sent.map(([, , r]) => r.kind), ['screen', 'error'])
+    source.now('lost', null)
+    source.now('live', 3)
+    await settled()
+    assert.deepEqual(sent.slice(2).map(([, link, r]) => [link, r.kind, r.times]), [[3, 'screen', 4]])
+    assert.equal(count(), log.items.reduce((n, item) => n + item.sent, 0))
+  }
+})
+
+test('one that recurs while an unanswered send is settled goes once more, and no further', async () => {
+  const log = new FaultLog(store(), randomUUID)
+  log.add(board())
+  log.begin(log.items[0])
+  const { source, core, sent } = runner(() => { log.add(board()); return { count: 1, task: '' } })
+  sendFaults(log, { core, source })
+  source.now('live', 1)
+  await settled()
+  assert.deepEqual([sent.map(([, , r]) => r.times), log.waiting.length], [[1, 1], 1])
+})
+
+test('what is kept is one account\'s: the same one finds it again, and another drops it', () => {
+  const phone = store()
+  const log = new FaultLog(phone, randomUUID)
+  log.add(board())
+  assert.equal(log.claim('a'), false, 'from before any sign-in, it is the first account\'s')
+  assert.deepEqual([log.claim('a'), new FaultLog(phone, randomUUID).claim('a'), log.items.length], [false, false, 1])
+
+  // The store can't be read yet as the other signs in: nothing kept is written over, then none of it is taken.
+  phone.locked = true
+  const next = new FaultLog(phone, randomUUID)
+  next.add(errorReport(new Error('x'), BUILD))
+  next.claim('b')
+  phone.locked = false
+  assert.deepEqual(next.items, [])
+  assert.doesNotMatch(phone.kept.get('faults'), /Board/)
+
+  const last = new FaultLog(phone, randomUUID)
+  last.add(board())
+  assert.equal(last.claim('c'), true)
+  assert.deepEqual([last.items.length, new FaultLog(phone, randomUUID).items.length], [0, 0])
+  last.add(board())
+  last.forget()
+  assert.equal(last.claim('a'), false, 'signed out, they are no one\'s')
+})
+
 test('a runner that isn\'t the owner\'s, or is too old, takes none and they are kept', async () => {
   for (const no of [refusal('refused', 'not-yours'), refusal('refused', 'capability-unsupported'), refusal('closed'), refusal('timed_out'), refusal('protocol'), new Error('the core didn\'t answer linkCrash in 30000 ms')]) {
     const log = new FaultLog(store(), randomUUID)
@@ -292,10 +358,14 @@ globalThis.HermesInternal = { enablePromiseRejectionTracker: options => { phone.
 const STANDS = {
   'react-native': `export const Platform = { OS: 'ios', Version: '26.1', isPad: false }`,
   'expo-application': `export const nativeApplicationVersion = '0.0.1'; export const nativeBuildVersion = '1093'`,
-  'expo-crypto': `export { randomUUID } from 'node:crypto'`,
+  'expo-crypto': `
+    import { randomBytes } from 'node:crypto'
+    export { randomUUID } from 'node:crypto'
+    export const getRandomBytes = n => new Uint8Array(randomBytes(n))`,
+  'expo-web-browser': `export const openAuthSessionAsync = async (url, to) => ({ type: 'success', url: to + '?code=c&state=' + new URL(url).searchParams.get('state') })`,
   'expo-updates': `export const isEnabled = true, isEmbeddedLaunch = false, updateId = '3f2a1b2c-0000-4000-8000-000000000000'`,
   'expo-secure-store': `
-    export const AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY = 1
+    export const AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY = 1, WHEN_UNLOCKED_THIS_DEVICE_ONLY = 2
     export const getItem = key => phone.kept.get(key) ?? null
     export const setItem = (key, value) => { phone.kept.set(key, value) }`,
   '../../modules/fc-device': `export const FcDevice = {
@@ -304,7 +374,7 @@ const STANDS = {
   }`,
 }
 registerHooks({
-  resolve: (specifier, context, next) => Object.hasOwn(STANDS, specifier) && context.parentURL?.endsWith('/src/faults/native.ts')
+  resolve: (specifier, context, next) => Object.hasOwn(STANDS, specifier) && /\/src\/(faults|account)\/native\.ts$/.test(context.parentURL ?? '')
     ? { url: `data:text/javascript,${encodeURIComponent(`const phone = globalThis.__fcPhone\n${STANDS[specifier]}`)}`, format: 'module', shortCircuit: true }
     : next(specifier, context),
 })
@@ -334,6 +404,49 @@ test('the app keeps a crash from the launch before, an error and a rejection, an
   for (const heard of phone.told) heard()
   assert.deepEqual(faults.items.map(i => i.report.exception_name), ['RCTFatalException'])
   assert.doesNotMatch(JSON.stringify([...phone.kept]), /SENTINEL/)
+})
+
+test('another account signing in after the first\'s sign-in ended is sent and shown none of the first\'s', async t => {
+  const { faults } = await import('../src/faults/native.ts')
+  const { relay, signOut } = await import('../src/account/native.ts')
+  faults.forget()
+  // The relay: `user` signs in, and every token and refresh of it is refused once `ended`.
+  let user = 'a'
+  let ended = false
+  t.mock.method(globalThis, 'fetch', async url => {
+    const signsIn = url.endsWith('/auth/token')
+    return { status: ended && !signsIn ? 401 : 200, json: async () => signsIn ? { accessToken: 'A', refreshToken: 'R', userId: user, email: '' } : {} }
+  })
+  const signIn = async who => { user = who; ended = false; await relay.signIn() }
+  const end = async () => { ended = true; await relay.call('directory/me', {}); assert.equal(relay.account, null) }
+
+  await signIn('a')
+  phone.handler(thrown('TypeError', 'SENTINEL', HERMES), false)
+  await end()
+  assert.equal(faults.items.length, 1)
+  await signIn('a')
+  assert.equal(faults.items.length, 1, 'the same account finds its own')
+  await end()
+
+  // One more waits in the device module, which the app hasn't been told of.
+  phone.crashes.push(fixture('signature.json'))
+  await signIn('b')
+  assert.deepEqual([faults.items.length, phone.crashes.length], [0, 0])
+  const { source, core, sent } = runner()
+  const stop = sendFaults(faults, { core, source })
+  source.now('live', 1)
+  for (const heard of phone.told) heard()
+  await settled()
+  assert.deepEqual([sent, faults.items], [[], []])
+  // B's own goes.
+  phone.handler(new RangeError('x'), false)
+  await settled()
+  assert.deepEqual(sent.map(([, , r]) => r.exception_name), ['RangeError'])
+  stop()
+
+  phone.crashes.push(fixture('signature.json'))
+  await signOut(null)
+  assert.deepEqual([faults.items.length, phone.crashes.length], [0, 0])
 })
 
 test('it starts before the rest of the app, whose own first lines can fail', () => {

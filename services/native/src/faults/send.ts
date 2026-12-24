@@ -7,15 +7,16 @@
 ///
 /// Everything waiting goes when a connection opens. While it stays open a new
 /// one goes at once; one the runner has had already waits for the next
-/// connection, so an error in a loop isn't a call each time round.
+/// connection, so an error in a loop isn't a call each time round, not even one
+/// that happens again during its own call.
 ///
 /// An answer can be lost after the runner counted the report. So a send keeps its
 /// id until it is answered (log.ts `begin`), and the runner counts an id once.
 ///
-/// Only type imports: the Node tests run it.
+/// No React Native imports: the Node tests run it.
 
 import type { SourceStatus } from '../runner/source'
-import type { FaultLog, Item } from './log'
+import { type FaultLog, type Item, keyOf } from './log'
 
 export interface SendDeps {
   core: { call(call: 'linkCrash', arg: string): Promise<string> }
@@ -27,24 +28,36 @@ const TICKET = /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i
 
 /// Returns what stops it.
 export function sendFaults(log: FaultLog, { core, source }: SendDeps): () => void {
-  /// The connection everything waiting has gone to, and the one that would take no more.
-  let flushed = -1
+  /// The connection in use, what was waiting when it opened, and what it has been told of; and the one that would take no more.
+  let opened = -1
+  let due = new Set<string>()
+  let told = new Set<string>()
   let ended = -1
   let busy = false
   let over = false
 
-  const next = (link: number): Item | undefined => log.waiting.find(item => item.sent === 0 || flushed !== link)
+  const next = (): Item | undefined => log.waiting.find(item => {
+    const key = keyOf(item.report)
+    return !told.has(key) && (item.sent === 0 || due.has(key))
+  })
 
   const run = async (): Promise<void> => {
     const { link } = source
     if (busy || over || link === null || link === ended || source.status.state !== 'live') return
     busy = true
+    if (link !== opened) {
+      opened = link
+      due = new Set(log.waiting.map(item => keyOf(item.report)))
+      told = new Set()
+    }
     try {
-      for (let item = next(link); item && !over && source.link === link; item = next(link)) {
-        const { report } = item
+      for (let item = next(); item && !over && source.link === link; item = next()) {
+        const { report, send: unanswered } = item
         try {
           const send = log.begin(item)
           const got = JSON.parse(await core.call('linkCrash', JSON.stringify({ link, report: { ...report, times: send.times, send_id: send.id } }))) as { task?: unknown }
+          // A send left from another connection says nothing of what is new since, which goes next.
+          if (!unanswered) told.add(keyOf(report))
           log.sent(report, send, typeof got.task === 'string' && TICKET.test(got.task) ? got.task : '')
         } catch (e) {
           // Refused for what it is, by the runner or by the core before it (crash_report.rs `payload_of`), which it
@@ -57,7 +70,6 @@ export function sendFaults(log: FaultLog, { core, source }: SendDeps): () => voi
           log.refuse(report)
         }
       }
-      if (ended !== link && source.link === link) flushed = link
     } finally {
       busy = false
     }
