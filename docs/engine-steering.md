@@ -206,3 +206,19 @@ A native agent that prints nothing and uses next to no CPU (under 2% of one core
 for ten minutes is listed in Needs You as stalled, with the last lines of its
 terminal, and its ticket reads `Stalled`. Nothing is stopped: watch it, message
 it, stop it, or move it. Time a landing check holds it paused doesn't count.
+
+## A review that waits on a command it left running
+
+Claude can end its turn beside a command it put in the background, and starts
+another turn when the command exits. A review step waits for that, but not
+forever (ov-2127). When a reviewer has sat at its prompt for 90 seconds beside a
+background command, with no verdict recorded, the engine asks it once to finish.
+After that, ten minutes with nothing happening end the step: the engine stops
+what the reviewer left, and nothing else. A verdict recorded by then counts.
+Without one the step fails, and its reason names the commands.
+
+"Nothing happening" means no hook from the reviewer, and next to no CPU (under 2%
+of one core) used by what it left. A command that keeps working is left alone up
+to the step's time limit, and so is everything while the reviewer's turn is still
+running. A command that only waits, on the network or on another program, uses no
+CPU, so it counts as doing nothing.

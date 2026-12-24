@@ -36,7 +36,7 @@ use uuid::Uuid;
 
 use crate::native_hold::Leftover;
 use crate::native_hold::record::Dead;
-use super::{Freeze, Open, Output, Pane, PaneRunner, Process, ProcessState, Unopened};
+use super::{Command, Freeze, Open, Output, Pane, PaneRunner, Process, ProcessState, Unopened};
 use screen::Screen;
 
 /// What a process is told.
@@ -197,6 +197,8 @@ struct Proc {
     hold: Option<Hold>,
     /// What claude's session registry would say of it: its turn is over.
     turn_over: bool,
+    /// The CPU time it has used.
+    cpu: Duration,
 }
 
 /// What a hold that was killed had under it.
@@ -347,7 +349,7 @@ impl World {
             parent, group: group.unwrap_or(pid), tty, args: args.to_owned(), program: Some(program), caught: HashSet::new(),
             ignored: HashSet::new(), reads: false, timer: None, inbox: VecDeque::from([Event::Start]), signals: VecDeque::new(),
             stopped: false, stop_pending: false, waits_for: None, execs: None, runs_from: self.time, exit: None, hold: None,
-            turn_over: false,
+            turn_over: false, cpu: Duration::ZERO,
         });
         pid
     }
@@ -676,6 +678,9 @@ impl Os<'_> {
     /// Say what claude's session registry would: whether its turn is over.
     pub(crate) fn turn_over(&mut self, over: bool) { self.proc().turn_over = over; }
 
+    /// Use this much more CPU time.
+    pub(crate) fn works(&mut self, cpu: Duration) { self.proc().cpu += cpu; }
+
     pub(crate) fn exit(&mut self, code: i32) { self.proc().exit = Some(Exit::Code(code)); }
 
     /// Start a child in this process's group.
@@ -873,6 +878,13 @@ impl PaneRunner for FakeRunner {
     }
     fn turn_over(&self, pid: i32) -> Option<bool> {
         Some(self.with(|world| world.procs.get(&pid).is_some_and(|p| p.turn_over)))
+    }
+    fn commands(&self, pane: &Pane) -> Option<Vec<Command>> {
+        self.with(|world| {
+            let (hold, leader) = world.hold_of(pane).map(|(pid, hold)| (pid, hold.leader))?;
+            Some(world.procs.iter().filter(|&(&pid, _)| pid != leader && world.descends(pid, hold))
+                .map(|(&pid, p)| Command { pid, cpu: p.cpu, args: p.args.clone() }).collect())
+        })
     }
     fn dead_hold(&self, socket: &Path) -> Option<std::io::Result<Dead>> {
         Some(crate::native_hold::record::clear_dead_of(socket, |_| Some(self.with(|world| world.left_by(socket)))))

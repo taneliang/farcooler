@@ -107,7 +107,7 @@ impl Quiet {
 }
 
 /// `ps`'s CPU time: `M:SS.ss` on macOS, `[D-]HH:MM:SS` on Linux.
-fn cpu_time(text: &str) -> Option<Duration> {
+pub(crate) fn cpu_time(text: &str) -> Option<Duration> {
     let (days, clock) = match text.split_once('-') { Some((d, rest)) => (d.parse::<u64>().ok()?, rest), None => (0, text) };
     let mut seconds = 0.0;
     for part in clock.split(':') { seconds = seconds * 60.0 + part.parse::<f64>().ok()?; }

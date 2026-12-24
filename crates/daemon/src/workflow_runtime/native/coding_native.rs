@@ -1,6 +1,7 @@
 //! Retained managed tmux PTY + normalized hook ownership, without Service activation.
 use super::*;
 use super::coding::FileValidation;
+use super::left_running::{self, LeftRunning};
 use super::native_messages::{AfterStop, ClaudeStop, Followup, IdleDirection, reach_of, send_native_reply};
 use farcooler_agent_core::event::{AgentEvent, EndReason};
 use farcooler_agent_hooks::{Agent, assemble::MessageAssembler, facts::facts, wire::HookLine};
@@ -42,7 +43,7 @@ const UNFINISHED_QUIET: Duration = Duration::from_secs(30 * 60);
 /// shell that never exits (ov-1580's until-grep wait loop held a committed build at its prompt for 35 minutes) must
 /// not hold the step: past this, the step ends and the hold ends the shells. Measured from the prompt's first idle
 /// read or the agent's last hook, whichever is later. Messages don't wait on it. A reviewer waits on its shells for
-/// its verdict, within the step's time limit.
+/// its verdict for as long as they get somewhere (`left_running`).
 #[cfg(not(test))]
 pub(in crate::workflow_runtime) const SHELL_QUIET: Duration = Duration::from_secs(10 * 60);
 #[cfg(test)]
@@ -451,6 +452,8 @@ impl Exec {
         let nudge_after = super::native_messages::NUDGE_AFTER;
         #[cfg(test)]
         let nudge_after = super::native_messages::NUDGE_AFTER_FOR.get();
+        // What a reviewer at its prompt left running, and for how long it has done nothing (ov-2127).
+        let mut left = LeftRunning::default();
         let mut unread = PaneUnread::default();
         let mut exited_cleanly = false;
         // What a message's sender is told of the agent meanwhile (ov-1749).
@@ -521,6 +524,7 @@ impl Exec {
                             AfterStop::Idle(settled) => settled,
                             AfterStop::Redrawing => continue,
                             AfterStop::Not(held) => {
+                                if held == crate::watch::answer_wake::Held::Busy { left.restart(); }
                                 // Until it has had time to redraw, the screen may be the turn's that just ended.
                                 if now.saturating_sub(heard) >= REDRAWN_WITHIN { reached(id, reach_of(held)); }
                                 continue;
@@ -551,6 +555,27 @@ impl Exec {
                                     if sent { claude_stop = None; unfinished = None; }
                                 }
                             }
+                            // A reviewer beside background shells: with none it would be `closing`.
+                            IdleDirection::Empty if !building => {
+                                let due = stop.idle_for(now).min(now.saturating_sub(heard)) >= nudge_after;
+                                if due && !left.asked()
+                                    && let Some(sent) = self.type_when_idle(binding, left_running::WIND_UP, runner, &pane, &owner.tty).await? {
+                                    tracing::info!(effect = %binding.effect.id, sent, "asked the reviewer to finish: only its background commands remain");
+                                    left.was_asked();
+                                    if sent { claude_stop = None; }
+                                    continue;
+                                }
+                                // One that can't be asked, such as beside a draft in its box, gets no longer for it.
+                                if (due || left.asked()) && left.due(now, heard) {
+                                    let commands = left_running::commands(runner, &pane).await;
+                                    if left.see(now, commands.as_deref()) {
+                                        let reason = left_running::reason(&commands.unwrap_or_default());
+                                        tracing::warn!(effect = %binding.effect.id, %reason, "a finished review waited on a command that did nothing");
+                                        // A verdict recorded meanwhile still decides the step (`save_native_settlement`).
+                                        return Ok((false, hooks, Some(reason)));
+                                    }
+                                }
+                            }
                             IdleDirection::Empty | IdleDirection::Waiting => {}
                         }
                         continue;
@@ -579,6 +604,9 @@ impl Exec {
                                     if sent { unfinished = None; }
                                 }
                             }
+                            // Its turn is over beside what it left, whether or not its `Stop` came (ov-2127).
+                            IdleDirection::Empty if !building && prompted
+                                && self.idle_beside_shells(runner, &pane, &owner.tty).await => claude_stop = Some(ClaudeStop::default()),
                             IdleDirection::Empty | IdleDirection::Waiting => {}
                         }
                     }

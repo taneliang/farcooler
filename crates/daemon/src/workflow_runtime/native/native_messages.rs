@@ -36,8 +36,8 @@ impl ClaudeStop {
 
     /// Claude at its prompt after Stop, and whether its turn may be taken as over, or what it's at instead. Background shells beside an idle main loop don't count as work (ov-1583): a message is typed in at once.
     /// They hold the turn's end, since Claude starts a new turn when one exits: for `shell_quiet` if given (a build;
-    /// the hold ends any shell left past it), else until they exit (a reviewer waiting on a test run for its verdict,
-    /// bounded by the step's time limit). Background agents are work the turn waits on.
+    /// the hold ends any shell left past it), else until they exit (a reviewer waiting on a test run for its verdict:
+    /// `left_running` says for how long). Background agents are work the turn waits on.
     pub(in crate::workflow_runtime) async fn idle(&mut self, runner: &dyn crate::pane_runner::PaneRunner, pane: &crate::pane_runner::Pane, now: Duration, heard: Duration,
         shell_quiet: Option<Duration>) -> AfterStop {
         use farcooler_core::activity::Background;
@@ -236,12 +236,27 @@ impl Exec {
     pub(in crate::workflow_runtime) async fn tell_to_finish(&self, binding: &Binding, tree: &Path, runner: &dyn crate::pane_runner::PaneRunner,
         pane: &crate::pane_runner::Pane, tty: &str) -> Result<Option<bool>> {
         if self.unfinished_build(binding, tree).await.ok().flatten().is_none() { return Ok(None); }
+        let sent = self.type_when_idle(binding, FINISH_STEP, runner, pane, tty).await?;
+        if let Some(sent) = sent { tracing::info!(effect = %binding.effect.id, sent, "told the idle builder to finish its step"); }
+        Ok(sent)
+    }
+
+    /// Type `text` into an idle agent's empty prompt. `None` when no safe prompt is up and nothing was typed, else
+    /// whether the agent is known to have it.
+    pub(in crate::workflow_runtime) async fn type_when_idle(&self, binding: &Binding, text: &str, runner: &dyn crate::pane_runner::PaneRunner,
+        pane: &crate::pane_runner::Pane, tty: &str) -> Result<Option<bool>> {
         let agent = self.native_agent(binding)?;
         let Ok(prompt) = crate::watch::answer_wake::engine::IdlePrompt::of(agent.as_str(), runner, pane, tty).await
             else { return Ok(None) };
-        let sent = matches!(prompt.submit(FINISH_STEP).await, Ok(true));
-        tracing::info!(effect = %binding.effect.id, sent, "told the idle builder to finish its step");
-        Ok(Some(sent))
+        Ok(Some(matches!(prompt.submit(text).await, Ok(true))))
+    }
+
+    /// Whether Claude is proven at its empty prompt, its turn over, beside background shells.
+    pub(in crate::workflow_runtime) async fn idle_beside_shells(&self, runner: &dyn crate::pane_runner::PaneRunner,
+        pane: &crate::pane_runner::Pane, tty: &str) -> bool {
+        use farcooler_core::activity::Background;
+        runner.screen(pane).await.is_ok_and(|screen| Registry::built_in().background_work("claude", &screen) == Background::Shells)
+            && crate::watch::answer_wake::engine::IdlePrompt::of("claude", runner, pane, tty).await.is_ok()
     }
 
     fn native_direction(&self, binding: &Binding, read: QueueRead, closing: bool) -> Result<Vec<(PendingWake, String)>> {

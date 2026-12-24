@@ -86,6 +86,15 @@ pub(crate) struct Process {
     pub(crate) args: String,
 }
 
+/// A process an agent has running beside itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Command {
+    pub(crate) pid: i32,
+    /// The CPU time it has used, without its children's.
+    pub(crate) cpu: std::time::Duration,
+    pub(crate) args: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProcessState {
     /// Alive and not stopped. A parent waiting on a `vfork` child is this too, whatever signal it was sent.
@@ -171,6 +180,9 @@ pub(crate) trait PaneRunner: Send + Sync {
     /// Whether claude's session registry says `pid` is between turns.
     #[cfg(test)]
     fn turn_over(&self, _pid: i32) -> Option<bool> { None }
+    /// Everything under `pane`'s hold but its agent (`left_running::commands`).
+    #[cfg(test)]
+    fn commands(&self, _pane: &Pane) -> Option<Vec<Command>> { None }
     /// What `native_hold::record::clear_dead` finds of the hold at `socket`.
     #[cfg(test)]
     fn dead_hold(&self, _socket: &Path) -> Option<std::io::Result<crate::native_hold::record::Dead>> { None }
