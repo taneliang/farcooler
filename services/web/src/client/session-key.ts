@@ -150,7 +150,7 @@ export interface Fresh {
 export const ENDED_LIMIT = 2
 
 /// The words for a login the runner ended, rather than one it answered.
-const ENDED = new Set(['closed', 'exec_failed', 'handshake_failed'])
+const ENDED = Object.freeze(['closed', 'exec_failed', 'handshake_failed'])
 
 /// Whether a sign-in failed because the runner ended a login the session key
 /// signed, with no passkey asked: signing in again gets to the passkey.
@@ -206,7 +206,7 @@ export class SessionKeys {
       const word = (e as Error).message
       if (!signed || asked || word === 'no_answer') throw e
       this.ended.set(target.id, (this.ended.get(target.id) ?? 0) + 1)
-      throw ENDED.has(word) ? Object.assign(e as Error, { keyEnded: true }) : e
+      throw ENDED.includes(word) ? Object.assign(e as Error, { keyEnded: true }) : e
     }
     this.ended.delete(target.id)
     // The passkey is asked last, so a touch that got in is what signed.
