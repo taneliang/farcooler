@@ -2,7 +2,8 @@
 /// in a browser, for tab-frame.test.mjs (ov-2120, ov-2091): turned, with the
 /// tabs tapped, at the sizes and system edges it is given. The system's bar is a
 /// stand-in with Android's or iOS's rules (system-tabs.tsx), and the pages are
-/// plain ones to scroll and type in. The rest is the app's.
+/// plain ones to scroll and type in. A run that `asks` has two tickets with a
+/// question each, on the app's own ticket pages. The rest is the app's.
 
 import { back, os, runs } from './platform'
 
@@ -13,28 +14,46 @@ import { createRoot } from 'react-dom/client'
 import { ScrollView, Text, TextInput, View } from 'react-native'
 import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 
-import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
+import { GlacierContext, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { appLayoutOf, edgesOf, systemEdgesOf, type Insets } from '@farcooler/glacier-core/select/layout'
 import { WORKSPACE } from '../../src/fixture'
+import { readRules } from '../../src/core/terminal-rules'
 import { nativeGlacier } from '../../src/glacier'
 import { fixtureRunner } from '../../src/runner'
-import { NativeOrchestrator } from '../../src/screens/NativeOrchestrator'
+import { fixturePages } from '../../src/runner/fixture-pages'
 import { AppLayout } from '../../src/shared/Frame'
+import { conversationOf } from '../../src/wiring/pane'
 import { usePlace } from '../../src/wiring/place'
+import { useQuestion } from '../../src/wiring/question'
+import { ticketScreen } from '../../src/wiring/screens/ticket'
 import { Shell } from '../../src/wiring/shell'
-import { Stack, type Screens } from '../../src/wiring/stack'
+import { Stack, type Screens, type Wired } from '../../src/wiring/stack'
 import type { TabPages } from '../../src/wiring/tabs'
 
 interface Size { width: number; height: number; insets: Insets }
-type Step = { turn: Size } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string } | { back: true }
+/// `link`: a ticket opened before anything the turn put off has run, as a link opens one.
+type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string } | { back: true }
 
 const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
 
-const thread = { thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
+const thread = { openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
 
-/// The app's own pane, on the stand-in runner's thread.
-const pane = <NativeOrchestrator words={thread} workspace={WORKSPACE} openOnNeeds={() => false} onOpenNeeds={nothing} onOpenTicket={nothing} onOpenLanding={nothing} age={() => ''} notTaken="" local={null} />
+const ticketWords = {
+  tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: '', message: '', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '', refused: {},
+  terminal: { none: '', unread: '', unsent: '', bar: '', typing: '' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
+}
+const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
+const loaded = { words: { ...words, thread, needs: { refused: '' } }, ticketWords, rules } as unknown as Wired['loaded']
+const embedded = fixturePages()
+
+/// Two of the stand-in runner's tickets, each with a question that has a marked answer.
+const ASKS = ['t-1949', 't-1940']
+const asking = JSON.stringify({ changes: { need: { put: ASKS.map((task, i) => ({
+  id: `n-${task}`, v: 1, kind: 'decision', runner: '', rank: i, key: task, title: 'Which way?', about: 'Decision', body: 'Which way?', ticket: task, task, ticketTitle: task,
+  since: i + 1, workspace: WORKSPACE, who: task, text: 'Which way?', counted: true, glyph: 'ask',
+  answers: ['Yes', 'No'].map(title => ({ id: title, title, marked: title === 'Yes', press: { how: 'decide', task, body: title } })),
+})) } } })
 
 /// A page to type in and scroll, by its name.
 const page = (name: keyof Screens): ReactNode => (
@@ -47,7 +66,13 @@ const page = (name: keyof Screens): ReactNode => (
     )}
   </Stack.Screen>
 )
-const pages: TabPages = { NeedsTab: <>{page('Needs')}{page('Ticket')}</>, BoardTab: <>{page('Board')}{page('Ticket')}</>, LandingsTab: <>{page('Landings')}{page('Ticket')}</>, MoreTab: page('Home') }
+const pagesWith = (ticket: ReactNode): TabPages => ({ NeedsTab: <>{page('Needs')}{ticket}</>, BoardTab: <>{page('Board')}{ticket}</>, LandingsTab: <>{page('Landings')}{ticket}</>, MoreTab: page('Home') })
+
+/// The questions, read whatever page is up, as the app does for its notifications (notices/Watch.tsx).
+function Asked(): null {
+  useTopic({ kind: 'needs' })
+  return null
+}
 
 let made = 0
 /// Counts each time the pane is made: once, or it lost its place.
@@ -57,22 +82,26 @@ function Once({ children }: { children: ReactNode }): ReactNode {
 }
 
 let turn: (size: Size) => void = nothing
-let openTicket: (params: { id: string }) => void = nothing
-function Window({ first }: { first: Size }): ReactNode {
+let at: ReturnType<typeof usePlace>
+function Window({ first, asks }: { first: Size; asks: boolean }): ReactNode {
   // One for each run: what is typed is in its store.
-  const [glacier] = useState(() => nativeGlacier(fixtureRunner({ needs: '{}', board: '{}', landings: '{}' })))
+  const [glacier] = useState(() => nativeGlacier(fixtureRunner({ needs: asks ? asking : '{}', board: '{}', landings: '{}' })))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = setSize
   const layout = appLayoutOf(width, height, insets)
   // What useFrame says, for a window that isn't the browser's.
   const edges = (os === 'ios' ? systemEdgesOf : edgesOf)(layout, insets)
   const place = usePlace(layout.dock, true)
-  openTicket = place.openTicket
+  at = place
+  const frame = { width, height, layout, dock: layout.dock, edges, headHeight: 0, setHeadHeight: nothing }
+  const question = useQuestion(loaded.words, layout.dock, place)
+  const app = { loaded, address: null, connection: { source: null }, pages: embedded, workspace: WORKSPACE, frame, place, question, opening: { onOpenTicket: nothing, onOpenLanding: nothing, replyTo: nothing } } as unknown as Wired
   return (
     <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width, height }}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}><AppLayout.Provider value={layout}>
+      {asks && <Asked />}
       <View testID="window" style={{ position: 'absolute', top: 0, left: 0, width, height }}>
-        <Shell frame={{ width, height, layout, dock: layout.dock, edges, headHeight: 0, setHeadHeight: nothing }} place={place} words={words} colors={DefaultTheme} pages={pages} space={null} onLeave={nothing}>
-          <Once>{pane}</Once>
+        <Shell frame={frame} place={place} words={words} colors={DefaultTheme} pages={pagesWith(asks ? ticketScreen(app) : page('Ticket'))} space={null} onLeave={nothing}>
+          <Once>{conversationOf(app)}</Once>
         </Shell>
       </View>
     </AppLayout.Provider></GlacierContext.Provider></SafeAreaInsetsContext.Provider></SafeAreaFrameContext.Provider>
@@ -100,7 +129,7 @@ async function settle(look: () => object): Promise<object> {
 }
 
 /// The frame through `steps`, and what is on the screen after the first draw and after each.
-async function run({ first, steps }: { first: Size; steps: Step[] }): Promise<object[]> {
+async function run({ first, steps, asks = false }: { first: Size; steps: Step[]; asks?: boolean }): Promise<object[]> {
   const host = document.body.appendChild(document.createElement('div'))
   const find = (id: string): HTMLElement | null => host.querySelector(`[data-testid="${id}"]`)
   const shows = (id: string): boolean => (find(id)?.getClientRects().length ?? 0) > 0
@@ -116,12 +145,29 @@ async function run({ first, steps }: { first: Size; steps: Step[] }): Promise<ob
     const { left, top, right, bottom } = list.getBoundingClientRect()
     return { box: [left, top, right, bottom].map(Math.round), lines: list.querySelectorAll('[dir="auto"]').length }
   }
+  /// How each question is drawn in the pane and on the page: whole, its answer filled or not, or as its line, with what that says.
+  const drawn = (): object => {
+    const pane = find('g-pane')
+    const all = [...host.querySelectorAll<HTMLElement>('*')].filter(each => each.checkVisibility())
+    const out: Record<string, string[]> = { pane: [], page: [] }
+    for (const each of all) {
+      const task = ASKS.find(id => each.getAttribute('aria-label') === id || (each.getAttribute('role') === 'button' && each.innerText.startsWith(`${id}:`)))
+      if (!task) continue
+      const [yes, no] = ['Yes', 'No'].map(title => [...each.querySelectorAll<HTMLElement>('[role="button"]')].find(button => button.innerText === title))
+      const how = yes && no ? (getComputedStyle(yes).backgroundColor === getComputedStyle(no).backgroundColor ? 'whole' : 'filled') : each.innerText.split('\n').at(-1)
+      out[pane?.contains(each) ? 'pane' : 'page'].push(`${task} ${how}`)
+    }
+    // The thread is drawn from its foot up.
+    out.pane.sort((a, b) => ASKS.indexOf(a.split(' ')[0]) - ASKS.indexOf(b.split(' ')[0]))
+    return out
+  }
   died = null
   made = 0
   back.left = 0
   const look = (): object => ({
     died, box: box('pane-box'), pane: box('g-pane'), thread: threadBox(), typed: (find('pane-box') as HTMLTextAreaElement | null)?.value ?? null, made, left: back.left,
     tab: ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
+    ...(asks && { asks: drawn() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
     header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility()).map(each => each.textContent),
@@ -129,15 +175,18 @@ async function run({ first, steps }: { first: Size; steps: Step[] }): Promise<ob
     kept: ['Needs', 'Board'].filter(name => shows(`page-${name}`)).map(name => [(find(`type-${name}`) as HTMLInputElement).value, find(`scroll-${name}`)!.scrollTop]).flat(),
   })
   const root = createRoot(host)
-  flushSync(() => root.render(<Died><Window first={first} /></Died>))
+  flushSync(() => root.render(<Died><Window first={first} asks={asks} /></Died>))
   // The first draw is the pane's: its box is there once the room is known.
   for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
   const seen = [await settle(look)]
   for (const step of steps) {
-    if ('turn' in step) flushSync(() => turn(step.turn))
+    if ('turn' in step) {
+      flushSync(() => turn(step.turn))
+      if (step.link) flushSync(() => at.nav.navigate('BoardTab', { screen: 'Ticket', params: { id: step.link! }, initial: false }))
+    } else if ('pop' in step) at.nav.goBack()
     else if ('tap' in step) find(step.tap)?.click()
     else if ('scroll' in step) find(`scroll-${step.scroll}`)!.scrollTop = step.to
-    else if ('ticket' in step) openTicket({ id: step.ticket })
+    else if ('ticket' in step) at.openTicket({ id: step.ticket })
     else if ('back' in step) back.heard.at(-1)?.()
     else {
       const field = find(step.into ? `type-${step.into}` : 'pane-box') as HTMLTextAreaElement

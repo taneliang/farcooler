@@ -160,11 +160,11 @@ test('our own rail says each tab\'s name, how many wait, and which is chosen', (
 })
 
 test('where the app is, by the navigator\'s own state', () => {
-  const at = (tab, ...pages) => ({ index: 0, routes: [{ name: tab, ...(pages.length && { state: { routes: pages.map(name => ({ name })) } }) }] })
+  const at = (tab, ...pages) => ({ index: 0, routes: [{ name: tab, ...(pages.length && { state: { routes: pages.map((name, i) => ({ name, key: `${name}-${i}` })) } }) }] })
   assert.equal(placeOf(undefined), null)
   assert.deepEqual(placeOf(at('Orchestrator', 'Conversation')), { tab: 'Orchestrator', page: 'Orchestrator', root: true })
-  assert.deepEqual(placeOf(at('BoardTab')), { tab: 'BoardTab', page: 'Board', root: true })
-  assert.deepEqual(placeOf(at('BoardTab', 'Board', 'Ticket')), { tab: 'BoardTab', page: 'Ticket', root: false })
+  assert.deepEqual(placeOf(at('BoardTab')), { tab: 'BoardTab', page: 'Board', root: true, key: undefined, params: undefined })
+  assert.deepEqual(placeOf(at('BoardTab', 'Board', 'Ticket')), { tab: 'BoardTab', page: 'Ticket', root: false, key: 'Ticket-1', params: undefined })
   // Asked for a page before the tab has drawn.
-  assert.deepEqual(placeOf({ index: 0, routes: [{ name: 'LandingsTab', params: { screen: 'Ticket' } }] }), { tab: 'LandingsTab', page: 'Ticket', root: false })
+  assert.deepEqual(placeOf({ index: 0, routes: [{ name: 'LandingsTab', params: { screen: 'Ticket' } }] }), { tab: 'LandingsTab', page: 'Ticket', root: false, key: undefined, params: undefined })
 })

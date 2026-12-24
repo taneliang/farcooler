@@ -57,7 +57,7 @@ const kept = new Map<string, Record<string, string>>()
 let opened = 0
 
 export function TicketScreen(props: TicketScreenProps): ReactNode {
-  const { ticket, onAsks, words, rules, runner, narrow } = props
+  const { ticket, words, rules, runner, narrow } = props
   // The navigator hands in new functions with every draw; what is drawn from them here isn't new.
   const latest = useRef(props)
   latest.current = props
@@ -70,7 +70,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   useTopic({ kind: 'needs' })
   const key = useSelector(useMemo(() => state => pageOf(ticket)(state)?.key, [ticket]))
   useEffect(() => { if (key) latest.current.onKey(key) }, [key])
-  const asked = useCallback((shown: boolean) => onAsks(shown ? ticket : null), [onAsks, ticket])
+  const asked = useCallback((shown: boolean) => latest.current.onAsks(shown ? ticket : null), [ticket])
   const primary = useCallback((held: boolean) => latest.current.onPrimary(held), [])
   // A page taken away with its script can't say it let go.
   useEffect(() => () => primary(false), [primary])

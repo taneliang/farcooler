@@ -29,16 +29,17 @@ export function tabTitles(words: { screens: Record<'home' | 'needs' | 'board' | 
 /// lose or gain one while the app runs (ov-2120): it is hidden there instead, with ours at the side.
 export const tabsFor = (docked: boolean, canGo: boolean): TabId[] => docked && canGo ? [...PAGE_TABS] : ['Orchestrator', ...PAGE_TABS]
 
-interface State { index?: number; routes: readonly { name: string; state?: State; params?: object }[] }
+interface State { index?: number; routes: readonly { key?: string; name: string; state?: State; params?: object }[] }
 
-/// The tab showing, the page on it, and whether that is the tab's first.
-export function placeOf(state: State | undefined): { tab: TabId; page: string; root: boolean } | null {
+/// The tab showing, the page on it, whether that is the tab's first, and its route's key: two tabs can each have a
+/// ticket open. A page not drawn yet has no key.
+export function placeOf(state: State | undefined): { tab: TabId; page: string; root: boolean; key?: string; params?: object } | null {
   const route = state?.routes[state.index ?? state.routes.length - 1]
   if (!route) return null
   const tab = route.name as TabId
   if (tab === 'Orchestrator') return { tab, page: tab, root: true }
   // A tab not drawn yet has no stack, only what it was asked for.
-  const inside = route.state?.routes[route.state.index ?? route.state.routes.length - 1]?.name
-  const page = inside ?? (route.params as { screen?: string } | undefined)?.screen ?? ROOTS[tab]
-  return { tab, page, root: page === ROOTS[tab] }
+  const inside = route.state?.routes[route.state.index ?? route.state.routes.length - 1]
+  const page = inside?.name ?? (route.params as { screen?: string } | undefined)?.screen ?? ROOTS[tab]
+  return { tab, page, root: page === ROOTS[tab], key: inside?.key, params: inside?.params }
 }
