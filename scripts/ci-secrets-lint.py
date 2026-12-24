@@ -35,7 +35,11 @@ What this lint refuses:
     machine (ov-2084); `github.actor` stays whoever started it
   * a job that reads a secret, or names one of those environments, using a
     cache: other jobs' code writes caches, so what signs or holds a key reads
-    none (ov-2131)
+    none (ov-2131). A job whose token can write a release or a package counts too
+  * a job whose artifact such a job downloads, directly or through other jobs,
+    using a cache (ov-2149): what it built is what gets signed or published.
+    A cache of downloads is refused as well. Cargo doesn't check a restored
+    .crate against the lockfile, and restoring any cache can write any file
 
 `secrets.GITHUB_TOKEN` is the run's own token, not a stored secret, and is not
 counted. Uses proto-lint.py's small workflow reader: no PyYAML, which this
@@ -76,6 +80,9 @@ SECRET_NAME = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)|\bsecrets\s
 WHOLE_CONTEXT = re.compile(r"\bsecrets\b(?!\s*[.\[])")
 # actions/cache and its restore, other people's cache actions, and setup-*'s `cache:`.
 CACHE = re.compile(r"\buses:\s*['\"]?([\w./-]*cache[\w./-]*)@|(?:^|[{,])[ \t]*(cache):(?![ \t]*['\"]?(?:false)?['\"]?[ \t]*(?:$|[,}]))", re.MULTILINE | re.IGNORECASE)
+# A job token that can publish without a stored secret, as release.yml's does.
+PUBLISHING_TOKEN = re.compile(r"\b(?:contents|packages|pages|id-token|attestations):\s*['\"]?write\b|\bwrite-all\b")
+ARTIFACT = re.compile(r"\buses:\s*['\"]?([\w./-]*(up|down)load-artifact[\w./-]*)@", re.IGNORECASE)
 LOCAL_CALL = re.compile(r"^\./\.github/workflows/([^@\s]+)$")
 
 
@@ -187,8 +194,96 @@ def reach(name, files, seen=None):
     return found
 
 
+def artifacts(steps):
+    """The artifact names a job uploads, and those it downloads as (name, whether
+    from any run). `*` stands for what this can't read, so a shape it doesn't
+    know matches too much, never too little."""
+    up, down = [], []
+    for step in re.split(r"^(?=- )", steps, flags=re.MULTILINE):
+        if re.search(r"\bgh\s+run\s+download\b", step):
+            down.append(("*", True))
+        used = ARTIFACT.search(step)
+        if not used:
+            continue
+        action, inputs = used.group(1).lower(), re.split(r"^(?:- )?with:", step, maxsplit=1, flags=re.MULTILINE)
+        given = dict(reversed(re.findall(r"^([\w-]+):[ \t]*(.*)$", inputs[1], re.MULTILINE))) if len(inputs) == 2 else {}
+        name = given.get("name") or given.get("pattern")
+        if name:
+            name = re.sub(r"\$\{\{.*?\}\}", "*", name.strip("'\""))
+        # Flow style, a block scalar, or a glob with more than `*` in it.
+        if len(inputs) == 2 and inputs[1].split("\n", 1)[0].strip() or name and re.search(r"[^\w.*-]", name):
+            name = "*"
+        if action == "actions/upload-artifact":
+            up.append(name or "artifact")
+        elif action == "actions/download-artifact":
+            down.append((name if name and "artifact-ids" not in given else "*", "run-id" in given or name == "*"))
+        else:
+            up.append("*")
+            down.append(("*", True))
+    return up, down
+
+
+def overlap(a, b):
+    """Can one name match both globs, where `*` is the only wildcard?"""
+    if not a or not b:
+        return not (a + b).strip("*")
+    if a[0] == "*":
+        return overlap(a[1:], b) or overlap(a, b[1:])
+    if b[0] == "*":
+        return overlap(b, a)
+    return a[0] == b[0] and overlap(a[1:], b[1:])
+
+
+def called(name, files, seen=None):
+    """The workflow files one run of `name` is made of."""
+    seen = seen if seen is not None else set()
+    if name in files and name not in seen:
+        seen.add(name)
+        for job in proto.workflow_jobs(files[name]).values():
+            call = LOCAL_CALL.match(job.get("uses", ""))
+            if call:
+                called(call.group(1), files, seen)
+    return seen
+
+
+def key_holders(files):
+    """The (file, job) pairs that hold a key, or a token that can publish."""
+    held = set()
+    for name, text in files.items():
+        for job_name, job in proto.workflow_jobs(text).items():
+            body = "\n".join(f"{k}: {v}" for k, v in job.items())
+            token = job.get("permissions", proto.top_level(text).get("permissions", ""))
+            if "uses" not in job and (secrets_read(body) or environment_of(job) in ENVIRONMENTS
+                                      or PUBLISHING_TOKEN.search(token)):
+                held.add((name, job_name))
+    return held
+
+
+def feeders(files, held):
+    """{(file, job): the job it hands an artifact to}, for every job whose
+    artifact reaches one of `held`, through any number of jobs between."""
+    handled = {(name, job_name): artifacts(job.get("steps", ""))
+               for name, text in files.items() for job_name, job in proto.workflow_jobs(text).items()}
+    runs = [called(name, files) for name in files]
+    found, waiting = {}, sorted(held)
+    while waiting:
+        taker = waiting.pop()
+        for wanted, any_run in handled[taker][1]:
+            for giver, (up, _) in handled.items():
+                if giver in found or giver in held or giver == taker:
+                    continue
+                if not any_run and not any({giver[0], taker[0]} <= run for run in runs):
+                    continue
+                if any(overlap(wanted, name) for name in up):
+                    found[giver] = taker
+                    waiting.append(giver)
+    return found
+
+
 def problems(files):
     out = []
+    held = key_holders(files)
+    fed = feeders(files, held)
     for name, text in files.items():
         if "pull_request_target" in strip_comments(text):
             out.append(f"{name}: pull_request_target runs a fork's request with this repository's secrets")
@@ -213,7 +308,12 @@ def problems(files):
                 elif not reach(call.group(1), files):
                     out.append(f"{name}: job `{job_name}` passes secrets to {call.group(1)}, which reads none")
             cache = CACHE.search(strip_comments(body))
-            if cache and (names or environment_of(job) in ENVIRONMENTS):
+            if cache and (name, job_name) in fed:
+                taker = fed[name, job_name]
+                out.append(f"{name}: job `{job_name}` reads a cache (`{cache.group(1) or 'cache:'}`), which another job's code "
+                           f"could have written, and hands an artifact to `{taker[1]}` ({taker[0]}) on its way to being signed "
+                           "or published; build it without a cache")
+            if cache and (name, job_name) in held:
                 out.append(f"{name}: job `{job_name}` holds a key and reads a cache (`{cache.group(1) or 'cache:'}`), "
                            "which another job's code could have written; build in a job without the key")
             if not names:
@@ -312,6 +412,44 @@ def self_test():
     for off in ("        with:\n          cache: false\n", "        with: {cache: false, node-version: 24}\n"):
         check({"a.yml": held + "      - uses: actions/setup-go" + pin + off}, [])
     check({"a.yml": held + "      # uses: actions/cache@v4\n      - run: scripts/clear-cache.sh\n"}, [])
+    # Nor does a job whose artifact one that holds a key downloads (ov-2149).
+    up, down = "      - uses: actions/upload-artifact" + pin, "      - uses: actions/download-artifact" + pin
+    cached = "    steps:\n      - uses: Swatinem/rust-cache" + pin
+    signer = held.split("jobs:\n")[1]
+    named = "        with:\n          {}: {}\n"
+    build = "on: workflow_call\njobs:\n  build:\n" + cached + up + named.format("name", "bin-${{ matrix.arch }}")
+    split = build + signer + down
+    fed = ["job `build` reads a cache"]
+    check({"a.yml": split + named.format("name", "bin-x86")}, fed)
+    check({"a.yml": split + named.format("pattern", "'bin-*'")}, fed)
+    check({"a.yml": split}, fed)
+    check({"a.yml": split + "        with: {name: bin-x86}\n"}, fed)
+    check({"a.yml": split + named.format("name", "docs")}, [])
+    check({"a.yml": split.replace("      - uses: Swatinem/rust-cache" + pin, "") + named.format("name", "bin-x86")}, [])
+    check({"a.yml": split.replace("Swatinem/rust-cache" + pin, "actions/cache" + pin + named.format("path", "~/.cargo/registry/cache"))
+           + named.format("name", "bin-x86")}, fed)
+    # An unnamed upload is called `artifact`; a step's own name isn't its artifact's.
+    bare = split.replace(named.format("name", "bin-${{ matrix.arch }}"), "")
+    check({"a.yml": bare + named.format("name", "artifact")}, fed)
+    check({"a.yml": bare + named.format("name", "bin-x86")}, [])
+    check({"a.yml": split.replace("- uses: actions/download", "- name: bin-x86\n        uses: actions/download") + named.format("name", "docs")}, [])
+    # Through a job between them, and across a called workflow.
+    between = "  pack:\n    steps:\n" + down + named.format("name", "bin-x86") + up + named.format("name", "packed")
+    check({"a.yml": build + between + signer + down + named.format("name", "packed")}, ["hands an artifact to `pack`"])
+    caller = "on: workflow_dispatch\njobs:\n  linux:\n    uses: ./.github/workflows/b.yml\n" + signer + down
+    check({"a.yml": caller + named.format("pattern", "bin-*"), "b.yml": build}, fed)
+    # Another run's artifact counts only when the download names a run, or can't be read.
+    alone = "on: workflow_dispatch\njobs:\n" + signer + down + named.format("name", "bin-x86")
+    check({"a.yml": alone, "b.yml": build}, [])
+    check({"a.yml": alone + "          run-id: 7\n", "b.yml": build}, fed)
+    check({"a.yml": alone.replace("actions/download-artifact", "someone/download-artifact"), "b.yml": build}, fed)
+    check({"a.yml": held + "      - run: gh run download 7\n", "b.yml": build}, fed)
+    # A token that can write a release publishes with no secret, whichever level grants it.
+    token = "  publish:\n    permissions:\n      contents: write\n    steps:\n" + down
+    check({"a.yml": build + token}, fed)
+    check({"a.yml": build + token.replace("write", "read")}, [])
+    check({"a.yml": "permissions:\n  contents: write\n" + build.replace("  build:\n", "  build:\n    permissions: {}\n")
+           + token.replace("    permissions:\n      contents: write\n", "")}, fed)
     # Indexed and whole-context reads count; GITHUB_TOKEN and comments do not.
     check({"a.yml": job.format(env="", secret="X }} ${{ secrets['APPLE_ID']")}, ["APPLE_ID, X"])
     check({"a.yml": job.format(env="", secret="X }} ${{ toJSON(secrets)")},

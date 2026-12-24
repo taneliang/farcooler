@@ -161,8 +161,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: services/site/package-lock.json
+          # No cache: `deploy` publishes this job's artifact (ov-2149).
       - run: npm ci
         working-directory: services/site
       - run: npx tsc --noEmit

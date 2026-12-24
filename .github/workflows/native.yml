@@ -147,11 +147,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      # The packages npm has fetched, one cache for a lock file, shared with
-      # testflight.yml (ov-2131). Not setup-node's, which a red job never saves
-      # and which would hold npx's installed tools too: npm checks each of these
-      # against the lock file as it unpacks it. A pull request reads main's
-      # and can write only its own.
+      # The packages npm has fetched, one cache for a lock file (ov-2131).
+      # testflight.yml, whose app gets signed, must not use it (ov-2149). Not
+      # setup-node's, which a red job never saves and which would hold npx's
+      # installed tools too: npm checks each of these against the lock file as
+      # it unpacks it. A pull request reads main's and can write only its own.
       - name: Fetch npm's cache
         id: npm-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

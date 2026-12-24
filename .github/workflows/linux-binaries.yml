@@ -29,7 +29,8 @@ jobs:
   build:
     name: Linux ${{ matrix.arch }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Every build is cold: up to 16 minutes seen (reports/ov-2149).
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -52,28 +53,11 @@ jobs:
           fetch-tags: true
       # Releases can rebuild tags from before the repository had a Rust pin.
       - run: rustup toolchain install --profile minimal --no-self-update --target "${{ matrix.target }}" "$(cat rust-toolchain 2>/dev/null || echo stable)"
-      # Keyed by target, because the default key is not. rust-cache builds its
-      # key out of the JOB id — `build` — and the RUNNER's platform, and neither
-      # of those varies across this matrix: both arms read and wrote the single
-      # entry `v0-rust-build-Linux-x64-…`.
-      #
-      # While this job used `cross` that was not a near miss but a poisoned
-      # cache. `target/release/build/` holds build scripts compiled for the
-      # HOST, and under cross the host was the CONTAINER — a different image
-      # per target, carrying a different glibc. So the x86_64 arm saved libc's
-      # `build-script-build` linked against its image, the aarch64 arm restored
-      # it into an older one, and the build died on "`GLIBC_2.28' not found"
-      # before compiling a line of ours. It went green exactly once, on a cold
-      # cache, and failed on every run after.
-      #
-      # `cross` is gone from this job now — see the Build step — so that
-      # particular poisoning cannot recur. The key stays anyway: two arms
-      # writing one entry is still last-writer-wins over two different
-      # `target/<triple>` trees, which is a cache that mostly misses. ci.yml
-      # keys its own matrix on `matrix.os` for the same reason.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: ${{ matrix.target }}
+      # No cache here, of compiled code or of downloads (ov-2149). canary.yml signs
+      # what this job builds, and any job on main can write a cache this one would
+      # restore. Cargo rebuilds nothing it finds compiled, and doesn't check a
+      # restored .crate against Cargo.lock either. scripts/ci-secrets-lint.py holds
+      # this; reports/ov-2149 has the proof and what it costs.
 
       # Resolved HERE, on the runner, and passed into the container as an
       # answer rather than as a question.

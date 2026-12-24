@@ -1,0 +1,5 @@
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+checksum = "49f1f14873335454500d59611f1cf4a4b0f786f9ac11f4312a78e4cf2566695b"
+cached .crate: ad80e05128781726899a20ca05fe2f4dc0c1eb8ad69baf9e93ddecec1163f7ee
+error: the tampered crate was compiled
+a restored cache wrote a file outside its folder

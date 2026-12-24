@@ -17,11 +17,10 @@
 #
 # The app is built by a job with no secret, because the build runs hundreds of
 # packages' code, and signed by one that runs none of it (as canary.yml's Mac
-# runner, ov-1949). What ships is built from the lockfiles. The build's one cache
-# is of npm's downloads, shared with native.yml's Mac job (ov-2131): npm checks
-# each against the lockfile's hash as it unpacks it, and this run, on main, is
-# given only caches that runs on main saved, never a pull request's. The jobs
-# that hold a key use no cache at all, which scripts/ci-secrets-lint.py holds.
+# runner, ov-1949). What ships is built from the lockfiles. No job here
+# uses a cache, not even of npm's downloads: any job on main can write one, and
+# restoring it can write any file on the machine (ov-2149).
+# scripts/ci-secrets-lint.py holds this.
 # Both use the `xcode-27` image, GitHub's own as `macos-latest` is and the one
 # canary-mac.yml signs on: only the iOS 27.1 SDK fills iPhone Duo (ov-2098).
 # It is the normal build, never the test build (test-build.js, ov-2044), and it
@@ -136,21 +135,8 @@ jobs:
         run: |
           echo "build=$(../../scripts/version.sh build).$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "version=$(../../scripts/version.sh)" >> "$GITHUB_OUTPUT"
-      # As native.yml's Mac job, with the same key.
-      - name: Fetch npm's cache
-        id: npm-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.npm/_cacache
-          key: npm-macos-${{ hashFiles('services/native/package-lock.json') }}
       - name: Install packages
         run: ../../scripts/npm-retry.sh npm ci --no-audit --no-fund
-      - name: Save npm's cache
-        if: ${{ steps.npm-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.npm/_cacache
-          key: npm-macos-${{ hashFiles('services/native/package-lock.json') }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: testflight-core
