@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test as anywhere } from 'node:test'
@@ -108,12 +108,18 @@ test("the export's process has no word of the key and no terminal", async () => 
 })
 
 test('follows nothing the export left: no link, and no name outside its own folder', async () => {
-  for (const [trick, why] of [['link', /not a plain file/], ['path', /names a file it did not leave/], ['store', /replaced its folder/]]) {
+  for (const [trick, why] of [['link', /not a plain file/], ['path', /names a file it did not leave/], ['dot', /names a file \.git/], ['store', /replaced its folder/]]) {
     const s = setup({ trick })
     await assert.rejects(release(s.options), why)
     assert.deepEqual(s.asked, [])
     assert.ok(!existsSync(s.options.store))
   }
+})
+
+test('keeps what it signed and nothing else the export left', async () => {
+  const { dir } = await release(setup({ trick: 'extra' }).options)
+  assert.deepEqual(readdirSync(dir).sort(), ['index.hbc', 'manifest-android.json', 'manifest-android.sig'])
+  assert.equal(statSync(join(dir, 'index.hbc')).mode & 0o111, 0)
 })
 
 anywhere('refuses to sign where the export cannot be kept apart', () => {

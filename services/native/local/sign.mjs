@@ -25,7 +25,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { createHash, createPrivateKey } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -98,8 +98,9 @@ function checkOut(repo, commit, dir) {
 const runExport = (box, args, { say, signal }) => runApart([`${WORK}/checkout/${APP}/local/publish.mjs`, '--app', `${WORK}/checkout/${APP}`, '--store', `${WORK}/store`, ...args],
   { box, checkout: join(box, 'checkout'), line: line => say(`  export: ${plain(line)}`), say: line => say(plain(line)), signal })
 
-/// The one update an export left in `store`: its folder and runtime.
-function onlyUpdate(store) {
+/// The one update an export left in `store`: its folder, its runtime, and the
+/// files its `platform` build names.
+function onlyUpdate(store, platform) {
   const files = plainFiles(store)
   const found = readdirSync(store).flatMap(runtime => readdirSync(join(store, runtime)).map(name => ({ runtime, name, dir: join(store, runtime, name) })))
   if (found.length !== 1) throw new Error(`the export left ${found.length} updates, not one`)
@@ -107,10 +108,15 @@ function onlyUpdate(store) {
   // The export wrote these names too, and they are read on this side.
   const { runtime, name, dir } = found[0]
   const { fileMetadata } = JSON.parse(readFileSync(join(dir, 'metadata.json'), 'utf8'))
-  for (const { bundle, assets } of Object.values(fileMetadata ?? {})) {
-    for (const path of [bundle, ...assets.map(a => a.path)]) if (!files.has(`${runtime}/${name}/${path}`)) throw new Error(`the export names a file it did not leave: ${plain(path)}`)
+  if (!fileMetadata?.[platform]) throw new Error(`the export has no ${platform} build`)
+  const { bundle, assets } = fileMetadata[platform]
+  const named = [bundle, ...assets.map(a => a.path)]
+  for (const path of named) {
+    if (!files.has(`${runtime}/${name}/${path}`)) throw new Error(`the export names a file it did not leave: ${plain(path)}`)
+    // No .git, say, for a program of the owner's to find.
+    if (!String(path).split('/').every(part => /^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(part))) throw new Error(`the export names a file ${plain(path)}`)
   }
-  return found[0]
+  return { ...found[0], named }
 }
 
 const hex = b64url => Buffer.from(b64url, 'base64url').toString('hex')
@@ -162,9 +168,8 @@ export async function release({ repo, rev, keyPath, origin, platform = 'android'
     await runExport(work, ['--fresh', '--platform', platform, '--message', message, '--origin', origin], { say, signal })
 
     // The manifest is built here, once: what is shown is what is signed.
-    const { dir, runtime, name } = onlyUpdate(staged)
+    const { dir, runtime, name, named } = onlyUpdate(staged, platform)
     const manifest = buildManifest(dir, platform, runtime, origin)
-    if (!manifest) throw new Error(`the export has no ${platform} build`)
     const body = JSON.stringify(manifest)
     const last = releases.filter(r => r.runtime === runtime).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)).at(-1) ?? null
     checkDate(manifest.createdAt, { now: now(), last })
@@ -181,10 +186,15 @@ export async function release({ repo, rev, keyPath, origin, platform = 'android'
     releases.push({ runtime, platform, createdAt: manifest.createdAt, commit, id: manifest.id, bundle: hex(manifest.launchAsset.hash), signedAt: now().toISOString() })
     writeFileSync(`${ledger}.new`, JSON.stringify(releases, null, 2) + '\n', { mode: 0o600 })
     renameSync(`${ledger}.new`, ledger)
-    writeFileSync(join(dir, `manifest-${platform}.json`), body)
-    writeFileSync(join(dir, `manifest-${platform}.sig`), signature)
+    // What was signed and no more, as new files: the export chose the rest, and every file's mode.
     const out = join(store, runtime, name)
-    cpSync(dir, out, { recursive: true, errorOnExist: true, force: false })
+    if (existsSync(out)) throw new Error(`${out} is there already`)
+    for (const path of new Set(named)) {
+      mkdirSync(dirname(join(out, path)), { recursive: true })
+      writeFileSync(join(out, path), readFileSync(join(dir, path)))
+    }
+    writeFileSync(join(out, `manifest-${platform}.json`), body)
+    writeFileSync(join(out, `manifest-${platform}.sig`), signature)
     return { dir: out, commit, runtime, platform }
   } finally {
     rmSync(work, { recursive: true, force: true })

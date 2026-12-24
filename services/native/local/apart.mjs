@@ -11,12 +11,14 @@
 // - Terminal: none, and a /dev without the owner's.
 // - Network: its own, with nothing on it. That also keeps it from the owner's
 //   localhost and from abstract sockets, such as an X server's. The only way
-//   out is a proxy here that reaches the package registries, HOSTS, alone.
+//   out is a proxy here that connects to the package registries, HOSTS, alone.
+//   Others share their CDN, so hostile code could still send out what it has.
+// - Kernel keyrings: no call for them. No namespace covers the owner's.
 //
 // Only Linux has this. Anywhere else it refuses: there is no weaker way to run.
 
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -25,6 +27,12 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const BWRAP = '/usr/bin/bwrap'
+/// Node passes on what this process was itself started with above the first few
+/// descriptors, so this closes all but the export's own, then becomes bwrap.
+const PYTHON = '/usr/bin/python3'
+const CLOSE_REST = 'import os, signal, sys\nos.closerange(5, 2**31 - 1)\nsignal.signal(signal.SIGPIPE, signal.SIG_DFL)\nos.execv(sys.argv[1], sys.argv[1:])'
+/// Per processor: its name to seccomp, and the first and last of add_key, request_key and keyctl.
+const KEY_CALLS = { x64: [0xC000003E, 248, 250], arm64: [0xC00000B7, 217, 219] }
 /// The export's own folder, as it sees it.
 export const WORK = '/work'
 /// Where the packages come from. The lockfiles hold every package's hash.
@@ -33,7 +41,26 @@ export const HOSTS = ['registry.npmjs.org', 'index.crates.io', 'static.crates.io
 /// Refuses a machine that can't keep an export apart, before anything is made.
 export function canRunApart(platform = process.platform) {
   if (platform !== 'linux') throw new Error(`a release is signed on Linux, not ${platform}: only there can the export be kept from the key (README.md, "How a release signs")`)
+  if (!KEY_CALLS[process.arch]) throw new Error(`a release is not signed on ${process.arch}: the export could reach the kernel's keyrings there`)
+  if (!existsSync(PYTHON)) throw new Error(`the export needs ${PYTHON} (README.md, "How a release signs")`)
   if (!existsSync(BWRAP)) throw new Error(`the export needs ${BWRAP} to be kept from the key: install bubblewrap (README.md, "How a release signs")`)
+}
+
+/// The seccomp program that refuses the keyring calls (EPERM), and every call made as another architecture (i386, x32),
+/// which numbers them otherwise.
+function keyringFilter() {
+  const [arch, first, last] = KEY_CALLS[process.arch]
+  const LOAD = 0x20, EQUAL = 0x15, AT_LEAST = 0x35, ABOVE = 0x25, RETURN = 0x06
+  const program = [ // [code, skip if true, skip if false, value]
+    [LOAD, 0, 0, 4], [EQUAL, 0, 4, arch],
+    [LOAD, 0, 0, 0], [AT_LEAST, 2, 0, 0x40000000], [AT_LEAST, 0, 2, first], [ABOVE, 1, 0, last],
+    [RETURN, 0, 0, 0x00050001], [RETURN, 0, 0, 0x7fff0000],
+  ]
+  const bytes = Buffer.alloc(program.length * 8)
+  for (const [i, [code, yes, no, value]] of program.entries()) {
+    bytes.writeUInt16LE(code, i * 8); bytes.writeUInt8(yes, i * 8 + 2); bytes.writeUInt8(no, i * 8 + 3); bytes.writeUInt32LE(value, i * 8 + 4)
+  }
+  return bytes
 }
 
 /// The export's environment, whole: nothing of the owner's is passed on.
@@ -111,12 +138,12 @@ async function openProxy(path, say) {
 }
 
 /// When the process `pid` started, or null once it has ended. A zombie has
-/// ended: it kept nothing but its exit code.
-function started(pid) {
+/// ended, unless it has threads left: then only its first one has.
+export function started(pid) {
   let stat
   try { stat = readFileSync(`/proc/${pid}/stat`, 'utf8') } catch { return null }
   const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
-  return 'ZX'.includes(fields[0]) ? null : fields[19]
+  return 'ZX'.includes(fields[0]) && Number(fields[17]) <= 1 ? null : fields[19]
 }
 
 /// Kills the namespace whose first process is `pid`, and waits for that: the
@@ -141,18 +168,22 @@ export async function runApart(args, { box, checkout, line, say, signal }) {
   // Outside the box, so the export can't replace them. A socket's path must be short.
   const own = mkdtempSync(join(tmpdir(), 'fc-apart-'))
   let closeProxy = () => {}
+  let filter
   try {
     const passwd = join(own, 'passwd')
     writeFileSync(passwd, `export:x:${process.getuid()}:${process.getgid()}::${WORK}/home:/bin/sh\n`)
     closeProxy = await openProxy(join(own, 'proxy'), say)
-    const child = spawn(BWRAP, [
-      '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session', '--cap-drop', 'ALL', '--info-fd', '3',
+    writeFileSync(join(own, 'filter'), keyringFilter())
+    filter = openSync(join(own, 'filter'), 'r')
+    if (signal.aborted) throw new Error('stopped')
+    const child = spawn(PYTHON, ['-I', '-c', CLOSE_REST, BWRAP,
+      '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session', '--cap-drop', 'ALL', '--info-fd', '3', '--seccomp', '4',
       ...system(passwd), ...tools(checkout),
       '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
       '--ro-bind', join(own, 'proxy'), '/apart/proxy', '--ro-bind', join(import.meta.dirname, 'apart-inside.mjs'), '/apart/inside.mjs',
       '--bind', box, WORK, '--chdir', WORK, '--remount-ro', '/',
       '--', '/tools/node/bin/node', '/apart/inside.mjs', ...args,
-    ], { env: apartEnv(), cwd: '/', stdio: ['ignore', 'pipe', 'pipe', 'pipe'] })
+    ], { env: apartEnv(), cwd: '/', stdio: ['ignore', 'pipe', 'pipe', 'pipe', filter] })
     // Its first process, as this side numbers it. bwrap writes this before it runs anything.
     let first = null
     let info = ''
@@ -164,7 +195,7 @@ export async function runApart(args, { box, checkout, line, say, signal }) {
     const told = new Promise(done => child.stdio[3].once('close', done))
     const stop = () => child.kill('SIGKILL')
     signal.addEventListener('abort', stop)
-    for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', line)
+    const printed = Promise.all([child.stdout, child.stderr].map(stream => new Promise(done => createInterface({ input: stream }).on('line', line).once('close', done))))
     let code
     try {
       // `exit`, not `close`: something it left running could hold the pipes open.
@@ -174,11 +205,14 @@ export async function runApart(args, { box, checkout, line, say, signal }) {
       signal.removeEventListener('abort', stop)
       if (first) await endAll(first.pid, first.born)
     }
+    // No one is left to write, so this ends, and no line comes after the owner is asked.
+    await printed
     if (signal.aborted) throw new Error('stopped')
     if (code !== 0) throw new Error(`the export failed (${code})`)
     if (!first) throw new Error('bwrap did not say what it started; nothing was signed')
   } finally {
     closeProxy()
+    if (filter !== undefined) closeSync(filter)
     rmSync(own, { recursive: true, force: true })
   }
 }

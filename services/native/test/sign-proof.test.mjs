@@ -4,13 +4,13 @@
 // that is not kept apart, so a false below is the sandbox's doing.
 
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { runApart } from '../local/apart.mjs'
+import { runApart, started } from '../local/apart.mjs'
 
 const skip = process.platform === 'linux' ? false : 'a release is made on Linux alone'
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-apart-test-'))
@@ -71,7 +71,7 @@ test('writes to its own folder and nowhere else', { skip }, async () => {
 test('an export that fails or is stopped leaves nothing either', { skip }, async () => {
   // A file it keeps writing: it stands still once nothing is alive.
   const beats = `
-    import { spawn } from 'node:child_process'
+    import { spawn, spawnSync } from 'node:child_process'
     import { existsSync } from 'node:fs'
     spawn(process.execPath, ['-e', 'setInterval(() => require("fs").appendFileSync("/work/beat", "."), 5)'], { detached: true, stdio: 'ignore' }).unref()
     while (!existsSync('/work/beat')) await new Promise(done => setTimeout(done, 10))
@@ -87,4 +87,66 @@ test('an export that fails or is stopped leaves nothing either', { skip }, async
     assert.match(failed, why)
     assert.equal(statSync(join(box, 'beat')).size, sizes[i])
   }
+})
+
+// add_key, request_key and keyctl, each with its own error where the kernel takes the call: keyctl answers the user's keyring.
+const KEYS = `
+import ctypes, os
+libc = ctypes.CDLL(None, use_errno=True)
+for n in ((217, 218, 219) if os.uname().machine == 'aarch64' else (248, 249, 250)):
+    ctypes.set_errno(0)
+    libc.syscall(ctypes.c_long(n), ctypes.c_long(0), ctypes.c_long(-4), ctypes.c_long(0), ctypes.c_long(0), ctypes.c_long(0))
+    print(ctypes.get_errno() == 1)`
+
+test("can make no call for the kernel's keyrings, where the owner's are in reach", { skip }, async () => {
+  assert.deepEqual(spawnSync('python3', ['-c', KEYS], { encoding: 'utf8' }).stdout.trim().split('\n'), ['False', 'False', 'False'])
+  const { lines } = await inside(`
+    import { spawnSync } from 'node:child_process'
+    console.log(spawnSync('python3', ['-c', ${JSON.stringify(KEYS)}], { encoding: 'utf8' }).stdout.trim())`)
+  assert.deepEqual(lines, ['True', 'True', 'True'])
+})
+
+test("holds no file the owner's shell had open", { skip }, () => {
+  const box = join(scratch, 'fds')
+  mkdirSync(box)
+  writeFileSync(join(scratch, 'open-secret'), '')
+  writeFileSync(join(box, 'code.mjs'), "import { readdirSync, readlinkSync } from 'node:fs'\nfor (const fd of readdirSync('/proc/self/fd')) try { console.log(readlinkSync('/proc/self/fd/' + fd)) } catch {}")
+  const fd = openSync(join(scratch, 'open-secret'), 'r')
+  const code = `
+    const { readdirSync, readlinkSync } = await import('node:fs')
+    const { runApart } = await import(${JSON.stringify(join(import.meta.dirname, '../local/apart.mjs'))})
+    console.log('outside', readlinkSync('/proc/self/fd/50'))
+    await runApart(['/work/code.mjs'], { box: ${JSON.stringify(box)}, checkout: ${JSON.stringify(box)}, say: console.log, line: l => console.log('inside', l), signal: new AbortController().signal })`
+  const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe', ...Array(47).fill('ignore'), fd], encoding: 'utf8' })
+  closeSync(fd)
+  assert.match(stdout, /^outside .*open-secret$/m, stderr)
+  assert.match(stdout, /^inside pipe:/m)
+  assert.doesNotMatch(stdout, /^inside .*open-secret/m)
+})
+
+test('a stop before it has begun means that it never begins', { skip }, async () => {
+  const stop = new AbortController()
+  const run = inside("import { writeFileSync } from 'node:fs'; writeFileSync('/work/ran', '')", { signal: stop.signal })
+  stop.abort()
+  const { box, failed } = await run
+  assert.equal(failed, 'stopped')
+  assert.ok(!existsSync(join(box, 'ran')))
+})
+
+test('a process whose first thread has ended is alive while another runs', { skip }, async () => {
+  // SYS_exit ends the calling thread alone.
+  const child = spawn('python3', ['-c', `
+import ctypes, os, threading, time
+threading.Thread(target=time.sleep, args=(30,)).start()
+ctypes.CDLL(None).syscall(93 if os.uname().machine == 'aarch64' else 60, 0)`], { stdio: 'ignore' })
+  const ended = new Promise(done => child.once('exit', done))
+  try {
+    for (let tries = 0; !/\) Z/.test(readFileSync(`/proc/${child.pid}/stat`, 'utf8')); tries++) {
+      assert.ok(tries < 500, 'its first thread never ended')
+      await new Promise(done => setTimeout(done, 10))
+    }
+    assert.notEqual(started(child.pid), null)
+  } finally { child.kill('SIGKILL') }
+  await ended
+  assert.equal(started(child.pid), null)
 })

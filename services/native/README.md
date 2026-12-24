@@ -476,10 +476,14 @@ so `sign.mjs` treats it as hostile. `local/apart.mjs` runs it in bubblewrap:
   `/etc` and the build tools. Your home, the key and the checkout you run
   `sign.mjs` from aren't there.
 - **Processes and terminal:** it sees only its own, and has no terminal.
-- **Network:** npm's registry and crates.io, through a proxy. Not your localhost.
+- **Network:** a proxy that connects to npm's registry and crates.io alone, and not
+  your localhost. Other sites share their CDN, so hostile code could still send
+  out what it sees, which is nothing of yours.
+- **Kernel keyrings:** it may make no call for them, so it can't read yours.
 - **Afterwards:** `sign.mjs` asks you nothing until everything the export started
   is dead, `setsid` or not. It then takes plain files alone from the folder: a
-  link, or a name outside the update, stops the release.
+  link, or a name outside the update, stops the release. It keeps only the files
+  the update names.
 
 It doesn't protect you from a hole in the Linux kernel, or from a bad bundle: a
 hostile package can still change the update you are about to sign.
