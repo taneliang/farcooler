@@ -12,6 +12,7 @@ import type { NeedsKit, NeedsListProps } from '../shared/Needs'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
+import { BelowHeader } from './header'
 
 const none = (): void => {}
 
@@ -42,7 +43,7 @@ export function Loading({ label }: { label: string }): ReactNode {
   return <View style={styles.center}><ActivityIndicator /><Text style={[t.type.detail, { color: t.textMuted }]}>{label}</Text></View>
 }
 
-export const needsKit: NeedsKit = { List, Glyph, Loading }
+export const needsKit: NeedsKit = { List, Glyph, Loading, Notes: BelowHeader }
 
 const styles = StyleSheet.create({
   glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },

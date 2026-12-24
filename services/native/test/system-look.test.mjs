@@ -2,14 +2,16 @@
 // holds it to every one of their grounds: iOS's as published
 // (src/shared/system-values.json), and Material's at the tones its palette is
 // made of, so whatever the wallpaper is. With it: that the shared tokens bring
-// the app no neutral, that its header has no color of ours, and that iOS's text
-// has a style of iOS's at every size. What a phone draws is for a phone to show
-// (reports/ov-2089).
+// the app no neutral, that its header has no color of ours and hides nothing,
+// and that iOS's text has a style of iOS's at every size. What a phone draws is
+// for a phone to show (reports/ov-2089).
 
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+
+import ts from 'typescript'
 
 import { ANDROID, contrast, GROUNDS, IOS, IOS_STATES, moreContrast } from '../src/shared/system-colors.ts'
 import { apple } from '../src/shared/theme-apple.ts'
@@ -131,10 +133,79 @@ test('the header has no color of ours, and what scrolls goes under iOS\'s', () =
   assert.match(header, /IOS \? \{ headerTransparent: true \}/)
   const all = `${header}${read('src/App.tsx')}`
   for (const set of ['headerStyle', 'headerTintColor', 'headerTitleStyle', 'headerBlurEffect']) assert.ok(!all.includes(set), `the header's ${set} is the system's`)
-  // A screen that goes under it is inset by it: each scroll view in those says so.
-  for (const file of ['src/App.tsx', 'src/screens/needs-kit.tsx', 'src/screens/landings-kit.tsx', 'src/screens/Account.tsx', 'src/screens/Updates.tsx', 'src/test-setup/Device.tsx']) {
-    assert.match(read(file), /contentInsetAdjustmentBehavior="automatic"/, file)
+})
+
+/// The screens iOS's header is drawn over, and where each is written.
+const UNDER = {
+  Home: ['src/App.tsx', 'Home'], Runner: ['src/App.tsx', 'Runner'], Needs: ['src/shared/Needs.tsx', 'Needs', 'src/screens/needs-kit.tsx'],
+  Landings: ['src/shared/Landings.tsx', 'Landings', 'src/screens/landings-kit.tsx'], Account: ['src/screens/Account.tsx', 'Account'],
+  Device: ['src/screens/Updates.tsx', 'ThisDevice'],
+}
+
+/// What the app draws in a component outside a scroll view that the header insets, and how many of those it has.
+/// Whatever this can't read counts as drawn. Let by: `BelowHeader` (a kit's Notes); a kit's Loading, and what is in
+/// the middle of an empty page; and a sheet, which is over the page and its header.
+function outside(source, name) {
+  const file = ts.createSourceFile('x.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const functions = new Map()
+  for (const at of file.statements) if (ts.isFunctionDeclaration(at) && at.name) functions.set(at.name.text, at)
+  const strays = [], lists = []
+  const each = (node, visit) => ts.forEachChild(node, child => { if (!ts.isFunctionLike(child)) { visit(child); each(child, visit) } })
+  const component = fn => each(fn.body, node => { if (ts.isReturnStatement(node) && node.expression) draws(node.expression, fn) })
+  const draws = (node, fn) => {
+    const stray = () => strays.push(node.getText(file).replace(/\s+/g, ' ').slice(0, 160))
+    if (ts.isParenthesizedExpression(node)) return draws(node.expression, fn)
+    if (ts.isJsxExpression(node)) return node.expression && draws(node.expression, fn)
+    if (ts.isJsxText(node)) return node.text.trim() ? stray() : undefined
+    if (node.kind === ts.SyntaxKind.NullKeyword) return
+    // Drawn where the component is used, so read there.
+    if (/^(props\.)?children$/.test(node.getText(file))) return
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return node.left.getText(file) === 'WEB' ? undefined : draws(node.right, fn)
+    if (ts.isConditionalExpression(node)) {
+      if (node.condition.getText(file) !== 'WEB') draws(node.whenTrue, fn)
+      return draws(node.whenFalse, fn)
+    }
+    if (ts.isIdentifier(node)) {
+      let value
+      each(fn.body, at => { if (ts.isVariableDeclaration(at) && at.name.getText(file) === node.text) value = at.initializer })
+      return value ? draws(value, fn) : stray()
+    }
+    if (ts.isJsxFragment(node)) return node.children.forEach(child => draws(child, fn))
+    if (!ts.isJsxElement(node) && !ts.isJsxSelfClosingElement(node)) return stray()
+    const open = ts.isJsxElement(node) ? node.openingElement : node
+    const tag = open.tagName.getText(file).replace(/^props\./, '')
+    if (['ScrollView', 'FlatList'].includes(tag)) return /contentInsetAdjustmentBehavior="automatic"/.test(open.getText(file)) ? lists.push(tag) : stray()
+    if (tag === 'kit.List') return lists.push(tag)
+    if (['BelowHeader', 'kit.Notes', 'kit.Loading', 'kit.Question'].includes(tag)) return
+    if (tag === 'View' && /look\(s\.center\b/.test(open.getText(file))) return
+    if (functions.has(tag)) component(functions.get(tag))
+    else if (!['View', 'Minutes'].includes(tag)) return stray()
+    if (ts.isJsxElement(node)) node.children.forEach(child => draws(child, fn))
   }
+  assert.ok(functions.has(name), `no ${name}`)
+  component(functions.get(name))
+  return { strays, lists: lists.length }
+}
+
+test('a screen under iOS\'s header draws nothing outside its scroll view, which the header insets', () => {
+  const scrolls = read('src/screens/header.tsx').match(/SCROLLS[^\n]*new Set\(\[([^\]]*)\]\)/)[1]
+  assert.deepEqual([...scrolls.matchAll(/'(\w+)'/g)].map(m => m[1]).sort(), Object.keys(UNDER).sort())
+  for (const [screen, [file, name, kit]] of Object.entries(UNDER)) {
+    assert.deepEqual(outside(read(file), name), { strays: [], lists: 1 }, screen)
+    if (kit) assert.deepEqual(outside(read(kit), 'List'), { strays: [], lists: 1 }, `${screen}'s list`)
+  }
+  assert.deepEqual(outside(read('src/test-setup/Device.tsx'), 'Device'), { strays: [], lists: 1 }, 'the test build\'s Device')
+  // What a kit's Notes and Question are let by for.
+  assert.match(read('src/screens/needs-kit.tsx'), /needsKit: NeedsKit = \{[^}]*Notes: BelowHeader\b/)
+  assert.match(read('src/screens/header.tsx'), /function BelowHeader\(.*\n  return IOS \? <SafeAreaView edges=\{TOP\}/)
+  assert.match(read('src/screens/landings-kit.tsx'), /function Question[\s\S]*?return \(\s*<Sheet open/)
+})
+
+test('that check sees Needs you\'s notes when they are put above the list with nothing to clear the header', () => {
+  const bare = read('src/shared/Needs.tsx').replace('<kit.Notes>', '<>').replace('</kit.Notes>', '</>')
+  const { strays } = outside(bare, 'Needs')
+  // An answer refused, a question answered elsewhere, and the runners' own.
+  for (const note of ['{why}', '{words.gone}', 'props.notes?.map']) assert.ok(strays.some(stray => stray.includes(note)), `${note} in ${strays.join('\n')}`)
 })
 
 test('every size on iOS is a text style of iOS\'s, and the screens draw with the Text that says so', () => {

@@ -42,6 +42,8 @@ const KIT: NeedsKit = Object.freeze({
   List,
   Glyph: ({ status }: { status: Status }) => <StatusGlyph status={status} />,
   Loading: ({ label }: { label: string }) => <Skeleton rows={4} label={label} />,
+  // The page is below its head already, and glacier.css draws each note where it is.
+  Notes: ({ children }: { children: ReactNode }) => children,
 })
 
 export function Needs(props: NeedsProps): ReactNode {

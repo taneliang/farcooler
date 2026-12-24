@@ -86,6 +86,8 @@ export interface NeedsKit {
   List: ComponentType<NeedsListProps>
   Glyph: ComponentType<{ status: Entity<'need'>['glyph'] }>
   Loading: ComponentType<{ label: string }>
+  /// The notes above the list, clear of a header the page is drawn under (iOS's). There only while there is a note.
+  Notes: ComponentType<{ children: ReactNode }>
 }
 
 export interface NeedsProps {
@@ -280,27 +282,29 @@ export function Needs(props: NeedsProps): ReactNode {
           <Text {...look(undefined, { role: 'heading', 'aria-level': 1, nativeID: 'g-needs-title' })}>{words.title}</Text>
         </View>
       )}
-      {why && (
-        <View {...look(s.note, { c: 'g-needs-note', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>
-          <Text {...look(s.noteText)}>{why}</Text>
-          {back && back.id !== open && (
-            <Action variant="ghost" data={{ back: back.id }} label={back.title} s={s} onPress={() => {
-              show(back.id)
-              // Its words are waiting in the field: go on writing.
-              if (store.read().ui.replies[back.id] !== undefined) setReplying(back.id)
-              else list.current?.give()
-            }} />
-          )}
-        </View>
-      )}
-      {gone && <Text ref={goneNote} {...look([s.note, s.noteText], { c: 'g-needs-gone', role: 'status', tabIndex: -1 })}>{words.gone}</Text>}
-      {props.notes?.map(note => (
-        <View key={note.runner} {...look(s.note, { c: 'g-needs-runner', role: 'status', data: { runner: note.runner } })}>
-          {/* The text a span of its own, as the web's note had it: a Text in a Text. */}
-          <Text {...look(s.noteText)}><Text>{note.text}</Text></Text>
-          {note.action && note.run && <Action variant="ghost" label={note.action} s={s} onPress={note.run} />}
-        </View>
-      ))}
+      {(why || gone || !!props.notes?.length) && <kit.Notes>
+        {why && (
+          <View {...look(s.note, { c: 'g-needs-note', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>
+            <Text {...look(s.noteText)}>{why}</Text>
+            {back && back.id !== open && (
+              <Action variant="ghost" data={{ back: back.id }} label={back.title} s={s} onPress={() => {
+                show(back.id)
+                // Its words are waiting in the field: go on writing.
+                if (store.read().ui.replies[back.id] !== undefined) setReplying(back.id)
+                else list.current?.give()
+              }} />
+            )}
+          </View>
+        )}
+        {gone && <Text ref={goneNote} {...look([s.note, s.noteText], { c: 'g-needs-gone', role: 'status', tabIndex: -1 })}>{words.gone}</Text>}
+        {props.notes?.map(note => (
+          <View key={note.runner} {...look(s.note, { c: 'g-needs-runner', role: 'status', data: { runner: note.runner } })}>
+            {/* The text a span of its own, as the web's note had it: a Text in a Text. */}
+            <Text {...look(s.noteText)}><Text>{note.text}</Text></Text>
+            {note.action && note.run && <Action variant="ghost" label={note.action} s={s} onPress={note.run} />}
+          </View>
+        ))}
+      </kit.Notes>}
       <View ref={body} {...look(s.body, { c: 'g-body', 'aria-busy': opening, onKeyDown })}>
         <Keys text={words.keys} target={body} />
         {opening && !lines.length ? <kit.Loading label={words.opening} />

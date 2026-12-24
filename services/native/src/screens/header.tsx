@@ -24,13 +24,20 @@ const IOS = Platform.OS === 'ios'
 
 export const HEADER: NativeStackNavigationOptions = IOS ? { headerTransparent: true } : { headerShadowVisible: false }
 
-/// The screens that are one scroll view, which iOS insets by the header itself (`contentInsetAdjustmentBehavior`).
+/// The screens that scroll under iOS's header: a scroll view that starts at the page's top, which iOS insets by the
+/// header itself (`contentInsetAdjustmentBehavior`). Whatever else one draws goes in `BelowHeader`, or it is hidden.
 export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Landings', 'Runner', 'Account', 'Device'])
 
 /// A page in its place under the header: whole for one that scrolls under it, else below it. Android's header is
 /// above the page, never over it.
 export function UnderHeader({ scrolls, children }: { scrolls: boolean; children: ReactNode }): ReactNode {
   return IOS && !scrolls ? <SafeAreaView edges={TOP} style={styles.fill}>{children}</SafeAreaView> : children
+}
+
+/// What such a screen puts above its scroll view: as tall as it is, and below iOS's header. The scroll view is then
+/// clear of the header too, and iOS insets one only by what covers it, so it isn't inset twice.
+export function BelowHeader({ children }: { children: ReactNode }): ReactNode {
+  return IOS ? <SafeAreaView edges={TOP} style={styles.own}>{children}</SafeAreaView> : children
 }
 
 export interface HeaderButton { of: IconName; title: string; id: string; onPress(): void }
@@ -55,4 +62,4 @@ function Drawn({ of, title, id, onPress }: HeaderButton): ReactNode {
 }
 
 const TOP = { top: true }
-const styles = StyleSheet.create({ fill: { flex: 1 }, button: { alignItems: 'center', justifyContent: 'center' } })
+const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0 }, button: { alignItems: 'center', justifyContent: 'center' } })

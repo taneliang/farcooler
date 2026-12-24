@@ -64,12 +64,15 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
 - **State colors are the system's on iOS and ours on Android.** ov-2088's table says so, and Material has no amber or green.
 - **The large iOS title is left to ov-2091**, which takes the headers.
 - **Screens with their own fixed top stay below the header on iOS:** the Board and the ticket page. Needs you, Landings and Account scroll under it.
+- **Needs you's notes stay below the header on iOS, above the list.** They say that an answer was refused, or that a question was answered elsewhere. While one
+  shows, the list starts under it and no longer passes under the header. They don't scroll with the list, so a person part way down still sees them.
 - **A ticket's Terminal and Changes keep the web's colors.** They are the web client's own pages inside the app, so their background differs slightly from the page around them.
 - **A long landing's reason gives up more room to the title** on a wide page, as the systems' text is larger than ours was.
 
 ## What only a device can show
 
-1. The header's glass on iOS 26, with a list passing under it, and that each list starts just below it. iPhone Duo and iPad too.
+1. The header's glass on iOS 26, with a list passing under it, and that each list starts just below it. iPhone Duo and iPad too. On Needs you, also with a note showing:
+   the note is just below the header, its button can be pressed, and the list starts right under it. When the note comes or goes, no row is left hidden or gap left open.
 2. The keyboard on the ticket page: the message box should sit right on it. The header's height is counted differently now on iOS.
 3. iOS's real colors with Increase Contrast, the fills above all.
 4. A wallpaper's palette on Android 12 and later, and that it changes when the wallpaper does and the app is opened again.
