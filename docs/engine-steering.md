@@ -28,6 +28,20 @@ See [Codex hook coverage](https://learn.chatgpt.com/docs/hooks#tool-coverage).
 Message admission and the final Stop queue check share a lock. Direction accepted
 before that check extends the session; messages after the final check are
 rejected even while the agent row remains visible during capture and quiescence.
+
+A hook waits at most 400 ms for the runner. On a busy machine it can give up with
+the message unread, so a hook that is handed one writes a receipt back as it
+prints it (ov-2134). The runner waits up to a second for that receipt; the
+agent doesn't wait for it. Without one, the message stays queued and is offered
+again at the agent's next tool use, at its turn's end, or at its prompt, until it
+is confirmed. Every message carries an id (`message 1a2b3c4d`), the same each
+time. A later try also says `sent again` and asks the agent not to act twice on
+an id it already has. The ticket then notes that it was delivered on a later
+try, or, if the step ended first, that it couldn't be confirmed. A Codex step
+isn't settled at a Stop whose message wasn't confirmed: the message is typed at
+its prompt. A hook CLI from before ov-2134 sends no receipt, and for it a reply
+that could be written counts as delivered.
+
 If the step times out, stops, or otherwise exits with direction still queued,
 the ticket records the undelivered message and asks the sender to send it again
 to the current agent. Messages stay bound to that step's terminal identity;
@@ -46,8 +60,8 @@ mailbox under `workflow/mailbox` is not used for engine agents and stays empty.
 - `not delivered … yet`: something is in the way, such as a draft in the box or
   a question on the screen, or Claude's prompt is up but its turn can't be
   confirmed over. The message is kept and goes in if that clears.
-- `not delivered`: the step ended first, or the engine couldn't confirm the agent
-  got it. It isn't tried again.
+- `not delivered`: the step ended first, or ended before the engine could confirm
+  the agent got it. It isn't tried again in a later step.
 
 The last two make the command fail, with `--json` too, which still prints its
 JSON. There, `delivery` says `delivered`,

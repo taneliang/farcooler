@@ -405,6 +405,43 @@ async fn a_message_held_by_a_draft_says_so_and_stays_queued() {
     assert_eq!(kept, 1);
 }
 
+/// ov-2134: a Codex build that has committed ends its turn at a Stop whose message it may not have got. The step isn't
+/// settled without it: the message is typed at the prompt, with the same id, and the build goes on from it.
+#[tokio::test]
+async fn a_message_unconfirmed_at_a_committed_codex_builds_stop_is_typed_at_its_prompt() {
+    let at = at_prompt_of("codex", step(|agent| async move {
+        commit(&agent, "before the direction").await;
+        std::fs::write(agent.shared("committed"), "").unwrap();
+        let queued = agent.shared("queued");
+        agent.until(|| queued.exists()).await;
+        // Reads the reply, and hangs up without saying so.
+        let lost = agent.ask("Stop", &["followup", "receipt"], json!({})).await;
+        let message = agent.at_prompt(0).await;
+        let id = lost["followup_message"].as_str().unwrap().split_once(", message ").unwrap().1[..8].to_owned();
+        assert!(message.contains(&format!("message {id}, sent again")) && message.contains("Use the new API"), "{message}");
+        takes(&agent, &message, "steered candidate").await;
+        agent.sleep(Duration::from_secs(30)).await;
+        None
+    })).await;
+    let task = at.svc.store.tasks_with_key(None, &at.task).unwrap().remove(0);
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    let queue = async {
+        let committed = at.dir.path().join("committed");
+        assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(15), Duration::from_millis(20),
+            || committed.exists()).await, "the build never committed");
+        let id = terminal(&at.binding);
+        crate::engine_steering::queue_message(id, || at.svc.store.send_manual_message(task.id, Actor::Manager,
+            "Use the new API", Some(id), json!({}))).unwrap();
+        std::fs::write(at.dir.path().join("queued"), "").unwrap();
+    };
+    let (completion, ()) = tokio::join!(at.runtime.exec.run_native(&at.binding, &at.command, cancelled), queue);
+    let log = std::fs::read_to_string(at.runtime.process_log(&at.binding)).unwrap_or_default();
+    assert_eq!(completion.unwrap().code, Some(0), "{log}");
+    assert_eq!(std::fs::read_to_string(at.runtime.tree(&at.binding).join("result.txt")).unwrap(), "steered candidate");
+    let notes = at.svc.store.notes_for(task.id, None).unwrap();
+    assert!(notes.iter().any(|n| n.body.starts_with("Delivered to the engine agent, sent again")), "{notes:?}");
+}
+
 /// ov-1749: after a heard Stop, only a claude seen working is "queued" for. A question on its screen, or a prompt its
 /// registry doesn't say is between turns (the ov-1729 failure behind Dec 8), says what is in the way. A notification
 /// of either isn't work.

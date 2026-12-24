@@ -45,6 +45,14 @@ pub const TAKES_UPDATED_INPUT: &str = "updated_input";
 /// settles a message the moment it hands it over.
 pub const TAKES_FOLLOWUP: &str = "followup";
 
+/// `HookLine::takes`: the hook writes [`RECEIPT`] back once it has read a message for its agent and is about to print
+/// it. A reply that was only written may never be read: the hook gives up at its deadline with it still in the socket
+/// (ov-2134). A hook from before this sends none, and a written reply is all there is to go by.
+pub const TAKES_RECEIPT: &str = "receipt";
+
+/// What such a hook writes back. Closing without it means nothing was printed.
+pub const RECEIPT: &[u8] = b"{\"received\":true}\n";
+
 /// A waiting Claude PreToolUse hook can print context without deciding permissions.
 pub const TAKES_CONTEXT: &str = "additional_context";
 
@@ -52,6 +60,11 @@ impl HookLine {
     /// Whether the hook that sent this prints a decision's `updatedInput`.
     pub fn takes_updated_input(&self) -> bool {
         self.takes.iter().any(|t| t == TAKES_UPDATED_INPUT)
+    }
+
+    /// Whether the hook that sent this says when it has a message (`TAKES_RECEIPT`).
+    pub fn takes_receipt(&self) -> bool {
+        self.takes.iter().any(|t| t == TAKES_RECEIPT)
     }
 
     /// Whether the hook that sent this prints a `followup_message`.

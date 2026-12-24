@@ -10,7 +10,10 @@
 //! `done_at` set, so enqueueing the same note again is a no-op. A row is
 //! CLAIMED before anything is typed, so a crash mid-typing leaves a claimed
 //! row that is never typed again (at most once, then a note saying it
-//! couldn't be confirmed). A row the text was pasted for, whose Enter a dialog
+//! couldn't be confirmed). The one exception is a message to a live engine
+//! agent (ov-2134): its turn alone delivers it, so a claimed row there is one
+//! it offered and got no receipt for, and it offers it again with the same id.
+//! A row the text was pasted for, whose Enter a dialog
 //! stopped, is marked PASTED (ov-385): a later pass may press that Enter if
 //! the box still holds exactly the text, and never types the text again. The
 //! mark is taken off before that Enter goes, so a crash then reads as one

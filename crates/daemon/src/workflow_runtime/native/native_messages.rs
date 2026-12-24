@@ -7,7 +7,7 @@ use farcooler_protocol::v1::AgentActivity;
 use crate::engine_steering::{Reach, reached};
 use crate::watch::answer_wake::Held;
 use farcooler_store::{PendingWake, models::Actor};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// What the reads since the last one that showed Claude working have seen.
 #[derive(Default)]
@@ -119,7 +119,19 @@ enum QueueRead {
 pub(in crate::workflow_runtime) enum Followup {
     NoMessage,
     Sent(Vec<u8>),
-    Disconnected,
+    /// Offered, and nothing says it arrived. Still queued: the next hook or the idle prompt offers it again.
+    Unconfirmed,
+}
+
+/// How long a hook that has been written a message may take to say it has it. It gives up on its own 400 ms after it
+/// started and closing answers too, so only a frozen one uses this up. The agent never waits on it.
+const RECEIPT_WITHIN: Duration = Duration::from_secs(1);
+
+/// Whether the hook says it has the message it was just written. Bytes left in the socket of a hook that gave up are
+/// not a delivery (ov-2134).
+async fn receipt(stream: &mut tokio::net::UnixStream) -> bool {
+    let mut said = [0; farcooler_agent_hooks::wire::RECEIPT.len()];
+    matches!(tokio::time::timeout(RECEIPT_WITHIN, stream.read(&mut said)).await, Ok(Ok(n)) if n > 0)
 }
 
 /// A hook can give up waiting for its reply while the agent itself is still working.
@@ -146,9 +158,16 @@ impl Drop for Inbox<'_> {
             *open = false;
             for wake in self.store.pending_message_wakes()? {
                 if wake.to != Some(self.id) { continue; }
-                let record = format!("Not delivered to the engine agent: {}. The step ended; send this direction again to the current agent.", wake.body);
+                // Claimed is offered, and never confirmed before the turn ended (ov-2134).
+                let (record, why) = if wake.claimed_at.is_some() {
+                    (format!("Couldn't confirm the engine agent got the message: {}. The step ended first. If its work doesn't show it, send this direction again to the current agent.", wake.body),
+                        crate::engine_steering::UNCONFIRMED)
+                } else {
+                    (format!("Not delivered to the engine agent: {}. The step ended; send this direction again to the current agent.", wake.body),
+                        crate::engine_steering::STEP_ENDED)
+                };
                 self.store.finish_wake(&wake, Some(&record))?;
-                crate::engine_steering::settled(wake.note, Some(crate::engine_steering::STEP_ENDED));
+                crate::engine_steering::settled(wake.note, Some(why));
             }
             Ok(())
         });
@@ -188,19 +207,26 @@ impl Exec {
             else if tool { serde_json::json!({"decision":{"behavior":"deny", "message":text}}) }
             else { serde_json::json!({"followup_message":text}) };
         let reply = serde_json::to_vec(&response)?;
-        let sent = send_native_reply(binding, line, stream, &reply).await;
-        let record = (!matches!(sent, Ok(true))).then_some("Couldn't confirm the engine agent got the message");
+        let got = send_native_reply(binding, line, stream, &reply).await?
+            && (!line.takes_receipt() || receipt(stream).await);
+        if !got {
+            // Left claimed and pending, with its id: offered again at the next chance (ov-2134), or said on the ticket
+            // not to be confirmed if the turn ends first (`Inbox`).
+            tracing::warn!(effect = %binding.effect.id, hook = %line.event, "a message to the agent wasn't confirmed; it will be offered again");
+            return Ok(Followup::Unconfirmed);
+        }
+        self.delivered(claimed)?;
+        Ok(Followup::Sent(reply))
+    }
+
+    /// The agent has these. One that took more than one try says so on its ticket.
+    fn delivered(&self, claimed: Vec<(PendingWake, String)>) -> Result<()> {
         for (wake, _) in claimed {
-            self.store.finish_wake(&wake, record).map_err(Error::Domain)?;
-            crate::engine_steering::settled(wake.note, record.map(|_| crate::engine_steering::UNCONFIRMED));
+            let record = wake.claimed_at.map(|_| format!("Delivered to the engine agent, sent again after the first try wasn't confirmed: {}", wake.body));
+            self.store.finish_wake(&wake, record.as_deref()).map_err(Error::Domain)?;
+            crate::engine_steering::settled(wake.note, None);
         }
-        let sent = sent?;
-        if !sent && closing && stop {
-            // This Stop had no continuation. Close admission before normal settlement.
-            let id = super::coding_native::terminal(binding);
-            crate::engine_steering::inbox(id, |open| { *open = false; Ok(()) }).map_err(Error::Domain)?;
-        }
-        Ok(if sent { Followup::Sent(reply) } else { Followup::Disconnected })
+        Ok(())
     }
 
     /// Once the agent has redrawn after Stop, that hook has returned. Continue through
@@ -223,11 +249,8 @@ impl Exec {
         let claimed = self.native_direction(binding, QueueRead::Claim, false)?;
         if claimed.is_empty() { return Ok(IdleDirection::Waiting); }
         let sent = matches!(prompt.submit(&direction_text(&claimed)).await, Ok(true));
-        for (wake, _) in claimed {
-            self.store.finish_wake(&wake, (!sent).then_some("Couldn't confirm the engine agent got the message")).map_err(Error::Domain)?;
-            crate::engine_steering::settled(wake.note, (!sent).then_some(crate::engine_steering::UNCONFIRMED));
-        }
-        if sent { Ok(IdleDirection::Submitted) }
+        // Text that may be left in the box is never typed twice: the turn ends here, and `Inbox` says so on the ticket.
+        if sent { self.delivered(claimed)?; Ok(IdleDirection::Submitted) }
         else { Err(Error::Refused("couldn't confirm the agent received direction at its prompt")) }
     }
 
@@ -259,6 +282,8 @@ impl Exec {
             && crate::watch::answer_wake::engine::IdlePrompt::of("claude", runner, pane, tty).await.is_ok()
     }
 
+    /// What is queued for this turn's agent, as it was before this read. One already claimed was offered and never
+    /// confirmed: only this turn claims its agent's messages, one hook at a time, so nothing else is delivering it.
     fn native_direction(&self, binding: &Binding, read: QueueRead, closing: bool) -> Result<Vec<(PendingWake, String)>> {
         let id = super::coding_native::terminal(binding);
         let workspace = Uuid::parse_str(&binding.workspace).ok();
@@ -266,9 +291,9 @@ impl Exec {
         crate::engine_steering::inbox(id, |open| {
             let mut queued = Vec::new();
             for wake in self.store.pending_message_wakes()? {
-                if wake.to != Some(id) || wake.claimed_at.is_some() { continue; }
+                if wake.to != Some(id) { continue; }
                 let task = self.store.get_task(wake.task)?;
-                if Some(task.workspace_id) == workspace && (matches!(read, QueueRead::Peek) || self.store.claim_wake(&wake)?) {
+                if Some(task.workspace_id) == workspace && (matches!(read, QueueRead::Peek) || wake.claimed_at.is_some() || self.store.claim_wake(&wake)?) {
                     queued.push((wake, task.key));
                 }
             }
@@ -278,10 +303,16 @@ impl Exec {
     }
 }
 
+/// How a message is named to its agent, the same each time it's offered. The end of the note's id: its start is the time.
+fn message_id(wake: &PendingWake) -> String { wake.note.simple().to_string()[24..].to_owned() }
+
 fn direction_text(queued: &[(PendingWake, String)]) -> String {
     queued.iter().map(|(wake, key)| {
         let from = match wake.actor { Actor::Manager => "the orchestrator", Actor::User => "the owner", _ => "a collaborator" };
-        format!("[from {from} on {key}] {}", wake.body)
+        let id = message_id(wake);
+        // The first may have arrived after all, so the agent is told how to tell (ov-2134).
+        let again = if wake.claimed_at.is_some() { format!(", sent again: if you already have message {id}, don't act on it twice") } else { String::new() };
+        format!("[from {from} on {key}, message {id}{again}] {}", wake.body)
     }).collect::<Vec<_>>().join("\n")
 }
 
@@ -343,7 +374,7 @@ mod tests {
             let mut text = String::new();
             tokio::io::BufReader::new(reader).read_line(&mut text).await.unwrap();
             let response:serde_json::Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(response["followup_message"], format!("[from the orchestrator on {}] Use the new API", task.key));
+            assert_eq!(response["followup_message"], format!("[from the orchestrator on {}, message {}] Use the new API", task.key, &note.id.simple().to_string()[24..]));
             assert!(matches!(runtime.native_followup(&binding, &line, &mut writer, true).await.unwrap(), Followup::NoMessage), "never sent twice");
             let pending = svc.store.pending_message_wakes().unwrap();
             assert!(!pending.iter().any(|w| w.note == note.id));
@@ -397,6 +428,121 @@ mod tests {
             assert!(matches!(runtime.native_followup(&binding, &line, &mut writer, false).await.unwrap(), Followup::NoMessage),
                 "direction is consumed once");
         }
+    }
+
+    /// What a hook that says it takes `receipt` did with the reply to it.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Took {
+        /// Gave up before the reply was written.
+        Gone,
+        /// Gave up with the reply written and unread: it once read as delivered.
+        Unread,
+        /// Printed it, and was frozen before it could say so.
+        Unsaid,
+        /// Printed it and said so.
+        Said,
+    }
+
+    /// An agent that acts on each message id once, as the resent text asks.
+    #[derive(Default)]
+    struct Acting { seen: BTreeSet<String>, acted: Vec<String>, heard: Vec<String> }
+    impl Acting {
+        fn hears(&mut self, reply: &str) {
+            let reply: serde_json::Value = serde_json::from_str(reply).unwrap();
+            let text = reply["decision"]["message"].as_str().or(reply["followup_message"].as_str()).expect("a message").to_owned();
+            let id = text.split_once(", message ").expect("an id").1[..8].to_owned();
+            if self.seen.insert(id) { self.acted.push(text.clone()); }
+            self.heard.push(text);
+        }
+    }
+
+    /// One hook of `agent`'s, whose end of the socket does as `took` says.
+    async fn hook(exec: &Exec, binding: &Binding, agent: Agent, event: &str, took: Took, acting: &mut Acting) -> Followup {
+        use farcooler_agent_hooks::wire::{RECEIPT, TAKES_RECEIPT, TAKES_UPDATED_INPUT};
+        let (mut runner, hook) = tokio::net::UnixStream::pair().unwrap();
+        let line = HookLine { agent, event: event.into(), payload: serde_json::json!({}), launch: None,
+            takes: [TAKES_UPDATED_INPUT, TAKES_FOLLOWUP, TAKES_RECEIPT].map(String::from).to_vec() };
+        let mut hook = tokio::io::BufReader::new(hook);
+        if took == Took::Gone { drop(hook); return exec.native_followup(binding, &line, &mut runner, event == "Stop").await.unwrap(); }
+        let theirs = async {
+            let mut reply = String::new();
+            if took == Took::Unread { hook.get_ref().readable().await.unwrap(); return None; }
+            hook.read_line(&mut reply).await.unwrap();
+            acting.hears(&reply);
+            if took == Took::Said { hook.get_mut().write_all(RECEIPT).await.unwrap(); }
+            Some(hook) // Kept open: only the runner's own limit ends its wait on one that says nothing.
+        };
+        let (followup, _hook) = tokio::join!(exec.native_followup(binding, &line, &mut runner, event == "Stop"), async {
+            let hook = theirs.await;
+            if hook.is_none() { drop(hook); }
+            Some(())
+        });
+        followup.unwrap()
+    }
+
+    /// ov-2134: a message whose receipt is late is offered again with the same id, at the next tool use or the turn's
+    /// end, whether the first arrived or not. The agent acts on it once, and the ticket says it was delivered.
+    #[tokio::test]
+    async fn an_unconfirmed_message_is_offered_again_with_its_id_and_acted_on_once() {
+        let (_dir, mut runtime) = super::super::coding_tests::configured(false, "pass").await;
+        let definition = runtime.configured_definition().unwrap();
+        super::super::tests::enqueue(&mut runtime, "w", "one", definition);
+        runtime.pump(2).await.unwrap();
+        let mut binding = super::super::coding_tests::admitted(&runtime).await;
+        let (_board_dir, svc, repo) = crate::test_support::fixture().await;
+        let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+        binding.workspace = workspace.to_string();
+        runtime.store = svc.store.clone();
+        let id = super::super::coding_native::terminal(&binding);
+        // The runner's wait for a receipt is on a clock of the test's.
+        tokio::time::pause();
+        for agent in [Agent::Claude, Agent::Codex] {
+            for (first, then) in [(Took::Gone, "PreToolUse"), (Took::Unread, "PreToolUse"), (Took::Unsaid, "PreToolUse"),
+                (Took::Gone, "Stop"), (Took::Unsaid, "Stop")] {
+                let case = format!("{agent:?}, {first:?}, then {then}");
+                let task = svc.store.create_task(workspace, "Steer me", Actor::User).unwrap();
+                let (send, _orders) = mpsc::channel(8);
+                let _listed = crate::engine_steering::publish(&binding.workspace, &binding.effect.item, id, agent.as_str(), None,
+                    false, vec![task.key.clone()], send);
+                let note = svc.store.send_manual_message(task.id, Actor::Manager, "Use the new API", Some(id), serde_json::json!({})).unwrap();
+                let notes = || svc.store.notes_for(task.id, Some(farcooler_store::models::NoteKind::Progress)).unwrap().into_iter().map(|n| n.body).collect::<Vec<_>>();
+                let mut acting = Acting::default();
+                let began = tokio::time::Instant::now();
+                assert!(matches!(hook(&runtime, &binding, agent, "PreToolUse", first, &mut acting).await, Followup::Unconfirmed), "{case}");
+                assert!(began.elapsed() <= RECEIPT_WITHIN + Duration::from_millis(5), "{case}: {:?}", began.elapsed());
+                assert_eq!(svc.store.pending_message_wakes().unwrap().len(), 1, "{case}: it stays queued");
+                assert_eq!(notes(), Vec::<String>::new(), "{case}: nothing is said until it's known");
+
+                assert!(matches!(hook(&runtime, &binding, agent, then, Took::Said, &mut acting).await, Followup::Sent(_)), "{case}");
+                assert_eq!(acting.acted.len(), 1, "{case}: {:?}", acting.heard);
+                assert_eq!(acting.heard.len(), if first == Took::Unsaid { 2 } else { 1 }, "{case}");
+                let short = &note.id.simple().to_string()[24..];
+                assert!(acting.heard.iter().all(|text| text.contains(&format!("message {short}"))), "{case}: {:?}", acting.heard);
+                assert!(acting.heard.last().unwrap().contains(&format!("sent again: if you already have message {short}, don't act on it twice")), "{case}");
+                assert!(svc.store.pending_message_wakes().unwrap().is_empty(), "{case}");
+                assert_eq!(notes(), ["Delivered to the engine agent, sent again after the first try wasn't confirmed: Use the new API"], "{case}");
+                assert!(matches!(hook(&runtime, &binding, agent, "PreToolUse", Took::Gone, &mut acting).await, Followup::NoMessage), "{case}: a third time");
+            }
+        }
+    }
+
+    /// "Couldn't confirm" is what the ticket says only of a message whose turn ended before it could be offered again.
+    #[tokio::test]
+    async fn a_message_offered_and_unconfirmed_when_the_turn_ends_says_so() {
+        let (_dir, svc, repo) = crate::test_support::fixture().await;
+        let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+        let task = svc.store.create_task(workspace, "Interrupted direction", Actor::User).unwrap();
+        let id = Uuid::now_v7();
+        let (send, _orders) = mpsc::channel(8);
+        let _listed = crate::engine_steering::publish(&workspace.to_string(), &task.key, id, "claude", None, false, vec![task.key.clone()], send);
+        for text in ["Offered", "Never offered"] {
+            svc.store.send_manual_message(task.id, Actor::Manager, text, Some(id), serde_json::json!({})).unwrap();
+        }
+        assert!(svc.store.claim_wake(&svc.store.pending_message_wakes().unwrap()[0]).unwrap());
+        drop(Inbox { store: &svc.store, id });
+        let notes: Vec<_> = svc.store.notes_for(task.id, None).unwrap().into_iter().map(|n| n.body).collect();
+        assert!(notes.iter().any(|n| n.starts_with("Couldn't confirm the engine agent got the message: Offered.")), "{notes:?}");
+        assert!(notes.iter().any(|n| n.starts_with("Not delivered to the engine agent: Never offered.")), "{notes:?}");
     }
 
     #[tokio::test]

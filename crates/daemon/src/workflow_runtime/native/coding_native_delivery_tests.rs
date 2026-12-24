@@ -135,8 +135,8 @@ async fn accepted_native_claude_delivers_message_and_acceptance_before_turn_ends
 
     // The validated command may use the channel's bare CLI name. Resolve it only inside this
     // scratch agent's PATH, to the binary built from this checkout, never an installed CLI.
-    // A hook gives up on a reply after 400 ms, and what it was being told is then noted on the ticket and not sent
-    // again. A slow Mac can take that long, so here it waits a minute (ov-2100).
+    // A hook gives up on a reply after 400 ms, and what it was being told is then sent again (ov-2134). A slow Mac can
+    // take that long, and this test counts one delivery of each, so here it waits a minute (ov-2100).
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let hook_binary = crate::hook_install::binary_path();
@@ -207,7 +207,8 @@ async fn accepted_native_claude_delivers_message_and_acceptance_before_turn_ends
             } else {
                 assert_eq!(contexts[0]["hookSpecificOutput"]["permissionDecision"], "deny");
             }
-            assert!(svc.store.pending_message_wakes().unwrap().is_empty());
+            // The agent can have it a moment before the runner has read the hook's receipt (ov-2134).
+            while !svc.store.pending_message_wakes().unwrap().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
             assert!(!finish.exists(), "delivery must precede Stop");
             let pid: i32 = std::fs::read_to_string(&started).unwrap().parse().unwrap();
             assert_ne!(fake.agents().state(pid), ProcessState::Gone, "the native turn must still be running");
@@ -289,6 +290,12 @@ async fn ov_1464_disconnected_duplicate_stop_preserves_the_continuation() {
 enum HookExit { Timeout, Killed, FireAndForget, DuplicateStop }
 
 async fn disconnected_hook_does_not_end_the_build(exit: HookExit) {
+    // What the ticket says in the end. The builds with no more hooks that take a message end with it unconfirmed.
+    let exit_note = match exit {
+        HookExit::Timeout => Some("Delivered to the engine agent, sent again"),
+        HookExit::Killed | HookExit::FireAndForget => Some("Couldn't confirm the engine agent got the message"),
+        HookExit::DuplicateStop => None,
+    };
     let (dir, mut runtime, _fake) = tests::native_agent("hook-disconnect", "codex").await;
     let host = Uuid::now_v7();
     let repository = runtime.repository();
@@ -340,12 +347,21 @@ async fn disconnected_hook_does_not_end_the_build(exit: HookExit) {
         }
         std::fs::write(dir.path().join("direction-ready"), "").unwrap();
     } else {
-        close_steering_hook(exit, &socket, payload).await;
+        let retried = matches!(exit, HookExit::Timeout);
+        close_steering_hook(exit, &socket, payload.clone()).await;
         let finish = async {
             assert!(super::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
-                Duration::from_millis(10), || runtime.store.notes_for(task.id, None).unwrap().iter()
-                    .any(|n| n.body.contains("Couldn't confirm the engine agent got the message"))).await,
-                "the failed delivery must be recorded");
+                Duration::from_millis(10), || runtime.store.pending_message_wakes().unwrap().iter()
+                    .any(|w| w.claimed_at.is_some())).await, "the message must be offered, and kept");
+            if retried {
+                // The agent's next tool use, through the real CLI: it takes the message and says so (ov-2134).
+                let printed = tool_hook(&socket, &payload, &["--gating", "--deadline-ms", "60000"]).await;
+                let printed: serde_json::Value = serde_json::from_slice(&printed).expect("the message, sent again");
+                let said = printed["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap();
+                assert!(said.contains("sent again") && said.contains("Use the new API"), "{said}");
+                assert!(super::wait_until(tokio::time::Instant::now() + Duration::from_secs(10), Duration::from_millis(10),
+                    || runtime.store.pending_message_wakes().unwrap().is_empty()).await, "its receipt was never read");
+            }
             std::fs::write(dir.path().join("direction-ready"), "").unwrap();
         };
         tokio::select! {
@@ -354,8 +370,25 @@ async fn disconnected_hook_does_not_end_the_build(exit: HookExit) {
         }
     }
     let outcome = run.await;
+    let ended = match exit_note { Some(note) => runtime.store.notes_for(task.id, None).unwrap().iter().any(|n| n.body.starts_with(note)), None => true };
+    assert!(ended, "the ticket must say in the end: {exit_note:?}");
     assert!(matches!(outcome, Ok(Outcome::Passed(_))), "the same build must commit and pass: {outcome:?}");
     assert!(runtime.store.pending_message_wakes().unwrap().is_empty());
+}
+
+/// Codex's PreToolUse hook, run by the real CLI with `args`: what it printed.
+async fn tool_hook(socket: &Path, payload: &serde_json::Value, args: &[&str]) -> Vec<u8> {
+    let exe = std::env::current_exe().unwrap();
+    let cli = farcooler_core::scratch::cargo_profile(&exe).unwrap().join("farcooler");
+    assert!(cli.is_file(), "build the real hook CLI first: cargo build -p farcooler-cli --bin farcooler");
+    let mut hook = tokio::process::Command::new(cli).args(["hook", "--agent", "codex", "--event", "PreToolUse"]).args(args)
+        .arg("--socket").arg(socket).env("FARCOOLER_NATIVE_HOOK_SOCKET", socket)
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
+        .kill_on_drop(true).spawn().unwrap();
+    hook.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).await.unwrap();
+    let output = tokio::time::timeout(Duration::from_secs(5), hook.wait_with_output()).await.unwrap().unwrap();
+    assert!(output.status.success());
+    output.stdout
 }
 
 async fn close_steering_hook(exit: HookExit, socket: &Path, payload: serde_json::Value) {
@@ -363,21 +396,9 @@ async fn close_steering_hook(exit: HookExit, socket: &Path, payload: serde_json:
     // sender has gone away. The delivery note below proves the frame was accepted.
     match exit {
         HookExit::Timeout | HookExit::FireAndForget => {
-            let exe = std::env::current_exe().unwrap();
-            let cli = farcooler_core::scratch::cargo_profile(&exe).unwrap().join("farcooler");
-            assert!(cli.is_file(), "build the real hook CLI first: cargo build -p farcooler-cli --bin farcooler");
-            let mut command = tokio::process::Command::new(cli);
-            command.args(["hook", "--agent", "codex", "--event", "PreToolUse"]);
-            if matches!(exit, HookExit::Timeout) { command.arg("--gating"); }
             let called = tokio::time::Instant::now();
-            let mut hook = command.arg("--socket").arg(socket)
-                .env("FARCOOLER_NATIVE_HOOK_SOCKET", socket)
-                .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
-                .kill_on_drop(true).spawn().unwrap();
-            hook.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).await.unwrap();
-            let output = tokio::time::timeout(Duration::from_secs(5), hook.wait_with_output()).await.unwrap().unwrap();
-            assert!(output.status.success());
-            assert!(output.stdout.is_empty(), "the hook must let Codex proceed");
+            let printed = tool_hook(socket, &payload, if matches!(exit, HookExit::Timeout) { &["--gating"] } else { &[] }).await;
+            assert!(printed.is_empty(), "the hook must let Codex proceed");
             if matches!(exit, HookExit::Timeout) {
                 assert!(called.elapsed() >= Duration::from_millis(400));
             }

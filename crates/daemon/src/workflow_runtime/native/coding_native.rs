@@ -624,7 +624,7 @@ impl Exec {
                         continue;
                     }
                     // Codex and Cursor have no idle read like Claude's: their turn's end, then a quiet spell.
-                    if !told && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= nudge_after)
+                    if building && !told && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= nudge_after)
                         && let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
                         told = true;
                         // The step's quiet wait starts again from what it was just told.
@@ -707,6 +707,8 @@ impl Exec {
                 self.native_followup(binding, &line, stream.get_mut(), ended && !waiting).await?
             } else { Followup::NoMessage };
             let continued = matches!(followup, Followup::Sent(_));
+            // The turn's end didn't surely hand its message over: the step stays, and offers it again (ov-2134).
+            let unconfirmed = ended && matches!(followup, Followup::Unconfirmed);
             if let Some(reply) = &review_reply {
                 if !send_native_reply(binding, &line, stream.get_mut(), &serde_json::to_vec(reply)?).await? {
                     tracing::warn!(effect = %binding.effect.id, "the reviewer's hook hung up before the step's answer");
@@ -739,6 +741,12 @@ impl Exec {
                         // ends the turn as before.
                         if waiting && reason == EndReason::EndTurn {
                             tracing::info!(effect = %binding.effect.id, "the build ended its turn without committing; waiting for its next turn");
+                            unfinished = Some(clock.now());
+                            reached(id, Reach::AtPrompt);
+                            continue;
+                        }
+                        if unconfirmed && reason == EndReason::EndTurn {
+                            tracing::info!(effect = %binding.effect.id, "the turn ended with a message unconfirmed; offering it again");
                             unfinished = Some(clock.now());
                             reached(id, Reach::AtPrompt);
                             continue;

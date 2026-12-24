@@ -24,7 +24,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use farcooler_agent_hooks::wire::{
-    Decision, HOLD_GRACE, HookLine, HookVerdict, LONGEST_HOLD, TAKES_FOLLOWUP, TAKES_UPDATED_INPUT, decode_line,
+    Decision, HOLD_GRACE, HookLine, HookVerdict, LONGEST_HOLD, RECEIPT, TAKES_FOLLOWUP, TAKES_RECEIPT, TAKES_UPDATED_INPUT,
+    decode_line,
     encode_line, is_followup,
 };
 use farcooler_agent_hooks::Agent;
@@ -236,6 +237,8 @@ async fn with_input(
     if gating && agent == Agent::Claude && pre_tool {
         takes.push(farcooler_agent_hooks::wire::TAKES_CONTEXT.to_string());
     }
+    let receipt = gating && (pre_tool || native_stop);
+    if receipt { takes.push(TAKES_RECEIPT.to_string()); }
     let launch = pane_launch(std::env::var_os(farcooler_core::pane_env::LAUNCH));
     let line = HookLine { agent, event, payload, takes, launch };
     let Ok(encoded) = encode_line(&line) else {
@@ -289,6 +292,12 @@ async fn converse(socket: &Path, encoded: &str, gating: bool, by: Instant, pre_t
             verdict
         }
     };
+    // Say the message arrived (`TAKES_RECEIPT`). It never waits: one try, whose failure changes nothing here, and no
+    // await from here to the return, so the deadline can't take back what was just acknowledged.
+    if (pre_tool || native_stop) && (verdict.additional_context.is_some() || verdict.followup_message.is_some()
+        || matches!(verdict.decision, Some(Decision::Deny { .. }))) {
+        let _ = reader.get_ref().try_write(RECEIPT);
+    }
     if pre_tool && let Some(context) = verdict.additional_context {
         return serde_json::json!({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "additionalContext": context,
@@ -555,6 +564,34 @@ mod tests {
             assert_eq!(parsed, serde_json::json!({"decision":"block", "reason":"New owner direction"}));
             let sent: HookLine = decode_line(frame.await.unwrap().trim()).unwrap();
             assert!(sent.takes_followup());
+        }
+    }
+
+    /// A hook handed a message says so to the runner, and one handed nothing doesn't (ov-2134). It never waits to:
+    /// here the runner never reads what it says, and holds the connection open, and the hook is still done.
+    #[tokio::test]
+    async fn a_hook_says_when_it_has_a_message_and_waits_for_nobody_to_hear() {
+        let deny = serde_json::to_string(&Reply::verdict(Some(Decision::Deny { message: "New owner direction".into() }))).unwrap();
+        for (event, reply, said) in [("PreToolUse", deny.as_str(), true), ("Stop", r#"{"followup_message":"New owner direction"}"#, true),
+            ("PreToolUse", "{}", false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let socket = dir.path().join("h.sock");
+            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            let runner = async {
+                let mut reader = BufReader::new(listener.accept().await.unwrap().0);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                reader.get_mut().write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+                (line, reader)
+            };
+            let hook = run_with_input(Agent::Codex, event.into(), socket.clone(), true, b"{}".to_vec(), SHAPE_NOT_SPEED);
+            let (out, (line, mut reader)) = tokio::join!(hook, runner);
+            assert!(decode_line::<HookLine>(line.trim()).unwrap().takes_receipt(), "{event}");
+            assert_eq!(!out.is_empty(), said, "{event} {reply}: {out}");
+            // Read only now that the hook has finished.
+            let mut receipt = Vec::new();
+            tokio::io::AsyncReadExt::read_to_end(&mut reader, &mut receipt).await.unwrap();
+            assert_eq!(receipt, if said { RECEIPT } else { b"" }, "{event} {reply}");
         }
     }
 
