@@ -9,6 +9,10 @@ export const HEARTBEAT_READ_MAX = 2 * 1024 * 1024
 export const HEARTBEAT_INVENTORY_MAX = 300 * 1024
 export const HEARTBEAT_BEAT_MAX = 16 * 1024
 
+/// What `/v1/notify/key` and `/v1/notify/member` read: a few short strings,
+/// and `sealed` at its largest (eight of 2,900 characters).
+export const NOTICE_BODY_MAX = 32 * 1024
+
 /// The request body as text, or `null` if it is longer than `max` bytes. Stops
 /// reading at the limit; a `Content-Length` over it is refused unread.
 export async function readLimited(request: Request, max: number): Promise<string | null> {

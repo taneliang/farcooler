@@ -34,7 +34,7 @@ import { pruneSessionsSeen } from './session-prune'
 import { recordDailyActiveRunners } from './usage-counts'
 import { type Machine } from './needs-total'
 import { configureWebPush, forget, forgetNeeds, listNotices, sealedOf, wakeFor } from './web-push'
-import { configureAppPush, wakeOwner } from './app-push'
+import { configureAppPush, wakeAccount } from './app-push'
 import { type PasskeyConfig } from './sshsig'
 import { signOutEverywhere } from './signout'
 import {
@@ -101,7 +101,6 @@ export interface Env extends PasskeyConfig {
   /// above belongs to it. Set per environment in wrangler.toml; absent on a
   /// deployment made before this check, which is only ever the stable one.
   CHANNEL?: string
-  FCM_SERVICE_ACCOUNT: string
   WEB_PUSH_PUBLIC_KEY?: string
   WEB_PUSH_PRIVATE_JWK?: string
   /// `"1"` to give a team's admins the Key A of each member's devices in
@@ -377,17 +376,13 @@ export interface Device {
   /// NULL both mean notify — NULL is every row that predates migration 0007 and
   /// every build too old to send the field.
   notify_on_done: number | null
-  /// The task classes this device wants, comma-separated; NULL is
-  /// `DEFAULT_TASK_EVENTS`. See migration 0017.
+  /// The task classes a retired app asked for, comma-separated. Kept as it
+  /// registers them; nothing is sent by them any more. See migration 0017.
   notify_events: string | null
 }
 
 /// The five classes a task notice can be, in the order the apps list them.
 export const TASK_EVENTS = ['decision', 'review', 'blocked', 'done', 'new'] as const
-
-/// What a device that never said hears: a decision, a review and a block.
-/// Done and New Task are off until someone turns them on.
-export const DEFAULT_TASK_EVENTS: readonly string[] = ['decision', 'review', 'blocked']
 
 /// A registration's `notifyEvents` as the column stores it: the known classes
 /// it names, in canonical order, comma-joined. `''` for an empty list, which
@@ -454,8 +449,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   //
   // `apns-topic` must equal the receiving app's bundle id and each channel has
   // its own, so a relay deployed as one channel holding another's topic has
-  // every push rejected by APNs — with `sendApns` returning false and the
-  // daemon told only that a notification "failed". This is the one secret whose
+  // every push rejected by APNs. This is the one secret whose
   // wrongness is invisible, and it is invisible on the path people are least
   // likely to be watching.
   //
@@ -536,7 +530,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   const wake = wakeFor(body, kind, event, quiet)
   if (body.web === 'main_green') await forget(env, daemon.account_id, 'main_red', install)
   const sealed = sealedOf(body.sealed)
-  let woken = wake && wakeOwner(env, daemon.account_id, wake, sealed, install).catch(() => null)
+  let woken = wake && wakeAccount(env, daemon.account_id, wake, sealed, install).catch(() => null)
   if (woken) ctx?.waitUntil(woken)
 
   // The card comes second, and is swallowed: a dead activity token must not
@@ -566,7 +560,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // daemon stamps a count on every notice, told again or not.
       const changed = await rememberAsk(env, daemon, install, body)
       if (changed !== null && body.ask && body.alert !== false) {
-        woken = wakeOwner(env, daemon.account_id, 'needs_you', sealed, install).catch(() => null)
+        woken = wakeAccount(env, daemon.account_id, 'needs_you', sealed, install).catch(() => null)
         ctx?.waitUntil(woken)
       }
       const counted = (needsYou !== null && needsYou !== told) || reviewsMoved
@@ -674,11 +668,12 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
     )
       .bind(daemon.id, daemon.account_id, named)
       .run()
-    // Nor will it ever say that what it sealed was handled (ov-1926).
+    // Nor will it ever say that what it sealed was handled (ov-1926), to its
+    // owner or a member: a source is one install of this account's.
     await env.DB.prepare(
-      `DELETE FROM account_notices WHERE account_id = ?2 AND (source = ?3 OR source = (SELECT install_id FROM daemons WHERE id = ?1))`,
+      `DELETE FROM account_notices WHERE source = ?2 OR source = (SELECT install_id FROM daemons WHERE id = ?1)`,
     )
-      .bind(daemon.id, daemon.account_id, named)
+      .bind(daemon.id, named)
       .run()
     return json({ ok: true })
   }

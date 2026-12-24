@@ -5,7 +5,7 @@ use super::*;
 use aes_gcm::aead::Aead;
 
 /// For the watcher's tests, which may not reach into enrollment themselves.
-pub(crate) use crate::enrollment::session_keys::tests::a_browser_with_a_notice_key;
+pub(crate) use crate::enrollment::session_keys::tests::{a_browser_with_a_notice_key, browsers_with_notice_keys};
 
 /// What the worker does: ECDH with its own key, the same SHA-256, AES-GCM.
 pub(crate) fn open(mine: &p256::SecretKey, sealed: &str) -> Option<Vec<u8>> {
@@ -37,6 +37,38 @@ fn only_the_browsers_key_opens_a_seal() {
     // A new ephemeral key and nonce each time: two seals of one summary differ.
     assert_ne!(seal(&to, plain).unwrap(), sealed);
     assert!(!String::from_utf8_lossy(&Base64UrlUnpadded::decode_vec(&sealed).unwrap()).contains("needs"));
+}
+
+/// What is sealed to a person opens on their devices alone (ov-2130), and a
+/// device of someone removed is sealed nothing.
+#[tokio::test]
+async fn each_persons_notices_are_sealed_to_their_own_devices() {
+    let (_dir, svc, _) = crate::test_support::fixture().await;
+    svc.store.set_member("alice", "Alice Chen", &["alice-web".into()]).unwrap();
+    svc.store.set_member("bob", "Bob Okafor", &["bob-web".into()]).unwrap();
+    browsers_with_notice_keys(&svc, &[("owner-web", 7), ("alice-web", 8), ("bob-web", 9)]);
+    let to = |person: &Person| {
+        let sealed = sealed_for(&svc, person, &Summary::about_runner("login").unwrap());
+        sealed.iter().map(|s| [7, 8, 9].into_iter().filter(|n| open(&browser(*n).0, &s.c).is_some()).collect::<Vec<u8>>()).collect::<Vec<_>>()
+    };
+    assert_eq!(to(&Person::Owner), [[7]]);
+    assert_eq!(to(&Person::Member("alice".into())), [[8]]);
+    assert_eq!(to(&Person::Member("bob".into())), [[9]]);
+    svc.store.remove_member("bob").unwrap();
+    assert!(to(&Person::Member("bob".into())).is_empty() && to(&Person::Released).is_empty());
+    assert_eq!(to(&Person::Owner), [[7]], "Bob's device is not the owner's now");
+}
+
+/// Every kind about the runner names it, and whole: none is cut short.
+#[test]
+fn a_notice_about_the_runner_names_it() {
+    for kind in ["device_added", "session_key_added", "login", "approval"] {
+        let s = Summary::about_runner(kind).unwrap();
+        assert_eq!((s.kind, s.count, s.lines.len()), (kind, 1, 1));
+        assert!(s.lines[0].line.contains(&runner_name()), "{s:?}");
+        assert!(!s.lines[0].about.ends_with('…'), "{s:?}");
+    }
+    assert_eq!(Summary::about_runner("needs"), None);
 }
 
 #[test]

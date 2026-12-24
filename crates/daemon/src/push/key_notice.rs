@@ -1,5 +1,5 @@
-//! Telling the owner's phones that this runner let in a new key (ov-1948, the
-//! ov-1927 review's S-1).
+//! Telling the owner's browsers and phones that this runner let in a new key
+//! (ov-1948, the ov-1927 review's S-1).
 //!
 //! Whoever deploys the web page can have it ask the passkey for a key of its
 //! own choosing: the runner now asks the person to verify for each one, and a
@@ -8,11 +8,12 @@
 //! device on their account (`services/relay/src/directory/notices.ts`): a new
 //! device's line, from any route, and a browser's session key.
 //!
-//! The relay picks the words (`POST /v1/notify/key`): no text of the runner's
-//! crosses, not even the device's label (ov-2105), which the runner's own list
-//! of devices shows. It goes to every install on the account that paired this runner,
-//! whatever its notification settings. Best effort: the record is the
-//! runner's own list of devices, which every app shows.
+//! The relay picks the words said in the clear (`POST /v1/notify/key`), and
+//! which runner it was goes sealed to the owner's devices (ov-2130). The
+//! device's own label is in neither (ov-2105): whoever added the key chose it,
+//! and it could say anything. The runner's list of devices shows it. It goes to
+//! every browser and iPhone subscribed on the account that paired this runner.
+//! Best effort: the record is that list.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -20,6 +21,7 @@ use std::sync::Mutex;
 use sha2::{Digest, Sha256};
 
 use super::Pairing;
+use super::notice_seal::{Sealed, Summary, sealed_to_owner};
 use crate::service::Service;
 
 /// What was added.
@@ -39,10 +41,19 @@ impl Added {
             Added::SessionKey => "session_key",
         }
     }
+
+    /// The kind of what is sealed, which the relay's own notice has too.
+    fn sealed_kind(self) -> &'static str {
+        match self {
+            Added::Device => "device_added",
+            Added::SessionKey => "session_key_added",
+        }
+    }
 }
 
-/// How long one device's keys of one kind are one notice: a Mac enrolls its
-/// two keys a moment apart, and that is one device added.
+/// How long one device's lines are one notice: a Mac enrolls its two keys a
+/// moment apart, and that is one device added. A session key is told of by its
+/// own fingerprint, so each is news.
 pub const QUIET_MS: i64 = 60_000;
 
 /// What the relay is told.
@@ -51,11 +62,12 @@ pub struct KeyNotice {
     pub kind: &'static str,
     /// This notice's id, so a retry sends nothing new.
     pub event: String,
-    /// This runner as a phone knows it (`Host.runner_id`), so a tap opens it.
-    pub runner: String,
+    /// Which runner, for the owner's devices alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sealed: Vec<Sealed>,
 }
 
-/// The notices sent lately, by device and kind: [`QUIET_MS`] apart at most.
+/// The notices sent lately, by what was added and its kind: [`QUIET_MS`] apart at most.
 #[derive(Default)]
 pub struct Recent(Mutex<HashMap<(String, Added), i64>>);
 
@@ -79,19 +91,19 @@ fn recent() -> &'static Recent {
     RECENT.get_or_init(Recent::default)
 }
 
-/// The notice for `device`'s `added` on `runner`, at `at_ms`.
-pub fn notice(added: Added, device: &str, runner: &str, at_ms: i64) -> KeyNotice {
+/// The notice for `device`'s `added` at `at_ms`, with what was `sealed`.
+pub fn notice(added: Added, device: &str, sealed: Vec<Sealed>, at_ms: i64) -> KeyNotice {
     let mut hash = Sha256::new();
     for part in [added.word(), device, &at_ms.to_string()] {
         hash.update(part.as_bytes());
         hash.update([0]);
     }
     let event = hash.finalize()[..16].iter().map(|b| format!("{b:02x}")).collect();
-    KeyNotice { kind: added.word(), event, runner: runner.to_string() }
+    KeyNotice { kind: added.word(), event, sealed }
 }
 
-/// Push the owner that `device` added a key. Returns at
-/// once: the push runs on its own task, and nothing waits for it. Nothing is
+/// Push the owner that `device` was added: a device's id, or a session key's
+/// fingerprint. Returns at once: the push runs on its own task, and nothing waits for it. Nothing is
 /// sent from a runner that isn't paired, outside a runtime, or for the same
 /// device and kind within [`QUIET_MS`].
 pub fn tell_owner(svc: &Service, added: Added, device: &str) {
@@ -101,8 +113,8 @@ pub fn tell_owner(svc: &Service, added: Added, device: &str) {
     if !recent().fresh(device, added, now) {
         return;
     }
-    let runner = crate::service::stable_host_id(svc.install_id()).to_string();
-    let body = notice(added, device, &runner, now);
+    let sealed = Summary::about_runner(added.sealed_kind()).map(|s| sealed_to_owner(svc, &s)).unwrap_or_default();
+    let body = notice(added, device, sealed, now);
     tracing::info!(client = %device, kind = body.kind, "telling the owner a key was added");
     runtime.spawn(async move {
         let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().unwrap_or_default();

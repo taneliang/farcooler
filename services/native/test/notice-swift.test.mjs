@@ -52,6 +52,10 @@ test('the extension opens a runner\'s notice and says it as the web worker does'
       plain('landed', [line('a', 'ov-1', 'Keys'), line('b', 'ov-2')]),
       plain('main_red', [line('a', 'Main is red', 'CI failed at abc.')]),
       plain('resumed', [line('a', 'Work resumed', 'Claude'), line('b', 'x', 'Codex')]),
+      plain('device_added', [line('device_added', 'A device was added to studio', 'Not yours?')]),
+      plain('session_key_added', [line('session_key_added', 'A browser or phone got a 7-day key to studio')]),
+      plain('login', [line('login', 'Your Claude login on studio stopped working', 'Sign in again.')]),
+      plain('approval', [line('approval', 'Approve a change on studio', 'Open it.')]),
     ]), [
       ['ov-1 needs your decision', 'Keys'],
       ['ov-1 needs your decision', 'Open Far Cooler to answer it.'],
@@ -61,6 +65,10 @@ test('the extension opens a runner\'s notice and says it as the web worker does'
       ['2 landed', 'ov-1: Keys\nov-2'],
       ['Main is red', 'CI failed at abc.'],
       ['Work resumed', 'Claude\nCodex'],
+      ['A device was added to studio', 'Not yours?'],
+      ['A browser or phone got a 7-day key to studio', null],
+      ['Your Claude login on studio stopped working', 'Sign in again.'],
+      ['Approve a change on studio', 'Open it.'],
     ])
 
     // A summary it doesn't know says nothing, and no more is taken from one than the worker takes.

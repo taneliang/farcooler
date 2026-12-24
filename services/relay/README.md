@@ -11,8 +11,10 @@ credentials. The web client (`services/web`) is served from the same origin.
 > **The native apps are gone** (ov-1497, ov-1547). The phone apps and the Mac
 > app no longer exist, so no new install registers a push token, a Live
 > Activity or a pulse. The routes and tables below that were written for them
-> (APNs, FCM, Live Activities, `devices/certify`, per-install push) remain only
+> (the `devices` table, Live Activities, `devices/certify`) remain only
 > so a months-old install keeps working until its row is revoked (ov-1573).
+> Nothing sends one an alert any more (ov-2105, ov-2130), and nothing sends
+> through Google's FCM: a `FCM_SERVICE_ACCOUNT` secret is no longer read.
 > Text about "the phone" or "the app" describes those installs.
 
 ## What it is not
@@ -88,9 +90,10 @@ review M1). The record is `directory/me`, which lists every device key with
 `createdAt` and `revokedAt`, and no route deletes a row: each signed-in app
 shows a banner for any device added or removed since it last showed one, until
 the person dismisses it, and its Settings lists the keys with their key words,
-the date each was added, and Remove. A push to each app install
-(`src/directory/notices.ts`, on Android its own `account.devices` channel) is
-only a hint, since the same session could delete every push install first.
+the date each was added, and Remove. A notice to each of the account's browsers
+and iPhones (`src/directory/notices.ts`, ov-2130) is
+only a hint, since the same session could delete every subscription first. It is
+in fixed words, and never quotes the label the device gave itself.
 Removing a device ends its signaling sessions on every runner of the account
 at once (`recheckSignaling`), and no other device depends on it.
 
@@ -148,8 +151,9 @@ every session on the caller's account.
   each `sid`, and a token whose `sid` was first seen at or before the stamp is
   refused whatever its `iat`. Sign-out records every session WorkOS lists as
   seen at the stamp, revokes each at WorkOS, and stamps again afterwards.
-- **Credentials no session guards:** it sends the other installs a "You were
-  signed out everywhere" notice, then deletes every push row, pulse token and
+- **Credentials no session guards:** it sends the account's other iPhones a "You
+  were signed out everywhere" notice (a browser's session, which would read one,
+  has just ended), then deletes every push row, pulse token and
   Live Activity or card row for the account. The apps register again at the
   next sign-in.
 - **Runner pairings stay.** They aren't sessions. The answer lists the ones
@@ -367,7 +371,7 @@ account's browsers under the topic `account-notice`, and the service worker
 session's account's notices, shows each it hasn't shown before, and shows the
 generic Needs You line only when there is none. The first is a runner connected
 by `farcooler runner connect` or added by `farcooler join`, which also goes to
-every phone as a push.
+every iPhone as a push, and so does a device added to the account or removed.
 
 A runner's `/v1/notify` keeps one too, in fixed words (`WAKES`, ov-1904), so the
 worker can say which it was: `needs_you`, or `orchestrator_finished` for a
@@ -383,6 +387,23 @@ shape, keeps it and hands it back; it holds no key that opens it. The answer's
 `web: {taken, refused}` counts the browsers woken, and the runner logs it: `push
 sent … browsers=1 refused=0`. `browsers=0 refused=0` means no browser on the
 account has Web Push on; no `browsers` at all means the relay has no key.
+
+A new key and a member's notice come the same way (ov-2130):
+
+- **`/v1/notify/key`** (`src/key-notice.ts`): a runner let in a new device
+  (`device_added`) or a browser's 7-day key (`session_key_added`). It goes to the
+  account that paired the runner. Every one is kept, up to 16 of a kind for each runner, and shown
+  by itself, so a second never stands in for the first, and they stay when the
+  runner is removed: whoever added a key can't take its notice back that way.
+- **`/v1/notify/member`** (`src/member-notice.ts`): a team member's own `login`,
+  `approval` or `needs_you`. It goes to that member's devices, sealed to them
+  alone. `sent` in the answer says whether a push service took one, and the
+  runner buzzes its owner when it is false.
+
+Both carry `kind`, `event` and `sealed`, up to 32 KB. The relay's words name
+neither the runner nor the device; the seal names the runner, and nothing quotes
+the label a new device gave itself. A tap in a browser opens Devices; the iPhone
+app has no such screen yet, so the words say where to look.
 
 ## Notices in the iPhone app
 
@@ -432,6 +453,8 @@ kept such words (`forgetWords`).
 
 **Deploy the relay before the runners it serves.** A relay older than ov-2105
 answers 400 to an agent or task notice with no `title`, and that wake is lost.
+One older than ov-2130 answers 400 to a new key's or a member's notice of more
+than 4 KB, which a sealed one is with a few devices.
 
 ## Live Activities
 

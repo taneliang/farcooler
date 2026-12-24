@@ -9,6 +9,7 @@ import worker from '../src/index'
 import { CONNECT_TTL_MS, MISSES_PER_ACCOUNT_BURST, MISSES_PER_ACCOUNT_DAY, MISSES_PER_ADDRESS_DAY, POLL_INTERVAL_S } from '../src/connect'
 import { RUNNER_NAMESPACE, runnerStatement } from '../src/directory/runners'
 import { makeKey, type TestKey } from './sshsig-signer'
+import { iphone } from './subscribed'
 
 const signing = (await crypto.subtle.generateKey(
   { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
@@ -407,12 +408,10 @@ describe('farcooler runner connect (ov-1612)', () => {
     expect(await runners()).toEqual([{ name: 'studio', account_id: ALICE, role: 'owner' }])
   })
 
-  it("sends the relay's own notice to every device on the account, with the recorded name and place", async () => {
+  it("sends the relay's own notice to every iPhone on the account, and Apple is told no name or place", async () => {
     await signedIn(ALICE)
     for (const token of ['alices-iphone', 'alices-ipad']) {
-      await env.DB.prepare(`INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES (?, ?, 'apns', ?, 'Phone', ?)`)
-        .bind(crypto.randomUUID(), ALICE, token, Date.now())
-        .run()
+      await iphone(ALICE, token)
     }
     const box = await makeKey('runner')
     const s = await start(box)
@@ -426,11 +425,10 @@ describe('farcooler runner connect (ov-1612)', () => {
     for (const push of pushes) {
       expect(push.body.aps.alert).toEqual({
         title: 'A runner was connected to your account',
-        body: 'studio connected from Berlin, DE. If that wasn’t you, open Far Cooler and remove it.',
+        body: 'If that wasn’t you, open Far Cooler and remove it.',
       })
-      expect(push.body.kind).toBe('runner_connected')
     }
-    expect(JSON.stringify(pushes)).not.toContain('evil.example')
+    expect(JSON.stringify(pushes)).not.toMatch(/evil\.example|studio|Berlin/)
     // The runner keeps the name it started with, too.
     expect(await runners()).toEqual([{ name: 'studio', account_id: ALICE, role: 'owner' }])
   })
@@ -438,9 +436,7 @@ describe('farcooler runner connect (ov-1612)', () => {
   it("wakes every browser on the account too, and the browser reads the relay's own words back", async () => {
     await signedIn(ALICE)
     await signedIn(MALLORY)
-    await env.DB.prepare(`INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES (?, ?, 'apns', 'alices-iphone', 'Phone', ?)`)
-      .bind(crypto.randomUUID(), ALICE, Date.now())
-      .run()
+    await iphone(ALICE, 'alices-iphone')
     const laptop = 'https://fcm.googleapis.com/fcm/send/alices-laptop:APA91-connect'
     const desktop = 'https://fcm.googleapis.com/fcm/send/alices-desktop:APA91-connect'
     const mallorys = 'https://fcm.googleapis.com/fcm/send/mallorys:APA91-connect'
@@ -470,8 +466,8 @@ describe('farcooler runner connect (ov-1612)', () => {
       expect(wake.headers.topic).toBe('account-notice')
     }
 
-    // What a woken browser's worker reads: the relay's record, word for word
-    // the phone's, and nothing from the finish body.
+    // What a woken browser's worker reads: the relay's record, and nothing from
+    // the finish body.
     const read = await call('/v1/account/notices', {}, { user: ALICE })
     expect(read.status).toBe(200)
     expect(read.body.notices).toEqual([
@@ -483,7 +479,6 @@ describe('farcooler runner connect (ov-1612)', () => {
         createdAt: expect.any(Number),
       },
     ])
-    expect(read.body.notices[0].body).toBe(pushes[0].body.aps.alert.body)
     expect(JSON.stringify(read.body)).not.toContain('evil.example')
     // Another account reads none of it; no session reads nothing.
     expect((await call('/v1/account/notices', {}, { user: MALLORY })).body).toEqual({ notices: [] })

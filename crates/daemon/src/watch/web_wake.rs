@@ -42,7 +42,7 @@ use uuid::Uuid;
 
 use super::{Tapped, Watcher, now_millis};
 use crate::needs_you::concern;
-use crate::push::notice_seal::{self, Line, Summary};
+use crate::push::notice_seal::{self, Line, Sealed, Summary};
 use crate::push::{Outgoing, Pairing, Sent};
 
 /// Landings, and main going red (ov-1926).
@@ -274,15 +274,33 @@ impl Watcher {
         Summary::new("needs", read.count, lines)
     }
 
+    /// What needs `handle`, a member, sealed to their own devices (ov-2130):
+    /// their items alone, as `needs_summary` says the owner's. Nothing when
+    /// they have no notice key here, or the list can't be read.
+    pub(super) async fn sealed_for_member(&self, handle: &str) -> Vec<Sealed> {
+        let Some(read) = self.needs_you_read().await else { return Vec::new() };
+        let lines: Vec<Line> = read.items.iter().filter(|i| self.member_of(i).as_deref() == Some(handle)).filter_map(|i| i.line.clone()).collect();
+        if lines.is_empty() {
+            return Vec::new();
+        }
+        let summary = Summary::new("needs", u32::try_from(lines.len()).unwrap_or(u32::MAX), lines);
+        notice_seal::sealed_to_member(&self.service, handle, &summary)
+    }
+
     /// Whether `item` is a member's, whose own push tells them (`member_push`).
     fn is_a_members(&self, item: &Item) -> bool {
+        self.member_of(item).is_some()
+    }
+
+    /// The member `item` is, if it is one's.
+    fn member_of(&self, item: &Item) -> Option<String> {
         let store = &self.service.store;
         let whose = match (item.terminal, item.task) {
             (Some(terminal), _) => concern::whose_terminal(store, terminal),
             (None, Some(task)) => store.get_task(task).ok().and_then(|t| concern::whose_task(store, &t)),
             (None, None) => None,
         };
-        concern::push_to(whose.as_ref()).member.is_some()
+        concern::push_to(whose.as_ref()).member
     }
 
     /// A waking notice is going out: everything listed is told by it. Said
@@ -327,7 +345,7 @@ impl Watcher {
             (Some(read), _) => Some(self.needs_summary(read)),
             _ => None,
         };
-        let sealed = summary.map(|s| notice_seal::sealed_for(&self.service, &s)).unwrap_or_default();
+        let sealed = summary.map(|s| notice_seal::sealed_to_owner(&self.service, &s)).unwrap_or_default();
         let outgoing = Outgoing { sealed: &sealed, ..outgoing };
         let landed = match pairing {
             Some(pairing) => self.send_until_landed(pairing, &outgoing, &|| true).await == Sent::Landed,

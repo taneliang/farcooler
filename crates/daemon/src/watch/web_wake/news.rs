@@ -291,7 +291,7 @@ impl Watcher {
         let Some(pairing) = self.audience() else { return Sent::Landed };
         let said = |s: &Summary| s.lines.iter().map(|l| format!("{} / {}", l.line, l.about)).collect::<Vec<_>>().join("\n");
         self.tap(Tapped { kind: Some("count"), web: Some(web), subtitle: summary.as_ref().map(said).unwrap_or_default(), ..Tapped::default() });
-        let sealed = summary.as_ref().map(|s| notice_seal::sealed_for(&self.service, s)).unwrap_or_default();
+        let sealed = summary.as_ref().map(|s| notice_seal::sealed_to_owner(&self.service, s)).unwrap_or_default();
         let Some(pairing) = pairing.filter(|_| summary.is_none() || !sealed.is_empty()) else { return Sent::Landed };
         let outgoing = Outgoing { kind: Some("count"), web: Some(web), sealed: &sealed, install: Some(self.service.install_id()), ..Outgoing::default() };
         self.send_until_landed(pairing, &outgoing, still).await

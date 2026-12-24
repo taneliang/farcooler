@@ -39,7 +39,6 @@
 
 import { sha256, json, visitorKey, type Env } from './index'
 import { audit, bodyOf, nameOf, requireUser, withoutUnshown } from './directory/common'
-import { tellAccount } from './directory/notices'
 import { claim, proveRunner, register, runnerKey, type Proven } from './directory/runners'
 import { readLimited } from './heartbeat-body'
 import { parsePublicKey } from './sshsig'
@@ -376,14 +375,13 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env,
 }
 
 /// Every device on the account hears that a runner joined it, by `runner
-/// connect` or, for a new runner, by `join` (ov-1907): each retired app's
-/// install, and each browser by a Web Push wake whose worker reads this notice
-/// back from the relay (`tellBrowsers`), in the same words. The iPhone app
+/// connect` or, for a new runner, by `join` (ov-1907): each browser by a Web
+/// Push wake whose worker reads this notice back from the relay
+/// (`tellBrowsers`). The iPhone app
 /// hears only that it happened (`CONNECTED`): Apple would see the name and place.
 export async function tellConnected(env: Env, account: string, name: string, place: string | null, ctx?: ExecutionContext): Promise<void> {
   const notice = connectNotice(name, place)
   const telling = Promise.allSettled([
-    tellAccount(env, account, notice, { kind: 'runner_connected' }),
     tellBrowsers(env, account, 'runner_connected', notice),
     pushToApps(env, account, CONNECTED),
   ])

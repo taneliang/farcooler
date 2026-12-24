@@ -5,15 +5,16 @@
 //! The owner's notice always goes: it moves the live card and a task's
 //! thread. For a member's item waiting on a person (a blocked agent, a failed
 //! turn, a decision, a block on the board, a review) the member's own
-//! installs are told through `/v1/notify/member`, in the relay's fixed words,
-//! and the owner's notice goes without a banner, **but only once the relay
+//! browsers and phone are told through `/v1/notify/member`, in the relay's
+//! fixed words with what it is about sealed to them (ov-2130), and the owner's
+//! notice goes without a banner, **but only once the relay
 //! says it sent the member's push** (`"sent": true`, `Route::settle`).
 //! Nobody's phone is left silent:
 //!
 //! - a member added by hand, with no relay account, can't be pushed, so the
 //!   owner is buzzed as before;
-//! - a push the relay sent nowhere (the member has no install, or none keeps
-//!   the class on, or they've left the team) says `"sent": false`, and the
+//! - a push the relay sent nowhere (the member has nothing subscribed, or
+//!   they've left the team) says `"sent": false`, and the
 //!   owner is buzzed;
 //! - a relay that doesn't take the push (one older than `needs_you` answers
 //!   400, or it can't be reached), or is older than `sent`, leaves the owner
@@ -41,7 +42,7 @@ use uuid::Uuid;
 use super::task_notice::Class;
 use super::{Attention, Tapped, Watcher, attention};
 use crate::needs_you::concern;
-use crate::push::{MemberKind, Opens};
+use crate::push::MemberKind;
 
 /// What one notice about an item does: whether the owner's copy alerts, and
 /// the member push that, once the relay takes it, quiets it.
@@ -53,11 +54,10 @@ pub(super) struct Route {
 
 #[derive(Debug)]
 struct MemberPush {
+    handle: String,
     account: String,
     kind: MemberKind,
     about: String,
-    /// What the member's tap opens (ov-705).
-    opens: Opens,
 }
 
 impl Route {
@@ -82,8 +82,8 @@ impl Route {
             ..Tapped::default()
         });
         let Some(pairing) = pairing else { return false };
-        let runner = crate::service::stable_host_id(watcher.service.install_id()).to_string();
-        let taken = crate::push::notify_member(&watcher.push, pairing, &push.account, push.kind, &event, Some(&runner), Some(&push.opens)).await;
+        let sealed = watcher.sealed_for_member(&push.handle).await;
+        let taken = crate::push::notify_member(&watcher.push, pairing, &push.account, push.kind, &event, &sealed).await;
         !taken
     }
 }
@@ -144,7 +144,7 @@ impl Watcher {
             return Route::owner(alert);
         }
         let waiting = status == "blocked" || failed;
-        self.route(concern::whose_terminal(&self.service.store, terminal), waiting.then_some(("blocked", terminal.to_string(), Opens::Terminal(terminal))), None, || vec![terminal])
+        self.route(concern::whose_terminal(&self.service.store, terminal), waiting.then_some(("blocked", terminal.to_string())), None, || vec![terminal])
     }
 
     /// The route of the owner's task notice of `class` about `task`, which is
@@ -154,12 +154,11 @@ impl Watcher {
         let waiting = matches!(class, Class::Decision | Class::Blocked | Class::Review);
         // The task's panes, read only once a member's waiting item needs them.
         let panes = || self.service.store.terminals_for_task(task.id).unwrap_or_default().into_iter().map(|t| t.id).collect();
-        self.route(whose, waiting.then_some((class.event(), task.id.to_string(), Opens::Task(task.key.clone()))), author, panes)
+        self.route(whose, waiting.then_some((class.event(), task.id.to_string())), author, panes)
     }
 
-    /// `push_to`'s answer as a route. `waiting` is the class, subject and
-    /// what a tap opens of an item waiting on a person, `None` for news that
-    /// isn't. `author`, a member whose own write this is, isn't pushed about
+    /// `push_to`'s answer as a route. `waiting` is the class and
+    /// subject of an item waiting on a person, `None` for news that isn't. `author`, a member whose own write this is, isn't pushed about
     /// it: they did it. The owner is told instead, as for anyone's write.
     /// A member with one of `panes()`, the item's, on screen isn't pushed
     /// either (ov-740): they're looking at it, which tells them as a push
@@ -169,12 +168,12 @@ impl Watcher {
     fn route(
         &self,
         whose: Option<concern::Whose>,
-        waiting: Option<(&'static str, String, Opens)>,
+        waiting: Option<(&'static str, String)>,
         author: Option<&str>,
         panes: impl FnOnce() -> Vec<Uuid>,
     ) -> Route {
         let Some(handle) = concern::push_to(whose.as_ref()).member else { return Route::owner(true) };
-        let Some((class, subject, opens)) = waiting else { return Route::owner(false) };
+        let Some((class, subject)) = waiting else { return Route::owner(false) };
         if author == Some(handle.as_str()) {
             return Route::owner(true);
         }
@@ -187,7 +186,7 @@ impl Watcher {
         // No relay account (a member added by hand): theirs can't be pushed,
         // so the owner is, as before.
         let Some(account) = self.service.store.member(&handle).ok().and_then(|m| m.account) else { return Route::owner(true) };
-        Route { alert: true, member: Some(MemberPush { account, kind: MemberKind::NeedsYou(class), about: format!("{subject}:{class}"), opens }) }
+        Route { alert: true, member: Some(MemberPush { handle, account, kind: MemberKind::NeedsYou(class), about: format!("{subject}:{class}") }) }
     }
 }
 

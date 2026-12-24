@@ -25,7 +25,9 @@
 /// (client/notice-withdraw.ts). What landed is one notification too: a new
 /// landing joins the one still showing ("3 landed"). "Main is red" is its own
 /// and opens Landings. "Work resumed" after a usage limit (ov-2052) opens the
-/// app. A finished turn carries its pane, so the page can take it down once
+/// app. A new device or 7-day key on a runner (ov-2130) names the runner and
+/// opens Devices on it, and stays until it is dismissed; a member's stopped
+/// login opens Needs You. A finished turn carries its pane, so the page can take it down once
 /// that is read. Without the key, or with one that doesn't
 /// open it, the relay's words stand, as before.
 ///
@@ -36,15 +38,18 @@ export const NOTICES_SHOWN = 'fc-notices-shown'
 export const pushWorker = `
 const shownCache = ${JSON.stringify(NOTICES_SHOWN)};
 const NEEDS = '/?view=needs';
+// Where the tap on each of these goes. A new key is shown by itself, never in another's place; a member's
+// newest login or approval takes the place of that runner's last, so they can't pile up.
+const ALONE = Object.freeze({ device_added: '/?view=devices', session_key_added: '/?view=devices', login: NEEDS, approval: '/' });
 const RUNNER = /^[A-Za-z0-9-]{1,64}$/;
 const UUID = /^[0-9a-fA-F-]{36}$/;
 // What openFor writes, and nothing else: a ticket on its workspace's Board (the
 // only route that opens one, workspace-history.ts and the frame's parseRoute),
 // a pane by its terminal, or a workspace's Landings, as the app's own links to
-// each are written.
-const OPEN = /^\\/\\?runner=[A-Za-z0-9-]{1,64}(&workspace=[0-9a-fA-F-]{36})?&(view=landings|(view=board&ticket|terminal)=[0-9a-fA-F-]{36})$/;
+// each are written; or Devices (client/app.ts), on a runner or whichever opens.
+const OPEN = /^\\/\\?(view=devices|runner=[A-Za-z0-9-]{1,64}(&view=devices|(&workspace=[0-9a-fA-F-]{36})?&(view=landings|(view=board&ticket|terminal)=[0-9a-fA-F-]{36})))$/;
 // A summary's kind, and the notice it comes with.
-const KINDS = Object.freeze({ needs: 'needs_you', finished: 'orchestrator_finished', landed: 'landed', main_red: 'main_red', resumed: 'resumed' });
+const KINDS = Object.freeze({ needs: 'needs_you', finished: 'orchestrator_finished', landed: 'landed', main_red: 'main_red', resumed: 'resumed', device_added: 'device_added', session_key_added: 'session_key_added', login: 'login', approval: 'approval' });
 async function accountNotices() {
   try {
     const response = await fetch('/api/relay/account/notices', {
@@ -208,6 +213,12 @@ function saidOf(notice, group, landed) {
   }
   if (notice.kind === 'resumed') {
     return about ? { title: about.line, body: notice.opened.lines.map(l => l.about).join('\\n'), tag: 'resumed-' + notice.opened.runner, data: { open: '/' } } : null;
+  }
+  if (Object.hasOwn(ALONE, notice.kind)) {
+    const open = ALONE[notice.kind];
+    const on = about && notice.opened.runner;
+    return { title: about ? about.line : notice.title, body: about && about.about || notice.body, tag: open === '/?view=devices' ? 'notice-' + notice.id : on ? notice.kind + '-' + on : notice.kind,
+      data: { open: on && open === '/?view=devices' ? '/?runner=' + on + '&view=devices' : open }, once: true };
   }
   return { title: notice.title, body: notice.body, tag: 'notice-' + notice.id, data: { open: '/' }, once: true };
 }

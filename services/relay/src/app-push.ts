@@ -7,7 +7,7 @@
 ///   it on the phone and puts the real words in place of the fixed ones
 ///   (services/native modules/fc-device/notify/). Neither this relay nor Apple holds a
 ///   key. No name, place or word of a runner's is sent in the clear: every
-///   `title` and `body` here is `WAKES`' or `CONNECTED`'s.
+///   `title` and `body` here is the relay's own (`WAKES`, `CONNECTED`, `tellAll`).
 /// - **The ciphertext is in the push,** where a browser's worker comes back for
 ///   it. An extension has seconds and no sign-in, and giving it one would put
 ///   the account's token within reach of every push.
@@ -21,7 +21,7 @@ import { json, type Env } from './index'
 import { readLimited } from './heartbeat-body'
 import { apnsHost, apnsToken, isEnvironment, type Environment } from './push'
 import { requireAccount } from './session'
-import { type Refusal, type Wake, type Woken, SEALED_KEY, WAKES, holdSeconds, kind as kindOf, refused, scrub, wakeBrowsers } from './web-push'
+import { type Refusal, type Wake, type Woken, SEALED_KEY, WAKES, holdSeconds, keepsEach, kind as kindOf, refused, scrub, tellBrowsers, wakeBrowsers } from './web-push'
 
 /// A device token as the app writes one. Apple's are 32 bytes today and may grow.
 const TOKEN = /^[0-9a-f]{64,200}$/
@@ -156,15 +156,22 @@ function payloadOf({ kind, title, body }: Notice, mine?: { k: string; c: string 
   return whole && new TextEncoder().encode(whole).length <= PAYLOAD_MAX ? whole : write()
 }
 
-/// Wake everything of the owner's for `wake`: each browser (`wakeBrowsers`) and
+/// Tell each of the account's browsers and iPhones one of the relay's own
+/// notices, in the same fixed words (ov-2130). They pass through Apple in the
+/// clear, so `notice` names nothing: no device, no label, no place.
+export async function tellAll(env: Env, account: string, kind: string, { title, subtitle }: { title: string; subtitle: string }): Promise<void> {
+  await Promise.allSettled([tellBrowsers(env, account, kind, { title, subtitle }), pushToApps(env, account, { kind, title, body: subtitle })])
+}
+
+/// Wake everything of `account`'s for `wake`: each browser (`wakeBrowsers`) and
 /// each iPhone. Together, so neither waits on the other's push service or
 /// fails with it. `null` where there is nothing to say: a relay with no Web
 /// Push key, and no iPhone it sent to.
-export async function wakeOwner(env: Env, account: string, wake: Wake, sealed: string | null, source: string | null, send = fetch): Promise<Woken | null> {
+export async function wakeAccount(env: Env, account: string, wake: Wake, sealed: string | null, source: string | null, send = fetch): Promise<Woken | null> {
   const { title, body, sealedOnly } = WAKES[wake]
   const [web, app] = await Promise.all([
     wakeBrowsers(env, account, wake, send, sealed, source).catch(() => null),
-    ready(env) ? pushToApps(env, account, { kind: wake, title, body, sealed, source, sealedOnly, replaces: wake !== 'landed' }, send).catch(() => null) : null,
+    ready(env) ? pushToApps(env, account, { kind: wake, title, body, sealed, source, sealedOnly, replaces: wake !== 'landed' && !keepsEach(wake) }, send).catch(() => null) : null,
   ])
   if (!app || !(app.taken + app.refused)) return web
   return { taken: (web?.taken ?? 0) + app.taken, refused: (web?.refused ?? 0) + app.refused }

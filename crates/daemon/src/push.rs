@@ -849,7 +849,7 @@ pub mod key_notice;
 pub mod notice_seal;
 
 mod member;
-pub use member::{MemberKind, Opens, member_event_id, needs_you_event_id, notify_member};
+pub use member::{MemberKind, member_event_id, needs_you_event_id, notify_member, sealed_about_runner};
 
 #[cfg(test)]
 mod inventory_tests;

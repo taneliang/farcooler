@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import worker from '../src/index'
+import { iphone } from './subscribed'
 
 // "Sign out everywhere" (ov-564): the old token is refused afterwards, another
 // account is untouched, and the sessions are ended at WorkOS too. Against the
@@ -146,15 +147,13 @@ describe('sign out everywhere', () => {
 
   it('tells the account’s other apps, and not the one signing out', async () => {
     await env.DB.prepare(`INSERT INTO accounts (id, created_at) VALUES ('alice', 1)`).run()
-    for (const [id, token] of [['d1', 'tok-here'], ['d2', 'tok-other']]) {
-      await env.DB.prepare(
-        `INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES (?, 'alice', 'android', ?, 'Phone', 1)`,
-      ).bind(id, token).run()
+    for (const token of ['tok-here', 'tok-other']) {
+      await iphone('alice', token)
     }
     await signOutAll(await sessionFor('alice'), { pushToken: 'tok-here' })
-    const pushes = calls.filter(c => c.url.includes('fcm.googleapis.com')).map(c => c.body ?? '')
-    expect(pushes.some(b => b.includes('tok-other'))).toBe(true)
-    expect(pushes.some(b => b.includes('tok-here'))).toBe(false)
+    const pushes = calls.filter(c => c.url.includes('push.apple.com'))
+    expect(pushes.map(c => c.url.split('/').pop())).toEqual(['tok-other'])
+    expect(JSON.parse(pushes[0].body!).aps.alert.title).toBe('You were signed out everywhere')
   })
 
   it('a second call still works for the retry, from a token minted after the first', async () => {
@@ -273,11 +272,10 @@ describe('sign out everywhere', () => {
 
   it('still sends the notice before the push rows go', async () => {
     await env.DB.prepare(`INSERT INTO accounts (id, created_at) VALUES ('alice', 1)`).run()
-    await env.DB.prepare(
-      `INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES ('d2', 'alice', 'android', 'tok-other', 'Phone', 1)`,
-    ).run()
+    await iphone('alice', 'tok-other')
     await signOutAll(await sessionFor('alice'))
-    expect(calls.some(c => c.url.includes('fcm.googleapis.com') && (c.body ?? '').includes('tok-other'))).toBe(true)
+    expect(calls.some(c => c.url.endsWith('push.apple.com/3/device/tok-other'))).toBe(true)
+    expect((await env.DB.prepare('SELECT token FROM app_push').all()).results).toEqual([])
   })
 
   /// M1: pairings stay, and the person is told which are recent.

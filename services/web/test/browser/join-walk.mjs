@@ -445,6 +445,17 @@ export async function revokeWalk(stub) {
   const a = await firstRunner(false)
   await sessionWalk(a, { sessionLines, rewrite, opened, open })
 
+  // A new key's notification opens Devices (ov-2130), on its runner or on whichever opens.
+  const { id: runnerId } = (await device(a)).runners[0]
+  for (const at of [`/?runner=${runnerId}&view=devices`, '/?view=devices']) {
+    await a.goto(origin + at)
+    await a.locator('#devices #devices-list li').first().waitFor(wait)
+    await a.locator('#devices-close').click()
+    await opened(a)
+    assert(!new URL(a.url()).search.includes('devices'), `a reload would open Devices again: ${a.url()}`)
+  }
+  console.log('devices: a new key’s notification opens the sheet')
+
   // 1. A second browser, approved by the first with no app.
   const second = await freshBrowser()
   const b = second.page

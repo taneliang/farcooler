@@ -1,13 +1,17 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import noticeSeal from '../../../test/fixtures/notice-seal.json'
 import worker from '../src/index'
-import { KEY_NOTICE_BODY_MAX } from '../src/key-notice'
+import { deleteOwned } from '../src/account'
+import { NOTICE_BODY_MAX } from '../src/heartbeat-body'
 import { RUNNER_NAMESPACE, runnerStatement } from '../src/directory/runners'
 import { makeKey } from './sshsig-signer'
+import { browser, iphone, retired, withWebPush } from './subscribed'
 
-// `/v1/notify/key` (ov-1948): a runner tells its owner's phones of each new
-// device and browser session key, in the relay's own words. Against the real
+// `/v1/notify/key` (ov-1948): a runner tells its owner's browsers and iPhones
+// (ov-2130) of each new device and browser session key: the relay's own words,
+// and what the runner sealed. Against the real
 // migration chain in workerd's D1.
 
 const signing = (await crypto.subtle.generateKey(
@@ -31,20 +35,19 @@ async function sessionFor(user: string): Promise<string> {
   return `${header}.${payload}.${base64Url(new Uint8Array(signature))}`
 }
 
-/// Every push sent, by its token and body: APNs's, or FCM's `message`.
+/// Every push sent to an iPhone, by its token and body, and each browser woken.
 let pushes: { token: string; body: any }[] = []
+let wakes: string[] = []
 
 beforeEach(() => {
   pushes = []
+  wakes = []
   vi.stubGlobal('fetch', async (input: any, init: any = {}) => {
     const url = typeof input === 'string' ? input : input.url
     if (url.includes('/sso/jwks/')) return new Response(JSON.stringify({ keys: [publicJwk] }))
-    if (url.includes('oauth2.googleapis.com')) return new Response(JSON.stringify({ access_token: 'g', expires_in: 3600 }))
-    const apple = url.includes('push.apple.com')
-    if (apple || url.includes('fcm.googleapis.com')) {
-      const body = JSON.parse(init.body)
-      pushes.push(apple ? { token: url.split('/').pop()!, body } : { token: body.message.token, body: body.message })
-    }
+    if (url.includes('push.apple.com')) pushes.push({ token: url.split('/').pop()!, body: JSON.parse(init.body) })
+    else if (url.includes('push.services.mozilla.com')) wakes.push(url.split('/').pop()!)
+    else if (url.includes('googleapis.com')) throw new Error('the retired apps are sent nothing')
     return new Response('{}')
   })
 })
@@ -57,7 +60,7 @@ async function post(path: string, body: unknown, bearer?: string): Promise<{ sta
   const later: Promise<unknown>[] = []
   const response = await worker.fetch(
     new Request(`${RELAY}${path}`, { method: 'POST', headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, body: JSON.stringify(body) }),
-    env as never,
+    withWebPush as never,
     { waitUntil: (p: Promise<unknown>) => later.push(p), passThroughOnException() {} } as never,
   )
   const text = await response.text()
@@ -98,20 +101,21 @@ async function teamWith(admin: string, members: string[], name = 'Acme'): Promis
   return team
 }
 
-/// An app install signed in as `user`, with an email on the account so a test
-/// can look for it in a payload.
-async function install(user: string, token: string, platform = 'apns', notifyEvents: string | null = null) {
+/// An iPhone signed in as `user`, holding a session key, with an email on the
+/// account so a test can look for it in a payload.
+async function install(user: string, token: string) {
   await as(user, 'me')
   await env.DB.prepare(`UPDATE accounts SET email = ?, verified_email = ? WHERE id = ?`)
     .bind(`${user}@example.com`, `${user}@example.com`, user)
     .run()
-  await env.DB.prepare(
-    `INSERT INTO devices (id, account_id, platform, push_token, label, updated_at, notify_events, notify_on_done)
-     VALUES (?, ?, ?, ?, 'Phone', ?, ?, 0)`,
-  )
-    .bind(crypto.randomUUID(), user, platform, token, Date.now(), notifyEvents)
-    .run()
+  await iphone(user, token, [K])
 }
+
+/// What a runner sealed to `K`, and to some browser.
+const K = `SHA256:${'A'.repeat(43)}`
+const sealed = [{ k: `SHA256:${'B'.repeat(43)}`, c: 'X'.repeat(124) }, { k: K, c: noticeSeal.sealed }]
+/// What `user`'s browser reads back on a wake.
+const read = async (user: string) => JSON.parse((await post('/v1/account/notices', {}, await sessionFor(user))).text).notices as any[]
 
 let events = 0
 const told = (token: string, extra: Record<string, unknown> = {}) =>
@@ -125,48 +129,99 @@ async function acme() {
   return { team, runner }
 }
 
+const DEVICE = { title: 'A device was added to one of your runners', body: 'If you didn’t add it, remove it on the web: Settings, then Devices.' }
+const SESSION = { title: 'A browser or phone got a 7-day key to a runner', body: 'It can connect without a passkey. If that wasn’t you, remove it on the web: Settings, then Devices.' }
+
 describe('a new key on a runner (ov-1948)', () => {
-  it("reaches every install of the owner's, quiet ones included, and nobody else", async () => {
+  it("reaches the owner's browsers and iPhones, and nobody else, nor a retired app", async () => {
     const { runner } = await acme()
-    await install('alice', 'alices-quiet-pixel', 'fcm', '')
-    const sent = await told(runner.token, { runner: 'RUN-1' })
+    await install('alice', 'alices-ipad')
+    for (const user of ['alice', 'bob']) await browser(user, `${user}s-laptop`)
+    await retired('alice', 'alices-old-iphone')
+    await retired('alice', 'alices-old-pixel', 'fcm')
+    const sent = await told(runner.token, { sealed })
     expect(sent.status).toBe(200)
     expect(JSON.parse(sent.text)).toEqual({ ok: true })
-    expect(pushes.map(p => p.token).sort()).toEqual(['alices-iphone', 'alices-quiet-pixel'])
-    const apple = pushes.find(p => p.token === 'alices-iphone')!.body
-    expect(apple.aps.alert).toEqual({
-      title: 'A device was added to build-box',
-      body: 'If you didn’t add it, remove it from Devices in Far Cooler.',
+    expect(pushes.map(p => p.token).sort()).toEqual(['alices-ipad', 'alices-iphone'])
+    expect(wakes).toEqual(['alices-laptop'])
+    // The relay's words, and this phone's own ciphertext for its extension to open.
+    expect(pushes[0].body).toEqual({
+      aps: { alert: DEVICE, sound: 'default', 'thread-id': 'device_added', 'mutable-content': 1 },
+      fc: { kind: 'device_added', k: K, c: noticeSeal.sealed },
     })
-    expect([apple.kind, apple.runner]).toEqual(['device', 'run-1'])
-    const android = pushes.find(p => p.token === 'alices-quiet-pixel')!.body
-    expect(android.android.notification.channel_id).toBe('account.devices')
+    expect(await read('alice')).toEqual([{ id: expect.any(String), kind: 'device_added', ...DEVICE, createdAt: expect.any(Number), sealed }])
+    expect(await read('bob')).toEqual([])
   })
 
-  it('says a session key is one, and for how long', async () => {
+  it('says a session key is one, and for how long, also from a runner that seals nothing', async () => {
     const { runner } = await acme()
+    await browser('alice', 'alices-laptop')
     await told(runner.token, { kind: 'session_key', label: 'Safari' })
-    expect(pushes[0].body.aps.alert).toEqual({
-      title: 'A browser can now connect to build-box without a passkey',
-      body: 'It keeps a key for 7 days. If that wasn’t you, remove it from Devices in Far Cooler.',
-    })
+    expect(pushes[0].body).toEqual({ aps: { alert: SESSION, sound: 'default', 'thread-id': 'session_key_added' } })
+    expect((await read('alice')).map(n => [n.kind, n.title, n.sealed])).toEqual([['session_key_added', SESSION.title, undefined]])
   })
 
-  it("shows none of the request's words, an older runner's label included", async () => {
+  it("shows and keeps none of the request's words, an older runner's label included, and not the runner's name", async () => {
     const { runner } = await acme()
-    await told(runner.token, { label: 'Lumbergh’s iPad', title: 'Click https://evil.example', name: 'Bank' })
-    const raw = JSON.stringify(pushes)
-    for (const word of ['Lumbergh', 'evil', 'Bank']) expect(raw).not.toContain(word)
-    expect(pushes[0].body.aps.alert.title).toBe('A device was added to build-box')
+    await browser('alice', 'alices-laptop')
+    await told(runner.token, { label: 'Lumbergh’s iPad', title: 'Click https://evil.example', name: 'Bank', runner: 'RUN-1', sealed: [...sealed, { k: 'Milton', c: 'Bolton' }] })
+    const kept = await env.DB.prepare('SELECT * FROM account_notices').all()
+    const raw = JSON.stringify([pushes, kept.results, await read('alice')])
+    for (const word of ['Lumbergh', 'evil', 'Bank', 'RUN-1', 'run-1', 'Milton', 'Bolton', 'build-box']) expect(raw).not.toContain(word)
+    expect(pushes).toHaveLength(1)
+  })
+
+  it('keeps and shows every one: a second key never stands in for the first', async () => {
+    const { runner } = await acme()
+    await browser('alice', 'alices-laptop')
+    for (let n = 0; n < 3; n++) await told(runner.token, { sealed })
+    expect((await read('alice')).map(n => n.kind)).toEqual(Array(3).fill('device_added'))
+    // iOS puts one push in another's place by this header alone.
+    const headers = vi.fn()
+    vi.stubGlobal('fetch', async (_: any, init: any) => { headers(Object.keys(init.headers)); return new Response('{}') })
+    await told(runner.token)
+    expect(headers.mock.calls.flat(2)).not.toContain('apns-collapse-id')
+    // A flood from a stolen token keeps the newest, and crowds out nothing of another kind.
+    await told(runner.token, { kind: 'session_key' })
+    for (let n = 0; n < 20; n++) await told(runner.token)
+    const kinds = (await read('alice')).map(n => n.kind)
+    expect([kinds.filter(k => k === 'device_added').length, kinds.filter(k => k === 'session_key_added').length]).toEqual([16, 1])
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM account_notices').first<{ n: number }>())!.n).toBe(17)
+  })
+
+  it('is never pushed out by another runner of the account', async () => {
+    const { team, runner } = await acme()
+    const other = await runnerIn('alice', team, 'other-box')
+    await browser('alice', 'alices-laptop')
+    await told(other.token, { sealed })
+    for (let n = 0; n < 20; n++) await told(runner.token)
+    expect((await read('alice')).filter(n => n.sealed)).toHaveLength(1)
+  })
+
+  it('outlives the runner’s pairing, so whoever added the key can’t take the notice back', async () => {
+    const { runner } = await acme()
+    await browser('alice', 'alices-laptop')
+    await told(runner.token, { sealed })
+    await post('/v1/heartbeat', { withdrawn: true, install: 'one' }, runner.token)
+    const { id } = (await env.DB.prepare(`SELECT id FROM daemons WHERE account_id = 'alice'`).first<{ id: string }>())!
+    expect(await deleteOwned(env as never, 'alice', 'daemons', id)).toBe(true)
+    expect(await read('alice')).toHaveLength(1)
   })
 
   it('refuses a malformed request before it sends anything', async () => {
     const { runner } = await acme()
-    expect((await told(runner.token, { kind: 'shell' })).status).toBe(400)
+    for (const kind of ['shell', 'device_added', 'toString', 7]) expect((await told(runner.token, { kind })).status).toBe(400)
     expect((await told(runner.token, { event: 'no spaces' })).status).toBe(400)
     expect((await post('/v1/notify/key', [], runner.token)).status).toBe(400)
-    expect((await post('/v1/notify/key', { kind: 'device', event: 'e', label: 'x'.repeat(KEY_NOTICE_BODY_MAX) }, runner.token)).status).toBe(400)
+    expect((await post('/v1/notify/key', { kind: 'device', event: 'e', label: 'x'.repeat(NOTICE_BODY_MAX) }, runner.token)).status).toBe(400)
     expect((await told('not-a-token')).status).toBe(401)
     expect(pushes).toEqual([])
+  })
+
+  it('takes the most a runner seals', async () => {
+    const { runner } = await acme()
+    const most = Array.from({ length: 8 }, (_, n) => ({ k: `SHA256:${String(n).repeat(43)}`, c: 'x'.repeat(2900) }))
+    expect((await told(runner.token, { sealed: most })).status).toBe(200)
+    expect(pushes).toHaveLength(1)
   })
 })

@@ -1,4 +1,4 @@
-//! What a Web Push is about, sealed to the owner's browsers (ov-1926).
+//! What a notice is about, sealed to the browsers and phones it is for (ov-1926).
 //!
 //! A Web Push carries nothing, and the relay must never hold runner content,
 //! so until now a browser could only say "Something needs your attention".
@@ -9,7 +9,8 @@
 //! beside the account's notice, and the worker opens it.
 //!
 //! - **Who it is sealed to** is `enrollment::notice_keys`: the owner's
-//!   browsers, each only while its session key lives.
+//!   browsers, or for a member's notice (ov-2130) that member's, each only
+//!   while its session key lives.
 //! - **The seal** (`v1`): an ephemeral P-256 key E, the shared x of E and the
 //!   browser's key, and `SHA-256("farcooler-notice-v1" ‖ x ‖ E ‖ R)` as an
 //!   AES-256-GCM key, R being the browser's point. On the wire,
@@ -25,6 +26,7 @@ use p256::elliptic_curve::sec1::ToSec1Point;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::people::Person;
 use crate::service::Service;
 
 /// The most browsers one wake is sealed to: the relay keeps no more.
@@ -46,9 +48,9 @@ pub struct Sealed {
 #[cfg(test)]
 use crate::enrollment::notice_keys::point_of;
 
-/// The notice keys to seal a wake to: the owner's live session keys' own.
-fn recipients(svc: &Service) -> Vec<(String, PublicKey)> {
-    crate::enrollment::notice_keys::recipients(svc.root_dir(), &svc.store, svc.authorized_keys(), MOST)
+/// The notice keys to seal `to`'s notice to: their live session keys' own.
+fn recipients(svc: &Service, to: &Person) -> Vec<(String, PublicKey)> {
+    crate::enrollment::notice_keys::recipients(svc.root_dir(), &svc.store, svc.authorized_keys(), to, MOST)
 }
 
 fn random<const N: usize>() -> Option<[u8; N]> {
@@ -105,7 +107,8 @@ pub struct Line {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Summary {
     pub v: u8,
-    /// `needs`, `finished`, `landed`, `main_red` or `resumed`.
+    /// `needs`, `finished`, `landed`, `main_red`, `resumed`, or one of
+    /// `about_runner`'s.
     pub kind: &'static str,
     /// How many things need the owner; `lines` may hold fewer.
     pub count: u32,
@@ -123,7 +126,31 @@ fn short(text: &str, most: usize) -> String {
     }
 }
 
+/// This runner's name as a notice says it: at most 40 characters.
+fn runner_name() -> String {
+    super::runner_name().chars().take(40).collect::<String>().trim().to_string()
+}
+
 impl Summary {
+    /// One line about this runner itself, by name (ov-2130): a new key on it
+    /// (`device_added`, `session_key_added`), or a member's `login` or
+    /// `approval`. A new key's never carries the label its device chose: this
+    /// isn't handed it. `None` for any other kind.
+    pub fn about_runner(kind: &'static str) -> Option<Summary> {
+        let name = runner_name();
+        let (line, about) = match kind {
+            "device_added" => (format!("A device was added to {name}"), "If you didn’t add it, remove it on the web: Settings, then Devices."),
+            "session_key_added" => (
+                format!("A browser or phone got a 7-day key to {name}"),
+                "It can connect without a passkey. If that wasn’t you, remove it on the web: Settings, then Devices.",
+            ),
+            "login" => (format!("Your Claude login on {name} stopped working"), "Sign in again in Far Cooler."),
+            "approval" => (format!("Approve a change on {name}"), "Open Far Cooler to review it."),
+            _ => return None,
+        };
+        Some(Summary::new(kind, 1, vec![Line { id: kind.to_string(), line, about: about.to_string(), ticket: None, terminal: None, workspace: None }]))
+    }
+
     pub fn new(kind: &'static str, count: u32, lines: Vec<Line>) -> Summary {
         let lines = lines
             .into_iter()
@@ -134,9 +161,19 @@ impl Summary {
     }
 }
 
-/// `summary`, sealed to each of the owner's browsers that holds a notice key.
-pub fn sealed_for(svc: &Service, summary: &Summary) -> Vec<Sealed> {
-    let recipients = recipients(svc);
+/// `summary`, sealed to the owner's own browsers and phones.
+pub fn sealed_to_owner(svc: &Service, summary: &Summary) -> Vec<Sealed> {
+    sealed_for(svc, &Person::Owner, summary)
+}
+
+/// `summary`, sealed to the browsers and phones of the member `handle`.
+pub fn sealed_to_member(svc: &Service, handle: &str, summary: &Summary) -> Vec<Sealed> {
+    sealed_for(svc, &Person::Member(handle.to_string()), summary)
+}
+
+/// `summary`, sealed to each of `to`'s browsers and phones that holds a notice key.
+fn sealed_for(svc: &Service, to: &Person, summary: &Summary) -> Vec<Sealed> {
+    let recipients = recipients(svc, to);
     if recipients.is_empty() {
         return Vec::new();
     }

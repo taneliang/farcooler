@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::push::key_notice::{Added, tell_owner};
-use crate::push::{MemberKind, Opens, notify_member};
+use crate::push::{MemberKind, notify_member, sealed_about_runner};
 use farcooler_store::models::NoteKind;
 use serde_json::Value;
 
@@ -36,9 +36,9 @@ fn keys_of(body: &Value) -> &'static [&'static str] {
     if body.get("terminals").is_some() {
         &["terminals"]
     } else if body.get("account").is_some() {
-        &["account", "kind", "class", "event", "runner", "task", "terminal"]
+        &["account", "kind", "event", "sealed"]
     } else if one_of(&body["kind"], &["device", "session_key"]) {
-        &["kind", "event", "runner"]
+        &["kind", "event", "sealed"]
     } else {
         &[
             "kind", "status", "failed", "event", "terminal", "install", "needsYou", "reviews", "prReviews", "startedAt", "insertions",
@@ -53,13 +53,12 @@ fn known(key: &str, v: &Value) -> bool {
         "kind" => one_of(v, &["task", "count", "ask", "device", "session_key", "login", "needs_you", "approval"]),
         "status" => one_of(v, &["working", "blocked", "done"]),
         "event" => one_of(v, &["decision", "review", "blocked", "done", "new"]) || v.as_str().is_some_and(|s| s.len() >= 32 && s.bytes().all(|b| b.is_ascii_hexdigit())),
-        "class" => one_of(v, &["decision", "review", "blocked"]),
         "web" => one_of(v, &["needs", "finished", "landed", "main_red", "main_green", "resumed"]),
         "alert" => v == &Value::Bool(false),
         "failed" => v.is_boolean(),
         "needsYou" | "reviews" | "prReviews" | "startedAt" | "insertions" | "deletions" | "commits" | "traceAnchor" => v.is_i64(),
         "trace" => v.as_str().is_some_and(|s| farcooler_core::base64::decode(s).is_some_and(|b| b.len() == farcooler_core::trace::ENCODED_LEN)),
-        "terminal" | "install" | "runner" => is_uuid(v),
+        "terminal" | "install" => is_uuid(v),
         "version" => v == farcooler_protocol::BUILD,
         "ask" => {
             let ask = v.as_object().unwrap();
@@ -71,9 +70,8 @@ fn known(key: &str, v: &Value) -> bool {
             s.len() == 2 && s["k"].as_str().is_some_and(|k| k.starts_with("SHA256:")) && s["c"].as_str().is_some_and(url_safe)
         }),
         "terminals" => v.as_array().unwrap().iter().all(is_uuid),
-        // A member's push alone (ov-705): whom, and the ticket's key.
+        // A member's push alone: whom.
         "account" => v == "user_member",
-        "task" => v.as_str().is_some_and(|s| s.split_once('-').is_some_and(|(p, n)| p.len() <= 8 && n.bytes().all(|b| b.is_ascii_digit()))),
         _ => false,
     }
 }
@@ -112,7 +110,12 @@ async fn and_the_rest(relay: &mut UnboundedReceiver<Value>) {
 
 /// What the owner's browser reads in `body`, whole.
 fn opened(body: &Value) -> String {
-    let (mine, _) = notice_seal::tests::browser(7);
+    opened_by(7, body)
+}
+
+/// What the browser of the secret `n` reads in `body`, whole.
+fn opened_by(n: u8, body: &Value) -> String {
+    let (mine, _) = notice_seal::tests::browser(n);
     let sealed = body["sealed"][0]["c"].as_str().unwrap_or_else(|| panic!("nothing sealed: {body}"));
     String::from_utf8(notice_seal::tests::open(&mine, sealed).expect("this browser's")).unwrap()
 }
@@ -242,27 +245,53 @@ async fn news_says_what_landed_broke_or_resumed_only_sealed() {
 }
 
 #[tokio::test]
-async fn a_new_keys_a_members_and_an_ended_panes_notices_carry_no_words() {
-    let (_dir, svc, _watcher, board, panes, mut relay) = a_wordy_runner().await;
-    // What the relay is sent of a key: `push::key_notice` is never handed its label.
-    tell_owner(&svc, Added::Device, "sealed-only-2105");
-    heard(&mut relay, "a new device", |b| b["kind"] == "device").await;
-    tell_owner(&svc, Added::SessionKey, "sealed-only-2105");
-    heard(&mut relay, "a new session key", |b| b["kind"] == "session_key").await;
+async fn a_new_keys_and_a_members_notices_name_the_runner_only_sealed() {
+    let (_dir, svc, watcher, board, panes, mut relay) = a_wordy_runner().await;
+    let directory = farcooler_store::people::Directory { account: "user_member", email: "bob@example.com" };
+    svc.store.set_member_in("bob", "Bob Okafor", &["bob-web".into()], directory).unwrap();
+    notice_seal::tests::browsers_with_notice_keys(&svc, &[("owner-web", 7), ("bob-web", 9)]);
+    let named = |kind: &'static str| notice_seal::Summary::about_runner(kind).unwrap().lines[0].line.clone();
 
-    let task = svc.store.create_task(board, TITLE, Actor::User).unwrap();
-    let pairing = Pairing::load_in(svc.root_dir()).unwrap();
-    let runner = crate::service::stable_host_id(svc.install_id()).to_string();
-    let event = crate::push::needs_you_event_id("bob", QUESTION, 7);
-    for (kind, opens) in [
-        (MemberKind::Login, None),
-        (MemberKind::Approval, None),
-        (MemberKind::NeedsYou("decision"), Some(Opens::Task(task.key))),
-        (MemberKind::NeedsYou("blocked"), Some(Opens::Terminal(panes[1]))),
-    ] {
-        notify_member(&reqwest::Client::new(), &pairing, "user_member", kind, &event, Some(&runner), opens.as_ref()).await;
-        heard(&mut relay, "a member's notice", |b| b["account"] == "user_member").await;
+    // `push::key_notice` is handed no label, so neither the relay nor what is sealed has it.
+    for (added, wire, kind) in [(Added::Device, "device", "device_added"), (Added::SessionKey, "session_key", "session_key_added")] {
+        tell_owner(&svc, added, "sealed-only-2105");
+        let body = heard(&mut relay, "a new key", |b| b["kind"] == wire).await;
+        assert_eq!(body["sealed"].as_array().unwrap().len(), 1, "the owner's browser alone: {body}");
+        let said = opened(&body);
+        assert!(said.contains(&named(kind)) && said.contains(&format!(r#""kind":"{kind}""#)) && !said.contains("sealed-only-2105"), "{said}");
     }
+
+    let pairing = Pairing::load_in(svc.root_dir()).unwrap();
+    let event = crate::push::needs_you_event_id("bob", QUESTION, 7);
+    for kind in [MemberKind::Login, MemberKind::Approval] {
+        let sealed = sealed_about_runner(&svc, "bob", kind);
+        notify_member(&reqwest::Client::new(), &pairing, "user_member", kind, &event, &sealed).await;
+        let body = heard(&mut relay, "a member's notice", |b| b["account"] == "user_member").await;
+        assert_eq!(body["sealed"].as_array().unwrap().len(), 1, "Bob's browser alone: {body}");
+        assert!(opened_by(9, &body).contains(&named(kind.word())), "{body}");
+    }
+
+    // Bob's own decision is sealed to him, without the owner's beside it.
+    let decide = |title: &str, on: &str| {
+        let task = svc.store.create_task(board, title, Actor::User).unwrap();
+        svc.store.set_rep_desk(board, on, task.id).unwrap();
+        let to = farcooler_protocol::v1::TaskSetStatus {
+            task_id: crate::wire::id_bytes(task.id),
+            status: farcooler_protocol::v1::TaskStatus::NeedsDecision as i32,
+            actor: "manager".into(),
+        };
+        crate::task_ops::set_status(&svc, &watcher, &to).unwrap();
+        task
+    };
+    let owners = svc.store.create_task(board, OPTION, Actor::User).unwrap();
+    svc.store.set_task_status(owners.id, farcooler_store::models::TaskStatus::NeedsDecision, Actor::Manager).unwrap();
+    let bobs = decide(TITLE, "bob");
+    let body = heard(&mut relay, "Bob's decision", |b| b["kind"] == "needs_you").await;
+    let said = opened_by(9, &body);
+    assert!(said.contains(TITLE) && said.contains(&bobs.key) && said.contains(r#""count":1"#), "{said}");
+    assert!(!said.contains(OPTION), "the owner's item is not Bob's to read: {said}");
+    let (owner, _) = notice_seal::tests::browser(7);
+    assert_eq!(notice_seal::tests::open(&owner, body["sealed"][0]["c"].as_str().unwrap()), None);
 
     crate::push::retire(&reqwest::Client::new(), &pairing, &panes.map(|p| p.to_string())).await;
     heard(&mut relay, "a pane that ended", |b| b.get("terminals").is_some()).await;

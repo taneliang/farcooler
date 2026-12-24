@@ -67,15 +67,27 @@ pub(crate) async fn browser() -> Runner {
 /// The owner's browser on `svc`, whose session key has the notice key of the
 /// secret `n`: written as an enrollment leaves them, for a test of what is sent.
 pub(crate) fn a_browser_with_a_notice_key(svc: &crate::service::Service, n: u8) {
+    browsers_with_notice_keys(svc, &[(WEB, n)]);
+}
+
+/// As above, for several people's browsers: each device's id and secret.
+pub(crate) fn browsers_with_notice_keys(svc: &crate::service::Service, browsers: &[(&str, u8)]) {
     use base64ct::Base64UrlUnpadded;
     let expires = i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap() + 24 * 60 * 60;
-    let lines = [
-        fence::render(&passkey(15), "Browser", WEB, Scope::Control, fence::Grant::FarCooler).unwrap(),
-        fence::render_session_key(&browser_key(40), "Browser", WEB, Scope::Control, expires).unwrap(),
-    ];
+    let lines: Vec<String> = browsers
+        .iter()
+        .flat_map(|(device, n)| {
+            [
+                fence::render(&passkey(15 + n), "Browser", device, Scope::Control, fence::Grant::FarCooler).unwrap(),
+                fence::render_session_key(&browser_key(40 + n), "Browser", device, Scope::Control, expires).unwrap(),
+            ]
+        })
+        .collect();
     fence::write(svc.authorized_keys(), fence::AUTHORIZED_KEYS, &lines, &[], fence::Placement::Last).unwrap();
-    let key = ssh_key::PublicKey::from_openssh(&browser_key(40)).unwrap().fingerprint(ssh_key::HashAlg::Sha256).to_string();
-    super::super::notice_keys::remember(svc.root_dir(), &svc.store, svc.authorized_keys(), &key, &Base64UrlUnpadded::encode_string(&point(n))).unwrap();
+    for (_, n) in browsers {
+        let key = ssh_key::PublicKey::from_openssh(&browser_key(40 + n)).unwrap().fingerprint(ssh_key::HashAlg::Sha256).to_string();
+        super::super::notice_keys::remember(svc.root_dir(), &svc.store, svc.authorized_keys(), &key, &Base64UrlUnpadded::encode_string(&point(*n))).unwrap();
+    }
 }
 
 pub(crate) fn session_lines(r: &Runner) -> Vec<Entry> {
@@ -783,7 +795,7 @@ async fn a_notice_key_is_sealed_to_while_its_session_key_lives() {
     use p256::elliptic_curve::sec1::ToSec1Point as _;
     let mine = p256::SecretKey::from_slice(&[3; 32]).unwrap();
     let point = base64ct::Base64UrlUnpadded::encode_string(mine.public_key().to_sec1_point(false).as_bytes());
-    let recipients = || super::super::notice_keys::recipients(r.svc.root_dir(), &r.svc.store, r.svc.authorized_keys(), 8);
+    let recipients = || super::super::notice_keys::recipients(r.svc.root_dir(), &r.svc.store, r.svc.authorized_keys(), &crate::people::Person::Owner, 8);
     let mut req = enroll(&browser_key(40), "");
     let Some(request::Payload::ClientEnrollSession(p)) = req.payload.as_mut() else { unreachable!() };
     p.notify_key = point.clone();

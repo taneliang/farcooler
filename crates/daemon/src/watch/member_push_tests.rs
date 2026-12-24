@@ -125,9 +125,9 @@ async fn a_members_blocked_agent_pushes_her_account_and_only_moves_the_owners_ca
     let sent = sent_to(&mut relay).await;
     let member = member_requests(&sent);
     assert_eq!(member.len(), 1, "{sent:#?}");
-    assert_eq!((&member[0]["account"], &member[0]["kind"], &member[0]["class"]), (&"acct-alice".into(), &"needs_you".into(), &"blocked".into()));
-    // What her tap opens (ov-705): the pane, and no task.
-    assert_eq!((&member[0]["terminal"], member[0].get("task")), (&pane.to_string().into(), None), "{sent:#?}");
+    assert_eq!((&member[0]["account"], &member[0]["kind"]), (&"acct-alice".into(), &"needs_you".into()));
+    // Whom, what and which event, and no more in the clear (ov-2130).
+    assert_eq!(member[0].as_object().unwrap().len(), 3, "{sent:#?}");
     assert_eq!(owners_notice(&sent)["alert"], false, "the owner's phone doesn't buzz about Alice's agent: {sent:#?}");
 }
 
@@ -146,7 +146,7 @@ async fn a_relay_that_refuses_the_members_push_leaves_the_owner_buzzed() {
 }
 
 /// M2, last round: a relay that took the push but sent it nowhere (no
-/// install, every install keeping the class off, a refusal) says
+/// device subscribed, a refusal) says
 /// `"sent": false`, and one older than `sent` says nothing: either way the
 /// owner is buzzed.
 #[tokio::test]
@@ -406,7 +406,7 @@ async fn a_gate_on_a_removed_member_pushes_the_owner() {
 }
 
 #[test]
-fn a_needs_you_push_names_its_kind_and_class_on_the_wire() {
+fn a_needs_you_push_names_its_kind() {
     let kind = crate::push::MemberKind::NeedsYou("review");
     assert_eq!((kind.word(), kind.class()), ("needs_you", Some("review")));
     assert_eq!((crate::push::MemberKind::Login.word(), crate::push::MemberKind::Login.class()), ("login", None));
@@ -421,7 +421,7 @@ async fn the_panes_are_read_only_for_a_members_waiting_item() {
     let (_dir, svc, _, _) = a_runner().await;
     let watcher = Watcher::new(svc.clone());
     let never = || -> Vec<Uuid> { panic!("a notice's panes read when nothing needs them") };
-    let waiting = || Some(("decision", "t".to_string(), crate::push::Opens::Task("OV-1".into())));
+    let waiting = || Some(("decision", "t".to_string()));
     watcher.route(None, waiting(), None, never);
     watcher.route(Some(Whose::Owner), waiting(), None, never);
     watcher.route(Some(Whose::Member("alice".into())), None, None, never);

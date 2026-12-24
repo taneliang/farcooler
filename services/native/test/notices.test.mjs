@@ -32,6 +32,7 @@ test('what needs you is handled once its runner\'s list holds none of its items'
   assert.equal(handled(both, 'r1', new Set()), true)
   assert.equal(handled(both, 'r2', new Set()), false, 'another runner\'s list says nothing of it')
   assert.equal(handled(notice('landed', [DECISION]), 'r1', new Set()), false, 'news is on no list')
+  assert.equal(handled(notice('device_added', [item('device_added')]), 'r1', new Set()), false, 'a new key stays until it is dismissed')
 })
 
 test('news is read once what it opens is on show', () => {
@@ -54,9 +55,13 @@ test('a tap opens the one item it names, the list for several, and what it can f
   assert.deepEqual(goes(notice('main_red', [DECISION]), 'main_red'), { to: 'Board' })
   assert.deepEqual(goes(notice('finished', [ASK]), 'orchestrator_finished'), { to: 'orchestrator' })
   assert.equal(goes(notice('resumed', [ASK]), 'resumed'), null)
+  assert.deepEqual(goes(notice('login', [item('login')]), 'login'), { to: 'Needs', need: null })
+  assert.deepEqual(goes(null, 'login'), { to: 'Needs', need: null })
+  // No Devices screen here yet: the app opens as it stands, and the words say where to look.
+  for (const kind of ['device_added', 'session_key_added', 'approval']) assert.equal(goes(noticeOf(notice(kind, [item(kind)])), kind), null)
   assert.deepEqual(goes(null, 'needs_you'), { to: 'Needs', need: null })
   assert.deepEqual(goes(null, 'orchestrator_finished'), { to: 'orchestrator' })
-  for (const thread of ['runner_connected', 'needs', null]) assert.equal(goes(null, thread), null)
+  for (const thread of ['runner_connected', 'device_added', 'account_device_added', 'needs', null]) assert.equal(goes(null, thread), null)
 })
 
 /// A phone's notifications, by id.

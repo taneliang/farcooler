@@ -23,7 +23,8 @@ import { json, type Env } from '../index'
 import { recheckSignaling, runnersOfAccount } from '../signal'
 import { parseDeviceKey, parsePublicKey, verifyDeviceSignature, verifySignature, type PublicKey } from '../sshsig'
 import { audit, bodyOf, isConstraint, nameOf, requireUser } from './common'
-import { deviceNotice, tellAccount } from './notices'
+import { tellAll } from '../app-push'
+import { DEVICE_ADDED, DEVICE_REMOVED } from './notices'
 
 /// SSH signature namespace for a device proving it holds its keys, so a
 /// signature made for one purpose can never be replayed as another. Grants
@@ -226,7 +227,7 @@ export async function registerDeviceKeys(request: Request, env: Env): Promise<Re
   // Every new device, announced to every app on the account: only the person
   // can tell theirs from one a stolen session added, and removing it is one
   // step on any of them (M1).
-  await tellAccount(env, account, deviceNotice('added', label))
+  await tellAll(env, account, 'account_device_added', DEVICE_ADDED)
   return json({ device: id, state: 'trusted' })
 }
 
@@ -283,9 +284,9 @@ export async function revokeDeviceKeys(request: Request, env: Env): Promise<Resp
 /// `revokeDeviceKeys` once the request is read: also the web app's Remove,
 /// after its passkey check (`account-web.ts`, ov-1549).
 export async function revokeDevice(env: Env, account: string, id: string): Promise<Response> {
-  const device = await env.DB.prepare(`SELECT state, label FROM device_keys WHERE id = ? AND account_id = ?`)
+  const device = await env.DB.prepare(`SELECT state FROM device_keys WHERE id = ? AND account_id = ?`)
     .bind(id, account)
-    .first<{ state: string; label: string }>()
+    .first<{ state: string }>()
   if (!device) return json({ error: 'not found' }, 404)
   if (device.state === 'revoked') return json({ ok: false })
 
@@ -300,6 +301,6 @@ export async function revokeDevice(env: Env, account: string, id: string): Promi
   // Its signaling sessions end now (ov-1541).
   await recheckSignaling(env, await runnersOfAccount(env, account))
   // A stolen session can remove devices too, so a removal is never silent.
-  await tellAccount(env, account, deviceNotice('removed', device.label))
+  await tellAll(env, account, 'account_device_removed', DEVICE_REMOVED)
   return json({ ok: true })
 }

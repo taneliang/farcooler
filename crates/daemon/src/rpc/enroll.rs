@@ -5,7 +5,7 @@
 //! a stolen session added. Every route that writes such a line comes through
 //! one of these two.
 
-use farcooler_protocol::v1::{ClientEnroll, ClientEnrollResult, ClientEnrollSession, result};
+use farcooler_protocol::v1::{ClientEnroll, ClientEnrollResult, ClientEnrollSession, ClientEnrollSessionResult, result};
 
 use std::sync::Arc;
 
@@ -30,13 +30,19 @@ impl Rpc {
         if let Some(vouch) = &p.vouch {
             crate::person_access::refuse_admin_from_pane(svc, self.caller_pid).await?;
             let key = crate::enrollment::join_vouch::enroll(svc, &self.peer, &self.session, vouch).await?;
-            tell_owner(svc, Added::SessionKey, &vouch.client_id);
+            tell_of_session_key(svc, &key);
             return Ok(result::Value::ClientEnrollSession(key));
         }
         let key = crate::enrollment::enroll_session_key(svc, &self.peer, &self.session, self.stepped.get(), &p).await?;
-        if let Some(device) = self.peer.client_id.as_deref() {
-            tell_owner(svc, Added::SessionKey, device);
-        }
+        tell_of_session_key(svc, &key);
         Ok(result::Value::ClientEnrollSession(key))
+    }
+}
+
+/// By the key and not its device: a second one on the same passkey a moment
+/// later, which may be a page's own, is told of too (ov-2130).
+fn tell_of_session_key(svc: &Service, enrolled: &ClientEnrollSessionResult) {
+    if let Some(key) = &enrolled.key {
+        tell_owner(svc, Added::SessionKey, &key.fingerprint);
     }
 }

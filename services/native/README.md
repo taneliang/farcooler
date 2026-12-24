@@ -278,7 +278,8 @@ only this phone holds, and the phone opens it.
   key, no network. A push it can't open keeps the relay's fixed words.
 - **The app** (`src/notices/`) tells the relay where Apple reaches this phone
   (`register.ts`), takes handled notifications down, and opens what a tap names
-  (`shown.ts`). The person turns notifications on under Account.
+  (`shown.ts`). The person turns notifications on under Account. A new key on a
+  runner (ov-2130) says where to remove it, as there is no Devices screen here yet.
 - **To give the extension another entitlement,** change `notify-extension.js` and
   `testflight.mjs`'s `extensionClaims()` together. The archive job stops when they
   differ, and the signing job refuses any that isn't claimed.

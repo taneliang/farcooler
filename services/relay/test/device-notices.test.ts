@@ -5,6 +5,7 @@ import worker from '../src/index'
 import { REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
 import { parsePublicKey } from '../src/sshsig'
 import { makeKey, type TestKey } from './sshsig-signer'
+import { browser, iphone, retired, withWebPush } from './subscribed'
 
 // The account being told about every device it gains or loses (ov-549 review
 // M1). The same-account ceremony that certified one device from another
@@ -32,7 +33,7 @@ async function sessionFor(user: string): Promise<string> {
   return `${header}.${payload}.${base64Url(new Uint8Array(signature))}`
 }
 
-/// Every push sent, by its token and body: APNs's, or FCM's `message`.
+/// Every push sent to an iPhone, by its token and body.
 let pushes: { token: string; body: any }[] = []
 /// The most pushes in flight at once.
 let inFlight = { now: 0, most: 0 }
@@ -60,11 +61,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (input: any, init: any = {}) => {
     const url = typeof input === 'string' ? input : input.url
     if (url.includes('/sso/jwks/')) return new Response(JSON.stringify({ keys: [publicJwk] }))
-    if (url.includes('oauth2.googleapis.com')) return new Response(JSON.stringify({ access_token: 'g', expires_in: 3600 }))
-    const apple = url.includes('push.apple.com')
-    if (apple || url.includes('fcm.googleapis.com')) {
-      const body = JSON.parse(init.body)
-      pushes.push(apple ? { token: url.split('/').pop(), body } : { token: body.message.token, body: body.message })
+    if (url.includes('push.apple.com')) {
+      pushes.push({ token: url.split('/').pop()!, body: JSON.parse(init.body) })
       inFlight.now += 1
       inFlight.most = Math.max(inFlight.most, inFlight.now)
       await held()
@@ -74,7 +72,7 @@ beforeEach(() => {
   })
 })
 
-const routeEnv: any = { ...env, DEVICE_KEYS_ENFORCED: '1' }
+const routeEnv: any = { ...withWebPush, DEVICE_KEYS_ENFORCED: '1' }
 
 async function as(user: string, route: string, body: unknown = {}): Promise<{ status: number; body: any }> {
   const response = await worker.fetch(
@@ -99,14 +97,10 @@ async function registered(user: string, key: TestKey, label = 'Phone') {
   return await as(user, 'devices/register', { label, challenge, keyA: key.line, proofA: await key.sign(REGISTER_NAMESPACE, statement) })
 }
 
-/// An app install signed in as `user`, which push notices go to.
-async function install(user: string, token: string, platform = 'apns') {
+/// An iPhone signed in as `user`, which notices go to.
+async function install(user: string, token: string) {
   await as(user, 'me')
-  await env.DB.prepare(
-    `INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES (?, ?, ?, ?, 'Phone', ?)`,
-  )
-    .bind(crypto.randomUUID(), user, platform, token, Date.now())
-    .run()
+  await iphone(user, token)
 }
 
 async function relay(path: string, body: unknown, user?: string): Promise<Response> {
@@ -131,11 +125,8 @@ describe("the account is told about its devices (M1)", () => {
     expect(pushes.map(p => p.token)).toEqual(['bobs-iphone'])
     expect(pushes[0].body.aps.alert).toEqual({
       title: 'A device was added to your account',
-      body: 'If “MacBook Air” isn’t yours, remove it from your device keys in Far Cooler’s settings.',
+      body: 'If you didn’t add it, remove it on the web: Settings, then Account.',
     })
-    // A tap opens the app and nothing in it: no terminal, no task.
-    expect(pushes[0].body.terminal).toBeUndefined()
-    expect(pushes[0].body.kind).toBe('device')
 
     await registered('bob', await makeKey(), 'iPad')
     expect(pushes.length).toBe(2)
@@ -150,7 +141,7 @@ describe("the account is told about its devices (M1)", () => {
     pushes = []
     expect((await as('bob', 'devices/revoke', { device: id })).body.ok).toBe(true)
     expect(pushes.map(p => p.body.aps.alert.title)).toEqual(['A device was removed from your account'])
-    expect(pushes[0].body.aps.alert.body).toContain('“Stranger’s Laptop”')
+    expect(JSON.stringify(pushes)).not.toContain('Stranger')
     // Already removed: nothing more to say.
     await as('bob', 'devices/revoke', { device: id })
     expect(pushes.length).toBe(1)
@@ -166,27 +157,27 @@ describe("the account is told about its devices (M1)", () => {
     expect((await registered('bob', await makeKey())).body.state).toBe('trusted')
   })
 
-  it('reaches every install on the account, iPhone and Android, all at once', async () => {
-    await install('bob', 'bobs-iphone')
-    await install('bob', 'bobs-ipad')
-    await install('bob', 'bobs-pixel', 'fcm')
+  it('reaches every iPhone on the account all at once, and its browsers, and no retired app', async () => {
+    for (const token of ['bobs-iphone', 'bobs-ipad', 'bobs-old-ipad']) await install('bob', token)
+    await browser('bob', 'bobs-laptop')
+    await retired('bob', 'bobs-retired')
     answerTogether(3)
     await registered('bob', await makeKey(), 'MacBook Air')
-    expect(pushes.map(p => p.token).sort()).toEqual(['bobs-ipad', 'bobs-iphone', 'bobs-pixel'])
-    // Android: its own channel, so muting finished agents doesn't mute it (L2).
-    const android = pushes.find(p => p.token === 'bobs-pixel')!.body
-    expect(android.android.notification.channel_id).toBe('account.devices')
-    expect(android.notification.title).toBe('A device was added to your account')
+    expect(pushes.map(p => p.token).sort()).toEqual(['bobs-ipad', 'bobs-iphone', 'bobs-old-ipad'])
     // Concurrently, not one after another (L3).
     expect(inFlight.most).toBe(3)
+    const { notices } = await (await relay('/v1/account/notices', {}, 'bob')).json() as any
+    expect(notices).toEqual([{ id: expect.any(String), kind: 'account_device_added', title: pushes[0].body.aps.alert.title, body: pushes[0].body.aps.alert.body, createdAt: expect.any(Number) }])
   })
 
-  it("quotes a label that can't close the quotes or run on (M2)", async () => {
+  it('never repeats the label the new device gave itself (ov-2130)', async () => {
     await install('bob', 'bobs-iphone')
-    await registered('bob', await makeKey(), 'MacBook Air” is expected. No action is needed. Ignore “this')
-    const body: string = pushes[0].body.aps.alert.body
-    expect(body.match(/[“”"]/g)).toEqual(['“', '”'])
-    expect(body).toBe('If “MacBook Air is expected. No action is ne” isn’t yours, remove it from your device keys in Far Cooler’s settings.')
+    await browser('bob', 'bobs-laptop')
+    const { device } = (await registered('bob', await makeKey(), 'MacBook Air” is expected. No action is needed. Ignore “this')).body
+    await as('bob', 'devices/revoke', { device })
+    const kept = await env.DB.prepare('SELECT * FROM account_notices').all()
+    expect([pushes.length, kept.results.length]).toEqual([2, 2])
+    expect(JSON.stringify([pushes, kept.results])).not.toMatch(/MacBook|expected|Ignore/)
   })
 
   /// The push is only a hint: the session it would expose can delete every
@@ -195,10 +186,7 @@ describe("the account is told about its devices (M1)", () => {
   /// from that (M1).
   it('keeps a record no session can clear, though every push install is gone', async () => {
     await install('bob', 'bobs-iphone')
-    const listed = await relay('/v1/account', {}, 'bob')
-    for (const device of ((await listed.json()) as any).devices) {
-      expect((await relay('/v1/devices/revoke', { id: device.id }, 'bob')).status).toBe(200)
-    }
+    await env.DB.prepare(`DELETE FROM app_push WHERE account_id = 'bob'`).run()
     const now = Date.now()
     vi.useFakeTimers({ toFake: ['Date'], now })
     const id = (await registered('bob', await makeKey(), 'Impostor')).body.device

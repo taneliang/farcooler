@@ -1,23 +1,6 @@
-/// Delivering to Apple and Google.
-///
-/// Both transports live behind one call so that everything above them — and the
-/// daemon in particular — never learns which kind of phone it is talking to.
-/// The daemon says what happened; where that lands is this file's business.
-
-/// One of the relay's own notices (`tellAccount`): every word in it is the
-/// relay's, and nothing a runner composed ever goes this way (ov-2105).
-export interface Payload {
-  title: string
-  subtitle: string
-  /// What it is about, which picks the Android channel: see `androidChannel`.
-  kind: string
-  /// What a tap opens: the runner as a phone knows it (`Host.runner_id`), and
-  /// on that runner a ticket (with its class as `event`) or a pane.
-  runner?: string
-  task?: string
-  event?: string
-  terminal?: string
-}
+/// What Apple's push service needs of any sender (its host, its token, the
+/// topic check), and the retired apps' lock-screen card. The iPhone app's
+/// notices are app-push.ts's.
 
 /// Which of Apple's two push services issued a device's token.
 ///
@@ -59,8 +42,7 @@ const CHANNEL_SUFFIX: Record<string, string> = {
 /// app's bundle identifier, which differs per channel. A relay deployed as
 /// `canary` holding the stable topic therefore reproduces exactly the bug the
 /// partition exists to prevent: APNs rejects every push for a token/topic
-/// mismatch, and nothing anywhere says so — `sendApns` returns a boolean and
-/// the daemon is told only that a notification "failed".
+/// mismatch.
 ///
 /// Six secrets have to be right per environment and this is the one whose
 /// wrongness is invisible, so it is worth the twenty lines to make it loud.
@@ -103,58 +85,6 @@ export function topicMismatch(env: {
   return topic.endsWith(suffix)
     ? null
     : `APNS_TOPIC "${topic}" does not end with "${suffix}", but this relay is deployed as ${channel}.`
-}
-
-export async function sendPush(
-  env: any,
-  platform: string,
-  token: string,
-  payload: Payload,
-  environment: string | null,
-): Promise<boolean> {
-  return platform === 'apns'
-    ? sendApns(env, token, payload, environment)
-    : sendFcm(env, token, payload)
-}
-
-// MARK: - Apple
-
-async function sendApns(
-  env: any,
-  token: string,
-  payload: Payload,
-  environment: string | null,
-): Promise<boolean> {
-  const jwt = await apnsToken(env)
-  const response = await fetch(`https://${apnsHost(environment)}/3/device/${token}`, {
-    method: 'POST',
-    headers: {
-      authorization: `bearer ${jwt}`,
-      'apns-topic': env.APNS_TOPIC,
-      'apns-push-type': 'alert',
-      'apns-priority': '10',
-    },
-    body: JSON.stringify({
-      aps: {
-        alert: { title: payload.title, body: payload.subtitle },
-        sound: 'default',
-        'interruption-level': 'active',
-        'thread-id': payload.terminal ?? '',
-        // Without this the notification service extension is never invoked,
-        // and the phone's widgets stay on whatever the app last wrote — which
-        // on a phone nobody has opened today is nothing at all. It costs the
-        // extension roughly thirty milliseconds and changes nothing about how
-        // the banner looks.
-        'mutable-content': 1,
-      },
-      ...(payload.terminal ? { terminal: payload.terminal } : {}),
-      kind: payload.kind,
-      ...(payload.task ? { task: payload.task } : {}),
-      ...(payload.runner ? { runner: payload.runner } : {}),
-      ...(payload.event ? { event: payload.event } : {}),
-    }),
-  })
-  return response.ok
 }
 
 // MARK: - Live Activities
@@ -488,7 +418,7 @@ const DISMISSAL_DELAY_S = 60
 const STALE_AFTER_S = 60 * 60
 
 /// Push a Live Activity, which is a different message to a different topic than
-/// the alert push above even though it goes to the same service.
+/// an alert push even though it goes to the same service.
 ///
 /// The token is NOT the device token: a start uses the app install's
 /// push-to-start token and an update or end uses the token APNs issued for that
@@ -608,127 +538,6 @@ export async function apnsToken(env: any): Promise<string> {
   return jwt
 }
 
-// MARK: - Google
-
-/// The two notification channels the Android app describes, by their ids.
-///
-/// Android's own constants, in `Notifier`, and this is the only place off that
-/// phone that spells them. A coupling worth naming out loud rather than
-/// leaving implicit, because the bug it replaces was this same contract broken
-/// in silence: `FarCoolerMessagingService` read a `data` key no producer had
-/// ever sent under any name, so `CHANNEL_BLOCKED` — the one IMPORTANCE_HIGH
-/// channel, the whole reason a phone in a pocket buzzes — was unreachable from
-/// the push path for its entire existence, and nothing anywhere said so.
-///
-/// Both have existed since the Android client's first commit and `Notifier`
-/// creates them at launch, which is what makes naming one here safe: FCM drops
-/// a notification whose channel the app has not created, and a channel id sent
-/// to an app too old to have it would be a push that silently arrives nowhere.
-/// A phone cannot hold a push token without having signed in, and signing in
-/// runs the launch that creates them.
-const CHANNEL_BLOCKED = 'agents.blocked'
-/// A device added to or removed from the account (ov-550 review L2): its own
-/// channel, so muting finished agents doesn't mute it. An app too old to have
-/// created it loses this push, which is only a hint: the in-app banner, from
-/// `directory/me`, is the record.
-const CHANNEL_DEVICES = 'account.devices'
-
-/// Which channel a notice belongs on. A member's own item waiting on them
-/// (ov-633) is somebody's stopped work, which may break a Focus. A stopped
-/// login (ov-646) and the rest are account matters, on the devices' channel.
-export function androidChannel(kind: string): string {
-  return kind === 'needs_you' ? CHANNEL_BLOCKED : CHANNEL_DEVICES
-}
-
-async function sendFcm(env: any, token: string, payload: Payload): Promise<boolean> {
-  const account = JSON.parse(env.FCM_SERVICE_ACCOUNT)
-  const accessToken = await googleAccessToken(account)
-  const response = await fetch(
-    `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
-    {
-      method: 'POST',
-      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        message: {
-          token,
-          notification: { title: payload.title, body: payload.subtitle },
-          android: {
-            priority: 'HIGH',
-            // The half of this that reaches a sleeping phone.
-            //
-            // This is a `notification` message, so Firebase draws the tray card
-            // itself whenever the app is backgrounded or dead and calls
-            // `onMessageReceived` only in the foreground — which is the one case
-            // the app's own banner already covers. `channel_id` is therefore the
-            // only say the relay gets over the notification it most wants to get
-            // right, and it overrides the manifest default the SDK falls back to
-            // when a message names no channel. Without it every push landed on
-            // whichever channel that manifest names, whatever it was about.
-            notification: { channel_id: androidChannel(payload.kind) },
-          },
-          // And the half that reaches a phone somebody is holding.
-          //
-          // `terminal` so a tapped push opens the pane it is about. Firebase
-          // copies these into the launch intent verbatim, so they are the
-          // relay's spellings arriving on the phone. None is content: this
-          // crosses Google's servers. An empty one stays absent, or Firebase
-          // puts `terminal=""` in the intent, which read as a terminal.
-          data: {
-            ...(payload.terminal ? { terminal: payload.terminal } : {}),
-            kind: payload.kind,
-            ...(payload.task ? { task: payload.task } : {}),
-            ...(payload.runner ? { runner: payload.runner } : {}),
-            ...(payload.event ? { event: payload.event } : {}),
-          },
-        },
-      }),
-    },
-  )
-  return response.ok
-}
-
-let cachedGoogle: { at: number; token: string } | null = null
-
-async function googleAccessToken(account: any): Promise<string> {
-  if (cachedGoogle && Date.now() - cachedGoogle.at < 30 * 60_000) return cachedGoogle.token
-
-  const now = Math.floor(Date.now() / 1000)
-  const header = { alg: 'RS256', typ: 'JWT' }
-  const claims = {
-    iss: account.client_email,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging',
-    aud: 'https://oauth2.googleapis.com/token',
-    iat: now,
-    exp: now + 3600,
-  }
-  const signing = `${base64Url(JSON.stringify(header))}.${base64Url(JSON.stringify(claims))}`
-  const key = await crypto.subtle.importKey(
-    'pkcs8',
-    pemToBytes(account.private_key),
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  )
-  const signature = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
-    key,
-    new TextEncoder().encode(signing),
-  )
-  const assertion = `${signing}.${base64UrlBytes(new Uint8Array(signature))}`
-
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion,
-    }),
-  })
-  const body = await response.json<{ access_token: string }>()
-  cachedGoogle = { at: Date.now(), token: body.access_token }
-  return body.access_token
-}
-
 // MARK: - Encoding
 
 function base64Url(text: string): string {
@@ -742,8 +551,7 @@ function base64UrlBytes(bytes: Uint8Array): string {
     .replaceAll('=', '')
 }
 
-/// A PEM's body, decoded. Both Apple's `.p8` and Google's service-account key
-/// arrive this way.
+/// A PEM's body, decoded: Apple's `.p8` arrives this way.
 function pemToBytes(pem: string): Uint8Array {
   const body = pem
     .replace(/-----[A-Z ]+-----/g, '')

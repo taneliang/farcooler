@@ -320,6 +320,55 @@ describe('what a sealed notice is about (ov-1926)', () => {
     expect(worker.opened).toEqual([`/?runner=run-1&workspace=${space}&view=landings`])
   })
 
+  const DEVICE = { title: 'A device was added to one of your runners', body: 'If you didn’t add it, remove it on the web: Settings, then Devices.' }
+  const about = (kind: string, line: string, words: string) => ({ v: 1, kind, count: 1, lines: [{ id: kind, line, about: words }] })
+
+  it('names the runner a new key is on, shows each until it is dismissed, and opens Devices there (ov-2130)', async () => {
+    const device = about('device_added', 'A device was added to studio', DEVICE.body)
+    const session = about('session_key_added', 'A browser or phone got a 7-day key to studio', 'It can connect without a passkey.')
+    const notices = [
+      { id: 'k-1', kind: 'device_added', ...DEVICE, createdAt: 3, sealed: [{ k: FP, c: await sealTo(fixture.point, device) }] },
+      { id: 'k-2', kind: 'device_added', ...DEVICE, createdAt: 2, sealed: [{ k: FP, c: await sealTo(fixture.point, device) }] },
+      { id: 'k-3', kind: 'session_key_added', title: 'x', body: 'y', createdAt: 1, sealed: [{ k: FP, c: await sealTo(fixture.point, session) }] },
+    ]
+    const worker = load(() => Response.json({ notices }), await records())
+    await worker.push()
+    expect(worker.shown.map(n => [n.title, n.options.body, n.options.tag])).toEqual([
+      ['A device was added to studio', DEVICE.body, 'notice-k-1'],
+      ['A device was added to studio', DEVICE.body, 'notice-k-2'],
+      ['A browser or phone got a 7-day key to studio', 'It can connect without a passkey.', 'notice-k-3'],
+    ])
+    for (const n of worker.shown) {
+      expect(n.options).toMatchObject({ requireInteraction: true, data: { open: '/?runner=run-1&view=devices' } })
+      await worker.click(n)
+    }
+    expect(worker.opened).toEqual(Array(3).fill('/?runner=run-1&view=devices'))
+  })
+
+  it("says a new key in the relay's words where it can't open one, and still opens Devices", async () => {
+    // Sealed as another kind, which must not lend it its words either.
+    const other = about('login', 'Your key is fine', 'Nothing to do.')
+    for (const sealed of [undefined, [{ k: FP2, c: fixture.sealed }], [{ k: FP, c: await sealTo(fixture.point, other) }]]) {
+      const worker = load(() => Response.json({ notices: [{ id: 'k-1', kind: 'device_added', ...DEVICE, createdAt: 1, sealed }] }), await records())
+      await worker.push()
+      expect(worker.shown.map(n => [n.title, n.options.body])).toEqual([[DEVICE.title, DEVICE.body]])
+      await worker.click(worker.shown[0])
+      expect(worker.opened).toEqual(['/?view=devices'])
+    }
+  })
+
+  it('tells a member of their login and an approval, each in its own words', async () => {
+    const notices = await Promise.all([['login', 'Your Claude login on studio stopped working'], ['approval', 'Approve a change on studio']].map(async ([kind, line]) =>
+      ({ id: kind, kind, title: 'x', body: 'y', createdAt: 1, sealed: [{ k: FP, c: await sealTo(fixture.point, about(kind, line, 'Open it.')) }] })))
+    const worker = load(() => Response.json({ notices }), await records())
+    await worker.push()
+    expect(worker.shown.map(n => [n.title, n.options.body])).toEqual([['Your Claude login on studio stopped working', 'Open it.'], ['Approve a change on studio', 'Open it.']])
+    // One for each runner, however many come.
+    expect(worker.shown.map(n => n.options.tag)).toEqual(['login-run-1', 'approval-run-1'])
+    for (const n of worker.shown) await worker.click(n)
+    expect(worker.opened).toEqual(['/?view=needs', '/'])
+  })
+
   it('says work resumed after a usage limit, once, and opens the app', async () => {
     const about = (who: string) => `${who}'s usage limit lifted. Started again: ov-1, ov-2.`
     const lines = ['Claude', 'Codex'].map(who => ({ id: `resumed:${who}`, line: 'Work resumed', about: about(who) }))

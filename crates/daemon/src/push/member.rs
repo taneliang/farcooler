@@ -1,10 +1,12 @@
-//! A member's own phone hears that their Claude login stopped working
+//! A member's own browsers and phone hear that their Claude login stopped working
 //! (ov-646), or that something on the runner needs them (ov-633). Its own
 //! file to keep `push.rs` small.
 
 use sha2::{Digest, Sha256};
 
 use super::Pairing;
+use super::notice_seal::{Sealed, Summary, sealed_to_member};
+use crate::service::Service;
 
 /// The id of one stoppage: the same login stopping at the same moment is the
 /// same event, so a retry sends nothing new. Hex of `sha256(login_id ‖ at)`.
@@ -32,8 +34,7 @@ pub enum MemberKind {
     /// Their Claude login stopped working (ov-646).
     Login,
     /// Something on the runner that is theirs needs them (ov-633), of a
-    /// task notice's class (`decision`, `blocked` or `review`): the relay
-    /// sends it only to the member's devices that keep that class on.
+    /// task notice's class (`decision`, `blocked` or `review`).
     NeedsYou(&'static str),
     /// A Mac is waiting for this person's phone to approve an admin action (ov-858).
     Approval,
@@ -49,7 +50,7 @@ impl MemberKind {
         }
     }
 
-    /// The wire's `class`, for a Needs You push.
+    /// A Needs You push's class, which stays here.
     pub fn class(self) -> Option<&'static str> {
         match self {
             MemberKind::Login | MemberKind::Approval => None,
@@ -58,48 +59,35 @@ impl MemberKind {
     }
 }
 
-/// What a Needs You push opens on a tap (ov-705): its task, by key, or the
-/// pane that is waiting. Ids the member's own app already lists, never words.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Opens {
-    Task(String),
-    Terminal(uuid::Uuid),
-}
-
-/// What the relay is told: whom, what about, and which event. The words are
-/// the relay's own, from a fixed template per kind, so no text and no email
-/// crosses here.
+/// What the relay is told: whom, what about, and which event. The words it
+/// says in the clear are its own, fixed for each kind, and name nothing. What
+/// it is about is `sealed` to the member's own devices (ov-2130).
 #[derive(Debug, serde::Serialize)]
 struct MemberNotice<'a> {
     account: &'a str,
     kind: &'static str,
     event: &'a str,
-    /// A Needs You push's class (ov-633 review L1).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    class: Option<&'static str>,
-    /// This runner's id, so a tap opens it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    runner: Option<&'a str>,
-    /// A Needs You push's task key, for a tap to open (ov-705).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    task: Option<&'a str>,
-    /// Or its pane.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    terminal: Option<String>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    sealed: &'a [Sealed],
 }
 
-/// Ask the relay to push `account` about `kind` on this runner, and for a
-/// Needs You push, what a tap `opens`.
+/// `handle`'s login or approval, naming this runner, sealed to their devices.
+pub fn sealed_about_runner(svc: &Service, handle: &str, kind: MemberKind) -> Vec<Sealed> {
+    Summary::about_runner(kind.word()).map(|s| sealed_to_member(svc, handle, &s)).unwrap_or_default()
+}
+
+/// Ask the relay to push `account` about `kind` on this runner, with what it
+/// is about `sealed` to their devices.
 ///
 /// The relay checks the account is in this runner's team and not its owner,
 /// limits it per member, runner and kind (six hours for a login, two minutes
 /// for Needs You), and answers 200
 /// whatever it did, so a `true` here means "accepted or quietly refused".
 /// For a Needs You push, `true` only when the relay also says `"sent": true`:
-/// it reached one of the member's installs, now or within the window. Any
-/// other answer is `false`, and the owner is buzzed instead: a member with no
-/// install, or none keeping the class on, a refusal, and a relay older than
-/// the kind (a 400) or than `sent` (no field).
+/// it reached one of the member's browsers or phones, now or within the window.
+/// Any other answer is `false`, and the owner is buzzed instead: a member with
+/// nothing subscribed, a refusal, and a relay older than the kind or the size
+/// of `sealed` (a 400) or than `sent` (no field).
 /// A 400 is a malformed request from this side and a 401 a token the relay
 /// does not hold: both are logged as refusals.
 /// Failure is logged and swallowed, as `notify` does; a relay too old to
@@ -111,16 +99,10 @@ pub async fn notify_member(
     account: &str,
     kind: MemberKind,
     event: &str,
-    runner: Option<&str>,
-    opens: Option<&Opens>,
+    sealed: &[Sealed],
 ) -> bool {
     let url = format!("{}/v1/notify/member", pairing.relay.trim_end_matches('/'));
-    let (task, terminal) = match opens {
-        Some(Opens::Task(key)) => (Some(key.as_str()), None),
-        Some(Opens::Terminal(id)) => (None, Some(id.to_string())),
-        None => (None, None),
-    };
-    let body = MemberNotice { account, kind: kind.word(), event, class: kind.class(), runner, task, terminal };
+    let body = MemberNotice { account, kind: kind.word(), event, sealed };
     match client.post(&url).bearer_auth(&pairing.token).json(&body).send().await {
         Ok(response) if response.status().is_success() => match kind {
             MemberKind::Login | MemberKind::Approval => true,

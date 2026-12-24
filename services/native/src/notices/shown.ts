@@ -11,6 +11,8 @@
 /// - **News** is on no list, so it comes down once what it opens is on show
 ///   here: a landing or a red main with the workspace's Board, a finished turn
 ///   with the orchestrator's pane.
+/// - **A new key** on a runner (ov-2130) stays until the person takes it down.
+///   This app has no Devices screen yet, so its words say where to look.
 /// - **A tap** opens Needs you on the item, the Board or the orchestrator.
 ///
 /// No React Native here: the Node tests run this.
@@ -18,13 +20,13 @@
 import type { PushLink } from '@farcooler/glacier-core/protocol/push'
 
 export interface Notice {
-  kind: 'needs' | 'finished' | 'landed' | 'main_red' | 'resumed'
+  kind: 'needs' | 'finished' | 'landed' | 'main_red' | 'resumed' | 'device_added' | 'session_key_added' | 'login' | 'approval'
   runner: string
   count: number
   items: { id: string; ticket?: string; terminal?: string; workspace?: string }[]
 }
 
-const KINDS: readonly string[] = ['needs', 'finished', 'landed', 'main_red', 'resumed']
+const KINDS: readonly string[] = ['needs', 'finished', 'landed', 'main_red', 'resumed', 'device_added', 'session_key_added', 'login', 'approval']
 const text = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
 /// A notification's data as the extension wrote it, or null for anything else.
@@ -58,12 +60,13 @@ export type Goes = { to: 'Needs'; need: string | null } | { to: 'Board' } | { to
 
 /// `thread` is the push's own kind, all there is of one this phone couldn't open. Null: the app, as it stands.
 export function goes(notice: Notice | null, thread: string | null): Goes | null {
-  if (!notice) return thread === 'needs_you' ? { to: 'Needs', need: null } : thread === 'orchestrator_finished' ? { to: 'orchestrator' } : null
+  if (!notice) return thread === 'needs_you' || thread === 'login' ? { to: 'Needs', need: null } : thread === 'orchestrator_finished' ? { to: 'orchestrator' } : null
   switch (notice.kind) {
     case 'needs': return { to: 'Needs', need: notice.count === 1 ? notice.items[0]!.id : null }
     case 'landed': case 'main_red': return { to: 'Board' }
     case 'finished': return { to: 'orchestrator' }
-    case 'resumed': return null
+    case 'login': return { to: 'Needs', need: null }
+    case 'resumed': case 'device_added': case 'session_key_added': case 'approval': return null
   }
 }
 

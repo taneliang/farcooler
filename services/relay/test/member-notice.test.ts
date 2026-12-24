@@ -1,10 +1,14 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import noticeSeal from '../../../test/fixtures/notice-seal.json'
+import { deleteOwned } from '../src/account'
 import worker from '../src/index'
-import { MEMBER_NOTICE_BODY_MAX, MEMBER_NOTICE_EVERY_MS, NEEDS_YOU_NOTICE_EVERY_MS } from '../src/member-notice'
+import { NOTICE_BODY_MAX } from '../src/heartbeat-body'
+import { MEMBER_NOTICE_EVERY_MS, NEEDS_YOU_NOTICE_EVERY_MS } from '../src/member-notice'
 import { RUNNER_NAMESPACE, runnerStatement } from '../src/directory/runners'
 import { makeKey } from './sshsig-signer'
+import { browser, iphone, retired, withWebPush } from './subscribed'
 
 // `/v1/notify/member` (ov-646): a runner pushes one member of its team, in the
 // relay's own words, at most once every six hours, and answers every refusal
@@ -31,20 +35,25 @@ async function sessionFor(user: string): Promise<string> {
   return `${header}.${payload}.${base64Url(new Uint8Array(signature))}`
 }
 
-/// Every push sent, by its token and body: APNs's, or FCM's `message`.
+/// Every push sent to an iPhone, by its token and body, and each browser woken.
 let pushes: { token: string; body: any }[] = []
+let wakes: string[] = []
+/// Whether Apple refuses every push.
+let refusing = false
 
 beforeEach(() => {
   pushes = []
+  wakes = []
+  refusing = false
   vi.stubGlobal('fetch', async (input: any, init: any = {}) => {
     const url = typeof input === 'string' ? input : input.url
     if (url.includes('/sso/jwks/')) return new Response(JSON.stringify({ keys: [publicJwk] }))
-    if (url.includes('oauth2.googleapis.com')) return new Response(JSON.stringify({ access_token: 'g', expires_in: 3600 }))
-    const apple = url.includes('push.apple.com')
-    if (apple || url.includes('fcm.googleapis.com')) {
-      const body = JSON.parse(init.body)
-      pushes.push(apple ? { token: url.split('/').pop()!, body } : { token: body.message.token, body: body.message })
+    if (url.includes('push.apple.com')) {
+      pushes.push({ token: url.split('/').pop()!, body: JSON.parse(init.body) })
+      if (refusing) return Response.json({ reason: 'InvalidProviderToken' }, { status: 403 })
     }
+    else if (url.includes('push.services.mozilla.com')) wakes.push(url.split('/').pop()!)
+    else if (url.includes('googleapis.com')) throw new Error('the retired apps are sent nothing')
     return new Response('{}')
   })
 })
@@ -57,7 +66,7 @@ async function post(path: string, body: unknown, bearer?: string): Promise<{ sta
   const later: Promise<unknown>[] = []
   const response = await worker.fetch(
     new Request(`${RELAY}${path}`, { method: 'POST', headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, body: JSON.stringify(body) }),
-    env as never,
+    withWebPush as never,
     { waitUntil: (p: Promise<unknown>) => later.push(p), passThroughOnException() {} } as never,
   )
   const text = await response.text()
@@ -98,20 +107,21 @@ async function teamWith(admin: string, members: string[], name = 'Acme'): Promis
   return team
 }
 
-/// An app install signed in as `user`, with an email on the account so a test
-/// can look for it in a payload.
-async function install(user: string, token: string, platform = 'apns', notifyEvents: string | null = null) {
+/// An iPhone signed in as `user`, holding a session key, with an email on the
+/// account so a test can look for it in a payload.
+async function install(user: string, token: string) {
   await as(user, 'me')
   await env.DB.prepare(`UPDATE accounts SET email = ?, verified_email = ? WHERE id = ?`)
     .bind(`${user}@example.com`, `${user}@example.com`, user)
     .run()
-  await env.DB.prepare(
-    `INSERT INTO devices (id, account_id, platform, push_token, label, updated_at, notify_events, notify_on_done)
-     VALUES (?, ?, ?, ?, 'Phone', ?, ?, 0)`,
-  )
-    .bind(crypto.randomUUID(), user, platform, token, Date.now(), notifyEvents)
-    .run()
+  await iphone(user, token, [K])
 }
+
+/// What a runner sealed to `K`, and to some browser.
+const K = `SHA256:${'A'.repeat(43)}`
+const sealed = [{ k: `SHA256:${'B'.repeat(43)}`, c: 'X'.repeat(124) }, { k: K, c: noticeSeal.sealed }]
+/// What `user`'s browser reads back on a wake.
+const read = async (user: string) => JSON.parse((await post('/v1/account/notices', {}, await sessionFor(user))).text).notices as any[]
 
 let events = 0
 const notice = (token: string, account: string, extra: Record<string, unknown> = {}) =>
@@ -140,13 +150,14 @@ describe('a member whose Mac waits for their phone (ov-858)', () => {
     expect(JSON.parse(sent.text)).toEqual({ ok: true })
     expect(pushes.map(p => p.token)).toEqual(['bobs-iphone'])
     const apple = pushes[0].body
-    expect(apple.aps.alert).toEqual({ title: 'Approve a change on build-box.', body: 'Open Far Cooler to review it.' })
-    expect([apple.kind, apple.runner, apple.task]).toEqual(['approval', 'run-1', undefined])
+    expect(apple.aps.alert).toEqual({ title: 'Approve a change on a runner', body: 'Open Far Cooler to review it.' })
+    expect(apple.fc).toBeUndefined()
+    expect(JSON.stringify(apple)).not.toMatch(/Cosmo|run-1|build-box/i)
   })
 
-  it('reaches an install that keeps every class off, and the owner and strangers hear nothing', async () => {
+  it('reaches each of their phones, and the owner and strangers hear nothing', async () => {
     const { runner } = await acme()
-    await install('bob', 'bobs-quiet', 'apns', '')
+    await install('bob', 'bobs-quiet')
     await notice(runner.token, 'bob', { kind: 'approval' })
     await notice(runner.token, 'alice', { kind: 'approval' })
     await notice(runner.token, 'mallory', { kind: 'approval' })
@@ -168,20 +179,22 @@ describe('a member whose Mac waits for their phone (ov-858)', () => {
 describe('a member whose login stopped', () => {
   it("gets one push on each of their devices, and nobody else's devices hear it", async () => {
     const { team, runner } = await acme()
-    await install('bob', 'bobs-pixel', 'fcm')
-    const sent = await notice(runner.token, 'bob', { runner: 'RUN-1' })
+    await install('bob', 'bobs-ipad')
+    for (const user of ['alice', 'bob']) await browser(user, `${user}s-laptop`)
+    await retired('bob', 'bobs-old-iphone')
+    await retired('bob', 'bobs-old-pixel', 'fcm')
+    const sent = await notice(runner.token, 'bob', { sealed })
     expect(sent.status).toBe(200)
     expect(JSON.parse(sent.text)).toEqual({ ok: true })
-    expect(pushes.map(p => p.token).sort()).toEqual(['bobs-iphone', 'bobs-pixel'])
-
-    const apple = pushes.find(p => p.token === 'bobs-iphone')!.body
-    expect(apple.aps.alert).toEqual({ title: 'Your Claude login on build-box stopped working.', body: 'Sign in again in Far Cooler.' })
-    expect(apple.kind).toBe('login')
-    expect(apple.runner).toBe('run-1')
-    const android = pushes.find(p => p.token === 'bobs-pixel')!.body
-    expect(android.notification.title).toBe('Your Claude login on build-box stopped working.')
-    expect(android.android.notification.channel_id).toBe('account.devices')
-    expect(android.data).toEqual({ kind: 'login', runner: 'run-1' })
+    expect(pushes.map(p => p.token).sort()).toEqual(['bobs-ipad', 'bobs-iphone'])
+    expect(wakes).toEqual(['bobs-laptop'])
+    const words = { title: 'Your Claude login on a runner stopped working', body: 'Sign in again in Far Cooler.' }
+    expect(pushes[0].body).toEqual({
+      aps: { alert: words, sound: 'default', 'thread-id': 'login', 'mutable-content': 1 },
+      fc: { kind: 'login', k: K, c: noticeSeal.sealed },
+    })
+    expect(await read('bob')).toEqual([{ id: expect.any(String), kind: 'login', ...words, createdAt: expect.any(Number), sealed }])
+    expect(await read('alice')).toEqual([])
 
     expect(await audited(team)).toEqual(['bob'])
   })
@@ -193,20 +206,6 @@ describe('a member whose login stopped', () => {
     const raw = JSON.stringify(pushes[0].body)
     expect(raw).not.toContain('@')
     expect(raw).not.toContain('evil')
-  })
-
-  it("names the runner from the relay's record, not the request", async () => {
-    const { runner } = await acme()
-    await notice(runner.token, 'bob', { name: 'Totally Real Bank' })
-    expect(pushes[0].body.aps.alert.title).toBe('Your Claude login on build-box stopped working.')
-  })
-
-  it("reaches a device whose notification settings turned every class off", async () => {
-    const team = await teamWith('alice', ['bob'])
-    const runner = await runnerIn('alice', team, 'build-box')
-    await install('bob', 'bobs-iphone', 'apns', '')
-    await notice(runner.token, 'bob')
-    expect(pushes.map(p => p.token)).toEqual(['bobs-iphone'])
   })
 })
 
@@ -268,7 +267,7 @@ describe('the relay refuses with the answer a push gets', () => {
     expect((await post('/v1/notify/member', { kind: 'login', event: 'e' }, runner.token)).text).toBe('{"error":"account"}')
     expect((await post('/v1/notify/member', { account: 'bob', kind: 'login', event: 'e' })).status).toBe(401)
     // A body past the cap, valid in every other way, is refused unread.
-    const padded = { account: 'bob', kind: 'login', event: 'e-big', pad: 'x'.repeat(MEMBER_NOTICE_BODY_MAX) }
+    const padded = { account: 'bob', kind: 'login', event: 'e-big', pad: 'x'.repeat(NOTICE_BODY_MAX) }
     expect((await post('/v1/notify/member', padded, runner.token)).text).toBe('{"error":"body"}')
     expect(pushes).toEqual([])
   })
@@ -277,68 +276,51 @@ describe('the relay refuses with the answer a push gets', () => {
 describe('a member whose own item needs them (ov-633)', () => {
   const needsYou = (token: string, account: string) => notice(token, account, { kind: 'needs_you', runner: 'run-1' })
 
-  it("gets the relay's words on each of their devices, on the blocked channel, and nobody else hears it", async () => {
+  it("reaches each of their devices with what it is about sealed, and nobody else's", async () => {
     const { team, runner } = await acme()
-    await install('bob', 'bobs-pixel', 'fcm')
-    const sent = await needsYou(runner.token, 'bob')
+    await browser('bob', 'bobs-laptop')
+    const sent = await notice(runner.token, 'bob', { kind: 'needs_you', sealed })
     expect(JSON.parse(sent.text)).toEqual({ ok: true, sent: true })
-    expect(pushes.map(p => p.token).sort()).toEqual(['bobs-iphone', 'bobs-pixel'])
-    const apple = pushes.find(p => p.token === 'bobs-iphone')!.body
-    expect(apple.aps.alert).toEqual({ title: 'Something on build-box needs you.', body: 'See it in Needs You.' })
-    expect(apple.kind).toBe('needs_you')
-    const android = pushes.find(p => p.token === 'bobs-pixel')!.body
-    expect(android.android.notification.channel_id).toBe('agents.blocked')
-    expect(android.data).toEqual({ kind: 'needs_you', runner: 'run-1' })
+    expect([pushes.map(p => p.token), wakes]).toEqual([['bobs-iphone'], ['bobs-laptop']])
+    expect(pushes[0].body.aps.alert).toEqual({ title: 'Far Cooler', body: 'Something needs your attention.' })
+    expect(pushes[0].body.fc).toEqual({ kind: 'needs_you', k: K, c: noticeSeal.sealed })
+    expect((await read('bob')).map(n => [n.kind, n.sealed])).toEqual([['needs_you', sealed]])
     // L2: no audit line for a push that can come every two minutes.
     expect(await audited(team)).toEqual([])
   })
 
-  it('carries the task or the pane it is about, so a tap opens it (ov-705)', async () => {
+  it('from an older runner still goes, and what it names in the clear goes nowhere', async () => {
     const { runner } = await acme()
-    await install('bob', 'bobs-pixel', 'fcm')
-    await notice(runner.token, 'bob', { kind: 'needs_you', class: 'decision', runner: 'run-1', task: 'bil-7' })
-    const apple = pushes.find(p => p.token === 'bobs-iphone')!.body
-    expect([apple.kind, apple.task, apple.event, apple.terminal]).toEqual(['needs_you', 'bil-7', 'decision', undefined])
-    expect(pushes.find(p => p.token === 'bobs-pixel')!.body.data).toEqual({ kind: 'needs_you', runner: 'run-1', task: 'bil-7', event: 'decision' })
-    pushes.length = 0
-    await env.DB.prepare(`UPDATE member_notices SET sent_at = sent_at - ? WHERE kind = 'needs_you'`)
-      .bind(NEEDS_YOU_NOTICE_EVERY_MS + 1)
-      .run()
-    const pane = '0190a3c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d'
-    await notice(runner.token, 'bob', { kind: 'needs_you', class: 'blocked', runner: 'run-1', terminal: pane })
-    expect(pushes.find(p => p.token === 'bobs-iphone')!.body.terminal).toBe(pane)
-    expect(pushes.find(p => p.token === 'bobs-pixel')!.body.data).toEqual({ kind: 'needs_you', runner: 'run-1', terminal: pane })
-  })
-
-  it('drops an item of the wrong shape rather than forward it, and still pushes', async () => {
-    const { runner } = await acme()
-    const sent = await notice(runner.token, 'bob', { kind: 'needs_you', task: 'bil 7; <b>', terminal: 'x'.repeat(65) })
+    await browser('bob', 'bobs-laptop')
+    const sent = await notice(runner.token, 'bob', { kind: 'needs_you', class: 'decision', runner: 'run-1', task: 'bil-7', terminal: '0190a3c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d' })
     expect(JSON.parse(sent.text)).toEqual({ ok: true, sent: true })
-    const apple = pushes.find(p => p.token === 'bobs-iphone')!.body
-    expect([apple.task, apple.terminal]).toEqual([undefined, undefined])
+    const kept = await env.DB.prepare('SELECT * FROM account_notices').all()
+    expect(JSON.stringify([pushes, kept.results])).not.toMatch(/bil-7|run-1|0190a3c4|build-box/)
   })
 
-  it("reaches only the member's devices that keep its class on, while a login push reaches every one", async () => {
-    const team = await teamWith('alice', ['bob'])
-    const runner = await runnerIn('alice', team, 'build-box')
-    await install('bob', 'bobs-iphone', 'apns', 'decision')
-    await install('bob', 'bobs-ipad', 'apns', '')
-    await install('bob', 'bobs-pixel', 'fcm', null)
-    await notice(runner.token, 'bob', { kind: 'needs_you', class: 'review' })
-    expect(pushes.map(p => p.token)).toEqual(['bobs-pixel'])
-    pushes = []
-    await env.DB.prepare(`DELETE FROM member_notices`).run()
-    await notice(runner.token, 'bob', { kind: 'needs_you', class: 'decision' })
-    expect(pushes.map(p => p.token).sort()).toEqual(['bobs-iphone', 'bobs-pixel'])
-    pushes = []
-    await env.DB.prepare(`DELETE FROM member_notices`).run()
-    // No class is a blocked agent's.
-    await notice(runner.token, 'bob', { kind: 'needs_you' })
-    expect(pushes.map(p => p.token)).toEqual(['bobs-pixel'])
-    pushes = []
-    await notice(runner.token, 'bob')
-    expect(pushes.map(p => p.token).sort()).toEqual(['bobs-ipad', 'bobs-iphone', 'bobs-pixel'])
-    expect((await post('/v1/notify/member', { account: 'bob', kind: 'needs_you', class: 'done', event: 'x' }, runner.token)).text).toBe('{"error":"class"}')
+  it('goes once the runner’s count says something was handled, and stays while they are in the team', async () => {
+    const { team, runner } = await acme()
+    await browser('bob', 'bobs-laptop')
+    const count = (needsYou: number) => post('/v1/notify', { kind: 'count', install: 'one', needsYou }, runner.token)
+    await count(2)
+    await notice(runner.token, 'bob', { kind: 'needs_you', sealed })
+    await notice(runner.token, 'bob', { sealed })
+    // A pairing of his own that goes takes nothing of the team's runner with it.
+    const own = JSON.parse((await post('/v1/daemons', { label: 'This Mac' }, await sessionFor('bob'))).text)
+    expect(own.token).toBeTruthy()
+    const { id } = (await env.DB.prepare(`SELECT id FROM daemons WHERE account_id = 'bob'`).first<{ id: string }>())!
+    expect(await deleteOwned(env as never, 'bob', 'daemons', id)).toBe(true)
+    await count(2)
+    expect((await read('bob')).map(n => n.kind).sort()).toEqual(['login', 'needs_you'])
+    await count(1)
+    expect((await read('bob')).map(n => n.kind)).toEqual(['login'])
+    // Withdrawn, a runner can't say what was handled, so nothing of it stays.
+    await post('/v1/heartbeat', { withdrawn: true, install: 'one' }, runner.token)
+    expect(await read('bob')).toEqual([])
+    await notice(runner.token, 'bob', { kind: 'approval', sealed })
+    expect(await read('bob')).toHaveLength(1)
+    await as('alice', 'teams/members/remove', { team, user: 'bob' })
+    expect(await read('bob')).toEqual([])
   })
 
   it('is refused for the owner and an outsider with the answer a push gets', async () => {
@@ -356,24 +338,24 @@ describe('a member whose own item needs them (ov-633)', () => {
     expect(pushes).toEqual([])
   })
 
-  it('says sent only when a push went: not with no install, nor when every install keeps the class off', async () => {
+  it('says sent only when a push went: not with nothing subscribed, nor when the push service refuses', async () => {
     const team = await teamWith('alice', ['bob', 'carol'])
     const runner = await runnerIn('alice', team, 'build-box')
-    // Bob has no phone at all.
+    // Bob has only a retired app.
+    await retired('bob', 'bobs-old-iphone')
     expect(JSON.parse((await needsYou(runner.token, 'bob')).text)).toEqual({ ok: true, sent: false })
-    // Carol's phone keeps decisions only.
-    await install('carol', 'carols-iphone', 'apns', 'decision')
-    const review = await notice(runner.token, 'carol', { kind: 'needs_you', class: 'review' })
-    expect(JSON.parse(review.text)).toEqual({ ok: true, sent: false })
-    expect(pushes).toEqual([])
-    // That took no slot: her decision a moment later goes.
-    const decision = await notice(runner.token, 'carol', { kind: 'needs_you', class: 'decision' })
-    expect(JSON.parse(decision.text)).toEqual({ ok: true, sent: true })
+    // Carol's phone is refused by Apple.
+    await install('carol', 'carols-iphone')
+    refusing = true
+    expect(JSON.parse((await needsYou(runner.token, 'carol')).text)).toEqual({ ok: true, sent: false })
+    refusing = false
+    pushes = []
+    // That took no slot: the next one a moment later goes.
+    expect(JSON.parse((await needsYou(runner.token, 'carol')).text)).toEqual({ ok: true, sent: true })
     expect(pushes.map(p => p.token)).toEqual(['carols-iphone'])
     // Throttled within the window: she was told, so it still says sent.
     pushes = []
-    const again = await notice(runner.token, 'carol', { kind: 'needs_you', class: 'decision' })
-    expect(JSON.parse(again.text)).toEqual({ ok: true, sent: true })
+    expect(JSON.parse((await needsYou(runner.token, 'carol')).text)).toEqual({ ok: true, sent: true })
     expect(pushes).toEqual([])
   })
 
@@ -393,7 +375,7 @@ describe('a member whose own item needs them (ov-633)', () => {
     await env.DB.prepare(`UPDATE member_notices SET sent_at = sent_at - 1001 WHERE kind = 'needs_you'`).run()
     await needsYou(runner.token, 'bob')
     expect(pushes.length).toBe(3)
-    expect(pushes[2].body.aps.alert.title).toBe('Something on build-box needs you.')
+    expect(pushes[2].body.aps.alert.title).toBe('Far Cooler')
   })
 })
 

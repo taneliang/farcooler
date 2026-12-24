@@ -244,18 +244,18 @@ pub async fn ask(svc: &Service, peer: &Peer, p: pb::ApprovalAsk) -> Result<resul
     Ok(result::Value::ApprovalState(answer))
 }
 
-/// Push the person's phones, in the relay's own words. Best effort: the phone
+/// Push the person's browsers and phones. Best effort: the phone
 /// also lists the approvals whenever it opens.
 fn tell_phone(svc: &Service, person: &Person) {
     let Person::Member(handle) = person else { return };
     let Some(account) = svc.store.member(handle).ok().and_then(|m| m.account) else { return };
     let Some(pairing) = crate::push::Pairing::load_in(svc.root_dir()) else { return };
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-    let runner = crate::service::stable_host_id(svc.install_id()).to_string();
+    let sealed = crate::push::sealed_about_runner(svc, handle, crate::push::MemberKind::Approval);
     let event = hex(&step_up::fresh_nonce().unwrap_or_default()[..16]);
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().unwrap_or_default();
     runtime.spawn(async move {
-        crate::push::notify_member(&client, &pairing, &account, crate::push::MemberKind::Approval, &event, Some(&runner), None).await;
+        crate::push::notify_member(&client, &pairing, &account, crate::push::MemberKind::Approval, &event, &sealed).await;
     });
 }
 

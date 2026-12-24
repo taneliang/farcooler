@@ -181,7 +181,6 @@ CHANNEL = "stable"
 #   APNS_KEY_ID
 #   APNS_TEAM_ID
 #   APNS_TOPIC          the iOS bundle id
-#   FCM_SERVICE_ACCOUNT the Google service account JSON, for Android
 #   ANALYTICS_SALT      rotates monthly; see analytics.ts. Without it
 #                       the relay records no metrics and logs an error
 #   TURN_KEY_API_TOKEN  the Cloudflare TURN key's API token (ov-1534), set by

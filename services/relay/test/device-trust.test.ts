@@ -8,6 +8,7 @@ import { shownLabel } from '../src/directory/notices'
 import { parsePublicKey } from '../src/sshsig'
 import labels from '../../../test/fixtures/device-labels.json'
 import { makeKey, type TestKey } from './sshsig-signer'
+import { iphone } from './subscribed'
 
 // Signing in is a device's whole standing on the account (ov-1601, which
 // replaced ov-561's R-75 reset), and device names that can't masquerade
@@ -89,11 +90,7 @@ async function remove(user: string, device: string) {
 
 async function install(user: string, token: string) {
   await as(user, 'me')
-  await env.DB.prepare(
-    `INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES (?, ?, 'apns', ?, 'Phone', ?)`,
-  )
-    .bind(crypto.randomUUID(), user, token, Date.now())
-    .run()
+  await iphone(user, token)
 }
 
 async function rows(user: string): Promise<any[]> {

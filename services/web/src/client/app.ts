@@ -746,6 +746,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   let initial: WorkView
   let linkedSpace: string | null
   let linkedTerminal: string | undefined
+  let asksDevices: boolean
   let terminalGone: boolean
   try {
     const why = front.opening()
@@ -762,6 +763,8 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     const params = placed.url.searchParams
     linkedSpace = params.get('workspace')
     linkedTerminal = params.get('terminal') ?? undefined
+    // A new key's notification (web-push-worker.ts). The Board is behind the sheet, and its address takes this one's place.
+    asksDevices = params.get('view') === 'devices'
     initial = JSON.parse(workView(inventory, JSON.stringify({
       workspace: linkedSpace, terminal: linkedTerminal, worktree: params.get('worktree') ?? undefined, preferredWorkspace: savedSpace(target.id),
     })))
@@ -1047,6 +1050,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   navigation = new WorkspaceHistory(scope, target.id, { space: fallbackSpace, page: 'terminal', tab: 'board', terminal: linkedTerminal }, resolve, renderRoute)
   renderRoute(navigation.route)
   if (terminalGone) shell.set({ said: initial.labels.gone })
+  if (asksDevices && !session.local) devices.open()
   shell.handle({
     pickSpace: space => {
       const tab = navigation?.route.tab ?? 'board'

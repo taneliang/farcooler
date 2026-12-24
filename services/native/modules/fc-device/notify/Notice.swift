@@ -18,7 +18,8 @@ struct Summary {
   let lines: [Line]
 
   /// A summary's kind, and the notice it comes with.
-  static let kinds = ["needs": "needs_you", "finished": "orchestrator_finished", "landed": "landed", "main_red": "main_red", "resumed": "resumed"]
+  static let kinds = ["needs": "needs_you", "finished": "orchestrator_finished", "landed": "landed", "main_red": "main_red", "resumed": "resumed",
+    "device_added": "device_added", "session_key_added": "session_key_added", "login": "login", "approval": "approval"]
 
   /// `sealed` (base64url), opened with this phone's `key`. Throws for anything not sealed to it.
   static func open(_ sealed: String, with key: P256.KeyAgreement.PrivateKey) throws -> Data {

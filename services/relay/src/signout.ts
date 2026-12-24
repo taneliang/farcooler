@@ -21,7 +21,8 @@
 /// a session, and `daemons/revoke` removes it.
 
 import { audit } from './directory/common'
-import { forgetInstall, shownLabel, tellAccount } from './directory/notices'
+import { pushToApps } from './app-push'
+import { forgetInstall, shownLabel } from './directory/notices'
 import { json, type Env } from './index'
 import { requireSession } from './session'
 import { recheckSignaling, runnersOfAccount } from './signal'
@@ -84,11 +85,12 @@ export async function endEverySession(env: Env, session: Session, pushToken: unk
 
   const runners = await pairedSince(env, account, before?.sessions_revoked_at ?? stamped - RECENT_MS)
 
-  // The notice goes first, and then every push, pulse and Live Activity
+  // The iPhones are told first (a browser reads its notices with the session
+  // that just ended, so it can't be), and then every push, pulse and Live Activity
   // credential for the account goes: a pulse token or push row from before the
   // stamp would otherwise go on reading the account's runners and fleet. The
   // apps register again when the person signs in.
-  await tellAccount(env, account, notice(runners))
+  await pushToApps(env, account, SIGNED_OUT).catch(() => null)
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM devices WHERE account_id = ?`).bind(account),
     env.DB.prepare(`DELETE FROM live_activities WHERE account_id = ?`).bind(account),
@@ -127,16 +129,12 @@ async function pairedSince(env: Env, account: string, since: number): Promise<Pa
   return (rows.results ?? []).map(r => ({ id: r.id, label: shownLabel(r.label), pairedAt: r.created_at }))
 }
 
-/// What the other apps are told. A runner's name is a label whoever paired it
-/// chose, so it goes through `shownLabel` like a device's.
-function notice(runners: PairedRunner[]): { title: string; subtitle: string } {
-  const names = runners.slice(0, 3).map(r => r.label).join(', ')
-  return {
-    title: 'You were signed out everywhere',
-    subtitle: runners.length
-      ? `Every session on your Far Cooler account ended. Runners paired recently: ${names}. Sign in and remove any you don’t recognize.`
-      : 'Every session on your Far Cooler account ended. If that wasn’t you, sign in again and check your devices.',
-  }
+/// What the account's iPhones are told, through Apple: fixed words, and no
+/// runner's name. The answer above lists the runners.
+const SIGNED_OUT = {
+  kind: 'signed_out',
+  title: 'You were signed out everywhere',
+  body: 'Every session on your Far Cooler account ended. If that wasn’t you, sign in again and check your devices and runners.',
 }
 
 /// Revoke each of the user's WorkOS sessions, and the caller's own by its

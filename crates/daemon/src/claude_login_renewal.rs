@@ -242,7 +242,7 @@ pub(crate) fn listen_for_auth_failures(service: &std::sync::Arc<Service>, watche
     });
 }
 
-/// Push the member's own phone that their login stopped working (ov-646):
+/// Push the member's own browsers and phone that their login stopped working (ov-646):
 /// once per stoppage, since `note_auth_stop` is news only once, and only for
 /// a member who has a relay account. Off the caller's path: the relay's
 /// answer, or its silence, never holds up the renewal.
@@ -252,9 +252,9 @@ fn tell_member(service: &Service, client: &reqwest::Client, stopped: &Stopped) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
     let event = crate::push::member_event_id(&stopped.login_id, stopped.at);
     let client = client.clone();
-    let runner = crate::service::stable_host_id(service.install_id()).to_string();
+    let sealed = crate::push::sealed_about_runner(service, &stopped.handle, crate::push::MemberKind::Login);
     runtime.spawn(async move {
-        crate::push::notify_member(&client, &pairing, &account, crate::push::MemberKind::Login, &event, Some(&runner), None).await;
+        crate::push::notify_member(&client, &pairing, &account, crate::push::MemberKind::Login, &event, &sealed).await;
     });
 }
 

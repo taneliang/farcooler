@@ -106,7 +106,7 @@ export function kind(error: unknown): string {
 /// What a wake is for, as the push service's `topic`: a pending wake replaces
 /// one of its own topic, so an account notice never stands in for a Needs You
 /// wake or the other way round. The worker reads notices on every wake.
-export type WakeTopic = 'needs-you' | 'account-notice' | 'orchestrator-finished' | 'landed' | 'main-red' | 'resumed'
+export type WakeTopic = 'needs-you' | 'account-notice' | 'orchestrator-finished' | 'landed' | 'main-red' | 'resumed' | 'login' | 'approval'
 
 /// How many of the account's browsers a wake was sent to: `taken` by their
 /// push service, or `refused` (or unanswered; see `refused` for why).
@@ -172,6 +172,10 @@ export async function deliverWebPush(env: Env, account: string, send = fetch, to
 /// shown in: a runner chooses which, never what it says. `sealedOnly`: the
 /// words say nothing by themselves, so a phone that can't open it isn't sent one
 /// (app-push.ts; a browser's push can't say beforehand whether it will).
+/// `each`: every one is kept and shown, never replaced by a newer one.
+///
+/// The key and member kinds (ov-2130) go by their own routes (key-notice.ts,
+/// member-notice.ts). Their words name no runner: that is in what is sealed.
 export const WAKES = {
   needs_you: { topic: 'needs-you', title: 'Far Cooler', body: 'Something needs your attention.', sealedOnly: false },
   orchestrator_finished: {
@@ -186,11 +190,40 @@ export const WAKES = {
   main_red: { topic: 'main-red', title: 'Far Cooler', body: 'Something needs your attention.', sealedOnly: true },
   // Work a usage limit had stopped is going again (ov-2052).
   resumed: { topic: 'resumed', title: 'Far Cooler', body: 'Something needs your attention.', sealedOnly: true },
-} as const
+  // A new key on a runner. `each`: a second one, which may be the owner's own,
+  // must not take the place of one that isn't.
+  device_added: {
+    topic: 'account-notice',
+    title: 'A device was added to one of your runners',
+    body: 'If you didn’t add it, remove it on the web: Settings, then Devices.',
+    sealedOnly: false,
+    each: true,
+  },
+  session_key_added: {
+    topic: 'account-notice',
+    title: 'A browser or phone got a 7-day key to a runner',
+    body: 'It can connect without a passkey. If that wasn’t you, remove it on the web: Settings, then Devices.',
+    sealedOnly: false,
+    each: true,
+  },
+  // To a member of a runner's team, about what is theirs on it.
+  login: { topic: 'login', title: 'Your Claude login on a runner stopped working', body: 'Sign in again in Far Cooler.', sealedOnly: false },
+  approval: { topic: 'approval', title: 'Approve a change on a runner', body: 'Open Far Cooler to review it.', sealedOnly: false },
+} as const satisfies Record<string, { topic: WakeTopic; title: string; body: string; sealedOnly: boolean; each?: true }>
 export type Wake = keyof typeof WAKES
+/// Whether every notice of `wake` is kept, not only a runner's newest.
+export const keepsEach = (wake: Wake): boolean => 'each' in WAKES[wake]
+const wakes = Object.keys(WAKES) as Wake[]
+/// `some`, as SQL lists them.
+const named = (some: Wake[]) => `(${some.map(kind => `'${kind}'`).join(', ')})`
 /// The most wake notices `listNotices` hands back: one of each kind for each
 /// of this many runners, newest first.
-const WAKES_MOST = Object.keys(WAKES).length * 16
+const RUNNERS_MOST = 16
+/// The most notices of one `each` kind kept for each runner's token, which can
+/// send any number. Per token, so one can't push another runner's out.
+const EACH_MOST = 16
+/// The most of the relay's own notices `listNotices` hands back.
+const OWN_MOST = 16
 
 /// Whether a `/v1/notify` wakes browsers, and for what. The runner says so
 /// itself in `web` (ov-1904): `needs` for an item no other notice told of, and
@@ -251,8 +284,14 @@ export function sealedOf(raw: unknown): string | null {
 export async function wakeBrowsers(env: Env, account: string, wake: Wake, send = fetch, sealed: string | null = null, source: string | null = null): Promise<Woken | null> {
   if (!env.WEB_PUSH_PUBLIC_KEY || !env.WEB_PUSH_PRIVATE_JWK) return null
   const { topic, title, body } = WAKES[wake]
+  const each = keepsEach(wake)
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ? AND (source IS ? OR source IS NULL)').bind(account, wake, source),
+    each
+      ? env.DB.prepare(`
+          DELETE FROM account_notices WHERE account_id = ?1 AND kind = ?2 AND source IS ?3
+            AND id NOT IN (SELECT id FROM account_notices WHERE account_id = ?1 AND kind = ?2 AND source IS ?3 ORDER BY created_at DESC LIMIT ${EACH_MOST - 1})
+        `).bind(account, wake, source)
+      : env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ? AND (source IS ? OR source IS NULL)').bind(account, wake, source),
     env.DB.prepare(`
       INSERT INTO account_notices (id, account_id, kind, title, body, created_at, sealed, source)
       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM web_push WHERE account_id = ?2)
@@ -271,6 +310,9 @@ export async function wakeBrowsers(env: Env, account: string, wake: Wake, send =
 export async function forgetNeeds(env: Env, account: string, source: string | null, was: number | null, now: number): Promise<void> {
   if (now > 0 && was !== null && now >= was) return
   await forget(env, account, 'needs_you', source)
+  // The count is the whole runner's, so what went may be a member's, whose
+  // summary is under their own account. `source` names one runner of one owner's.
+  if (source !== null) await env.DB.prepare("DELETE FROM account_notices WHERE kind = 'needs_you' AND source = ?").bind(source).run()
 }
 
 /// The runner `source`'s notice of `wake` is over: a browser that wakes later
@@ -283,11 +325,16 @@ export async function forget(env: Env, account: string, wake: Wake, source: stri
 /// Drop `account`'s notices from runners it no longer has: to run after a
 /// token row is deleted or moved to another account. Such a runner can never
 /// say that what it sealed was handled. One with another token left on the
-/// account is still the account's, and keeps its own.
+/// account is still the account's, and keeps its own; so does one of a team
+/// the account is in, which tells it of what is theirs (member-notice.ts). An
+/// `each` notice stays: whoever added a key can't take its notice back by
+/// removing the runner's pairing.
 export function forgetGoneRunners(env: Env, account: string): D1PreparedStatement {
   return env.DB.prepare(`
-    DELETE FROM account_notices WHERE account_id = ?1 AND source IS NOT NULL
+    DELETE FROM account_notices WHERE account_id = ?1 AND source IS NOT NULL AND kind NOT IN ${named(wakes.filter(keepsEach))}
       AND source NOT IN (SELECT install_id FROM daemons WHERE account_id = ?1 AND install_id IS NOT NULL)
+      AND source NOT IN (SELECT d.install_id FROM memberships m JOIN runners n ON n.team_id = m.team_id JOIN daemons d ON d.id = n.daemon_id
+                         WHERE m.account_id = ?1 AND d.install_id IS NOT NULL)
   `).bind(account)
 }
 
@@ -321,15 +368,17 @@ export async function tellBrowsers(
 export async function listNotices(request: Request, env: Env): Promise<Response> {
   const account = await requireAccount(request, env)
   if (account instanceof Response) return account
-  // The newest five of the relay's own notices, and the wakes apart: each
-  // runner keeps one of each kind (`wakeBrowsers`), so with one limit three
-  // runners' wakes would leave no room for a runner that just connected.
-  const wakes = Object.keys(WAKES).map(kind => `'${kind}'`).join(', ')
+  // The relay's own notices, the wakes, and new keys, each with a limit of its
+  // own: with one, a few runners' wakes would leave no room for a runner that
+  // just connected, or for a key.
+  const [each, newest] = [wakes.filter(keepsEach), wakes.filter(kind => !keepsEach(kind))]
   const since = Date.now() - NOTICE_HOLD_MS
   const read = (which: string, most: number) => env.DB.prepare(
-    `SELECT id, kind, title, body, sealed, created_at AS createdAt FROM account_notices WHERE account_id = ? AND created_at > ? AND kind ${which} (${wakes}) ORDER BY created_at DESC LIMIT ${most}`,
+    `SELECT id, kind, title, body, sealed, created_at AS createdAt FROM account_notices WHERE account_id = ? AND created_at > ? AND kind ${which} ORDER BY created_at DESC LIMIT ${most}`,
   ).bind(account, since)
-  const [own, woken] = await env.DB.batch<{ sealed: string | null; createdAt: number } & Record<string, unknown>>([read('NOT IN', 5), read('IN', WAKES_MOST)])
-  const results = [...own.results, ...woken.results].sort((a, b) => b.createdAt - a.createdAt)
+  const read3 = await env.DB.batch<{ sealed: string | null; createdAt: number } & Record<string, unknown>>([
+    read(`NOT IN ${named(wakes)}`, OWN_MOST), read(`IN ${named(newest)}`, newest.length * RUNNERS_MOST), read(`IN ${named(each)}`, each.length * EACH_MOST * RUNNERS_MOST),
+  ])
+  const results = read3.flatMap(r => r.results).sort((a, b) => b.createdAt - a.createdAt)
   return json({ notices: results.map(({ sealed, ...notice }) => (sealed ? { ...notice, sealed: JSON.parse(sealed) } : notice)) })
 }
