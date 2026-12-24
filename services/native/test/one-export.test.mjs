@@ -1,10 +1,10 @@
 // One `expo export` at a time on a machine, and one for each unchanged tree
 // (scripts/one-export.mjs, ov-2125). expo is a stand-in here that notes when it
-// starts and ends, and the turn is a lock of this test's own.
+// starts and ends, and the turn is a lock of this test's own, which can only be read.
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -47,19 +47,22 @@ function tree(shared = {}) {
   assert.equal(spawnSync('git', ['init', '--quiet', root]).status, 0)
   const notes = shared.notes ?? join(root, '../', `notes-${made}`)
   const opts = { lock: shared.opts?.lock ?? join(scratch, `lock-${made}`), store: shared.opts?.store ?? join(scratch, `store-${made}`), app }
+  if (!shared.opts) writeFileSync(opts.lock, 'not ours to write', { mode: 0o444 })
   const heard = () => (existsSync(notes) ? readFileSync(notes, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : [])
   return { root, app, notes, opts, heard, exports: () => heard().filter(n => n.what === 'start').length }
 }
+const WAITING = /waiting for .+ to end, as one runs at a time on a machine; next: /
 let outs = 0
 const out = () => join(scratch, `out-${++outs}`)
 const ANDROID = ['export', '--platform', 'android']
 const wrote = dir => JSON.parse(readFileSync(join(dir, 'out.txt'), 'utf8'))
 const env = (t, more = {}) => ({ PATH: process.env.PATH, EXPO_NOTES: t.notes, ...more })
 
-/// The same call from a process of its own, as another test file or another agent makes it.
-function elsewhere(t, more, opts = {}) {
+/// The same call from a process of its own, as another test file or another agent makes it; `inside` is what to run it in.
+function elsewhere(t, more, opts = {}, inside = []) {
   const script = `import(${JSON.stringify(join(real, 'scripts/one-export.mjs'))}).then(m => m.expoExport(${JSON.stringify(ANDROID)}, ${JSON.stringify(out())}, ${JSON.stringify({ ...t.opts, ...opts, env: env(t, more) })}))`
-  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const [command, ...args] = [...inside, process.execPath, '-e', script]
+  const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] })
   const ran = { child, said: '' }
   child.stderr.setEncoding('utf8').on('data', d => { ran.said += d })
   ran.ended = new Promise(done => child.once('close', done))
@@ -81,7 +84,41 @@ test('exports from several processes and worktrees run one at a time, and the on
   for (let i = 0; i < notes.length; i += 2) assert.deepEqual([notes[i].what, notes[i + 1].what, notes[i + 1].pid], ['start', 'end', notes[i].pid])
   for (const { args } of notes) assert.equal(args[args.indexOf('--max-workers') + 1], '2')
   assert.doesNotMatch(first.said, /waiting/)
-  for (const { said } of rest) assert.ok(said.includes(`waiting for expo export --platform android in ${one.app} (process ${first.child.pid}) to end`), said)
+  for (const { said } of rest) assert.match(said, WAITING)
+  if (process.platform !== 'linux') return
+  for (const { said } of rest) assert.ok(said.includes(`waiting for expo export --platform android in ${one.app} (process ${notes[0].pid}) to end`), said)
+})
+
+/// As the engine runs each command of an agent review (crates/daemon's review_shell.rs): the machine's files read-only,
+/// an empty /tmp, and no process but its own. This test's own folder is put back, with its lock still read-only.
+const review = lock => ['bwrap', '--ro-bind', '/', '/', '--dev-bind', '/dev', '/dev', '--die-with-parent', '--unshare-pid', '--unshare-net', '--proc', '/proc',
+  '--tmpfs', '/tmp', '--ro-bind', real, real, '--bind', scratch, scratch, ...(lock ? ['--ro-bind', lock, lock] : []), '--']
+const noReview = process.platform !== 'linux' ? 'bwrap is only on Linux' : spawnSync('bwrap', [...review().slice(1), 'true']).status !== 0 && "bwrap can't run here"
+
+test('exports in agent reviews, each with a /tmp of its own, take turns with each other and with the rest', { skip: noReview }, async () => {
+  const t = tree()
+  const [go, goOn] = [join(scratch, 'go-review'), join(scratch, 'go-builder')]
+  const inside = review(t.opts.lock)
+  const first = elsewhere(t, { EXPO_UNTIL: go }, {}, inside)
+  await until('the first review', () => t.exports() === 1)
+  const builder = elsewhere(t, { EXPO_UNTIL: goOn })
+  const second = elsewhere(t, { EXPO_UNTIL: goOn }, {}, inside)
+  await until('both others waiting', () => [builder, second].every(r => r.said.includes('waiting')))
+  assert.equal(t.exports(), 1)
+  // A review sees no process outside it, so it can't say which; the builder sees the review's.
+  assert.match(second.said, /waiting for another export on this machine to end/)
+  assert.ok(builder.said.includes(`waiting for expo export --platform android in ${t.app} (process `), builder.said)
+  writeFileSync(go, '')
+  await until('the next one', () => t.exports() === 2)
+  writeFileSync(goOn, '')
+  assert.deepEqual(await Promise.all([first, builder, second].map(r => r.ended)), [0, 0, 0], [first, builder, second].map(r => r.said).join('\n'))
+  assert.deepEqual(t.heard().map(n => n.what), ['start', 'end', 'start', 'end', 'start', 'end'])
+})
+
+test("a review's lock is the machine's own", { skip: noReview }, () => {
+  const { dev, ino } = statSync(LOCK)
+  const seen = spawnSync(review()[0], [...review().slice(1), 'stat', '-Lc', '%d:%i', LOCK], { encoding: 'utf8' })
+  assert.equal(seen.stdout.trim(), `${dev}:${ino}`, seen.stderr)
 })
 
 test('an export whose caller was killed still holds the turn until it ends', async () => {
@@ -162,7 +199,8 @@ test('the tree counts every folder Metro watches', () => {
 })
 
 test('no test or publish exports any other way', () => {
-  assert.deepEqual([LOCK, WORKERS], ['/tmp/farcooler-expo-export.lock', 2])
+  assert.equal(WORKERS, 2)
+  assert.equal(LOCK, process.platform === 'linux' && existsSync('/etc/machine-id') ? '/etc/machine-id' : '/etc/hosts')
   for (const dir of ['test', 'local']) {
     for (const file of readdirSync(join(real, dir)).filter(f => f.endsWith('.mjs'))) {
       assert.doesNotMatch(readFileSync(join(real, dir, file), 'utf8'), /expo['"],\s*['"]export|npx expo export[ '"]/, `${dir}/${file}: use expoExport (scripts/one-export.mjs)`)

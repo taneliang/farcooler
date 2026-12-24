@@ -12,12 +12,14 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, closeSync, constants, cpSync, existsSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 
-/// Not in TMPDIR or a home folder, which differ between agents on one machine.
-export const LOCK = '/tmp/farcooler-expo-export.lock'
+/// A file every process on the machine opens as the same one, only to read and to lock. Each command of an agent review
+/// has its own empty /tmp, home, /run, /dev/shm and /var/tmp (crates/daemon's review_shell.rs), and another clone has
+/// its own git folder; /etc is the machine's in all of them. macOS has no machine-id.
+export const LOCK = ['/etc/machine-id', '/etc/hosts'].find(existsSync)
 export const WORKERS = 2
 /// Shared exports: in the ticket's build folder, which the engine clears, or this user's cache.
 const STORE = join(process.env.FARCOOLER_BUILD_DIR || process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'farcooler-native-exports')
@@ -101,13 +103,11 @@ async function run(args, to, { app, env, turn, what }) {
 const FLOCK = 'import fcntl, sys\ntry: fcntl.flock(3, fcntl.LOCK_EX | (fcntl.LOCK_NB if sys.argv[1] == "now" else 0))\nexcept BlockingIOError: sys.exit(75)'
 
 async function inTurn(path, what, work) {
-  const fd = openLock(path)
+  const fd = openSync(path, 'r')
   try {
     const now = spawnSync('python3', ['-c', FLOCK, 'now'], { stdio: ['ignore', 'ignore', 'pipe', fd], encoding: 'utf8' })
     if (now.status === 75) await wait(path, fd, what)
     else if (now.status !== 0) throw new Error(`no turn to export, python3 could not lock ${path}: ${now.error?.message ?? now.stderr}`)
-    ftruncateSync(fd)
-    writeSync(fd, `${what} (process ${process.pid})\n`, 0)
     return await work(fd)
   } finally {
     closeSync(fd)
@@ -116,7 +116,7 @@ async function inTurn(path, what, work) {
 
 async function wait(path, fd, what) {
   const started = Date.now()
-  const tell = () => say(`waiting${Date.now() - started > 1000 ? `, ${seconds(started)} so far,` : ''} for ${readFileSync(path, 'utf8').trim() || 'another export'} to end, as one runs at a time on a machine; next: ${what}`)
+  const tell = () => say(`waiting${Date.now() - started > 1000 ? `, ${seconds(started)} so far,` : ''} for ${holder(path) ?? 'another export on this machine'} to end, as one runs at a time on a machine; next: ${what}`)
   tell()
   const again = setInterval(tell, REMIND)
   const child = spawn('python3', ['-c', FLOCK, 'wait'], { stdio: ['ignore', 'ignore', 'inherit', fd] })
@@ -131,13 +131,18 @@ async function wait(path, fd, what) {
   }
 }
 
-/// Opened without O_CREAT when it is there: Linux refuses that for another user's file in /tmp.
-function openLock(path) {
-  const flags = constants.O_RDWR | constants.O_NOFOLLOW
-  try { return openSync(path, flags) } catch (error) { if (error.code !== 'ENOENT') throw error }
-  const fd = openSync(path, flags | constants.O_CREAT, 0o666)
-  try { chmodSync(path, 0o666) } catch { /* another user made it first, and does this */ }
-  return fd
+/// The export that has the turn. The lock's file can't be written to, so this asks Linux which process has it locked.
+/// Undefined where that can't be seen: on macOS, and from inside a review, which sees no process but its own.
+function holder(path) {
+  const attempt = (read, otherwise) => { try { return read() } catch { return otherwise } } // a process that ended, or another user's
+  const file = attempt(() => realpathSync(path))
+  const holding = attempt(() => readdirSync('/proc'), []).filter(pid => /^\d+$/.test(pid) && attempt(() => readdirSync(`/proc/${pid}/fd`), []).some(fd =>
+    attempt(() => readlinkSync(`/proc/${pid}/fd/${fd}`) === file && /^lock:.*FLOCK/m.test(readFileSync(`/proc/${pid}/fdinfo/${fd}`, 'utf8')), false)))
+  const found = holding.flatMap(pid => attempt(() => [{ pid, args: readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean), cwd: readlinkSync(`/proc/${pid}/cwd`) }], []))
+  // Its caller has the turn too, and alone before expo starts.
+  const expo = found.find(({ args }) => args[1]?.endsWith('/expo/bin/cli'))
+  if (expo) return `expo ${expo.args.slice(2).join(' ').replace(/ --(output-dir|bundle-output) .*/, '')} in ${expo.cwd} (process ${expo.pid})`
+  return found[0] && `the export of process ${found[0].pid} in ${found[0].cwd}`
 }
 
 // ---- What makes two exports the same ----------------------------------------
