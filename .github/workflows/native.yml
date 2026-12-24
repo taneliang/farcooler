@@ -72,6 +72,13 @@ jobs:
       - run: npx tsc --noEmit -p .
       - name: tokens.ts matches tokens.css
         run: node ../web/scripts/native-theme.mjs --check
+      # sign.test.mjs and sign-proof.test.mjs run the real sandbox a release is exported in (ov-2145). Ubuntu lets no
+      # program make one until it has an AppArmor profile, which the image has none of for bwrap; this machine is thrown away.
+      - name: Let the tests use bubblewrap
+        run: |
+          command -v bwrap || { sudo apt-get update && sudo apt-get install -y bubblewrap; }
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / true
       - run: npm test
       # The host of the app's signed updates (ov-2106), which is built on services/native/local.
       - name: The update server, in workerd with a throwaway key

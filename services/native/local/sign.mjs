@@ -7,12 +7,14 @@
 //   node local/sign.mjs <commit> --key <private-key.pem> --origin <host URL>
 //     [--platform android|ios] [--message "..."]
 //
-// It signs no export it is handed. It checks <commit> out afresh, and has
-// local/publish.mjs export that in a process of its own, which gets a short
-// list of environment variables, no terminal, and nothing about the key. Then
-// it shows the commit, runtime, bundle hash and date, asks, asks for the key's
-// passphrase, and signs the manifest it showed. The signed update goes in
-// local/store/<runtime>/, for the host to be given as it is.
+// It signs no export it is handed. It checks <commit> out afresh, and has that
+// commit's local/publish.mjs export it in a sandbox (local/apart.mjs, ov-2145)
+// that has no way to the key, this checkout, the terminal or the owner's
+// files, and of which nothing is left when it ends. Only Linux has such a
+// sandbox, so it signs nowhere else. Then it shows the commit, runtime, bundle
+// hash and date, asks, asks for the key's passphrase, and signs the manifest it
+// showed. The signed update goes in local/store/<runtime>/, for the host to be
+// given as it is.
 //
 // <host URL> is where the app fetches from (app.json `updates.url`'s origin):
 // the asset URLs are inside what is signed.
@@ -21,7 +23,7 @@
 // newer than the last one there for its runtime: the app takes only newer
 // updates, so it would never run an older one.
 
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash, createPrivateKey } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -29,6 +31,7 @@ import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 
+import { canRunApart, plainFiles, runApart, WORK } from './apart.mjs'
 import { PLATFORMS } from './protocol.mjs'
 import { STORE } from './server.mjs'
 import { buildManifest, signManifest, verifyManifest } from './signing.mjs'
@@ -72,20 +75,6 @@ export function checkDate(createdAt, { now = new Date(), last = null } = {}) {
   if (last && at <= new Date(last.createdAt)) throw new Error(`the export is dated ${createdAt}, no newer than the last release signed for this runtime (${last.createdAt}, ${last.commit}); is this machine's clock right?`)
 }
 
-const PASSED = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'RUSTUP_HOME', 'AR_wasm32_unknown_unknown',
-  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']
-/// The export's environment: a named few, so neither the key's path nor a
-/// build flag (FC_TEST_BUILD, EXPO_PUBLIC_*) gets in. Temporary files and
-/// caches are its own, under `work`: Metro and Cargo would otherwise reuse
-/// what another process of this user left in the shared ones.
-export function exportEnv(work, env = process.env) {
-  return {
-    ...Object.fromEntries(PASSED.filter(name => env[name] !== undefined).map(name => [name, env[name]])),
-    CI: '1', EXPO_NO_TELEMETRY: '1',
-    TMPDIR: join(work, 'tmp'), CARGO_HOME: join(work, 'cargo'), FARCOOLER_TOOL_CACHE: join(work, 'tools'),
-  }
-}
-
 /// Text from the export or a commit as the terminal may show it: no control
 /// character that could redraw what the owner is about to approve.
 export const plain = text => String(text).replace(/[\p{Cc}\p{Cf}]/gu, '?')
@@ -103,28 +92,24 @@ function checkOut(repo, commit, dir) {
   if (git(dir, 'rev-parse', 'HEAD') !== commit || git(dir, 'status', '--porcelain')) throw new Error(`could not make a clean checkout of ${commit}`)
 }
 
-/// Runs the export in its own session: it has no terminal to read the
-/// passphrase from, and nothing it started is left when it ends.
-async function runExport(exporter, args, { env, say, signal }) {
-  const child = spawn(process.execPath, [exporter, ...args], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-  const stop = () => { try { process.kill(-child.pid, 'SIGKILL') } catch { /* all gone */ } }
-  signal.addEventListener('abort', stop)
-  for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', line => say(`  export: ${plain(line)}`))
-  try {
-    // `exit`, not `close`: something it left running could hold the pipes open.
-    const code = await new Promise((done, fail) => { child.once('error', fail); child.once('exit', (c, s) => done(c ?? s)) })
-    if (code !== 0) throw new Error(signal.aborted ? 'stopped' : `the export failed (${code})`)
-  } finally {
-    stop()
-    signal.removeEventListener('abort', stop)
-  }
-}
+/// Runs the commit's own export in the sandbox (local/apart.mjs): it can't
+/// reach the owner's files, processes or terminal, and when this resolves,
+/// everything it started is dead, `setsid` included.
+const runExport = (box, args, { say, signal }) => runApart([`${WORK}/checkout/${APP}/local/publish.mjs`, '--app', `${WORK}/checkout/${APP}`, '--store', `${WORK}/store`, ...args],
+  { box, checkout: join(box, 'checkout'), line: line => say(`  export: ${plain(line)}`), say: line => say(plain(line)), signal })
 
 /// The one update an export left in `store`: its folder and runtime.
 function onlyUpdate(store) {
+  const files = plainFiles(store)
   const found = readdirSync(store).flatMap(runtime => readdirSync(join(store, runtime)).map(name => ({ runtime, name, dir: join(store, runtime, name) })))
   if (found.length !== 1) throw new Error(`the export left ${found.length} updates, not one`)
   for (const name of [found[0].runtime, found[0].name]) if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) throw new Error(`the export left a folder named ${plain(name)}`)
+  // The export wrote these names too, and they are read on this side.
+  const { runtime, name, dir } = found[0]
+  const { fileMetadata } = JSON.parse(readFileSync(join(dir, 'metadata.json'), 'utf8'))
+  for (const { bundle, assets } of Object.values(fileMetadata ?? {})) {
+    for (const path of [bundle, ...assets.map(a => a.path)]) if (!files.has(`${runtime}/${name}/${path}`)) throw new Error(`the export names a file it did not leave: ${plain(path)}`)
+  }
   return found[0]
 }
 
@@ -152,9 +137,10 @@ export function describe({ manifest, commit, subject, onMain, platform, origin, 
 
 /// Export `rev` of `repo` and sign it. `ask(question, { hidden, signal })` reaches the
 /// owner. Answers the signed update's folder, or null when they said no.
-export async function release({ repo, rev, keyPath, origin, platform = 'android', message = '', store = STORE, exporter = join(import.meta.dirname, 'publish.mjs'), ask, say = console.error, now = () => new Date(), signal = new AbortController().signal }) {
+export async function release({ repo, rev, keyPath, origin, platform = 'android', message = '', store = STORE, ask, say = console.error, now = () => new Date(), signal = new AbortController().signal }) {
   if (!PLATFORMS.has(platform)) throw new Error(`--platform is one of ${[...PLATFORMS].join(', ')}`)
   if (!URL.canParse(origin) || new URL(origin).origin !== origin) throw new Error(`--origin is the update host alone, as https://updates.example: ${origin}`)
+  canRunApart()
   const key = encryptedKey(keyOutsideRepo(keyPath))
   const ledger = join(dirname(resolve(keyPath)), 'releases.json')
   const releases = existsSync(ledger) ? JSON.parse(readFileSync(ledger, 'utf8')) : []
@@ -163,18 +149,17 @@ export async function release({ repo, rev, keyPath, origin, platform = 'android'
   const subject = git(repo, 'log', '-1', '--format=%s', commit)
   let onMain = true
   try { git(repo, 'merge-base', '--is-ancestor', commit, 'refs/remotes/origin/main') } catch { onMain = false }
-  // Read from the commit, not from the checkout the export could write to.
+  // Read from the commit, not from the checkout the export can write to.
   let certificatePem
   try { certificatePem = git(repo, 'show', `${commit}:${CERTIFICATE}`) } catch { throw new Error(`${commit} has no ${CERTIFICATE}, so no app built from it takes a signed update; commit the certificate first (README.md)`) }
 
   const work = mkdtempSync(join(process.env.FARCOOLER_BUILD_DIR ?? tmpdir(), 'fc-release-'))
   try {
     say(`exporting a clean checkout of ${commit} (packages, the core's wasm, the bundle); this takes a while`)
-    const checkout = join(work, 'checkout')
     const staged = join(work, 'store')
-    checkOut(repo, commit, checkout)
-    for (const dir of ['tmp', 'store']) mkdirSync(join(work, dir))
-    await runExport(exporter, ['--app', join(checkout, APP), '--store', staged, '--fresh', '--platform', platform, '--message', message, '--origin', origin], { env: exportEnv(work), say, signal })
+    checkOut(repo, commit, join(work, 'checkout'))
+    mkdirSync(staged)
+    await runExport(work, ['--fresh', '--platform', platform, '--message', message, '--origin', origin], { say, signal })
 
     // The manifest is built here, once: what is shown is what is signed.
     const { dir, runtime, name } = onlyUpdate(staged)
@@ -252,7 +237,8 @@ if (process.argv[1] === import.meta.filename) {
     if (signed) console.log(JSON.stringify({ ...signed, signed: true }))
     else process.exitCode = 1
   } catch (error) {
-    console.error(`sign.mjs: ${error.message}`)
+    // It may quote what the export wrote.
+    console.error(`sign.mjs: ${error.message.split('\n').map(plain).join('\n')}`)
     process.exitCode = 1
   }
 }

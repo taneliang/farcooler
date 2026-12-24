@@ -1,0 +1,203 @@
+// Where a release's export runs (ov-2145): apart from the machine that signs
+// it. The export runs hundreds of packages' code, minutes before the owner
+// types the update key's passphrase, so any of it could be hostile. It gets, by
+// bubblewrap (`bwrap`):
+//
+// - Files: one folder of its own, as /work. Of the machine it sees /usr, a few
+//   files of /etc and the build tools, all read-only. The owner's home, checkout, key
+//   and /tmp aren't there to open.
+// - Processes: its own pid namespace. It can't see or signal the owner's, and
+//   when it ends the kernel kills all that is left in it, `setsid` or not.
+// - Terminal: none, and a /dev without the owner's.
+// - Network: its own, with nothing on it. That also keeps it from the owner's
+//   localhost and from abstract sockets, such as an X server's. The only way
+//   out is a proxy here that reaches the package registries, HOSTS, alone.
+//
+// Only Linux has this. Anywhere else it refuses: there is no weaker way to run.
+
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { connect } from 'node:net'
+import { tmpdir } from 'node:os'
+import { delimiter, dirname, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const BWRAP = '/usr/bin/bwrap'
+/// The export's own folder, as it sees it.
+export const WORK = '/work'
+/// Where the packages come from. The lockfiles hold every package's hash.
+export const HOSTS = ['registry.npmjs.org', 'index.crates.io', 'static.crates.io']
+
+/// Refuses a machine that can't keep an export apart, before anything is made.
+export function canRunApart(platform = process.platform) {
+  if (platform !== 'linux') throw new Error(`a release is signed on Linux, not ${platform}: only there can the export be kept from the key (README.md, "How a release signs")`)
+  if (!existsSync(BWRAP)) throw new Error(`the export needs ${BWRAP} to be kept from the key: install bubblewrap (README.md, "How a release signs")`)
+}
+
+/// The export's environment, whole: nothing of the owner's is passed on.
+export const apartEnv = () => ({
+  PATH: '/tools/node/bin:/tools/rust/bin:/tools/binaryen/bin:/usr/bin:/bin', HOME: `${WORK}/home`, LANG: 'C.UTF-8',
+  CI: '1', EXPO_NO_TELEMETRY: '1',
+  TMPDIR: `${WORK}/tmp`, CARGO_HOME: `${WORK}/cargo`, FARCOOLER_TOOL_CACHE: `${WORK}/tools`,
+})
+
+const found = path => { try { return realpathSync(path) } catch { return null } }
+const onPath = name => (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => found(join(dir, name))).find(Boolean) ?? null
+
+/// The mounts that show the build tools under /tools. They are often in the
+/// owner's home, so each is its own few files, never the folder they are in. A
+/// tool that isn't installed is left out: the export says what it can't find.
+function tools(checkout) {
+  const mounts = []
+  const show = (from, to) => { if (from && existsSync(from)) mounts.push('--ro-bind', from, to) }
+
+  const node = realpathSync(process.execPath)
+  show(node, '/tools/node/bin/node')
+  const npm = found(join(dirname(dirname(node)), 'lib/node_modules/npm')) ?? found(join(dirname(dirname(process.execPath)), 'lib/node_modules/npm'))
+  if (npm) {
+    show(npm, '/tools/node/lib/node_modules/npm')
+    for (const name of ['npm', 'npx']) mounts.push('--symlink', `../lib/node_modules/npm/bin/${name}-cli.js`, `/tools/node/bin/${name}`)
+  }
+  // The toolchain itself, which rust-toolchain in the checkout names: rustup stays outside.
+  let rust = null
+  try { rust = execFileSync('rustc', ['--print', 'sysroot'], { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { /* not installed */ }
+  if (rust) for (const dir of ['bin', 'lib', 'libexec']) show(join(rust, dir), `/tools/rust/${dir}`)
+  const wasmOpt = onPath('wasm-opt')
+  if (wasmOpt) {
+    show(wasmOpt, '/tools/binaryen/bin/wasm-opt')
+    show(found(join(dirname(dirname(wasmOpt)), 'lib/libbinaryen.so')), '/tools/binaryen/lib/libbinaryen.so')
+  }
+  // Homebrew's programs find their libraries by Homebrew's own path.
+  const brews = new Set([node, rust, wasmOpt].map(path => path?.match(/^(.+)\/Cellar\//)?.[1]).filter(Boolean))
+  for (const brew of brews) for (const dir of ['Cellar', 'opt', 'lib']) show(join(brew, dir), join(brew, dir))
+  return mounts
+}
+
+/// The machine's own programs and libraries, and no more of /etc than they need.
+function system(passwd) {
+  const mounts = ['--ro-bind', '/usr', '/usr']
+  for (const dir of ['/bin', '/sbin', '/lib', '/lib32', '/lib64']) {
+    if (!existsSync(dir)) continue
+    if (lstatSync(dir).isSymbolicLink()) mounts.push('--symlink', readlinkSync(dir), dir)
+    else mounts.push('--ro-bind', dir, dir)
+  }
+  // machine-id is the lock that lets one export run at a time (scripts/one-export.mjs).
+  for (const path of ['/etc/alternatives', '/etc/ld.so.cache', '/etc/ssl/certs', '/etc/pki/tls/certs', '/etc/pki/ca-trust', '/etc/machine-id']) mounts.push('--ro-bind-try', path, path)
+  return [...mounts, '--ro-bind', passwd, '/etc/passwd']
+}
+
+/// The one way out: a CONNECT proxy on the socket `path`, to HOSTS alone.
+async function openProxy(path, say) {
+  const sockets = new Set()
+  const keep = socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); socket.on('error', () => socket.destroy()) }
+  const refused = new Set()
+  const server = createServer((_request, response) => response.writeHead(403).end())
+  server.on('connection', keep)
+  server.on('connect', (request, socket, head) => {
+    const host = HOSTS.find(name => request.url === `${name}:443`)
+    if (!host) {
+      if (refused.size < 20 && !refused.has(request.url)) { refused.add(request.url); say(`the export asked for ${request.url}, and was refused`) }
+      return socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
+    }
+    const out = connect(443, host, () => { socket.write('HTTP/1.1 200 Connection Established\r\n\r\n'); out.write(head); out.pipe(socket).pipe(out) })
+    keep(out)
+    out.once('close', () => socket.destroy())
+    socket.once('close', () => out.destroy())
+  })
+  await new Promise((done, fail) => { server.once('error', fail); server.listen(path, done) })
+  return () => { server.close(); for (const socket of sockets) socket.destroy() }
+}
+
+/// When the process `pid` started, or null once it has ended. A zombie has
+/// ended: it kept nothing but its exit code.
+function started(pid) {
+  let stat
+  try { stat = readFileSync(`/proc/${pid}/stat`, 'utf8') } catch { return null }
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+  return 'ZX'.includes(fields[0]) ? null : fields[19]
+}
+
+/// Kills the namespace whose first process is `pid`, and waits for that: the
+/// kernel lets the first process end only after every other one in it has.
+async function endAll(pid, born) {
+  const alive = () => born !== null && started(pid) === born
+  for (let tries = 0; alive(); tries++) {
+    if (tries === 1000) throw new Error('something the export started is still running; nothing was signed')
+    try { process.kill(pid, 'SIGKILL') } catch { /* it just ended */ }
+    await sleep(10)
+  }
+}
+
+/// Runs `node <args>` apart. `box` is a folder it may write, as /work; `args`
+/// name files as it sees them. `line` gets each line it prints. Resolves once
+/// it has ended well and nothing it started is alive; throws otherwise, and
+/// only after the same.
+export async function runApart(args, { box, checkout, line, say, signal }) {
+  canRunApart()
+  if (signal.aborted) throw new Error('stopped')
+  for (const dir of ['home', 'tmp']) mkdirSync(join(box, dir), { recursive: true })
+  // Outside the box, so the export can't replace them. A socket's path must be short.
+  const own = mkdtempSync(join(tmpdir(), 'fc-apart-'))
+  let closeProxy = () => {}
+  try {
+    const passwd = join(own, 'passwd')
+    writeFileSync(passwd, `export:x:${process.getuid()}:${process.getgid()}::${WORK}/home:/bin/sh\n`)
+    closeProxy = await openProxy(join(own, 'proxy'), say)
+    const child = spawn(BWRAP, [
+      '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session', '--cap-drop', 'ALL', '--info-fd', '3',
+      ...system(passwd), ...tools(checkout),
+      '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+      '--ro-bind', join(own, 'proxy'), '/apart/proxy', '--ro-bind', join(import.meta.dirname, 'apart-inside.mjs'), '/apart/inside.mjs',
+      '--bind', box, WORK, '--chdir', WORK, '--remount-ro', '/',
+      '--', '/tools/node/bin/node', '/apart/inside.mjs', ...args,
+    ], { env: apartEnv(), cwd: '/', stdio: ['ignore', 'pipe', 'pipe', 'pipe'] })
+    // Its first process, as this side numbers it. bwrap writes this before it runs anything.
+    let first = null
+    let info = ''
+    child.stdio[3].setEncoding('utf8').on('data', text => {
+      info += text
+      const pid = first === null && Number(info.match(/"child-pid":\s*(\d+)/)?.[1])
+      if (pid) first = { pid, born: started(pid) }
+    })
+    const told = new Promise(done => child.stdio[3].once('close', done))
+    const stop = () => child.kill('SIGKILL')
+    signal.addEventListener('abort', stop)
+    for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', line)
+    let code
+    try {
+      // `exit`, not `close`: something it left running could hold the pipes open.
+      code = await new Promise((done, fail) => { child.once('error', fail); child.once('exit', (c, s) => done(c ?? s)) })
+      await told
+    } finally {
+      signal.removeEventListener('abort', stop)
+      if (first) await endAll(first.pid, first.born)
+    }
+    if (signal.aborted) throw new Error('stopped')
+    if (code !== 0) throw new Error(`the export failed (${code})`)
+    if (!first) throw new Error('bwrap did not say what it started; nothing was signed')
+  } finally {
+    closeProxy()
+    rmSync(own, { recursive: true, force: true })
+  }
+}
+
+/// The files an export left under `root`, as relative paths. It refuses anything
+/// but plain files and folders: a link would be followed on this side, where
+/// the owner's files are.
+export function plainFiles(root) {
+  const files = new Set()
+  const walk = under => {
+    for (const entry of readdirSync(join(root, under), { withFileTypes: true })) {
+      const path = join(under, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile()) files.add(path)
+      else throw new Error(`the export left something that is not a plain file: ${JSON.stringify(path)}`)
+    }
+  }
+  // `root` itself is in the box, so the export could have replaced it.
+  if (!lstatSync(root).isDirectory()) throw new Error('the export replaced its folder')
+  walk('')
+  return files
+}

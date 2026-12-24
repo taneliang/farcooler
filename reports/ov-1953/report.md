@@ -135,7 +135,7 @@ typed. The README warns about other programs running as you. This one is started
 README's fixed path. The attacker can then sign updates for every installed build. There is no revocation: old builds
 trust the key until they're replaced. A bad bundle alone would be one visible release; this is lasting.
 
-**Proof** ([evidence/sign-proof/](evidence/sign-proof/)): the real `release()` and terminal prompts, a throwaway key, and
+**Proof** ([output](evidence/sign-proof/output.txt); ov-2145 made its scripts the test `services/native/test/sign-proof.test.mjs`): the real `release()` and terminal prompts, a throwaway key, and
 a stand-in export.
 
 | Checked, 3 runs | Result |

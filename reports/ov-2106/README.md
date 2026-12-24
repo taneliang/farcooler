@@ -6,7 +6,7 @@ Do the parts in order. At the end, a change to the app's JavaScript reaches your
 **Nothing here has been done to the live domain.** The server, the upload and the app's checks ran on this computer with a
 throwaway key.
 
-You need the computer you'll sign on (**not Carson, and no agents running on it**), your iPhone, the Pixel with a USB cable,
+You need the computer you'll sign on (**Linux, not Carson, and no agents running on it**), your iPhone, the Pixel with a USB cable,
 and your password manager.
 
 ## Approve first: what touches the live domain
@@ -43,8 +43,10 @@ run deploys nothing.
 
 ## 1. Make the key (15 minutes, no waiting)
 
-1. On the signing computer, clone the repository, or pull a clean `main`. You need Node, OpenSSL 3, Rust and binaryen's `wasm-opt`
-   (`services/native/README.md`, "How a release signs"). Installing those isn't in the 15 minutes.
+1. On the signing computer, clone the repository, or pull a clean `main`. You need bubblewrap, Node, OpenSSL 3, Rust, clang and
+   binaryen's `wasm-opt` (`services/native/README.md`, "How a release signs"). Installing those isn't in the 15 minutes.
+   **It must be Linux** (ov-2145): on a Mac, `sign.mjs` refuses, because it can't keep the export from your key there. A Linux
+   virtual machine on the Mac will do, with the key made and kept inside it. That README says what it needs.
 2. In `services/native`, run the commands under **The owner's one-time setup** in that README. They make the key, encrypted with
    your passphrase, and its certificate.
 3. Copy `~/.config/farcooler/update-signing/private-key.pem` somewhere offline, away from the passphrase.

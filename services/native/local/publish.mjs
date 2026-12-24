@@ -3,8 +3,8 @@
 // platform, stored under the runtime version the installed build reports (its
 // fingerprint), newest last. It never signs: its manifest is unsigned, and the
 // app, which pins the signing certificate, refuses it. A release is made by
-// local/sign.mjs (ov-2047), which runs this as a process of its own, over a
-// clean checkout, and signs what comes out.
+// local/sign.mjs (ov-2047), which runs the commit's own copy of this in a
+// sandbox (local/apart.mjs), over a clean checkout, and signs what comes out.
 //
 //   node local/publish.mjs [--platform android] [--message "..."]
 //     [--origin https://<update host>] [--app DIR] [--store DIR] [--fresh]

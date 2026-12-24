@@ -421,7 +421,8 @@ steps, how to stop at once, and how the swap goes.
   `.gitignore` keeps out `keys/` and `*private-key*.pem`.
 - **Sign on a machine where no agents run**, and nothing else you don't trust.
   The passphrase protects a stolen file. It can't protect you from a program
-  running as you while you type it, or one that edits `sign.mjs`.
+  running as you while you type it, or one that edits `sign.mjs`. The packages
+  that make the export are kept from both ("What the export can reach").
 - **Never on the update host.** The host (`services/updates`, a Worker and an
   R2 bucket; `local/server.mjs` on your computer) holds signed manifests and assets, nothing else. It
   builds no manifest and signs nothing. It serves `manifest-<platform>.json`
@@ -438,19 +439,19 @@ steps, how to stop at once, and how the swap goes.
 
 ### How a release signs
 
-1. On that machine, in a clean checkout of `main` you have just pulled, run
-   this in a terminal, from `services/native`:
+1. On that machine, which runs Linux, in a clean checkout of `main` you have
+   just pulled, run this in a terminal, from `services/native`:
 
        node local/sign.mjs <commit> \
          --key ~/.config/farcooler/update-signing/private-key.pem \
          --origin https://<update host> [--platform ios]
 
-   It needs Node, the Rust toolchain in `rust-toolchain` with the
-   `wasm32-unknown-unknown` target, binaryen's `wasm-opt`, and the network. It
-   signs only what it exports itself:
+   It needs bubblewrap (`/usr/bin/bwrap`), Node, git, python3, clang, a C
+   compiler, the Rust toolchain in `rust-toolchain` with the
+   `wasm32-unknown-unknown` target, binaryen's `wasm-opt`, and the network
+   without a proxy. It signs only what it exports itself:
    - It makes its own checkout of `<commit>`, installs the locked packages,
-     builds the core's wasm, and exports. That is a separate process, which
-     isn't told where the key is.
+     builds the core's wasm, and exports, all in a sandbox (below).
    - It shows the commit, runtime, bundle hash and date. **Check that the commit
      is the one you mean and the date is right**, then type `sign`.
    - It asks for the key's passphrase. There is no flag or variable for it.
@@ -465,6 +466,35 @@ steps, how to stop at once, and how the swap goes.
    `farcooler-native-updates` alone. It uploads nothing an app would refuse, puts
    the manifest up last, then asks the host for the update as a phone would. The
    asset URLs under `--origin` are part of what's signed.
+
+#### What the export can reach (ov-2145)
+
+The export runs hundreds of packages' code just before you type the passphrase,
+so `sign.mjs` treats it as hostile. `local/apart.mjs` runs it in bubblewrap:
+
+- **Files:** it writes one throwaway folder. It can read `/usr`, a few files of
+  `/etc` and the build tools. Your home, the key and the checkout you run
+  `sign.mjs` from aren't there.
+- **Processes and terminal:** it sees only its own, and has no terminal.
+- **Network:** npm's registry and crates.io, through a proxy. Not your localhost.
+- **Afterwards:** `sign.mjs` asks you nothing until everything the export started
+  is dead, `setsid` or not. It then takes plain files alone from the folder: a
+  link, or a name outside the update, stops the release.
+
+It doesn't protect you from a hole in the Linux kernel, or from a bad bundle: a
+hostile package can still change the update you are about to sign.
+`test/sign-proof.test.mjs` runs an attack on the real signer, and the same
+attack without the sandbox, where it works.
+
+**On a Mac it refuses to sign.** macOS has no such sandbox. Use a Linux
+computer, or a Linux virtual machine on the Mac that shares no folder with it,
+and keep the key, the checkout and the tools inside. It must run x86-64 programs:
+React Native's `hermesc` for Linux is built for nothing else. An Apple silicon
+Mac needs Rosetta in the virtual machine for that, which nobody has tried here.
+
+Ubuntu lets bwrap make a sandbox only with an AppArmor profile for it. If the
+export stops at once with an error from `bwrap`, look for
+`/etc/apparmor.d/bwrap-userns-restrict`, which Ubuntu's `apparmor` packages have.
 
 `releases.json`, beside the key, is the list of what was signed. Keep it with the
 key: without it, `sign.mjs` can't tell that a release is older than the last one.

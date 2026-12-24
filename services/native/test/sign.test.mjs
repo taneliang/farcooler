@@ -1,19 +1,23 @@
 // Making a release (local/sign.mjs, ov-2047): it exports a clean checkout of a
-// named commit in a process that knows nothing of the key, shows the owner
+// named commit in a sandbox that can't reach the key (sign-proof.test.mjs
+// attacks that), shows the owner
 // what it is about to sign, and signs with an encrypted key alone. The export
-// itself is played by fixtures/fake-export.mjs; everything else is real.
+// itself is played by fixtures/fake-export.mjs; everything else is real, the
+// sandbox included, so what makes a release is tested on Linux alone.
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { after, test } from 'node:test'
+import { after, test as anywhere } from 'node:test'
 
-import { checkDate, describe, encryptedKey, exportEnv, release } from '../local/sign.mjs'
+import { canRunApart } from '../local/apart.mjs'
+import { checkDate, describe, encryptedKey, release } from '../local/sign.mjs'
 import { verifyManifest } from '../local/signing.mjs'
 
+const test = (name, run) => anywhere(name, { skip: process.platform === 'linux' ? false : 'a release is made on Linux alone' }, run)
 const app = resolve(import.meta.dirname, '..')
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-sign-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
@@ -33,15 +37,16 @@ const certificatePem = certificateFor(plaintext)
 let made = 0
 /// A repository with one commit to release, a key folder and an owner who
 /// answers `answers` in turn.
-function setup({ certificate = certificatePem, key = encrypted, createdAt, answers = ['sign', PASSPHRASE], subject = 'the commit' } = {}) {
+function setup({ trick, certificate = certificatePem, key = encrypted, createdAt, answers = ['sign', PASSPHRASE], subject = 'the commit' } = {}) {
   const root = join(scratch, `${++made}`)
   const repo = join(root, 'repo')
   const native = join(repo, 'services/native')
   mkdirSync(join(native, 'certs'), { recursive: true })
   mkdirSync(join(root, 'keys'))
-  const report = join(root, 'report.json')
+  mkdirSync(join(native, 'local'))
+  cpSync(join(import.meta.dirname, 'fixtures/fake-export.mjs'), join(native, 'local/publish.mjs'))
   writeFileSync(join(native, 'bundle.js'), 'the committed bundle')
-  writeFileSync(join(native, 'fake.json'), JSON.stringify({ createdAt, report }))
+  writeFileSync(join(native, 'fake.json'), JSON.stringify({ createdAt, trick }))
   if (certificate) writeFileSync(join(native, 'certs/certificate.pem'), certificate)
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' }).trim()
   git('init', '--quiet')
@@ -52,11 +57,11 @@ function setup({ certificate = certificatePem, key = encrypted, createdAt, answe
   const said = []
   const asked = []
   const options = {
-    repo, rev: 'HEAD', keyPath, origin: 'https://updates.example', store: join(root, 'store'), exporter: join(import.meta.dirname, 'fixtures/fake-export.mjs'),
+    repo, rev: 'HEAD', keyPath, origin: 'https://updates.example', store: join(root, 'store'),
     say: line => said.push(line),
     ask: async (question, { hidden = false } = {}) => { asked.push({ question, hidden, shown: said.join('\n') }); return answers.shift() },
   }
-  return { options, native, commit: git('rev-parse', 'HEAD'), git, said, asked, ledger: join(root, 'keys/releases.json'), report: () => JSON.parse(readFileSync(report, 'utf8')) }
+  return { options, native, commit: git('rev-parse', 'HEAD'), git, said, asked, ledger: join(root, 'keys/releases.json'), report: () => { const line = said.find(l => l.includes('REPORT ')); return line && JSON.parse(line.slice(line.indexOf('{'))) } }
 }
 
 test('exports the named commit from a clean checkout, not the working copy, and signs that', async () => {
@@ -92,13 +97,27 @@ test('signs nothing when the owner says anything but "sign"', async () => {
 
 test("the export's process has no word of the key and no terminal", async () => {
   const s = setup()
-  process.env.FC_UPDATE_SIGNING_KEY = s.options.keyPath
-  try { await release(s.options) } finally { delete process.env.FC_UPDATE_SIGNING_KEY }
+  Object.assign(process.env, { FC_UPDATE_SIGNING_KEY: s.options.keyPath, FC_TEST_BUILD: '1', EXPO_PUBLIC_X: '1' })
+  try { await release(s.options) } finally { for (const name of ['FC_UPDATE_SIGNING_KEY', 'FC_TEST_BUILD', 'EXPO_PUBLIC_X']) delete process.env[name] }
   const { env, argv, terminal } = s.report()
   assert.doesNotMatch(JSON.stringify([env, argv]), /private-key|SIGNING_KEY/)
   assert.equal(terminal, false)
-  assert.deepEqual(Object.keys(exportEnv('/w', { PATH: '/bin', FC_TEST_BUILD: '1', EXPO_PUBLIC_X: '1', NODE_OPTIONS: '--import x', CARGO_TARGET_DIR: '/t' })).sort(),
-    ['CARGO_HOME', 'CI', 'EXPO_NO_TELEMETRY', 'FARCOOLER_TOOL_CACHE', 'PATH', 'TMPDIR'])
+  // bwrap sets PWD, and apart-inside.mjs the four that name the way out.
+  assert.deepEqual(Object.keys(env).filter(name => !/^https?_proxy$/i.test(name)).sort(),
+    ['CARGO_HOME', 'CI', 'EXPO_NO_TELEMETRY', 'FARCOOLER_TOOL_CACHE', 'HOME', 'LANG', 'PATH', 'PWD', 'TMPDIR'])
+})
+
+test('follows nothing the export left: no link, and no name outside its own folder', async () => {
+  for (const [trick, why] of [['link', /not a plain file/], ['path', /names a file it did not leave/], ['store', /replaced its folder/]]) {
+    const s = setup({ trick })
+    await assert.rejects(release(s.options), why)
+    assert.deepEqual(s.asked, [])
+    assert.ok(!existsSync(s.options.store))
+  }
+})
+
+anywhere('refuses to sign where the export cannot be kept apart', () => {
+  assert.throws(() => canRunApart('darwin'), /signed on Linux, not darwin/)
 })
 
 test('publish.mjs, which exports, refuses to be told of a key', () => {
@@ -134,7 +153,7 @@ test('refuses a plaintext key, before it exports anything', async () => {
   for (const key of [plaintext, Buffer.concat([encrypted, plaintext]), legacy, Buffer.from('')]) {
     const s = setup({ key })
     await assert.rejects(release(s.options), /not a passphrase-encrypted/)
-    assert.throws(s.report, /ENOENT/)
+    assert.equal(s.report(), undefined)
   }
   const s = setup()
   assert.equal(encryptedKey(s.options.keyPath), encrypted.toString())
