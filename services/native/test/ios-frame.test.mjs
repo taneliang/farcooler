@@ -149,6 +149,28 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
   })
 }
 
+test('a Simulator that has to be made is, inside its own limit, and leaves no file name that the upload refuses (ov-2137)', async () => {
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-made-'))
+  try {
+    const tests = join(scratch, 'tests')
+    mkdirSync(join(tests, 'Build/Products'), { recursive: true })
+    writeFileSync(join(tests, 'Build/Products/Frame.xctestrun'), '')
+    // Each kind of file is in the folder: the pictures and logs of a size, and the state of one that hung.
+    const [made, hung] = await Promise.all([
+      shoot(tests, scratch, '', ['duo'], { FC_UNLISTED: '1', FC_LIMITS: '' }),
+      shoot(tests, scratch, 'boot:duo', ['duo'], { FC_UNLISTED: '1' }),
+    ])
+    assert.deepEqual([made.status, made.taken('duo')], [0, 12], made.said)
+    const steps = readFileSync(join(made.out, 'steps.tsv'), 'utf8').split('\n').map(line => line.split('\t'))
+    assert.deepEqual(steps.filter(([, name]) => name === 'find or make one').map(([size, , , limit]) => [size, Number(limit)]), [['duo', LIMITS.find]], made.said)
+    assert.match(hung.said, /duo: STUCK: 'boot' passed/)
+    // actions/upload-artifact fails the whole upload for one of these.
+    for (const { out } of [made, hung]) assert.deepEqual(readdirSync(out, { recursive: true }).filter(name => /[":<>|*?\r\n]/.test(name)), [])
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
 /// A Mac this slow, on a clock 60 times as fast: 30 s for xcodebuild to begin and 8 s a launch are assumed, not measured.
 const SLOW = 60
 const slowly = (tests, scratch, boot, sizes) => shoot(tests, scratch, '', sizes, {

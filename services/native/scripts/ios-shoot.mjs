@@ -124,7 +124,8 @@ class Size {
     appendFileSync(join(this.set.out, 'steps.tsv'), `${this.size}\t${name}\t${seconds}\t${this.limit(name)}\n`)
   }
 
-  /// One command that is one step.
+  /// One command that is one step. The name's first word has its limit, and is in its log's name: letters only, since
+  /// upload-artifact refuses a whole folder for one file name with a colon in it.
   async step(name, args, command = 'xcrun') {
     const began = now(), log = join(this.set.out, `${this.size}-${name.split(' ')[0]}.log`)
     const code = await run(command, args, { log, over: () => this.over(name, began) })
@@ -188,7 +189,7 @@ class Size {
       const type = devicetypes.filter(d => match.test(d.name)).at(-1)
       const runtime = runtimes.filter(r => r.isAvailable && r.identifier.includes('iOS')).at(-1)
       if (!type || !runtime) throw new Error(`no ${this.size} Simulator`)
-      this.udid = (await this.step('find: make one', ['simctl', 'create', type.name, type.identifier, runtime.identifier])).trim().split('\n').at(-1)
+      this.udid = (await this.step('find or make one', ['simctl', 'create', type.name, type.identifier, runtime.identifier])).trim().split('\n').at(-1)
     }
     // -b boots one that isn't up, and says in the log what the boot is at.
     await this.step('boot', ['simctl', 'bootstatus', this.udid, '-b'])

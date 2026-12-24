@@ -8,8 +8,15 @@ if [ "$1 $2 ${FC_HANG-}" = "simctl bootstatus boot:${3-}" ]; then trap '' TERM; 
 if [ "$1 $2" = 'simctl bootstatus' ]; then sleep "${FC_BOOT_SECONDS-0}"; exit; fi
 if [ "$1 $2 ${4-}" = 'simctl io screenshot' ]; then echo '1 1' > "$5"; exit; fi
 if [ "$1 $2 ${4-}" = 'simctl spawn launchctl' ]; then echo '- 0 dev.farcooler.spike.test'; exit; fi
+# FC_UNLISTED=1: no iPhone Duo is listed until one is made, whose udid is then the same.
+if [ "$1 $2" = 'simctl create' ]; then
+  [ "$3 / $4 / $5" = 'iPhone Duo / type.iPhone-Duo / com.apple.CoreSimulator.SimRuntime.iOS-27-1' ] || { echo "can't make $*"; exit 1; }
+  echo duo; exit
+fi
 [ "$1 $2" = 'simctl list' ] || exit 0
-echo '{"devicetypes":[],"runtimes":[],"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[
+if [ -n "${FC_UNLISTED-}" ]; then unlist='s/"iPhone Duo","udid"/"another","udid"/'; fi
+sed "${unlist-}" <<< '{"devicetypes":[{"name":"iPhone Duo","identifier":"type.iPhone-Duo"}],
+ "runtimes":[{"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-27-1","isAvailable":true}],"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[
   {"name":"iPhone 18 Pro","udid":"too-new","state":"Shutdown","isAvailable":true},
   {"name":"iPhone Duo","udid":"too-new","state":"Shutdown","isAvailable":true},
   {"name":"iPad mini (A20 Pro)","udid":"too-new","state":"Shutdown","isAvailable":true},

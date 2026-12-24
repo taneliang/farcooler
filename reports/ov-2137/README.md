@@ -30,7 +30,7 @@ job's limit is 40.
 
 | Step | Limit, s | | Step | Limit, s |
 |---|---|---|---|---|
-| Find the Simulator | 30 | | One turn | 45 |
+| Find the Simulator, or make one | 30 each | | One turn | 45 |
 | Boot | 540 | | One picture | 30 |
 | Install | 60 | | Read, scroll or type | 30 |
 | Light or dark | 15 | | End of a test | 60 |
@@ -119,6 +119,10 @@ and after `ipad-13: turning`, the turning check.
 - The same file: a 540 s boot, on a fast clock, still gets Duo its 12 pictures, and
   fails with Duo's old end of 10 minutes. A size out of time in light is not called
   stuck, and dark is not tried.
+- The same file: when the image lists no iPhone Duo, one is made inside the 30 s, gets
+  its 12 pictures, and no file has a name that `upload-artifact` refuses. One with a
+  colon did, and would have cost the whole upload.
+  This last change was checked without a Swift compiler: the three tests that need one were skipped.
 - The native tests, the three that need Swift too, the type check,
   `ci-macos-capacity.py`, `proto-lint.py` and `ci-runner-retry-test.py`.
 - actionlint 1.7.12 says one thing of `native.yml`: it doesn't know `queue: max`,
