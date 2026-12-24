@@ -3,7 +3,11 @@
 //! `build_cleanup` frees a run's build output as it ends and keeps the worktree. By Dec 23, 247 finished tickets still
 //! had theirs, 146 GB, mostly `node_modules`, and a build waited for disk space.
 //!
-//! Only a worktree the engine's own record says it made is looked at. It goes when every ticket that used it ended at
+//! Only a worktree the engine's own record says it made is looked at. The record names a path, and a person may have
+//! made another worktree there since, so the checkout must also have the mark that only provisioning writes
+//! ([`crate::git::mark_provisioned`]). One made before there was a mark can't be told from a person's, so it is kept.
+//!
+//! It goes when every ticket that used it ended at
 //! least a day ago, everything in it is committed or can be made again, and nothing runs in it. Its branch stays.
 //! Otherwise it is kept whole and the log says why, once per reason. Nothing here is forced, and nobody is asked.
 use super::build_cleanup::{CLEANUP_MAINTENANCE_INTERVAL, CLEANUP_RETRY_INTERVAL, build_folders};
@@ -201,9 +205,9 @@ impl Exec {
         if listed.is_main { return Err("it is the main checkout".into()); }
         if listed.locked { return Err("it is locked in git".into()); }
         let Some(branch) = listed.branch else { return Err("no branch is checked out, so its commits could be lost".into()) };
-        if tree.named {
-            if !tree.branches.contains(&branch) { return Err(format!("it is on {branch}, not its ticket's branch")); }
-            if crate::git::owner_of(path).await.as_deref() != Some(install_id) { return Err("it isn't marked as made by this runner".into()); }
+        if tree.named && !tree.branches.contains(&branch) { return Err(format!("it is on {branch}, not its ticket's branch")); }
+        if crate::git::provisioned_by(path).await.as_deref() != Some(install_id) {
+            return Err("it isn't marked as made by this runner's engine: a person made it, or it is older than the mark".into());
         }
         for row in self.store.list_worktrees_for_repository(repository).map_err(unread)? {
             if !Path::new(&row.worktree_path).canonicalize().is_ok_and(|row| row == real) { continue; }

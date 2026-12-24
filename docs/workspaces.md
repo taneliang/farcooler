@@ -71,7 +71,9 @@ A day after a ticket is done, the engine removes the worktree it made for it. Th
 The worktree is kept whole if it has uncommitted changes, an ignored file nothing would make again, a terminal
 or a process in it, or no branch checked out, or if another ticket that used it isn't finished. The runner's log
 names each one kept and why. The engine looks again every hour and never forces a removal. A reopened ticket
-starts its day over. Worktrees made by hand or by a person in the app are never touched.
+starts its day over. Worktrees made by hand or by a person in the app are never touched, even where the engine's
+was and on the same branch: the engine marks each one it makes in git's record of that worktree, and removes only
+those. One the engine made before it wrote that mark is kept and named in the log; remove it in the app.
 
 Removing a worktree, by the engine or in the app, first notes it in the runner's `removing/` folder. It then renames
 the worktree's folder to `.farcooler-removing-…` beside it, takes it off git's list and deletes the files. If the

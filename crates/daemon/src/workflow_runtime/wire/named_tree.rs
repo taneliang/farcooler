@@ -343,6 +343,7 @@ impl Exec {
             Err(error) => return Err(unmade(&self.repository(), path, Some(&tree.branch), error, "named worktree provisioning uncertain").await),
         };
         crate::git::mark_owner(path, &host.install_id).await;
+        crate::git::mark_provisioned(path, &host.install_id).await;
         if created.forked { crate::git::mark_forked(path, &host.install_id).await; }
         // The tree is made, so a failure to record or claim it takes it back out (it is clean and at its base),
         // and a retry can name the same tree and branch again.
@@ -430,7 +431,7 @@ impl Exec {
     /// one writer; it is recorded and claimed for the board if it isn't already.
     /// A refusal here comes before anything is changed, so it is said as a sentence and the step fails with it
     /// (ov-1074); only a failure while making the tree is an unknown outcome.
-    async fn provision_adopted(&self, board: Uuid, repository: Uuid, install_id: &str, tree: &RunTree) -> Result<()> {
+    pub(in crate::workflow_runtime) async fn provision_adopted(&self, board: Uuid, repository: Uuid, install_id: &str, tree: &RunTree) -> Result<()> {
         let path = Path::new(&tree.path);
         let row = self.store.list_worktrees_for_repository(repository).map_err(|_| Error::Refused("adopted worktrees unreadable"))?
             .into_iter().find(|w| same_path(Path::new(&w.worktree_path), path));
@@ -453,6 +454,7 @@ impl Exec {
                 return Err(unmade(&self.repository(), path, None, error, "adopted worktree provisioning uncertain").await);
             }
             crate::git::mark_owner(path, install_id).await;
+            crate::git::mark_provisioned(path, install_id).await;
         }
         let row = match row {
             Some(row) => row,

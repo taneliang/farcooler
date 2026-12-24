@@ -175,7 +175,50 @@ async fn a_worktree_the_engine_did_not_make_is_never_looked_at() {
     adapters::git(&done.runtime.repository(), &["worktree", "add", "-q", done.tree.to_str().unwrap(), "work"]).await.unwrap();
     done.sweep(done.a_day_later(0)).await;
     assert!(other.join(".git").exists() && done.tree.join(".git").exists());
-    assert!(done.why().contains("isn't marked as made by this runner"), "{}", done.why());
+    assert!(done.why().contains("isn't marked as made by this runner's engine"), "{}", done.why());
+}
+
+/// `Service::adopt_branch` puts the worktree where the engine's was, on its branch, with this install's owner mark.
+#[tokio::test]
+async fn a_worktree_a_person_opens_again_in_the_app_is_kept_every_time_the_engine_looks() {
+    let done = done().await;
+    done.sweep(done.a_day_later(0)).await;
+    assert!(!done.tree.exists(), "{}", done.why());
+    crate::git::create_worktree_from_branch(&done.runtime.repository(), "work", &done.tree).await.unwrap();
+    crate::git::mark_owner(&done.tree, "test").await;
+    for hour in 1..3 {
+        done.runtime.finished_trees.0.lock().unwrap().kept.clear();
+        done.sweep(done.a_day_later(hour * 3_600_000)).await;
+        assert!(done.tree.join(".git").exists() && done.is_listed().await);
+        assert!(done.why().contains("isn't marked as made by this runner's engine"), "{}", done.why());
+    }
+}
+
+/// One made before the mark was written has only the owner mark, or, a private one, none.
+#[tokio::test]
+async fn a_worktree_older_than_the_mark_is_kept_and_named() {
+    for named in [true, false] {
+        let done = done_in(named).await;
+        let record = adapters::git(&done.tree, &["rev-parse", "--absolute-git-dir"]).await.unwrap();
+        std::fs::remove_file(Path::new(&record).join("farcooler-provisioned")).unwrap();
+        done.is_kept("older than the mark").await;
+    }
+}
+
+/// A run on a branch that was there before: the engine makes its worktree, or carries on in a person's.
+#[tokio::test]
+async fn a_run_marks_the_worktree_it_makes_on_an_older_branch_and_never_one_it_finds() {
+    let done = done().await;
+    let board = Uuid::parse_str(&done.workspace).unwrap();
+    let mut tree = rerun_tree(done.tree.parent().unwrap(), "work", &done.runtime.base);
+    tree.adopted = true;
+    done.sweep(done.a_day_later(0)).await;
+    done.runtime.provision_adopted(board, done.repository, "test", &tree).await.unwrap();
+    assert_eq!(crate::git::provisioned_by(&done.tree).await.as_deref(), Some("test"));
+    adapters::git(&done.runtime.repository(), &["worktree", "remove", done.tree.to_str().unwrap()]).await.unwrap();
+    crate::git::create_worktree_from_branch(&done.runtime.repository(), "work", &done.tree).await.unwrap();
+    done.runtime.provision_adopted(board, done.repository, "test", &tree).await.unwrap();
+    assert_eq!(crate::git::provisioned_by(&done.tree).await, None);
 }
 
 /// ov-1965's: an older removal lost `.git`. Nothing can say what the rest is, so it stays, and the log says so.

@@ -722,6 +722,7 @@ impl Exec {
                             uncertain => Err(uncertain),
                         };
                     }
+                    if let Some(host) = &self.host { crate::git::mark_provisioned(tree, &host.install_id).await; }
                 }
             }
         }

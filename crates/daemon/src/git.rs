@@ -1347,14 +1347,7 @@ async fn admin_dir(worktree: &Path) -> Result<PathBuf> {
 /// ownership did — whereas failing worktree creation over a note would be a
 /// worse outcome than the hazard it guards.
 pub async fn mark_owner(worktree: &Path, install_id: &str) {
-    match admin_dir(worktree).await {
-        Ok(dir) => {
-            if let Err(e) = std::fs::write(dir.join(OWNER_MARKER), install_id) {
-                tracing::warn!(error = %e, "could not mark worktree ownership");
-            }
-        }
-        Err(e) => tracing::warn!(error = ?e, "could not locate the worktree admin dir"),
-    }
+    mark(worktree, OWNER_MARKER, install_id).await;
 }
 
 /// The marker saying this install forked the worktree's branch, new, for it.
@@ -1365,14 +1358,43 @@ const FORKED_MARKER: &str = "farcooler-forked";
 /// `--trust` is drawn on it. Best effort, like `mark_owner`: a mark that could
 /// not be written costs the trust skip, and cursor asks as it always did.
 pub async fn mark_forked(worktree: &Path, install_id: &str) {
+    mark(worktree, FORKED_MARKER, install_id).await;
+}
+
+/// The marker saying this install's engine made the worktree, for a ticket's run.
+const PROVISIONED_MARKER: &str = "farcooler-provisioned";
+
+/// Record that the engine made this checkout. Written by provisioning and by
+/// nothing else, so it tells the engine's worktree from one a person made
+/// later at the same path, on the same branch: git deletes the record it is
+/// in along with the worktree. The engine removes only worktrees that have it
+/// (ov-2108). Best effort: one that could not be marked is kept.
+pub async fn mark_provisioned(worktree: &Path, install_id: &str) {
+    mark(worktree, PROVISIONED_MARKER, install_id).await;
+}
+
+/// Which install's engine made this checkout, if one did.
+pub async fn provisioned_by(worktree: &Path) -> Option<String> {
+    read_mark(worktree, PROVISIONED_MARKER).await
+}
+
+/// Write `install_id` as the marker `name` in git's record of `worktree`.
+async fn mark(worktree: &Path, name: &str, install_id: &str) {
     match admin_dir(worktree).await {
         Ok(dir) => {
-            if let Err(e) = std::fs::write(dir.join(FORKED_MARKER), install_id) {
-                tracing::warn!(error = %e, "could not mark a forked worktree");
+            if let Err(e) = std::fs::write(dir.join(name), install_id) {
+                tracing::warn!(error = %e, marker = name, "could not mark a worktree");
             }
         }
-        Err(e) => tracing::warn!(error = ?e, "could not locate the worktree admin dir"),
+        Err(e) => tracing::warn!(error = ?e, marker = name, "could not locate the worktree admin dir"),
     }
+}
+
+async fn read_mark(worktree: &Path, name: &str) -> Option<String> {
+    let dir = admin_dir(worktree).await.ok()?;
+    let s = std::fs::read_to_string(dir.join(name)).ok()?;
+    let s = s.trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
 }
 
 /// Which install forked this worktree's branch, if one did.
@@ -1400,10 +1422,7 @@ pub fn forked_by(worktree: &Path) -> Option<String> {
 /// adoptable, because picking those up is the whole point of adoption. Only a
 /// mark naming a DIFFERENT install is a refusal.
 pub async fn owner_of(worktree: &Path) -> Option<String> {
-    let dir = admin_dir(worktree).await.ok()?;
-    let s = std::fs::read_to_string(dir.join(OWNER_MARKER)).ok()?;
-    let s = s.trim().to_string();
-    if s.is_empty() { None } else { Some(s) }
+    read_mark(worktree, OWNER_MARKER).await
 }
 
 #[cfg(test)]
