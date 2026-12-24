@@ -1801,6 +1801,12 @@ class DaemonLandingTests(unittest.TestCase):
     def select(self, *paths, status="M", files=(), times=None):
         with tempfile.TemporaryDirectory() as tmp:
             self.crate(tmp, dict(files))
+            for name, apart in times or {}:  # a test counts only where its file still has it
+                first, _, test = name.partition("::")
+                file = Path(tmp) / "crates/daemon" / ("tests/it" if apart else "src") / f"{ {'clock_tests': 'odd_name'}.get(first, first)}.rs"
+                if file.is_file():
+                    with file.open("a") as out:
+                        out.write(f"// {test.rpartition('::')[2]}\n")
             return policy_area.select(Path(tmp), "farcooler-daemon", [(status, f"crates/daemon/{p}") for p in paths], times)
 
     def test_a_changed_module_selects_itself_its_tests_and_who_names_it(self):
@@ -1880,6 +1886,56 @@ class DaemonLandingTests(unittest.TestCase):
         self.assertNotIn("clock_tests::ticks", chosen["spared"])
         self.assertNotIn("engine::new", chosen["filter"], "a test with no known time always runs")
 
+    ENGINE = {"src/lib.rs": "mod workflow_runtime;\n",
+              "src/workflow_runtime.rs": "mod review;\nmod step;\nmod wire;\nmod apart;\nmod late;\npub struct Runtime;\n",
+              "src/workflow_runtime/review.rs": "impl Runtime {\n    pub(super) fn review_base(&self) {}\n}\n",
+              "src/workflow_runtime/step.rs": "impl Runtime {\n    pub(super) async fn pump(&self) { self.review_base() }\n}\n",
+              # Neither names review.rs: one calls pump(), whose step does, and the other only mentions it.
+              "src/workflow_runtime/wire.rs": "#[test]\nfn reopens() { runtime.pump() }\n#[test]\nfn slow() { runtime.pump() }\n",
+              "src/workflow_runtime/late.rs": "#[test]\nfn asks() { runtime.review_base() }\n",
+              "src/workflow_runtime/apart.rs": "#[test]\nfn alone() {} // not review_base\n"}
+
+    def engine(self, times=None, limit=None):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(policy_area, "ENGINE_SECONDS", limit or policy_area.ENGINE_SECONDS):
+            self.crate(tmp, self.ENGINE)
+            return policy_area.select(Path(tmp), "farcooler-daemon",
+                                      [("M", "crates/daemon/src/workflow_runtime/review.rs")], times)
+
+    def test_an_engine_change_runs_the_tests_of_what_uses_it(self):
+        """ov-2124: through a method, two modules away, and nothing for a module that doesn't use it."""
+        chosen = self.engine()
+        self.assertLessEqual({"workflow_runtime::late", "workflow_runtime::wire"}, set(chosen["modules"]))
+        self.assertNotIn("workflow_runtime::apart", chosen["modules"])
+        self.assertIn("workflow_runtime: nothing seen in these uses the change: workflow_runtime::apart", chosen["left"])
+
+    def test_an_engine_changes_tests_have_their_own_limit_and_the_nearest_go_first(self):
+        far, near = ("workflow_runtime::wire::reopens", False), ("workflow_runtime::late::asks", False)
+        slow, moved = ("workflow_runtime::wire::slow", False), ("workflow_runtime::before_a_move::asks", False)
+        times = {far: 5.0, near: 9.0, slow: policy_area.LONG_SECONDS + 1, moved: 0.1}
+        self.assertEqual(self.engine(times)["spared"], [slow[0]])
+        self.assertEqual(self.engine(times, 9)["spared"], [far[0], slow[0]], "a moved test's old name takes no time")
+
+    def test_the_modules_that_use_a_change_get_equal_shares_of_the_time(self):
+        """By time alone, the longest test of a small module lost to the short ones of a big one, and to noise."""
+        small = {("workflow_runtime::late::asks", False): 6.0}
+        big = {(f"workflow_runtime::wire::t{n}", False): 4.0 for n in range(5)}
+        steps = lambda test, apart: 1
+        left = policy_area.over_budget({**small, **big}, steps, 15, lambda test: test.rpartition("::")[0])
+        self.assertEqual(sorted(left), [(f"workflow_runtime::wire::t{n}", False) for n in (2, 3, 4)])
+        self.assertIn(*small, policy_area.over_budget({**small, **big}, steps, 15))
+
+    def test_ov_1787s_change_runs_the_test_it_broke(self):
+        """The real tree, with the test's recorded time beside others as long. Main was red for an hour (ov-2122)."""
+        lost = "workflow_runtime::wire::wire_commands::tests::workflow_owner_can_resolve_a_lost_review_cancellation_then_reopen"
+        paths = ("coding/coding_execute", "coding/coding_verbs", "coding/review_agent", "coding/ticket_brief",
+                 "coding/waiting_join", "landing/coding_landing", "landing/coding_remote_tests")
+        chosen = policy_area.select(ROOT, "farcooler-daemon", [("M", f"crates/daemon/src/workflow_runtime/{p}.rs") for p in paths],
+                                    {(lost, False): 2.5})
+        self.assertIn(lost.partition("::tests")[0], chosen["modules"])
+        self.assertIn(f"test(/^{lost.partition('::tests')[0]}::/)", chosen["filter"])
+        self.assertEqual(chosen["spared"], [])
+
     def test_a_very_wide_change_keeps_its_filter_within_one_argument(self):
         """The step is one argument of `bash -c`, which Linux caps at 128 KiB: 248 KB of names could not start."""
         names = [f"m{n}" for n in range(30)]
@@ -1916,9 +1972,10 @@ class DaemonLandingTests(unittest.TestCase):
             log("old", 20, "        PASS [  99.000s] (1/1) farcooler-daemon a::forgotten")
             log("last", 2, "        PASS [  45.000s] (1/3) farcooler-daemon a::faster_now",
                 "        PASS [  12.500s] (2/3) farcooler-daemon::it b::c", "        PASS [  60.000s] (3/3) farcooler-store c::other")
+            log("engine", 20, "        PASS [  61.000s] (1/1) farcooler-daemon workflow_runtime::a::long")
             log("this", 1, "        PASS [   0.500s] ( 1/22) farcooler-daemon a::faster_now")
             self.assertEqual(policy_area.test_times(repo, "farcooler-daemon"),
-                             {("a::faster_now", False): 0.5, ("b::c", True): 12.5})
+                             {("a::faster_now", False): 0.5, ("b::c", True): 12.5, ("workflow_runtime::a::long", False): 61.0})
             self.assertEqual(policy_area.test_times(ROOT, "farcooler-daemon"), {}, "not a landing tree")
 
     def test_every_daemon_source_file_has_a_module(self):

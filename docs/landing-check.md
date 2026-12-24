@@ -83,8 +83,8 @@ apply only under `--landing`, and `scripts/landing_area.py` holds the first two.
 **Tests by module.** The check runs the daemon's unit tests in each changed file, under each changed
 module, beside it by name (`x_tests` for `x`), and in the modules that name it. It also runs the changed
 integration tests, those that use a changed top-level module, and always `rpc_over_socket`. Two limits
-keep it small. A module with more than 300 tests below it (`workflow_runtime`, `watch`) runs only its
-changed files' tests. The daemon's integration tests are modules of one binary, `it` (ov-1884), so the
+keep it small. A module with more than 300 tests below it (`watch`) runs only its changed files' tests;
+`workflow_runtime` has a rule of its own (ov-2124, below). The daemon's integration tests are modules of one binary, `it` (ov-1884), so the
 check links that one and filters to the modules it chose. A module named in more than 8 places doesn't pull those places in. The gate saves
 what it chose, and what it left to CI and why, in `rust-selection.json` under `narrowed`. A changed
 manifest, build script or file it can't place selects no tests itself, and `left` names it (ov-1892, below).
@@ -202,7 +202,8 @@ reuse a unit built from its old content.
 **The time limit** (`over_budget()` in `scripts/landing_area.py`). The chosen daemon tests may add up to 120 s, about
 10 s side by side, by their times in the last two weeks' landing logs. Tests in the changed files come first, then the
 shortest. A test over 10 s runs only when its own file changed. A test with no known time always runs. What is left
-out is named in `rust-selection.json` under `spared`, and the gate prints how many.
+out is named in `rust-selection.json` under `spared`, and the gate prints how many. The engine's tests have a limit of
+their own (below). A test the logs name but the tree no longer has takes none of the time.
 
 Those names go into nextest's filter, and the filter into one `bash -c` argument, which Linux caps at 128 KiB. The
 filter is kept to 96 KiB (`FILTER_BYTES`). Past that, the modules with the longest lists of names run none of their own
@@ -215,6 +216,31 @@ from its start, and its compilers could use none of that half.
 start all of them. A removed file that isn't Rust runs the tests that still name it, as a changed one does, because the
 compiler doesn't miss a file that is opened at run time. If nothing names it, `left` says so. CI runs every test on the landing's candidate and on every push to main, so a wrong skip
 fails there.
+
+## An engine change runs the engine tests that use it (ov-2124)
+
+`workflow_runtime` is one module of about 860 tests that call each other's code through `Runtime`. Until ov-2124 a
+change in it ran only its changed files' tests. ov-1787 changed `coding/` and `landing/`, broke a test in `wire/`, and
+turned main red for over an hour. Running all 860 takes about 275 s at 16 threads, so the check picks
+(`engine_users()` in `scripts/landing_area.py`):
+
+- **Who uses a change.** An engine module uses another when it names it, when it has the name of a `pub` item only that
+  one declares (methods of `Runtime` are called without their module's name), or when it is inside it. Users of users
+  count too, one step further away.
+- **How much runs.** Up to 1,100 s of test time one after another (`ENGINE_SECONDS`), about 75 s at 16 threads. The changed
+  files' tests come first, then the nearest modules. Modules as near get equal shares, so most run whole and the few
+  with minutes of tests lose their longest.
+
+What it can still miss, and CI then finds:
+
+- **A test over 10 s** outside the changed files, and what is past the limit. `spared` names each.
+- **A module where no use is seen**: through a macro, a trait impl, a name two modules declare, or a file opened at run
+  time. `left` names those that have tests.
+- **A change to a test file alone** runs that file and what uses it, as before.
+- **An engine change that breaks a test outside the engine**, unless that module names the changed one.
+
+After a move or rename no test has a time under its new name, so one check runs all it picks: up to 275 s. A second
+gate at the same time halves the threads. Numbers, and how to repeat them: reports/ov-2124/README.md.
 
 ## What moved to CI after landing
 

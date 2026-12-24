@@ -36,6 +36,12 @@ DEPENDENTS = 8
 # fewest. A test over LONG_SECONDS runs only for its own file: one of 45 s ran for every change that named its module.
 # The rest is CI's.
 TEST_SECONDS, LONG_SECONDS, RECENT_DAYS = 120, 10, 14
+# The engine is one module with 860 tests that drive each other's code through Runtime, so its changed files' own tests
+# miss most of what a change breaks (ov-2124: a change in coding/ broke a test in wire/, and main went red). A change in
+# it also runs the tests of the engine modules that use the changed ones, nearest first, for up to ENGINE_SECONDS one
+# after another: about 75 s at the gate's usual 16 threads. All of them take 4,100 s, or 275 s at 16.
+ENGINE = {"farcooler-daemon": "workflow_runtime"}
+ENGINE_SECONDS = 1100
 # Linux takes at most 128 KiB in one argument, and the filter is in one (`bash -c <the step>`): the names over_budget()
 # leaves out came to 248 KB for a change to every file. The rest of the step is under 3 KB.
 FILTER_BYTES = 96 << 10
@@ -71,11 +77,48 @@ def _names(module):
     return re.compile(rf"\b{name}::|^\s*(?:pub\s+)?use\s[^;]*\b{name}\b", re.M)
 
 
+ITEM = re.compile(r"^\s*pub(?:\([^)]*\))?\s+(?:async\s+|const\s+|unsafe\s+)*"
+                  r"(?:fn|struct|enum|trait|type|const|static)\s+(\w+)", re.M)
+
+
+def engine_users(texts, engine, changed):
+    """{module: steps} for the modules of `engine` that use a `changed` one, itself 0 steps away.
+
+    One module uses another when it names it (`review_agent::x`), when it has the name of something only that one
+    declares `pub` (a method of Runtime is called without its module's name), or when it is written inside it. A name
+    that two modules declare says nothing, so it is not followed. Macros, trait impls and what a file opened at run time
+    ties together are not seen."""
+    code = {m: re.sub(r"//.*", "", text) for m, text in texts.items() if m == engine or m.startswith(engine + "::")}
+    declared = {}
+    for module, text in code.items():
+        for name in ITEM.findall(text):
+            declared.setdefault(name, set()).add(module)
+    owner = {name: next(iter(modules)) for name, modules in declared.items() if len(modules) == 1}
+    # A module's last name can be an ordinary word (`tests`), so it has to stand where a path does.
+    named = {m: _names(m) for m in code if m.rpartition("::")[2] not in ("tests", engine)}
+    users = {}
+    for module, text in code.items():
+        words = set(re.findall(r"\w+", text))
+        used = {owner[word] for word in words & owner.keys()} | {module.rpartition("::")[0]}
+        used |= {m for m, names in named.items() if m.rpartition("::")[2] in words and names.search(text)}
+        for other in used - {module}:
+            users.setdefault(other, set()).add(module)
+    steps = {module: 0 for module in changed if module in code}
+    queue = list(steps)
+    for module in queue:
+        for user in sorted(users.get(module, ())):
+            if user not in steps:
+                steps[user] = steps[module] + 1
+                queue.append(user)
+    return steps
+
+
 def test_times(repo, package):
     """{(test's name, whether it is an integration test): seconds}: `package`'s tests in recent landing checks.
 
     Read from the logs the engine keeps beside its landing trees (output-wf1-*/rust-*.log), the newest time of each.
-    Nothing is written: a test left out for RECENT_DAYS has no time, so it runs and is timed again."""
+    Nothing is written: a test left out for RECENT_DAYS has no time, so it runs and is timed again. An engine test keeps
+    its last time however old: some 200 are left out of most checks, and would all come back on one day."""
     times, oldest = {}, time.time() - RECENT_DAYS * 86400
     if not TREE.fullmatch(Path(repo).resolve().name):
         return times  # not a landing tree: there are no logs to read
@@ -85,23 +128,34 @@ def test_times(repo, package):
             logs.append((log.stat().st_mtime, log))
         except OSError:
             continue  # the engine removed it meanwhile
-    for _, log in sorted(entry for entry in logs if entry[0] > oldest):
+    engine = ENGINE.get(package, "") + "::"
+    for when, log in sorted(logs):
         try:
             text = log.read_text(errors="replace")
         except OSError:
             continue
         for seconds, binary, name in PASSED.findall(text):
-            if binary in (package, f"{package}::it"):
+            if binary in (package, f"{package}::it") and (when > oldest or name.startswith(engine)):
                 times[name, binary != package] = float(seconds)
     return times
 
 
-def over_budget(times, own, reached):
-    """The tests left to CI, of those `own` and `reached` say are chosen. A test with no known time always runs."""
-    left, total = set(), 0.0
-    chosen = [(not own(*test), seconds, test) for test, seconds in times.items() if own(*test) or reached(*test)]
-    for far, seconds, test in sorted(chosen):
-        if (far and seconds > LONG_SECONDS) or total + seconds > TEST_SECONDS:
+def over_budget(times, steps, limit, module=None):
+    """The tests left to CI, when the chosen ones may take `limit` seconds in all. A test with no known time always runs.
+
+    `steps` says how far a test is from the change: 0 in a changed file, None when it isn't chosen. The nearest come
+    first, and of those the shortest. With `module`, which names a test's module, the modules as near get equal shares
+    of the time instead: one with little to run then runs whole, whatever its tests took last time, and the few with
+    minutes of tests lose their longest."""
+    left, total, shares = set(), 0.0, {}
+    chosen = []
+    for seconds, test in sorted((seconds, test) for test, seconds in times.items()):
+        if (far := steps(*test)) is not None:
+            place = module(test[0]) if module else test
+            shares[place] = shares.get(place, 0.0) + seconds
+            chosen.append((far, shares[place], seconds, test))
+    for far, _, seconds, test in sorted(chosen):
+        if (far and seconds > LONG_SECONDS) or total + seconds > limit:
             left.add(test)
         else:
             total += seconds
@@ -142,9 +196,10 @@ def select(repo, package, changes, times=None):
 
     {"targets": [...], "filter": str, "modules": [...], "tests": [...], "left": [...], "spared": [...]}. Runs the tests in each
     changed file; under a changed module, or beside it by name (`x_tests` for `x`); in the few modules and
-    integration tests that name it; and SMOKE. Less what over_budget() leaves out, by `times` (test_times); `spared`
-    names those. `left` says what else was found and left to CI. A changed file this can't place (a manifest, a build script, a
-    fixture nothing here includes by name) selects nothing by itself: it ran all 4,400 tests, for 340 s (ov-1892).
+    integration tests that name it; for a change in the ENGINE, in the engine modules that use it; and SMOKE. Less what
+    over_budget() leaves out, by `times` (test_times); `spared` names those. `left` says what else was found and left to CI. A
+    changed file this can't place (a manifest, a build script, a fixture nothing here includes by name) selects nothing
+    by itself: it ran all 4,400 tests, for 340 s (ov-1892).
     The check still compiles and lints everything, and CI runs every test before the landing reaches main.
     """
     root = Path(repo) / CRATES[package]
@@ -195,6 +250,9 @@ def select(repo, package, changes, times=None):
         else:
             unplaced(path)
     changed.discard("")  # lib.rs holds declarations, not tests
+    engine = ENGINE.get(package, "")
+    steps = engine_users(texts, engine, changed)
+    inside_engine = lambda module: bool(steps) and (module == engine or module.startswith(engine + "::"))
     whole, own = set(), set()
     for module in changed:
         subtree = [m for m in texts if m == module or m.startswith(module + "::")]
@@ -203,6 +261,8 @@ def select(repo, package, changes, times=None):
             whole.add(module)
         else:
             own.add(module)
+            if module == engine:
+                continue  # steps has what uses it
             left.append(f"{module}: {number} tests below it, over {SUBTREE_TESTS}; only its changed files' run")
         parent, _, name = module.rpartition("::")
         beside = re.compile(rf"^{re.escape(parent + '::' if parent else '')}{re.escape(name)}_(?:\w+_)?tests$")
@@ -210,7 +270,8 @@ def select(repo, package, changes, times=None):
         if name in ("tests", "mod") or name.endswith("_tests"):
             continue
         names = _names(module)
-        users = {m for m, text in texts.items() if counts[m] and name in text and m not in subtree and names.search(text)}
+        users = {m for m, text in texts.items() if counts[m] and name in text and m not in subtree
+                 and not (inside_engine(module) and inside_engine(m)) and names.search(text)}
         if len(users) <= DEPENDENTS:
             own |= users
         else:
@@ -222,6 +283,13 @@ def select(repo, package, changes, times=None):
                 tests |= users
             else:
                 left.append(f"{module}: used by {len(users)} integration tests, over {DEPENDENTS}")
+    if steps:
+        for module in texts:  # beside a changed one by name, or a user of a changed module outside the engine
+            if inside_engine(module) and (module in own or any(module == w or module.startswith(w + "::") for w in whole)):
+                steps.setdefault(module, 1)
+        own |= {m for m in steps if counts[m]}
+        if apart := sorted(m for m in texts if inside_engine(m) and counts[m] and m not in steps):
+            left.append(f"{engine}: nothing seen in these uses the change: {', '.join(apart)}")
     whole = {m for m in whole if not any(m.startswith(other + "::") for other in whole)}
     own = {m for m in own if not any(m == other or m.startswith(other + "::") for other in whole)}
     chosen = sorted(tests & set(integration))
@@ -231,12 +299,29 @@ def select(repo, package, changes, times=None):
         while test and test not in texts:
             test = test.rpartition("::")[0]
         return test
+    # The logs also name tests since moved, renamed or deleted, and those would use up the limits: 885 of the engine's
+    # did after its modules moved (ov-1996).
+    words = {}
+    def exists(test, apart):
+        text, place = (integration, test.split("::")[0]) if apart else (texts, home(test))
+        if (place, apart) not in words:
+            words[place, apart] = set(re.findall(r"\w+", text.get(place, "")))
+        return test.rpartition("::")[2] in words[place, apart]
+    times = {test: seconds for test, seconds in (times or {}).items() if exists(*test)}
     def of_changed(test, apart):
         return test.split("::")[0] in ours & set(chosen) if apart else home(test) in changed
+    def of_engine(test, apart):
+        return not apart and inside_engine(home(test))
     def of_reached(test, apart):
         return test.split("::")[0] in chosen if apart else (
             home(test) in own or any(test.startswith(f"{m}::") for m in whole))
-    spared = over_budget(times or {}, of_changed, of_reached)
+    def near(test, apart):
+        if of_engine(test, apart):
+            return None
+        return 0 if of_changed(test, apart) else 1 if of_reached(test, apart) else None
+    def near_engine(test, apart):
+        return steps.get(home(test)) if of_engine(test, apart) else None
+    spared = over_budget(times, near, TEST_SECONDS) | over_budget(times, near_engine, ENGINE_SECONDS, home)
     terms = [f"test(/^{m}::/)" for m in sorted(whole)]
     for module in sorted(own):
         children = sorted(m[len(module) + 2:] for m in texts
@@ -253,7 +338,7 @@ def select(repo, package, changes, times=None):
     units, apart, dropped = without(spared, FILTER_BYTES - len(expression("", "")), SMOKE.get(package, ()))
     for module, integration in sorted(dropped):
         left.append(f"{module}: none of its own tests run, because the filter was over {FILTER_BYTES} bytes")
-    spared |= {test for test in times or {} if (test[0].rpartition("::")[0], test[1]) in dropped
+    spared |= {test for test in times if (test[0].rpartition("::")[0], test[1]) in dropped
                and (of_changed(*test) or of_reached(*test))}
     return {"targets": targets, "filter": expression(units, apart), "modules": sorted(whole | own),
             "tests": chosen, "left": sorted(left), "spared": sorted(test for test, _ in spared)}
