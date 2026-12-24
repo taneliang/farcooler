@@ -106,13 +106,14 @@ The frame renders on the route, the width, the pane's mode and the palette. A li
 
 ## A ticket's page
 
-`services/native/src/shared/Ticket.tsx` (ov-1757, one screen for the web and the app since ov-2072) draws one ticket and the agent on it, with every word from the core's `glacier_ticket`. It reads three topics, each only on its own event:
+`services/native/src/shared/Ticket.tsx` (ov-1757, one screen for the web and the app since ov-2072) draws one ticket and the agent on it, with every word from the core's `glacier_ticket`. It reads four topics, each only on its own event:
 
 | Topic | Holds | Read |
 |---|---|---|
 | `ticket:<id>` | One `page` entity (head, tabs, Brief) and the newest 50 `note`s | On open and on `task_changed` for this ticket. Older notes come 100 at a time through `older`, and a re-read of the newest keeps them (`keepOlder`) |
 | `thread:<terminal>` | The agent's rows, as the orchestrator's thread has them | Open whatever the tab, so switching tabs reads nothing |
 | `changed:<id>:<worktree>` | How many files it changes | Apart from the page, for git can be slow |
+| `agents:<workspace>` | The ticket's own workspace's agents, its own among them | Whatever workspace the app is on (ov-2114); the web's frame has the same one open already. Until it is live the Terminal tab says the agents haven't been read, and offers no Start agent |
 
 - **Activity** is one virtualized list of lines (`VirtualList`; a `FlatList` in the app), worked out by `select/ticket.ts`: rows and notes in the order they happened, then the open questions. The two histories reach back to different times, so lines older than the nearer one's start are held back until it has been paged past them. History only ever arrives above what is drawn.
 - **Terminal** is made when its tab opens and disposed when it closes. The page asks for the pane's width meanwhile (`holdPane`), so the pane is its rail, and leaving gives it back.

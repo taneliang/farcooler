@@ -1,0 +1,205 @@
+/// A ticket of a second workspace, opened from Needs you while the app is on
+/// the first (ov-2114), for ticket-agent.test.mjs. The app's own Needs you and
+/// ticket screens over a runner in memory with two workspaces, each with its
+/// own Agents list, which can be kept back as a slow read of it would be.
+
+import { NavigationContainer } from '@react-navigation/native'
+import { createNativeStackNavigator } from '@react-navigation/native-stack'
+import { Component, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { View } from 'react-native'
+import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-area-context'
+
+import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
+import { topicKey, type Changes, type Message, type Topic } from '@farcooler/glacier-core/protocol/messages'
+import { GlacierContext, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { readRules } from '../../src/core/terminal-rules'
+import { nativeGlacier } from '../../src/glacier'
+import { fixturePages } from '../../src/runner/fixture-pages'
+import { needsKit } from '../../src/screens/needs-kit'
+import { TicketScreen } from '../../src/screens/TicketScreen'
+import { Needs } from '../../src/shared/Needs'
+
+const MAIN = 'main'
+const SIDE = 'side'
+const nothing = (): void => {}
+
+const needsWords = { title: 'Needs you', label: 'Waiting on you', empty: '', opening: '', reply: 'Reply…', replyLabel: '', send: '', cancel: '', openTicket: '', onGitHub: '', refused: '', gone: '', keys: '', ages: { now: 'now', m: '{n}m', h: '{n}h', d: '{n}d' } } as never
+/// Stand-ins for the core's words (crates/client glacier_ticket.rs), each told from the others.
+const words = {
+  tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: 'Nothing yet', message: 'Message {key}', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '',
+  terminal: { none: 'NO AGENT', unread: 'AGENTS NOT READ', unsent: 'NOT SENT: NO CONNECTION', bar: 'tmux · {key} · {columns} × {rows}', typing: 'Typing' },
+  copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
+} as never
+const thread = { thread: 'Thread', composer: '', send: '', stop: '', refused: {}, firstRun: { asks: [] } } as never
+const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
+
+/// A runner whose topics can each be kept from answering.
+class Runner extends MemoryRunner {
+  private readonly kept = new Map<string, (() => void)[]>()
+  keep(topic: Topic): void { this.kept.set(topicKey(topic), []) }
+  answer(topic: Topic): void {
+    const waiting = this.kept.get(topicKey(topic)) ?? []
+    this.kept.delete(topicKey(topic))
+    waiting.forEach(open => open())
+  }
+  open(topic: Topic, cursor: string | null, deliver: (message: Message) => void): () => void {
+    const waiting = this.kept.get(topicKey(topic))
+    if (!waiting) return super.open(topic, cursor, deliver)
+    let close: (() => void) | null = null
+    let over = false
+    waiting.push(() => { if (!over) close = super.open(topic, cursor, deliver) })
+    return () => { over = true; close?.() }
+  }
+}
+
+const TABS = [{ id: 'activity', label: 'Activity' }, { id: 'terminal', label: 'Terminal' }, { id: 'brief', label: 'Brief' }]
+const start = { label: 'Start agent', agent: 'Agent', agents: [{ id: 'claude', label: 'Claude Code' }, { id: 'codex', label: 'Codex' }] }
+const ticket = (id: string, workspace: string): object => ({ id, v: 1, key: id, title: `The ticket ${id}`, workspace, glyph: 'run', state: 'In progress', live: true, control: true, tabs: TABS, brief: [], start })
+const agent = (id: string, workspace: string, on: string): object => ({ id, v: 1, terminal: `term-${id}`, label: `Agent ${id}`, glyph: 'run', rank: 1, workspace, ticket: on, doing: `Building ${on}` })
+const need = (rank: number, task: string, workspace: string): object => ({
+  id: `n-${task}`, v: 1, kind: 'decision', runner: '', rank, key: task, title: `Which way, ${task}?`, about: 'Decision', body: 'Which way?', ticket: task, task, ticketTitle: `The ticket ${task}`,
+  since: 0, workspace, text: 'Which way?', counted: true, glyph: 'ask', answers: [],
+})
+
+function makeRunner(): Runner {
+  const runner = new Runner()
+  const push = (topic: Topic, changes: object): void => runner.push(topic, changes as Changes)
+  push({ kind: 'needs' }, { need: { put: [need(0, 'sd-1', SIDE), need(1, 'sd-2', SIDE), need(2, 'mn-1', MAIN)] } })
+  push({ kind: 'agents', workspace: MAIN }, { agent: { put: [agent('m', MAIN, 'mn-1')] } })
+  push({ kind: 'agents', workspace: SIDE }, { agent: { put: [agent('s', SIDE, 'sd-1')] } })
+  push({ kind: 'ticket', id: 'sd-1' }, { page: { put: [ticket('sd-1', SIDE)] } })
+  push({ kind: 'ticket', id: 'sd-2' }, { page: { put: [ticket('sd-2', SIDE)] } })
+  push({ kind: 'ticket', id: 'mn-1' }, { page: { put: [ticket('mn-1', MAIN)] } })
+  return runner
+}
+
+const attached: string[] = []
+const clock = { read: () => 0, subscribe: () => nothing }
+const pages = fixturePages()
+const watched = { ...pages, ask: ((call, body) => {
+  if (call === 'pageAttach') attached.push((body as { terminal: string }).terminal)
+  return pages.ask(call, body)
+}) as typeof pages.ask }
+
+type Screens = { Needs: undefined; Ticket: { id: string; tab?: string; agent?: string } }
+const Stack = createNativeStackNavigator<Screens>()
+
+/// The app's two screens as App.tsx joins them, on the first workspace, whose agents the docked orchestrator reads.
+function App(): ReactNode {
+  useTopic({ kind: 'agents', workspace: MAIN })
+  return (
+    <NavigationContainer documentTitle={{ enabled: false }}>
+      <Stack.Navigator>
+        <Stack.Screen name="Needs">
+          {({ navigation }) => <Needs words={needsWords} kit={needsKit} clock={clock} canOpen={() => true} onTicket={need => { if (need.task) navigation.navigate('Ticket', { id: need.task }) }} onChanges={nothing} onTerminal={nothing} />}
+        </Stack.Screen>
+        <Stack.Screen name="Ticket">
+          {({ navigation, route: { params } }) => <TicketScreen ticket={params.id} workspace={MAIN} tab={params.tab ?? null} agent={params.agent ?? null}
+            onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })} words={words} thread={thread} rules={rules}
+            runner={watched} runnerName="the runner" narrow notTaken="" onKey={nothing} onReply={nothing} onAsks={nothing} onPrimary={nothing} />}
+        </Stack.Screen>
+      </Stack.Navigator>
+    </NavigationContainer>
+  )
+}
+
+let died: string | null = null
+class Died extends Component<{ children: ReactNode }> {
+  state = { gone: false }
+  static getDerivedStateFromError(): object { return { gone: true } }
+  componentDidCatch(e: Error): void { died = e.stack ?? e.message }
+  render(): ReactNode { return this.state.gone ? null : this.props.children }
+}
+
+const frame = { x: 0, y: 0, width: 390, height: 844 }
+const insets = { top: 0, right: 0, bottom: 0, left: 0 }
+const pause = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
+async function until(what: string, holds: () => unknown): Promise<void> {
+  for (const end = Date.now() + 8_000; Date.now() < end; await pause(20)) if (holds()) return
+  throw new Error(`never: ${what}; the page ${died ? `died of ${died}` : `says ${document.body.innerText}`}`)
+}
+
+/// Opens `ticket` from Needs you, on its Terminal tab, and hands `run` what to press and read.
+async function opened(id: string, prepare: (runner: Runner) => void, run: (at: { runner: Runner; press(name: string): void; says(text: string): boolean; seen(): object }) => Promise<void>): Promise<void> {
+  const runner = makeRunner()
+  prepare(runner)
+  const glacier = nativeGlacier(runner)
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  root.render(
+    <SafeAreaFrameContext.Provider value={frame}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}>
+      <View style={{ position: 'absolute', top: 0, left: 0, width: 390, height: 844 }}><Died><App /></Died></View>
+    </GlacierContext.Provider></SafeAreaInsetsContext.Provider></SafeAreaFrameContext.Provider>)
+  const says = (text: string): boolean => host.innerText.includes(text)
+  const find = (name: string): HTMLElement | undefined => [...host.querySelectorAll<HTMLElement>('[role="button"], [role="tab"], [role="radio"]')].find(n => (n.getAttribute('aria-label') ?? n.innerText).trim() === name)
+  const press = (name: string): void => { const at = find(name); if (!at) throw new Error(`no ${name}: ${host.innerText}`); at.click() }
+  const button = (name: string): string | null => { const at = find(name); return at ? (at.getAttribute('aria-disabled') === 'true' ? 'off' : 'on') : null }
+  const link = (): HTMLElement | undefined => [...host.querySelectorAll<HTMLElement>('*')].find(n => !n.children.length && n.textContent === `${id} · The ticket ${id}`)
+  try {
+    await until('Needs you', () => says(`Which way, ${id}?`))
+    if (!link()) [...host.querySelectorAll<HTMLElement>('*')].find(n => !n.children.length && n.textContent === `Which way, ${id}?`)!.click()
+    await until('its ticket link', link)
+    link()!.click()
+    await until('its page', () => find('Terminal'))
+    press('Terminal')
+    await pause(100)
+    await run({ runner, press, says, seen: () => ({
+      none: says('NO AGENT'), unread: says('AGENTS NOT READ'), start: button('Start agent'), unsent: says('NOT SENT: NO CONNECTION'), attached: [...attached],
+      doing: says(`Building ${id}`), bar: says(`tmux · ${id} ·`), codex: find('Codex')?.getAttribute('aria-checked') ?? null,
+    }) })
+  } finally {
+    root.unmount()
+    host.remove()
+    glacier.dispose()
+    attached.length = 0
+  }
+}
+
+const side: Topic = { kind: 'agents', workspace: SIDE }
+async function all(): Promise<object> {
+  const out: Record<string, object> = {}
+  await opened('sd-1', runner => runner.keep(side), async at => {
+    out.unread = at.seen()
+    at.runner.answer(side)
+    await until('its terminal', () => attached.length && at.says('tmux · sd-1 ·'))
+    out.read = at.seen()
+  })
+  await opened('mn-1', runner => runner.keep(side), async at => {
+    await until('its terminal', () => attached.length && at.says('tmux · mn-1 ·'))
+    out.first = at.seen()
+  })
+  await opened('sd-2', nothing, async at => {
+    await until('the offer', () => at.says('Start agent'))
+    out.offered = at.seen()
+    at.press('Codex')
+    // The transport's word when there is no connection (glacier-core's push.ts).
+    at.runner.onWrite = async () => { throw new Error('closed') }
+    at.press('Start agent')
+    await until('why it wasn’t sent', () => at.says('NOT SENT'))
+    out.unsent = at.seen()
+    at.runner.onWrite = async () => { throw new Error('The runner’s own reason.') }
+    at.press('Start agent')
+    await until('the runner’s reason', () => at.says('The runner’s own reason.'))
+    out.refused = { ...at.seen(), asked: at.runner.writes.at(-1) }
+    // The connection is replaced: every topic is read again.
+    at.runner.keep(side)
+    at.runner.reset(side)
+    await until('the agents read again', () => at.says('AGENTS NOT READ'))
+    out.again = at.seen()
+    at.runner.answer(side)
+    await until('the offer back', () => at.says('Start agent'))
+    out.back = at.seen()
+    at.runner.push({ kind: 'ticket', id: 'sd-2' }, { page: { put: [{ ...ticket('sd-2', SIDE), v: 2, start: { ...start, refused: 'This workspace’s workflow starts them.' } }] } } as Changes)
+    await until('why it is off', () => at.says('This workspace’s workflow starts them.'))
+    out.off = at.seen()
+    // One started, on its own workspace's list.
+    at.runner.push(side, { agent: { put: [agent('new', SIDE, 'sd-2')] } } as Changes)
+    await until('its terminal', () => attached.length && at.says('tmux · sd-2 ·'))
+    out.started = at.seen()
+  })
+  return out
+}
+
+const said = (type: string, data: object): void => (window as unknown as { __native(text: string): void }).__native(JSON.stringify({ type, data }))
+void all().then(runs => said('ran', { runs }), e => said('failed', { why: String(e?.stack ?? e) }))

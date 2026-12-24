@@ -39,7 +39,7 @@ import { shell, type ShellState } from '../../src/client/shell/store'
 
 const TICKET_WORDS: TicketDeps['words'] = {
   tabs: 'Tabs', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: 'Nothing yet', message: 'Message', note: 'Note', send: 'Send',
-  notSent: 'Not sent', retry: 'Retry', notAdded: 'Not added', refused: {}, output: 'Output', terminal: { none: 'None', bar: '{key}', typing: 'Typing' }, copied: 'Copied',
+  notSent: 'Not sent', retry: 'Retry', notAdded: 'Not added', refused: {}, output: 'Output', terminal: { none: 'None', unread: 'Unread', unsent: 'Unsent', bar: '{key}', typing: 'Typing' }, copied: 'Copied',
   menu: { worktree: 'Worktree', files: 'Files', rename: 'Rename', close: 'Close', copy: 'Copy link' },
   rename: { title: 'Rename', field: 'Name', save: 'Save' }, close: { title: 'Close', save: 'Close', body: '' }, done: 'Done', open: 'Open',
 }

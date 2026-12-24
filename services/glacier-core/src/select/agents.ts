@@ -3,6 +3,7 @@
 /// selects its own agent, so one agent changing renders one row.
 
 import type { Entity } from '../protocol/messages'
+import { topicKey } from '../protocol/messages'
 import type { Launch, State } from '../store/store'
 
 /// Whether an agent's row is `workspace`'s: it names it, or names none. A workspace left a moment ago keeps its topic
@@ -80,6 +81,10 @@ export const agentOfTicket = (ticket: string | null, asked: string | null = null
   }
   return best?.id ?? null
 }
+
+/// Whether `workspace`'s agents are read and up to date: until then, none on a ticket says nothing about it.
+export const agentsRead = (workspace: string | null) => (state: State): boolean =>
+  workspace !== null && state.topics[topicKey({ kind: 'agents', workspace })]?.status === 'live'
 
 /// `workspace`'s orchestrator seat, while nothing runs in it.
 export const seatOf = (workspace: string) => (state: State): Entity<'seat'> | undefined => state.server.seat.byId.get(workspace)

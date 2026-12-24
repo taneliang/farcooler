@@ -304,6 +304,8 @@ pub fn failure(word: &str, code: &str, what: &str) -> &'static str {
         (_, _, reason @ ("writer_busy" | "writer_taken_over" | "writer_available")) =>
             farcooler_core::error::sentence(reason).unwrap_or_default(),
         (_, _, "terminal_state_unknown" | "terminal_state_changed") => "The terminal’s state changed. Refresh it before trying again.",
+        (_, "tmux-unavailable", _) => "The runner can’t open a terminal: tmux isn’t installed there, or isn’t running.",
+        (_, "tmux-timed-out", _) => "tmux on the runner didn’t answer in time. Check whether the terminal opened before trying again.",
         ("writer_keys_refused", _, _) => "Keys typed while waiting for terminal input were not sent.",
         // Never sent: the page had no link, or another command still out.
         ("not_connected", _, _) => "Not sent. There’s no connection to the runner. Try again once it reconnects.",

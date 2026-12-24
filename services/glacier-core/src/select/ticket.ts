@@ -105,7 +105,8 @@ export interface TicketWords {
   refused: Readonly<Record<string, string>>
   /// What a call answered, when its line is open.
   output: string
-  terminal: { none: string; bar: string; typing: string }
+  /// `none` once the agents are read, `unread` until then; `unsent` for a start or restart made with no connection.
+  terminal: { none: string; unread: string; unsent: string; bar: string; typing: string }
   /// A terminal's own page (an agent with no ticket): its tabs, its Activity before the first read and with no rows, and its composer.
   terminalPage: { activity: string; terminal: string; loading: string; empty: string; message: string; tabs: string; log: string; typingShell: string; bar: string }
   copied: string

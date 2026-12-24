@@ -12,8 +12,11 @@
 /// - A ticket can have several agents. Everything here (the thread, the
 ///   Terminal tab, the composer, Stop, Rename, Close, Restart) is about one:
 ///   the one asked for (`agent`), else the newest (`agentOfTicket`).
+/// - Its agent is in the Agents list of the ticket's own workspace, whatever
+///   one the app is on (ov-2114), so the page reads that list itself.
 /// - With no agent on it, the Terminal tab offers to start one (ov-2033), and
-///   its terminal takes the offer's place there once it runs.
+///   its terminal takes the offer's place there once it runs. Until that list
+///   has been read the tab says so, and offers nothing.
 /// - Terminal and Changes are the caller's to draw (`terminal`, `changes`):
 ///   pages of the web's own, which the app embeds. A terminal is made when its
 ///   tab opens and gone when it closes, and this screen never touches one.
@@ -31,7 +34,7 @@ import { createElement, memo, useCallback, useEffect, useMemo, useRef, useState,
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import type { Entity, Press, Topic } from '@farcooler/glacier-core/protocol/messages'
-import { agentOf, agentOfTicket, glyphOf, launchOf } from '@farcooler/glacier-core/select/agents'
+import { agentOf, agentOfTicket, agentsRead, glyphOf, launchOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { useCompose, type Compose } from '@farcooler/glacier-core/select/compose'
@@ -40,7 +43,7 @@ import { BRIEF_BESIDE_MIN } from '@farcooler/glacier-core/select/layout'
 import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
 import { refusedOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
-import type { Refusal } from '@farcooler/glacier-core/store/store'
+import type { Launch, Refusal } from '@farcooler/glacier-core/store/store'
 import type { Beside, IconName } from './icons'
 import { look } from './look'
 import { box, lines, words as say } from './plain'
@@ -134,6 +137,8 @@ export interface TicketProps {
   /// The ticket, by id, and the runner it is on when that isn't the one in front.
   ticket: string
   runner?: string
+  /// The workspace the app is on, whose agents are read until the page names the ticket's own.
+  workspace: string | null
   /// The tab showing, by the core's id; null for Activity. `files` is Changes at its file browser.
   tab: string | null
   onTab(tab: string | null): void
@@ -187,6 +192,11 @@ export function Ticket(props: TicketProps): ReactNode {
   const topic = useMemo(() => ({ kind: 'ticket', id: ticket, ...(runner ? { runner } : {}) }) as const, [ticket, runner])
   useTopic(topic)
   const page = useSelector(useMemo(() => pageOf(ticket), [ticket]))
+  const home = runner ? null : page?.workspace ?? props.workspace
+  useTopic(home === null ? null : { kind: 'agents', workspace: home })
+  const read = useSelector(useMemo(() => agentsRead(home), [home]))
+  // Kept here: the offer goes while the agents are read again, and what was picked on it stays.
+  const [picked, pick] = useState<string | null>(null)
   const agentId = useSelector(useMemo(() => agentOfTicket(runner ? null : ticket, chosen), [ticket, runner, chosen]))
   const agent = useSelector(useMemo(() => agentOf(agentId ?? ''), [agentId]))
   const terminal = agent?.terminal ?? null
@@ -286,15 +296,16 @@ export function Ticket(props: TicketProps): ReactNode {
               <View {...look(s.body, { c: 'g-ticket-activity' })}>
                 <Activity key={terminal ?? ''} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age} kit={kit} s={s}
                   notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} onReply={props.onReply} places={page.tabs} onTab={onTab} onTerminal={props.onTerminal} />
-                {agent?.stopped && <Stopped agent={agent} kit={kit} s={s} />}
+                {agent?.stopped && <Stopped agent={agent} words={words} kit={kit} s={s} />}
                 {page.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} thread={props.thread} kit={kit} s={s} />}
               </View>
             </View>
           )}
           {tab === 'brief' && <Brief page={page} words={words} kit={kit} s={s} />}
           {tab === 'terminal' && (running ? props.terminal(agent, page)
-            : agent ? <Stopped agent={agent} kit={kit} s={s} />
-              : page.start ? <StartAgent ticket={ticket} start={page.start} line={words.terminal.none} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.none} s={s} />)}
+            : agent ? <Stopped agent={agent} words={words} kit={kit} s={s} />
+              : !read ? <Empty title={words.terminal.unread} s={s} />
+              : page.start ? <StartAgent ticket={ticket} start={page.start} picked={picked} pick={pick} words={words} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.none} s={s} />)}
           {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
         </View>
         {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} words={words} kit={kit} onClose={() => setDialog(null)} />}
@@ -382,10 +393,9 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
 /// No agent on the ticket: why its terminal isn't here, and Start agent with the one picked (ov-2033). It opens in the
 /// ticket's worktree, or in one the core makes and names for the ticket. In the app the choices are buttons too, so they
 /// have a row of their own and Start agent comes after them, filled: it holds the window's one primary while it can start.
-function StartAgent({ ticket, start, line, onPrimary, kit, s }: { ticket: string; start: NonNullable<Page['start']>; line: string; onPrimary?(held: boolean): void; kit: TicketKit; s: Styles }): ReactNode {
+function StartAgent({ ticket, start, picked, pick, words, onPrimary, kit, s }: { ticket: string; start: NonNullable<Page['start']>; picked: string | null; pick(agent: string): void; words: TicketWords; onPrimary?(held: boolean): void; kit: TicketKit; s: Styles }): ReactNode {
   const { actions } = useGlacier()
   const launch = useSelector(useMemo(() => launchOf(ticket), [ticket]))
-  const [picked, pick] = useState<string | null>(null)
   // With none to pick, the first still names itself: a value no option has draws an empty box.
   const agent = picked ?? (start.agents.find(each => !each.unavailable) ?? start.agents[0])?.id ?? ''
   const off = !!start.refused || !!launch?.sending
@@ -398,19 +408,24 @@ function StartAgent({ ticket, start, line, onPrimary, kit, s }: { ticket: string
   const go = <kit.Button key="go" primary={primary} label={start.label} disabled={off} loading={launch?.sending} onPress={() => void actions.startAgent(ticket, agent)} />
   const choices = <kit.Picker key="choices" label={start.agent} items={start.agents} value={agent} disabled={off} onChange={pick} />
   return (
-    <Seat line={line} why={start.refused} failed={launch?.failed} s={s}>
+    <Seat line={words.terminal.none} why={start.refused} failed={failedOf(launch, words)} s={s}>
       {WEB ? [go, choices] : [choices, go]}
     </Seat>
   )
 }
 
+/// Why a start or restart failed. The runner's refusals are sentences already; `closed` is the transport's own word for no
+/// connection to send it on.
+const failedOf = (launch: Launch | undefined, words: TicketWords): string | null =>
+  launch?.failed === 'closed' ? words.terminal.unsent : launch?.failed ?? null
+
 /// An agent that stopped: its state, and the one action that brings it back.
-function Stopped({ agent, kit, s }: { agent: Agent; kit: TicketKit; s: Styles }): ReactNode {
+function Stopped({ agent, words, kit, s }: { agent: Agent; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
   const { actions } = useGlacier()
   const launch = useSelector(useMemo(() => launchOf(agent.terminal), [agent.terminal]))
   const restart = agent.stopped?.restart
   return (
-    <Seat line={`${agent.label} · ${agent.stopped?.state}`} why={restart?.refused} failed={launch?.failed} s={s}>
+    <Seat line={`${agent.label} · ${agent.stopped?.state}`} why={restart?.refused} failed={failedOf(launch, words)} s={s}>
       {restart && <kit.Button label={restart.label} name={restart.name} disabled={!!restart.refused} loading={launch?.sending} onPress={() => void actions.restart(agent.terminal)} />}
     </Seat>
   )

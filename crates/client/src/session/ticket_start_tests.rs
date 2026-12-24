@@ -129,6 +129,16 @@ async fn a_board_with_a_workflow_and_a_shell_are_refused_before_anything_is_made
     assert_eq!(work_view::failure("refused", "resource-conflict", "engine_dispatch"), work_view::WORKFLOW_STARTS);
 }
 
+/// ov-2114: a start the runner can't make says why, not only that it failed.
+#[test]
+fn a_runner_with_no_tmux_is_named_as_the_reason() {
+    let said = |code: ErrorCode| work_view::failure("refused", farcooler_core::error::word(code), "");
+    let vague = said(ErrorCode::OperationFailed);
+    for code in [ErrorCode::TmuxUnavailable, ErrorCode::TmuxTimedOut] {
+        assert!(said(code) != vague && said(code).contains("tmux"), "{}", said(code));
+    }
+}
+
 #[test]
 fn a_worktree_is_named_for_its_ticket() {
     let name = work_view::ticket_worktree;

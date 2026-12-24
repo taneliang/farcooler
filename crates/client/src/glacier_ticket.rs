@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use typeshare::typeshare;
 
 use crate::glacier_shell::entity_of;
-use crate::work_view::{Preset, WORKFLOW_STARTS};
+use crate::work_view::{self, Preset, WORKFLOW_STARTS};
 
 /// A ticket's page (ov-1757), by the ticket's id: the head, the tabs and the
 /// Brief, in the core's words (`glacier_ticket::page`).
@@ -175,6 +175,10 @@ pub fn words() -> Value {
         "output": "Output",
         "terminal": {
             "none": "No agent is working on this ticket, so it has no terminal.",
+            // Before the Agents list its agent would be in has been read.
+            "unread": "The agents haven’t been read yet. If one is on this ticket, its terminal shows here.",
+            // A start or restart made with no connection, which the runner can't refuse in words.
+            "unsent": work_view::failure("not_connected", "", ""),
             "bar": "tmux · {key} · {columns} × {rows}", "typing": "Typing goes to the agent",
         },
         "terminalPage": { "activity": "Activity", "terminal": "Terminal", "loading": "Loading the conversation", "empty": "No messages yet. Send one below.", "message": "Message this agent", "tabs": "Views", "log": "What this agent did", "typingShell": "Typing goes to the shell", "bar": "tmux · {columns} × {rows}" },
@@ -501,6 +505,15 @@ mod tests {
             asked["task"]["status"] = json!(over);
             assert!(of(&asked).get("start").is_none(), "{over}");
         }
+    }
+
+    /// ov-2114: the page never says there is no agent before it knows, and says why a start couldn't be sent.
+    #[test]
+    fn the_terminal_tab_has_words_for_agents_not_read_and_a_start_not_sent() {
+        let said = words()["terminal"].clone();
+        assert_ne!(said["unread"], said["none"]);
+        assert!(said["unread"].as_str().unwrap().contains("haven’t been read"));
+        assert!(said["unsent"].as_str().unwrap().contains("no connection to the runner"), "{said}");
     }
 
     #[test]
