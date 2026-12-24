@@ -22,8 +22,15 @@ after(() => rmSync(scratch, { recursive: true, force: true }))
 const read = file => readFileSync(join(app, file), 'utf8')
 const write = (dir, file, text) => { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), text) }
 
+const sha1 = text => createHash('sha1').update(text).digest('hex')
+const PODFILE = "target 'FarCooler' do\nend\n"
+/// Podspecs as CocoaPods writes them, with Ruby's json since 2.8 and before it (ov-2164).
+const YOGA = '{\n  "name": "Yoga",\n  "dependencies": {\n    "React-Core-prebuilt": []\n  },\n  "xcconfig": {}\n}\n'
+const OLD_YOGA = YOGA.replace('[]', '[\n\n    ]').replace('{}', '{\n  }')
 const LOCK = `PODS:
   - ReachabilitySwift (5.2.4)
+  - Yoga (0.0.0):
+    - React-Core-prebuilt
 
 SPEC REPOS:
   trunk:
@@ -31,11 +38,13 @@ SPEC REPOS:
 
 SPEC CHECKSUMS:
   ReachabilitySwift: 32793e867593cfc1177f5d16491e3a197d2fccda
+  Yoga: ${sha1(YOGA)}
 
-PODFILE CHECKSUM: 806de07dbadb7a5dff305930985d096a400c8235
+PODFILE CHECKSUM: ${sha1(PODFILE)}
 
 COCOAPODS: 1.17.0
 `
+const SPEC = 'ios/Pods/Local Podspecs/Yoga.podspec.json'
 const SWIFT = 'ios/Pods/ReachabilitySwift/Sources/Reachability.swift'
 const HERMES = 'ios/Pods/hermes-engine-artifacts/hermes-ios-1-release.tar.gz'
 const EXPO = 'node_modules/expo-font/prebuilds/output/release/xcframeworks/ExpoFont.tar.gz'
@@ -47,8 +56,9 @@ function installed(name) {
   copyFileSync(join(app, 'scripts/pods.mjs'), join(dir, 'scripts/pods.mjs'))
   copyFileSync(join(app, 'test-build.js'), join(dir, 'test-build.js'))
   write(dir, 'Podfile.lock', LOCK)
-  write(dir, 'ios/Podfile', "target 'FarCooler'\n")
+  write(dir, 'ios/Podfile', PODFILE)
   write(dir, 'ios/Podfile.lock', LOCK)
+  write(dir, SPEC, YOGA)
   write(dir, SWIFT, 'public class Reachability {}\n')
   write(dir, HERMES, 'hermes')
   write(dir, 'ios/Pods/hermes-engine/destroot/hermesvm', 'debug hermes')
@@ -79,6 +89,8 @@ test('what is pinned passes, and one changed pin fails', () => {
   for (const [what, change, said] of [
     ["a pod's version", () => lock(l => l.replace('5.2.4', '5.2.3')), /not pinned: - ReachabilitySwift \(5\.2\.4\)/],
     ["a podspec's checksum", () => lock(l => l.replace('32793e', '32793f')), /not pinned: ReachabilitySwift: 32793e/],
+    ["a local podspec's checksum", () => lock(l => l.replace(sha1(YOGA), sha1('another'))), new RegExp(`not pinned: Yoga: ${sha1(YOGA)}`)],
+    ["the Podfile's checksum", () => lock(l => l.replace(sha1(PODFILE), sha1('another'))), new RegExp(`not pinned: PODFILE CHECKSUM: ${sha1(PODFILE)}`)],
     ["where a pod comes from", () => lock(l => l.replace('trunk:', 'elsewhere:')), /not pinned: trunk:/],
     ["React Native's archive", pin('archives', HERMES), /hermes-ios-1-release\.tar\.gz: pinned/],
     ["Expo's archive", pin('archives', EXPO), /ExpoFont\.tar\.gz: pinned/],
@@ -134,14 +146,91 @@ test('`install` gives CocoaPods the committed lock, and checks what it installed
   // The Mac's CocoaPods writes its own version there, which is no change to a pod.
   assert.ok(fine.said.includes(LOCK.replace('1.17.0', '9.9.9')))
 
+  // A test build's Podfile names another target, and CocoaPods gets that one's checksum.
+  const testPodfile = PODFILE.replace('FarCooler', 'FarCoolerTest')
+  write(dir, 'ios/Podfile', testPodfile)
   const test = install(':', { FC_TEST_BUILD: '1' })
   assert.equal(test.code, 0, test.said)
-  assert.doesNotMatch(test.said, /PODFILE CHECKSUM: 806de07/)
+  assert.ok(test.said.includes(`PODFILE CHECKSUM: ${sha1(testPodfile)}`))
+  // Anything else in it that changed is red here, before the real app's build is.
+  const more = `${testPodfile}pod 'More'\n`
+  write(dir, 'ios/Podfile', more)
+  const stale = install(`grep -q "PODFILE CHECKSUM: ${sha1(more)}" Podfile.lock || exit 1`, { FC_TEST_BUILD: '1' })
+  assert.equal(stale.code, 1)
+  assert.ok(stale.said.includes(`PODFILE CHECKSUM: pinned ${sha1(PODFILE)}, found ${sha1(more.replace('Test', ''))}`), stale.said)
+  write(dir, 'ios/Podfile', PODFILE)
 
   assert.notEqual(install('exit 1').code, 0)
   const swapped = install(`echo swapped > Pods/ReachabilitySwift/Sources/Reachability.swift`)
   assert.equal(swapped.code, 1)
   assert.match(swapped.said, /ReachabilitySwift: pinned/)
+})
+
+/// `pod install` as CocoaPods does it: writes Yoga's podspec, then refuses a lock
+/// with another checksum if it is --deployment, and writes its own if not.
+const cocoapods = yoga => `cat > "Pods/Local Podspecs/Yoga.podspec.json" <<'EOF'
+${yoga}EOF
+sum=${sha1(yoga)}
+case "$*" in *--deployment*) grep -q "Yoga: $sum" Podfile.lock || { echo refused; exit 1; };; esac
+sed "s/Yoga: [0-9a-f]*/Yoga: $sum/" Podfile.lock > new.lock; mv new.lock Podfile.lock`
+
+function realistic(name) {
+  const dir = installed(name)
+  const bin = join(scratch, `${name}-bin`)
+  write(bin, 'pod', '#!/bin/sh\n[ "$1" = --version ] && { echo 9.9.9; exit; }\necho "pod $*"; eval "$POD"\n')
+  chmodSync(join(bin, 'pod'), 0o755)
+  return { dir, run: (yoga, what = 'install', env = {}) => pods(dir, what, { PATH: `${bin}:${process.env.PATH}`, POD: cocoapods(yoga), ...env }) }
+}
+const installs = said => said.match(/^pod install.*$/gm)
+
+test('a podspec has one checksum, whichever Ruby wrote it', () => {
+  assert.notEqual(sha1(YOGA), sha1(OLD_YOGA))
+  const { dir, run } = realistic('ruby')
+  const now = run(YOGA)
+  assert.equal(now.code, 0, now.said)
+  assert.deepEqual(installs(now.said), ['pod install --deployment'])
+
+  rmSync(join(dir, SPEC))
+  const old = run(OLD_YOGA)
+  assert.equal(old.code, 0, old.said)
+  // Never without --deployment, so what isn't pinned is still refused.
+  assert.deepEqual(installs(old.said), ['pod install --deployment', 'pod install --deployment'])
+
+  // An older Ruby writes the same pins, too.
+  writeFileSync(join(dir, 'Podfile.lock'), 'another lock\n')
+  const pin = run(OLD_YOGA, 'pin', { POD: `mkdir -p "Pods/Local Podspecs"; cat > Podfile.lock <<'EOF'\n${LOCK}EOF\n${cocoapods(OLD_YOGA)}` })
+  assert.equal(pin.code, 0, pin.said)
+  assert.ok(readFileSync(join(dir, 'ios/Podfile.lock'), 'utf8').includes(sha1(OLD_YOGA)))
+  assert.equal(readFileSync(join(dir, 'Podfile.lock'), 'utf8'), LOCK)
+})
+
+test('a podspec that changed is refused by either Ruby, and the log has the pins that would fix it', () => {
+  const { dir, run } = realistic('refused')
+  const changed = text => text.replace('"Yoga"', '"Yoga2"')
+  const fault = `Yoga: pinned ${sha1(YOGA)}, found ${sha1(changed(YOGA))}`
+  for (const yoga of [YOGA, OLD_YOGA]) {
+    // The real app: said, and nothing installed without the pins.
+    const real = run(changed(yoga))
+    assert.equal(real.code, 1)
+    assert.ok(real.said.includes(fault), real.said)
+    assert.ok(installs(real.said).every(line => line.endsWith('--deployment')))
+  }
+  // A test build goes on, to say the rest as well: here a pod's files changed with it.
+  write(dir, 'ios/Podfile', PODFILE.replace('FarCooler', 'FarCoolerTest'))
+  write(dir, SWIFT, 'public class Reachability { let new = 1 }\n')
+  const test = run(changed(OLD_YOGA), 'install', { FC_TEST_BUILD: '1' })
+  assert.equal(test.code, 1)
+  assert.ok(test.said.includes(fault), test.said)
+  assert.equal(installs(test.said).at(-1), 'pod install')
+  assert.match(test.said, /ReachabilitySwift: pinned/)
+  // What it printed, applied, is the whole fix, for the real app as well.
+  const patch = test.said.slice(test.said.indexOf('--- a/services/native/Podfile.lock'))
+  const fixed = spawnSync('patch', ['-p3', '-d', dir], { input: patch, encoding: 'utf8' })
+  assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr + patch)
+  assert.doesNotMatch(patch, /9\.9\.9|FarCoolerTest/)
+  write(dir, 'ios/Podfile', PODFILE)
+  const after = run(changed(YOGA))
+  assert.equal(after.code, 0, after.said)
 })
 
 test('the committed pins are of the packages package-lock.json installs', () => {

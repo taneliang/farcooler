@@ -211,6 +211,14 @@ is code the app will run, and nothing after this asks where it came from.
     (cd android && GRADLE_USER_HOME=$(mktemp -d) ./gradlew --no-daemon --write-verification-metadata sha256 :app:assembleRelease)
     cp android/gradle/verification-metadata.xml gradle-verification.xml
 
+- **No Mac at hand?** Let `native.yml` run. When a pin is stale, "Prebuild and
+  install pods" fails and prints the change to `Podfile.lock` and `pods.json` as a
+  patch. Read it, then apply it. Take the timestamps off first if the log has them.
+- **A podspec's checksum depends on Ruby** (ov-2164). CocoaPods hashes the JSON it
+  writes of a podspec, and Ruby's `json` before 2.8 (Ruby 3.3 and older) writes an
+  empty list another way. The pins are of the newer way. `pods.mjs` translates, so
+  any Ruby writes and passes the same pins. Don't copy `ios/Podfile.lock` over by
+  hand: use `pods.mjs pin`.
 - **Run the whole Android build**, not `--dry-run`: some files are asked for only
   as a task starts. And with an empty Gradle folder, as above: Gradle leaves out
   some of what it already has.

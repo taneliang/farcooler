@@ -214,6 +214,7 @@ jobs:
             --certificate-common-name 'Far Cooler CI (throwaway)'
           npx expo prebuild --platform ios --clean --no-install
           # As TestFlight's build, so a pin left behind is red here first (ov-2146).
+          # Its log then has the change to the pins, as a patch (ov-2164).
           node scripts/pods.mjs install
           node scripts/lap.mjs prebuild
       - name: Build for the Simulator
