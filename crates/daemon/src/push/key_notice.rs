@@ -9,8 +9,8 @@
 //! device's line, from any route, and a browser's session key.
 //!
 //! The relay picks the words (`POST /v1/notify/key`): no text of the runner's
-//! crosses but the device's label, which it quotes the way it quotes a device
-//! label. It goes to every install on the account that paired this runner,
+//! crosses, not even the device's label (ov-2105), which the runner's own list
+//! of devices shows. It goes to every install on the account that paired this runner,
 //! whatever its notification settings. Best effort: the record is the
 //! runner's own list of devices, which every app shows.
 
@@ -51,8 +51,6 @@ pub struct KeyNotice {
     pub kind: &'static str,
     /// This notice's id, so a retry sends nothing new.
     pub event: String,
-    /// The device's label, as its line says.
-    pub label: String,
     /// This runner as a phone knows it (`Host.runner_id`), so a tap opens it.
     pub runner: String,
 }
@@ -81,22 +79,22 @@ fn recent() -> &'static Recent {
     RECENT.get_or_init(Recent::default)
 }
 
-/// The notice for `device`'s `added` labelled `label` on `runner`, at `at_ms`.
-pub fn notice(added: Added, label: &str, device: &str, runner: &str, at_ms: i64) -> KeyNotice {
+/// The notice for `device`'s `added` on `runner`, at `at_ms`.
+pub fn notice(added: Added, device: &str, runner: &str, at_ms: i64) -> KeyNotice {
     let mut hash = Sha256::new();
     for part in [added.word(), device, &at_ms.to_string()] {
         hash.update(part.as_bytes());
         hash.update([0]);
     }
     let event = hash.finalize()[..16].iter().map(|b| format!("{b:02x}")).collect();
-    KeyNotice { kind: added.word(), event, label: label.to_string(), runner: runner.to_string() }
+    KeyNotice { kind: added.word(), event, runner: runner.to_string() }
 }
 
-/// Push the owner that `device` added a key labelled `label`. Returns at
+/// Push the owner that `device` added a key. Returns at
 /// once: the push runs on its own task, and nothing waits for it. Nothing is
 /// sent from a runner that isn't paired, outside a runtime, or for the same
 /// device and kind within [`QUIET_MS`].
-pub fn tell_owner(svc: &Service, added: Added, label: &str, device: &str) {
+pub fn tell_owner(svc: &Service, added: Added, device: &str) {
     let Some(pairing) = Pairing::load_in(svc.root_dir()) else { return };
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
     let now = crate::step_up_rpc::now_ms();
@@ -104,7 +102,7 @@ pub fn tell_owner(svc: &Service, added: Added, label: &str, device: &str) {
         return;
     }
     let runner = crate::service::stable_host_id(svc.install_id()).to_string();
-    let body = notice(added, label, device, &runner, now);
+    let body = notice(added, device, &runner, now);
     tracing::info!(client = %device, kind = body.kind, "telling the owner a key was added");
     runtime.spawn(async move {
         let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().unwrap_or_default();

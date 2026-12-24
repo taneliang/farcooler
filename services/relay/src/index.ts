@@ -14,7 +14,7 @@
 
 import { record, type Metrics } from './analytics'
 import { withinRate } from './auth-limit'
-import { cut, quietAfterMs, ROW_RETENTION_MS, WORKSPACE_BUDGET } from './bounds'
+import { quietAfterMs, ROW_RETENTION_MS } from './bounds'
 import { listAccount, revokeOwned } from './account'
 import { accountWeb, ACCOUNT_WEB_PREFIX } from './account-web'
 import { ceremonyReply, sweepCeremonyReplies } from './ceremony-reply'
@@ -27,10 +27,8 @@ import { directory, DIRECTORY_PREFIX } from './directory'
 import { takeInventory } from './directory/inventory'
 import { grantKey, retireOldTokens, runnerAccount, runnerKey as directoryInstallKey, stampGrantKey } from './directory/runners'
 import { HEARTBEAT_BEAT_MAX, HEARTBEAT_INVENTORY_MAX, HEARTBEAT_READ_MAX, readLimited } from './heartbeat-body'
-import { keepsEvent } from './event-classes'
 import { notifyMember } from './member-notice'
 import { notifyKey } from './key-notice'
-import { leadPlan, storePlan } from './plan-glance'
 import { pulseTurns } from './pulse-turns'
 import { pruneSessionsSeen } from './session-prune'
 import { recordDailyActiveRunners } from './usage-counts'
@@ -40,13 +38,12 @@ import { configureAppPush, wakeOwner } from './app-push'
 import { type PasskeyConfig } from './sshsig'
 import { signOutEverywhere } from './signout'
 import {
-  sendPush,
   topicMismatch,
 } from './push'
 
 import { exchangeCode, refreshSession, logout } from './auth-routes'
 import { registerDevice, registerActivity, pairDaemon, installKey } from './device-routes'
-import { TOKEN_UNKNOWN, readFleet, rememberAsk, numeric } from './fleet'
+import { TOKEN_UNKNOWN, forgetWords, readFleet, rememberAsk, numeric } from './fleet'
 import { pushActivity, refreshCard, sweepQuiet, deliverActivity } from './cards'
 
 export type { Machine }
@@ -55,11 +52,11 @@ export type { Machine }
 /// Exported from the entry module because that is where Cloudflare looks.
 export { Signal } from './signal'
 
-export { cut, quietAfterMs, ROW_RETENTION_MS, WORKSPACE_BUDGET }
+export { quietAfterMs, ROW_RETENTION_MS }
 
 // What the route groups moved out of this file still answer to here (ov-1995).
 export { installKey, TOKEN_LIFETIME_MS } from './device-routes'
-export { STATE_BUDGET, ALERT_TITLE_BUDGET, ALERT_BODY_BUDGET, TRACE_ANCHOR_SLACK_S, quietOf, countsOf, traceAnchor, composeFleet, type AgentRow } from './fleet'
+export { STATE_BUDGET, TRACE_ANCHOR_SLACK_S, quietOf, countsOf, traceAnchor, composeFleet, type AgentRow } from './fleet'
 export { sweepQuiet } from './cards'
 
 export interface Env extends PasskeyConfig {
@@ -219,7 +216,7 @@ export default {
   /// See `sweepQuiet`.
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     await sweepQuiet(env)
-    await Promise.all([pruneSessionsSeen(env), sweepCeremonyReplies(env), recordDailyActiveRunners(env)])
+    await Promise.all([forgetWords(env), pruneSessionsSeen(env), sweepCeremonyReplies(env), recordDailyActiveRunners(env)])
   },
 }
 
@@ -232,32 +229,20 @@ export default {
 /// is worth exactly one thing — notifying the phone of the person it was stolen
 /// from.
 ///
-/// The body is deliberately thin, and thin means one composed line at a time:
-/// `subtitle` is the agent's question while it is blocked and its composed
-/// signal rung while it works, redacted and cut to a sidebar's width by the
-/// runner before it is sent. Never the transcript, never a command line, never
-/// raw output.
+/// The body has no words (ov-2105): what happened is a kind, a status or a
+/// class from a fixed list, ids and counts, and what it was about is `sealed`,
+/// which only the owner's devices open. A runner older than that sends a title,
+/// a subtitle and names beside them. They are not fields here, so nothing
+/// reads, keeps or logs them.
 ///
-/// It arrives repeatedly, which is newer than it looks. A `working` notice
-/// moves the live card for the whole length of a run — every ten seconds at
-/// most — where a run used to send about two notices in total. So the relay
-/// sees a slow drip of one agent's headline. That is still not something it
-/// holds: this route persists `version` and nothing else off the body,
-/// `install_cards` keeps delivery metadata, and the top-level catch refuses
-/// to log a body at all. The rule stands — the relay has no business holding a
-/// conversation's contents in transit — but it is a rule about a stream now,
-/// not about two lines.
+/// It arrives repeatedly: a `working` notice moves the live card for the whole
+/// length of a run, every ten seconds at most.
 ///
-/// `status` and `label` are the newest fields and, like every field added here,
-/// optional forever: a daemon built before them sends neither and gets exactly
-/// the behavior it always got, which is the alert push and nothing else.
+/// Every field is optional forever, so a runner of any age still works.
 export interface Notification {
-  title: string
-  subtitle?: string
   terminal?: string
   version?: string
   status?: string
-  label?: string
   /// Whether the turn behind a `done` ended badly. Forwarded to the
   /// notification service extension's mark, and stored on the agent's row so
   /// the card can draw it — see `failedOf` and migration 0018. Never decides
@@ -285,8 +270,7 @@ export interface Notification {
   /// is stated as one: see `rememberAgent`, and the columns migration 0008 adds.
   ///
   /// A count is not content. It says how MUCH happened and nothing about what,
-  /// which is strictly less than the composed line `subtitle` already carries
-  /// across this same wire.
+  /// which is why it may cross in the clear.
   ///
   /// **Absent is not zero, and this is the field that has to hold that line.** A
   /// worktree nobody has probed and one with no base to compare against have
@@ -321,9 +305,10 @@ export interface Notification {
   /// What this notice is. Absent on an agent notice, which is every notice a
   /// runner sent before the needs-you rollup and still the common one.
   ///
-  ///   - `"decision"`: a task entered Needs Decision. It alerts, carries the
-  ///     task's key in `task`, and has NO `terminal` — so it writes no roster
-  ///     row, since rows are one per `(account, terminal)`.
+  ///   - `"task"`: a ticket's notice (ov-94), of the class in `event`. It has no
+  ///     `terminal`, so it writes no roster row.
+  ///   - `"decision"`: the same news from a runner older than ov-94.
+  ///   - `"ask"`: a blocked pane's `ask` changed.
   ///   - `"count"`: `needsYou` and nothing else, sent when the runner's count
   ///     moved and no other notice carried it. It alerts nothing and moves the
   ///     card in place.
@@ -357,54 +342,30 @@ export interface Notification {
   /// still reads the right total; `totalOf` takes the MAX over runners.
   /// Absent from an older runner, whose whole `needsYou` is summed.
   prReviews?: number
-  /// The task a decision notice is about, by its key (`bil-7`). Forwarded to
-  /// the phone so a tap can open the task; never stored.
-  task?: string
-  /// The runner a decision's task is on, as a phone knows it
-  /// (`Host.runner_id`). Forwarded to the phone beside `task`, so a key that
-  /// is on two runners opens the right one; never stored.
-  runner?: string
-  /// The workspace the notice's agent or task belongs to, by name, or absent.
-  /// The alert's title already leads with it; this is for the card's rows.
-  workspace?: string
   /// The runner's install id: its `install-id` file, stable across re-pairing
   /// and distinct per runner even when every Mac is labeled "This Mac". Keys
   /// this token's needs-you count; see migration 0013. Absent from a daemon
   /// older than it, which is keyed by token and label as before.
   install?: string
-  /// The terminal's open hook ask: `{ id, tool?, until }`, the opaque
-  /// `hook-ask-` id, claude's tool name and the hold's end in Unix ms. On a
+  /// The terminal's open hook ask: `{ id, until }`, the opaque `hook-ask-` id
+  /// and the hold's end in Unix ms. On a
   /// `blocked` agent notice, and on a `kind: "ask"` notice, which says the
   /// ask changed while the agent stayed blocked. Absent means no ask is open.
   /// Never an option name or a command line. Validated by `askOf`; anything
   /// that fails is no ask, never a 400. See migration 0014.
   ask?: unknown
 
-  /// On a `kind: "task"` notice (ov-94): the id every platform replaces by,
-  /// `t:<runner id>:<task key>`, and the thread it files under. Anything not
-  /// matching `NOTICE_ID` is sent with no collapse id rather than refused.
-  noticeId?: unknown
   /// The task notice's class: `decision`, `review`, `blocked`, `done` or
-  /// `new`. Each device hears only the classes it kept on (`notify_events`).
-  /// A class this relay doesn't know alerts nobody.
+  /// `new`. A class this relay doesn't know wakes nobody.
   event?: unknown
-  /// How hard the alert interrupts: `time-sensitive`, `active` or `passive`.
-  /// Absent or unknown is the class's own default (`levelOf`).
-  level?: unknown
-  /// A task decision's answer options, for the notification's buttons. At
-  /// most three of at most forty characters; never on an agent's ask, whose
-  /// option names can be a command line.
-  options?: unknown
-  /// `false` on an agent notice whose task notice carries the alert: card
-  /// only, no banner. Absent or anything else alerts as before.
+  /// `false` on an agent notice whose task notice does the waking: card
+  /// only. Absent or anything else wakes as before.
   alert?: unknown
   /// What to wake browsers for, when no other field says: see `wakeFor`.
   web?: unknown
   /// What that wake is about, sealed to the owner's browsers (ov-1926):
   /// kept as `sealedOf` reads it, never readable here.
   sealed?: unknown
-  /// On a count notice (ov-310): each board with a plan. See `plan-glance.ts`.
-  plan?: unknown
 }
 
 export interface Device {
@@ -428,14 +389,6 @@ export const TASK_EVENTS = ['decision', 'review', 'blocked', 'done', 'new'] as c
 /// Done and New Task are off until someone turns them on.
 export const DEFAULT_TASK_EVENTS: readonly string[] = ['decision', 'review', 'blocked']
 
-/// The shape a notice id must have to become an `apns-collapse-id` (64 bytes
-/// at most) and an FCM tag.
-const NOTICE_ID = /^[A-Za-z0-9:._-]{1,64}$/
-
-/// The longest option a notification button carries, and how many.
-const OPTION_MAX = 40
-const OPTIONS_MAX = 3
-
 /// A registration's `notifyEvents` as the column stores it: the known classes
 /// it names, in canonical order, comma-joined. `''` for an empty list, which
 /// is every class off. NULL for anything that isn't a list, which the upsert
@@ -445,33 +398,9 @@ export function notifyEventsOf(raw: unknown): string | null {
   return TASK_EVENTS.filter(event => raw.includes(event)).join(',')
 }
 
-/// Whether `device` wants a task notice of class `event`.
-function wantsEvent(device: Device, event: string): boolean {
-  return keepsEvent(device.notify_events, event)
-}
-
 /// A known class, or undefined.
 function eventOf(raw: unknown): string | undefined {
   return typeof raw === 'string' && (TASK_EVENTS as readonly string[]).includes(raw) ? raw : undefined
-}
-
-/// The interruption level for a task notice: the daemon's word when it is one
-/// of the three, else the class's own default.
-function levelOf(raw: unknown, event: string | undefined): string {
-  if (raw === 'time-sensitive' || raw === 'active' || raw === 'passive') return raw
-  if (event === 'decision') return 'time-sensitive'
-  if (event === 'review' || event === 'blocked') return 'active'
-  return 'passive'
-}
-
-/// A decision's options as they may cross: strings of 1 to 40 characters, the
-/// first three. Anything else is dropped, not refused.
-function optionsOf(raw: unknown): string[] | undefined {
-  if (!Array.isArray(raw)) return undefined
-  const kept = raw
-    .filter((o): o is string => typeof o === 'string' && o.trim() !== '' && o.length <= OPTION_MAX)
-    .slice(0, OPTIONS_MAX)
-  return kept.length > 0 ? kept : undefined
 }
 
 /// The machine holding this token, or the response to send instead.
@@ -511,24 +440,15 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   const daemon = await requireDaemon(request, env)
   if (daemon instanceof Response) return daemon
 
-  const body = await request.json<Notification>()
-  // An agent notice or a decision is an alert, and an alert with no title is a
-  // banner iOS may draw blank. A count has nothing to say to a person, and a
-  // kind this relay has never heard of is not going to be shown to one.
+  const body = await bodyOf<Notification>(request)
+  if (!body) return json({ error: 'body' }, 400)
+  // A runner older than ov-2105 also sends the notice's words: a title, a
+  // subtitle, names, a decision's options, its boards. None of them is in
+  // `Notification`, so nothing below can read one; what the owner's devices
+  // say comes from `sealed`, or is the relay's own.
   const kind = typeof body.kind === 'string' ? body.kind : undefined
-  const alerts = kind === undefined || kind === 'decision' || kind === 'task'
-  if (alerts && !body.title) return json({ error: 'title' }, 400)
-  // A task notice's class, id, level and options (ov-94). Each is checked
-  // here and dropped when it fails, never refused: the daemon ships apart.
-  // A decision with no `event` is a runner older than ov-94, and alerts as it
-  // always has. Only `kind: "task"` is a task notice: the dual-sent decision
-  // that carried the notice's fields is no longer read (ov-108).
   const taskLike = kind === 'task'
   const event = taskLike ? eventOf(body.event) : undefined
-  const noticeId = taskLike && typeof body.noticeId === 'string' && NOTICE_ID.test(body.noticeId)
-    ? body.noticeId
-    : undefined
-  const options = event === 'decision' ? optionsOf(body.options) : undefined
 
   // A misconfigured deployment, said out loud rather than delivered as silence.
   //
@@ -607,30 +527,10 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
         .run()
     }
   }
-  const leadMoved = await storePlan(env.DB, daemon, install, body.plan)
 
-  const devices = await env.DB.prepare(
-    `SELECT platform, push_token, environment, live_activity_start_token, notify_on_done,
-            notify_events
-     FROM devices WHERE account_id = ?`,
-  )
-    .bind(daemon.account_id)
-    .all<Device>()
-
-  // A working state moves the card and nothing else — it may even create the
-  // card, but it never sends an alert push. The rule that a working agent must
-  // not buzz is unchanged; only the card is new — and an agent being busy is the
-  // normal case, so a banner for it is a banner people switch off, taking the
-  // blocked and done ones with it.
-  //
-  // `delivered` therefore stays 0 for a working notify, which the daemon treats
-  // as a success: the 200 is what it checks, not the count. The same is now true
-  // of a `done` notify where every device has opted out, and for the same
-  // reason — nothing is wrong, nobody wanted to hear it.
-  let delivered = 0
-  // `alert: false` is an agent notice whose task notice carries the banner
-  // (ov-94): the card below still moves, nothing buzzes. A task notice of a
-  // class this relay doesn't know buzzes nobody either.
+  // `alert: false` is an agent notice whose task notice does the waking (ov-94):
+  // the card below still moves. A task notice of a class this relay doesn't
+  // know wakes nobody either.
   const quiet = body.alert === false || (taskLike && event === undefined)
   // Sent beside the rest, and waited for at the end: the runner logs the result.
   const wake = wakeFor(body, kind, event, quiet)
@@ -638,76 +538,21 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   const sealed = sealedOf(body.sealed)
   let woken = wake && wakeOwner(env, daemon.account_id, wake, sealed, install).catch(() => null)
   if (woken) ctx?.waitUntil(woken)
-  if (alerts && body.status !== 'working' && !quiet) {
-    for (const device of devices.results ?? []) {
-      // "When an agent finishes or fails", off. Per device inside the loop and
-      // not per request outside it, because one account can hold devices that
-      // disagree: a phone that should stay quiet and a watch that should not.
-      //
-      // Only on `done`. A `blocked` agent has stopped and is waiting, which is
-      // the other toggle's business and the reason this product exists — reading
-      // this column on any other branch would take failures away from someone
-      // who only silenced the endings.
-      if (!taskLike && body.status === 'done' && device.notify_on_done === 0) continue
-      // A task notice goes only where its class is on.
-      if (taskLike && !wantsEvent(device, event!)) continue
-      const ok = await sendPush(
-        env,
-        device.platform,
-        device.push_token,
-        {
-          title: body.title,
-          subtitle: body.subtitle ?? '',
-          terminal: kind === 'task' ? '' : body.terminal ?? '',
-          status: kind === 'task' ? undefined : body.status,
-          label: body.label,
-          failed: body.failed,
-          kind,
-          task: typeof body.task === 'string' ? body.task.slice(0, 64) : undefined,
-          // A decision's, a task notice's and an agent's (ov-183), and only
-          // if it looks like a runner id: the heartbeat's own test, so a stray
-          // value is no id rather than a 400.
-          runner: typeof body.runner === 'string'
-            && /^[A-Za-z0-9-]{1,64}$/.test(body.runner)
-            ? body.runner.toLowerCase()
-            : undefined,
-          event,
-          noticeId,
-          level: taskLike ? levelOf(body.level, event) : undefined,
-          options,
-        },
-        device.environment,
-      )
-      if (ok) delivered += 1
-      await record(
-        env.METRICS,
-        env.ANALYTICS_SALT,
-        ok ? 'notification_sent' : 'notification_failed',
-        daemon.account_id,
-        { platform: device.platform, ok },
-      )
-    }
-  }
 
-  // The lock screen comes second, and never at the alert's expense.
-  //
-  // After the loop above so that a Live Activity push cannot delay or displace
-  // the alert, and swallowed so that a dead activity token cannot turn a
-  // notification that WAS delivered into a 500 — the daemon would retry it, and
-  // the user would be interrupted twice for one event.
-  //
-  // Every device, including one that just had its alert skipped. `done` is the
-  // only thing that has ever taken a live card down — see `watch.rs` — so a
-  // device that silenced the banner and kept the card would be left with a lock
-  // screen reading "Working" over an agent that stopped ten minutes ago. Skip
-  // the alert, never the card.
+  // The card comes second, and is swallowed: a dead activity token must not
+  // turn a wake that was delivered into a 500, which the daemon would retry.
   //
   // Only an agent notice is ABOUT an agent, so only one can write a row or
   // start a card. Every other kind changes the count and nothing else, and the
   // card, if one is up, is moved in place to say so — silently, because a
-  // decision's interruption is the alert above and a count has none.
+  // task's interruption is the wake above and a count has none.
   try {
     if (kind === undefined) {
+      const devices = await env.DB.prepare(
+        `SELECT platform, environment, live_activity_start_token FROM devices WHERE account_id = ?`,
+      )
+        .bind(daemon.account_id)
+        .all<Device>()
       await pushActivity(env, daemon, body, devices.results ?? [])
     } else if (taskLike) {
       // A task notice moves the card only when the count it brings is news:
@@ -729,7 +574,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
         await refreshCard(env, daemon.account_id, headline =>
           counted || headline.terminal === changed)
       }
-    } else if (kind !== 'count' || leadMoved || (needsYou !== null && needsYou !== told) || reviewsMoved) {
+    } else if (kind !== 'count' || (needsYou !== null && needsYou !== told) || reviewsMoved) {
       // A count that moved nothing the card shows pushes nothing (ov-310 M3).
       await refreshCard(env, daemon.account_id)
     }
@@ -751,7 +596,8 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
     .run()
 
   const web = await woken
-  return json(web ? { delivered, web } : { delivered })
+  // `delivered` counted the pushes that carried the runner's words (ov-2105).
+  return json(web ? { delivered: 0, web } : { delivered: 0 })
 }
 
 // MARK: - The runner heartbeat (ov-53)
@@ -821,7 +667,7 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
     // its own row alone.
     const named = await installKey(daemon.account_id, body.install)
     await env.DB.prepare(
-      `UPDATE daemons SET beat_every = NULL, plan = NULL, plan_at = NULL
+      `UPDATE daemons SET beat_every = NULL
        WHERE id = ?1 OR (account_id = ?2 AND install_id IS NOT NULL
          AND (install_id = ?3
               OR install_id = (SELECT install_id FROM daemons WHERE id = ?1)))`,
@@ -958,9 +804,7 @@ async function pulse(request: Request, env: Env): Promise<Response> {
     const held = newest.get(runner)
     if (!held || row.last_seen_at > held.last_seen_at) newest.set(runner, row)
   }
-  const plan = await leadPlan(env.DB, device.account_id, now)
   return json({
-    ...(plan ? { plan } : {}),
     turns: await pulseTurns(env.DB, device.account_id),
     runners: [...newest.values()]
       .sort((a, b) => a.label.localeCompare(b.label))
@@ -1057,7 +901,8 @@ async function retireActivities(request: Request, env: Env): Promise<Response> {
   const daemon = await requireDaemon(request, env)
   if (daemon instanceof Response) return daemon
 
-  const body = await request.json<{ terminals?: unknown }>()
+  const body = await bodyOf<{ terminals?: unknown }>(request)
+  if (!body) return json({ error: 'body' }, 400)
   // A 400 rather than a shrug, unlike the unknown `status` in `pushActivity`:
   // there is no forward-compatibility story to protect here, because a request
   // that names no terminals is asking for nothing at all.
@@ -1153,6 +998,14 @@ async function retireActivities(request: Request, env: Env): Promise<Response> {
 export { requireAccount, requireSession } from './session'
 
 export { visitorKey } from './auth-limit'
+
+/// A runner's body, or null for one that isn't a JSON object. The parser's own
+/// error quotes the text it choked on, and the error handler in `fetch` logs
+/// what reaches it, so that error stops here (ov-2105).
+async function bodyOf<T>(request: Request): Promise<T | null> {
+  const parsed = await request.json().catch(() => null)
+  return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as T : null
+}
 
 export async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))

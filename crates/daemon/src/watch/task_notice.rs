@@ -526,17 +526,10 @@ impl Watcher {
         });
         let outgoing = crate::push::Outgoing {
             kind: Some("task"),
-            title: &title,
-            subtitle: &composed.body,
-            task: Some(&task.key),
-            workspace: workspace.as_deref(),
             needs_you: count,
             reviews,
             pr_reviews: prs,
-            notice_id: Some(&id),
             event: Some(composed.class.event()),
-            level: Some(composed.class.level()),
-            options: &composed.options,
             alert,
             ..Default::default()
         };

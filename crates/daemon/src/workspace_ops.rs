@@ -139,8 +139,6 @@ pub fn rename(
         log_change(svc, caller, id, "", "rename", serde_json::json!({ "from": was, "to": workspace.name }));
     }
     watcher.announce_fleet_changed();
-    // The glance names the board (ov-310 review L3).
-    watcher.schedule_count_notice();
     pb_workspace(svc, &workspace, scope)
 }
 
@@ -269,7 +267,7 @@ pub fn delete(svc: &Service, watcher: &Watcher, id: Uuid) -> Result<pb::Empty> {
     svc.store.delete_workspace(id)?;
     crate::service::remove_orchestrator_settings(svc.root_dir(), id);
     watcher.announce_fleet_changed();
-    // A deleted board leaves the glance (ov-310 review L3).
+    // Its themes' asks leave the count.
     watcher.schedule_count_notice();
     Ok(pb::Empty {})
 }

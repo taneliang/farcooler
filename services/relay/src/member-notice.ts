@@ -106,6 +106,7 @@
 /// (a relay older than this route) and move on.
 
 import { json, requireDaemon, type Env } from './index'
+import { terminalOf } from './bounds'
 import { keepsEvent } from './event-classes'
 import { audit, withoutUnshown } from './directory/common'
 import { tellAccount } from './directory/notices'
@@ -144,9 +145,8 @@ export const MEMBER_NOTICE_BODY_MAX = 4 * 1024
 const ACCOUNT = /^[A-Za-z0-9_-]{1,128}$/
 const EVENT = /^[A-Za-z0-9:._-]{1,128}$/
 const RUNNER_ID = /^[A-Za-z0-9-]{1,64}$/
-/// A task's key (`bil-7`), and a pane's id (a UUID), as a Needs You tap opens them.
+/// A task's key (`bil-7`), as a Needs You tap opens it.
 const TASK_KEY = /^[A-Za-z0-9._-]{1,64}$/
-const TERMINAL_ID = /^[A-Za-z0-9-]{1,64}$/
 /// A Needs You push's classes: a device's switches it answers to.
 const NEEDS_YOU_CLASSES = ['decision', 'blocked', 'review']
 
@@ -260,7 +260,7 @@ export async function notifyMember(request: Request, env: Env, ctx?: ExecutionCo
     const [claimed] = await env.DB.batch([claim, prune])
     if ((claimed.meta.changes ?? 0) !== 1) return json({ ok: true, sent: await toldWithin(env, runner.id, account, now - every) })
     const task = typeof body.task === 'string' && TASK_KEY.test(body.task) ? body.task : undefined
-    const terminal = !task && typeof body.terminal === 'string' && TERMINAL_ID.test(body.terminal) ? body.terminal : undefined
+    const terminal = task ? undefined : terminalOf(body.terminal)
     const opens = task ? { task, event: needsClass } : terminal ? { terminal } : {}
     const sent = await tellAccount(env, account, needsYouNotice(runner.name), { kind, runner: phoneRunner, ...opens }, saved =>
       keepsEvent(saved, needsClass),

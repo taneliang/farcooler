@@ -395,10 +395,8 @@ is said, Apple sees only the fixed words, and nothing in `src/app-push.ts` reads
 any others. A runner that joined the account is told of in fixed words too
 (`CONNECTED`), without the name and place a browser is told. Beside the words
 Apple gets the wake's kind, the fingerprint of the phone's session key, and a
-hash that stands for the runner (`apns-collapse-id`). The
-runner still sends `/v1/notify` the retired apps' plain `title` and `subtitle`
-beside `sealed`, which is older than this and goes only to `devices`; registering
-a phone here deletes its row there. A push without a `sealed` entry for that
+hash that stands for the runner (`apns-collapse-id`). Registering a phone here
+deletes its row in `devices`, the retired apps' table. A push without a `sealed` entry for that
 phone says the fixed words, and `landed`, `main_red` and `resumed`, which would
 then say nothing, aren't sent to it.
 
@@ -420,12 +418,26 @@ then say nothing, aren't sent to it.
 The secrets are `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_TOPIC`.
 Only the owner sets them: `reports/ov-2075/README.md` has the steps from a phone.
 
+## What a runner's notice says
+
+`/v1/notify` has no words in it (ov-2105). It says what happened with a kind, a
+status or a class from a fixed list, with ids and counts, and what it was about
+is `sealed`, which only the owner's devices open. A runner older than that also
+sends the retired apps' plain `title`, `subtitle`, `label`, `workspace`, `task`,
+`options`, the `ask`'s tool and its boards (`plan`), and `/v1/notify/key` a
+`label`. The relay reads none of them, so it neither keeps, logs nor sends one,
+and it no longer alerts the retired apps for a runner's notice: their card still
+moves, in the relay's words. The cron empties the columns where earlier relays
+kept such words (`forgetWords`).
+
+**Deploy the relay before the runners it serves.** A relay older than ov-2105
+answers 400 to an agent or task notice with no `title`, and that wake is lost.
+
 ## Live Activities
 
-A `/v1/notify` that carries a `status` also drives the lock-screen card, on top
-of the alert. Three tokens are involved and none is interchangeable:
+A `/v1/notify` that carries a `status` also drives the retired apps' lock-screen
+card. Two tokens are involved and they aren't interchangeable:
 
-- the **device token**, for the alert;
 - the **push-to-start token**, one per app install, which is the only way to
   create a card while the app is not running — which is the whole point, since
   the agent blocks while the phone is in a pocket;
@@ -452,8 +464,7 @@ didn't (migration 0012 records whose row is whose). A machine silent for a day
 is purged from the sum, a revoked one is gone with its row, and re-pairing under
 the same label clears the old token's count. With no machine reporting, the card has no
 `needsYou` and the app counts `blocked` rows as before. Two notices carry no
-agent: `kind: "decision"` alerts and moves the card silently, and
-`kind: "count"` only moves the card. Neither writes a roster row or starts a
+agent, `kind: "task"` and `kind: "count"`, and move the card silently. Neither writes a roster row or starts a
 card.
 
 **A pull request counts once.** Runners signed in to one gh login are each asked
@@ -466,10 +477,8 @@ is exact when the runners share a login, and undercounts only when they don't an
 are asked about different pull requests. A daemon too old to send it is summed
 whole, as before.
 
-The alert is the guarantee and the card is the enhancement: an activity push
-that fails is logged and dropped, never allowed to cost anyone the
-notification. A daemon that sends no `status` gets the alert and nothing else,
-exactly as before.
+The wake is the guarantee and the card is the enhancement: an activity push
+that fails is logged and dropped, never allowed to cost anyone the wake.
 
 **Known hole.** A card the relay push-started has no update token until the
 person next opens the app, so between those two moments the relay cannot end it

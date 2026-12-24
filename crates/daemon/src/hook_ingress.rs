@@ -1054,8 +1054,6 @@ impl HookIngress {
         mut reader: BufReader<OwnedReadHalf>,
         mut write: OwnedWriteHalf,
     ) -> std::io::Result<()> {
-        // The tool's name rides on the lock screen's card ("Bash · Billing");
-        // `push::WireAsk` decides whether it may.
         let tool = hook.payload["tool_name"].as_str();
         let shape = AskShape::of(tool, &hook.payload["tool_input"]);
         let permission = shape.is_permission();

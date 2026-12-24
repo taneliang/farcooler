@@ -1,27 +1,19 @@
 //! Telling the phone that a pull request wants this runner's review (ov-315).
 //!
-//! It goes out as a task notice of class `review` (`kind: "task"`), so every
-//! relay and phone that already knows the class delivers it, each device
-//! only if it kept reviews on, and no relay change is needed. It has no task
-//! key, so a tap opens the app, not a card.
+//! It goes out as a task notice of class `review` (`kind: "task"`), which
+//! wakes the owner's browsers and phones.
 //!
-//! **What crosses.** A fixed title, and a body that counts: "A pull request
-//! wants your review", or "3 pull requests want your review". Never a
-//! repository, a PR's title or body, a number, a URL or a login: the relay
-//! never sees a repository (`services/relay/README.md`). The notice id is
-//! `t:pr-review` on every runner: the request belongs to the login, not to a
-//! runner, and two of an owner's runners read the same ones, so a newer notice
-//! from either replaces the older one on every device instead of stacking. It
-//! keeps the `t:` prefix because every app reads a thread that begins with one
-//! as "not a terminal" (`Destination`); another prefix would be read as a
-//! pane's id.
+//! **What crosses.** The class and the counts, as on every notice. What the
+//! request is about goes sealed, from the needs-you list
+//! (`web_wake::line_of`). The relay never sees a repository, a pull request's
+//! title, a number, a URL or a login (`services/relay/README.md`).
 
 use super::Watcher;
 
-/// The notice's title: the same on every notice.
-pub(crate) const TITLE: &str = "Review Requested";
-/// The notice's id, the same on every runner. Short enough for any collapse id.
-pub(crate) const NOTICE_ID: &str = "t:pr-review";
+/// What the notice is called where a test reads it: the same on every notice.
+const TITLE: &str = "Review Requested";
+/// Its id there.
+const NOTICE_ID: &str = "t:pr-review";
 
 /// What the notice says of `new` pull requests.
 pub(crate) fn body(new: usize) -> String {
@@ -39,8 +31,6 @@ impl Watcher {
         let counted = self.needs_you_counted().await;
         let (count, prs) = (counted.map(|c| c.0), counted.map(|c| c.1));
         let reviews = crate::review_ops::waiting(&self.service).await;
-        let id = NOTICE_ID.to_string();
-        let body = body(new);
         let event = super::task_notice::Class::Review;
         self.tap(super::Tapped {
             kind: Some("task"),
@@ -49,20 +39,16 @@ impl Watcher {
             reviews,
             event: Some(event.event()),
             level: Some(event.level()),
-            notice_id: Some(id.clone()),
-            subtitle: body.clone(),
+            notice_id: Some(NOTICE_ID.to_string()),
+            subtitle: body(new),
             ..super::Tapped::default()
         });
         let outgoing = crate::push::Outgoing {
             kind: Some("task"),
-            title: TITLE,
-            subtitle: &body,
             needs_you: count,
             reviews,
             pr_reviews: prs,
-            notice_id: Some(&id),
             event: Some(event.event()),
-            level: Some(event.level()),
             ..Default::default()
         };
         if self.deliver_push(pairing, outgoing).await

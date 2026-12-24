@@ -4,11 +4,10 @@
     "event": "update",
     "content-state": {
       "terminal": "term-01999a8f2c4e",
-      "label": "claude",
+      "label": "Agent",
       "machine": "Studio",
-      "workspace": "Billing",
       "status": "working",
-      "detail": "3/7 · Designing test matrix",
+      "detail": "",
       "startedAt": 1791018420000,
       "blocked": 0,
       "review": 0,
@@ -20,11 +19,10 @@
       "rows": [
         {
           "terminal": "term-01999a8f2c4e",
-          "label": "claude",
+          "label": "Agent",
           "machine": "Studio",
-          "workspace": "Billing",
           "status": "working",
-          "detail": "3/7 · Designing test matrix",
+          "detail": "",
           "insertions": 142,
           "deletions": 37,
           "commits": 1,

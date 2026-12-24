@@ -4,84 +4,19 @@
 /// daemon in particular — never learns which kind of phone it is talking to.
 /// The daemon says what happened; where that lands is this file's business.
 
-import type { PlanLead } from './plan-glance'
-
+/// One of the relay's own notices (`tellAccount`): every word in it is the
+/// relay's, and nothing a runner composed ever goes this way (ov-2105).
 export interface Payload {
   title: string
   subtitle: string
-  /// The terminal to open. Enough to make the notification actionable and
-  /// nothing more.
-  ///
-  /// What comes with it is one composed line at a time — `subtitle` is the
-  /// agent's question while it is blocked and its composed signal rung while
-  /// it works, redacted and cut to a sidebar's width by the runner before it
-  /// ever leaves. Never the transcript itself, never a command line, never raw
-  /// output.
-  ///
-  /// Repeatedly, though, and that is worth knowing: a `working` notice moves
-  /// the live card for the whole length of a run, so this interface sees a
-  /// slow drip of one agent's headline rather than the two lines a run used to
-  /// send. Nothing here is stored or logged — see `notify` in `index.ts` — so
-  /// the relay stays a delivery service that cannot leak a conversation it
-  /// never held.
-  terminal: string
-  /// `working`, `blocked` or `done`, and the agent's name.
-  ///
-  /// Not for display — the title and body already say it in a sentence. These
-  /// are for the phone's notification service extension, which folds them into
-  /// the snapshot its widgets render so that a lock screen widget agrees with
-  /// the banner that just arrived. Optional because a daemon built before them
-  /// sends neither, and gets exactly the behavior it always got.
-  ///
-  /// `status` is no longer only forwarded, and the paragraph above was written
-  /// when it was. `androidChannel` DECIDES on it: it is the one field that says
-  /// whether a push may break a Focus on an Android phone, so a daemon that
-  /// stops sending it does not merely lose a widget's glyph — it drops every
-  /// blocked agent back to the quiet channel. `label` and `failed` are still
-  /// only ever forwarded, and only to Apple.
-  status?: string
-  label?: string
-  /// Whether the turn behind a `done` ended badly.
-  ///
-  /// Beside `status` rather than inside it because the relay's own decision —
-  /// raise a card, move it, dismiss it — is the same either way: a failed turn
-  /// is over exactly as a finished one is. This is only ever forwarded, for the
-  /// extension, which has a status word and nothing else to draw a mark from
-  /// and would otherwise put a `✓` on an agent that died.
-  ///
-  /// Optional forever, like the two above: a daemon built before it sends
-  /// nothing and gets exactly the behavior it always got.
-  failed?: boolean
-  /// What the notice is, when it is not about an agent, and the task it names.
-  ///
-  /// `kind: "decision"` and `task: "bil-7"` for a task waiting on a decision,
-  /// which has no terminal to open — so these are what a tap on it opens
-  /// instead. Forwarded, never acted on here beyond `androidChannel`, and
-  /// absent from an agent's notice exactly as they always were. Neither is
-  /// content: a fixed word, and a key the runner minted.
-  kind?: string
-  task?: string
-  /// The runner a decision's task is on, as a phone knows it
-  /// (`Host.runner_id`), so a key on two runners opens the right one.
-  /// Forwarded as sent, never stored. A UUID the daemon derived from its
-  /// install id: it names no person, path or host.
-  ///
-  /// A task notice (`kind: "task"`, ov-94) carries it too, for the same
-  /// reason, and an agent notice (ov-183), so a tap waits for the runner its
-  /// pane is on rather than searching every one.
+  /// What it is about, which picks the Android channel: see `androidChannel`.
+  kind: string
+  /// What a tap opens: the runner as a phone knows it (`Host.runner_id`), and
+  /// on that runner a ticket (with its class as `event`) or a pane.
   runner?: string
-  /// A task notice's class: `decision`, `review`, `blocked`, `done` or `new`.
-  /// Picks the Android channel, and tells the apps which buttons to draw.
+  task?: string
   event?: string
-  /// The id a newer notice about the same task replaces by: APNs's
-  /// `apns-collapse-id` and `thread-id`, FCM's `tag`. Already checked against
-  /// `NOTICE_ID` by `notify`; absent when it failed.
-  noticeId?: string
-  /// `time-sensitive`, `active` or `passive`, a task notice's alone. An
-  /// agent notice keeps the time-sensitive level it always had.
-  level?: string
-  /// A task decision's answer options, for the notification's buttons.
-  options?: string[]
+  terminal?: string
 }
 
 /// Which of Apple's two push services issued a device's token.
@@ -191,30 +126,20 @@ async function sendApns(
   environment: string | null,
 ): Promise<boolean> {
   const jwt = await apnsToken(env)
-  const passive = payload.level === 'passive'
   const response = await fetch(`https://${apnsHost(environment)}/3/device/${token}`, {
     method: 'POST',
     headers: {
       authorization: `bearer ${jwt}`,
       'apns-topic': env.APNS_TOPIC,
       'apns-push-type': 'alert',
-      // Time-sensitive so an agent that is BLOCKED can break a Focus. It has
-      // stopped and will stay stopped until answered, which is the definition
-      // of the thing this interruption level exists for.
-      'apns-priority': passive ? '5' : '10',
-      // A newer notice about the same task replaces this one rather than
-      // stacking under it (ov-94): the collapse id becomes the delivered
-      // request's identifier, which the apps' own local posts use too.
-      ...(payload.noticeId ? { 'apns-collapse-id': payload.noticeId } : {}),
+      'apns-priority': '10',
     },
     body: JSON.stringify({
       aps: {
         alert: { title: payload.title, body: payload.subtitle },
-        // A passive notice lands in the list without a sound.
-        ...(passive ? {} : { sound: 'default' }),
-        'interruption-level': payload.level ?? 'time-sensitive',
-        // One thread per task; an agent's is its terminal, as before.
-        'thread-id': payload.noticeId ?? payload.terminal,
+        sound: 'default',
+        'interruption-level': 'active',
+        'thread-id': payload.terminal ?? '',
         // Without this the notification service extension is never invoked,
         // and the phone's widgets stay on whatever the app last wrote — which
         // on a phone nobody has opened today is nothing at all. It costs the
@@ -222,18 +147,11 @@ async function sendApns(
         // the banner looks.
         'mutable-content': 1,
       },
-      // A task is not a pane: no terminal to open, and none for the
-      // extension to fold into a widget.
       ...(payload.terminal ? { terminal: payload.terminal } : {}),
-      status: payload.status,
-      label: payload.label,
-      failed: payload.failed,
-      ...(payload.kind ? { kind: payload.kind } : {}),
+      kind: payload.kind,
       ...(payload.task ? { task: payload.task } : {}),
       ...(payload.runner ? { runner: payload.runner } : {}),
       ...(payload.event ? { event: payload.event } : {}),
-      ...(payload.noticeId ? { noticeId: payload.noticeId } : {}),
-      ...(payload.options ? { options: payload.options } : {}),
     }),
   })
   return response.ok
@@ -281,7 +199,8 @@ export interface ActivityState {
   /// about. Rebuilt into the card's `widgetURL` on every render, which is what
   /// lets the tap target follow a change of headline.
   terminal: string
-  /// The leading agent's name, and the runner it is on. Both plain strings
+  /// What the card calls the leading agent (`AGENT`: the relay isn't told its
+  /// name), and the runner it is on. Both plain strings
   /// rather than ids: the widget extension has no connection to look anything
   /// up with.
   ///
@@ -289,10 +208,6 @@ export interface ActivityState {
   /// field name. It is **runner** in every word a person reads.
   label: string
   machine: string
-  /// The headlining agent's workspace, by name, so the card can say "Billing ·
-  /// claude". Absent when the agent is in none, or its runner is older than
-  /// the field. See migration 0011.
-  workspace?: string
   status: 'working' | 'blocked' | 'done'
   detail: string
   /// When the LEADER's turn began, in Unix milliseconds, so the card can run
@@ -321,10 +236,8 @@ export interface ActivityState {
   /// tap can answer it while the app is suspended. Absent when the headline is
   /// not blocked, holds no ask, or its hold has run out. Never on a row.
   ///
-  /// `id` is what `terminal.agent_answer` echoes back, `tool` is claude's tool
-  /// name ("Bash") when it passed the vocabulary, and `until` is when the
-  /// runner's hold ends, in Unix milliseconds. No option name and no command
-  /// line: for Bash, the option name IS the command line. See migration 0014.
+  /// `id` is what `terminal.agent_answer` echoes back, and `until` is when the
+  /// runner's hold ends, in Unix milliseconds. See migration 0014.
   ask?: CardAsk
   /// How the HEADLINE's turn ended, on a `done` headline whose runner said:
   /// true for a turn that failed, false for one that finished. Absent
@@ -405,17 +318,12 @@ export interface ActivityState {
   /// Absent when there are none, and on every card from a relay older than
   /// this, which the app reads as none. See `quietOf` in `index.ts`.
   quiet?: string[]
-  /// The board the glance draws (ov-310): its name, its Needs You count, up
-  /// to two Now lanes and the lane next up. Absent when no runner has a plan,
-  /// and on every card from a relay older than this. See `plan-glance.ts`.
-  plan?: PlanLead
 }
 
 /// A hook ask as the card carries it. The same object a daemon notice carries
 /// as `ask`, validated by `askOf` in `index.ts`.
 export interface CardAsk {
   id: string
-  tool?: string
   until: number
 }
 
@@ -431,10 +339,6 @@ export interface ActivityRow {
   terminal: string
   label: string
   machine: string
-  /// The workspace this agent works in, by name — "Billing" of "Billing ·
-  /// claude". Absent for an agent in none and from a runner older than the
-  /// field, which the card draws as the bare label it always drew.
-  workspace?: string
   status: string
   detail: string
   /// The numbers to the right of the name. Absent where the runner has measured
@@ -723,48 +627,20 @@ export async function apnsToken(env: any): Promise<string> {
 /// A phone cannot hold a push token without having signed in, and signing in
 /// runs the launch that creates them.
 const CHANNEL_BLOCKED = 'agents.blocked'
-const CHANNEL_DONE = 'agents.done'
 /// A device added to or removed from the account (ov-550 review L2): its own
 /// channel, so muting finished agents doesn't mute it. An app too old to have
 /// created it loses this push, which is only a hint: the in-app banner, from
 /// `directory/me`, is the record.
 const CHANNEL_DEVICES = 'account.devices'
 
-/// Which channel a notice belongs on, by the daemon's own word for it.
-///
-/// `blocked` is the state that has stopped and stays stopped until somebody
-/// answers it, which is what a channel allowed to break a Focus is for.
-/// Everything else — including a status this relay has never heard of, and the
-/// absent status a daemon too old to send one gives — is news that can wait for
-/// the next time the phone is picked up. Deliberately that way round: under-
-/// alerting a blocked agent costs a notification that arrives quietly, while
-/// over-alerting every finished one is the failure people answer by turning the
-/// whole app off, which costs them the blocked ones too.
-///
-/// Mirrors `NotificationCopy.channelFor`, which makes the same decision for the
-/// foreground path from the same word. Two copies because two processes decide
-/// it — this one for the notification Firebase draws, that one for the banner
-/// the app draws — and they must not disagree about a phone's one lock screen.
-///
-/// A decision goes on the blocked channel too. It has no status — it is a task,
-/// not an agent — but it is the same kind of news: somebody's work has stopped
-/// until a person answers it, and it stays stopped (ruling 3 of the workspace
-/// UI spec).
-///
-/// A task notice (ov-94) goes on its class's own channel, `tasks.<event>`, so
-/// the phone's per-channel switch and the app's own toggle agree. The five
-/// are created by the Android app's `Notifier.createChannels`.
-export function androidChannel(status: string | undefined, kind?: string, event?: string): string {
-  if (kind === 'task' && event) return `tasks.${event}`
-  // A member's stopped login (ov-646) is an account matter too, and like a
-  // device notice ignores the agent toggles, so it shares their channel.
-  if (kind === 'device' || kind === 'login' || kind === 'approval') return CHANNEL_DEVICES
-  // A member's own item waiting on them (ov-633) is a stopped agent's news.
-  return status === 'blocked' || kind === 'decision' || kind === 'needs_you' ? CHANNEL_BLOCKED : CHANNEL_DONE
+/// Which channel a notice belongs on. A member's own item waiting on them
+/// (ov-633) is somebody's stopped work, which may break a Focus. A stopped
+/// login (ov-646) and the rest are account matters, on the devices' channel.
+export function androidChannel(kind: string): string {
+  return kind === 'needs_you' ? CHANNEL_BLOCKED : CHANNEL_DEVICES
 }
 
 async function sendFcm(env: any, token: string, payload: Payload): Promise<boolean> {
-  const drawnByApp = payload.kind === 'task' && payload.event === 'decision'
   const account = JSON.parse(env.FCM_SERVICE_ACCOUNT)
   const accessToken = await googleAccessToken(account)
   const response = await fetch(
@@ -775,11 +651,7 @@ async function sendFcm(env: any, token: string, payload: Payload): Promise<boole
       body: JSON.stringify({
         message: {
           token,
-          // A task decision is data only (ov-94): the app draws that card
-          // itself, because only the app can give it answer buttons. The cost
-          // is Firebase's: a force-stopped app isn't woken for data, and the
-          // decision is on the Needs You screen either way.
-          ...(drawnByApp ? {} : { notification: { title: payload.title, body: payload.subtitle } }),
+          notification: { title: payload.title, body: payload.subtitle },
           android: {
             priority: 'HIGH',
             // The half of this that reaches a sleeping phone.
@@ -792,52 +664,21 @@ async function sendFcm(env: any, token: string, payload: Payload): Promise<boole
             // right, and it overrides the manifest default the SDK falls back to
             // when a message names no channel. Without it every push landed on
             // whichever channel that manifest names, whatever it was about.
-            ...(drawnByApp ? {} : {
-              notification: {
-                channel_id: androidChannel(payload.status, payload.kind, payload.event),
-                // One card per task: a newer notice replaces the older one.
-                ...(payload.noticeId ? { tag: payload.noticeId } : {}),
-              },
-            }),
+            notification: { channel_id: androidChannel(payload.kind) },
           },
           // And the half that reaches a phone somebody is holding.
           //
-          // `status` because the foreground path picks its own channel rather
-          // than being handed one, `terminal` so a tapped push opens the pane it
-          // is about. Firebase copies both into the launch intent verbatim, so
-          // these are the relay's spellings arriving on the phone, not the
-          // app's.
-          //
-          // Neither is content, and that is the whole test for what may go
-          // here: this lands on a lock screen and crosses Google's servers. A
-          // terminal is a UUID the runner minted and says nothing about the work
-          // in the pane; a status is one of three fixed words the daemon chose
-          // from. `label` and `failed` are on the payload and are NOT sent —
-          // nothing on Android reads either, and the title already carries the
-          // agent's name and the word "failed" in a sentence a person can read.
-          // Both are strictly less than the agent's own scraped line that
-          // `title` and `subtitle` already put on that same lock screen.
-          //
-          // An absent status stays absent rather than going as `""`. The daemon
-          // says it outright — an empty or invented status is worse than none —
-          // and a daemon too old to send one must get exactly the behavior it
-          // always got.
-          //
-          // An empty terminal stays absent too (ov-94): a decision or a task
-          // notice has none, and Firebase put `terminal=""` into the launch
-          // intent, which read as a terminal.
+          // `terminal` so a tapped push opens the pane it is about. Firebase
+          // copies these into the launch intent verbatim, so they are the
+          // relay's spellings arriving on the phone. None is content: this
+          // crosses Google's servers. An empty one stays absent, or Firebase
+          // puts `terminal=""` in the intent, which read as a terminal.
           data: {
             ...(payload.terminal ? { terminal: payload.terminal } : {}),
-            ...(payload.status ? { status: payload.status } : {}),
-            ...(payload.kind ? { kind: payload.kind } : {}),
+            kind: payload.kind,
             ...(payload.task ? { task: payload.task } : {}),
             ...(payload.runner ? { runner: payload.runner } : {}),
             ...(payload.event ? { event: payload.event } : {}),
-            ...(payload.noticeId ? { noticeId: payload.noticeId } : {}),
-            // What a data-only card is drawn from. FCM data is strings only,
-            // so the options travel as a JSON array.
-            ...(drawnByApp ? { title: payload.title, body: payload.subtitle } : {}),
-            ...(drawnByApp && payload.options ? { options: JSON.stringify(payload.options) } : {}),
           },
         },
       }),

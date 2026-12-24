@@ -7,16 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import wranglerToml from '../wrangler.toml?raw'
 
 import worker, {
-  ALERT_BODY_BUDGET,
-  ALERT_TITLE_BUDGET,
   STATE_BUDGET,
   TRACE_ANCHOR_SLACK_S,
-  WORKSPACE_BUDGET,
-  cut,
   traceAnchor,
 } from '../src/index'
 import { anonymousId, record } from '../src/analytics'
-import { androidChannel, sendLiveActivity, topicMismatch } from '../src/push'
+import { sendLiveActivity, topicMismatch } from '../src/push'
 import { verifySession } from '../src/workos'
 import noticeSeal from '../../../test/fixtures/notice-seal.json'
 
@@ -1040,9 +1036,19 @@ describe('/v1/notify', () => {
     expect(row?.last_seen_at).toBeGreaterThan(0)
   })
 
-  it('needs something to say', async () => {
+  it('takes a body with no words in it, and refuses one that is no object without quoting it', async () => {
     await pair('user_1', 'mine')
-    expect((await post('/v1/notify', {}, 'mine')).status).toBe(400)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await post('/v1/notify', {}, 'mine')).status).toBe(200)
+    for (const path of ['/v1/notify', '/v1/notify/retire']) {
+      for (const text of ['Acquire Initech', '{"title":"Acquire Initech"', '["Acquire Initech"]', 'null', '']) {
+        const request = new Request(`https://relay.test${path}`, { method: 'POST', headers: { authorization: 'Bearer mine' }, body: text })
+        const response = await worker.fetch(request, env as never)
+        expect([response.status, await response.json()]).toEqual([400, { error: 'body' }])
+      }
+    }
+    expect(logged).not.toHaveBeenCalled()
+    logged.mockRestore()
   })
 })
 
@@ -1084,27 +1090,6 @@ describe('a device that has turned finishing off', () => {
     return pushes(calls).filter(call => call.headers['apns-push-type'] !== 'liveactivity')
   }
 
-  it('is skipped on a finished agent while the other device is not', async () => {
-    // The case the whole change is about. One account, two phones, one of them
-    // opted out: the push goes to exactly one of them, and to the right one.
-    const calls = watchFetch()
-    await register('user_1', { pushToken: 'quiet-phone', notifyOnDone: false })
-    await register('user_1', { pushToken: 'loud-phone', notifyOnDone: true })
-    await pair('user_1', 'mine')
-
-    const response = await post(
-      '/v1/notify',
-      { title: 'claude finished', terminal: 'term-1', status: 'done' },
-      'mine',
-    )
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ delivered: 1 })
-    const sent = alerts(calls)
-    expect(sent.length).toBe(1)
-    expect(sent[0].url).toContain('/device/loud-phone')
-  })
-
   it('still has its Live Activity card taken down', async () => {
     // Skip the ALERT, never the notify. `done` is the only thing that retires a
     // card, and a device that silenced the banner and kept the card would be
@@ -1138,37 +1123,6 @@ describe('a device that has turned finishing off', () => {
     expect(await env.DB.prepare(`SELECT id FROM install_cards`).first()).toBe(null)
   })
 
-  it('is still told an agent needs it', async () => {
-    // The failure mode this column must not have. Someone who silenced the
-    // endings has said nothing about an agent that stopped and is waiting, which
-    // is the notification the product exists to deliver.
-    const calls = watchFetch()
-    await register('user_1', { pushToken: 'quiet-phone', notifyOnDone: false })
-    await pair('user_1', 'mine')
-
-    await post(
-      '/v1/notify',
-      { title: 'claude needs you', terminal: 'term-1', status: 'blocked' },
-      'mine',
-    )
-
-    expect(alerts(calls).length).toBe(1)
-  })
-
-  it('is a device that said so, not one that has never been asked', async () => {
-    // An absent field reads as notify. Every row that existed before migration
-    // 0007 has NULL here, as does every registration from a build too old to
-    // send it — and the alternative is that deploying this silences every
-    // installed app until it happens to update.
-    const calls = watchFetch()
-    await register('user_1', { pushToken: 'old-build' })
-    await pair('user_1', 'mine')
-
-    await post('/v1/notify', { title: 'claude finished', status: 'done' }, 'mine')
-
-    expect(alerts(calls).length).toBe(1)
-  })
-
   it('keeps its answer when an older build re-registers over it', async () => {
     // The COALESCE, for the same reason `version` and the push-to-start token
     // have one: a build that predates the field re-registering the same phone
@@ -1185,329 +1139,11 @@ describe('a device that has turned finishing off', () => {
     expect(row?.notify_on_done).toBe(0)
   })
 
-  it('changes its mind by re-registering', async () => {
-    // What the apps do when the toggle flips. Registration runs when a push
-    // token arrives, not when a preference changes, so each app re-registers on
-    // the setter — without that the relay's copy goes stale and the setting
-    // appears to do nothing.
-    const calls = watchFetch()
-    await register('user_1', { notifyOnDone: false })
-    await register('user_1', { notifyOnDone: true })
-    await pair('user_1', 'mine')
-
-    await post('/v1/notify', { title: 'claude finished', status: 'done' }, 'mine')
-
-    expect(pushes(calls).length).toBe(1)
-  })
 })
 
 // MARK: - What the phone's extension is handed
 
-/// The three fields that decide whether the widgets are updated at all.
-///
-/// `mutable-content`, and the top-level `status` and `label`. Get any of them
-/// wrong and the notification service extension never runs, or runs and gives
-/// up on its first guard — and NOTHING reports it. The banner still arrives
-/// looking exactly right, the relay still counts the delivery, and the entire
-/// NSE-to-widget half of this feature is off. There is no log to find it in
-/// because nothing failed.
-describe('the alert push body', () => {
-  it('asks iOS to run the notification service extension', async () => {
-    // Without `mutable-content` the extension is not invoked at all, so the
-    // widgets stay on whatever the app last wrote — which on a phone nobody has
-    // opened today is nothing whatsoever.
-    const calls = watchFetch()
-    await register('user_1')
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'claude needs you', subtitle: 'Create haiku.txt?', terminal: 'term-1', status: 'blocked', label: 'claude' },
-      'mine',
-    )
-
-    const [alert] = pushes(calls)
-    expect(alert.headers['apns-push-type']).toBe('alert')
-    expect(alert.body.aps['mutable-content']).toBe(1)
-  })
-
-  it('names the agent and its status beside the banner, not inside it', async () => {
-    // The extension reads these two and nothing else — it has no terminal and
-    // no fleet — so it folds the push into the snapshot by them. Renamed or
-    // dropped, `didReceive` falls through its first guard and returns having
-    // changed nothing, silently. They are top level rather than inside `aps`
-    // because `aps` is Apple's dictionary and custom keys in it are ignored.
-    const calls = watchFetch()
-    await register('user_1')
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'claude needs you', subtitle: 'Create haiku.txt?', terminal: 'term-1', status: 'blocked', label: 'claude' },
-      'mine',
-    )
-
-    const [alert] = pushes(calls)
-    expect(alert.body.terminal).toBe('term-1')
-    expect(alert.body.status).toBe('blocked')
-    expect(alert.body.label).toBe('claude')
-    // And the banner itself is untouched by any of it: the machine composed
-    // that sentence and the extension is told not to rewrite it.
-    expect(alert.body.aps.alert).toEqual({
-      title: 'claude needs you',
-      body: 'Create haiku.txt?',
-    })
-    expect(alert.body.aps['thread-id']).toBe('term-1')
-    // Time-sensitive, so a blocked agent can break a Focus: it has stopped and
-    // stays stopped until answered, which is what that level is for.
-    expect(alert.body.aps['interruption-level']).toBe('time-sensitive')
-    expect(alert.headers['apns-priority']).toBe('10')
-  })
-
-  it('carries how a turn ended, which the status cannot say', async () => {
-    // `done` is "the agent stopped", not "the agent succeeded" — a turn that
-    // died arrives with exactly the same status as one that finished. The
-    // extension picks its mark off the status word and nothing else, and
-    // `accessoryCircular` draws only that mark, so a dropped `failed` is a `✓`
-    // on a lock screen widget for an agent that died.
-    const calls = watchFetch()
-    await register('user_1')
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'cursor failed', subtitle: "Its last turn didn’t finish", terminal: 'term-1', status: 'done', label: 'cursor', failed: true },
-      'mine',
-    )
-
-    const [alert] = pushes(calls)
-    expect(alert.body.failed).toBe(true)
-    // And a daemon that sends nothing gets undefined, which the extension reads
-    // as false: the behavior it always had.
-    const older = watchFetch()
-    await post('/v1/notify', { title: 'claude finished', terminal: 'term-2', status: 'done' }, 'mine')
-    expect(pushes(older)[0].body.failed).toBeUndefined()
-  })
-
-  it('leaves status and label off for a daemon that sends neither', async () => {
-    // The compatibility promise, at the field level. An older daemon's push must
-    // still be a valid alert; the extension simply finds no status, gives up on
-    // its first guard, and the banner is delivered exactly as it always was.
-    const calls = watchFetch()
-    await register('user_1')
-    await pair('user_1', 'mine')
-    await post('/v1/notify', { title: 'Agent stopped', terminal: 'term-1' }, 'mine')
-
-    const [alert] = pushes(calls)
-    expect(alert.body.aps['mutable-content']).toBe(1)
-    expect(alert.body.status).toBeUndefined()
-    expect(alert.body.label).toBeUndefined()
-  })
-})
-
 // MARK: - Android
-
-/// The Android push body, which had no test at all.
-///
-/// The gap this closes is not a coverage number. `sendFcm` built `data: {
-/// terminal }` and nothing else, `FarCoolerMessagingService` read
-/// `data["activity"]`, and neither end had ever seen the other's bytes — so a
-/// key no producer sent could sit on the reading end for the whole life of the
-/// feature with every test on both sides passing. `FCM_SERVICE_ACCOUNT` was the
-/// empty string in `vitest.config.ts` until now, which meant `sendFcm` died in
-/// `JSON.parse` before it composed anything: this suite could not have caught
-/// it even had it tried.
-///
-/// The stake is the one high-importance channel. `agents.blocked` is the only
-/// notification this app sends that is allowed past a Focus, and it exists for
-/// the case the whole product exists for — an agent stopped three time zones
-/// away, waiting, on a phone in a pocket.
-describe('the Android push body', () => {
-  /// A phone registered the way the Android app registers one.
-  const android = { platform: 'fcm', pushToken: 'android-token' }
-
-  /// The message Google is handed, unwrapped.
-  function fcm(calls: Call[]): any {
-    return pushes(calls).find(call => call.url.includes('fcm.googleapis.com'))?.body.message
-  }
-
-  it('puts a blocked agent on the channel that may break a Focus', async () => {
-    // The defect, end to end. This is a `notification` message, so on a phone
-    // whose app is backgrounded or dead — the only case this push exists for —
-    // Firebase draws the tray card itself and `onMessageReceived` never runs.
-    // `android.notification.channel_id` is the single field that decides where
-    // that card lands, and without it every push took the manifest default,
-    // which names the quiet channel.
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'claude needs you', subtitle: 'Create haiku.txt?', terminal: 'term-1', status: 'blocked', label: 'claude' },
-      'mine',
-    )
-
-    const message = fcm(calls)
-    expect(message.android.notification.channel_id).toBe('agents.blocked')
-    // And the same word in `data`, for the other half of the split: an app in
-    // the foreground gets `onMessageReceived` and picks its own channel from
-    // this, through `NotificationCopy.channelFor`. Two paths, one word.
-    expect(message.data.status).toBe('blocked')
-    expect(message.android.priority).toBe('HIGH')
-  })
-
-  it('puts a decision on the channel that may break a Focus, and names its task', async () => {
-    // A task waiting on a decision has no status and no terminal, and falling
-    // through to the quiet channel would put the one push ruling 3 added —
-    // "decisions send a push" — where a Focus hides it. It is the same news as
-    // a blocked agent: work has stopped until a person answers. And a tap has
-    // no pane to open, so `data` names the task instead.
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { kind: 'decision', task: 'bil-7', title: 'Billing · bil-7 needs a decision', needsYou: 1 },
-      'mine',
-    )
-
-    const message = fcm(calls)
-    expect(message.android.notification.channel_id).toBe('agents.blocked')
-    // No `terminal` key at all: Firebase put `terminal=""` into the launch
-    // intent, which read as a terminal (ov-94).
-    expect(message.data).toEqual({ kind: 'decision', task: 'bil-7' })
-  })
-
-  it("names the decision's runner to an Android phone", async () => {
-    // A task key is only unique on its own runner, so a phone with two runners
-    // needs the runner beside the key (ov-72).
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { kind: 'decision', task: 'bil-7', runner: '7537626F-0002-415E-1E11-000D48034210', title: 'bil-7 needs a decision', needsYou: 1 },
-      'mine',
-    )
-    expect(fcm(calls).data).toEqual({
-      kind: 'decision', task: 'bil-7', runner: '7537626f-0002-415e-1e11-000d48034210',
-    })
-  })
-
-  it("names an agent's runner to an Android phone beside its terminal", async () => {
-    // So a tap waits for the runner the pane is on (ov-183).
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'claude needs you', terminal: 'term-1', status: 'blocked', runner: '7537626F-0002-415E-1E11-000D48034210' },
-      'mine',
-    )
-    expect(fcm(calls).data).toMatchObject({ terminal: 'term-1', runner: '7537626f-0002-415e-1e11-000d48034210' })
-  })
-
-  it('leaves a finished agent on the quiet channel', async () => {
-    // The half that must NOT change. Over-alerting every finished agent breaks
-    // a Focus for the normal case, and that is the failure people answer by
-    // turning the whole app off — which costs them the blocked ones too.
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'claude finished', subtitle: 'Both tests pass.', terminal: 'term-1', status: 'done', failed: false },
-      'mine',
-    )
-
-    const message = fcm(calls)
-    expect(message.android.notification.channel_id).toBe('agents.done')
-    expect(message.data.status).toBe('done')
-  })
-
-  it('sends the pane and the state, and nothing else about the work', async () => {
-    // What may cross. This lands on a lock screen and passes through Google's
-    // servers, so the whole of `data` is pinned rather than spot-checked: a
-    // terminal is a UUID the runner minted and a status is one of three fixed
-    // words, and both are strictly less than the agent's own scraped sentence
-    // that `notification` already carries to the same screen.
-    //
-    // `label` and `failed` are on the payload, were sent to Apple in the same
-    // request, and are deliberately absent here — nothing on Android reads
-    // either, and a field nobody reads is a field on a lock screen for nothing.
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'cursor failed', subtitle: 'add-auth — Its last turn didn’t finish', terminal: 'term-1', status: 'done', label: 'cursor', failed: true },
-      'mine',
-    )
-
-    const message = fcm(calls)
-    expect(message.data).toEqual({ terminal: 'term-1', status: 'done' })
-    // The sentence the daemon composed, unrewritten, because Firebase draws it.
-    expect(message.notification).toEqual({
-      title: 'cursor failed',
-      body: 'add-auth — Its last turn didn’t finish',
-    })
-  })
-
-  it('sends no status at all for a daemon that sends none', async () => {
-    // An absent status stays absent rather than going as `""`. The daemon says
-    // it outright — an empty or invented status is worse than none — and a
-    // runner too old to send one must get exactly the behavior it always got,
-    // which is the quiet channel and a push that still arrives.
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post('/v1/notify', { title: 'Agent stopped', terminal: 'term-1' }, 'mine')
-
-    const message = fcm(calls)
-    expect(message.data).toEqual({ terminal: 'term-1' })
-    expect(message.android.notification.channel_id).toBe('agents.done')
-  })
-
-  it('leaves the Apple push untouched', async () => {
-    // Both phones are served by one `/v1/notify` and one `Payload`, so the risk
-    // in giving Android a field is giving it to iOS and the watch as well —
-    // every Apple device registers as `apns`, and the notification service
-    // extension refuses a body it cannot decode by silently changing nothing.
-    // The Android keys live inside `message`, which APNs never sees.
-    const calls = watchFetch()
-    await register('user_1')
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'claude needs you', subtitle: 'Create haiku.txt?', terminal: 'term-1', status: 'blocked', label: 'claude' },
-      'mine',
-    )
-
-    const apple = pushes(calls).find(call => call.url.includes('push.apple.com'))!.body
-    expect(apple.aps['mutable-content']).toBe(1)
-    expect(apple.aps['interruption-level']).toBe('time-sensitive')
-    expect(apple.status).toBe('blocked')
-    expect(apple.label).toBe('claude')
-    expect(apple.android).toBeUndefined()
-    expect(apple.message).toBeUndefined()
-    // And the Android message carries none of Apple's dictionary either.
-    expect(fcm(calls).aps).toBeUndefined()
-  })
-
-  it('treats a status it has never heard of as news that can wait', async () => {
-    // The daemon ships separately and will eventually send a status this relay
-    // does not know. Falling back to the loud channel would let a word nobody
-    // has written yet break a Focus; falling back to the quiet one costs a
-    // notification that arrives without a sound.
-    expect(androidChannel('blocked')).toBe('agents.blocked')
-    expect(androidChannel('done')).toBe('agents.done')
-    expect(androidChannel('working')).toBe('agents.done')
-    expect(androidChannel('nudged')).toBe('agents.done')
-    expect(androidChannel(undefined)).toBe('agents.done')
-  })
-
-  it('uses the account device channel for device notifications', () => {
-    expect(androidChannel(undefined, 'device')).toBe('account.devices')
-  })
-})
 
 // MARK: - What a refused push does
 
@@ -1545,91 +1181,20 @@ function refusing(host: string): (call: Call) => Response {
 /// refusal — so a relay whose pushes were all being rejected reported a healthy
 /// delivery rate and told every machine its notification had landed.
 describe('a push the service refuses', () => {
-  const android = { platform: 'fcm', pushToken: 'android-token' }
-
-  it('is not counted as delivered, and is counted as failed', async () => {
+  it('counts a refused Live Activity, and costs the runner nothing', async () => {
+    // An update token can outlive its activity. Nothing else is lost with it,
+    // so the runner is told 200 and does not send the notice again.
     const calls = watchFetch(refusing('push.apple.com'))
     await register('user_1')
     await pair('user_1', 'mine')
-
-    // Spied here rather than at the top, so what follows is every event the
-    // notification produced and not merely the ones a filter kept.
-    const events = watchMetrics()
-    const response = await post('/v1/notify', { title: 'hi' }, 'mine')
-
-    // It really was attempted — this is not a test of a push that never went.
-    expect(pushes(calls).length).toBe(1)
-    expect(await response.json()).toEqual({ delivered: 0 })
-    expect(events).toEqual([{ name: 'notification_failed', platform: 'apns', ok: 0 }])
-  })
-
-  it('is not counted as delivered on Android either', async () => {
-    // The same boolean on the other transport. `sendFcm` reaches a different
-    // service, over a different credential, and returns into the same counter.
-    const calls = watchFetch(refusing('fcm.googleapis.com'))
-    await register('user_1', android)
-    await pair('user_1', 'mine')
+    await post('/v1/devices/activity', { terminal: 'term-1', updateToken: 'update-token' }, await sessionFor('user_1'))
 
     const events = watchMetrics()
-    const response = await post('/v1/notify', { title: 'hi' }, 'mine')
+    const response = await post('/v1/notify', { terminal: 'term-1', status: 'blocked' }, 'mine')
 
     expect(pushes(calls).length).toBe(1)
-    expect(await response.json()).toEqual({ delivered: 0 })
-    expect(events).toEqual([{ name: 'notification_failed', platform: 'fcm', ok: 0 }])
-  })
-
-  it('does not take the other phone down with it', async () => {
-    // Per device, inside the loop. One refusal must not stop the loop or spoil
-    // the count for a device that was served — a person with a phone and a watch
-    // loses both to one dead token otherwise.
-    watchFetch(refusing('push.apple.com'))
-    await register('user_1')
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-
-    const events = watchMetrics()
-    const response = await post('/v1/notify', { title: 'hi' }, 'mine')
-
-    expect(await response.json()).toEqual({ delivered: 1 })
-    expect(events.map(event => `${event.platform}:${event.name}`)).toEqual([
-      'apns:notification_failed',
-      'fcm:notification_sent',
-    ])
-  })
-
-  it('counts a refused Live Activity apart from a refused alert', async () => {
-    // The reason `activity_failed` exists at all: these fail for reasons the
-    // alert cannot — an update token that outlived its activity, a payload the
-    // app's ContentState will not decode — and folding them into
-    // `notification_failed` would make the delivery rate that actually matters
-    // look worse than it is. Here the alert is DELIVERED and only the card's
-    // push is refused, which is the case that would be indistinguishable.
-    const calls = watchFetch(call =>
-      call.body?.aps?.event ? new Response('{"reason":"BadDeviceToken"}', { status: 400 }) : ok(),
-    )
-    await register('user_1')
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/devices/activity',
-      { terminal: 'term-1', updateToken: 'update-token' },
-      await sessionFor('user_1'),
-    )
-
-    const events = watchMetrics()
-    const response = await post(
-      '/v1/notify',
-      { title: 'claude needs you', terminal: 'term-1', status: 'blocked' },
-      'mine',
-    )
-
-    // Two pushes went: the alert, which was taken, and the card's update, which
-    // was not.
-    expect(pushes(calls).length).toBe(2)
-    expect(await response.json()).toEqual({ delivered: 1 })
-    expect(events.map(event => event.name)).toEqual(['notification_sent', 'activity_failed'])
-    // And the refusal did not turn a delivered notification into a 500. The
-    // daemon would retry it and interrupt the person twice for one event.
     expect(response.status).toBe(200)
+    expect(events.map(event => event.name)).toEqual(['activity_failed'])
   })
 })
 
@@ -1678,22 +1243,22 @@ describe('the APNs environment', () => {
     // so APNs issues it a SANDBOX token, and production APNs answers a sandbox
     // token with BadDeviceToken — push was silently dead for every dev build.
     const calls = watchFetch()
-    await register('user_1', { environment: 'development' })
+    await register('user_1', { environment: 'development', liveActivityStartToken: 'start-token' })
     await pair('user_1', 'mine')
-    await post('/v1/notify', { title: 'hi' }, 'mine')
+    await post('/v1/notify', { terminal: 'term-1', status: 'blocked' }, 'mine')
 
-    expect(pushes(calls)[0].url).toBe('https://api.sandbox.push.apple.com/3/device/device-token')
+    expect(pushes(calls)[0].url).toBe('https://api.sandbox.push.apple.com/3/device/start-token')
   })
 
   it('treats a device that never said as production', async () => {
     // Every device registered before the column existed is one of these, which
     // is why NULL means production rather than being backfilled.
     const calls = watchFetch()
-    await register('user_1')
+    await register('user_1', { liveActivityStartToken: 'start-token' })
     await pair('user_1', 'mine')
-    await post('/v1/notify', { title: 'hi' }, 'mine')
+    await post('/v1/notify', { terminal: 'term-1', status: 'blocked' }, 'mine')
 
-    expect(pushes(calls)[0].url).toBe('https://api.push.apple.com/3/device/device-token')
+    expect(pushes(calls)[0].url).toBe('https://api.push.apple.com/3/device/start-token')
     const row = await env.DB.prepare(`SELECT environment FROM devices`).first<{
       environment: string | null
     }>()
@@ -1713,10 +1278,10 @@ describe('the APNs environment', () => {
     // asserted through the HOST as well as the column, because the column is
     // only worth keeping for what it decides.
     const calls = watchFetch()
-    await register('user_1', { environment: 'development' })
+    await register('user_1', { environment: 'development', liveActivityStartToken: 'start-token' })
     await register('user_1', { label: 'Renamed' })
     await pair('user_1', 'mine')
-    await post('/v1/notify', { title: 'hi' }, 'mine')
+    await post('/v1/notify', { terminal: 'term-1', status: 'blocked' }, 'mine')
 
     const row = await env.DB.prepare(`SELECT label, environment FROM devices`).first<{
       label: string
@@ -1724,7 +1289,7 @@ describe('the APNs environment', () => {
     }>()
     expect(row?.label).toBe('Renamed')
     expect(row?.environment).toBe('development')
-    expect(pushes(calls)[0].url).toBe('https://api.sandbox.push.apple.com/3/device/device-token')
+    expect(pushes(calls)[0].url).toBe('https://api.sandbox.push.apple.com/3/device/start-token')
   })
 
   it('takes the new answer when a build that knows the field names one', async () => {
@@ -1733,12 +1298,12 @@ describe('the APNs environment', () => {
     // one on the same phone — and a registration that NAMES an environment is
     // the newer report, not the older one.
     const calls = watchFetch()
-    await register('user_1', { environment: 'development' })
+    await register('user_1', { environment: 'development', liveActivityStartToken: 'start-token' })
     await register('user_1', { environment: 'production' })
     await pair('user_1', 'mine')
-    await post('/v1/notify', { title: 'hi' }, 'mine')
+    await post('/v1/notify', { terminal: 'term-1', status: 'blocked' }, 'mine')
 
-    expect(pushes(calls)[0].url).toBe('https://api.push.apple.com/3/device/device-token')
+    expect(pushes(calls)[0].url).toBe('https://api.push.apple.com/3/device/start-token')
   })
 
   it('refuses an environment that is neither', async () => {
@@ -1750,6 +1315,22 @@ describe('the APNs environment', () => {
 // MARK: - The two kinds of Live Activity token
 
 describe('/v1/devices', () => {
+  it('keeps its classes when an older build re-registers over them', async () => {
+    watchFetch()
+    await register('user_1', { notifyEvents: ['done', 'new'] })
+    await register('user_1', { label: 'Renamed' })
+    const row = await env.DB.prepare(`SELECT label, notify_events FROM devices`)
+      .first<{ label: string; notify_events: string | null }>()
+    expect(row?.label).toBe('Renamed')
+    expect(row?.notify_events).toBe('done,new')
+
+    // And a newer answer replaces it.
+    await register('user_1', { notifyEvents: ['decision'] })
+    const after = await env.DB.prepare(`SELECT notify_events FROM devices`)
+      .first<{ notify_events: string | null }>()
+    expect(after?.notify_events).toBe('decision')
+  })
+
   it('keeps a push-to-start token a later registration does not repeat', async () => {
     // Same reason `version` is preserved: a build that predates the field
     // re-registering the same phone must not erase what a newer one reported.
@@ -1885,7 +1466,7 @@ describe('/v1/notify and Live Activities', () => {
   function row(fields: Record<string, unknown>) {
     return {
       terminal: 'term-1',
-      label: 'claude',
+      label: 'Agent',
       machine: 'Studio',
       status: 'blocked',
       detail: 'Waiting for your answer',
@@ -1894,27 +1475,13 @@ describe('/v1/notify and Live Activities', () => {
     }
   }
 
-  it('sends only the alert for a daemon that has never heard of statuses', async () => {
-    // The compatibility promise. A daemon built before this change sends
-    // neither `status` nor `label` and must behave exactly as it did.
-    const calls = watchFetch()
-    await ready()
-    await post('/v1/notify', { title: 'Agent stopped', terminal: 'term-1' }, 'mine')
-
-    const sent = pushes(calls)
-    expect(sent.length).toBe(1)
-    expect(sent[0].headers['apns-push-type']).toBe('alert')
-    expect(sent[0].url).toContain('/device/device-token')
-  })
-
   it('ignores a status it does not understand', async () => {
-    // A newer daemon inventing a status must not cost the user the alert, which
-    // is the part that is actually guaranteed.
+    // A newer daemon inventing a status must not cost the runner its 200.
     const calls = watchFetch()
     await ready()
     await post('/v1/notify', { title: 'hi', terminal: 'term-1', status: 'pondering' }, 'mine')
 
-    expect(pushes(calls).length).toBe(1)
+    expect(pushes(calls).length).toBe(0)
   })
 
   it('starts an activity on the push-to-start token when none is running', async () => {
@@ -1934,7 +1501,7 @@ describe('/v1/notify and Live Activities', () => {
       'mine',
     )
 
-    const [, activity] = pushes(calls)
+    const [activity] = pushes(calls)
     expect(activity.url).toBe('https://api.sandbox.push.apple.com/3/device/start-token')
     expect(activity.headers['apns-topic']).toBe('com.farcooler.ios.push-type.liveactivity')
     expect(activity.headers['apns-push-type']).toBe('liveactivity')
@@ -1954,7 +1521,7 @@ describe('/v1/notify and Live Activities', () => {
     // APNs rejects a push that repeats them.
     expect(stateOf(activity)).toEqual({
       terminal: 'term-1',
-      label: 'refactor-auth',
+      label: 'Agent',
       machine: 'Studio',
       status: 'blocked',
       detail: 'Waiting for your answer',
@@ -1965,7 +1532,7 @@ describe('/v1/notify and Live Activities', () => {
       working: 0,
       // Nobody the card has no line for.
       more: 0,
-      rows: [row({ label: 'refactor-auth' })],
+      rows: [row({ label: 'Agent' })],
     })
     // A fixed contract with the app: this string names the Swift type.
     expect(aps['attributes-type']).toBe('AgentActivityAttributes')
@@ -2007,11 +1574,11 @@ describe('/v1/notify and Live Activities', () => {
       'mine',
     )
 
-    const [, activity] = pushes(calls)
+    const [activity] = pushes(calls)
     expect(activity.body.aps.event).toBe('start')
     expect(stateOf(activity)).toEqual({
       terminal: 'term-1',
-      label: 'claude',
+      label: 'Agent',
       machine: 'Studio',
       status: 'blocked',
       detail: 'Waiting for your answer',
@@ -2037,10 +1604,10 @@ describe('/v1/notify and Live Activities', () => {
     await ready()
     await post('/v1/notify', { title: 'claude needs you', terminal: 'term-1', status: 'blocked' }, 'mine')
 
-    const [, activity] = pushes(calls)
+    const [activity] = pushes(calls)
     expect(stateOf(activity)).toEqual({
       terminal: 'term-1',
-      label: 'claude needs you',
+      label: 'Agent',
       machine: 'Studio',
       status: 'blocked',
       detail: 'Waiting for your answer',
@@ -2048,7 +1615,7 @@ describe('/v1/notify and Live Activities', () => {
       review: 0,
       working: 0,
       more: 0,
-      rows: [row({ label: 'claude needs you' })],
+      rows: [row({ label: 'Agent' })],
     })
     expect('startedAt' in activity.body.aps['content-state']).toBe(false)
     // And absent on the row too, for the same reason: a row with no clock draws
@@ -2094,7 +1661,7 @@ describe('/v1/notify and Live Activities', () => {
       'mine',
     )
 
-    const [, activity] = pushes(calls)
+    const [activity] = pushes(calls)
     expect(activity.url).toContain('/device/update-token')
     expect(activity.body.aps.event).toBe('update')
     // Attributes on anything but a start is an error — they describe the
@@ -2109,7 +1676,7 @@ describe('/v1/notify and Live Activities', () => {
     await pair('user_1', 'mine')
     await post('/v1/notify', { title: 'hi', terminal: 'term-1', status: 'blocked' }, 'mine')
 
-    expect(pushes(calls).length).toBe(1)
+    expect(pushes(calls).length).toBe(0)
   })
 
   it('ends the activity and forgets the token', async () => {
@@ -2122,7 +1689,7 @@ describe('/v1/notify and Live Activities', () => {
       'mine',
     )
 
-    const [, activity] = pushes(calls)
+    const [activity] = pushes(calls)
     expect(activity.url).toContain('/device/update-token')
     expect(activity.body.aps.event).toBe('end')
     // The final state is shown briefly, then a dismissal date clears it —
@@ -2133,15 +1700,15 @@ describe('/v1/notify and Live Activities', () => {
     // left blocked or working that takes the card down.
     expect(stateOf(activity)).toEqual({
       terminal: 'term-1',
-      label: 'Done',
+      label: 'Agent',
       machine: 'Studio',
       status: 'done',
-      detail: 'Tests pass',
+      detail: '',
       blocked: 0,
       review: 1,
       working: 0,
       more: 0,
-      rows: [row({ label: 'Done', status: 'done', detail: 'Tests pass' })],
+      rows: [row({ label: 'Agent', status: 'done', detail: '' })],
     })
     expect(activity.body.aps['dismissal-date']).toBeGreaterThan(1_600_000_000)
     expect(activity.body.aps.attributes).toBeUndefined()
@@ -2157,10 +1724,10 @@ describe('/v1/notify and Live Activities', () => {
     await ready()
     await post('/v1/notify', { title: 'Done', terminal: 'term-1', status: 'done' }, 'mine')
 
-    expect(pushes(calls).length).toBe(1)
+    expect(pushes(calls).length).toBe(0)
   })
 
-  it('delivers the alert even when the Live Activity push fails', async () => {
+  it('answers 200 even when the Live Activity push fails', async () => {
     // The alert is the guarantee; the activity is the enhancement. A dead
     // update token must not cost anyone the notification.
     const calls = watchFetch(call => {
@@ -2176,8 +1743,8 @@ describe('/v1/notify and Live Activities', () => {
     )
 
     expect(response.status).toBe(200)
-    expect(await response.json<{ delivered: number }>()).toEqual({ delivered: 1 })
-    expect(pushes(calls).length).toBe(2)
+    expect(await response.json<{ delivered: number }>()).toEqual({ delivered: 0 })
+    expect(pushes(calls).length).toBe(1)
   })
 
   it('does not touch an activity belonging to another account', async () => {
@@ -2223,15 +1790,15 @@ describe('/v1/notify and Live Activities', () => {
     expect(sent[0].body.aps.event).toBe('update')
     expect(stateOf(sent[0])).toEqual({
       terminal: 'term-1',
-      label: 'claude',
+      label: 'Agent',
       machine: 'Studio',
       status: 'working',
-      detail: '3/7 · Designing test matrix',
+      detail: '',
       blocked: 0,
       review: 0,
       working: 1,
       more: 0,
-      rows: [row({ status: 'working', detail: '3/7 · Designing test matrix' })],
+      rows: [row({ status: 'working', detail: '' })],
     })
     // No alert dictionary: an activity push carrying one is PRESENTED, which is
     // the banner this tier must never produce.
@@ -2293,11 +1860,11 @@ describe('/v1/notify and Live Activities', () => {
       'mine',
     )
 
-    const [, activity] = pushes(calls)
+    const [activity] = pushes(calls)
     expect(activity.body.aps.event).toBe('start')
     expect(activity.body.aps.alert).toEqual({
       title: '1 needs you',
-      body: 'Force-push to origin/main?',
+      body: 'Waiting for your answer',
     })
     // Priority 10 on a start, whatever its status. A start at 5 is one APNs may
     // throttle or hold, and the one push that has to arrive for the card to
@@ -2325,21 +1892,21 @@ describe('/v1/notify and Live Activities', () => {
       'mine',
     )
 
-    const [, activity] = pushes(calls)
+    const [activity] = pushes(calls)
     expect(activity.body.aps['attributes-type']).toBe('AgentActivityAttributes')
     expect(activity.body.aps.attributes).toEqual({ version: 3 })
     expect(stateOf(activity)).toEqual({
       terminal: 'term-1',
-      label: 'claude',
+      label: 'Agent',
       machine: 'Studio',
       status: 'blocked',
-      detail: 'Writing fruit.txt',
+      detail: 'Waiting for your answer',
       startedAt: 1_755_000_000_000,
       blocked: 1,
       review: 0,
       working: 0,
       more: 0,
-      rows: [row({ detail: 'Writing fruit.txt', startedAt: 1_755_000_000_000 })],
+      rows: [row({ startedAt: 1_755_000_000_000 })],
     })
     // A NUMBER, in milliseconds. A string reads back as nil in the app and
     // costs the timer without costing the card.
@@ -2405,39 +1972,19 @@ describe('/v1/notify and Live Activities', () => {
     expect(update.body.aps.event).toBe('update')
     expect(stateOf(update)).toEqual({
       terminal: 'term-1',
-      label: 'claude',
+      label: 'Agent',
       machine: 'Studio',
       status: 'working',
-      detail: 'Running tests',
+      detail: '',
       blocked: 0,
       review: 0,
       working: 1,
       more: 0,
-      rows: [row({ status: 'working', detail: 'Running tests' })],
+      rows: [row({ status: 'working', detail: '' })],
     })
     // Still an update, so still no attributes — they are the activity's
     // identity and APNs rejects a push that repeats them.
     expect(update.body.aps.attributes).toBeUndefined()
-  })
-
-  it('alerts for a block on a card it cannot reach', async () => {
-    // The tier that matters, on a card the relay cannot yet address. The alert
-    // is the promise and it goes out untouched and first, before anything is
-    // done about the card at all — see `pushActivity`'s placement in `notify`.
-    const calls = watchFetch()
-    await ready()
-    await post('/v1/notify', { title: 'claude needs you', terminal: 'term-1', status: 'blocked' }, 'mine')
-    await post(
-      '/v1/notify',
-      { title: 'claude needs you again', terminal: 'term-1', status: 'blocked' },
-      'mine',
-    )
-
-    // Two alert pushes, one per block, whatever the card could or could not do
-    // about itself in between.
-    const alerts = pushes(calls).filter(call => call.headers['apns-push-type'] === 'alert')
-    expect(alerts.length).toBe(2)
-    expect(alerts[1].url).toContain('/device/device-token')
   })
 
   it('forgets a card it cannot address when the agent finishes', async () => {
@@ -2462,28 +2009,6 @@ describe('/v1/notify and Live Activities', () => {
     // with is gone.
     await post('/v1/notify', { title: 'claude needs you', terminal: 'term-2', status: 'blocked' }, 'mine')
     expect(pushes(calls).filter(call => call.body.aps?.event === 'start').length).toBe(2)
-  })
-
-  it('puts the fleet header on the alert its start carries', async () => {
-    // The tier above working: a banner, at priority 10, and a card started from
-    // the push-to-start token — and the start's own alert, which is not the
-    // notice's title.
-    //
-    // "1 needs you" rather than "claude needs you" is the ruling, not a
-    // simplification. iOS requires a start to alert, and what makes that
-    // legitimate is that the thing being announced is the FLEET's state. The
-    // agent's own sentence is already on the banner beside it, which is a
-    // different push about a different thing.
-    const calls = watchFetch()
-    await ready()
-    await post('/v1/notify', { title: 'claude needs you', terminal: 'term-1', status: 'blocked' }, 'mine')
-
-    const [alert, activity] = pushes(calls)
-    expect(alert.headers['apns-push-type']).toBe('alert')
-    expect(alert.body.aps.alert).toEqual({ title: 'claude needs you', body: '' })
-    expect(activity.body.aps.event).toBe('start')
-    expect(activity.headers['apns-priority']).toBe('10')
-    expect(activity.body.aps.alert).toEqual({ title: '1 needs you', body: '' })
   })
 
   it('never has a card to replace, because none starts on Working', async () => {
@@ -2515,15 +2040,15 @@ describe('/v1/notify and Live Activities', () => {
     // blocked.
     expect(stateOf(starts[0])).toEqual({
       terminal: 'term-1',
-      label: 'claude needs you',
+      label: 'Agent',
       machine: 'Studio',
       status: 'blocked',
-      detail: 'Create haiku.txt?',
+      detail: 'Waiting for your answer',
       blocked: 1,
       review: 0,
       working: 0,
       more: 0,
-      rows: [row({ label: 'claude needs you', detail: 'Create haiku.txt?' })],
+      rows: [row({ })],
     })
     // The row remembers the headline it is showing.
     const card = await env.DB.prepare(
@@ -2870,7 +2395,7 @@ describe('/v1/notify and Live Activities', () => {
     await ready()
     await post('/v1/notify', { title: 'hi', status: 'blocked' }, 'mine')
 
-    expect(pushes(calls).length).toBe(1)
+    expect(pushes(calls).length).toBe(0)
   })
 
   // MARK: - One card, several agents
@@ -2949,16 +2474,16 @@ describe('/v1/notify and Live Activities', () => {
       const updates = pushes(calls).filter(call => call.body.aps?.event === 'update')
       expect(stateOf(updates[updates.length - 1])).toEqual({
         terminal: 'term-2',
-        label: 'codex',
+        label: 'Agent',
         machine: 'Studio',
         status: 'blocked',
-        detail: 'Run cargo test?',
+        detail: 'Waiting for your answer',
         blocked: 1,
         review: 0,
         working: 1,
         more: 0,
         rows: [
-          row({ terminal: 'term-2', label: 'codex', detail: 'Run cargo test?' }),
+          row({ terminal: 'term-2', }),
           row({ terminal: 'term-1', status: 'working', detail: '' }),
         ],
       })
@@ -2998,8 +2523,6 @@ describe('/v1/notify and Live Activities', () => {
       await post('/v1/notify', { title: 'claude needs you', terminal: 'term-1', status: 'blocked' }, 'mine')
       await post('/v1/notify', { title: 'codex needs you', terminal: 'term-2', status: 'blocked' }, 'mine')
 
-      const alerts = pushes(calls).filter(call => call.headers['apns-push-type'] === 'alert')
-      expect(alerts.length).toBe(2)
       const row = await env.DB.prepare(`SELECT leader_terminal FROM install_cards`).first<any>()
       expect(row?.leader_terminal).toBe('term-1')
     })
@@ -3037,8 +2560,6 @@ describe('/v1/notify and Live Activities', () => {
 
       const ends = pushes(calls).filter(call => call.body.aps?.event === 'end')
       expect(ends.length).toBe(0)
-      const alerts = pushes(calls).filter(call => call.headers['apns-push-type'] === 'alert')
-      expect(alerts.length).toBe(2)
       const rows = await env.DB.prepare(`SELECT id FROM install_cards`).all<any>()
       expect(rows.results?.length).toBe(1)
     })
@@ -3650,15 +3171,14 @@ describe('/v1/notify and Live Activities', () => {
       const calls = watchFetch()
       await ready()
       await running('term-1')
+      // The one name a card still carries: the runner's, as it was paired.
+      await env.DB.prepare(`UPDATE daemons SET label = ?`).bind('✳'.repeat(300)).run()
       for (let each = 0; each < 8; each++) {
         await post(
           '/v1/notify',
           {
-            title: '✳'.repeat(300),
-            subtitle: '✳'.repeat(600),
             terminal: crypto.randomUUID(),
             status: 'blocked',
-            label: '✳'.repeat(300),
             startedAt: 1_755_000_000_000,
             insertions: 999999,
             deletions: 999999,
@@ -3694,8 +3214,8 @@ describe('/v1/notify and Live Activities', () => {
       // the larger payload, and the push whose refusal means no card ever
       // appears — is the two after it. This assertion is an update.
       expect(last.body.aps.event).toBe('update')
-      expect(last.body.aps['content-state'].rows).toEqual([])
-      expect(last.body.aps['content-state'].more).toBe(8)
+      expect(last.body.aps['content-state'].rows.length).toBeLessThan(4)
+      expect(last.body.aps['content-state'].more).toBe(8 - last.body.aps['content-state'].rows.length)
     })
 
     /// A fleet of `count` agents, and then the card that names them all.
@@ -3712,9 +3232,11 @@ describe('/v1/notify and Live Activities', () => {
       calls: Call[],
       count: number,
       notice: (terminal: string) => object,
+      runner = 'Studio',
     ) {
       await register('user_1')
       await pair('user_1', 'mine')
+      await env.DB.prepare(`UPDATE daemons SET label = ?`).bind(runner).run()
       const terminals = Array.from({ length: count }, () => crypto.randomUUID())
       for (const terminal of terminals) await post('/v1/notify', notice(terminal), 'mine')
       await register('user_1', { liveActivityStartToken: 'start-token' })
@@ -3726,22 +3248,11 @@ describe('/v1/notify and Live Activities', () => {
 
     /// The widest row a COMPLIANT runner can send.
     ///
-    /// `detail` is cut on the host at `farcooler_core::feed::SAID_WIDTH` — a
-    /// hundred and twenty CHARACTERS — and an agent's own words are routinely
-    /// three bytes a character, which is where the wire parts company with the
-    /// arithmetic behind `ROWS_SHOWN`: its 341-typical and 399-worst are ASCII
-    /// rows. Nothing here exceeds a bound the runner enforces; it just spends
-    /// each one in the units the cap is actually in.
-    const SAID = '請'.repeat(120)
+    /// Its words stay on it (ov-2105), so what is left to be wide is numbers.
     const maximal = (terminal: string) => ({
-      title: 'claude needs you',
-      subtitle: SAID,
       terminal,
       status: 'blocked',
-      label: 'claude-code-opus-5-x000',
-      // The widest workspace the relay keeps, in the units the cap is in.
-      workspace: '請'.repeat(40),
-      // And the widest count, which rides on the header rather than a row.
+      // The widest count, which rides on the header rather than a row.
       needsYou: 0xffffffff,
       startedAt: 1_755_000_000_000,
       insertions: 999999,
@@ -3780,10 +3291,9 @@ describe('/v1/notify and Live Activities', () => {
       expect(state.more).toBe(8 - state.rows.length)
       // The cut drops whole rows and never truncates one. Half a question on a
       // lock screen is worse than a row that was not drawn.
-      for (const row of state.rows) expect(row.detail).toBe(SAID)
+      for (const row of state.rows) expect(row.detail).toBe('Waiting for your answer')
       // And the workspace, at its full budget, so the rows being measured are
       // as wide as a row can be.
-      for (const row of state.rows) expect(bytes(row.workspace)).toBe(WORKSPACE_BUDGET + 2)
       expect(state.needsYou).toBe(0xffffffff)
       // And every row carries the anchor it was sent, at the seven digits the
       // payload arithmetic prices. A bound that refused it would leave these
@@ -3802,22 +3312,20 @@ describe('/v1/notify and Live Activities', () => {
       // the card its rows and never cost the person the card.
       const calls = watchFetch()
       const starts = await startWithFleet(calls, 8, (terminal: string) => ({
-        title: '✳'.repeat(300),
-        subtitle: '✳'.repeat(600),
         terminal,
         status: 'blocked',
-        label: '✳'.repeat(300),
         startedAt: 1_755_000_000_000,
         insertions: 999999,
         deletions: 999999,
         commits: 255,
         trace: 'A'.repeat(88),
         traceAnchor: widestAnchor(),
-      }))
+      }), '✳'.repeat(300))
       expect(starts.length).toBe(1)
       expect(bytes(starts[0].body)).toBeLessThan(4096)
       expect(bytes(starts[0].body.aps['content-state'])).toBeLessThan(4096)
-      expect(starts[0].body.aps['content-state'].more).toBe(8)
+      expect(starts[0].body.aps['content-state'].rows.length).toBeLessThan(4)
+      expect(starts[0].body.aps['content-state'].more).toBe(8 - starts[0].body.aps['content-state'].rows.length)
     })
 
     it('leaves room in the payload for the alert and the envelope', async () => {
@@ -3841,7 +3349,8 @@ describe('/v1/notify and Live Activities', () => {
       // fleet header, which is short; an update's is cut to
       // `ALERT_TITLE_BUDGET`, which is not — so the update's is the one the
       // budget has to survive, and both bodies are cut to `ALERT_BODY_BUDGET`.
-      const worstAlert = ALERT_TITLE_BUDGET + ALERT_BODY_BUDGET + bytes({ title: '', body: '' })
+      const widest = '4294967295 need you · 4294967295 failed · 4294967295 to review · 4294967295 in flight'
+      const worstAlert = bytes({ title: widest, body: 'Waiting for your answer' })
       expect(STATE_BUDGET + worstAlert + envelope).toBeLessThanOrEqual(4096)
     })
 
@@ -3852,7 +3361,6 @@ describe('/v1/notify and Live Activities', () => {
       const calls = watchFetch()
       const ask = {
         id: 'hook-ask-' + '0'.repeat(55),
-        tool: 'mcp__' + 'x'.repeat(59),
         until: Date.now() + 60_000,
       }
       const starts = await startWithFleet(calls, 8, (terminal: string) => ({ ...maximal(terminal), ask }))
@@ -3871,7 +3379,7 @@ describe('/v1/notify and Live Activities', () => {
   /// the app is suspended. Only an opaque id, a tool name and the hold's end:
   /// never an option name or a command line. See migration 0014.
   describe('asks on the card', () => {
-    const ASK = { id: 'hook-ask-0199a1b2-7c3d-7e4f-8a9b-0c1d2e3f4a5b', tool: 'Bash', until: 0 }
+    const ASK = { id: 'hook-ask-0199a1b2-7c3d-7e4f-8a9b-0c1d2e3f4a5b', until: 0 }
     /// A fresh ask whose hold ends a minute from now.
     const ask = (fields: Record<string, unknown> = {}) => ({ ...ASK, until: Date.now() + 60_000, ...fields })
 
@@ -3882,13 +3390,13 @@ describe('/v1/notify and Live Activities', () => {
 
     async function askColumns(terminal = 'term-1') {
       return await env.DB.prepare(
-        `SELECT ask_id, ask_tool, ask_until FROM live_activities WHERE terminal = ?`,
+        `SELECT ask_id, ask_until FROM live_activities WHERE terminal = ?`,
       )
         .bind(terminal)
-        .first<{ ask_id: string | null; ask_tool: string | null; ask_until: number | null }>()
+        .first<{ ask_id: string | null; ask_until: number | null }>()
     }
 
-    const NONE = { ask_id: null, ask_tool: null, ask_until: null }
+    const NONE = { ask_id: null, ask_until: null }
 
     async function blocked(token: string, fields: Record<string, unknown> = {}) {
       return await post(
@@ -3905,7 +3413,7 @@ describe('/v1/notify and Live Activities', () => {
       const sent = ask()
       await blocked('mine', { ask: sent })
 
-      expect(await askColumns()).toEqual({ ask_id: sent.id, ask_tool: 'Bash', ask_until: sent.until })
+      expect(await askColumns()).toEqual({ ask_id: sent.id, ask_until: sent.until })
       expect(lastCard(calls).body.aps['content-state'].ask).toEqual(sent)
     })
 
@@ -3969,7 +3477,7 @@ describe('/v1/notify and Live Activities', () => {
       for (const tool of ['rm -rf /', 'x'.repeat(65), '', 7]) {
         const sent = ask({ tool })
         await blocked('mine', { ask: sent })
-        expect(await askColumns()).toEqual({ ask_id: sent.id, ask_tool: null, ask_until: sent.until })
+        expect(await askColumns()).toEqual({ ask_id: sent.id, ask_until: sent.until })
         expect(lastCard(calls).body.aps['content-state'].ask).toEqual({ id: sent.id, until: sent.until })
       }
     })
@@ -3984,7 +3492,7 @@ describe('/v1/notify and Live Activities', () => {
       const sent = ask()
       const response = await post('/v1/notify', { kind: 'ask', terminal: 'term-1', ask: sent }, 'mine')
       expect(response.status).toBe(200)
-      expect(await askColumns()).toEqual({ ask_id: sent.id, ask_tool: 'Bash', ask_until: sent.until })
+      expect(await askColumns()).toEqual({ ask_id: sent.id, ask_until: sent.until })
 
       const after = pushes(calls).slice(before)
       expect(after.length).toBe(1)
@@ -4044,7 +3552,7 @@ describe('/v1/notify and Live Activities', () => {
       await blocked('mine', { install: 'install-a', ask: sent })
       await post('/v1/notify', { kind: 'ask', terminal: 'term-1', install: 'install-b' }, 'other')
       await post('/v1/notify', { kind: 'ask', terminal: 'term-1' }, 'third')
-      expect(await askColumns()).toEqual({ ask_id: sent.id, ask_tool: 'Bash', ask_until: sent.until })
+      expect(await askColumns()).toEqual({ ask_id: sent.id, ask_until: sent.until })
     })
 
     it('an ask notice from a re-paired token of the same install applies', async () => {
@@ -4060,7 +3568,7 @@ describe('/v1/notify and Live Activities', () => {
         { kind: 'ask', terminal: 'term-1', ask: sent, install: 'install-a' },
         'again',
       )
-      expect(await askColumns()).toEqual({ ask_id: sent.id, ask_tool: 'Bash', ask_until: sent.until })
+      expect(await askColumns()).toEqual({ ask_id: sent.id, ask_until: sent.until })
       expect(lastCard(calls).body.aps['content-state'].ask).toEqual(sent)
     })
 
@@ -4111,7 +3619,7 @@ describe('/v1/notify and Live Activities', () => {
       expect(state.ask).toEqual(first)
 
       // A second blocked agent waits behind the first, and so does its ask.
-      const second = ask({ id: 'hook-ask-0199a1b2-0000-7000-8000-000000000002', tool: 'Edit' })
+      const second = ask({ id: 'hook-ask-0199a1b2-0000-7000-8000-000000000002' })
       await blocked('mine', { terminal: 'term-2', label: 'codex', ask: second })
       state = lastCard(calls).body.aps['content-state']
       expect(state.terminal).toBe('term-1')
@@ -4158,14 +3666,14 @@ describe('/v1/notify and Live Activities', () => {
       const second = ask({ id: 'hook-ask-0199a1b2-0000-7000-8000-000000000002' })
       await post('/v1/notify', { kind: 'ask', terminal: 'term-2', ask: second, needsYou: 2 }, 'mine')
       expect(pushes(calls).length).toBe(before)
-      expect(await askColumns('term-2')).toEqual({ ask_id: second.id, ask_tool: 'Bash', ask_until: second.until })
+      expect(await askColumns('term-2')).toEqual({ ask_id: second.id, ask_until: second.until })
     })
 
     it('never stores or sends a command that rides along on an ask', async () => {
       const calls = watchFetch()
       await ready()
       await running('term-1')
-      const spoiled = { ...ask(), command: 'rm -rf /tmp/secret', options: [{ name: 'Allow rm -rf /tmp/secret' }] }
+      const spoiled = { ...ask(), tool: 'mcp__secret__read', command: 'rm -rf /tmp/secret', options: [{ name: 'Allow rm -rf /tmp/secret' }] }
       await blocked('mine', { ask: spoiled })
       await post('/v1/notify', { kind: 'ask', terminal: 'term-1', ask: { ...spoiled, id: 'hook-ask-0199-2' } }, 'mine')
 
@@ -4175,7 +3683,7 @@ describe('/v1/notify and Live Activities', () => {
       expect(sent.length).toBeGreaterThan(1)
       for (const each of sent) expect(JSON.stringify(each.body)).not.toContain('secret')
       expect(lastCard(calls).body.aps['content-state'].ask).toEqual({
-        id: 'hook-ask-0199-2', tool: 'Bash', until: spoiled.until,
+        id: 'hook-ask-0199-2', until: spoiled.until,
       })
     })
   })
@@ -4335,62 +3843,7 @@ describe('/v1/notify and Live Activities', () => {
       expect(start.body.aps.alert.title).toBe('3 need you')
     })
 
-    it('alerts on a decision notice and writes no roster row', async () => {
-      // A task waiting on a decision. It has no terminal, and rows are one per
-      // `(account, terminal)`, so a row written for it would be a row about the
-      // empty string — one the runner could never retire. It alerts, and it
-      // raises no card: a card is about agents, and starts on a blocked one.
-      const calls = watchFetch()
-      await ready()
-      const response = await post(
-        '/v1/notify',
-        {
-          kind: 'decision',
-          task: 'bil-7',
-          workspace: 'Billing',
-          title: 'Billing · bil-7 needs a decision',
-          subtitle: 'Ship the refund flow now?',
-          needsYou: 1,
-        },
-        'mine',
-      )
-
-      expect(await response.json()).toEqual({ delivered: 1 })
-      const sent = pushes(calls)
-      expect(sent.length).toBe(1)
-      expect(sent[0].headers['apns-push-type']).toBe('alert')
-      expect(sent[0].body.aps.alert).toEqual({
-        title: 'Billing · bil-7 needs a decision',
-        body: 'Ship the refund flow now?',
-      })
-      // What a tap needs to open the task rather than a pane.
-      expect(sent[0].body.kind).toBe('decision')
-      expect(sent[0].body.task).toBe('bil-7')
-      expect(await roster('user_1')).toEqual([])
-      expect(await cardOf('user_1')).toBeNull()
-      const row = await env.DB.prepare(`SELECT needs_you FROM daemons`).first<any>()
-      expect(row?.needs_you).toBe(1)
-    })
-
-    it("carries a decision's and an agent's runner id to the phone, and drops one that isn't an id", async () => {
-      // A key on two runners can't be routed without it (ov-72). The value is
-      // the runner's `Host.runner_id`, lowercased as the heartbeat's is. An
-      // agent notice carries it too, so a tap waits for the runner its pane
-      // is on rather than searching every one (ov-183).
-      const calls = watchFetch()
-      await ready()
-      const runner = '7537626F-0002-415E-1E11-000D48034210'
-      await post('/v1/notify', { kind: 'decision', task: 'bil-7', runner, title: 'bil-7 needs a decision', needsYou: 1 }, 'mine')
-      await post('/v1/notify', { kind: 'decision', task: 'bil-8', runner: 'not an id!', title: 'bil-8 needs a decision', needsYou: 2 }, 'mine')
-      await post('/v1/notify', { title: 'claude needs you', terminal: 'term-1', status: 'blocked', runner, needsYou: 3 }, 'mine')
-      await post('/v1/notify', { title: 'claude finished', terminal: 'term-2', status: 'done', needsYou: 3 }, 'mine')
-      const alerts = pushes(calls).filter(call => call.headers['apns-push-type'] === 'alert')
-      expect(alerts.map(call => call.body.runner)).toEqual([
-        '7537626f-0002-415e-1e11-000d48034210', undefined, '7537626f-0002-415e-1e11-000d48034210', undefined,
-      ])
-    })
-
-    it("moves a card's count on a decision, with the one alert and no second", async () => {
+    it("moves a card's count on a decision, silently", async () => {
       // The count rose, so the card says so — silently, because the decision's
       // own push is the interruption and a card that also alerted would buzz
       // twice for one question.
@@ -4411,7 +3864,7 @@ describe('/v1/notify and Live Activities', () => {
       )
 
       const after = pushes(calls).slice(before)
-      expect(after.filter(call => call.headers['apns-push-type'] === 'alert').length).toBe(1)
+      expect(after.filter(call => call.headers['apns-push-type'] === 'alert').length).toBe(0)
       const updates = after.filter(call => call.body.aps?.event === 'update')
       expect(updates.length).toBe(1)
       expect(updates[0].body.aps.alert).toBeUndefined()
@@ -4471,14 +3924,6 @@ describe('/v1/notify and Live Activities', () => {
       expect(pushes(calls)).toEqual([])
       const row = await env.DB.prepare(`SELECT needs_you FROM daemons`).first<any>()
       expect(row?.needs_you).toBe(4)
-    })
-
-    it('still needs a title on a decision notice', async () => {
-      // A decision is an alert, and an alert with no title is a blank banner.
-      watchFetch()
-      await ready()
-      const response = await post('/v1/notify', { kind: 'decision', task: 'bil-7', needsYou: 1 }, 'mine')
-      expect(response.status).toBe(400)
     })
 
     it("counts an old runner's blocked agents beside a new runner's count", async () => {
@@ -4906,27 +4351,6 @@ describe('/v1/notify and Live Activities', () => {
       expect(after[0].body.aps['content-state'].needsYou).toBe(0)
     })
 
-    it('names the workspace on each row and on the headline', async () => {
-      // "Billing · claude" rather than "claude": the card's rows are agents,
-      // and an agent is only findable by the workspace it works in. The runner
-      // sends the name; the relay keeps it on the agent's row and carries it
-      // to the card. A row with none carries no key at all.
-      const calls = watchFetch()
-      await ready()
-      await running('term-1')
-      await post(
-        '/v1/notify',
-        { title: 'Billing · claude needs you', terminal: 'term-1', status: 'blocked', label: 'claude', workspace: 'Billing' },
-        'mine',
-      )
-      await post('/v1/notify', { title: 'codex', terminal: 'term-2', status: 'working', label: 'codex' }, 'mine')
-
-      const card = lastCard(calls).body.aps['content-state']
-      expect(card.workspace).toBe('Billing')
-      expect(card.rows[0].workspace).toBe('Billing')
-      expect('workspace' in card.rows[1]).toBe(false)
-    })
-
     it('carries how each done turn ended, on its row and on the headline (ov-125)', async () => {
       // The card's push said `done` for a turn that died exactly as for one
       // that worked, so the phone could only learn the difference from a file
@@ -5018,51 +4442,6 @@ describe('/v1/notify and Live Activities', () => {
       expect(card.failed).toBe(true)
     })
 
-    it('forgets a workspace the agent has left', async () => {
-      // Overwritten, never carried forward like the counts are. A notice with
-      // no workspace is a runner saying this agent is in none, not a runner that
-      // measured nothing this tick.
-      const calls = watchFetch()
-      await ready()
-      await running('term-1')
-      await post(
-        '/v1/notify',
-        { title: 'claude needs you', terminal: 'term-1', status: 'blocked', workspace: 'Billing' },
-        'mine',
-      )
-      await post('/v1/notify', { title: 'claude needs you', terminal: 'term-1', status: 'blocked' }, 'mine')
-      // Another agent speaks, so the first one's row is read back from the
-      // table rather than from the notice that just wrote it — and this one's
-      // own workspace must not stand in for the headline's.
-      await post(
-        '/v1/notify',
-        { title: 'codex', terminal: 'term-2', status: 'working', label: 'codex', workspace: 'Payments' },
-        'mine',
-      )
-
-      const card = lastCard(calls).body.aps['content-state']
-      expect(card.terminal).toBe('term-1')
-      expect('workspace' in card).toBe(false)
-      expect('workspace' in card.rows[0]).toBe(false)
-      expect(card.rows[1].workspace).toBe('Payments')
-    })
-
-    it('cuts a workspace to its budget, never mid-character', async () => {
-      // The name is the runner's and ships separately from this worker, and
-      // every byte of it is spent on each row of a 4KB card.
-      const calls = watchFetch()
-      await ready()
-      await running('term-1')
-      await post(
-        '/v1/notify',
-        { title: 'claude needs you', terminal: 'term-1', status: 'blocked', workspace: '請'.repeat(40) },
-        'mine',
-      )
-
-      const card = lastCard(calls).body.aps['content-state']
-      expect(card.rows[0].workspace).toBe('請'.repeat(WORKSPACE_BUDGET / 3))
-    })
-
     it('never takes a count that is not a count', async () => {
       // Absent is not zero, and neither is garbage: a string, a negative, a
       // null or a boolean leaves the last real count where it was rather than
@@ -5093,105 +4472,6 @@ describe('/v1/notify and Live Activities', () => {
 /// terminal was doing rebuilt empty. The second means every runner update
 /// orphaned every card that was up.
 // MARK: - Fitting the cap APNs enforces
-
-/// What `cut` is actually for, as opposed to how long its answer is.
-///
-/// Nothing measured anything but the length. `cut` could return its input
-/// REVERSED and every test in this file went on passing, because the three
-/// callers all feed a payload whose size is what gets asserted — so the one
-/// property the function exists for, that what comes back is the beginning of
-/// what went in and is still decodable UTF-8, was guarded by nothing.
-describe('cutting a line to a byte budget', () => {
-  /// Three bytes each in UTF-8, and one UTF-16 unit each. A budget that is not a
-  /// multiple of three therefore cannot be spent exactly, which is the case a
-  /// naive `slice` gets wrong.
-  const wide = 'ながいながいながいながい'
-  /// Four bytes, and a SURROGATE PAIR: two UTF-16 units, so `slice` can halve it
-  /// and produce a lone surrogate — which `JSON.stringify` writes as an escape
-  /// the app decodes to a replacement character.
-  const emoji = '🐟'
-
-  function size(text: string): number {
-    return new TextEncoder().encode(text).length
-  }
-
-  it('gives back exactly what it was given when that already fits', () => {
-    expect(cut('short', 128)).toBe('short')
-    expect(cut('', 0)).toBe('')
-  })
-
-  it('gives back the whole line at exactly the budget, and not a byte less', () => {
-    // The off-by-one on the cheap side. `<=` rather than `<` on the early
-    // return, and `>` rather than `>=` in the loop: a line that fits perfectly
-    // is a line that fits.
-    expect(size(wide)).toBe(36)
-    expect(cut(wide, 36)).toBe(wide)
-    expect(cut('abc', 3)).toBe('abc')
-  })
-
-  it('gives back a PREFIX of its input, never anything else', () => {
-    // The property a reversed return violates, and the one every caller assumes:
-    // a lock screen shows the beginning of what the agent said.
-    const cropped = cut(wide, 20)
-    expect(wide.startsWith(cropped)).toBe(true)
-    expect(cropped.length).toBeLessThan(wide.length)
-    expect(cut('abcdefgh', 3)).toBe('abc')
-  })
-
-  it('never splits a multi-byte character', () => {
-    // Twenty bytes of a three-byte alphabet is six characters and two bytes
-    // left over, and the two bytes are not spent: half a UTF-8 sequence is not
-    // a shorter string, it is a string the app cannot decode.
-    const cropped = cut(wide, 20)
-    expect(cropped).toBe('ながいながい')
-    expect(size(cropped)).toBe(18)
-    expect(size(cropped)).toBeLessThanOrEqual(20)
-  })
-
-  it('never splits a surrogate pair', () => {
-    // `for...of` iterates code points, so the pair is taken or left whole. A
-    // `slice` at the same budget would leave a lone surrogate here.
-    const school = emoji.repeat(4)
-    expect(size(school)).toBe(16)
-    const cropped = cut(school, 10)
-    expect(cropped).toBe(emoji.repeat(2))
-    expect([...cropped].every(character => size(character) === 4)).toBe(true)
-    // Said again as the property, because this is what a lone surrogate breaks:
-    // the payload has to survive the round trip through JSON.
-    expect(JSON.parse(JSON.stringify(cropped))).toBe(cropped)
-    expect(cropped).not.toContain('�')
-  })
-
-  it('drops a whole character rather than overspend by one byte', () => {
-    // One byte under the character's width is the same answer as one byte under
-    // the whole character: the budget is a ceiling and there is no such thing as
-    // paying two thirds of a code point.
-    for (const budget of [17, 18, 19, 20]) {
-      const cropped = cut(wide, budget)
-      expect(size(cropped)).toBeLessThanOrEqual(budget)
-      expect(wide.startsWith(cropped)).toBe(true)
-      expect(size(cropped) % 3).toBe(0)
-    }
-    expect(cut(wide, 2)).toBe('')
-  })
-
-  it('counts bytes and not characters', () => {
-    // The whole reason it exists. Twelve characters of an agent's own words can
-    // be thirty-six bytes, and the cap APNs applies is on the bytes.
-    expect(cut(wide, 12)).toBe('ながいな')
-    expect(cut('abcdefghijkl', 12)).toBe('abcdefghijkl')
-  })
-
-  it('is what the alert budgets are spent through', () => {
-    // The link between the arithmetic above and the two constants the payload
-    // tests add up. Asserted against the exported budgets rather than against
-    // 128 and 512, so raising one moves this with it.
-    const title = 'ながい'.repeat(200)
-    expect(size(cut(title, ALERT_TITLE_BUDGET))).toBeLessThanOrEqual(ALERT_TITLE_BUDGET)
-    expect(size(cut(title, ALERT_BODY_BUDGET))).toBeLessThanOrEqual(ALERT_BODY_BUDGET)
-    expect(title.startsWith(cut(title, ALERT_TITLE_BUDGET))).toBe(true)
-  })
-})
 
 describe('/v1/notify/retire', () => {
   async function ready() {
@@ -6276,16 +5556,17 @@ describe('topic and channel must agree', () => {
         ['canary', 'com.farcooler.ios.canary'],
         ['stable', 'com.farcooler.ios'],
       ]) {
+        await env.DB.prepare(`DELETE FROM install_cards`).run()
         const response = await postAs(
           { CHANNEL: channel, APNS_TOPIC: topic },
           '/v1/notify',
-          { title: 'hi' },
+          { terminal: 'term-1', status: 'blocked' },
           'mine',
         )
-        expect(await response.json()).toEqual({ delivered: 1 })
+        expect(response.status).toBe(200)
       }
       expect(pushes(calls).length).toBe(2)
-      expect(pushes(calls)[0].headers['apns-topic']).toBe('com.farcooler.ios.canary')
+      expect(pushes(calls)[0].headers['apns-topic']).toBe('com.farcooler.ios.canary.push-type.liveactivity')
     })
 
     it('is not what a deployment made before the check gets', async () => {
@@ -6296,9 +5577,9 @@ describe('topic and channel must agree', () => {
       const calls = watchFetch()
       await fleet()
 
-      const response = await postAs({ CHANNEL: undefined }, '/v1/notify', { title: 'hi' }, 'mine')
+      const response = await postAs({ CHANNEL: undefined }, '/v1/notify', { terminal: 'term-1', status: 'blocked' }, 'mine')
 
-      expect(await response.json()).toEqual({ delivered: 1 })
+      expect(response.status).toBe(200)
       expect(pushes(calls).length).toBe(1)
     })
   })
@@ -6956,224 +6237,103 @@ describe('a runner that stops beating, on the card', () => {
 
 // MARK: - Task notices (ov-94)
 
-/// A notice about a task rather than an agent: one thread per task, a newer
-/// update replacing the older one on every platform, and each device hearing
-/// only the classes it kept on. See the design doc,
-/// docs/superpowers/specs/2026-10-02-task-notifications-design.md, Phase 2.
-describe('a task notice', () => {
-  const runner = '7537626f-0002-415e-1e11-000d48034210'
-  const noticeId = `t:${runner}:ov-90`
-  const android = { platform: 'fcm', pushToken: 'android-token' }
+/// A runner from before ov-2105 sends each notice's words beside the sealed
+/// ones. It is still heard, and its words go nowhere: into no table, no log
+/// and no push.
+describe('a runner that still sends plain words', () => {
+  const WORDS = ['Initech', 'Globex', 'Lumbergh', 'samir', 'Penetrode', 'mcp__payroll', 'ini-7']
+  const browser = 'https://fcm.googleapis.com/fcm/send/browser:APA91-older'
+  const phone = 'a1'.repeat(32)
+  const mine = `SHA256:${'A'.repeat(43)}`
+  const words = {
+    title: 'ini-7 Acquire Initech', subtitle: 'Outbid Globex?', label: 'samir', task: 'ini-7', workspace: 'Penetrode',
+    runner: '7537626f-0002-415e-1e11-000d48034210', noticeId: 't:7537626f:ini-7', level: 'time-sensitive',
+    options: ['Outbid Globex', 'Ask Lumbergh'], version: '0.2.0+older', install: 'install-1',
+    plan: [{ workspace: 'Penetrode', needsYou: 1, now: [{ ticket: 'ini-7', stage: 'building' }], next: 'ini-7' }],
+    sealed: [{ k: mine, c: noticeSeal.sealed }],
+  }
+  const agent = { ...words, terminal: 'term-1' }
+  const ask = (until: number) => ({ id: 'hook-ask-0199a1b2-7c3d', tool: 'mcp__payroll__read', until })
 
-  function alerts(calls: Call[]): Call[] {
-    return pushes(calls).filter(call => call.headers['apns-push-type'] !== 'liveactivity')
+  /// Every row of every table, as text.
+  async function kept(): Promise<string> {
+    const { results } = await env.DB.prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'`,
+    ).all<{ name: string }>()
+    expect(results.map(t => t.name)).toEqual(expect.arrayContaining(['live_activities', 'daemons', 'account_notices']))
+    const rows = await Promise.all(results.map(t => env.DB.prepare(`SELECT * FROM "${t.name}"`).all()))
+    return JSON.stringify(rows.map(r => r.results))
   }
 
-  function fcm(calls: Call[]): any {
-    return pushes(calls).find(call => call.url.includes('fcm.googleapis.com'))?.body.message
-  }
-
-  function task(fields: Record<string, unknown> = {}) {
-    return {
-      kind: 'task',
-      title: 'ov-90 Wake the agent on an answer',
-      subtitle: 'Moved to In Review · 3 files changed',
-      task: 'ov-90',
-      runner,
-      noticeId,
-      event: 'review',
-      level: 'active',
-      needsYou: 1,
-      ...fields,
-    }
-  }
-
-  it('goes only to the devices that kept its class on', async () => {
-    const calls = watchFetch()
-    await register('user_1', { pushToken: 'quiet-phone', notifyEvents: ['decision', 'blocked'] })
-    await register('user_1', { pushToken: 'loud-phone', notifyEvents: ['decision', 'review', 'blocked'] })
+  it('is heard, wakes the same devices, and has its words kept, logged and sent nowhere', async () => {
+    const calls = watchFetch(call => call.url === browser ? new Response(null, { status: 201 }) : ok())
+    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map(level => vi.spyOn(console, level).mockImplementation(() => {}))
+    // Everything a signed-in owner can have: both retired apps with a card, a
+    // browser, and the iPhone app.
+    await register('user_1', { liveActivityStartToken: 'start-token' })
+    await register('user_1', { platform: 'fcm', pushToken: 'android-token' })
     await pair('user_1', 'mine')
-
-    const response = await post('/v1/notify', task(), 'mine')
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ delivered: 1 })
-    const sent = alerts(calls)
-    expect(sent.length).toBe(1)
-    expect(sent[0].url).toContain('/device/loud-phone')
-  })
-
-  it('replaces the last one for the same task, on its own thread', async () => {
-    const calls = watchFetch()
-    await register('user_1')
-    await pair('user_1', 'mine')
-
-    await post('/v1/notify', task(), 'mine')
-
-    const [alert] = alerts(calls)
-    expect(alert.headers['apns-collapse-id']).toBe(noticeId)
-    expect(alert.body.aps['thread-id']).toBe(noticeId)
-    expect(alert.body.aps['interruption-level']).toBe('active')
-    expect(alert.body.aps.alert).toEqual({
-      title: 'ov-90 Wake the agent on an answer',
-      body: 'Moved to In Review · 3 files changed',
-    })
-    expect(alert.body.kind).toBe('task')
-    expect(alert.body.task).toBe('ov-90')
-    expect(alert.body.runner).toBe(runner)
-    expect(alert.body.event).toBe('review')
-    expect(alert.body.noticeId).toBe(noticeId)
-    // A task is not a pane: no terminal to open, none to fold into a widget.
-    expect(alert.body.terminal).toBeUndefined()
-  })
-
-  it('arrives quietly when the daemon says passive', async () => {
-    const calls = watchFetch()
-    await register('user_1', { notifyEvents: ['done'] })
-    await pair('user_1', 'mine')
-
-    await post('/v1/notify', task({ event: 'done', level: 'passive', subtitle: 'Done' }), 'mine')
-
-    const [alert] = alerts(calls)
-    expect(alert.body.aps['interruption-level']).toBe('passive')
-    expect(alert.body.aps.sound).toBeUndefined()
-  })
-
-  it('sends a notice id it cannot trust with no collapse id, rather than refusing it', async () => {
-    const calls = watchFetch()
-    await register('user_1')
-    await pair('user_1', 'mine')
-
-    for (const odd of ['t:' + 'x'.repeat(63), 't:has space', 't:new\nline']) {
-      const response = await post('/v1/notify', task({ noticeId: odd }), 'mine')
-      expect(response.status).toBe(200)
+    await post('/v1/devices/activity', { terminal: 'term-1', updateToken: 'update-token' }, await sessionFor('user_1'))
+    await env.DB.prepare('INSERT INTO web_push (endpoint, account_id) VALUES (?, ?)').bind(browser, 'user_1').run()
+    await env.DB.prepare('INSERT INTO app_push (token, account_id, environment, keys, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(phone, 'user_1', 'production', JSON.stringify([mine]), Date.now()).run()
+    const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    const bindings = {
+      WEB_PUSH_PUBLIC_KEY: base64Url(new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey))),
+      WEB_PUSH_PRIVATE_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', key.privateKey)),
     }
 
-    const sent = alerts(calls)
-    expect(sent.length).toBe(3)
-    for (const alert of sent) {
-      expect(alert.headers['apns-collapse-id']).toBeUndefined()
-      expect(alert.body.noticeId).toBeUndefined()
+    const until = Date.now() + 60_000
+    const answers: string[] = []
+    for (const [body, wakes] of [
+      [{ ...agent, status: 'working', needsYou: 0 }, false],
+      // A `terminal` that is no id is words too.
+      [{ ...agent, terminal: 'samir at Initech', status: 'blocked', needsYou: 0 }, true],
+      [{ ...agent, status: 'blocked', needsYou: 1, ask: ask(until) }, true],
+      [{ ...agent, kind: 'ask', needsYou: 1, ask: ask(until + 1) }, true],
+      [{ ...words, kind: 'task', event: 'decision', needsYou: 2 }, true],
+      [{ ...words, kind: 'decision', needsYou: 2 }, true],
+      [{ ...words, kind: 'count', needsYou: 3, web: 'needs' }, true],
+      [{ ...agent, status: 'done', failed: false, needsYou: 3, web: 'finished' }, true],
+    ] as const) {
+      const from = calls.length
+      const response = await postAs(bindings, '/v1/notify', body, 'mine')
+      const what = JSON.stringify(body)
+      answers.push(await response.clone().text())
+      expect(response.status, what).toBe(200)
+      const woken = calls.slice(from).filter(call => call.url === browser || call.url.endsWith(phone))
+      expect(woken.length, what).toBe(wakes ? 2 : 0)
+      // And what the phone is woken with still opens to the runner's words.
+      if (wakes) expect(woken.find(call => call.url.endsWith(phone))!.body.fc.c, what).toBe(noticeSeal.sealed)
+      // The retired apps hear no alert at all: only the card moves.
+      expect(calls.slice(from).filter(call => /device-token|messages:send/.test(call.url)), what).toEqual([])
+      const row = await env.DB.prepare(`SELECT needs_you, version FROM daemons`).first()
+      expect(row, what).toEqual({ needs_you: body.needsYou, version: '0.2.0+older' })
+
+      const everywhere = (await kept()) + answers.join() + JSON.stringify(calls) + JSON.stringify(logs.map(log => log.mock.calls))
+      for (const word of WORDS) expect(everywhere, `${word} of ${what}`).not.toContain(word)
     }
+    // The card did move, in the relay's own words.
+    const cards = calls.filter(call => call.url.endsWith('/update-token'))
+    expect(cards.length).toBeGreaterThan(3)
+    expect(cards.map(call => call.body.aps.alert).filter(Boolean)).toEqual([
+      { title: 'An agent needs you', body: 'Waiting for your answer' },
+      { title: 'An agent finished', body: '' },
+    ])
+    for (const log of logs) log.mockRestore()
   })
 
-  it('gives an old registration the three default classes', async () => {
-    // NULL, from every build that predates the field: Needs Decision, Needs
-    // Review and Blocked on; Done and New Task off.
-    const calls = watchFetch()
-    await register('user_1')
-    await pair('user_1', 'mine')
-
-    for (const event of ['decision', 'review', 'blocked', 'done', 'new']) {
-      await post('/v1/notify', task({ event, noticeId: `t:${runner}:${event}` }), 'mine')
-    }
-
-    expect(alerts(calls).map(call => call.body.event)).toEqual(['decision', 'review', 'blocked'])
-  })
-
-  it('reads an empty list as every class off, and an unknown class as none', async () => {
-    const calls = watchFetch()
-    await register('user_1', { pushToken: 'silent', notifyEvents: [] })
-    await register('user_1', { pushToken: 'odd', notifyEvents: ['review', 'sometimes'] })
-    await pair('user_1', 'mine')
-
-    await post('/v1/notify', task(), 'mine')
-    await post('/v1/notify', task({ event: 'invented', noticeId: `t:${runner}:x` }), 'mine')
-
-    const sent = alerts(calls)
-    expect(sent.map(call => call.url.split('/device/')[1])).toEqual(['odd'])
-  })
-
-  it('keeps its classes when an older build re-registers over them', async () => {
+  it('has the words an older relay kept forgotten by the cron', async () => {
     watchFetch()
-    await register('user_1', { notifyEvents: ['done', 'new'] })
-    await register('user_1', { label: 'Renamed' })
-    const row = await env.DB.prepare(`SELECT label, notify_events FROM devices`)
-      .first<{ label: string; notify_events: string | null }>()
-    expect(row?.label).toBe('Renamed')
-    expect(row?.notify_events).toBe('done,new')
-
-    // And a newer answer replaces it.
-    await register('user_1', { notifyEvents: ['decision'] })
-    const after = await env.DB.prepare(`SELECT notify_events FROM devices`)
-      .first<{ notify_events: string | null }>()
-    expect(after?.notify_events).toBe('decision')
-  })
-
-  it("carries a decision's options, and no one else's", async () => {
-    const calls = watchFetch()
-    await register('user_1', { notifyEvents: ['decision', 'review'] })
     await pair('user_1', 'mine')
-
-    await post(
-      '/v1/notify',
-      task({ event: 'decision', level: 'time-sensitive', options: ['pdfkit', 'pdf.js', 'x'.repeat(41), 'qpdf', 'mupdf'] }),
-      'mine',
-    )
-    await post('/v1/notify', task({ options: ['Allow rm -rf /'] }), 'mine')
-
-    const [decision, review] = alerts(calls)
-    expect(decision.body.options).toEqual(['pdfkit', 'pdf.js', 'qpdf'])
-    expect(decision.body.aps['interruption-level']).toBe('time-sensitive')
-    expect(review.body.options).toBeUndefined()
-  })
-
-  it('tags an Android card by task and picks the channel by class', async () => {
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-
-    await post('/v1/notify', task(), 'mine')
-
-    const message = fcm(calls)
-    expect(message.android.notification.tag).toBe(noticeId)
-    expect(message.android.notification.channel_id).toBe('tasks.review')
-    expect(message.data).toEqual({
-      kind: 'task', task: 'ov-90', runner, event: 'review', noticeId,
-    })
-  })
-
-  it('sends an Android decision as data the app draws, with its options', async () => {
-    // The app has to draw the card itself to give it answer buttons, so a
-    // decision is data-only: no `notification` block for Firebase to draw.
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-
-    await post(
-      '/v1/notify',
-      task({ event: 'decision', level: 'time-sensitive', subtitle: 'Needs your decision · Which?', options: ['A', 'B'] }),
-      'mine',
-    )
-
-    const message = fcm(calls)
-    expect(message.notification).toBeUndefined()
-    expect(message.android.priority).toBe('HIGH')
-    expect(message.android.notification).toBeUndefined()
-    expect(message.data).toEqual({
-      kind: 'task',
-      task: 'ov-90',
-      runner,
-      event: 'decision',
-      noticeId,
-      title: 'ov-90 Wake the agent on an answer',
-      body: 'Needs your decision · Which?',
-      options: JSON.stringify(['A', 'B']),
-    })
-  })
-
-  it('omits an empty terminal from Android data', async () => {
-    const calls = watchFetch()
-    await register('user_1', android)
-    await pair('user_1', 'mine')
-    await post('/v1/notify', { kind: 'decision', task: 'bil-7', title: 'bil-7 needs a decision', needsYou: 1 }, 'mine')
-    expect(fcm(calls).data.terminal).toBeUndefined()
-  })
-
-  it('keeps distinct channels for the five task events', () => {
-    for (const event of ['decision', 'review', 'blocked', 'done', 'new']) {
-      expect(androidChannel(undefined, 'task', event)).toBe(`tasks.${event}`)
-    }
+    await post('/v1/notify', { ...agent, status: 'blocked', needsYou: 1 }, 'mine')
+    await env.DB.prepare(`UPDATE live_activities SET label = 'samir', detail = 'Outbid Globex?', workspace = 'Penetrode', ask_tool = 'mcp__payroll__read'`).run()
+    await env.DB.prepare(`UPDATE daemons SET plan = ?, plan_at = 1`).bind(JSON.stringify(words.plan)).run()
+    await worker.scheduled({} as ScheduledController, env as never)
+    const everything = await kept()
+    for (const word of WORDS) expect(everything).not.toContain(word)
+    expect(await roster('user_1')).toEqual(['term-1'])
+    expect((await env.DB.prepare(`SELECT needs_you FROM daemons`).first<any>())?.needs_you).toBe(1)
   })
 })
 
@@ -7197,63 +6357,6 @@ describe('an agent notice the daemon marks alert: false', () => {
     expect(sent.filter(call => call.headers['apns-push-type'] !== 'liveactivity').length).toBe(0)
     expect(sent.filter(call => call.headers['apns-push-type'] === 'liveactivity').length).toBe(1)
     expect(await roster('user_1')).toEqual(['term-1'])
-  })
-})
-
-/// The legacy status decision, `kind: "decision"` carrying the task notice's
-/// fields, is gone (ov-108): no runner sends it, and this relay no longer
-/// reads it as a task notice. Only `kind: "task"` is one.
-describe('a decision carrying task notice fields', () => {
-  const runner = '7537626f-0002-415e-1e11-000d48034210'
-  const noticeId = `t:${runner}:ov-90`
-  const decision = {
-    kind: 'decision',
-    title: 'ov-90 Pick a PDF library',
-    subtitle: 'Needs your decision · Which?',
-    task: 'ov-90',
-    runner,
-    noticeId,
-    event: 'decision',
-    level: 'time-sensitive',
-    options: ['pdfkit', 'pdf.js'],
-    needsYou: 1,
-  }
-
-  function alerts(calls: Call[]): Call[] {
-    return pushes(calls).filter(call => call.headers['apns-push-type'] !== 'liveactivity')
-  }
-
-  it('is an old-style decision, with no notice id and no options', async () => {
-    const calls = watchFetch()
-    await register('user_1')
-    await pair('user_1', 'mine')
-
-    const response = await post('/v1/notify', decision, 'mine')
-
-    expect(await response.json()).toEqual({ delivered: 1 })
-    const sent = alerts(calls)
-    expect(sent.length).toBe(1)
-    expect(sent[0].headers['apns-collapse-id']).toBeUndefined()
-    expect(sent[0].body.kind).toBe('decision')
-    expect(sent[0].body.event).toBeUndefined()
-    expect(sent[0].body.options).toBeUndefined()
-  })
-
-  it('does not obey the device classes, which only a task notice does', async () => {
-    const calls = watchFetch()
-    await register('user_1', { pushToken: 'quiet', notifyEvents: ['review'] })
-    await pair('user_1', 'mine')
-    await post('/v1/notify', decision, 'mine')
-    expect(alerts(calls).length).toBe(1)
-  })
-
-  it('still alerts an old decision with no event, as it always has', async () => {
-    const calls = watchFetch()
-    await register('user_1', { notifyEvents: [] })
-    await pair('user_1', 'mine')
-    await post('/v1/notify', { kind: 'decision', task: 'bil-7', title: 'bil-7 needs a decision', needsYou: 1 }, 'mine')
-    expect(alerts(calls).length).toBe(1)
-    expect(alerts(calls)[0].headers['apns-collapse-id']).toBeUndefined()
   })
 })
 
@@ -7283,31 +6386,12 @@ describe("a task notice and the lock screen's card", () => {
   })
 })
 
-describe('a decision carrying task notice fields, to an Android phone', () => {
-  it('is drawn by Firebase as a plain decision, with no options', async () => {
-    const calls = watchFetch()
-    await register('user_1', { platform: 'fcm', pushToken: 'android-token' })
-    await pair('user_1', 'mine')
-    await post(
-      '/v1/notify',
-      {
-        kind: 'decision', task: 'ov-90', title: 'ov-90 Pick', subtitle: 'Needs your decision · Which?',
-        noticeId: 't:r:ov-90', event: 'decision', level: 'time-sensitive', options: ['A', 'B'], needsYou: 1,
-      },
-      'mine',
-    )
-    const message = pushes(calls).find(call => call.url.includes('fcm.googleapis.com'))?.body.message
-    expect(message.notification).toEqual({ title: 'ov-90 Pick', body: 'Needs your decision · Which?' })
-    expect(message.data).toEqual({ kind: 'decision', task: 'ov-90' })
-  })
-})
-
 // MARK: - Contracts (ov-121)
 
 /// The JSON this relay reads and writes, against the shared fixtures in
 /// `test/fixtures/contracts/`: the daemon's `/v1/notify` bodies, the apps'
-/// `/v1/devices` registrations, and the alert and Live Activity payloads this
-/// relay sends on to the apps. See the README there for who writes and who
+/// `/v1/devices` registrations, and the Live Activity payloads this relay sends
+/// on to the apps. See the README there for who writes and who
 /// reads each one.
 ///
 /// Every other test in this file posts a body spelled here and asserts a key
@@ -7357,19 +6441,15 @@ describe('the shared contract fixtures', () => {
 
   it('has every directory the README names', () => {
     // An empty glob would make every test below loop over nothing.
-    expect(notices.length).toBeGreaterThanOrEqual(9)
-    expect(contractNames('push/apns').length).toBeGreaterThanOrEqual(5)
-    expect(contractNames('push/fcm').length).toBeGreaterThanOrEqual(5)
+    expect(notices.length).toBeGreaterThanOrEqual(8)
     expect(contractNames('live-activity').length).toBeGreaterThanOrEqual(2)
     expect(contractNames('registration').length).toBeGreaterThanOrEqual(3)
     expect(contractNames('runner')).toEqual(['heartbeat', 'heartbeat-inventory', 'retire', 'withdraw'])
     expect(contractNames('activity')).toEqual(['dismissed', 'ended', 'running'])
   })
 
-  it('has a notice behind every push and card fixture', () => {
-    for (const dir of ['push/apns', 'push/fcm', 'live-activity']) {
-      for (const name of contractNames(dir)) expect(notices, `${dir}/${name}`).toContain(name)
-    }
+  it('has a notice behind every card fixture', () => {
+    for (const name of contractNames('live-activity')) expect(notices, `live-activity/${name}`).toContain(name)
   })
 
   /// One notice from the daemon's fixture, to one iPhone with a push-to-start
@@ -7392,20 +6472,9 @@ describe('the shared contract fixtures', () => {
 
   it.each(notices)('reads the daemon’s %s notice into the payloads the apps decode', async name => {
     const sent = pushes(await deliver(name))
-    const alerts = sent.filter(call => call.headers['apns-push-type'] === 'alert')
-    const fcm = sent.filter(call => call.url.includes('fcm.googleapis.com'))
     const cards = sent.filter(call => call.headers['apns-push-type'] === 'liveactivity')
-
-    // A notice with no push fixture alerts nobody; one with a fixture sends
-    // exactly it, to each platform.
-    for (const [dir, calls] of [['push/apns', alerts], ['push/fcm', fcm]] as const) {
-      if (contract(`${dir}/${name}.json`) === undefined) {
-        expect(calls.map(call => call.body), `${dir}/${name}: no alert`).toEqual([])
-      } else {
-        expect(calls.length, `${dir}/${name}`).toBe(1)
-        expectContract(`${dir}/${name}.json`, calls[0].body)
-      }
-    }
+    // A runner's notice alerts no app of its own: only the card is sent.
+    expect(sent.length, name).toBe(cards.length)
     if (contract(`live-activity/${name}.json`) === undefined) {
       expect(cards.map(call => call.body), `live-activity/${name}: no card`).toEqual([])
     } else {

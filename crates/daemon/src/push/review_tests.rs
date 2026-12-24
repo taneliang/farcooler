@@ -23,9 +23,7 @@ fn the_body_carries_reviews_when_it_has_them_and_no_key_when_it_does_not() {
     assert_eq!(zero["reviews"], serde_json::json!(0), "zero is a count, and is sent: {zero}");
     let agent = serde_json::to_value(
         wire_body(&Outgoing {
-            title: "claude is done",
             status: "done",
-            label: "claude",
             terminal: Some("term-1"),
             needs_you: Some(2),
             reviews: Some(1),

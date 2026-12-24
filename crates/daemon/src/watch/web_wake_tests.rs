@@ -408,7 +408,7 @@ async fn a_push_the_relay_never_answered_is_sent_again() {
     watcher.announce_transition(pane, AgentActivity::Done, "claude", finished(), false, None);
     for attempt in 1..=3 {
         let body = tokio::time::timeout(std::time::Duration::from_secs(30), relay.recv()).await.unwrap().unwrap();
-        assert_eq!((&body["title"], &body["web"]), (&"Main Orchestrator finished".into(), &"finished".into()), "attempt {attempt}");
+        assert_eq!((&body["status"], &body["web"]), (&"done".into(), &"finished".into()), "attempt {attempt}");
     }
 }
 
@@ -573,3 +573,7 @@ async fn resumes_settled(watcher: &Watcher) {
         while watcher.web_wakes.resumes.busy() { tokio::time::sleep(std::time::Duration::from_millis(2)).await }
     }).await.expect("the sender ends");
 }
+
+/// Every body whole, for a word that should have been sealed (ov-2105).
+#[path = "sealed_only_tests.rs"]
+mod sealed_only;

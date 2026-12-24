@@ -3,8 +3,7 @@
 ///
 /// Split out of `index.ts` by route group (ov-1995).
 
-import { cut, quietAfterMs, ROW_RETENTION_MS, WORKSPACE_BUDGET } from './bounds'
-import { type PlanLead } from './plan-glance'
+import { quietAfterMs, ROW_RETENTION_MS, terminalOf } from './bounds'
 import { totalOf, type Machine } from './needs-total'
 import { type ActivityRow, type ActivityState, type CardAsk } from './push'
 import type { Env, Notification } from './index'
@@ -97,10 +96,8 @@ const ROW_QUIET_AFTER_MS = 60 * 60 * 1000
 /// five-minute bucket and that index is seven digits until 2065 — making the
 /// worst row 421, and `(4096 - 689) / 421` is still 8.
 ///
-/// The workspace (migration 0011) adds `,"workspace":"…"` at up to
-/// `WORKSPACE_BUDGET` bytes — 63 in all — to each row and to the headline, and
-/// the header's `,"needsYou":4294967295` is 22 more on the fixed part. That is
-/// a worst row of 484 over a fixed part of 774, and `(4096 - 774) / 484` is 6.
+/// The header's `,"needsYou":4294967295` is 22 more on the fixed part. Rows are
+/// shorter since ov-2105, when the agent's name and line stayed on the runner.
 ///
 /// `STATE_BUDGET` is what enforces the measurement rather than trusting it.
 const ROWS_SHOWN = 4
@@ -128,27 +125,6 @@ const ROWS_SHOWN = 4
 /// real start and adds it up.
 export const STATE_BUDGET = 3 * 1024
 
-/// The most an activity push's alert may spend of that headroom.
-///
-/// **The alert was unbounded and it is on the same 4KB payload.** Nothing here
-/// ever measured it: `title` and `subtitle` are composed on the runner and cut
-/// there — `feed::WIDTH` is forty characters and `SAID_WIDTH` a hundred and
-/// twenty — so the arithmetic worked out for every real notice and the cap was
-/// never the relay's problem. But every one of those bounds belongs to a
-/// program that ships separately from this worker, and the failure if one moves
-/// is not a long banner: APNs refuses the whole push, and a refused activity
-/// push looks from every side like a relay that sent nothing.
-///
-/// The numbers are generous against what a lock screen can draw and mean against
-/// what would break the cap. A banner shows a title on one line and a body on
-/// about two, so 128 and 512 bytes are past the point where iOS is already
-/// eliding — a cut here can only remove text the person was never shown.
-///
-/// Exported for the same reason `STATE_BUDGET` is: these are the other half of
-/// the payload arithmetic, and the sum of the two halves is what has to fit.
-export const ALERT_TITLE_BUDGET = 128
-export const ALERT_BODY_BUDGET = 512
-
 /// The shortest interval between two pushes that are only about volume.
 ///
 /// A fleet card changes whenever ANY agent changes, which is strictly more
@@ -163,17 +139,26 @@ export const ALERT_BODY_BUDGET = 512
 /// held. `+142 −37` becoming `+147 −37` waits.
 export const COALESCE_MS = 10 * 1000
 
-/// One agent's row, as the relay stores it. See migrations 0008 and 0011.
+/// What a card calls an agent: the runner's name for it stays on the runner
+/// (ov-2105).
+export const AGENT = 'Agent'
+
+/// The line under an agent in `status`. A blocked one has to say what it waits
+/// for; the card already says the rest.
+export function detailOf(status: string | null): string {
+  return status === 'blocked' ? 'Waiting for your answer' : ''
+}
+
+/// One agent's row, as the relay reads it. See migration 0008. Its `label`,
+/// `detail`, `workspace` and `ask_tool` columns held the runner's words: no
+/// row written since ov-2105 has any, and `forgetWords` empties the older ones.
 export interface AgentRow {
   terminal: string
-  label: string | null
   machine: string | null
   /// The `daemons.id` that last wrote this row, or NULL for a row written
   /// before migration 0012. See `composeFleet`.
   daemon_id: string | null
-  workspace: string | null
   status: string | null
-  detail: string | null
   insertions: number | null
   deletions: number | null
   commits: number | null
@@ -182,10 +167,9 @@ export interface AgentRow {
   started_at: number | null
   status_since: number | null
   updated_at: number
-  /// The row's open hook ask, all three or none; only ever on a blocked row.
+  /// The row's open hook ask, both or neither; only ever on a blocked row.
   /// See migration 0014.
   ask_id: string | null
-  ask_tool: string | null
   ask_until: number | null
   /// How the last turn ended: 1 failed, 0 finished, NULL unknown or not
   /// `done`. See migration 0018 and `failedOf`.
@@ -334,9 +318,9 @@ export async function readFleet(
   }
 
   const rows = await env.DB.prepare(
-    `SELECT terminal, label, machine, daemon_id, workspace, status, detail, insertions, deletions,
+    `SELECT terminal, machine, daemon_id, status, insertions, deletions,
             commits, trace, trace_anchor, started_at, status_since, updated_at,
-            ask_id, ask_tool, ask_until, failed
+            ask_id, ask_until, failed
      FROM live_activities WHERE account_id = ?`,
   )
     .bind(account)
@@ -518,13 +502,11 @@ interface Counts {
 
 /// Write down what one notice said about one agent.
 ///
-/// **The relay keeps this and it did not used to keep anything**, which is a
-/// real change to a rule stated at length on `/v1/notify` and is why it is
-/// spelled out here as well as in the migration. What is kept is exactly what a
-/// row draws — a name, a runner, a tier, one composed line, three counts and a
-/// trace — for at most a day, per account, purged by the next notice that
-/// arrives. Nothing is logged, no body is written anywhere else, and the totals
-/// and the header are derived from these rather than stored beside them.
+/// What is kept is what a row draws and no words: which terminal, a runner's
+/// pairing label, a tier, three counts and a trace, for at most a day, per
+/// account, purged by the next notice that arrives. The columns that held the
+/// runner's words are written NULL (ov-2105). The totals and the header are
+/// derived from these rather than stored beside them.
 ///
 /// `status_since` moves only when the tier actually moves, because it is the
 /// ordering key: rows sort longest-waiting first within a tier, and stamping it
@@ -566,15 +548,10 @@ export async function rememberAgent(
   // the drift would show up as a card that reorders itself when nothing changed.
   const mine: AgentRow = {
     terminal,
-    label: state.label,
     machine,
     // Whose row this is, for the per-runner count. See migration 0012.
     daemon_id: daemonId,
-    // Overwritten, never carried forward: absent is a runner saying this agent
-    // is in no workspace. See migration 0011.
-    workspace: state.workspace ?? null,
     status,
-    detail: state.detail,
     insertions: numeric(body.insertions) ?? prior?.insertions ?? null,
     deletions: numeric(body.deletions) ?? prior?.deletions ?? null,
     commits: numeric(body.commits) ?? prior?.commits ?? null,
@@ -598,18 +575,18 @@ export async function rememberAgent(
   await env.DB.prepare(
     `INSERT INTO live_activities
        (id, account_id, terminal, update_token, environment, updated_at,
-        label, machine, daemon_id, workspace, status, detail, insertions, deletions,
-        commits, trace, trace_anchor, started_at, status_since, ask_id, ask_tool, ask_until,
+        machine, daemon_id, status, insertions, deletions,
+        commits, trace, trace_anchor, started_at, status_since, ask_id, ask_until,
         failed)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (account_id, terminal)
      DO UPDATE SET updated_at = excluded.updated_at,
-                   label = excluded.label,
+                   label = NULL,
                    machine = excluded.machine,
                    daemon_id = excluded.daemon_id,
-                   workspace = excluded.workspace,
+                   workspace = NULL,
                    status = excluded.status,
-                   detail = excluded.detail,
+                   detail = NULL,
                    insertions = COALESCE(excluded.insertions, live_activities.insertions),
                    deletions = COALESCE(excluded.deletions, live_activities.deletions),
                    commits = COALESCE(excluded.commits, live_activities.commits),
@@ -620,7 +597,7 @@ export async function rememberAgent(
                    started_at = excluded.started_at,
                    status_since = excluded.status_since,
                    ask_id = excluded.ask_id,
-                   ask_tool = excluded.ask_tool,
+                   ask_tool = NULL,
                    ask_until = excluded.ask_until,
                    failed = excluded.failed`,
   )
@@ -635,12 +612,9 @@ export async function rememberAgent(
       // `TOKEN_UNKNOWN` and the header of 0008.
       TOKEN_UNKNOWN,
       mine.updated_at,
-      mine.label,
       mine.machine,
       mine.daemon_id,
-      mine.workspace,
       mine.status,
-      mine.detail,
       // The count this notice measured, not the one carried forward: `COALESCE`
       // above is what carries it, and binding the carried value would make the
       // statement's own rule unobservable.
@@ -654,7 +628,6 @@ export async function rememberAgent(
       mine.started_at,
       mine.status_since,
       mine.ask_id,
-      mine.ask_tool,
       mine.ask_until,
       mine.failed,
     )
@@ -665,39 +638,27 @@ export async function rememberAgent(
 /// A hook ask the daemon actually sent, or NULL.
 ///
 /// `id` must be `hook-ask-` and then letters, digits and dashes, 64 bytes at
-/// most; `until` a positive integer. Failing either is no ask at all. `tool`
-/// is a word from claude's tool vocabulary or it is dropped, keeping the ask:
-/// the buttons work without it. Checked rather than trusted because each one
-/// lands on a lock screen and in a 4KB payload, and because a malformed field
-/// here must never let content — a command line — ride along.
+/// most; `until` a positive integer. Failing either is no ask at all. Checked
+/// rather than trusted because each one lands on a lock screen and in a 4KB
+/// payload. The tool an older runner names is not read (ov-2105).
 function askOf(value: unknown): CardAsk | null {
   if (typeof value !== 'object' || value === null) return null
-  const { id, tool, until } = value as Record<string, unknown>
+  const { id, until } = value as Record<string, unknown>
   if (typeof id !== 'string' || !/^hook-ask-[0-9A-Za-z-]{1,55}$/.test(id)) return null
   if (typeof until !== 'number' || !Number.isSafeInteger(until) || until <= 0) return null
-  return typeof tool === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(tool)
-    ? { id, tool, until }
-    : { id, until }
+  return { id, until }
 }
 
-/// An ask as the three columns it is stored in, all NULL for none.
-function askColumns(
-  ask: CardAsk | null,
-): { ask_id: string | null; ask_tool: string | null; ask_until: number | null } {
-  return {
-    ask_id: ask?.id ?? null,
-    ask_tool: ask?.tool ?? null,
-    ask_until: ask?.until ?? null,
-  }
+/// An ask as the columns it is stored in, both NULL for none.
+function askColumns(ask: CardAsk | null): { ask_id: string | null; ask_until: number | null } {
+  return { ask_id: ask?.id ?? null, ask_until: ask?.until ?? null }
 }
 
 /// The ask a row puts on the card, if it is blocked and its hold is not over.
 export function askOnCard(row: AgentRow, now: number): CardAsk | undefined {
   if (row.status !== 'blocked' || row.ask_id === null || row.ask_until === null) return undefined
   if (row.ask_until <= now) return undefined
-  return row.ask_tool !== null
-    ? { id: row.ask_id, tool: row.ask_tool, until: row.ask_until }
-    : { id: row.ask_id, until: row.ask_until }
+  return { id: row.ask_id, until: row.ask_until }
 }
 
 /// Write what a `kind: "ask"` notice says onto its row, and answer the
@@ -715,19 +676,18 @@ export async function rememberAsk(
   install: string | null,
   body: Notification,
 ): Promise<string | null> {
-  const terminal = typeof body.terminal === 'string' ? body.terminal : ''
+  const terminal = terminalOf(body.terminal)
   if (!terminal) return null
   const ask = askColumns(askOf(body.ask))
   const result = await env.DB.prepare(
-    `UPDATE live_activities SET ask_id = ?, ask_tool = ?, ask_until = ?
+    `UPDATE live_activities SET ask_id = ?, ask_tool = NULL, ask_until = ?
      WHERE account_id = ? AND terminal = ? AND status = 'blocked'
        AND daemon_id IN (SELECT id FROM daemons WHERE account_id = ?
                          AND (id = ? OR (? IS NOT NULL AND install_id = ?)))
-       AND (ask_id IS NOT ? OR ask_tool IS NOT ? OR ask_until IS NOT ?)`,
+       AND (ask_id IS NOT ? OR ask_until IS NOT ?)`,
   )
     .bind(
       ask.ask_id,
-      ask.ask_tool,
       ask.ask_until,
       daemon.account_id,
       terminal,
@@ -736,21 +696,24 @@ export async function rememberAsk(
       install,
       install,
       ask.ask_id,
-      ask.ask_tool,
       ask.ask_until,
     )
     .run()
   return (result.meta?.changes ?? 0) > 0 ? terminal : null
 }
 
-/// A workspace name the daemon actually sent, cut to `WORKSPACE_BUDGET`, or
-/// NULL.
-///
-/// Cut here rather than trusted, for the reason every length in the card's
-/// arithmetic is: the name is the runner's and is spent again on every row of
-/// a 4KB card. An empty name is no name.
-export function workspace(value: unknown): string | null {
-  return typeof value === 'string' && value ? cut(value, WORKSPACE_BUDGET) || null : null
+/// Forget the runner's words that relays before ov-2105 kept: agents' names,
+/// lines, workspaces and tools, and each runner's boards. Nothing writes one
+/// any more, so after the first run this finds nothing. The cron's, because
+/// `readFleet` purges only an account whose runners still speak.
+export async function forgetWords(env: Env): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE live_activities SET label = NULL, detail = NULL, workspace = NULL, ask_tool = NULL
+       WHERE label IS NOT NULL OR detail IS NOT NULL OR workspace IS NOT NULL OR ask_tool IS NOT NULL`,
+    ),
+    env.DB.prepare(`UPDATE daemons SET plan = NULL, plan_at = NULL WHERE plan IS NOT NULL`),
+  ])
 }
 
 /// A trace the daemon actually sent, or NULL.
@@ -991,7 +954,7 @@ export function fleetHeader(fleet: Fleet): string {
 /// belongs to a runner that ships separately from this worker, so a build that
 /// widened one of them could otherwise put this payload over the cap, where APNs
 /// does not truncate it but refuses it outright.
-export function withFleet(state: ActivityState, fleet: Fleet, plan: PlanLead | null = null): ActivityState {
+export function withFleet(state: ActivityState, fleet: Fleet): ActivityState {
   state.blocked = fleet.blocked
   state.review = fleet.review
   // Only when a turn failed: an absent count is zero to an app that knows it,
@@ -1014,17 +977,15 @@ export function withFleet(state: ActivityState, fleet: Fleet, plan: PlanLead | n
   // characters (`heartbeat`), and eight of them can cost the card a row,
   // never the card. Past two the card counts rather than names anyway.
   if (fleet.quiet.length > 0) state.quiet = fleet.quiet.slice(0, 8)
-  state.plan = plan ?? undefined // ov-310; priced by the budget below, as `quiet` is
 
   const rows: ActivityRow[] = []
   for (const row of fleet.shown) {
     rows.push({
       terminal: row.terminal,
-      label: row.label ?? '',
+      label: AGENT,
       machine: row.machine ?? '',
-      ...(row.workspace ? { workspace: row.workspace } : {}),
       status: row.status ?? '',
-      detail: row.detail ?? '',
+      detail: detailOf(row.status),
       ...(row.insertions !== null ? { insertions: row.insertions } : {}),
       ...(row.deletions !== null ? { deletions: row.deletions } : {}),
       ...(row.commits !== null ? { commits: row.commits } : {}),

@@ -1,6 +1,5 @@
 //! Shared daemon messages, launch inputs and CLI helpers.
 
-pub mod board;
 pub mod caller;
 pub mod coding_pins;
 pub mod landing_templates;

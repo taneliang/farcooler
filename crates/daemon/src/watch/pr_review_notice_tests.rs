@@ -83,8 +83,8 @@ async fn a_relay() -> (String, tokio::sync::mpsc::UnboundedReceiver<(String, Str
 
 /// The announcement as it leaves for the relay, whole: the body the daemon
 /// POSTs to `/v1/notify`, read off a socket and not rebuilt in the test. It is
-/// a task notice of class review with a fixed title and a count, and nothing
-/// of the pull request is in it.
+/// a task notice of class review with the counts, and nothing of the pull
+/// request is in it.
 #[tokio::test]
 async fn the_body_posted_to_the_relay_names_no_repository_title_login_or_number() {
     let (_dir, svc) = a_runner().await;
@@ -105,11 +105,7 @@ async fn the_body_posted_to_the_relay_names_no_repository_title_login_or_number(
     };
     let (text, json) = wire;
     assert_eq!(json["event"], "review");
-    assert_eq!(json["level"], "active");
-    assert_eq!(json["title"], TITLE);
-    assert_eq!(json["subtitle"], "A pull request wants your review");
-    assert_eq!(json["noticeId"], "t:pr-review");
-    for key in ["task", "workspace", "terminal", "options"] {
+    for key in ["title", "subtitle", "noticeId", "level", "task", "workspace", "terminal", "options"] {
         assert!(json.get(key).is_none(), "a review request carries no `{key}`: {text}");
     }
     for secret in ["acme", "secret-billing", "Rotate", "mallory", "github.com", "pull/213", "signing"] {

@@ -166,7 +166,7 @@ fn finished(o: &Outgoing<'_>) -> Summary {
     let who = if o.label.trim().is_empty() { "The orchestrator" } else { o.label };
     let terminal = o.terminal.map(str::to_string);
     let id = format!("finished:{}", o.terminal.unwrap_or_default());
-    Summary::new("finished", 1, vec![Line { id, line: format!("{who} is waiting for you"), about: o.subtitle.to_string(), ticket: None, terminal, workspace: None }])
+    Summary::new("finished", 1, vec![Line { id, line: format!("{who} is waiting for you"), about: o.said.to_string(), ticket: None, terminal, workspace: None }])
 }
 
 /// What a read of the list holds that the browsers haven't been told.

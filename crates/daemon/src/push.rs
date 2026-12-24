@@ -90,47 +90,25 @@ impl Pairing {
     }
 }
 
-/// What the relay is told.
+/// What the relay is told: what kind of thing happened, to which pane, the
+/// counts, and what the wake is about, sealed.
 ///
-/// A title, a line under it, which terminal to open, and the two facts a Live
-/// Activity needs.
+/// **No words** (ov-2105). No title, question, answer option, agent, ticket or
+/// workspace name has a field here, so none can be sent: whatever a person is
+/// to read goes in `sealed`, which only the owner's own browsers and phones
+/// open (`notice_seal`). Until then every notice also carried a plain title
+/// and line, which only the retired apps' pushes and lock screen card used.
+/// A new field that holds text belongs in `notice_seal::Line`, not here:
+/// `watch::web_wake`'s `sealed_only` tests read every body for one.
 ///
-/// **One line at a time, and never the transcript itself.** `subtitle` is one
-/// composed line — the agent's question while it is blocked, the composed
-/// signal rung while it works, the last thing it said once it is done, each
-/// under the name of the worktree it happened in — derived from the transcript
-/// and the tool stream, redacted at `farcooler_core::feed`'s single choke
-/// point, and cut there too. Never the conversation behind it, never a command
-/// line, never raw output.
-///
-/// Two widths, because two surfaces: `feed::WIDTH`, forty characters, for the
-/// rung a sidebar row and a live card draw, and `feed::SAID_WIDTH`, a hundred
-/// and twenty, for the sentence a `done` banner quotes — a banner is the width
-/// of a phone and about two lines tall, where a row is neither. Both are cut
-/// on the host, and both are cut after redaction rather than before it.
-///
-/// The REPETITION is the part worth stating outright, because it is new and it
-/// is not what "a notification" sounds like. A `working` notice moves the live
-/// card for the whole length of a run — one line at most every
-/// `watch::CARD_REFRESH_MS`, ten seconds, for as long as the agent works —
-/// where `blocked` and `done` cross perhaps twice between them. So the relay
-/// sees a slow drip of an agent's headline rather than two lines and silence.
-///
-/// A wider exposure than it was, and bounded by what is kept, which is a
-/// card's worth per pane for 24 hours: `/v1/notify` stores the runner's
-/// `version`, and on each pane's roster row (`live_activities`) the columns
-/// of migrations 0008 (`label`, `machine`, `status`, `detail`, the three
-/// counts and `trace`, with its `started_at` and `status_since`), 0011
-/// (`workspace`) and 0014 (the open ask's `ask_id`, `ask_tool` and
-/// `ask_until`). The relay deletes a row 24 hours after it last moved, and
-/// clears the ask columns as soon as the ask ends or its hold runs out.
-/// `install_cards` holds delivery metadata, and the worker refuses to log a
-/// body at all. The relay is a delivery service; what it keeps is the card it
-/// has to redraw, and no more.
+/// What the relay does see: ids this runner minted, states from a fixed list,
+/// counts, clocks, and this build's version. A `working` notice repeats at
+/// most every `watch::CARD_REFRESH_MS` for as long as an agent works, to move
+/// the numbers on an installed app's card.
 #[derive(Debug, Default, serde::Serialize)]
 struct Notification<'a> {
-    /// What this notice is: absent for an agent notice, `"decision"` for a
-    /// task entering Needs Decision, `"count"` for the runner's needs-you
+    /// What this notice is: absent for an agent notice, `"task"` for a task's
+    /// notice (ov-94), `"count"` for the runner's needs-you
     /// count moving with nothing else to say, `"ask"` for a blocked pane's
     /// held ask being offered or ending with the pane still blocked. Spec §7;
     /// ov-57's T0 contract, C2.
@@ -139,12 +117,6 @@ struct Notification<'a> {
     /// the field reads every agent notice exactly as it always did.
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<&'a str>,
-    /// Absent on a count notice, which says nothing to a person. Present on
-    /// every other kind: the relay refuses an alert with no title.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    title: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    subtitle: Option<&'a str>,
     /// `"working"`, `"blocked"` or `"done"` — the same three `Notice` in
     /// `watch.rs` states, and nothing else.
     ///
@@ -154,39 +126,20 @@ struct Notification<'a> {
     /// none, updating it in place when there is — so an agent can be reported
     /// for a whole run without buzzing anybody.
     ///
-    /// Told rather than worked out, because the only other place this fact
-    /// exists in the payload is inside `title`, which is a human sentence. A
-    /// relay that read "needs you" out of one would be a second copy of the
-    /// same rule, in another language, breaking the day the copy changed.
-    ///
     /// A daemon too old to send this omits the field and the relay falls back
     /// to a plain notification — so an empty or invented status is worse than
     /// none, and this is never either.
     ///
-    /// An agent notice's alone: a decision and a count carry none.
+    /// An agent notice's alone: a task notice and a count carry none.
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<&'a str>,
-    /// What the agent is called, on its own: the resolved agent name — "claude",
-    /// "codex", a harness preset — and not the worktree, which does not exist at
-    /// the call site. Deliberately the same string already interpolated into
-    /// `title`, so the live card and the notification under it cannot disagree
-    /// about what they are naming.
-    ///
-    /// It is already inside `title` as a fragment, and that is exactly the
-    /// problem: the live card puts the name and the status in separate places
-    /// on the lock screen, and neither can be cut back out of a sentence.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    label: Option<&'a str>,
     /// Whether the turn this `"done"` is about ENDED BADLY.
     ///
     /// A second field rather than a fourth status, because it answers a
     /// different question. `status` tells the relay what to do with the lock
     /// screen card, and a failed turn is over exactly as a finished one is —
     /// see `watch::exit_notice`. This tells the phone which MARK to draw, which
-    /// nothing downstream can work out for itself: the only other place the
-    /// fact exists in this payload is inside `title`, as the word "failed" in a
-    /// human sentence, and reading a verb back out of one is the second copy of
-    /// a rule that `status` already exists to avoid.
+    /// nothing downstream can work out for itself.
     ///
     /// It is here because of what the notification service extension draws.
     /// That extension has a status word and nothing else, `feed::glyph`'s `✗`
@@ -197,23 +150,15 @@ struct Notification<'a> {
     /// Always sent, including as `false`. A relay or a phone too old to know
     /// the field ignores it and behaves exactly as it did; skipping it when
     /// false would save nothing and make "absent" and "false" two spellings a
-    /// reader has to tell apart. On every AGENT notice, that is: a decision and
-    /// a count are about no turn.
+    /// reader has to tell apart. On every AGENT notice, that is: a task notice
+    /// and a count are about no turn.
     #[serde(skip_serializing_if = "Option::is_none")]
     failed: Option<bool>,
-    /// The pane an agent notice is about. Never on a decision or a count: the
+    /// The pane an agent notice is about. Never on a task notice or a count: the
     /// relay keys its roster rows by `(account, terminal)`, and a task is not
     /// a row.
     #[serde(skip_serializing_if = "Option::is_none")]
     terminal: Option<&'a str>,
-    /// The task a decision is about, by its key (`bil-7`), so a tap can open
-    /// it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    task: Option<&'a str>,
-    /// The workspace this notice's agent or task belongs to, by name. Absent
-    /// for none, never `""`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    workspace: Option<&'a str>,
     /// This runner's needs-you count when the notice was sent, from the same
     /// `needs_you::assemble` its `needs_you.list` answers with. The relay
     /// overwrites this machine's count with it and sums machines.
@@ -254,23 +199,13 @@ struct Notification<'a> {
     /// the field ignores it.
     #[serde(skip_serializing_if = "Option::is_none")]
     install: Option<&'a str>,
-    /// This runner's id as a phone knows it, `Host.runner_id`, derived from
-    /// the install id as the daemon derives it for every client. On a
-    /// decision and a task notice, since a task key is only unique on its own
-    /// runner, and this is what lets a phone with two runners open the right
-    /// one (ov-72); and on an agent notice, so a tap waits for the runner its
-    /// pane is on (ov-183). The beat's `runner` is the same value. Absent
-    /// with no install id.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    runner: Option<String>,
     /// The claude permission ask held open on this pane, so the lock screen's
     /// card can answer it with the app suspended (ov-57 T0 C1, C2).
     ///
     /// Only on a `blocked` agent notice and on a `kind:"ask"` notice. Absent
     /// means "no ask open now", on both; never `null`. It carries the ask's
-    /// id, claude's tool name and when the hold ends, and never an option
-    /// name, `tool_input` or a command line: for Bash the allow option's name
-    /// IS the command line.
+    /// id and when the hold ends, and never what is asked: no tool, option
+    /// name, `tool_input` or command line.
     #[serde(skip_serializing_if = "Option::is_none")]
     ask: Option<&'a WireAsk>,
     /// What this runner is running, so the devices screen can show which of
@@ -310,21 +245,13 @@ struct Notification<'a> {
     /// The worktree's diff against its base, and the commits inside this
     /// agent's trace window.
     ///
-    /// **The first numbers this payload has ever carried**, and they are here
-    /// because the lock screen's card grew a row per agent. A row reads
-    /// `auth-refactor  force-push?  +142 −37  4 commits`, and none of that
-    /// reached the relay before: `title` and `subtitle` are sentences, and a
-    /// relay parsing `+142` back out of one would be the second copy of a rule
-    /// that `status` and `failed` already exist to avoid.
-    ///
     /// A fleet spans several runners, each with its own daemon, so no daemon
     /// can see the whole fleet and none can compose the card's header. The
     /// relay is the only place that sees every runner's notices for one
     /// account. These fields are what it accumulates.
     ///
-    /// Not content, on the same test everything else here passes: a count of
-    /// changed lines says how MUCH happened and nothing about what. It is
-    /// strictly less than the composed line `subtitle` already carries.
+    /// Not content: a count of changed lines says how MUCH happened and
+    /// nothing about what.
     ///
     /// **Skipped when absent, never sent as zero.** A worktree nobody has
     /// probed yet and one with no base to compare against have both said
@@ -371,26 +298,10 @@ struct Notification<'a> {
     /// Skipped exactly when `trace` is: an anchor for no bytes anchors nothing.
     #[serde(rename = "traceAnchor", skip_serializing_if = "Option::is_none")]
     trace_anchor: Option<i64>,
-    /// A task notice's id (ov-94): `t:<runner id>:<task key>`, which every
-    /// platform replaces by, so a newer notice about a task replaces the
-    /// older. At most 64 bytes, APNs's limit on a collapse id; see
-    /// `watch::task_notice::notice_id`.
-    #[serde(rename = "noticeId", skip_serializing_if = "Option::is_none")]
-    notice_id: Option<&'a str>,
     /// A task notice's class: `decision`, `review`, `blocked`, `done` or
     /// `new`. Each device hears only the classes it kept on.
     #[serde(skip_serializing_if = "Option::is_none")]
     event: Option<&'a str>,
-    /// A task notice's interruption level: `time-sensitive`, `active` or
-    /// `passive`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    level: Option<&'a str>,
-    /// A task DECISION's answer options, for the notification's buttons: the
-    /// QUESTION note's own, which a person or the manager wrote. Never an
-    /// agent's permission ask, whose option names can be a command line (see
-    /// `ask`).
-    #[serde(skip_serializing_if = "<[String]>::is_empty")]
-    options: &'a [String],
     /// `false` on an agent notice whose task notice carries the alert: the
     /// relay moves the card and buzzes nobody (ov-94). `false` too on an
     /// agent or task notice about a member's item whose member the relay was
@@ -411,54 +322,39 @@ struct Notification<'a> {
     /// is and can't read it. Absent when there is none to seal to.
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     sealed: &'a [notice_seal::Sealed],
-    /// Each board with a plan, as the watch, the widgets and the Live
-    /// Activity say it (ov-310, `plan_glance`): lane names, state words and
-    /// counts, never card text. On a count notice only; `[]` is "no plan".
-    #[serde(skip_serializing_if = "Option::is_none")]
-    plan: Option<&'a [crate::plan_glance::BoardGlance]>,
 }
 
 /// What `hook-ask-` is followed by: a UUID, hyphenated, or anything the
 /// relay would take. The relay's rule is `^hook-ask-[0-9A-Za-z-]{1,55}$`.
 const ASK_ID_TAIL_MAX: usize = 55;
 
-/// claude's `tool_name`, or no tool. MCP names (`mcp__server__tool`) run
-/// long, hence 64. The relay's rule is `^[A-Za-z0-9_.:-]{1,64}$`.
-const ASK_TOOL_MAX: usize = 64;
-
-/// A held ask as the relay is told it (ov-57 T0 C1): its id, the tool, and
-/// when the hold ends, in Unix milliseconds by this runner's clock.
+/// A held ask as the relay is told it (ov-57 T0 C1): its id, and when the hold
+/// ends, in Unix milliseconds by this runner's clock. Not the tool it is
+/// about, which can name a person's own MCP server (ov-2105).
 ///
 /// Built only through `WireAsk::new`, which applies the contract's bounds, so
-/// no body can carry an ask the relay would refuse or a tool it would drop.
+/// no body can carry an ask the relay would refuse.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct WireAsk {
     id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tool: Option<String>,
     until: i64,
 }
 
 impl WireAsk {
     /// The ask as it may cross, or `None` when its id or its end fails the
-    /// contract's rule. A tool that fails its rule costs the tool, not the
-    /// ask.
-    pub fn new(id: &str, tool: Option<&str>, until: std::time::SystemTime) -> Option<Self> {
+    /// contract's rule.
+    pub fn new(id: &str, until: std::time::SystemTime) -> Option<Self> {
         let tail = id.strip_prefix(crate::hook_asks::HOOK_ASK_PREFIX)?;
         let tail_ok = (1..=ASK_ID_TAIL_MAX).contains(&tail.len())
             && tail.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
         let until = until.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
         let until = i64::try_from(until).ok().filter(|ms| *ms > 0)?;
-        let tool = tool.filter(|t| {
-            (1..=ASK_TOOL_MAX).contains(&t.len())
-                && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
-        });
-        tail_ok.then(|| Self { id: id.to_string(), tool: tool.map(str::to_string), until })
+        tail_ok.then(|| Self { id: id.to_string(), until })
     }
 
     /// The open ask on a pane, as it may cross.
     pub fn of(open: &crate::hook_asks::OpenAsk) -> Option<Self> {
-        Self::new(&open.id, open.tool.as_deref(), open.until)
+        Self::new(&open.id, open.until)
     }
 
     pub fn id(&self) -> &str {
@@ -468,30 +364,28 @@ impl WireAsk {
 
 /// What one call to `notify` is about.
 ///
-/// A struct rather than seven positional arguments, and for the same reason
-/// `watch::Notice` is one: `title`, `subtitle`, `status`, `label` and
-/// `terminal` are all `&str`, so any two of them transposed still compiles and
-/// shows up only as a wrong lock screen. Named fields make that a build error
+/// A struct rather than positional arguments, and for the same reason
+/// `watch::Notice` is one: any two `&str`s transposed still compile and show
+/// up only as a wrong notification. Named fields make that a build error
 /// instead of a bug report.
 ///
 /// Borrowed throughout. Every field is already owned by the caller's stack for
 /// the length of the await, and a payload that allocated five strings per
 /// notification would be paying for a copy nothing keeps.
 pub struct Outgoing<'a> {
-    /// `None` for an agent notice, else `"decision"`, `"count"` or `"ask"`.
+    /// `None` for an agent notice, else `"task"`, `"count"` or `"ask"`.
     /// See `Notification::kind` for what each carries; `wire_body` is what
     /// enforces it.
     pub kind: Option<&'a str>,
-    pub title: &'a str,
-    pub subtitle: &'a str,
     pub status: &'a str,
     pub failed: bool,
+    /// What an orchestrator's finished turn is said with: its name and the last
+    /// thing it said. For `sealed` alone (`watch::web_wake`): `wire_body` reads
+    /// neither, and the relay is never told them.
     pub label: &'a str,
+    pub said: &'a str,
     /// Required when `kind` is absent: an agent notice names its pane.
     pub terminal: Option<&'a str>,
-    /// A decision's task key.
-    pub task: Option<&'a str>,
-    pub workspace: Option<&'a str>,
     pub needs_you: Option<u32>,
     /// Worktrees to review. See `Notification::reviews`.
     pub reviews: Option<u32>,
@@ -520,12 +414,8 @@ pub struct Outgoing<'a> {
     /// `trace`'s newest bucket on the absolute grid, sampled at the same
     /// moment. See `Notification::trace_anchor`.
     pub trace_anchor: Option<i64>,
-    /// A task notice's id, class, level and a decision's options. See
-    /// `Notification::notice_id` and the three after it.
-    pub notice_id: Option<&'a str>,
+    /// A task notice's class. See `Notification::event`.
     pub event: Option<&'a str>,
-    pub level: Option<&'a str>,
-    pub options: &'a [String],
     /// `false` for an agent notice whose task notice carries the alert. See
     /// `Notification::alert`.
     pub alert: bool,
@@ -534,22 +424,17 @@ pub struct Outgoing<'a> {
     /// What that wake is about, sealed. See `Notification::sealed`. Stamped by
     /// the watcher's `deliver_push`, as `install` is.
     pub sealed: &'a [notice_seal::Sealed],
-    /// The plan's glance, on a count notice only. See `Notification::plan`.
-    pub plan: Option<&'a [crate::plan_glance::BoardGlance]>,
 }
 
 impl Default for Outgoing<'_> {
     fn default() -> Self {
         Outgoing {
             kind: None,
-            title: "",
-            subtitle: "",
             status: "",
             failed: false,
             label: "",
+            said: "",
             terminal: None,
-            task: None,
-            workspace: None,
             needs_you: None,
             reviews: None,
             pr_reviews: None,
@@ -561,15 +446,11 @@ impl Default for Outgoing<'_> {
             commits: None,
             trace: &[],
             trace_anchor: None,
-            notice_id: None,
             event: None,
-            level: None,
-            options: &[],
             // Every notice alerts as it always did unless it says otherwise.
             alert: true,
             web: None,
             sealed: &[],
-            plan: None,
         }
     }
 }
@@ -591,22 +472,20 @@ fn wire_anchor(trace: &[u8], anchor: Option<i64>) -> Option<i64> {
 
 /// What `notify` sends for an `Outgoing`, keyed by its kind: spec §7's contract.
 ///
-/// - An agent notice (no kind) carries everything it always has, plus its
-///   workspace, the count and its runner. `None` if it names no terminal:
-///   the relay would write a roster row keyed by nothing.
-/// - A decision carries its kind, task, workspace, title, subtitle and count,
-///   and no terminal, status, label or `failed`.
+/// - An agent notice (no kind) carries its pane, status, numbers, the count
+///   and `failed`. `None` if it names no terminal: the relay would write a
+///   roster row keyed by nothing.
 /// - A count carries its kind and the count, and nothing else.
 /// - An ask carries its kind, terminal, count and the ask, or no `ask` key when
 ///   none is open. `None` if it names no terminal.
 /// - The ask rides on a `blocked` agent notice, and on nothing else.
-/// - A task notice (ov-94) carries its kind, task, workspace, title,
-///   subtitle, count, runner, id, class and level, a decision's options, and
-///   no terminal, status, label or ask.
+/// - A task notice (ov-94) carries its kind, count and class, and no terminal,
+///   status or ask. Which task it is about goes in `sealed`.
 /// - An agent notice carries `alert: false` when its task's notice alerts,
 ///   and either kind does when the member it concerns was pushed (ov-633).
 ///
-/// Every kind carries the runner's install id when the caller has one.
+/// Every kind carries the runner's install id when the caller has one, and
+/// none carries a word a person or an agent wrote (`Notification`).
 fn wire_body<'a>(o: &Outgoing<'a>) -> Option<Notification<'a>> {
     let shared = Notification {
         kind: o.kind,
@@ -622,16 +501,9 @@ fn wire_body<'a>(o: &Outgoing<'a>) -> Option<Notification<'a>> {
     };
     Some(match o.kind {
         None => Notification {
-            title: Some(o.title),
-            subtitle: Some(o.subtitle),
             status: Some(o.status),
-            label: Some(o.label),
             failed: Some(o.failed),
             terminal: Some(o.terminal?),
-            workspace: o.workspace,
-            // So a tap can wait for this runner rather than search every
-            // one for the pane (ov-183). Older relays and apps ignore it.
-            runner: o.install.map(|id| crate::service::stable_host_id(id).to_string()),
             started_at: o.started_at,
             insertions: o.insertions,
             deletions: o.deletions,
@@ -643,37 +515,13 @@ fn wire_body<'a>(o: &Outgoing<'a>) -> Option<Notification<'a>> {
             ..shared
         },
         Some("ask") => Notification { terminal: Some(o.terminal?), ask: o.ask, ..shared },
-        // A decision from a runner older than ov-94, which no runner sends
-        // any more (ov-108): kept so the contract fixture for it still builds.
-        Some("decision") => Notification {
-            title: Some(o.title),
-            subtitle: Some(o.subtitle),
-            task: o.task,
-            workspace: o.workspace,
-            runner: o.install.map(|id| crate::service::stable_host_id(id).to_string()),
-            notice_id: o.notice_id,
-            event: o.event,
-            level: o.level,
-            options: if o.event == Some("decision") { o.options } else { &[] },
-            ..shared
-        },
-        // A task notice (ov-94): about a task, so like a decision it names
-        // no terminal and writes no roster row. Options only on a decision.
+        // About a task, so it names no terminal and writes no roster row.
         Some("task") => Notification {
-            title: Some(o.title),
-            subtitle: Some(o.subtitle),
-            task: o.task,
-            workspace: o.workspace,
-            runner: o.install.map(|id| crate::service::stable_host_id(id).to_string()),
-            notice_id: o.notice_id,
             event: o.event,
-            level: o.level,
-            options: if o.event == Some("decision") { o.options } else { &[] },
             // A member's task, whose member was told instead (ov-633).
             alert: (!o.alert).then_some(false),
             ..shared
         },
-        Some("count") => Notification { plan: o.plan, ..shared },
         Some(_) => shared,
     })
 }

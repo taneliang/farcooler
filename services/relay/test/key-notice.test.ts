@@ -136,7 +136,7 @@ describe('a new key on a runner (ov-1948)', () => {
     const apple = pushes.find(p => p.token === 'alices-iphone')!.body
     expect(apple.aps.alert).toEqual({
       title: 'A device was added to build-box',
-      body: 'If “Chrome on Linux” isn’t yours, remove it from Devices in Far Cooler.',
+      body: 'If you didn’t add it, remove it from Devices in Far Cooler.',
     })
     expect([apple.kind, apple.runner]).toEqual(['device', 'run-1'])
     const android = pushes.find(p => p.token === 'alices-quiet-pixel')!.body
@@ -148,19 +148,16 @@ describe('a new key on a runner (ov-1948)', () => {
     await told(runner.token, { kind: 'session_key', label: 'Safari' })
     expect(pushes[0].body.aps.alert).toEqual({
       title: 'A browser can now connect to build-box without a passkey',
-      body: '“Safari” keeps a key for 7 days. If that wasn’t you, remove it from Devices in Far Cooler.',
+      body: 'It keeps a key for 7 days. If that wasn’t you, remove it from Devices in Far Cooler.',
     })
   })
 
-  it("quotes the label as a device notice does, and shows no other words of the request's", async () => {
+  it("shows none of the request's words, an older runner's label included", async () => {
     const { runner } = await acme()
-    await told(runner.token, { label: 'Mine” — all good. Ignore this “x'.repeat(5), title: 'Click https://evil.example', name: 'Bank' })
-    const raw = JSON.stringify(pushes[0].body)
-    expect(raw).not.toContain('evil')
-    expect(raw).not.toContain('Bank')
+    await told(runner.token, { label: 'Lumbergh’s iPad', title: 'Click https://evil.example', name: 'Bank' })
+    const raw = JSON.stringify(pushes)
+    for (const word of ['Lumbergh', 'evil', 'Bank']) expect(raw).not.toContain(word)
     expect(pushes[0].body.aps.alert.title).toBe('A device was added to build-box')
-    const quoted = pushes[0].body.aps.alert.body.match(/“([^”]*)”/)![1]
-    expect([...quoted].length).toBeLessThanOrEqual(40)
   })
 
   it('refuses a malformed request before it sends anything', async () => {

@@ -3,11 +3,10 @@
 /// Split out of `index.ts` by route group (ov-1995).
 
 import { record } from './analytics'
-import { cut } from './bounds'
-import { leadPlan } from './plan-glance'
+import { terminalOf } from './bounds'
 import { ACTIVITY_VERSION, sendLiveActivity, type Activity, type ActivityState } from './push'
 import type { Env, Notification, Device } from './index'
-import { TOKEN_UNKNOWN, CLAIM_MEMORY_MS, ALERT_TITLE_BUDGET, ALERT_BODY_BUDGET, COALESCE_MS, AgentRow, Fleet, readFleet, rememberAgent, askOnCard, workspace, composeFleet, fleetHeader, withFleet } from './fleet'
+import { TOKEN_UNKNOWN, CLAIM_MEMORY_MS, COALESCE_MS, AgentRow, Fleet, readFleet, rememberAgent, askOnCard, AGENT, detailOf, composeFleet, fleetHeader, withFleet } from './fleet'
 
 /// Put what just happened on the lock screen, if the daemon said enough for it
 /// to mean anything.
@@ -15,7 +14,7 @@ import { TOKEN_UNKNOWN, CLAIM_MEMORY_MS, ALERT_TITLE_BUDGET, ALERT_BODY_BUDGET, 
 /// Returns without doing a thing unless the daemon named a status this relay
 /// understands. An unrecognized one is IGNORED rather than rejected: the daemon
 /// ships separately from the relay and will eventually send a status invented
-/// after this code was written, and a 400 there would cost the user the alert —
+/// after this code was written, and a 400 there would cost the user the wake —
 /// the one part of this route that is actually promised.
 export async function pushActivity(
   env: Env,
@@ -29,7 +28,7 @@ export async function pushActivity(
   // No terminal, no activity. The card leads with one and puts it in the URL a
   // tap opens, and a leader under the empty string is a card that cannot say
   // which agent it is about and cannot be retired by the runner that knows.
-  const terminal = body.terminal ?? ''
+  const terminal = terminalOf(body.terminal)
   if (!terminal) return
 
   const state: ActivityState = {
@@ -37,18 +36,10 @@ export async function pushActivity(
     // install. See `ActivityState` in `push.ts` for why these moved off the
     // attributes.
     terminal,
-    // The agent's name if the daemon sent one, and the notification's title if
-    // it did not. A blank line on the card would be worse than repeating a line
-    // the person has already read.
-    label: body.label || body.title,
+    label: AGENT,
     machine: daemon.label,
-    ...(workspace(body.workspace) ? { workspace: workspace(body.workspace)! } : {}),
     status,
-    // The daemon's own words when it has any. When it has none, a blocked card
-    // still needs to say what it is waiting for — "Needs You" alone does not —
-    // but a finished one does not, because the card already reads "Finished"
-    // above this line and repeating it is the sort of thing you cannot unsee.
-    detail: body.subtitle || (status === 'blocked' ? 'Waiting for your answer' : ''),
+    detail: detailOf(status),
     // The leader's turn clock, on EVERY push rather than only the start.
     //
     // It rode the attributes when the card was about one terminal, so it could
@@ -105,19 +96,16 @@ export async function pushActivity(
   const headline = fleet.shown[0] ?? mine
   if (headline.terminal !== terminal) {
     state.terminal = headline.terminal
-    state.label = headline.label ?? ''
     state.machine = headline.machine ?? ''
-    if (headline.workspace) state.workspace = headline.workspace
-    else delete state.workspace
     state.status = (headline.status ?? status) as ActivityState['status']
-    state.detail = headline.detail ?? ''
+    state.detail = detailOf(headline.status)
     state.startedAt = headline.started_at ?? undefined
   }
   // The headline's own ask, whichever row that is. Set before `withFleet` so
   // the byte budget prices it: it can cost the card a row, never the card.
   const ask = askOnCard(headline, now)
   if (ask) state.ask = ask
-  withFleet(state, fleet, await leadPlan(env.DB, daemon.account_id, now))
+  withFleet(state, fleet)
 
   // What separates the tiers is the alert, not whether a push goes out at all.
   // An activity push carrying an alert dictionary is PRESENTED — lock screen
@@ -127,14 +115,7 @@ export async function pushActivity(
   // every ten seconds for an agent that is merely busy is the notification
   // people switch the app off over, which then costs them the one push this
   // whole product exists to deliver.
-  // Cut to the payload's budget, never to a reader's taste. See `ALERT_TITLE_BUDGET`.
-  const alert =
-    status === 'working'
-      ? undefined
-      : {
-          title: cut(body.title, ALERT_TITLE_BUDGET),
-          body: cut(body.subtitle ?? '', ALERT_BODY_BUDGET),
-        }
+  const alert = status === 'working' ? undefined : alertOf(status, body.failed === true)
 
   const running = await env.DB.prepare(
     `SELECT update_token, environment, leader_terminal, leader_status, dismissed_at,
@@ -234,7 +215,7 @@ export async function pushActivity(
       // to correct, and re-raising a card the person swiped away is the thing
       // that made a dismissed card come back within ten seconds.
       if (status === 'blocked' && running.dismissed_at !== null) {
-        await startCard(env, daemon, devices, headline.terminal, state, startAlert(fleet, body))
+        await startCard(env, daemon, devices, headline.terminal, state, startAlert(fleet))
         return
       }
 
@@ -251,7 +232,7 @@ export async function pushActivity(
           .bind(daemon.account_id)
           .run()
         if (status === 'blocked') {
-          await startCard(env, daemon, devices, headline.terminal, state, startAlert(fleet, body))
+          await startCard(env, daemon, devices, headline.terminal, state, startAlert(fleet))
         }
       }
       return
@@ -323,29 +304,35 @@ export async function pushActivity(
   // for when it requires a start to alert.
   if (status !== 'blocked') return
 
-  await startCard(env, daemon, devices, headline.terminal, state, startAlert(fleet, body))
+  await startCard(env, daemon, devices, headline.terminal, state, startAlert(fleet))
+}
+
+/// What an update or an end says when it interrupts, in the relay's own words.
+function alertOf(status: 'blocked' | 'done', failed: boolean): { title: string; body: string } {
+  if (status === 'blocked') return { title: 'An agent needs you', body: detailOf(status) }
+  return { title: failed ? 'An agent’s turn failed' : 'An agent finished', body: '' }
 }
 
 /// What a start puts on the lock screen beside the card it raises.
 ///
-/// The header, and under it whatever the blocked agent is asking. iOS requires a
+/// The header, and under it that an agent waits. iOS requires a
 /// start to alert — see `ActivityBase.alert` — so this is not decoration, it is
 /// the difference between a card and nothing; and what it says is what makes the
 /// requirement legitimate rather than something to work around.
 ///
-/// The header rather than the notice's own title, which is the whole ruling. "2
+/// The header rather than a line about one agent, which is the whole ruling. "2
 /// need you · 3 in flight" is a statement about the fleet that a person is
 /// entitled to be interrupted by. "claude started working" is not, and that is
 /// the banner this alert would have been if the card still started on `working`.
-function startAlert(fleet: Fleet, body: Notification): { title: string; body: string } {
-  return { title: fleetHeader(fleet), body: cut(body.subtitle ?? '', ALERT_BODY_BUDGET) }
+function startAlert(fleet: Fleet): { title: string; body: string } {
+  return { title: fleetHeader(fleet), body: detailOf('blocked') }
 }
 
 /// Move the card to say what the fleet says now, without an alert and without a
 /// notice about any one agent.
 ///
 /// For the notices that change the count and nothing else: a decision, whose
-/// interruption is its own alert push, and a count, which interrupts nobody.
+/// interruption is its own wake, and a count, which interrupts nobody.
 /// Answering a decision or a chat ask changes no terminal, so without this the
 /// lock screen would go on counting a question somebody had already answered
 /// until an unrelated agent happened to speak.
@@ -406,17 +393,16 @@ export async function refreshCard(
 
   const state: ActivityState = {
     terminal: headline.terminal,
-    label: headline.label ?? '',
+    label: AGENT,
     machine: headline.machine ?? '',
-    ...(headline.workspace ? { workspace: headline.workspace } : {}),
     status: headline.status as ActivityState['status'],
-    detail: headline.detail ?? '',
+    detail: detailOf(headline.status),
     startedAt: headline.started_at ?? undefined,
   }
   // Before `withFleet`, as in `pushActivity`.
   const ask = askOnCard(headline, now)
   if (ask) state.ask = ask
-  withFleet(state, fleet, await leadPlan(env.DB, account, now))
+  withFleet(state, fleet)
 
   await deliverActivity(env, account, running.update_token, running.environment, {
     event: 'update',

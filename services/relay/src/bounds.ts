@@ -15,43 +15,11 @@
 /// up.
 export const ROW_RETENTION_MS = 24 * 60 * 60 * 1000
 
-/// The most of a workspace's name a row keeps, in bytes.
-///
-/// Sixteen characters of the widest script, and far more than a sidebar shows
-/// of an ASCII name. Exported because it is payload arithmetic — see
-/// `ROWS_SHOWN` in `index.ts`.
-export const WORKSPACE_BUDGET = 48
-
-/// `text`, cut to at most `bytes` of UTF-8, never mid-character.
-///
-/// Bytes and not characters, because the cap is bytes: a card carrying an
-/// agent's own words can be three bytes a character, and cutting at a hundred
-/// and twenty of those is nearly four hundred. `Intl.Segmenter` would be more
-/// correct about grapheme clusters and is not worth it here — the worst a code
-/// point boundary can do is separate an emoji from its modifier at the very end
-/// of a line that was already too long to read.
-///
-/// Exported for the same reason the budgets above are: what it does is
-/// arithmetic on a cap APNs enforces, and the only property anything ever
-/// measured was the LENGTH of what came back. A `cut` that returned its input
-/// REVERSED satisfied all three callers and the whole suite with them, which is
-/// not a property anybody would have claimed for it.
-export function cut(text: string, bytes: number): string {
-  const encoder = new TextEncoder()
-  if (encoder.encode(text).length <= bytes) return text
-  let out = ''
-  let size = 0
-  // `for...of` iterates code points rather than UTF-16 units, so a surrogate
-  // pair is never split in half — which would produce a lone surrogate, and
-  // `JSON.stringify` writes that as an escape the app decodes to a replacement
-  // character.
-  for (const character of text) {
-    const width = encoder.encode(character).length
-    if (size + width > bytes) break
-    out += character
-    size += width
-  }
-  return out
+/// A pane's id, a UUID as every runner mints one: anything else a body calls a
+/// `terminal` is dropped, since it is stored and sent to Apple (ov-2105).
+const TERMINAL_ID = /^[A-Za-z0-9-]{1,64}$/
+export function terminalOf(raw: unknown): string | undefined {
+  return typeof raw === 'string' && TERMINAL_ID.test(raw) ? raw : undefined
 }
 
 /// How long a runner may be silent before it's quiet, in milliseconds: two

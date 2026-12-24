@@ -179,10 +179,7 @@ fn stats_body(
 ) -> serde_json::Value {
     serde_json::to_value(
         wire_body(&Outgoing {
-            title: "claude",
-            subtitle: "3/7 · Designing test matrix",
             status: "working",
-            label: "claude",
             terminal: Some("term-1"),
             started_at,
             insertions,
@@ -277,11 +274,8 @@ fn a_row_sends_its_numbers_or_no_key_at_all() {
 fn the_body_spells_needs_you_in_camel_case() {
     let agent = serde_json::to_value(
         wire_body(&Outgoing {
-            title: "Billing · claude needs you",
             status: "blocked",
-            label: "claude",
             terminal: Some("term-1"),
-            workspace: Some("Billing"),
             needs_you: Some(3),
             ..Outgoing::default()
         })
@@ -290,7 +284,6 @@ fn the_body_spells_needs_you_in_camel_case() {
     .unwrap();
     assert_eq!(agent["needsYou"], serde_json::json!(3), "{agent}");
     assert!(agent.get("needs_you").is_none(), "{agent}");
-    assert_eq!(agent["workspace"], "Billing");
     assert!(agent.get("kind").is_none(), "an agent notice has no kind: {agent}");
 
     let count = serde_json::to_value(
@@ -303,71 +296,29 @@ fn the_body_spells_needs_you_in_camel_case() {
     assert_eq!(count["needsYou"], serde_json::json!(0), "zero is a count, and is sent");
 }
 
-/// A decision is about a task, which is not a roster row: no terminal,
-/// and none of an agent notice's status fields.
+/// A task notice (ov-94) says its class, and nothing of which task: no
+/// terminal and none of an agent notice's fields.
 #[test]
-fn a_decision_notice_names_its_task_and_no_terminal() {
-    let decision = serde_json::to_value(
+fn a_task_notice_says_its_class_and_never_its_task() {
+    let sent = serde_json::to_value(
         wire_body(&Outgoing {
-            kind: Some("decision"),
-            title: "Billing · bil-7 needs a decision",
-            subtitle: "Which PDF library?",
+            kind: Some("task"),
             terminal: Some("term-1"),
-            task: Some("bil-7"),
-            workspace: Some("Billing"),
-            needs_you: Some(2),
+            status: "blocked",
+            label: "claude",
+            said: "Which buyer?",
+            install: Some("install-1"),
+            event: Some("decision"),
+            needs_you: Some(1),
             ..Outgoing::default()
         })
         .unwrap(),
     )
     .unwrap();
-    for key in ["terminal", "status", "label", "failed"] {
-        assert!(decision.get(key).is_none(), "a decision carries no `{key}`: {decision}");
-    }
-    assert_eq!(decision["task"], "bil-7");
-    assert_eq!(decision["kind"], "decision");
-    assert_eq!(decision["title"], "Billing · bil-7 needs a decision");
-}
-
-/// A task notice (ov-94) is about a task: no terminal, none of an agent
-/// notice's fields, its id, class and level, and a decision's options,
-/// which no other class carries, ever.
-#[test]
-fn a_task_notice_names_its_task_its_id_and_never_a_terminal() {
-    let options = vec!["pdfkit".to_string(), "pdf.js".to_string()];
-    let notice = |event: &'static str| {
-        serde_json::to_value(
-            wire_body(&Outgoing {
-                kind: Some("task"),
-                title: "ov-90 Wake the agent",
-                subtitle: "Needs your decision · Which?",
-                terminal: Some("term-1"),
-                status: "blocked",
-                task: Some("ov-90"),
-                install: Some("install-1"),
-                notice_id: Some("t:r-1:ov-90"),
-                event: Some(event),
-                level: Some("time-sensitive"),
-                options: &options,
-                ..Outgoing::default()
-            })
-            .unwrap(),
-        )
-        .unwrap()
-    };
-    let decision = notice("decision");
-    for key in ["terminal", "status", "label", "failed", "ask", "alert"] {
-        assert!(decision.get(key).is_none(), "a task notice carries no `{key}`: {decision}");
-    }
-    assert_eq!(decision["kind"], "task");
-    assert_eq!(decision["task"], "ov-90");
-    assert_eq!(decision["noticeId"], "t:r-1:ov-90");
-    assert_eq!(decision["event"], "decision");
-    assert_eq!(decision["level"], "time-sensitive");
-    assert_eq!(decision["options"], serde_json::json!(["pdfkit", "pdf.js"]));
-    assert_eq!(decision["runner"], crate::service::stable_host_id("install-1").to_string());
-    let review = notice("review");
-    assert!(review.get("options").is_none(), "only a decision has buttons: {review}");
+    let mut keys: Vec<_> = sent.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(keys, ["event", "install", "kind", "needsYou", "version"], "{sent}");
+    assert_eq!((&sent["kind"], &sent["event"]), (&"task".into(), &"decision".into()));
 }
 
 /// An agent working on a task sends its notice for the card alone:
@@ -385,37 +336,6 @@ fn an_agent_notice_says_alert_false_only_when_its_task_alerts() {
     assert!(agent(true).get("alert").is_none());
 }
 
-/// A decision names the runner it is on as a phone knows it
-/// (`Host.runner_id`), the beat's own spelling, so a task key on two
-/// runners can be routed (ov-72). So does an agent notice, so a tap can
-/// wait for the runner its pane is on (ov-183). A count doesn't, and none
-/// with no install id.
-#[test]
-fn a_decision_names_its_runner_as_the_phone_knows_it() {
-    let sent = |kind: Option<&'static str>, install| {
-        serde_json::to_value(
-            wire_body(&Outgoing {
-                kind,
-                terminal: Some("term-1"),
-                task: Some("bil-7"),
-                install,
-                ..Outgoing::default()
-            })
-            .unwrap(),
-        )
-        .unwrap()
-    };
-    let install = "install-with-more-than-sixteen-bytes";
-    assert_eq!(
-        sent(Some("decision"), Some(install))["runner"],
-        "7537626f-0002-415e-1e11-000d48034210"
-    );
-    assert!(sent(Some("decision"), None).get("runner").is_none());
-    assert_eq!(sent(None, Some(install))["runner"], "7537626f-0002-415e-1e11-000d48034210");
-    assert!(sent(None, None).get("runner").is_none());
-    assert!(sent(Some("count"), Some(install)).get("runner").is_none());
-}
-
 /// Every kind names the runner by its install id, so the relay can tell
 /// two Macs both labeled "This Mac" apart, and a re-paired runner from a
 /// second one. Absent when the caller has none, never `""`.
@@ -423,7 +343,7 @@ fn a_decision_names_its_runner_as_the_phone_knows_it() {
 fn every_kind_carries_the_install_id() {
     for outgoing in [
         Outgoing { terminal: Some("term-1"), install: Some("0199-abc"), ..Outgoing::default() },
-        Outgoing { kind: Some("decision"), title: "bil-7", install: Some("0199-abc"), ..Outgoing::default() },
+        Outgoing { kind: Some("task"), event: Some("review"), install: Some("0199-abc"), ..Outgoing::default() },
         Outgoing { kind: Some("count"), needs_you: Some(1), install: Some("0199-abc"), ..Outgoing::default() },
     ] {
         let sent = serde_json::to_value(wire_body(&outgoing).unwrap()).unwrap();
@@ -436,19 +356,17 @@ fn every_kind_carries_the_install_id() {
     assert!(bare.get("install").is_none(), "{bare}");
 }
 
-/// An ask as the contract spells it: 45 bytes of id, a tool, and `until`
-/// in milliseconds.
+/// An ask as the contract spells it: 45 bytes of id, and `until` in
+/// milliseconds.
 fn an_ask() -> WireAsk {
     let until = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_790_551_063_000);
-    WireAsk::new("hook-ask-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", Some("Bash"), until).expect("a valid ask")
+    WireAsk::new("hook-ask-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", until).expect("a valid ask")
 }
 
 fn agent_body(status: &str, ask: &WireAsk) -> serde_json::Value {
     serde_json::to_value(
         wire_body(&Outgoing {
-            title: "claude needs you",
             status,
-            label: "claude",
             terminal: Some("term-1"),
             ask: Some(ask),
             ..Outgoing::default()
@@ -467,7 +385,6 @@ fn a_blocked_notice_carries_its_ask() {
         sent["ask"],
         serde_json::json!({
             "id": "hook-ask-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
-            "tool": "Bash",
             "until": 1_790_551_063_000_i64,
         }),
         "{sent}"
@@ -492,7 +409,6 @@ fn an_ask_notice_carries_terminal_and_omits_an_absent_ask() {
     let told = serde_json::to_value(
         wire_body(&Outgoing {
             kind: Some("ask"),
-            title: "never sent",
             status: "blocked",
             terminal: Some("term-1"),
             needs_you: Some(1),
@@ -536,30 +452,23 @@ fn an_ask_notice_carries_the_install_id() {
 }
 
 /// The contract's bounds, applied before anything crosses: a bad id or
-/// end costs the ask, a bad tool costs only the tool.
+/// end costs the ask.
 #[test]
 fn an_ask_crosses_only_inside_its_bounds() {
     let until = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_790_551_063_000);
     let id = "hook-ask-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
-    assert!(WireAsk::new("chat-1", None, until).is_none(), "not a hook ask");
-    assert!(WireAsk::new("hook-ask-", None, until).is_none(), "no tail");
-    assert!(WireAsk::new(&format!("hook-ask-{}", "a".repeat(56)), None, until).is_none(), "65 bytes");
-    assert!(WireAsk::new(&format!("hook-ask-{}", "a".repeat(55)), None, until).is_some(), "64 bytes");
-    assert!(WireAsk::new("hook-ask-a b", None, until).is_none(), "a space");
-    assert!(WireAsk::new(id, None, std::time::UNIX_EPOCH).is_none(), "an end of zero");
-    for bad in ["", "Bash ls", "rm -rf /;", &"x".repeat(65)] {
-        let ask = WireAsk::new(id, Some(bad), until).expect("a bad tool keeps the ask");
-        assert_eq!(ask.tool, None, "{bad:?}");
-    }
-    for good in ["Bash", "mcp__github__create_issue", "a.b:c-d_e", &"x".repeat(64)] {
-        assert_eq!(WireAsk::new(id, Some(good), until).unwrap().tool.as_deref(), Some(good));
-    }
+    assert!(WireAsk::new("chat-1", until).is_none(), "not a hook ask");
+    assert!(WireAsk::new("hook-ask-", until).is_none(), "no tail");
+    assert!(WireAsk::new(&format!("hook-ask-{}", "a".repeat(56)), until).is_none(), "65 bytes");
+    assert!(WireAsk::new(&format!("hook-ask-{}", "a".repeat(55)), until).is_some(), "64 bytes");
+    assert!(WireAsk::new("hook-ask-a b", until).is_none(), "a space");
+    assert!(WireAsk::new(id, std::time::UNIX_EPOCH).is_none(), "an end of zero");
 }
 
 /// And an agent notice that names no pane is not sent at all.
 #[test]
 fn an_agent_notice_without_a_terminal_is_not_a_body() {
-    assert!(wire_body(&Outgoing { title: "claude needs you", status: "blocked", ..Outgoing::default() }).is_none());
+    assert!(wire_body(&Outgoing { status: "blocked", ..Outgoing::default() }).is_none());
 }
 
 #[test]

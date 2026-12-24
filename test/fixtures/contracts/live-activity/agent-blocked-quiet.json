@@ -4,10 +4,10 @@
     "event": "start",
     "content-state": {
       "terminal": "term-01999a90aa10",
-      "label": "codex",
+      "label": "Agent",
       "machine": "Studio",
       "status": "blocked",
-      "detail": "ov-90 — Waiting for your answer",
+      "detail": "Waiting for your answer",
       "startedAt": 1791019500000,
       "blocked": 1,
       "review": 0,
@@ -16,10 +16,10 @@
       "rows": [
         {
           "terminal": "term-01999a90aa10",
-          "label": "codex",
+          "label": "Agent",
           "machine": "Studio",
           "status": "blocked",
-          "detail": "ov-90 — Waiting for your answer",
+          "detail": "Waiting for your answer",
           "startedAt": 1791019500000,
           "updatedAt": 1791019800000
         }
@@ -28,7 +28,7 @@
     },
     "alert": {
       "title": "2 need you",
-      "body": "ov-90 — Waiting for your answer"
+      "body": "Waiting for your answer"
     },
     "attributes-type": "AgentActivityAttributes",
     "attributes": {

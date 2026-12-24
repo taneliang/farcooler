@@ -91,7 +91,7 @@ fn asked(vouch: &JoinVouch, point: &[u8], host_pins: &[String], app_host: &str, 
 
 /// `client.enroll_session` with a `vouch`: the key written, and the browser's
 /// name for itself.
-pub async fn enroll(svc: &Service, peer: &Peer, session: &Arc<Session>, vouch: &JoinVouch) -> Result<(ClientEnrollSessionResult, String)> {
+pub async fn enroll(svc: &Service, peer: &Peer, session: &Arc<Session>, vouch: &JoinVouch) -> Result<ClientEnrollSessionResult> {
     // `farcooler join`'s, on the runner itself. A device signs for itself on
     // its own connection.
     if peer.client_id.is_some() || peer.scope != Scope::HostAdmin {
@@ -103,8 +103,7 @@ pub async fn enroll(svc: &Service, peer: &Peer, session: &Arc<Session>, vouch: &
     let asked = asked(vouch, &point, &pins, farcooler_fence::app_host(), &step_up::app_origins(), now_millis())
         .inspect_err(|_| tracing::warn!(client = %vouch.client_id, "refused: a join's session key that its passkey didn't sign for here"))?;
     let request = ClientEnrollSession { public_key: asked.key, label: asked.label, notify_key: asked.notify_key, ..Default::default() };
-    let done = super::session_keys::write_key(svc, vouch.client_id.clone(), None, session, &request, || ()).await?;
-    Ok((done, request.label))
+    super::session_keys::write_key(svc, vouch.client_id.clone(), None, session, &request, || ()).await
 }
 
 #[cfg(test)]

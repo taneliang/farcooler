@@ -191,8 +191,7 @@ async fn the_reply_does_not_wait_for_the_claim_check() {
     );
     assert!(reply.contains("hold_ms"), "{reply:?}");
 
-    // And the ask it holds names claude's tool and ends when the hold
-    // does, which is what the lock screen's card is sent (ov-57).
+    // And the ask it holds ends when the hold does, which is what the lock screen's card is sent (ov-57).
     let mut open = None;
     for _ in 0..200 {
         open = ingress.asks().open_on(term.id);
@@ -202,7 +201,6 @@ async fn the_reply_does_not_wait_for_the_claim_check() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     let open = open.expect("the ask was offered");
-    assert_eq!(open.tool.as_deref(), Some("Bash"));
     let left = open.until.duration_since(std::time::SystemTime::now()).expect("not over yet");
     assert!(left <= farcooler_agent_hooks::wire::LONGEST_HOLD, "{left:?}");
     assert!(left > farcooler_agent_hooks::wire::LONGEST_HOLD / 2, "{left:?}");

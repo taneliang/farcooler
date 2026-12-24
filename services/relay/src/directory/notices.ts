@@ -87,7 +87,7 @@ export async function tellAccount(
         env,
         install.platform,
         install.push_token,
-        { title: notice.title, subtitle: notice.subtitle, terminal: '', ...about, level: 'active' },
+        { title: notice.title, subtitle: notice.subtitle, ...about },
         install.environment,
       ),
     ),

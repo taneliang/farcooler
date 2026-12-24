@@ -48,8 +48,6 @@ pub(crate) mod task_notice;
 mod member_push;
 mod web_wake;
 mod pr_review_notice;
-#[cfg(test)]
-pub(crate) use pr_review_notice::{NOTICE_ID as PR_REVIEW_NOTICE_ID, TITLE as PR_REVIEW_TITLE};
 mod reap;
 mod screen_cache;
 mod registry_join;
@@ -525,8 +523,6 @@ pub(crate) struct Tapped {
     pub options: Vec<String>,
     /// What it wakes browsers for (ov-1904).
     pub web: Option<&'static str>,
-    /// The plan's glance a count notice carried (ov-310).
-    pub plan: Option<Vec<crate::plan_glance::BoardGlance>>,
 }
 
 /// How often a live card may be refreshed while an agent stays in one tier.
@@ -791,8 +787,6 @@ pub struct Watcher {
 
     /// What the owner's browsers were woken for (ov-1904).
     web_wakes: web_wake::Wakes,
-    /// The plan's glance the relay last took (ov-310). See `plan_moved`.
-    last_plan: std::sync::Mutex<Option<Vec<crate::plan_glance::BoardGlance>>>,
     /// What each board's runs last said on the plan (`plan_run::signature`), so a run that moved is announced once.
     pub(crate) runs_told: std::sync::Mutex<HashMap<String, u64>>,
     /// Each board's landings as `landing_changed` last told them, by fingerprint (ov-1765).
@@ -2824,7 +2818,6 @@ impl Watcher {
             count_pending: std::sync::atomic::AtomicBool::new(false),
             inventory_ack: crate::push::InventoryAck::default(),
             last_count: std::sync::Mutex::new(None),
-            last_plan: std::sync::Mutex::new(None),
             web_wakes: Default::default(),
             runs_told: std::sync::Mutex::new(HashMap::new()),
             landings_told: std::sync::Mutex::new(HashMap::new()),
@@ -3083,9 +3076,7 @@ impl Watcher {
     /// either way.
     fn push_notice_alerting(&self, terminal: Uuid, who: Who, notice: Notice, alert: bool) {
         let route = self.route_agent_notice(terminal, notice.status, notice.failed, alert);
-        // Owned, because the spawned task outlives this call by design. The
-        // label is the one the phone needs on its own, for the half of the
-        // live card that is not a sentence; the workspace names its row.
+        // Owned, because the spawned task outlives this call by design.
         let Who { label, workspace, orchestrator } = who;
         let me = self.me.clone();
         // Sampled HERE and not inside the spawn, which is the same rule
@@ -3131,14 +3122,11 @@ impl Watcher {
                     pairing,
                     crate::push::Outgoing {
                         kind: None,
-                        title: &notice.title,
-                        subtitle: &notice.subtitle,
                         status: notice.status,
                         failed: notice.failed,
                         label: &label,
+                        said: &notice.subtitle,
                         terminal: Some(&terminal.to_string()),
-                        task: None,
-                        workspace: workspace.as_deref(),
                         needs_you,
                         reviews,
                         pr_reviews: prs,
@@ -3971,8 +3959,7 @@ impl Watcher {
             }
             let web = news.wake.then_some("needs");
             let reviews = crate::review_ops::waiting(&watcher.service).await;
-            let plan = watcher.plan_glance().await;
-            if web.is_none() && watcher.already_told(count, reviews, prs) && !watcher.plan_moved(&plan) {
+            if web.is_none() && watcher.already_told(count, reviews, prs) {
                 return;
             }
             watcher.tap(Tapped {
@@ -3984,7 +3971,6 @@ impl Watcher {
                 needs_you: Some(count),
                 reviews,
                 web,
-                plan: plan.clone(),
                 ..Tapped::default()
             });
             let outgoing = crate::push::Outgoing {
@@ -3992,13 +3978,11 @@ impl Watcher {
                 needs_you: Some(count),
                 reviews,
                 pr_reviews: Some(prs),
-                plan: plan.as_deref(),
                 web,
                 ..Default::default()
             };
             if watcher.deliver_push(pairing, outgoing).await {
                 watcher.told(count, reviews, prs);
-                watcher.told_plan(plan);
             }
         });
     }

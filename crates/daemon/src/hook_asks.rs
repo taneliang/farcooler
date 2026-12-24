@@ -129,9 +129,8 @@ struct Held {
     /// Beside `since` rather than instead of it: the hold's own timing wants a
     /// clock that never jumps.
     at: SystemTime,
-    /// claude's `tool_name`, as the hook's payload gave it, for the lock
-    /// screen's "Bash · Billing". Unchecked here; `push::WireAsk` decides
-    /// what may cross the relay.
+    /// claude's `tool_name`, as the hook's payload gave it, for telling whose
+    /// call ended (`dialog_call_ended`). Never sent to the relay (ov-2105).
     tool: Option<String>,
     /// When the hold ends, by the wall clock: `at + hold`. `at` is stamped
     /// before the hold's own timer starts, so the real end is never earlier.
@@ -150,7 +149,6 @@ struct Held {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenAsk {
     pub id: String,
-    pub tool: Option<String>,
     /// When the daemon stops holding it, by the wall clock.
     pub until: SystemTime,
 }
@@ -737,7 +735,7 @@ impl HookAsks {
         self.lock()
             .get(&terminal)
             .filter(|ask| ask.offered)
-            .map(|ask| OpenAsk { id: ask.id.clone(), tool: ask.tool.clone(), until: ask.until })
+            .map(|ask| OpenAsk { id: ask.id.clone(), until: ask.until })
     }
 
     /// Whether an ask is held on `terminal`. For tests and for logs.
@@ -981,7 +979,6 @@ mod tests {
         let open = asks.open_on(pane).expect("an offered ask is open");
         let at = asks.open()[0].2;
         assert_eq!(open.id, id);
-        assert_eq!(open.tool.as_deref(), Some("Bash"));
         assert_eq!(open.until, at + hold, "the hold ends `hold` after it began");
         assert_eq!(asks.open_on(Uuid::now_v7()), None, "another pane has none");
         asks.withdraw(pane, &id);
