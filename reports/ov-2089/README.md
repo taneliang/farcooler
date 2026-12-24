@@ -80,7 +80,7 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
    the note is just below the header, its button can be pressed, and the list starts right under it. When the note comes or goes, no row is left hidden or gap left open.
 2. The header on iOS 18 or earlier: rows passing under it are blurred and the title stays readable, light and dark. The material shows at the top of a list too.
 3. Landings, opened from the orchestrator's line for a landing, on iOS: one of the first rows is below the header, and one far down is in view.
-4. The keyboard on the ticket page: the message box should sit right on it. The header's height is counted differently now on iOS.
+4. The keyboard on the ticket page: the message box should sit right on it. A test holds the arithmetic, with the header's height counted on both systems; a phone shows the real heights and the motion.
 5. iOS's real colors with Increase Contrast, the fills above all.
 6. A wallpaper's palette on Android 12 and later, and that it changes when the wallpaper does and the app is opened again.
 7. Android's contrast slider at medium and high: the accent should darken in light mode and lighten in dark.

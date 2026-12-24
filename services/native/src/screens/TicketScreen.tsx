@@ -9,7 +9,7 @@
 
 import { useHeaderHeight } from '@react-navigation/elements'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native'
+import { KeyboardAvoidingView, StyleSheet } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -64,9 +64,9 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   latest.current = props
   const onTab = useCallback((tab: string | null, agent?: string) => latest.current.onTab(tab, agent), [])
   const t = useTheme()
-  // On iOS the page starts under the header (header.tsx), so where it is on the screen counts the header already.
+  // KeyboardAvoidingView measures itself in its parent, which starts below the header on both systems (on iOS by
+  // UnderHeader's margin, header.tsx), so the header's height is never in what it measured.
   const header = useHeaderHeight()
-  const offset = Platform.OS === 'ios' ? 0 : header
   // Its questions are Needs you's, which may not be on the stack, and its agent the pane's list's, which a phone hides.
   useTopic({ kind: 'needs' })
   useTopic({ kind: 'agents', workspace: props.workspace })
@@ -83,7 +83,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
     <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} onPrimary={primary} />
   ) : null, [ticket, narrow, rules, runner, onTab, primary])
   return (
-    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={offset} style={[styles.page, { backgroundColor: t.bgPanel }]}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={header} style={[styles.page, { backgroundColor: t.bgPanel }]}>
       <Ticket kit={ticketKit} ticket={ticket} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
         age={age} notTaken={() => props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
         onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />

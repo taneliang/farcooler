@@ -134,20 +134,62 @@ test('the header has no color of ours, and what scrolls goes under iOS\'s', () =
   assert.ok(!read('src/App.tsx').includes('headerBlurEffect'), 'the header\'s material is header.tsx\'s to say')
 })
 
-/// header.tsx's HEADER, as a phone on that system has it.
-function headerOn(OS, Version) {
-  const { outputText } = ts.transpileModule(read('src/screens/header.tsx'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } })
-  const had = { 'react-native': { Platform: { OS, Version }, StyleSheet: { create: styles => styles } } }
+/// A file of the app's as a module, with `had` for what it imports. JSX comes out as `{ type, props }`.
+function load(file, had) {
+  const { outputText } = ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } })
+  const jsx = (type, props) => ({ type, props })
+  const all = { 'react/jsx-runtime': { jsx, jsxs: jsx }, ...had }
   const module = { exports: {} }
-  new Function('require', 'module', 'exports', outputText)(name => had[name] ?? {}, module, module.exports)
-  return module.exports.HEADER
+  new Function('require', 'module', 'exports', outputText)(name => all[name] ?? {}, module, module.exports)
+  return module.exports
 }
+const native = (OS, Version) => ({ Platform: { OS, Version }, StyleSheet: { create: styles => styles }, KeyboardAvoidingView: 'KeyboardAvoidingView' })
+/// header.tsx's HEADER, as a phone on that system has it.
+const headerOn = (OS, Version) => load('src/screens/header.tsx', { 'react-native': native(OS, Version) }).HEADER
 
 test('iOS\'s header has the bars\' material before iOS 26, and is left to the system\'s glass from it', () => {
   // With no material, a header before iOS 26 is clear and rows show through its title.
   for (const version of ['16.4', '17.7.2', '18.7']) assert.deepEqual(headerOn('ios', version), { headerTransparent: true, headerBlurEffect: 'systemChromeMaterial' }, version)
   for (const version of ['26.0', '26.2.1', '27.0']) assert.deepEqual(headerOn('ios', version), { headerTransparent: true }, version)
   assert.deepEqual(headerOn('android', 36), { headerShadowVisible: false })
+})
+
+/// How much of its foot React Native's KeyboardAvoidingView gives up, by its own source: `frame` is where it is in its
+/// parent, and `screenY` the keyboard's top on the screen.
+function givesUp(OS, props, frame, screenY) {
+  const source = read('node_modules/react-native/Libraries/Components/Keyboard/KeyboardAvoidingView.js')
+  const body = source.match(/async _relativeKeyboardHeight\([^{]*\{\n([\s\S]*?)\n  \}\n/)?.[1]
+  assert.ok(body, 'KeyboardAvoidingView measures some other way now')
+  const run = new Function('Platform', 'AccessibilityInfo', 'keyboardFrame', `return (async () => {${body}})()`)
+  return run.call({ props, state: { bottom: 0 }, _frame: frame }, { OS }, { prefersCrossFadeTransitions: async () => false }, { screenY })
+}
+
+test('a ticket\'s message box sits on the keyboard, with the page in its place under the header', async () => {
+  const PAGE = 844, KEYBOARD = 508, header = 116
+  // The safe area is the view's margin, not its padding: what is in it starts at 0 of it.
+  assert.match(read('node_modules/react-native-screens/common/cpp/react/renderer/components/rnscreens/RNSSafeAreaViewShadowNode.cpp'), /adjustedStyle\.setMargin\(Edge::Top, top\)/)
+  for (const [OS, version] of [['ios', '18.7'], ['ios', '26.2'], ['android', 36]]) {
+    const had = {
+      'react-native': native(OS, version), '@react-navigation/elements': { useHeaderHeight: () => header },
+      'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
+    }
+    const { SCROLLS, UnderHeader } = load('src/screens/header.tsx', had)
+    const place = UnderHeader({ scrolls: SCROLLS.has('Ticket'), children: 'page' })
+    // On iOS the page has the whole screen but for that margin; Android's header is above the page.
+    if (OS === 'ios') assert.deepEqual([place.type, place.props.edges, place.props.children], ['SafeAreaView', { top: true }, 'page'])
+    else assert.equal(place, 'page')
+    const { TicketScreen } = load('src/screens/TicketScreen.tsx', {
+      ...had,
+      react: { useCallback: fn => fn, useMemo: make => make(), useRef: current => ({ current }), useEffect() {} },
+      '@farcooler/glacier-core/select/hooks': { useSelector() {}, useTopic() {} }, '../shared/theme': { useTheme: () => ({}) },
+    })
+    const { type, props } = TicketScreen({ ticket: 't', words: {} })
+    assert.equal(type, 'KeyboardAvoidingView')
+    assert.equal(props.behavior, 'padding')
+    const frame = { x: 0, y: 0, width: 390, height: PAGE - header }
+    assert.equal(header + frame.height - await givesUp(OS, props, frame, KEYBOARD), KEYBOARD, `${OS} ${version}: the box's foot`)
+    assert.equal(await givesUp(OS, props, frame, PAGE), 0, `${OS} ${version}: no keyboard`)
+  }
 })
 
 /// The screens iOS's header is drawn over, and where each is written.
