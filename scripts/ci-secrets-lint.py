@@ -7,6 +7,7 @@ job that reads `secrets.*` names the GitHub environment its secrets live in,
 
     release  signing certificates, Apple, App Store, Play and Sparkle keys
     deploy   the Cloudflare token and account, and nothing else
+    updates  the app update server's own Cloudflare token and account (ov-2106)
 
 so the owner can move every secret into those environments, limit them to main
 and release tags, and delete the repo-level copies (the other half, the
@@ -51,14 +52,15 @@ proto = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proto)
 
 DEPLOY_SECRETS = {"CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"}
-ENVIRONMENTS = ("release", "deploy")
+UPDATES_SECRETS = {"UPDATES_CLOUDFLARE_API_TOKEN", "UPDATES_CLOUDFLARE_ACCOUNT_ID"}
+ENVIRONMENTS = ("release", "deploy", "updates")
 # Branch pushes that may reach a secret: main only. Its environments' branch
 # policy lets nothing else in.
 PROTECTED_BRANCHES = {"main"}
 
-# Read only by a run the owner started, on main (ov-2067).
+# Read only by a run the owner started, on main (ov-2067, ov-2106).
 # GitHub reads a secret's name in any case, and `*` is the whole context.
-BY_HAND = re.compile(r"APP_STORE_|IOS_CERTIFICATE|\*", re.IGNORECASE)
+BY_HAND = re.compile(r"APP_STORE_|IOS_CERTIFICATE|UPDATES_|\*", re.IGNORECASE)
 OWNERS_RUN = ("github.ref == 'refs/heads/main' && github.actor == github.repository_owner && "
               "(github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]')")
 OWNER_ON_MAIN = re.compile(r"\$\{\{ " + re.escape(OWNERS_RUN) + r"( && [^|]*)? \}\}")
@@ -92,6 +94,8 @@ def secrets_read(text):
 
 
 def wanted_environment(names):
+    if names and names <= UPDATES_SECRETS:
+        return "updates"
     return "deploy" if names and names <= DEPLOY_SECRETS else "release"
 
 

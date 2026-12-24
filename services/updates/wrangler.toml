@@ -1,0 +1,27 @@
+# The app's signed updates, at updates.farcooler.com/native/* (ov-2106).
+#
+# The rest of that host is the public R2 bucket `farcooler-updates`: the runner
+# feed that installed runners update from. So this is a route on one path, never
+# a custom domain, which would take the whole host from it. The updates are in a
+# bucket of their own, so a credential that uploads one can't touch the feed.
+#
+# It has no secret, and must never get one: services/native/README.md, "Where
+# the key lives". .github/workflows/updates.yml deploys it, by hand.
+name = "farcooler-native-updates"
+main = "src/index.mjs"
+compatibility_date = "2026-01-15"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "updates.farcooler.com/native/*", zone_name = "farcooler.com" }]
+
+[[r2_buckets]]
+binding = "UPDATES"
+bucket_name = "farcooler-native-updates"
+
+[observability]
+enabled = true
+
+# No record of who asked, or for which build.
+[observability.logs]
+enabled = true
+invocation_logs = false

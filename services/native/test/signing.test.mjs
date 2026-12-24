@@ -15,9 +15,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { multipart, newestManifest } from '../local/server.mjs'
+import { multipart, readMultipart } from '../local/protocol.mjs'
+import { newestManifest } from '../local/server.mjs'
 import { keyOutsideRepo } from '../local/sign.mjs'
-import { ALG, KEYID, parseSignature, signManifest, signUpdate, verifyManifest } from '../local/signing.mjs'
+import { ALG, KEYID, parseSignature, signManifest, signUpdate, updateFor, verifyManifest } from '../local/signing.mjs'
 
 const app = resolve(import.meta.dirname, '..')
 const scratch = () => mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-signing-'))
@@ -43,14 +44,8 @@ function exported(store, runtime, name) {
   return dir
 }
 
-/// The manifest part of what the server sends, and its expo-signature header.
-function received(store, runtime) {
-  const { body } = multipart(newestManifest(store, 'android', runtime))
-  const part = body.split('\r\n--')[0]
-  const [head, manifest] = part.split('\r\n\r\n')
-  const signature = head.split('\r\n').find(l => l.startsWith('expo-signature: '))?.slice('expo-signature: '.length) ?? null
-  return { body: manifest, signature }
-}
+/// What the server sends, as the app reads it.
+const received = (store, runtime) => readMultipart(multipart(newestManifest(store, 'android', runtime)).body)
 
 const owner = keyAndCertificate()
 
@@ -65,7 +60,7 @@ test('takes an update signed by the pinned key, as the server sends it', () => {
   signUpdate(exported(store, 'rt1', 'u1'), { runtime: 'rt1', origin: 'https://updates.example', privateKeyPem: owner.privateKeyPem })
   const manifest = verifyManifest({ ...received(store, 'rt1'), certificatePem: owner.certificatePem })
   assert.equal(manifest.id, 'id-u1')
-  assert.equal(manifest.launchAsset.url, 'https://updates.example/store/rt1/u1/_expo/static/js/android/index.hbc')
+  assert.equal(manifest.launchAsset.url, 'https://updates.example/native/store/rt1/u1/_expo/static/js/android/index.hbc')
 })
 
 test('refuses an update with no signature', () => {
@@ -92,6 +87,21 @@ test('refuses a manifest changed after signing: the host swaps the bundle it poi
   manifest.launchAsset.url = 'https://evil.example/bundle'
   writeFileSync(path, JSON.stringify(manifest))
   assert.throws(() => verifyManifest({ ...received(store, 'rt1'), certificatePem: owner.certificatePem }), /signature was incorrect/)
+})
+
+test('refuses an update for another build, however well signed', () => {
+  const store = scratch()
+  signUpdate(exported(store, 'rt2', 'u1'), { runtime: 'rt2', origin: 'https://updates.example', privateKeyPem: owner.privateKeyPem })
+  const got = { ...received(store, 'rt2'), certificatePem: owner.certificatePem }
+  assert.equal(updateFor({ ...got, runtime: 'rt2' }).id, 'id-u1')
+  assert.throws(() => updateFor({ ...got, runtime: 'rt1' }), /for the build rt2, not rt1/)
+})
+
+// updateFor's rule, read in the package the app is built with.
+test('expo-updates picks only an update for its own runtime to run', () => {
+  const read = path => readFileSync(join(app, 'node_modules/expo-updates', path), 'utf8')
+  assert.match(read('ios/EXUpdates/SelectionPolicy/LauncherSelectionPolicyFilterAware.swift'), /\.filter \{ runtimeVersion == \$0\.runtimeVersion && /)
+  assert.match(read('android/src/main/java/expo/modules/updates/selectionpolicy/LauncherSelectionPolicyFilterAware.kt'), /\.filter \{ runtimeVersion == it\.runtimeVersion && /)
 })
 
 test('refuses a garbled signature, another keyid or another algorithm', () => {

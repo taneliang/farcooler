@@ -136,8 +136,9 @@ the prebuild if any of these isn't so.
   for that until the app reaches runners another way.
 - `expo start` serves over `http://` too. Android's debug builds allow it; on iOS
   use a test build.
-- `updates.farcooler.com/native/manifest` isn't served yet. Until it is, the app
-  finds no update and runs the JavaScript it was built with.
+- `updates.farcooler.com/native/manifest` isn't served until the owner deploys
+  `services/updates` (`reports/ov-2106/README.md`). Until then the app finds no
+  update and runs the JavaScript it was built with.
 
 ## TestFlight (ov-2067)
 
@@ -245,7 +246,10 @@ different keyid, or doesn't verify against that certificate. The manifest lists 
 checks those too, so the one signature covers everything the update ships.
 `test/signing.test.mjs` shows a good update being taken and these updates
 being refused: unsigned, signed by another key, changed after signing,
-garbled, and a certificate not issued for code signing.
+garbled, for another build, and a certificate not issued for code signing.
+
+**An update for another build is never run.** expo-updates may download one that
+the owner signed, but it picks only an update with its own runtime to run.
 
 **The algorithm name in `expo-signature` chooses nothing.** The app always
 verifies with RSA and SHA-256. expo-updates has code that logs a name other
@@ -284,8 +288,8 @@ A build with no certificate to pin takes no updates, says so, and never warns.
 - **Sign on a machine where no agents run**, and nothing else you don't trust.
   The passphrase protects a stolen file. It can't protect you from a program
   running as you while you type it, or one that edits `sign.mjs`.
-- **Never on the update host.** The host (`local/server.mjs` today, a Worker
-  and R2 bucket later) holds signed manifests and assets, nothing else. It
+- **Never on the update host.** The host (`services/updates`, a Worker and an
+  R2 bucket; `local/server.mjs` on your computer) holds signed manifests and assets, nothing else. It
   builds no manifest and signs nothing. It serves `manifest-<platform>.json`
   as stored and puts its `manifest-<platform>.sig` in the `expo-signature`
   header. Someone who controls the host can stop updates or serve old ones,
@@ -319,9 +323,14 @@ A build with no certificate to pin takes no updates, says so, and never warns.
    - It refuses an export dated in the future, or no newer than the last release
      signed for that runtime. It also refuses a key that doesn't match the
      certificate in that commit.
-2. Upload the directory it names, under `local/store/`, unchanged. Its
-   `manifest-*.json` and `manifest-*.sig` go with it, and the host only serves
-   them. The asset URLs under `--origin` are part of what's signed.
+2. Upload the directory it names, under `local/store/`:
+
+       node local/upload.mjs <that directory> --account <Cloudflare account ID>
+
+   It asks for the access key of an R2 token that can write to the bucket
+   `farcooler-native-updates` alone. It uploads nothing an app would refuse, puts
+   the manifest up last, then asks the host for the update as a phone would. The
+   asset URLs under `--origin` are part of what's signed.
 
 `releases.json`, beside the key, is the list of what was signed. Keep it with the
 key: without it, `sign.mjs` can't tell that a release is older than the last one.

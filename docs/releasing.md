@@ -405,7 +405,8 @@ other name fails every upload with `The specified bucket does not exist`,
 which says nothing about the name being wrong. Give it `updates.farcooler.com`
 as a custom domain: that's the URL `scripts/install-mac-runner.sh` and
 `farcooler runner update` read the feed from, and it's a property of the
-bucket, not of the token.
+bucket, not of the token. One path there, `/native/*`, is a Worker's route:
+the app's signed updates (`services/updates`), in a bucket of their own.
 
 ### Variables, which are the on switches
 

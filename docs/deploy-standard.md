@@ -120,6 +120,7 @@ Cloudflare dashboard with only these permission groups:
 | web app, one per channel | Workers Scripts: Edit; Account Settings: Read | Workers Routes: Edit |
 | site, one per channel | Workers Scripts: Edit; Account Settings: Read | Workers Routes: Edit |
 | appcast, one per channel (Sparkle feed in R2) | Workers R2 Storage: Edit | none |
+| app update server (`updates`), after the owner's approval | Workers Scripts: Edit; Account Settings: Read | Workers Routes: Edit |
 | site analytics (read only) | Account Analytics: Read | none |
 
 What these tokens cannot do, precisely: **Cloudflare scopes Workers Scripts

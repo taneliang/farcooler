@@ -65,7 +65,7 @@ def check_doc(name, doc):
     return problems
 
 
-SECRET = re.compile(r"secrets\.(CLOUDFLARE_API_TOKEN|CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD)")
+SECRET = re.compile(r"secrets\.((?:UPDATES_)?CLOUDFLARE_API_TOKEN|CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD)")
 SIGNING = re.compile(r"secrets\.(CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD|IOS_CERTIFICATE\w*|APP_STORE_KEY_P8)")
 INSTALL = re.compile(r"\bnpm\s+(ci|install|i)\b|\bnpx\b|\byarn\b|\bpnpm\b")
 SCRIPTY = re.compile(r"\bnpm\s+(test|run|exec)\b|\bnpx\b|\./build\.sh|\bcargo\b")

@@ -58,6 +58,8 @@ LINUX = {
     "doc-comments.yml": "",
     "relay.yml": "group: relay-${{ inputs.environment || 'canary' }}\ncancel-in-progress: false\nqueue: max",
     "site.yml": "group: site\ncancel-in-progress: false\nqueue: max",
+    # The owner's deploy of the app's update server, by hand (ov-2106).
+    "updates.yml": "group: updates\ncancel-in-progress: false",
     "web.yml": "",
     # The web client's timings, judged on main and nightly, never in a landing (ov-1773).
     "perf.yml": "group: perf-${{ github.ref }}\ncancel-in-progress: false",

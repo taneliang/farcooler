@@ -9,7 +9,8 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { androidOrigin, multipart, newestManifest, passkeyOrigins, serve, sha256 } from '../local/server.mjs'
+import { multipart } from '../local/protocol.mjs'
+import { androidOrigin, newestManifest, passkeyOrigins, serve, sha256 } from '../local/server.mjs'
 import { signUpdate } from '../local/signing.mjs'
 
 const b64url = buf => Buffer.from(buf).toString('base64url')
@@ -40,7 +41,7 @@ test('serves the newest update for the runtime asked, with protocol 1 hashes', (
   assert.equal(manifest.runtimeVersion, 'rt1')
   assert.equal(manifest.launchAsset.hash, b64url(sha256(Buffer.from('new'))))
   assert.equal(manifest.launchAsset.key, createHash('md5').update('new').digest('hex'))
-  assert.equal(manifest.launchAsset.url, 'http://10.0.2.2:8787/store/rt1/2026-12-17T02/_expo/static/js/android/index.hbc')
+  assert.equal(manifest.launchAsset.url, 'http://10.0.2.2:8787/native/store/rt1/2026-12-17T02/_expo/static/js/android/index.hbc')
   assert.deepEqual(manifest.assets.map(a => [a.fileExtension, a.contentType]), [['.png', 'image/png']])
   assert.equal(newestManifest(store, 'android', 'rt9'), null)
   assert.equal(newestManifest(store, 'ios', 'rt1'), null)

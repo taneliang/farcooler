@@ -69,7 +69,7 @@ test('exports the named commit from a clean checkout, not the working copy, and 
   assert.equal(signed.commit, s.commit)
   const manifest = verifyManifest({ body: readFileSync(join(signed.dir, 'manifest-android.json'), 'utf8'), signature: readFileSync(join(signed.dir, 'manifest-android.sig'), 'utf8'), certificatePem })
   assert.equal(manifest.launchAsset.hash, createHash('sha256').update('the committed bundle').digest('base64url'))
-  assert.equal(manifest.launchAsset.url, 'https://updates.example/store/rt1/u1/index.hbc')
+  assert.equal(manifest.launchAsset.url, 'https://updates.example/native/store/rt1/u1/index.hbc')
 })
 
 test('shows the commit, runtime, bundle hash and date, then asks, then asks for the passphrase unseen', async () => {

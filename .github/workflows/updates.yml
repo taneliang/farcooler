@@ -1,0 +1,105 @@
+# The host of the app's signed updates, updates.farcooler.com/native/* (ov-2106,
+# services/updates). The owner starts it by hand, from main, and nothing else
+# does: it changes what a live host answers. reports/ov-2106/README.md has the
+# steps, and what must exist first.
+#
+# The conditions below can't tell the owner from an agent that holds the owner's
+# GitHub login. The `updates` environment can: it waits for the owner's approval
+# on GitHub, and alone holds the token. Until the owner makes it, a run deploys
+# nothing: these secrets have names of their own, which nothing else sets.
+#
+# It deploys code, never an update: those are signed and uploaded from the
+# owner's machine, and no key for either is here (services/native/README.md).
+name: Update server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updates
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/updates
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  # What the deploy job runs: the lockfile's packages, installed without scripts
+  # in a job that runs nothing (ov-1949).
+  locked:
+    name: Locked install
+    needs: test
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: services/updates
+      - run: tar -C services/updates -cf "$RUNNER_TEMP/updates-node-modules.tar" node_modules
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: updates-node-modules
+          path: ${{ runner.temp }}/updates-node-modules.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy
+    needs: locked
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: updates
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: updates-node-modules
+          path: ${{ runner.temp }}/locked
+      - run: tar -C services/updates -xf "$RUNNER_TEMP/locked/updates-node-modules.tar"
+      - name: Deploy
+        working-directory: services/updates
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.UPDATES_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.UPDATES_CLOUDFLARE_ACCOUNT_ID }}
+        run: ./node_modules/.bin/wrangler deploy --tag "$GITHUB_SHA" --message "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      # The route shares its host with the feed runners update from.
+      - name: The server answers, and the runner feed still does
+        run: |
+          code() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1" || true; }
+          for _ in $(seq 24); do
+            server=$(code https://updates.farcooler.com/native/manifest)
+            [ "$server" = 400 ] && break
+            sleep 5
+          done
+          feed=$(code https://updates.farcooler.com/canary/runner/arm64/latest)
+          echo "The update server answers $server (400 is right: no app asked). The runner feed answers $feed (200 is right)." | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$server" = 400 ] && [ "$feed" = 200 ]

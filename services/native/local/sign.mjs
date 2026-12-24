@@ -28,7 +28,8 @@ import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 
-import { PLATFORMS, STORE } from './server.mjs'
+import { PLATFORMS } from './protocol.mjs'
+import { STORE } from './server.mjs'
 import { buildManifest, signManifest, verifyManifest } from './signing.mjs'
 
 const APP = 'services/native'
@@ -217,7 +218,7 @@ async function unlock(pem, { ask, say, signal }) {
 }
 
 /// A question on the terminal; a hidden answer isn't shown as it is typed.
-function askTerminal(question, { hidden = false, signal }) {
+export function askTerminal(question, { hidden = false, signal = new AbortController().signal } = {}) {
   return new Promise((done, fail) => {
     if (hidden) process.stderr.write(question)
     const output = hidden ? new Writable({ write: (_chunk, _encoding, next) => next() }) : process.stderr

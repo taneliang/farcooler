@@ -54,6 +54,6 @@ else if (link?.includes('://device')) {
   await note('launched', {})
   // The update it finds: the newest in the store, one file standing for all.
   const newest = readdirSync(STORE, { recursive: true }).filter(f => f.endsWith('metadata.json')).map(f => join(STORE, f)).sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs).at(-1)
-  const got = await fetch(local(`/store/${relative(STORE, newest)}`))
+  const got = await fetch(local(`/native/store/${relative(STORE, newest)}`))
   if (got.ok) save({ updated: true })
 }

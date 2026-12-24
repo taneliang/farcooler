@@ -15,6 +15,8 @@ import { X509Certificate, createHash, sign, verify } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { storePath } from './protocol.mjs'
+
 export const ALG = 'rsa-v1_5-sha256'
 export const KEYID = 'main'
 /// The keyid expo-updates takes a signature that names none to have.
@@ -41,7 +43,7 @@ export function buildManifest(root, platform, runtime, origin) {
       key: createHash('md5').update(bytes).digest('hex'),
       fileExtension: `.${ext}`,
       contentType: TYPES[`.${ext}`] ?? 'application/octet-stream',
-      url: `${origin}/store/${runtime}/${id}/${path}`,
+      url: `${origin}${storePath(runtime, id)}${path}`,
     }
   }
   const launch = asset(files.bundle, 'bundle')
@@ -102,6 +104,18 @@ export function verifyManifest({ body, signature, certificatePem, keyid = KEYID,
     throw new Error('Manifest download was successful, but signature was incorrect')
   }
   return JSON.parse(body)
+}
+
+/// Whether a build with `runtime` runs the update it received: throws unless
+/// the manifest verifies as above and was made for that runtime. The device
+/// checks the two at different times. It verifies the signature before it
+/// downloads anything, but it may download a signed update for another build:
+/// it never picks that one to run (expo-updates' launcher selection policy,
+/// which test/signing.test.mjs reads in the installed package).
+export function updateFor({ runtime, ...received }) {
+  const manifest = verifyManifest(received)
+  if (manifest.runtimeVersion !== runtime) throw new Error(`the update is for the build ${manifest.runtimeVersion}, not ${runtime}`)
+  return manifest
 }
 
 /// Writes `manifest-<platform>.json` and, with a key, `manifest-<platform>.sig`

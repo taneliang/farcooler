@@ -7,7 +7,7 @@
 //                                 version the app asks with (local/publish.mjs),
 //                                 its manifest and signature as they were signed
 //                                 off this host (local/signing.mjs, ov-2007)
-//   GET  /store/...               that update's bundle and assets
+//   GET  /native/store/...        that update's bundle and assets
 //   POST /passkey/register/options, /passkey/register,
 //        /passkey/login/options, /passkey/login
 //                                 a stand-in runner's passkey sign-in, by the
@@ -26,11 +26,13 @@
 //
 // No account, no secret, nothing leaves the computer: it listens on 127.0.0.1 only.
 
-import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { MANIFEST_HEADERS, multipart, PLATFORMS, runtimeName } from './protocol.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 export const STORE = resolve(here, 'store')
@@ -55,11 +57,9 @@ const TYPES = { '.hbc': 'application/javascript', '.bundle': 'application/javasc
 /// name a path: the platform is one expo-updates sends, the runtime one
 /// plain name, and the folder must lie inside the store. Anything else is
 /// null, as nothing published, so no header reads a file outside it.
-export const PLATFORMS = new Set(['ios', 'android'])
-const RUNTIME = /^[A-Za-z0-9._-]+$/
 export function newestManifest(store, platform, runtime) {
   if (!PLATFORMS.has(platform)) return null
-  if (typeof runtime !== 'string' || !RUNTIME.test(runtime) || runtime === '.' || runtime === '..') return null
+  if (!runtimeName(runtime)) return null
   const root0 = resolve(store)
   const dir = resolve(root0, runtime)
   if (!dir.startsWith(root0 + sep)) return null
@@ -73,28 +73,6 @@ export function newestManifest(store, platform, runtime) {
     body: readFileSync(join(root, `manifest-${platform}.json`), 'utf8'),
     signature: existsSync(sig) ? readFileSync(sig, 'utf8').trim() : null,
   }
-}
-
-/// The manifest as protocol 1's multipart body, its signature on the manifest
-/// part as expo-updates reads it.
-export function multipart({ body: manifest, signature }) {
-  const boundary = `fc-${randomUUID()}`
-  const body = [
-    `--${boundary}`,
-    'Content-Disposition: form-data; name="manifest"',
-    'Content-Type: application/json; charset=utf-8',
-    ...(signature ? [`expo-signature: ${signature}`] : []),
-    '',
-    manifest,
-    `--${boundary}`,
-    'Content-Disposition: form-data; name="extensions"',
-    'Content-Type: application/json',
-    '',
-    JSON.stringify({ assetRequestHeaders: {} }),
-    `--${boundary}--`,
-    '',
-  ].join('\r\n')
-  return { body, type: `multipart/mixed; boundary=${boundary}` }
 }
 
 // ---- The stand-in runner's passkeys and session keys --------------------
@@ -265,15 +243,15 @@ export function serve({ port = 8787, rpId = 'app.canary.farcooler.com', store = 
         const served = manifest ? JSON.parse(manifest.body).id : null
         runner.note('manifest asked', { platform, runtime, current, served, signed: manifest ? Boolean(manifest.signature) : null, expectSignature: req.headers['expo-expect-signature'] ?? null })
         if (!manifest) {
-          res.writeHead(204, { 'expo-protocol-version': '1', 'expo-sfv-version': '0', 'cache-control': 'private, max-age=0' })
+          res.writeHead(204, MANIFEST_HEADERS)
           return res.end()
         }
         const { body, type } = multipart(manifest)
-        res.writeHead(200, { 'expo-protocol-version': '1', 'expo-sfv-version': '0', 'cache-control': 'private, max-age=0', 'content-type': type })
+        res.writeHead(200, { ...MANIFEST_HEADERS, 'content-type': type })
         return res.end(body)
       }
-      if (url.pathname.startsWith('/store/')) {
-        const path = normalize(join(store, decodeURIComponent(url.pathname.slice('/store/'.length))))
+      if (url.pathname.startsWith('/native/store/')) {
+        const path = normalize(join(store, decodeURIComponent(url.pathname.slice('/native/store/'.length))))
         if (!path.startsWith(store + '/') || !existsSync(path) || !statSync(path).isFile()) return json(404, { error: 'no such file' })
         runner.note('asset', { path: path.slice(store.length + 1) })
         res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' })

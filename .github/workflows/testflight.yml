@@ -160,6 +160,8 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" -archivePath "$RUNNER_TEMP/FarCooler.xcarchive" \
             CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO archive > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
             || { grep -nE 'error:|ARCHIVE FAILED' "$RUNNER_TEMP/xcodebuild.log" | tail -40; tail -40 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          # The runtime an update must be made for: local/sign.mjs shows the same one, or the phone never takes it (ov-2106).
+          echo "Runtime: \`$(cat "$RUNNER_TEMP/FarCooler.xcarchive/Products/Applications/FarCooler.app/EXUpdates.bundle/fingerprint")\`" >> "$GITHUB_STEP_SUMMARY"
           # A tar: an artifact keeps neither links nor modes.
           tar -cf "$RUNNER_TEMP/archive.tar" -C "$RUNNER_TEMP" FarCooler.xcarchive
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
