@@ -129,10 +129,25 @@ test('the shared tokens bring the app our accent, amber, green, diffs and spacin
 })
 
 test('the header has no color of ours, and what scrolls goes under iOS\'s', () => {
-  const header = read('src/screens/header.tsx')
-  assert.match(header, /IOS \? \{ headerTransparent: true \}/)
-  const all = `${header}${read('src/App.tsx')}`
-  for (const set of ['headerStyle', 'headerTintColor', 'headerTitleStyle', 'headerBlurEffect']) assert.ok(!all.includes(set), `the header's ${set} is the system's`)
+  const all = `${read('src/screens/header.tsx')}${read('src/App.tsx')}`
+  for (const set of ['headerStyle', 'headerTintColor', 'headerTitleStyle']) assert.ok(!all.includes(set), `the header's ${set} is the system's`)
+  assert.ok(!read('src/App.tsx').includes('headerBlurEffect'), 'the header\'s material is header.tsx\'s to say')
+})
+
+/// header.tsx's HEADER, as a phone on that system has it.
+function headerOn(OS, Version) {
+  const { outputText } = ts.transpileModule(read('src/screens/header.tsx'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } })
+  const had = { 'react-native': { Platform: { OS, Version }, StyleSheet: { create: styles => styles } } }
+  const module = { exports: {} }
+  new Function('require', 'module', 'exports', outputText)(name => had[name] ?? {}, module, module.exports)
+  return module.exports.HEADER
+}
+
+test('iOS\'s header has the bars\' material before iOS 26, and is left to the system\'s glass from it', () => {
+  // With no material, a header before iOS 26 is clear and rows show through its title.
+  for (const version of ['16.4', '17.7.2', '18.7']) assert.deepEqual(headerOn('ios', version), { headerTransparent: true, headerBlurEffect: 'systemChromeMaterial' }, version)
+  for (const version of ['26.0', '26.2.1', '27.0']) assert.deepEqual(headerOn('ios', version), { headerTransparent: true }, version)
+  assert.deepEqual(headerOn('android', 36), { headerShadowVisible: false })
 })
 
 /// The screens iOS's header is drawn over, and where each is written.

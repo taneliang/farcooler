@@ -292,7 +292,7 @@ const make = (t: Theme) => StyleSheet.create({
   notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
   notSentText: { ...t.type.detail, flex: 1, color: t.dangerText },
   composing: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: space['3'], paddingVertical: space['2'] },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
   box: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: t.radius.box, paddingHorizontal: space['4'], paddingTop: 10, paddingBottom: 10, fontSize: t.type.body.fontSize, color: t.text, backgroundColor: t.bgCard },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent },
   sendMark: { color: t.onAccent, fontSize: 18, fontWeight: '600' },

@@ -1,11 +1,14 @@
 /// The page's header, by each system (ov-2089), and the one way to put a
 /// button in it (ov-2090).
 ///
-/// iOS's has no fill of ours, so it is the system's own material: Liquid Glass
-/// on iOS 26, with what scrolls passing under it. Android's is Material's top
-/// bar, the page's own surface. The title is the system's in size, weight and
-/// color on both, and Back is the system's own, with its chevron and the title
-/// of the page before.
+/// iOS's has no fill of ours, and
+/// what scrolls passes under it. From iOS 26 the system draws its Liquid Glass
+/// there by itself. Before that a header with no fill is clear, rows and all,
+/// so it is given the material iOS's own bars have. Asking for that on iOS 26
+/// too would lay it over the glass.
+/// Android's is Material's top bar, the page's own surface.
+/// The title is the system's in size, weight and color on both.
+/// Back is the system's own too, with its chevron and the title of the page before.
 ///
 /// A button always has a symbol and a title: iPhone Duo keeps the system's
 /// bars at the side, where a button of words alone can't go. iOS draws it as
@@ -21,8 +24,10 @@ import { ICONS, type IconName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
 
 const IOS = Platform.OS === 'ios'
+const GLASS = IOS && parseInt(String(Platform.Version), 10) >= 26
 
-export const HEADER: NativeStackNavigationOptions = IOS ? { headerTransparent: true } : { headerShadowVisible: false }
+export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible: false }
+  : GLASS ? { headerTransparent: true } : { headerTransparent: true, headerBlurEffect: 'systemChromeMaterial' }
 
 /// The screens that scroll under iOS's header: a scroll view that starts at the page's top, which iOS insets by the
 /// header itself (`contentInsetAdjustmentBehavior`). Whatever else one draws goes in `BelowHeader`, or it is hidden.

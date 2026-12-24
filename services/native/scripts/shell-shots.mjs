@@ -293,6 +293,7 @@ const ticketPages = async colorScheme => {
       const at = await boxOf(box)
       const { y, height: tall } = await boxOf(ticket)
       assert.ok(at.y + at.height <= y + tall && at.y > y + tall / 2, `the message box: ${JSON.stringify(at)}`)
+      await edges(box, box.locator('xpath=following-sibling::*[last()]'), 'the message row')
       assert.equal(await box.getAttribute('placeholder'), 'Message ov-1951’s agent')
       await box.fill('Read the address first')
       // Rename and Close: named, labeled, and two marked ways out that change nothing.

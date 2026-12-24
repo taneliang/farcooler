@@ -7,7 +7,7 @@ The rule is the owner's, of Dec 24: "I actually just want it to look native on a
 
 - **Needs you, the Board, the ticket page and Landings changed together**, light and dark, with the orchestrator and the app's smaller screens.
 - **The neutrals are the system's.** The app takes only our accent, amber, green, diffs and spacing from `tokens.css`.
-- **The header has no color of ours.** iOS gives it its own material, and lists scroll under it.
+- **The header has no color of ours.** Lists scroll under iOS's, which is Liquid Glass on iOS 26. Before that it has the material of iOS's own bars.
 - **System text size, bold text and increased contrast are followed** on iPhone and Android.
 - **The web looks as it did.** It keeps `tokens.css`.
 
@@ -73,10 +73,11 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
 
 1. The header's glass on iOS 26, with a list passing under it, and that each list starts just below it. iPhone Duo and iPad too. On Needs you, also with a note showing:
    the note is just below the header, its button can be pressed, and the list starts right under it. When the note comes or goes, no row is left hidden or gap left open.
-2. The keyboard on the ticket page: the message box should sit right on it. The header's height is counted differently now on iOS.
-3. iOS's real colors with Increase Contrast, the fills above all.
-4. A wallpaper's palette on Android 12 and later, and that it changes when the wallpaper does and the app is opened again.
-5. Android's contrast slider at medium and high: the accent should darken in light mode and lighten in dark.
-6. Bold Text turned on while the app is open on iOS. React Native keeps fonts it has made, so words may change only after the app is restarted.
-7. The largest accessibility text sizes on all four screens.
-8. The Board's scrolling speed. Each piece of text on iOS is now one component more.
+2. The header on iOS 18 or earlier: rows passing under it are blurred and the title stays readable, light and dark. The material shows at the top of a list too.
+3. The keyboard on the ticket page: the message box should sit right on it. The header's height is counted differently now on iOS.
+4. iOS's real colors with Increase Contrast, the fills above all.
+5. A wallpaper's palette on Android 12 and later, and that it changes when the wallpaper does and the app is opened again.
+6. Android's contrast slider at medium and high: the accent should darken in light mode and lighten in dark.
+7. Bold Text turned on while the app is open on iOS. React Native keeps fonts it has made, so words may change only after the app is restarted.
+8. The largest accessibility text sizes on all four screens.
+9. The Board's scrolling speed. Each piece of text on iOS is now one component more.
