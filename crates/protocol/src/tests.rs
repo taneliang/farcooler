@@ -261,3 +261,16 @@ fn stable_looks_for_exactly_one_name() {
     assert_eq!(Channel::Stable.daemon_binary_candidates(), &["farcoolerd"]);
     assert_eq!(Channel::Stable.cli_binary_candidates(), &["farcooler"]);
 }
+
+#[test]
+fn a_login_name_enrolls_the_one_key_it_spells() {
+    let key = "SHA256:TrH8ihHepKpY7/HbOEzCwlb2+OTdIBcsa/0b6NZWjEU";
+    let name = login_name("me", key);
+    assert_eq!(name, "me:SHA256:TrH8ihHepKpY7_HbOEzCwlb2-OTdIBcsa_0b6NZWjEU");
+    assert!(login_name_enrolls(&name, key));
+    let refused = ["me", "me:", &name[2..], &format!("me:{key}"), &format!("{name}="), &name[..name.len() - 1], &login_name("me", &key.replace('T', "t"))];
+    for name in refused {
+        assert!(!login_name_enrolls(name, key), "{name}");
+    }
+    assert!(!login_name_enrolls("me", ""));
+}

@@ -4,25 +4,18 @@
   "hosts": {
     "app.canary.farcooler.com": {
       "inputs": {
-        "user_id": "Wb/qMLxgwTWLZaoGLC2XTw==",
-        "register_challenge": "MPUAibQtscd3XawfzKAOWnbtdeTJ1wpO16y+q+RILt8=",
-        "session_id": "eThX8EbvulMmQt68ynEYyHJGL6UcPJiQ+9f5az7uSqI=",
-        "reconnect": "FkP2UibXrL5srF/6+XUWvYlG79ibSjKHpp56ypq6E+U="
+        "user_id": "LZqFyIgAHVyQXGE/avOsgg==",
+        "register_challenge": "380N/Qh9z3mLuhHdvNJ2DfnZDXTFyzR2RdY2ySVzZZg=",
+        "session_id": "lzAWEGMDywdu/yCKYI8HRO0Gme0JKl7+ow1YaXRejbg=",
+        "reconnect": "iZUBtLcoAqt2trEmlDbeggnvcQCklZ3+fuQCANnMY38="
       },
       "device": [
         {
           "call": "passkeyCreate",
           "args": [
-            "{\"rp\":{\"id\":\"app.canary.farcooler.com\",\"name\":\"Far Cooler\"},\"user\":{\"id\":\"Wb_qMLxgwTWLZaoGLC2XTw\",\"name\":\"owner\",\"displayName\":\"owner\"},\"challenge\":\"MPUAibQtscd3XawfzKAOWnbtdeTJ1wpO16y-q-RILt8\",\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":-7}],\"authenticatorSelection\":{\"residentKey\":\"required\",\"requireResidentKey\":true,\"userVerification\":\"discouraged\"},\"attestation\":\"none\",\"excludeCredentials\":[],\"timeout\":120000}"
+            "{\"rp\":{\"id\":\"app.canary.farcooler.com\",\"name\":\"Far Cooler\"},\"user\":{\"id\":\"LZqFyIgAHVyQXGE_avOsgg\",\"name\":\"owner\",\"displayName\":\"owner\"},\"challenge\":\"380N_Qh9z3mLuhHdvNJ2DfnZDXTFyzR2RdY2ySVzZZg\",\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":-7}],\"authenticatorSelection\":{\"residentKey\":\"required\",\"requireResidentKey\":true,\"userVerification\":\"discouraged\"},\"attestation\":\"none\",\"excludeCredentials\":[],\"timeout\":120000}"
           ],
-          "answer": "{\"id\":\"HvbE3P6rp2pU4YzX3XjK8VpmZqo\",\"rawId\":\"HvbE3P6rp2pU4YzX3XjK8VpmZqo\",\"type\":\"public-key\",\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiTVBVQWliUXRzY2QzWGF3ZnpLQU9XbmJ0ZGVUSjF3cE8xNnktcS1SSUx0OCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmNhbmFyeS5mYXJjb29sZXIuY29tIn0\",\"attestationObject\":\"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViYfAZL-9Y1E5pBsluD2Vlou3MaiLMdn0gSXKEOiI3EBahdAAAAAAAAAAAAAAAAAAAAAAAAAAAAFB72xNz-q6dqVOGM1914yvFaZmaqpQECAyYgASFYIBIM2njFEi4zN8qMKSSYJJ_WdjyVD8HWvkWReFrQt6h5IlggD7Fn1omGA4T_TZN_-JLP73bYA4ZwgYBrZo2oDWybcvI\"}}"
-        },
-        {
-          "call": "passkeyGet",
-          "args": [
-            "{\"challenge\":\"AAAAIHk4V_BG77pTJkLevMpxGMhyRi-lHDyYkPvX-Ws-7kqiMgAAAAJtZQAAAA5zc2gtY29ubmVjdGlvbgAAAAlwdWJsaWNrZXkBAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAACTAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBBIM2njFEi4zN8qMKSSYJJ_WdjyVD8HWvkWReFrQt6h5D7Fn1omGA4T_TZN_-JLP73bYA4ZwgYBrZo2oDWybcvIAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t\",\"rpId\":\"app.canary.farcooler.com\",\"allowCredentials\":[{\"type\":\"public-key\",\"id\":\"HvbE3P6rp2pU4YzX3XjK8VpmZqo\"}],\"userVerification\":\"required\",\"timeout\":120000}"
-          ],
-          "answer": "{\"id\":\"HvbE3P6rp2pU4YzX3XjK8VpmZqo\",\"rawId\":\"HvbE3P6rp2pU4YzX3XjK8VpmZqo\",\"type\":\"public-key\",\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQUlIazRWX0JHNzdwVEprTGV2TXB4R01oeVJpLWxIRHlZa1B2WC1Xcy03a3FpTWdBQUFBSnRaUUFBQUE1emMyZ3RZMjl1Ym1WamRHbHZiZ0FBQUFsd2RXSnNhV05yWlhrQkFBQUFJbk5yTFdWalpITmhMWE5vWVRJdGJtbHpkSEF5TlRaQWIzQmxibk56YUM1amIyMEFBQUNUQUFBQUluTnJMV1ZqWkhOaExYTm9ZVEl0Ym1semRIQXlOVFpBYjNCbGJuTnphQzVqYjIwQUFBQUlibWx6ZEhBeU5UWUFBQUJCQkJJTTJuakZFaTR6TjhxTUtTU1lKSl9XZGp5VkQ4SFd2a1dSZUZyUXQ2aDVEN0ZuMW9tR0E0VF9UWk5fLUpMUDczYllBNFp3Z1lCclpvMm9EV3liY3ZJQUFBQVlZWEJ3TG1OaGJtRnllUzVtWVhKamIyOXNaWEl1WTI5dCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmNhbmFyeS5mYXJjb29sZXIuY29tIn0\",\"authenticatorData\":\"fAZL-9Y1E5pBsluD2Vlou3MaiLMdn0gSXKEOiI3EBagdAAAAAA\",\"signature\":\"MEUCID67vDcjw7Nuzsy2272v4Tk5i75DFFXb5CC_5QAJpYaVAiEA_NO59cZwev7zxvhmhuivPsReTdAs2AZyRfQjcTA3Gn4\",\"userHandle\":\"Wb_qMLxgwTWLZaoGLC2XTw\"}}"
+          "answer": "{\"id\":\"Q_tZpgu0-dYQHLKQ6lzuaG7LGgs\",\"rawId\":\"Q_tZpgu0-dYQHLKQ6lzuaG7LGgs\",\"type\":\"public-key\",\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiMzgwTl9RaDl6M21MdWhIZHZOSjJEZm5aRFhURnl6UjJSZFkyeVNWelpaZyIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmNhbmFyeS5mYXJjb29sZXIuY29tIn0\",\"attestationObject\":\"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViYfAZL-9Y1E5pBsluD2Vlou3MaiLMdn0gSXKEOiI3EBahdAAAAAAAAAAAAAAAAAAAAAAAAAAAAFEP7WaYLtPnWEByykOpc7mhuyxoLpQECAyYgASFYIEDtPokStMifO6oTOvdR6Dvo2QR2pW46Y7-5rVe7nXmgIlggS55j74xp3_iItKQeHujv4NZcIbZ2R1z1mE4phS8swK0\"}}"
         },
         {
           "call": "sessionKey",
@@ -30,54 +23,54 @@
             "fc-session"
           ],
           "answer": {
-            "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELA+8RshvHCelMh61hl1owMSiWoux3XYdBW0rs6TbNaIrC73nc3NezJkGr3ntDIChYhSdrThKQ1z1+TCoVK2TZw==",
+            "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwUpxsLSXNBNSJ4893UZ3S+x/RgiW/BX+0kg3z8ER8ZJrH/EMxfMWnHeChNd9/yvQylwpmyRNAki4ijv3SmQlMg==",
             "securityLevel": "secure-enclave",
             "hardware": true,
             "made": true
           }
         },
         {
+          "call": "passkeyGet",
+          "args": [
+            "{\"challenge\":\"AAAAIJcwFhBjA8sHbv8gimCPB0TtBpntCSpe_qMNWGl0Xo24MgAAADVtZTpTSEEyNTY6N1NaNTVLeUJsRDBaMlZWOERvYWtidVVDTEpRWkk5eTF6eTFPcUZQUnNLTQAAAA5zc2gtY29ubmVjdGlvbgAAAAlwdWJsaWNrZXkBAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAACTAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBEDtPokStMifO6oTOvdR6Dvo2QR2pW46Y7-5rVe7nXmgS55j74xp3_iItKQeHujv4NZcIbZ2R1z1mE4phS8swK0AAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t\",\"rpId\":\"app.canary.farcooler.com\",\"allowCredentials\":[{\"type\":\"public-key\",\"id\":\"Q_tZpgu0-dYQHLKQ6lzuaG7LGgs\"}],\"userVerification\":\"required\",\"timeout\":120000}"
+          ],
+          "answer": "{\"id\":\"Q_tZpgu0-dYQHLKQ6lzuaG7LGgs\",\"rawId\":\"Q_tZpgu0-dYQHLKQ6lzuaG7LGgs\",\"type\":\"public-key\",\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQUlKY3dGaEJqQThzSGJ2OGdpbUNQQjBUdEJwbnRDU3BlX3FNTldHbDBYbzI0TWdBQUFEVnRaVHBUU0VFeU5UWTZOMU5hTlRWTGVVSnNSREJhTWxaV09FUnZZV3RpZFZWRFRFcFJXa2s1ZVRGNmVURlBjVVpRVW5OTFRRQUFBQTV6YzJndFkyOXVibVZqZEdsdmJnQUFBQWx3ZFdKc2FXTnJaWGtCQUFBQUluTnJMV1ZqWkhOaExYTm9ZVEl0Ym1semRIQXlOVFpBYjNCbGJuTnphQzVqYjIwQUFBQ1RBQUFBSW5OckxXVmpaSE5oTFhOb1lUSXRibWx6ZEhBeU5UWkFiM0JsYm5OemFDNWpiMjBBQUFBSWJtbHpkSEF5TlRZQUFBQkJCRUR0UG9rU3RNaWZPNm9UT3ZkUjZEdm8yUVIycFc0Nlk3LTVyVmU3blhtZ1M1NWo3NHhwM19pSXRLUWVIdWp2NE5aY0liWjJSMXoxbUU0cGhTOHN3SzBBQUFBWVlYQndMbU5oYm1GeWVTNW1ZWEpqYjI5c1pYSXVZMjl0Iiwib3JpZ2luIjoiaHR0cHM6Ly9hcHAuY2FuYXJ5LmZhcmNvb2xlci5jb20ifQ\",\"authenticatorData\":\"fAZL-9Y1E5pBsluD2Vlou3MaiLMdn0gSXKEOiI3EBagdAAAAAA\",\"signature\":\"MEUCICmwHkRlAceBvtSAPRmfSB3R8qHurBb99RdBa3TLB0SEAiEAvkrMBGM84Fnc8yTStHlyW2umCgMTAWh5nWRBJF_Igv8\",\"userHandle\":\"LZqFyIgAHVyQXGE_avOsgg\"}}"
+        },
+        {
           "call": "signBytes",
           "args": [
             "fc-session",
-            "FkP2UibXrL5srF/6+XUWvYlG79ibSjKHpp56ypq6E+U="
+            "iZUBtLcoAqt2trEmlDbeggnvcQCklZ3+fuQCANnMY38="
           ],
-          "answer": "MEUCIEmV3k/7GLRxBin7+YtfxslFu0i1RYE4uEJL96By5f7LAiEAnwiUvOYOdgXE9aSY7JOUVcoBitB92eN93XUO0NFFu1A="
+          "answer": "MEYCIQDoc9ZwdrXOqKuh+SEi/pqtM+2RlpxJVnL5/5ryzZhCgAIhAOqleL7cqTEoFZhYBt05OdAeFW/eWdNL22P6yR/17oic"
         }
       ],
       "app": {
-        "passkey_line": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBBIM2njFEi4zN8qMKSSYJJ/WdjyVD8HWvkWReFrQt6h5D7Fn1omGA4T/TZN/+JLP73bYA4ZwgYBrZo2oDWybcvIAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t farcooler-app",
-        "passkey_spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEgzaeMUSLjM3yowpJJgkn9Z2PJUPwda+RZF4WtC3qHkPsWfWiYYDhP9Nk3/4ks/vdtgDhnCBgGtmjagNbJty8g==",
-        "login": "AAAAIHk4V/BG77pTJkLevMpxGMhyRi+lHDyYkPvX+Ws+7kqiMgAAAAJtZQAAAA5zc2gtY29ubmVjdGlvbgAAAAlwdWJsaWNrZXkBAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAACTAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBBIM2njFEi4zN8qMKSSYJJ/WdjyVD8HWvkWReFrQt6h5D7Fn1omGA4T/TZN/+JLP73bYA4ZwgYBrZo2oDWybcvIAAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t",
+        "passkey_line": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBEDtPokStMifO6oTOvdR6Dvo2QR2pW46Y7+5rVe7nXmgS55j74xp3/iItKQeHujv4NZcIbZ2R1z1mE4phS8swK0AAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t farcooler-app",
+        "passkey_spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQO0+iRK0yJ87qhM691HoO+jZBHalbjpjv7mtV7udeaBLnmPvjGnf+Ii0pB4e6O/g1lwhtnZHXPWYTimFLyzArQ==",
+        "login": "AAAAIJcwFhBjA8sHbv8gimCPB0TtBpntCSpe/qMNWGl0Xo24MgAAADVtZTpTSEEyNTY6N1NaNTVLeUJsRDBaMlZWOERvYWtidVVDTEpRWkk5eTF6eTFPcUZQUnNLTQAAAA5zc2gtY29ubmVjdGlvbgAAAAlwdWJsaWNrZXkBAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAACTAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBEDtPokStMifO6oTOvdR6Dvo2QR2pW46Y7+5rVe7nXmgS55j74xp3/iItKQeHujv4NZcIbZ2R1z1mE4phS8swK0AAAAYYXBwLmNhbmFyeS5mYXJjb29sZXIuY29t",
         "authenticator_data": "fAZL+9Y1E5pBsluD2Vlou3MaiLMdn0gSXKEOiI3EBagdAAAAAA==",
-        "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQUlIazRWX0JHNzdwVEprTGV2TXB4R01oeVJpLWxIRHlZa1B2WC1Xcy03a3FpTWdBQUFBSnRaUUFBQUE1emMyZ3RZMjl1Ym1WamRHbHZiZ0FBQUFsd2RXSnNhV05yWlhrQkFBQUFJbk5yTFdWalpITmhMWE5vWVRJdGJtbHpkSEF5TlRaQWIzQmxibk56YUM1amIyMEFBQUNUQUFBQUluTnJMV1ZqWkhOaExYTm9ZVEl0Ym1semRIQXlOVFpBYjNCbGJuTnphQzVqYjIwQUFBQUlibWx6ZEhBeU5UWUFBQUJCQkJJTTJuakZFaTR6TjhxTUtTU1lKSl9XZGp5VkQ4SFd2a1dSZUZyUXQ2aDVEN0ZuMW9tR0E0VF9UWk5fLUpMUDczYllBNFp3Z1lCclpvMm9EV3liY3ZJQUFBQVlZWEJ3TG1OaGJtRnllUzVtWVhKamIyOXNaWEl1WTI5dCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmNhbmFyeS5mYXJjb29sZXIuY29tIn0=",
-        "signature": "MEUCID67vDcjw7Nuzsy2272v4Tk5i75DFFXb5CC/5QAJpYaVAiEA/NO59cZwev7zxvhmhuivPsReTdAs2AZyRfQjcTA3Gn4=",
-        "session_line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCwPvEbIbxwnpTIetYZdaMDEolqLsd12HQVtK7Ok2zWiKwu953NzXsyZBq957QyAoWIUna04SkNc9fkwqFStk2c=",
-        "session_point": "BCwPvEbIbxwnpTIetYZdaMDEolqLsd12HQVtK7Ok2zWiKwu953NzXsyZBq957QyAoWIUna04SkNc9fkwqFStk2c=",
-        "reconnect_signature": "SZXeT/sYtHEGKfv5i1/GyUW7SLVFgTi4Qkv3oHLl/sufCJS85g52BcT1pJjsk5RVygGK0H3Z433ddQ7Q0UW7UA=="
+        "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQUlKY3dGaEJqQThzSGJ2OGdpbUNQQjBUdEJwbnRDU3BlX3FNTldHbDBYbzI0TWdBQUFEVnRaVHBUU0VFeU5UWTZOMU5hTlRWTGVVSnNSREJhTWxaV09FUnZZV3RpZFZWRFRFcFJXa2s1ZVRGNmVURlBjVVpRVW5OTFRRQUFBQTV6YzJndFkyOXVibVZqZEdsdmJnQUFBQWx3ZFdKc2FXTnJaWGtCQUFBQUluTnJMV1ZqWkhOaExYTm9ZVEl0Ym1semRIQXlOVFpBYjNCbGJuTnphQzVqYjIwQUFBQ1RBQUFBSW5OckxXVmpaSE5oTFhOb1lUSXRibWx6ZEhBeU5UWkFiM0JsYm5OemFDNWpiMjBBQUFBSWJtbHpkSEF5TlRZQUFBQkJCRUR0UG9rU3RNaWZPNm9UT3ZkUjZEdm8yUVIycFc0Nlk3LTVyVmU3blhtZ1M1NWo3NHhwM19pSXRLUWVIdWp2NE5aY0liWjJSMXoxbUU0cGhTOHN3SzBBQUFBWVlYQndMbU5oYm1GeWVTNW1ZWEpqYjI5c1pYSXVZMjl0Iiwib3JpZ2luIjoiaHR0cHM6Ly9hcHAuY2FuYXJ5LmZhcmNvb2xlci5jb20ifQ==",
+        "signature": "MEUCICmwHkRlAceBvtSAPRmfSB3R8qHurBb99RdBa3TLB0SEAiEAvkrMBGM84Fnc8yTStHlyW2umCgMTAWh5nWRBJF/Igv8=",
+        "session_line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBMFKcbC0lzQTUiePPd1Gd0vsf0YIlvwV/tJIN8/BEfGSax/xDMXzFpx3goTXff8r0MpcKZskTQJIuIo790pkJTI=",
+        "session_point": "BMFKcbC0lzQTUiePPd1Gd0vsf0YIlvwV/tJIN8/BEfGSax/xDMXzFpx3goTXff8r0MpcKZskTQJIuIo790pkJTI=",
+        "reconnect_signature": "6HPWcHa1zqirofkhIv6arTPtkZacSVZy+f+a8s2YQoDqpXi+3KkxKBWYWAbdOTnQHhVv3lnTS9tj+skf9e6InA=="
       }
     },
     "app.farcooler.com": {
       "inputs": {
-        "user_id": "L3roOn7TEVLhp/U3yTrwRg==",
-        "register_challenge": "G5fZ6QX40ADaWyMiqLhOtrBoQuEmOXG6wK0/NvA9i3E=",
-        "session_id": "GuHEBLAkI1DlacP+IooaVH2Y7IPIuXNFKgmVNKdMA+M=",
-        "reconnect": "zLQiDgRtwQsuoTlfmRW3aGIe+VoB883NlWNHL1ITFuw="
+        "user_id": "wATv3cq2PY5o/oSoQatb7A==",
+        "register_challenge": "lIVK/P9K4/NyZVbdf/eIM/c+tmF/xu0emRRtDAzM0kk=",
+        "session_id": "JrHk0bBqP/wCppM4LukVJKZXHArBMKM8ppKSF8WwffY=",
+        "reconnect": "EegqJqdFxC8HCHfNfgL7UFlMt9mKktR4Ai6/Gr/cPrM="
       },
       "device": [
         {
           "call": "passkeyCreate",
           "args": [
-            "{\"rp\":{\"id\":\"app.farcooler.com\",\"name\":\"Far Cooler\"},\"user\":{\"id\":\"L3roOn7TEVLhp_U3yTrwRg\",\"name\":\"owner\",\"displayName\":\"owner\"},\"challenge\":\"G5fZ6QX40ADaWyMiqLhOtrBoQuEmOXG6wK0_NvA9i3E\",\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":-7}],\"authenticatorSelection\":{\"residentKey\":\"required\",\"requireResidentKey\":true,\"userVerification\":\"discouraged\"},\"attestation\":\"none\",\"excludeCredentials\":[],\"timeout\":120000}"
+            "{\"rp\":{\"id\":\"app.farcooler.com\",\"name\":\"Far Cooler\"},\"user\":{\"id\":\"wATv3cq2PY5o_oSoQatb7A\",\"name\":\"owner\",\"displayName\":\"owner\"},\"challenge\":\"lIVK_P9K4_NyZVbdf_eIM_c-tmF_xu0emRRtDAzM0kk\",\"pubKeyCredParams\":[{\"type\":\"public-key\",\"alg\":-7}],\"authenticatorSelection\":{\"residentKey\":\"required\",\"requireResidentKey\":true,\"userVerification\":\"discouraged\"},\"attestation\":\"none\",\"excludeCredentials\":[],\"timeout\":120000}"
           ],
-          "answer": "{\"id\":\"d8Vg3J_4Zyny--T6--PewJ-fg74\",\"rawId\":\"d8Vg3J_4Zyny--T6--PewJ-fg74\",\"type\":\"public-key\",\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiRzVmWjZRWDQwQURhV3lNaXFMaE90ckJvUXVFbU9YRzZ3SzBfTnZBOWkzRSIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmZhcmNvb2xlci5jb20ifQ\",\"attestationObject\":\"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViYS8GAh3sJD2XVii1aRPrmzy5-6lLFSSPpEXG2zNRCZE9dAAAAAAAAAAAAAAAAAAAAAAAAAAAAFHfFYNyf-Gcp8vvk-vvj3sCfn4O-pQECAyYgASFYIGdsn88wRXNcdDQz3OKWIUQSiqnAfdXM9I-VQDUqX5jwIlgg7rzxKNpB1Bb8vJ7bp0c4tB-F9HgoSL4raTGJXJvMVQ8\"}}"
-        },
-        {
-          "call": "passkeyGet",
-          "args": [
-            "{\"challenge\":\"AAAAIBrhxASwJCNQ5WnD_iKKGlR9mOyDyLlzRSoJlTSnTAPjMgAAAAJtZQAAAA5zc2gtY29ubmVjdGlvbgAAAAlwdWJsaWNrZXkBAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAACMAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGdsn88wRXNcdDQz3OKWIUQSiqnAfdXM9I-VQDUqX5jw7rzxKNpB1Bb8vJ7bp0c4tB-F9HgoSL4raTGJXJvMVQ8AAAARYXBwLmZhcmNvb2xlci5jb20\",\"rpId\":\"app.farcooler.com\",\"allowCredentials\":[{\"type\":\"public-key\",\"id\":\"d8Vg3J_4Zyny--T6--PewJ-fg74\"}],\"userVerification\":\"required\",\"timeout\":120000}"
-          ],
-          "answer": "{\"id\":\"d8Vg3J_4Zyny--T6--PewJ-fg74\",\"rawId\":\"d8Vg3J_4Zyny--T6--PewJ-fg74\",\"type\":\"public-key\",\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQUlCcmh4QVN3SkNOUTVXbkRfaUtLR2xSOW1PeUR5TGx6UlNvSmxUU25UQVBqTWdBQUFBSnRaUUFBQUE1emMyZ3RZMjl1Ym1WamRHbHZiZ0FBQUFsd2RXSnNhV05yWlhrQkFBQUFJbk5yTFdWalpITmhMWE5vWVRJdGJtbHpkSEF5TlRaQWIzQmxibk56YUM1amIyMEFBQUNNQUFBQUluTnJMV1ZqWkhOaExYTm9ZVEl0Ym1semRIQXlOVFpBYjNCbGJuTnphQzVqYjIwQUFBQUlibWx6ZEhBeU5UWUFBQUJCQkdkc244OHdSWE5jZERRejNPS1dJVVFTaXFuQWZkWE05SS1WUURVcVg1anc3cnp4S05wQjFCYjh2SjdicDBjNHRCLUY5SGdvU0w0cmFUR0pYSnZNVlE4QUFBQVJZWEJ3TG1aaGNtTnZiMnhsY2k1amIyMCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmZhcmNvb2xlci5jb20ifQ\",\"authenticatorData\":\"S8GAh3sJD2XVii1aRPrmzy5-6lLFSSPpEXG2zNRCZE8dAAAAAA\",\"signature\":\"MEQCIB9vzIWf2vnWmx8zdU_MVJ5iLLHSCSBSXzrOxm2lUCItAiBql8tvd0njhaGVOQ3HCiRicybIvgHqygDrI_iRJKZxpw\",\"userHandle\":\"L3roOn7TEVLhp_U3yTrwRg\"}}"
+          "answer": "{\"id\":\"B8asDNFdJIZ0w4ZEgNDDpeAWems\",\"rawId\":\"B8asDNFdJIZ0w4ZEgNDDpeAWems\",\"type\":\"public-key\",\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoibElWS19QOUs0X055WlZiZGZfZUlNX2MtdG1GX3h1MGVtUlJ0REF6TTBrayIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmZhcmNvb2xlci5jb20ifQ\",\"attestationObject\":\"o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YViYS8GAh3sJD2XVii1aRPrmzy5-6lLFSSPpEXG2zNRCZE9dAAAAAAAAAAAAAAAAAAAAAAAAAAAAFAfGrAzRXSSGdMOGRIDQw6XgFnprpQECAyYgASFYIKtlqkL40kXgJInOEjzfTkJrgY4pfvD93FZWei9BKgWJIlgg5CDifTRvYpkJCAIhRM_YXw43M5RfWlLTcc__FgGN9Fs\"}}"
         },
         {
           "call": "sessionKey",
@@ -85,31 +78,38 @@
             "fc-session"
           ],
           "answer": {
-            "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIQixN3qn5rfPAg6hdBjn5b/wNyD7ZgjD685H7jXm2NoNslByfRaNSor8H5p2eIFo146UYkeyJWCvMmWxGW9CvQ==",
+            "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6NyDu+tFe3etWfDKgvFAKJUChJfHKZ3oCq2TW2Z070uPJB//m1S3uayRvnwximg2iyicGSCevYlVkCzvhwehww==",
             "securityLevel": "secure-enclave",
             "hardware": true,
             "made": true
           }
         },
         {
+          "call": "passkeyGet",
+          "args": [
+            "{\"challenge\":\"AAAAICax5NGwaj_8AqaTOC7pFSSmVxwKwTCjPKaSkhfFsH32MgAAADVtZTpTSEEyNTY6TDlJNjkwNVY4eUR0T0FIZkdjWWNKNTV2akNNZXdCYkhLbXJZRTdPN2xRUQAAAA5zc2gtY29ubmVjdGlvbgAAAAlwdWJsaWNrZXkBAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAACMAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBKtlqkL40kXgJInOEjzfTkJrgY4pfvD93FZWei9BKgWJ5CDifTRvYpkJCAIhRM_YXw43M5RfWlLTcc__FgGN9FsAAAARYXBwLmZhcmNvb2xlci5jb20\",\"rpId\":\"app.farcooler.com\",\"allowCredentials\":[{\"type\":\"public-key\",\"id\":\"B8asDNFdJIZ0w4ZEgNDDpeAWems\"}],\"userVerification\":\"required\",\"timeout\":120000}"
+          ],
+          "answer": "{\"id\":\"B8asDNFdJIZ0w4ZEgNDDpeAWems\",\"rawId\":\"B8asDNFdJIZ0w4ZEgNDDpeAWems\",\"type\":\"public-key\",\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQUlDYXg1Tkd3YWpfOEFxYVRPQzdwRlNTbVZ4d0t3VENqUEthU2toZkZzSDMyTWdBQUFEVnRaVHBUU0VFeU5UWTZURGxKTmprd05WWTRlVVIwVDBGSVprZGpXV05LTlRWMmFrTk5aWGRDWWtoTGJYSlpSVGRQTjJ4UlVRQUFBQTV6YzJndFkyOXVibVZqZEdsdmJnQUFBQWx3ZFdKc2FXTnJaWGtCQUFBQUluTnJMV1ZqWkhOaExYTm9ZVEl0Ym1semRIQXlOVFpBYjNCbGJuTnphQzVqYjIwQUFBQ01BQUFBSW5OckxXVmpaSE5oTFhOb1lUSXRibWx6ZEhBeU5UWkFiM0JsYm5OemFDNWpiMjBBQUFBSWJtbHpkSEF5TlRZQUFBQkJCS3RscWtMNDBrWGdKSW5PRWp6ZlRrSnJnWTRwZnZEOTNGWldlaTlCS2dXSjVDRGlmVFJ2WXBrSkNBSWhSTV9ZWHc0M001UmZXbExUY2NfX0ZnR045RnNBQUFBUllYQndMbVpoY21OdmIyeGxjaTVqYjIwIiwib3JpZ2luIjoiaHR0cHM6Ly9hcHAuZmFyY29vbGVyLmNvbSJ9\",\"authenticatorData\":\"S8GAh3sJD2XVii1aRPrmzy5-6lLFSSPpEXG2zNRCZE8dAAAAAA\",\"signature\":\"MEUCIQCxzZBf6AwnR173NNyycRdniE6pGRAX_8e18ww1VSV34AIgSEP-aq8kwC8f0AbgI2PkNaCxUxPFArKCQUE-0BrDNL4\",\"userHandle\":\"wATv3cq2PY5o_oSoQatb7A\"}}"
+        },
+        {
           "call": "signBytes",
           "args": [
             "fc-session",
-            "zLQiDgRtwQsuoTlfmRW3aGIe+VoB883NlWNHL1ITFuw="
+            "EegqJqdFxC8HCHfNfgL7UFlMt9mKktR4Ai6/Gr/cPrM="
           ],
-          "answer": "MEYCIQCQBAmWriw62I933yKwN1v1yICQqCxyZXG72QZ71ldmTQIhALCLMj3WaYDqUrACmQDtwfr/KN9puNP+gldFKHmnDv5/"
+          "answer": "MEUCIBtUHPcD2yMjGbRltYM2Ah7T57lVUIF13DJt9kfVnYyJAiEAxZmzC/9SzC1cIwTnPK+opTiG9NgQNAbGbepCpuYYyjA="
         }
       ],
       "app": {
-        "passkey_line": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGdsn88wRXNcdDQz3OKWIUQSiqnAfdXM9I+VQDUqX5jw7rzxKNpB1Bb8vJ7bp0c4tB+F9HgoSL4raTGJXJvMVQ8AAAARYXBwLmZhcmNvb2xlci5jb20= farcooler-app",
-        "passkey_spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZ2yfzzBFc1x0NDPc4pYhRBKKqcB91cz0j5VANSpfmPDuvPEo2kHUFvy8ntunRzi0H4X0eChIvitpMYlcm8xVDw==",
-        "login": "AAAAIBrhxASwJCNQ5WnD/iKKGlR9mOyDyLlzRSoJlTSnTAPjMgAAAAJtZQAAAA5zc2gtY29ubmVjdGlvbgAAAAlwdWJsaWNrZXkBAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAACMAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGdsn88wRXNcdDQz3OKWIUQSiqnAfdXM9I+VQDUqX5jw7rzxKNpB1Bb8vJ7bp0c4tB+F9HgoSL4raTGJXJvMVQ8AAAARYXBwLmZhcmNvb2xlci5jb20=",
+        "passkey_line": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBKtlqkL40kXgJInOEjzfTkJrgY4pfvD93FZWei9BKgWJ5CDifTRvYpkJCAIhRM/YXw43M5RfWlLTcc//FgGN9FsAAAARYXBwLmZhcmNvb2xlci5jb20= farcooler-app",
+        "passkey_spki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEq2WqQvjSReAkic4SPN9OQmuBjil+8P3cVlZ6L0EqBYnkIOJ9NG9imQkIAiFEz9hfDjczlF9aUtNxz/8WAY30Ww==",
+        "login": "AAAAICax5NGwaj/8AqaTOC7pFSSmVxwKwTCjPKaSkhfFsH32MgAAADVtZTpTSEEyNTY6TDlJNjkwNVY4eUR0T0FIZkdjWWNKNTV2akNNZXdCYkhLbXJZRTdPN2xRUQAAAA5zc2gtY29ubmVjdGlvbgAAAAlwdWJsaWNrZXkBAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAACMAAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBKtlqkL40kXgJInOEjzfTkJrgY4pfvD93FZWei9BKgWJ5CDifTRvYpkJCAIhRM/YXw43M5RfWlLTcc//FgGN9FsAAAARYXBwLmZhcmNvb2xlci5jb20=",
         "authenticator_data": "S8GAh3sJD2XVii1aRPrmzy5+6lLFSSPpEXG2zNRCZE8dAAAAAA==",
-        "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQUlCcmh4QVN3SkNOUTVXbkRfaUtLR2xSOW1PeUR5TGx6UlNvSmxUU25UQVBqTWdBQUFBSnRaUUFBQUE1emMyZ3RZMjl1Ym1WamRHbHZiZ0FBQUFsd2RXSnNhV05yWlhrQkFBQUFJbk5yTFdWalpITmhMWE5vWVRJdGJtbHpkSEF5TlRaQWIzQmxibk56YUM1amIyMEFBQUNNQUFBQUluTnJMV1ZqWkhOaExYTm9ZVEl0Ym1semRIQXlOVFpBYjNCbGJuTnphQzVqYjIwQUFBQUlibWx6ZEhBeU5UWUFBQUJCQkdkc244OHdSWE5jZERRejNPS1dJVVFTaXFuQWZkWE05SS1WUURVcVg1anc3cnp4S05wQjFCYjh2SjdicDBjNHRCLUY5SGdvU0w0cmFUR0pYSnZNVlE4QUFBQVJZWEJ3TG1aaGNtTnZiMnhsY2k1amIyMCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmZhcmNvb2xlci5jb20ifQ==",
-        "signature": "MEQCIB9vzIWf2vnWmx8zdU/MVJ5iLLHSCSBSXzrOxm2lUCItAiBql8tvd0njhaGVOQ3HCiRicybIvgHqygDrI/iRJKZxpw==",
-        "session_line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCEIsTd6p+a3zwIOoXQY5+W/8Dcg+2YIw+vOR+415tjaDbJQcn0WjUqK/B+adniBaNeOlGJHsiVgrzJlsRlvQr0=",
-        "session_point": "BCEIsTd6p+a3zwIOoXQY5+W/8Dcg+2YIw+vOR+415tjaDbJQcn0WjUqK/B+adniBaNeOlGJHsiVgrzJlsRlvQr0=",
-        "reconnect_signature": "kAQJlq4sOtiPd98isDdb9ciAkKgscmVxu9kGe9ZXZk2wizI91mmA6lKwApkA7cH6/yjfabjT/oJXRSh5pw7+fw=="
+        "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQUFBQUlDYXg1Tkd3YWpfOEFxYVRPQzdwRlNTbVZ4d0t3VENqUEthU2toZkZzSDMyTWdBQUFEVnRaVHBUU0VFeU5UWTZURGxKTmprd05WWTRlVVIwVDBGSVprZGpXV05LTlRWMmFrTk5aWGRDWWtoTGJYSlpSVGRQTjJ4UlVRQUFBQTV6YzJndFkyOXVibVZqZEdsdmJnQUFBQWx3ZFdKc2FXTnJaWGtCQUFBQUluTnJMV1ZqWkhOaExYTm9ZVEl0Ym1semRIQXlOVFpBYjNCbGJuTnphQzVqYjIwQUFBQ01BQUFBSW5OckxXVmpaSE5oTFhOb1lUSXRibWx6ZEhBeU5UWkFiM0JsYm5OemFDNWpiMjBBQUFBSWJtbHpkSEF5TlRZQUFBQkJCS3RscWtMNDBrWGdKSW5PRWp6ZlRrSnJnWTRwZnZEOTNGWldlaTlCS2dXSjVDRGlmVFJ2WXBrSkNBSWhSTV9ZWHc0M001UmZXbExUY2NfX0ZnR045RnNBQUFBUllYQndMbVpoY21OdmIyeGxjaTVqYjIwIiwib3JpZ2luIjoiaHR0cHM6Ly9hcHAuZmFyY29vbGVyLmNvbSJ9",
+        "signature": "MEUCIQCxzZBf6AwnR173NNyycRdniE6pGRAX/8e18ww1VSV34AIgSEP+aq8kwC8f0AbgI2PkNaCxUxPFArKCQUE+0BrDNL4=",
+        "session_line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBOjcg7vrRXt3rVnwyoLxQCiVAoSXxymd6Aqtk1tmdO9LjyQf/5tUt7mskb58MYpoNosonBkgnr2JVZAs74cHocM=",
+        "session_point": "BOjcg7vrRXt3rVnwyoLxQCiVAoSXxymd6Aqtk1tmdO9LjyQf/5tUt7mskb58MYpoNosonBkgnr2JVZAs74cHocM=",
+        "reconnect_signature": "G1Qc9wPbIyMZtGW1gzYCHtPnuVVQgXXcMm32R9WdjInFmbML/1LMLVwjBOc8r6ilOIb02BA0BsZt6kKm5hjKMA=="
       }
     }
   }

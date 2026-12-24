@@ -17,7 +17,7 @@ import { userHandle } from '@farcooler/web-client/user-handle'
 import { Phone } from '../src/account/phone.ts'
 import { bridgeSigners, isLogin } from '../src/signin/bridge-signers.ts'
 import { makePasskey, passkeyAssert, sessionKey } from '../src/signin/device.ts'
-import { fingerprintOf } from '../src/signin/fingerprint.ts'
+import { fingerprintOf, loginName } from '../src/signin/fingerprint.ts'
 import { installPinCrypto, pinCrypto } from '../src/signin/web-crypto.ts'
 import { fromB64, pointOf, toB64, toB64url } from '../src/signin/webauthn.ts'
 import { bridgedPages } from '../src/runner/pages.ts'
@@ -119,6 +119,56 @@ for (const platform of PLATFORMS) {
   })
 }
 
+test('ov-2148: the login names the key it will enroll, and the page can have no other named', async () => {
+  const { remote, page, enrolled, keyKept, phone, device, admits, asked } = await setup()
+  await remote.dial(true)
+  await keyKept(1)
+  assert.equal(page.of('linkLogin')[0].enrolls, enrolled[0].line, 'the very key')
+  // The session key signs in: the key made in case it didn't is gone, and by itself a dial makes none.
+  await remote.dial(true)
+  assert.equal(enrolled.length, 1)
+  assert.deepEqual([...device.keys.keys()], [phone.session('r1').alias])
+  await remote.dial(false)
+  assert.equal(page.of('linkLogin').at(-1).enrolls, undefined)
+  // A page that asks for its own key to be named, or none, gets no signature and no sheet.
+  admits.session = null
+  asked.length = 0
+  const { call } = page
+  for (const wrong of [sessionKey(android(), 'fc-theirs').line, undefined]) {
+    page.call = (name, arg) => call(name, name === 'linkLogin' ? JSON.stringify({ ...JSON.parse(arg), enrolls: wrong }) : arg)
+    await assert.rejects(remote.dial(true), /handshake_failed/)
+  }
+  assert.deepEqual(asked, [])
+  assert.equal(enrolled.length, 1)
+})
+
+test('ov-2148: a login that a later one overtook leaves the later one\'s key alone', async () => {
+  const gates = []
+  const s = await setup({ login: (remote, args, signIn) => new Promise((go, stop) => gates.push({ go: () => signIn(remote, args).then(go, stop), stop })) })
+  const { device, phone, enrolled, deps, keyKept, admits } = s
+  const holds = () => device.keys.size === 1 && sessionKey(device, phone.session('r1').alias).line === phone.session('r1').line
+  // The first fails, or signs in, while the second's prompt is up.
+  for (const [n, end] of [[1, 'stop'], [2, 'go']]) {
+    phone.forgetSession('r1')
+    admits.session = null
+    gates.length = 0
+    const first = s.remote.dial(true)
+    await until('the first login', () => gates.length === 1)
+    deps.remote = remoteRunner('r1', deps)
+    const second = deps.remote.dial(true)
+    await until('the second login', () => gates.length === 2)
+    gates[0][end](new Error('no_answer'))
+    if (end === 'stop') await assert.rejects(first, /no_answer/)
+    else await first.catch(() => {})
+    gates[1].go()
+    await second
+    await keyKept(n)
+    assert.ok(holds(), `the kept key is the enrolled one (${end})`)
+    assert.equal(enrolled.length, n, 'the first enrolled none')
+    deps.remote = s.remote
+  }
+})
+
 test('the passkey waits for a press, and its refusals keep their words', async () => {
   const { device, asked, passkey } = await owned('ios')
   const signers = bridgeSigners(device)
@@ -174,15 +224,17 @@ async function setup({ platform = 'ios', pins, listing = {}, login, takesSession
   /// The runner's side of a login: which keys its file holds.
   const admits = { session: null, passkey: true }
   const signIn = async (remote, args) => {
+    // Every key of a connection signs the one name, as sshd holds it to.
+    const user = args.enrolls ? loginName(args.user, args.enrolls) : args.user
     if (args.sessionLine) {
       // sshd asks for a signature only for a key it has.
       if (admits.session === args.sessionLine) {
-        const signed = await remote.sessionSign(args.login, toB64(loginFor(args.sessionLine)))
+        const signed = await remote.sessionSign(args.login, toB64(loginFor(args.sessionLine, user)))
         told.push(JSON.stringify(signed))
         if (signed.signature) return
       }
     }
-    const signed = await remote.passkeySign(args.login, toB64(loginFor(args.keyA)))
+    const signed = await remote.passkeySign(args.login, toB64(loginFor(args.keyA, user)))
     told.push(JSON.stringify(signed))
     if (signed.error) throw new Error(signed.error === 'declined' ? 'passkey_declined' : 'handshake_failed')
     if (!admits.passkey) throw new Error('key_rejected')

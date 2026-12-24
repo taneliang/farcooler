@@ -61,10 +61,13 @@ impl Session {
 
     /// Enroll a session key with this connection's own SSH login as its
     /// signature (ov-1968): the passkey's assertion that logged in, made with
-    /// the person verified, so the touch that signed in is the only prompt.
+    /// the person verified and naming this key
+    /// (`farcooler_protocol::login_name`, ov-2148), so the touch that signed in
+    /// is the only prompt.
     /// `login` is that assertion's authenticator data, client data and DER
     /// signature, as the browser gave them. A runner that refuses it (one from
-    /// before ov-1968, or a login nobody was verified for) still takes
+    /// before ov-1968, or a login nobody was verified for or that names another
+    /// key) still takes
     /// [`Session::enroll_session_args`] signed the ov-1948 way.
     pub async fn enroll_session_key_by_login(
         &self,

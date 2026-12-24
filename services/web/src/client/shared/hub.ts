@@ -31,11 +31,13 @@ export interface LinkKey {
   user: string
 }
 
-/// How a tab signs in. `sessionLine` is its session key's, which it signs with.
+/// How a tab signs in. `sessionLine` is its session key's, which it signs with,
+/// and `enrolls` the one its passkey's signature will enroll (ov-2148).
 interface HowToSignIn {
   key: LinkKey
   automatic: boolean
   sessionLine?: string
+  enrolls?: string
 }
 
 /// An SSH login, as crates/web's `WebLink` is.
@@ -49,8 +51,8 @@ export interface Login {
 
 export interface HubDeps {
   /// SSH in over `conn`, signing with `sessionKey` if the runner takes it, or
-  /// else `sign` (one touch). `wasm` fetches the module the first time.
-  openLink(conn: TunnelConn, key: LinkKey, sign: (challenge: Uint8Array) => Promise<Signed>, wasm: () => Promise<ArrayBuffer>, sessionKey?: SessionSigner): Promise<Login>
+  /// else `sign` (one touch), under a name that says `enrolls`. `wasm` fetches the module the first time.
+  openLink(conn: TunnelConn, key: LinkKey, sign: (challenge: Uint8Array) => Promise<Signed>, wasm: () => Promise<ArrayBuffer>, sessionKey?: SessionSigner, enrolls?: string): Promise<Login>
   /// Resolves once the tab holding the lock `name` is gone.
   gone(name: string): Promise<void>
 }
@@ -278,7 +280,7 @@ export class Hub {
 
   /// Sign in over `link`, or join a login another tab made meanwhile. Answers
   /// the link this tab is on.
-  private async login(tab: Tab, link: Link, { key, automatic, sessionLine }: HowToSignIn): Promise<string> {
+  private async login(tab: Tab, link: Link, { key, automatic, sessionLine, enrolls }: HowToSignIn): Promise<string> {
     const name = JSON.stringify(key)
     // Every tab loses a dropped connection at once. One signs in, the one in
     // view first; the others wait and share it. A click never waits: the
@@ -305,6 +307,7 @@ export class Hub {
         assert,
         () => tab.calls.call<ArrayBuffer>('wasm', null),
         sessionLine === undefined ? undefined : { line: sessionLine, sign: data => tab.calls.call<ArrayBuffer>('signSession', { link: link.id, data: data.slice() }) },
+        enrolls,
       ),
     )
     this.logins.set(name, opening)

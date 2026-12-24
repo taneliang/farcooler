@@ -688,8 +688,8 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     connect: async (conn, onLost, automatic) => {
       const runner = await (session.local
         ? connectLocal(conn, session.local.open, onLost, writerKey)
-        : session.keys.signIn(session, target, automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected(), restoring), (assert, sessionKey) => {
-          const signing = signInOver(conn, session.sharing!.key(target), { assert, sessionKey, onLost, writerKey, automatic })
+        : session.keys.signIn(session, target, automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected(), restoring), (assert, sessionKey, enrolls) => {
+          const signing = signInOver(conn, session.sharing!.key(target), { assert, sessionKey, enrolls, onLost, writerKey, automatic })
           return restoring ? restoring.over(signing) : signing
         }))
       // The frame reads the Agents list and the Needs you count from the
@@ -1084,8 +1084,8 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
       const assert = (challenge: Uint8Array, verify?: boolean) => signed(session, assertWith(session.device.passkey as Passkey, rp, challenge, verify)).catch((e: Error) => {
         throw new Error(e.message === 'declined' ? 'passkey_declined' : e.message)
       })
-      const runner = await session.keys.signIn(session, target, assert, (assert, sessionKey) =>
-        signInOver(conn, session.sharing!.key(target), { assert, sessionKey, onLost, automatic }))
+      const runner = await session.keys.signIn(session, target, assert, (assert, sessionKey, enrolls) =>
+        signInOver(conn, session.sharing!.key(target), { assert, sessionKey, enrolls, onLost, automatic }))
       // The frame's Needs you count includes this runner's asks.
       frame.join(target.id, runner, target.label)
       return runner

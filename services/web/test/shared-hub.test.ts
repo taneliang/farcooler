@@ -23,12 +23,13 @@ function world({ keeps = true, sessions = CHANNELS } = {}) {
   const gone = new Map<string, () => void>()
   let logins = 0
   let touches = 0
-  /// `takes`: the session keys its sshd admits.
-  const net = { path: true, full: false, takes: new Set<string>() }
+  /// `takes`: the session keys its sshd admits. `named`: what each login said it would enroll.
+  const net = { path: true, full: false, takes: new Set<string>(), named: [] as (string | undefined)[] }
   /// The runner's end of each channel.
   const channels: { close(): void }[] = []
   const hub = new Hub({
-    async openLink(conn, _key, sign, _wasm, sessionKey) {
+    async openLink(conn, _key, sign, _wasm, sessionKey, enrolls) {
+      net.named.push(enrolls)
       const signed = sessionKey && new Uint8Array(await sessionKey.sign(new Uint8Array([7])))
       if (signed?.[0] !== 7 || !net.takes.has(sessionKey!.line)) await sign(new Uint8Array([1]))
       // SSH gets nothing from a runner that hung up.
@@ -87,9 +88,9 @@ function world({ keeps = true, sessions = CHANNELS } = {}) {
     return { authenticatorData: b, clientDataJSON: b, signature: b }
   }
   /// Sign in as a page does: join, or dial and log in.
-  async function signIn(t: SharedTab, { key = KEY, automatic = false, sign = assert, sessionKey = undefined as undefined | SessionSigner } = {}) {
+  async function signIn(t: SharedTab, { key = KEY, automatic = false, sign = assert, sessionKey = undefined as undefined | SessionSigner, enrolls = undefined as undefined | string } = {}) {
     const conn = (await t.join(key)) ?? (await t.offer(await dial(TARGET, 'fc-keep.1'), TARGET))
-    const runner = await signInOver(conn, key, { assert: sign, sessionKey, onLost() {}, automatic })
+    const runner = await signInOver(conn, key, { assert: sign, sessionKey, enrolls, onLost() {}, automatic })
     return Object.assign(conn, { open: () => (conn as unknown as { channel(): Promise<TunnelConn> }).channel(), session: { conn: (runner as unknown as { conn: TunnelConn }).conn, shared: conn } })
   }
   return { net, channels, hub, tab, signIn, assert, dial, dials, tunnels, counts: () => ({ logins, touches }) }
@@ -130,6 +131,14 @@ describe('one login for every tab', () => {
     w.net.takes.clear()
     await w.signIn(await w.tab(), { key: { ...KEY, grant: 'other' }, sessionKey })
     expect(w.counts()).toEqual({ logins: 2, touches: 1 })
+  })
+
+  it('names the key the signing tab will enroll, and is shared by tabs that would each enroll another (ov-2148)', async () => {
+    const w = world()
+    await w.signIn(await w.tab(), { enrolls: 'next-1' })
+    await w.signIn(await w.tab(), { enrolls: 'next-2' })
+    expect(w.net.named).toEqual(['next-1'])
+    expect(w.counts()).toEqual({ logins: 1, touches: 1 })
   })
 
   it('is late when the runner refused its session key and hung up before the passkey answered', async () => {

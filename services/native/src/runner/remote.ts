@@ -16,9 +16,10 @@
 ///   connection made again by itself stops there and says so. A phone with no
 ///   secure hardware for a session key keeps none, so every login is that press.
 /// - **The next session key.** A login the passkey signed enrolls one with that
-///   same signature (ov-1968), so the next seven days need no prompt. An
-///   iPhone's notice key goes with it (ov-2075): the page is given its public
-///   half, to enroll.
+///   same signature (ov-1968), so the next seven days need no prompt. The key
+///   is made first, since the login names it (ov-2148), and one that no
+///   passkey signed for is deleted. An iPhone's notice key goes with it
+///   (ov-2075): the page is given its public half, to enroll.
 /// - **A key renewed before its end** (ov-2115), when the person presses Renew.
 ///   The key can't renew itself, so a second connection logs in with the
 ///   passkey alone and enrolls the next key in place of the last; the screens
@@ -41,7 +42,7 @@ import type { Phone, Runner } from '../account/phone'
 import type { Answer } from '../account/relay'
 import { type DeviceModule, sessionKey } from '../signin/device'
 import { type BridgeSigners, bridgeSigners } from '../signin/bridge-signers'
-import { fingerprintOf } from '../signin/fingerprint'
+import { fingerprintOf, loginName } from '../signin/fingerprint'
 import { connectRunner, type Dialed, type LinkCalls } from './link'
 import { needsHeard, type NeedsRead } from '../notices/shown'
 import type { Host, RunnerSource, SourceStatus } from './source'
@@ -76,6 +77,9 @@ interface LoggedIn extends Dialed {
   takesNoticeKeys: boolean
 }
 
+/// A key made for the runner to enroll next, or why this phone has none.
+type Next = { alias: string } & ({ line: string } | { error: unknown })
+
 /// The page's signaling calls (services/web src/client/tunnel.ts), and no other route.
 const SIGNALING = new Set(['rtc/open', 'rtc/send', 'rtc/poll'])
 
@@ -85,7 +89,8 @@ export interface RemoteRunner extends RemoteHost {
   /// Connect with the passkey alone, at the person's press, for a new key in place of the one this phone has. `kept`
   /// settles once the runner has enrolled it and this phone holds it, or rejects with the word for why not: the
   /// old key then stands. The runner ends the old key's connections as it enrolls, so take this one before that.
-  renew(): Promise<Dialed & { kept(): Promise<void> }>
+  /// `drop` instead, if it can't be taken: the new key goes.
+  renew(): Promise<Dialed & { kept(): Promise<void>; drop(): void }>
 }
 
 export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
@@ -115,7 +120,29 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
   }
   const needed = (): Error => new Error(phone.keyless ? 'no_secure_key' : 'passkey_needed')
 
-  const login = async (runner: Runner, conn: number, ask: boolean, renews = false): Promise<LoggedIn> => {
+  const makeNext = (runner: Runner): Next => {
+    const alias = phone.nextAlias(runner.id)
+    try {
+      const { line } = sessionKey(deps.device, alias)
+      phone.prepare(alias, line)
+      return { alias, line }
+    } catch (error) {
+      keyless(error)
+      return { alias, error }
+    }
+  }
+  /// Whether a login begun since took `next`'s place in the key store, or a sign-out emptied it.
+  const overtaken = (next: Next): boolean => 'line' in next && !phone.holds(next.alias, next.line)
+  /// `next` wasn't enrolled: it goes, and never another login's key by the same name.
+  const drop = (next: Next | null): void => {
+    if (next && 'line' in next && !overtaken(next)) phone.forgetKey(next.alias)
+  }
+  const lineOf = (next: Next): string => {
+    if ('error' in next) throw next.error
+    return next.line
+  }
+
+  const login = async (runner: Runner, conn: number, ask: boolean, renews = false): Promise<LoggedIn & { next: Next | null }> => {
     const had = renews ? null : phone.session(runner.id)
     let session: { alias: string; line: string } | undefined
     let line: string | null = null
@@ -135,19 +162,26 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     // The key store answers nothing while the phone is locked: tried again, not given up.
     if (locked && !ask) throw new Error('key_locked')
     if (!session && !ask) throw needed()
-    const held = signers.open({ rpId: deps.rpId, user: runner.user, passkey: passkey!, session, ask }, {
+    // Only a login the passkey may sign has a key to name.
+    const next = ask ? makeNext(runner) : null
+    const enrolls = next && 'line' in next ? next.line : undefined
+    const held = signers.open({ rpId: deps.rpId, user: enrolls ? loginName(runner.user, enrolls) : runner.user, passkey: passkey!, session, ask }, {
       // Only the key that was refused: one renewed since is another, which the runner holds.
       sessionRefused: () => { if (phone.session(runner.id)?.line === session?.line) phone.forgetSession(runner.id) },
     })
     try {
       const out = JSON.parse(await core.call('linkLogin', JSON.stringify({
-        conn, login: held.id, hostKey: runner.host_key, user: runner.user, keyA: passkey!.line, sessionLine: session?.line,
+        conn, login: held.id, hostKey: runner.host_key, user: runner.user, keyA: passkey!.line, sessionLine: session?.line, enrolls,
       }))) as LoggedIn
       phone.sessionWorked(runner.id)
       deps.log?.('runner: login', { passkey: held.signed.passkey, session: held.signed.session })
-      if (!renews && held.signed.passkey && out.takesSessionKeys) void enroll(runner, out, had?.fingerprint ?? '')
-      return out
+      if (!renews) {
+        if (next && held.signed.passkey && out.takesSessionKeys) void enroll(runner, out, next, had?.fingerprint ?? '')
+        else drop(next)
+      }
+      return { ...out, next }
     } catch (e) {
+      drop(next)
       const word = (e as Error).message
       // A connection that went quiet says nothing about the key.
       if (held.signed.session && !held.signed.passkey && word !== 'no_answer' && phone.session(runner.id)?.line === session?.line) phone.sessionEnded(runner.id)
@@ -158,27 +192,28 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     }
   }
 
-  /// A new session key over `link`, which the passkey just signed in, in place of the one before.
-  const enroll = async (runner: Runner, { link, takesNoticeKeys }: LoggedIn, replaces: string): Promise<void> => {
-    // A new key each time: the last one's name and place go to this one.
+  /// `next` over `link`, which the passkey just signed in for it, in place of the one before.
+  const enroll = async (runner: Runner, { link, takesNoticeKeys }: LoggedIn, next: Next, replaces: string): Promise<void> => {
+    if (overtaken(next)) return
+    // A new key each time: the last one's place goes to this one.
+    const { alias } = next
     phone.forgetSession(runner.id)
-    const alias = phone.nextAlias(runner.id)
     let named = ''
     const undo = (): void => {
-      phone.forgetSession(runner.id)
+      drop(next)
       if (named) phone.forgetNoticeKey(named)
     }
     try {
-      const key = sessionKey(deps.device, alias)
-      named = fingerprintOf(key.line)
+      const line = lineOf(next)
+      named = fingerprintOf(line)
       const notifyKey = takesNoticeKeys ? phone.makeNoticeKey(named, runner.id) : ''
       const { fingerprint, expiresAt } = JSON.parse(await core.call('linkEnroll', JSON.stringify({
-        link, line: key.line, label: deps.label, replaces, keyA: passkey!.line, hostKey: runner.host_key, notifyKey,
+        link, line, label: deps.label, replaces, keyA: passkey!.line, hostKey: runner.host_key, notifyKey,
       }))) as { fingerprint: string; expiresAt: number }
-      // Signed out while the runner enrolled it: the key mustn't stay.
-      if (!phone.passkey) return undo()
+      // Signed out while the runner enrolled it, or another login has the key's place: it mustn't be kept.
+      if (!phone.passkey || overtaken(next)) return undo()
       // The runner names what it seals by the fingerprint it answered: another than the key's is one this phone can't look up.
-      phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt, notices: !!notifyKey && fingerprint === named })
+      phone.keepSession(runner.id, { alias, line, fingerprint, expiresAt, notices: !!notifyKey && fingerprint === named })
       deps.log?.('runner: session key', { ok: true, expiresAt })
     } catch (e) {
       keyless(e)
@@ -187,13 +222,13 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     }
   }
 
-  /// A new session key over `link`, beside the one this phone has until the runner has put it in that one's place.
-  const renewKey = async (runner: Runner, { link, takesNoticeKeys }: LoggedIn): Promise<void> => {
-    const alias = phone.nextAlias(runner.id)
+  /// `next` over `link`, beside the one this phone has until the runner has put it in that one's place.
+  const renewKey = async (runner: Runner, { link, takesNoticeKeys }: LoggedIn, next: Next): Promise<void> => {
+    const { alias } = next
     let named = ''
     try {
-      const key = sessionKey(deps.device, alias)
-      named = fingerprintOf(key.line)
+      const line = lineOf(next)
+      named = fingerprintOf(line)
       const notifyKey = takesNoticeKeys ? phone.makeNoticeKey(named, runner.id) : ''
       if (notifyKey) {
         phone.expect(runner.id, named)
@@ -201,15 +236,17 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       }
       // Signed out meanwhile: nothing more is enrolled.
       if (!phone.passkey) throw new Error('signed_out')
+      if (overtaken(next)) throw new Error('closed')
       const { fingerprint, expiresAt } = JSON.parse(await core.call('linkEnroll', JSON.stringify({
-        link, line: key.line, label: deps.label, replaces: phone.session(runner.id)?.fingerprint ?? '', keyA: passkey!.line, hostKey: runner.host_key, notifyKey,
+        link, line, label: deps.label, replaces: phone.session(runner.id)?.fingerprint ?? '', keyA: passkey!.line, hostKey: runner.host_key, notifyKey,
       }))) as { fingerprint: string; expiresAt: number }
       if (!phone.passkey) throw new Error('signed_out')
-      phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt, notices: !!notifyKey && fingerprint === named })
+      if (overtaken(next)) throw new Error('closed')
+      phone.keepSession(runner.id, { alias, line, fingerprint, expiresAt, notices: !!notifyKey && fingerprint === named })
       deps.log?.('runner: session key', { ok: true, expiresAt, renewed: true })
     } catch (e) {
       keyless(e)
-      phone.forgetKey(alias)
+      drop(next)
       if (named) phone.forgetNoticeKey(named)
       phone.expect(runner.id, null)
       deps.log?.('runner: session key', { ok: false, text: String((e as Error).message ?? e), renewed: true })
@@ -218,7 +255,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
   }
 
   /// The runner's pin, its passkey and a connection to it, signed in by `login`.
-  const open = async (by: (runner: Runner, conn: number) => Promise<LoggedIn>): Promise<{ runner: Runner; value: LoggedIn }> => {
+  const open = async <T extends LoggedIn>(by: (runner: Runner, conn: number) => Promise<T>): Promise<{ runner: Runner; value: T }> => {
     const runner = phone.runner(id)
     if (!runner?.host_key || !passkey) throw new Error('no_pin')
     const grant: Grant = { id: runner.id, label: runner.label }
@@ -242,12 +279,16 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     },
     async renew() {
       const { runner, value } = await open((runner, conn) => login(runner, conn, true, true))
-      const { link, workspaces, limits, takesSessionKeys } = value
+      const { link, workspaces, limits, takesSessionKeys, next } = value
       return {
-        link, workspaces, limits,
+        link, workspaces, limits, drop: () => drop(next),
         async kept() {
-          if (!takesSessionKeys) throw new Error('runner_too_old')
-          await renewKey(runner, value)
+          if (!takesSessionKeys) {
+            drop(next)
+            throw new Error('runner_too_old')
+          }
+          // A renewal always makes one: it is the person's press.
+          await renewKey(runner, value, next!)
         },
       }
     },
@@ -294,13 +335,14 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
   deps.host.events.add(connection.hear)
   let renewing: Promise<void> | null = null
   const renew = async (): Promise<void> => {
-    let kept!: () => Promise<void>
-    await connection.swap(async () => {
-      const dialed = await remote.renew()
-      kept = dialed.kept
-      return dialed
-    })
-    await kept()
+    let renewed: Awaited<ReturnType<typeof remote.renew>> | undefined
+    try {
+      await connection.swap(async () => renewed = await remote.renew())
+    } catch (e) {
+      renewed?.drop()
+      throw e
+    }
+    await renewed!.kept()
   }
   return {
     transport,

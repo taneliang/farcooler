@@ -88,6 +88,17 @@ impl<G: russh::Signer<Error = SignError>> russh::Signer for Asked<'_, G> {
     }
 }
 
+/// The name to log in to `user` with: one that names the session key whose
+/// line is `enrolls`, so a passkey that signs the login signs for that key
+/// (ov-2148). It is the name of every attempt on the connection, the current
+/// session key's too: sshd holds a connection to the first it was given.
+pub fn login_name(user: String, enrolls: Option<&str>) -> String {
+    match enrolls.and_then(farcooler_ceremony::fingerprint) {
+        Some(key) => farcooler_protocol::login_name(&user, &key),
+        None => user,
+    }
+}
+
 /// An authenticated SSH connection to one runner.
 pub type Connection = Handle<Pinned>;
 

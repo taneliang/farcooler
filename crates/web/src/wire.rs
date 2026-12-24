@@ -185,9 +185,10 @@ impl Runner {
     /// browser's passkey with the person verified (ov-1948).
     ///
     /// `login` is the assertion that signed this connection in, if the
-    /// passkey did (ov-1968). When it verified the person, it is the
-    /// signature, and the touch that signed in is the only one. When it
-    /// didn't, or the runner refuses it (one from before ov-1968), `assert`
+    /// passkey did (ov-1968). When it verified the person and named `line`
+    /// (`ssh::login_name`, ov-2148), it is the signature, and the touch that
+    /// signed in is the only one. When it didn't, or the runner refuses it
+    /// (one from before ov-1968), `assert`
     /// asks the person again, over this request. `notify_key` goes with it
     /// to a runner that takes one (ov-1926).
     #[allow(clippy::too_many_arguments)]

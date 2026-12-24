@@ -72,10 +72,16 @@ impl Browser {
         self.passkey.touches.load(Ordering::SeqCst)
     }
 
+    /// As the page signs in: every login names the key it would enroll
+    /// (ov-2148), which sshd must take from each kind of key. One whose
+    /// fingerprint has a `/`, which Ubuntu's refuses in a name as it is.
     async fn sign_in(&self, sshd: &Sshd, mut login: Login) -> Result<LoggedInWith, WebError> {
         let stream = tokio::net::TcpStream::connect(("127.0.0.1", sshd.port)).await.unwrap();
         let mut signer = PasskeySigner(self.passkey.authenticator());
-        ssh::connect_with(stream, &sshd.host_key, &user(), Some(&mut login), &self.line, &mut signer).await.map(|(_, with)| with)
+        let next = (1..).map(SoftKey::new).map(|key| key.line()).find(|line| farcooler_ceremony::fingerprint(line).unwrap().contains('/')).unwrap();
+        let name = ssh::login_name(user(), Some(&next));
+        assert!(name.starts_with(&format!("{}:SHA256:", user())), "{name}");
+        ssh::connect_with(stream, &sshd.host_key, &name, Some(&mut login), &self.line, &mut signer).await.map(|(_, with)| with)
     }
 }
 

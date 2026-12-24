@@ -616,7 +616,8 @@ async fn a_verified_login_enrolls_the_next_key_with_no_second_prompt() {
     let conn = r.conn(WEB);
     let origin = format!("https://{}", fence::app_host());
     let me = passkey_of(WEB);
-    let login = ssh_login(&[9; 32], "me", &me.public());
+    let naming = |n: u8| farcooler_protocol::login_name("me", &fingerprint_of(&browser_key(n)));
+    let login = ssh_login(&[9; 32], &naming(40), &me.public());
     let mine = enroll(&browser_key(40), "");
 
     // A touch with nobody verified, which is all sshd asks of a login.
@@ -629,7 +630,7 @@ async fn a_verified_login_enrolls_the_next_key_with_no_second_prompt() {
     // challenge, or a login with another key's blob.
     let refused = refusal(call(&conn, with_login(mine.clone(), &me, &[7; 32], 0x05, &origin)).await);
     assert!(refused.ends_with("step_up_failed"), "not a login: {refused}");
-    let theirs = ssh_login(&[9; 32], "me", &passkey_of("phone-o").public());
+    let theirs = ssh_login(&[9; 32], &naming(40), &passkey_of("phone-o").public());
     let refused = refusal(call(&conn, with_login(mine.clone(), &me, &theirs, 0x05, &origin)).await);
     assert!(refused.ends_with("step_up_failed"), "another passkey's login: {refused}");
     // Another passkey's signature over this one's login.
@@ -651,17 +652,55 @@ async fn a_verified_login_enrolls_the_next_key_with_no_second_prompt() {
     let key = done.key.expect("the key");
     assert_eq!(session_lines(&r).len(), 1);
     let again = refusal(call(&r.conn(WEB), with_login(enroll(&browser_key(41), ""), &me, &login, 0x05, &origin)).await);
-    assert!(again.ends_with("challenge_expired"), "a replay, for another key: {again}");
+    assert!(again.ends_with("step_up_failed"), "a replay, for another key: {again}");
+    let again = refusal(call(&r.conn(WEB), good).await);
+    assert!(again.ends_with("challenge_expired"), "a replay: {again}");
     assert_eq!(session_lines(&r).len(), 1);
 
     // A session key's connection never enrolls one, with a fresh login or not.
-    let fresh = ssh_login(&[10; 32], "me", &me.public());
+    let fresh = ssh_login(&[10; 32], &naming(42), &me.public());
     let refused = refusal(call(&by_key(&r, &key), with_login(enroll(&browser_key(42), ""), &me, &fresh, 0x05, &origin)).await);
     assert!(refused.ends_with("passkey_needed"), "{refused}");
     // A new login renews it.
     let renewed = call(&r.conn(WEB), with_login(enroll(&browser_key(42), &key.fingerprint), &me, &fresh, 0x05, &origin)).await;
     assert!(matches!(renewed, Ok(result::Value::ClientEnrollSession(_))), "{renewed:?}");
     assert_eq!(session_lines(&r).iter().map(|e| e.fingerprint.clone()).collect::<Vec<_>>().len(), 1);
+}
+
+/// ov-2148 (the ov-1953 review's S-1a): a verified login enrolls the key it
+/// names and no other. A page that waits for one ordinary Connect can't have
+/// that signature enroll a key of its own.
+#[tokio::test]
+async fn a_login_proof_presented_with_another_key_is_refused() {
+    let _offer = offering().await;
+    let r = browser().await;
+    let conn = r.conn(WEB);
+    let origin = format!("https://{}", fence::app_host());
+    let me = passkey_of(WEB);
+    let (mine, theirs) = (browser_key(40), browser_key(41));
+    let named = fingerprint_of(&mine);
+    let login = ssh_login(&[9; 32], &farcooler_protocol::login_name("me", &named), &me.public());
+
+    let refused = refusal(call(&conn, with_login(enroll(&theirs, ""), &me, &login, 0x05, &origin)).await);
+    assert!(refused.ends_with("step_up_failed"), "another key: {refused}");
+    // A login that names no key, or doesn't name this one whole, enrolls none.
+    let name = farcooler_protocol::login_name("me", &named);
+    let others = ["me".to_string(), "me:".into(), name[2..].into(), name[3..].into(), format!("{name}x"), name.replacen(':', ":x:", 1), name[..name.len() - 1].into()];
+    for name in others {
+        let plain = ssh_login(&[9; 32], &name, &me.public());
+        let refused = refusal(call(&conn, with_login(enroll(&mine, ""), &me, &plain, 0x05, &origin)).await);
+        assert!(refused.ends_with("step_up_failed"), "a login as {name}: {refused}");
+    }
+    assert!(session_lines(&r).is_empty(), "nothing was written");
+
+    // None of that spent the login: the key it names is still its to enroll.
+    let done = call(&conn, with_login(enroll(&mine, ""), &me, &login, 0x05, &origin)).await;
+    assert!(matches!(done, Ok(result::Value::ClientEnrollSession(_))), "{done:?}");
+    assert_eq!(session_lines(&r).iter().map(|e| e.fingerprint.clone()).collect::<Vec<_>>(), [named]);
+}
+
+fn fingerprint_of(line: &str) -> String {
+    ssh_key::PublicKey::from_openssh(line).unwrap().fingerprint(ssh_key::HashAlg::Sha256).to_string()
 }
 
 /// What the Android app's sign-in code made (ov-1965): its passkey's line, a
@@ -718,9 +757,10 @@ async fn the_android_apps_login_enrolls_its_keystore_key() {
     // The proof alone: the session id of the login the app's assertion signed.
     let origins = farcooler_protocol::android_apps::passkey_origins_in(&list, fence::app_host()).unwrap();
     let step_up = app_login(Request::default(), app).step_up.unwrap();
-    let session_id = crate::step_up::login_proof(&point, &step_up, fence::app_host(), &origins).expect("the app's login proof");
+    let named = fingerprint_of(app["session_line"].as_str().unwrap());
+    let session_id = crate::step_up::login_proof(&point, &step_up, &named, fence::app_host(), &origins).expect("the app's login proof");
     assert_eq!(session_id, fixture_bytes(&case["inputs"]["session_id"]));
-    assert!(crate::step_up::login_proof(&point, &step_up, fence::app_host(), &crate::step_up::app_origins()).is_err(), "the shipped list names no build");
+    assert!(crate::step_up::login_proof(&point, &step_up, &named, fence::app_host(), &crate::step_up::app_origins()).is_err(), "the shipped list names no build");
 
     let session_line = app["session_line"].as_str().unwrap();
     let mine = enroll(session_line, "");
@@ -746,7 +786,7 @@ async fn an_iphones_login_enrolls_its_secure_enclave_key_with_nothing_listed() {
     pair_app(&r, app, "iPhone");
     let point = fixture_bytes(&app["passkey_spki"])[26..].to_vec();
     let step_up = app_login(Request::default(), app).step_up.unwrap();
-    let session_id = crate::step_up::login_proof(&point, &step_up, fence::app_host(), &crate::step_up::app_origins()).expect("the app's login proof");
+    let session_id = crate::step_up::login_proof(&point, &step_up, &fingerprint_of(app["session_line"].as_str().unwrap()), fence::app_host(), &crate::step_up::app_origins()).expect("the app's login proof");
     assert_eq!(session_id, fixture_bytes(&case["inputs"]["session_id"]));
     enrolls_once_and_reconnects(&r, case, enroll(app["session_line"].as_str().unwrap(), "")).await;
 }
@@ -764,16 +804,18 @@ async fn enrolls_once_and_reconnects(r: &Runner, case: &serde_json::Value, mine:
     use p256::ecdsa::signature::Verifier as _;
     let app = &case["app"];
     let session_line = app["session_line"].as_str().unwrap();
-    let done = call(&r.conn(WEB), app_login(mine, app)).await.expect("the app's login enrolls its key");
+    let done = call(&r.conn(WEB), app_login(mine.clone(), app)).await.expect("the app's login enrolls its key");
     let result::Value::ClientEnrollSession(done) = done else { panic!("{done:?}") };
     let key = done.key.expect("the key");
     let written = session_lines(r);
     assert_eq!(written.len(), 1);
-    let expected = ssh_key::PublicKey::from_openssh(session_line).unwrap().fingerprint(ssh_key::HashAlg::Sha256).to_string();
+    let expected = fingerprint_of(session_line);
     assert_eq!((written[0].fingerprint.as_str(), key.fingerprint.as_str()), (expected.as_str(), expected.as_str()), "the app's own key");
     assert_eq!(written[0].scope, Scope::Control);
-    // Once: the same login enrolls nothing more.
-    let again = refusal(call(&r.conn(WEB), app_login(enroll(&browser_key(41), ""), app)).await);
+    // Once, and only that key: the same login enrolls nothing more.
+    let other = refusal(call(&r.conn(WEB), app_login(enroll(&browser_key(41), ""), app)).await);
+    assert!(other.ends_with("step_up_failed"), "another key: {other}");
+    let again = refusal(call(&r.conn(WEB), app_login(mine, app)).await);
     assert!(again.ends_with("challenge_expired"), "a replay: {again}");
 
     // That key (crates/web checks the line is this point's) verifies the

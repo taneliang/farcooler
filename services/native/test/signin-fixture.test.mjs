@@ -29,6 +29,7 @@ import { test } from 'node:test'
 
 import { CERT, iphone, phone } from './phone.mjs'
 import { pointOf, toB64 } from '../src/signin/webauthn.ts'
+import { loginName } from '../src/signin/fingerprint.ts'
 import { made, recording, sshLogin, USER } from '../src/test-setup/alone.ts'
 
 const FIXTURES = [
@@ -83,13 +84,13 @@ for (const { platform, url, module } of FIXTURES) {
   })
 }
 
-test("the fixture's SSH login is the runner's shape, which only the session id varies", () => {
+test("the fixture's SSH login is the runner's shape, for the session key it names", () => {
   for (const { url } of FIXTURES) for (const host of HOSTS) {
     const { inputs, app } = JSON.parse(readFileSync(url, 'utf8')).hosts[host]
     const point = Buffer.from(app.session_point, 'base64')
     assert.equal(point.length, 65)
     const login = Buffer.from(app.login, 'base64')
-    assert.deepEqual(new Uint8Array(login), sshLogin(Buffer.from(inputs.session_id, 'base64'), USER, pointOf(Buffer.from(app.passkey_spki, 'base64')), host))
+    assert.deepEqual(new Uint8Array(login), sshLogin(Buffer.from(inputs.session_id, 'base64'), loginName(USER, app.session_line), pointOf(Buffer.from(app.passkey_spki, 'base64')), host))
     assert.equal(toB64(login.subarray(4, 36)), inputs.session_id)
   }
 })

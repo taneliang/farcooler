@@ -11,7 +11,8 @@
 //!   request must carry the passkey's own signature over it, made with the
 //!   person verified (`step_up::SIGNED_BY_LINE`): the login's touch, which
 //!   verifies nobody, is not enough, and neither is page script that has a
-//!   logged-in connection.
+//!   logged-in connection. A login that did verify them stands for the one key
+//!   it names, and no other (ov-2148).
 //! - **Only a touch's connection enrolls one.** The connection must have logged in on the
 //!   passkey's own line. One a session key logged in carries that key's name
 //!   from the forced command (`Session::by_session_key`) and is refused, so a

@@ -93,6 +93,8 @@ export class Phone {
   private listed: readonly Runner[] = []
   /// By runner, the key it is being asked to enroll in place of the one it has.
   private readonly coming = new Map<string, string>()
+  /// The lines of keys made for a login under way, by name, until each is kept or deleted.
+  private readonly prepared = new Map<string, string>()
 
   constructor(private readonly deps: PhoneDeps, readonly account: Account) {
     this.leaveOther()
@@ -266,6 +268,12 @@ export class Phone {
     return next
   }
 
+  /// The key `line`, just made under `alias`, belongs to a login under way.
+  prepare(alias: string, line: string): void { this.prepared.set(alias, line) }
+
+  /// Whether `alias` still holds that login's key: a login begun since may have put its own there.
+  holds(alias: string, line: string): boolean { return this.prepared.get(alias) === line }
+
   private records(): Record<string, SessionRecord> {
     const all = this.parsed(SESSIONS)
     return Object.assign(Object.create(null), all?.account === this.account.id ? all.keys : null)
@@ -305,6 +313,7 @@ export class Phone {
     if (this.keyless) this.deps.kept.remove(KEYLESS)
     this.ended.delete(runner)
     this.coming.delete(runner)
+    this.prepared.delete(record.alias)
     const records = this.records()
     const old = records[runner]
     let kept = record
@@ -347,10 +356,11 @@ export class Phone {
     this.keepRecords(records)
   }
 
+  /// A key made for a login under way is left to it.
   forgetSession(runner: string): void {
     const { [runner]: gone, ...rest } = this.records()
     // Its own name alone: the old key can end while the one that renews it is being enrolled under the other.
-    for (const name of gone ? [gone.alias] : bothNames(this.aliasOf(runner))) this.forgetKey(name)
+    for (const name of gone ? [gone.alias] : bothNames(this.aliasOf(runner))) if (!this.prepared.has(name)) this.forgetKey(name)
     this.ended.delete(runner)
     if (!gone) return
     this.forgetNoticeKey(gone.fingerprint)
@@ -390,6 +400,7 @@ export class Phone {
 
   /// Deletes the session key named `alias`, if there is one.
   forgetKey(alias: string): void {
+    this.prepared.delete(alias)
     try {
       this.deps.device.forgetSessionKey(alias)
     } catch {

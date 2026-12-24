@@ -12,7 +12,10 @@
 /// - **One prompt does both** (ov-1968). A sign-in here asks the passkey to
 ///   verify the person (`assert(challenge, true)`: uv preferred), and that
 ///   assertion goes with the enrollment as its signature: the runner takes a
-///   verified login once. Only when the login didn't verify anybody (an
+///   verified login once, for the one key the login named (ov-2148). So the
+///   next key is made before every login, and its line goes to `connect`,
+///   which puts its fingerprint in what the passkey signs; a login that
+///   needed no touch drops it. Only when the login didn't verify anybody (an
 ///   authenticator that can't), or the runner won't take it (one from before
 ///   ov-1968), is the person asked again over the request (`deps.verify`).
 /// - **The key can't be read.** WebCrypto makes it non-extractable, so script
@@ -151,9 +154,10 @@ export class SessionKeys {
 
   /// Sign in to `target` with its session key, or with the passkey through
   /// `assert`, which enrolls a new one. `connect` makes the connection,
-  /// with the session key to try first. It may join a login another tab made,
+  /// with the session key to try first, and the line of the key a touch would
+  /// enroll, for the login to name. It may join a login another tab made,
   /// which signs nothing: that tab enrolls the key, if a touch made it.
-  async signIn<R extends Enrolls>(holder: Holder, target: Pick<Granted, 'id' | 'label' | 'host_key'>, assert: Assert, connect: (assert: Assert, sessionKey?: SessionSigner) => Promise<R>): Promise<R> {
+  async signIn<R extends Enrolls>(holder: Holder, target: Pick<Granted, 'id' | 'label' | 'host_key'>, assert: Assert, connect: (assert: Assert, sessionKey?: SessionSigner, enrolls?: string) => Promise<R>): Promise<R> {
     const had = await this.kept(holder, target.id)
     const key = this.usable(target.id, had)
     let signed = false
@@ -169,9 +173,11 @@ export class SessionKeys {
       login = await assert(challenge, true)
       return login
     }
+    // Named by the login whether or not a touch turns out to sign it: sshd holds a connection to its first name.
+    const next = await this.fresh().catch(() => null)
     let runner: R
     try {
-      runner = await (key ? connect(touch, { line: key.line, sign }) : connect(touch))
+      runner = await connect(touch, key ? { line: key.line, sign } : undefined, next?.key.line)
     } catch (e) {
       // A tunnel that went quiet says nothing about the key.
       if (signed && !asked && (e as Error).message !== 'no_answer') this.ended.set(target.id, (this.ended.get(target.id) ?? 0) + 1)
@@ -179,21 +185,21 @@ export class SessionKeys {
     }
     this.ended.delete(target.id)
     // The passkey is asked last, so a touch that got in is what signed.
-    if (asked && runner.takesSessionKeys) void this.renew(holder, target, runner, had, login)
+    if (asked && runner.takesSessionKeys) void this.renew(holder, target, runner, had, login, next)
     return runner
   }
 
-  /// Enroll a new key over `runner`, which the passkey signed in. `had` is
+  /// Enroll `next`, the key its login named, over `runner`, which the passkey signed in. `had` is
   /// the key kept as that began, which this one takes the place of. `login`
   /// is the assertion that signed it in, the key's signature if it verified
   /// the person.
-  private async renew(holder: Holder, target: Pick<Granted, 'id' | 'host_key'>, runner: Enrolls, had: SessionKey | null, login: Signed | null): Promise<void> {
+  private async renew(holder: Holder, target: Pick<Granted, 'id' | 'host_key'>, runner: Enrolls, had: SessionKey | null, login: Signed | null, next: { key: Fresh; label: string } | null): Promise<void> {
     const id = target.id
     try {
       const kept = await this.kept(holder, id)
       // Another tab of this browser enrolled one meanwhile.
       if (kept && kept.fingerprint !== had?.fingerprint) return
-      const { key: made, label } = await this.fresh()
+      const { key: made, label } = next ?? await this.fresh()
       const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(made.line, label, kept?.fingerprint ?? '', holder.keyLine, target.host_key, this.deps.verify, login, made.notifyPoint ?? '')) as { fingerprint: string; expiresAt: number }
       await this.put(holder, id, made, fingerprint, expiresAt)
     } catch (e) {

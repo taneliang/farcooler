@@ -41,7 +41,8 @@
 //!   exact request ([`SIGNED_BY_LINE`]). A page that logs in with a touch
 //!   can't add a key without asking the person again. The login itself may be
 //!   that asking (ov-1968): an SSH login the passkey signed with the person
-//!   verified, spent once ([`ALG_PASSKEY_LOGIN`]).
+//!   verified, naming this very key (ov-2148), spent once
+//!   ([`ALG_PASSKEY_LOGIN`]).
 //! - **A key must be asked for.** A device that holds a trusted key and is the
 //!   owner's or an Admin's must step up for the methods in [`METHODS`]
 //!   ([`needs_step_up`]); one with no trusted key keeps what it had, and
@@ -582,6 +583,10 @@ pub(crate) fn line_passkey(svc: &Service, device: &str) -> Result<Vec<u8>> {
 /// - **It is an SSH login for that passkey** (RFC 4252 section 7's signed
 ///   data, PROTOCOL.u2f's key), and nothing else the passkey ever signed: not
 ///   a vault prompt, nor a step-up statement.
+/// - **It names the key it enrolls** (ov-2148, the ov-1953 review's S-1a). The
+///   login name in the signed data carries the key's fingerprint
+///   (`farcooler_protocol::login_name`), so a login signed for one key, or for
+///   none, enrolls no other.
 /// - **It is spent once, forever** (`Store::spend_login_proof`, by its session
 ///   id, which every SSH connection draws fresh). The runner can't see which
 ///   session sshd let this connection in on, so a login is good for one key
@@ -589,10 +594,10 @@ pub(crate) fn line_passkey(svc: &Service, device: &str) -> Result<Vec<u8>> {
 /// - **Only on a connection the passkey made**: a session key's connection is
 ///   refused, as it is for the signed route (`enrollment::session_keys`).
 ///
-/// What it doesn't cover: the key enrolled is the request's, as the request
-/// says it. Script in the page could put its own key there, as it could
-/// behind ov-1948's prompt; the person was asked either way, and the owner's
-/// phone hears of every key.
+/// What it doesn't cover: the rest of the request (the label, the key it
+/// replaces, the notice key). And script in the page could have the login name
+/// its own key before the prompt, as it could behind ov-1948's; the person was
+/// asked either way, and the owner's phone hears of every key.
 fn admit_passkey_login(svc: &Service, session: &Session, req: Request, device: &str) -> Result<(Request, Option<Stepped>)> {
     let step_up = req.step_up.as_ref().expect("the caller saw a step_up");
     if session.by_session_key() {
@@ -604,8 +609,11 @@ fn admit_passkey_login(svc: &Service, session: &Session, req: Request, device: &
     if !step_up.action_bytes.is_empty() || !step_up.nonce.is_empty() || !step_up.approval_id.is_empty() {
         return Err(failed());
     }
+    // The key as `enrollment::session_keys` will read it, off the same text.
+    let Some(farcooler_protocol::v1::request::Payload::ClientEnrollSession(asked)) = &req.payload else { return Err(failed()) };
+    let key = ssh_key::PublicKey::from_openssh(&asked.public_key).map_err(|_| failed())?.fingerprint(ssh_key::HashAlg::Sha256).to_string();
     let point = line_passkey(svc, device)?;
-    let session_id = login_proof(&point, step_up, farcooler_fence::app_host(), &app_origins())
+    let session_id = login_proof(&point, step_up, &key, farcooler_fence::app_host(), &app_origins())
         .inspect_err(|_| tracing::warn!(device, "refused: a login proof that didn't verify"))?;
     if !svc.store.spend_login_proof(device, &session_id)? {
         tracing::warn!(device, "refused: a login proof already spent");
@@ -619,8 +627,9 @@ fn admit_passkey_login(svc: &Service, session: &Session, req: Request, device: &
 
 /// The SSH session id of the login `step_up` carries, once its assertion is
 /// the passkey `point`'s, verified, over an SSH login for that same passkey
+/// that names the session key `enrolls`, a `SHA256:` fingerprint
 /// ([`admit_passkey_login`]). Reads neither the store nor the clock.
-pub fn login_proof(point: &[u8], step_up: &StepUp, app_host: &str, origins: &[String]) -> Result<Vec<u8>> {
+pub fn login_proof(point: &[u8], step_up: &StepUp, enrolls: &str, app_host: &str, origins: &[String]) -> Result<Vec<u8>> {
     let key = verifying_key(point).map_err(|_| failed())?;
     let data: serde_json::Value = serde_json::from_slice(&step_up.client_data_json).map_err(|_| failed())?;
     let field = |name: &str| data.get(name).and_then(|v| v.as_str());
@@ -643,7 +652,7 @@ pub fn login_proof(point: &[u8], step_up: &StepUp, app_host: &str, origins: &[St
     let mut signed = auth.to_vec();
     signed.extend_from_slice(&Sha256::digest(&step_up.client_data_json));
     key.verify_prehash(&Sha256::digest(&signed), &signature).map_err(|_| failed())?;
-    ssh_login_session(&signed_data, point, app_host).ok_or_else(failed)
+    ssh_login_session(&signed_data, point, enrolls, app_host).ok_or_else(failed)
 }
 
 /// A passkey's SSH key type, which a login names as its algorithm too: the
@@ -651,19 +660,20 @@ pub fn login_proof(point: &[u8], step_up: &StepUp, app_host: &str, origins: &[St
 const LOGIN_KEY: &[u8] = b"sk-ecdsa-sha2-nistp256@openssh.com";
 
 /// `data`'s session id, when `data` is what an SSH client signs to log in
-/// with the passkey `point` (RFC 4252 section 7, PROTOCOL.u2f):
+/// with the passkey `point`, naming the key `enrolls` (RFC 4252 section 7,
+/// PROTOCOL.u2f):
 ///
 /// ```text
 /// string  session identifier
 /// byte    SSH_MSG_USERAUTH_REQUEST (50)
-/// string  user name
+/// string  user name and the key's fingerprint (`farcooler_protocol::login_name`)
 /// string  "ssh-connection"
 /// string  "publickey"
 /// boolean TRUE
 /// string  "sk-ecdsa-sha2-nistp256@openssh.com"
 /// string  key: "sk-ecdsa-sha2-nistp256@openssh.com", "nistp256", Q, application
 /// ```
-fn ssh_login_session(data: &[u8], point: &[u8], app_host: &str) -> Option<Vec<u8>> {
+fn ssh_login_session(data: &[u8], point: &[u8], enrolls: &str, app_host: &str) -> Option<Vec<u8>> {
     fn string<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
         let len = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize;
         let field = rest.get(4..4 + len)?;
@@ -679,7 +689,7 @@ fn ssh_login_session(data: &[u8], point: &[u8], app_host: &str) -> Option<Vec<u8
     // SHA-256 or SHA-512 key exchanges: a 32- or 64-byte exchange hash.
     let session_id = string(&mut rest).filter(|id| id.len() == 32 || id.len() == 64)?;
     let shaped = byte(&mut rest)? == 50
-        && string(&mut rest).is_some_and(|user| !user.is_empty())
+        && std::str::from_utf8(string(&mut rest)?).is_ok_and(|name| farcooler_protocol::login_name_enrolls(name, enrolls))
         && string(&mut rest)? == b"ssh-connection"
         && string(&mut rest)? == b"publickey"
         && byte(&mut rest)? == 1

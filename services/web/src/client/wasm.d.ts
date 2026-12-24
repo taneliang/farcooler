@@ -105,6 +105,9 @@ declare module 'fc-web' {
     /// `crypto.subtle.sign` with it (r then s).
     sessionLine?: string,
     sessionSign?: (data: Uint8Array) => Promise<ArrayBuffer>,
+    /// The line of the session key `assert`'s signature will enroll: the login
+    /// names it, so that signature is for that key alone (ov-2148).
+    enrolls?: string,
   ): Promise<WebRunner>
   /// An SSH login with no session of its own, for every tab to share
   /// (shared/hub.ts): `connect`'s pin, keys and at most one touch.
@@ -124,6 +127,7 @@ declare module 'fc-web' {
     assert: (challenge: Uint8Array) => Promise<import('./device').Signed>,
     sessionLine?: string,
     sessionSign?: (data: Uint8Array) => Promise<ArrayBuffer>,
+    enrolls?: string,
   ): Promise<WebLink>
   export function build(): string
   export function recoveryView(count: number, current: boolean): string

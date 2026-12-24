@@ -26,7 +26,9 @@ export type PasskeySignature = { authenticatorData: string; clientDataJSON: stri
 
 export interface Login {
   rpId: string
-  /// The user the runner's line is for, as the pin statement names it.
+  /// The user the runner's line is for, as the pin statement names it, with
+  /// the key the passkey would enroll (fingerprint.ts `loginName`): the page
+  /// can't have a login signed that names a key of its own.
   user: string
   passkey: { id: Uint8Array; line: string }
   /// This phone's key for the runner, tried first.

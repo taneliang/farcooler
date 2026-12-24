@@ -11,9 +11,10 @@
 /// No React Native imports: the Node tests run it over a fake module.
 
 import { type DeviceModule, makePasskey, passkeyAssert, sessionKey } from '../signin/device'
+import { loginName } from '../signin/fingerprint'
 import { fromB64, originOf, pointOf, toB64, toB64url } from '../signin/webauthn'
 
-/// The SSH user a web client logs in as.
+/// The SSH user a web client logs in as. Its login names the session key too (ov-2148).
 export const USER = 'me'
 
 /// The runner's side: challenges and the SSH session id, as base64.
@@ -38,9 +39,9 @@ export function sshLogin(sessionId: Uint8Array, user: string, point: Uint8Array,
 /// The app's sign-in over `device`, as the runner meets it (src/signin).
 export async function made(device: DeviceModule, rpId: string, alias: string, inputs: Inputs) {
   const passkey = await makePasskey(device, { rpId, userId: fromB64(inputs.user_id), name: 'owner', challenge: fromB64(inputs.register_challenge) })
-  const login = sshLogin(fromB64(inputs.session_id), USER, pointOf(passkey.spki), rpId)
-  const assertion = await passkeyAssert(device, rpId, passkey.id)(login, true)
   const key = sessionKey(device, alias)
+  const login = sshLogin(fromB64(inputs.session_id), loginName(USER, key.line), pointOf(passkey.spki), rpId)
+  const assertion = await passkeyAssert(device, rpId, passkey.id)(login, true)
   const signature = new Uint8Array(await key.sign(fromB64(inputs.reconnect)))
   return {
     passkey_line: passkey.line,

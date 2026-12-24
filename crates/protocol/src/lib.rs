@@ -1315,4 +1315,27 @@ pub fn step_up_statement(host_pin: &str, client_id: &str, action_digest: &[u8; 3
     out
 }
 
+/// The name a browser or app gives SSH for a login that also enrolls the
+/// session key `fingerprint` (ov-2148): `user:SHA256:...`, the hash in
+/// base64url.
+///
+/// What an SSH client signs to log in holds this name (RFC 4252 section 7), so
+/// the passkey's one signature commits to the key too. OpenSSH takes what
+/// follows the first `:` as a login "style": it is in the signed data sshd
+/// checks, and no public key login reads it for anything else. sshd keeps the
+/// style of a connection's first attempt, so every attempt on one must give
+/// the same name.
+///
+/// Base64url, because Ubuntu's sshd refuses the signature of a login whose name
+/// has a `/` (likely Debian's SELinux patch, which reads a role there), and
+/// about half of all fingerprints have one.
+pub fn login_name(user: &str, fingerprint: &str) -> String {
+    format!("{user}:{}", fingerprint.replace('+', "-").replace('/', "_"))
+}
+
+/// Whether `name` is some user's [`login_name`] for the key `fingerprint`.
+pub fn login_name_enrolls(name: &str, fingerprint: &str) -> bool {
+    name.split_once(':').is_some_and(|(user, _)| !user.is_empty() && name == login_name(user, fingerprint))
+}
+
 pub mod workflow_config;

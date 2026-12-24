@@ -695,8 +695,8 @@ you load from app.farcooler.com is trusted as much as the runner's own login is.
 Whoever can change that page could have it ask your passkey to add a key. Two
 things make that hard and visible: the runner adds a key from a browser only
 after a passkey prompt that verifies you (a fingerprint, face or PIN, not only a
-touch), either signed over exactly that key, as at They Match, or the sign-in
-that key comes with, taken once; each new device or session key on a runner
+touch) and names exactly that key, whether at They Match or in the sign-in
+the key comes with, taken once; each new device or session key on a runner
 is pushed to the phones on the account that paired it. Deploying the page with
 credentials of its own, behind a person's approval, is the third part, and is
 the owner's to set up (`reports/ov-1948/report.md` has the steps).

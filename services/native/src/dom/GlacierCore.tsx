@@ -216,7 +216,7 @@ function sessions(props: { current: Props }) {
     },
     async linkLogin(arg) {
       await load()
-      const { conn: tunnel, login, hostKey, user, keyA, sessionLine } = JSON.parse(arg) as { conn: number; login: number; hostKey: string; user: string; keyA: string; sessionLine?: string }
+      const { conn: tunnel, login, hostKey, user, keyA, sessionLine, enrolls } = JSON.parse(arg) as { conn: number; login: number; hostKey: string; user: string; keyA: string; sessionLine?: string; enrolls?: string }
       const conn = tunnels.get(tunnel)
       if (!conn) throw new Error('closed')
       if (!hostKey) throw new Error('host_key_unknown')
@@ -232,7 +232,7 @@ function sessions(props: { current: Props }) {
         return bufferOf(answer.signature)
       }
       const { id, runner, workspaces, limits } = await hold(
-        onLost => unlessLate(passkey, () => conn.connected(), assert => connect(conn, hostKey, user, keyA, assert, onLost, undefined, sessionLine, sessionLine ? session : undefined)),
+        onLost => unlessLate(passkey, () => conn.connected(), assert => connect(conn, hostKey, user, keyA, assert, onLost, undefined, sessionLine, sessionLine ? session : undefined, enrolls)),
         () => ({ conn, login: signed }),
       )
       tunnels.delete(tunnel)

@@ -451,7 +451,9 @@ pub fn new_writer_key() -> String {
 /// `host_key`, signing in with the passkey `key_a` through `assert` (one
 /// touch), and start its control session. `session_line` and `session_sign`,
 /// when the page has a session key for this runner, are tried first, with no
-/// touch (ov-1899).
+/// touch (ov-1899). `enrolls` is the line of the session key the page will
+/// enroll if the passkey signs, which that signature then commits to
+/// (ov-2148).
 ///
 /// The connection is watched from the moment it is up (ov-772):
 /// `on_lost(cause, idle_ms)` is called once if the channel goes quiet for
@@ -470,7 +472,9 @@ pub async fn connect(
     writer_key: Option<String>,
     session_line: Option<String>,
     session_sign: Option<Function>,
+    enrolls: Option<String>,
 ) -> Result<WebRunner, JsValue> {
+    let user = crate::ssh::login_name(user, enrolls.as_deref());
     let clock: std::sync::Arc<dyn crate::liveness::Clock> = std::sync::Arc::new(PageClock);
     let link = Link::new(clock.clone(), Liveness::TUNNEL);
     let stream = link.tap(bridge(conn)?);
@@ -524,6 +528,7 @@ pub struct WebLink(std::rc::Rc<crate::ssh::Connection>);
 
 /// Log in to a runner as `connect` does, with the same pin and the same one
 /// touch through `assert`, or none with a session key, and start no session.
+/// `enrolls` is `connect`'s.
 #[wasm_bindgen(js_name = openLink)]
 pub async fn open_link(
     conn: JsValue,
@@ -533,7 +538,9 @@ pub async fn open_link(
     assert: Function,
     session_line: Option<String>,
     session_sign: Option<Function>,
+    enrolls: Option<String>,
 ) -> Result<WebLink, JsValue> {
+    let user = crate::ssh::login_name(user, enrolls.as_deref());
     let signer = PasskeySigner(JsAuthenticator(assert));
     let session = session_login(session_line, session_sign);
     let connection = handshake::log_in(std::sync::Arc::new(PageClock), handshake::HANDSHAKE, bridge(conn)?, &host_key, &user, session, &key_a, signer)
@@ -588,7 +595,8 @@ impl WebRunner {
     /// Enroll `line` as this browser's session key, in place of `replaces`:
     /// `{fingerprint, expiresAt}`. Signed by the passkey on `key_a`'s line,
     /// the person verified (ov-1948): by `login`, the assertion that signed
-    /// this connection in, when it verified the person (ov-1968), and else
+    /// this connection in, when it verified the person (ov-1968) and named
+    /// this key (`connect`'s `enrolls`, ov-2148), and else
     /// through `assert`, a second prompt. The runner takes a key no other way.
     /// `notify_key` is this browser's notice key (ov-1926), or empty.
     #[wasm_bindgen(js_name = enrollSessionKey)]

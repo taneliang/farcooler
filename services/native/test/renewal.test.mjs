@@ -19,7 +19,7 @@ import { isReminder, Reminders } from '../src/notices/reminders.ts'
 import { connectRunner } from '../src/runner/link.ts'
 import { remoteSource } from '../src/runner/remote.ts'
 import { makePasskey, sessionKey } from '../src/signin/device.ts'
-import { fingerprintOf } from '../src/signin/fingerprint.ts'
+import { fingerprintOf, loginName } from '../src/signin/fingerprint.ts'
 import { fromB64, toB64 } from '../src/signin/webauthn.ts'
 import { pushWorker } from '../../web/src/web-push-worker.ts'
 import { iphone, phone as android } from './phone.mjs'
@@ -35,9 +35,9 @@ const LIMITS = { images: true, files: true, each: 16, total: 50 }
 const RP = 'app.canary.farcooler.com'
 const string = bytes => [0, 0, bytes.length >> 8, bytes.length & 255, ...bytes]
 /// What an SSH client signs to log in as `me` with the key of `line` (bridge-signers.ts `isLogin`), base64.
-const loginFor = line => {
+const loginFor = (line, enrolls) => {
   const [kind, blob] = line.split(' ')
-  return toB64(Uint8Array.from([...string(Buffer.alloc(32, 1)), 50, ...['me', 'ssh-connection', 'publickey'].flatMap(t => string(Buffer.from(t))), 1, ...string(Buffer.from(kind)), ...string(fromB64(blob))]))
+  return toB64(Uint8Array.from([...string(Buffer.alloc(32, 1)), 50, ...[enrolls ? loginName('me', enrolls) : 'me', 'ssh-connection', 'publickey'].flatMap(t => string(Buffer.from(t))), 1, ...string(Buffer.from(kind)), ...string(fromB64(blob))]))
 }
 const settled = async () => { for (let i = 0; i < 20; i += 1) await new Promise(setImmediate) }
 
@@ -112,7 +112,7 @@ async function setup({ device = iphone(), takesSessionKeys = true } = {}) {
       if (name === 'linkClose') { events.push(['close', args.link]); links.delete(args.link) }
       if (name === 'linkLogin') {
         const live = args.sessionLine && args.sessionLine === line.key && line.expiresAt > clock.now
-        const { error } = live ? await host.remote.sessionSign(args.login, loginFor(args.sessionLine)) : await host.remote.passkeySign(args.login, loginFor(args.keyA))
+        const { error } = live ? await host.remote.sessionSign(args.login, loginFor(args.sessionLine, args.enrolls)) : await host.remote.passkeySign(args.login, loginFor(args.keyA, args.enrolls))
         if (error) throw new Error(error === 'declined' ? 'passkey_declined' : error)
         const link = ++next
         links.set(link, live ? 'session' : 'passkey')

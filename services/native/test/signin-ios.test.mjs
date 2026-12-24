@@ -31,7 +31,7 @@ test("an iPhone signs in from the app host's own origin, which the stand-in take
 test('the check with no runner makes what the fixture holds, and stops at client data sshd would refuse', async () => {
   const { origin, sent } = await alone(iphone(), RP, 'fc-test-session')
   assert.equal(origin, `https://${RP}`)
-  assert.deepEqual(sent.device.map(c => c.call), ['passkeyCreate', 'passkeyGet', 'sessionKey', 'signBytes'])
+  assert.deepEqual(sent.device.map(c => c.call), ['passkeyCreate', 'sessionKey', 'passkeyGet', 'signBytes'])
   const reordered = Buffer.from(JSON.stringify({ origin, type: 'webauthn.get', challenge: 'AA' })).toString('base64')
   assert.throws(() => readable({ ...sent.app, client_data_json: reordered }), /as sshd reads it/)
   const unverified = Buffer.from(sent.app.authenticator_data, 'base64')

@@ -26,6 +26,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use farcooler_protocol::login_name;
 use farcooler_protocol::v1::{result, Scope};
 use farcooler_transport::{request, Client};
 use p256::ecdsa::signature::Signer as _;
@@ -44,6 +45,11 @@ fn host() -> &'static str {
 
 /// The client id the line carries.
 const DEVICE: &str = "farcooler-0123456789ab";
+
+/// Session keys a login names, and doesn't. With a `/`, which half of all
+/// fingerprints have and Ubuntu's sshd refuses in a login name as it is.
+const KEY: &str = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+/AAAAAA";
+const OTHER_KEY: &str = "SHA256:BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+/AAAAAA";
 
 /// The authenticatorData flag for user presence, which sshd demands unless
 /// the line says `no-touch-required`, and a Key A line never does.
@@ -82,7 +88,9 @@ async fn a_passkey_logs_in_through_a_real_sshd() {
 /// The login a browser makes after its session key expired, the person
 /// verified, is what the runner takes as that key's replacement's signature
 /// (ov-1968, `step_up::login_proof`): the data russh signs and sshd accepts is
-/// the data the runner reads. A login with only a touch is no such proof.
+/// the data the runner reads. A login with only a touch is no such proof, and
+/// one is proof only for the key its login name gives (ov-2148), which sshd
+/// takes as a style and checks the signature over.
 #[tokio::test]
 async fn a_verified_passkey_login_is_the_proof_the_runner_reads() {
     use farcooler_daemon::step_up::login_proof;
@@ -94,7 +102,7 @@ async fn a_verified_passkey_login_is_the_proof_the_runner_reads() {
     for (tamper, proves) in [(Tamper::Verified, true), (Tamper::None, false)] {
         let mut session = connect(&runner).await;
         let mut signer = passkey.signer(tamper);
-        let auth = session.authenticate_publickey_with(user(), passkey.public_key(), None, &mut signer).await.expect("the auth exchange");
+        let auth = session.authenticate_publickey_with(login_name(&user(), KEY), passkey.public_key(), None, &mut signer).await.expect("the auth exchange");
         assert!(auth.success(), "sshd refused the {tamper:?} passkey: {auth:?}");
         let (authenticator_data, client_data_json, signature) = signer.made.lock().unwrap().take().expect("an assertion");
         let proof = StepUp {
@@ -104,7 +112,8 @@ async fn a_verified_passkey_login_is_the_proof_the_runner_reads() {
             signature: signature.into(),
             ..Default::default()
         };
-        let read = login_proof(&point, &proof, host(), &[format!("https://{}", host())]);
+        assert!(login_proof(&point, &proof, OTHER_KEY, host(), &[format!("https://{}", host())]).is_err(), "a {tamper:?} login, for a key it doesn't name");
+        let read = login_proof(&point, &proof, KEY, host(), &[format!("https://{}", host())]);
         assert_eq!(read.is_ok(), proves, "a {tamper:?} login: {read:?}");
         if let Ok(session_id) = read {
             assert_eq!(session_id.len(), 32, "the session id of a SHA-256 key exchange");
@@ -126,7 +135,7 @@ async fn an_android_apps_passkey_login_passes_sshd_and_the_runner_reads_it_only_
     let runner = real_sshd::start_with(Some(&passkey.public_line()), DEVICE, Scope::Control).await;
     let mut session = connect(&runner).await;
     let mut signer = passkey.signer(Tamper::Android);
-    let auth = session.authenticate_publickey_with(user(), passkey.public_key(), None, &mut signer).await.expect("the auth exchange");
+    let auth = session.authenticate_publickey_with(login_name(&user(), KEY), passkey.public_key(), None, &mut signer).await.expect("the auth exchange");
     assert!(auth.success(), "sshd refused the Android app's passkey: {auth:?}");
     let (authenticator_data, client_data_json, signature) = signer.made.lock().unwrap().take().expect("an assertion");
     let proof = StepUp {
@@ -137,8 +146,8 @@ async fn an_android_apps_passkey_login_passes_sshd_and_the_runner_reads_it_only_
         ..Default::default()
     };
     let page = format!("https://{}", host());
-    assert!(login_proof(&point, &proof, host(), &[page.clone(), android_origin()]).is_ok(), "a listed app's login");
-    assert!(login_proof(&point, &proof, host(), &[page]).is_err(), "an app the host doesn't list");
+    assert!(login_proof(&point, &proof, KEY, host(), &[page.clone(), android_origin()]).is_ok(), "a listed app's login");
+    assert!(login_proof(&point, &proof, KEY, host(), &[page]).is_err(), "an app the host doesn't list");
 }
 
 /// The same assertion with one bit of `s` flipped is refused: sshd verifies

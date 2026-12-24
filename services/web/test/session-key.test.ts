@@ -42,7 +42,7 @@ function setup({ takes = true } = {}) {
     return { uv: !!verify && authenticator.verifies } as unknown as Signed
   }
   const enrollment = { before: async () => {} }
-  const connect = async (assert: (c: Uint8Array) => Promise<Signed>, sessionKey?: SessionSigner) => {
+  const connect = async (assert: (c: Uint8Array) => Promise<Signed>, sessionKey?: SessionSigner, enrolls?: string) => {
     const { line, sign } = sessionKey ?? {}
     const login = crypto.getRandomValues(new Uint8Array(32))
     let byPasskey = true
@@ -63,6 +63,8 @@ function setup({ takes = true } = {}) {
           const signed = (await signWith(new Uint8Array([asks.length]))) as unknown as { uv?: boolean }
           if (!signed.uv) throw new Error('step_up_failed')
         }
+        // The login stands only for the key it named (ov-2148).
+        expect(asked).toBe(enrolls)
         await enrollment.before()
         expect(label).toBe('Chrome on Mac')
         asks.push({ line: asked, replaces, notifyKey })
@@ -259,7 +261,7 @@ describe('a session key', () => {
     await s.keys.signIn(s.holder, target, s.touch, connect)
     await new Promise(done => setTimeout(done, 20))
     expect(s.asks.length).toBe(1)
-    expect(s.kept.get('r1')!.fingerprint).toBe('key-1')
+    expect(s.kept.get('r1')!.fingerprint).toBe('key-2')
   })
 
   it('made while signing out is not kept', async () => {

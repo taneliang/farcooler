@@ -5,6 +5,12 @@ import { sha256 } from '@noble/hashes/sha2.js'
 
 import { fromB64, toB64 } from './webauthn'
 
+/// The name an SSH login gives when it also enrolls the session key of `line`
+/// (ov-2148): crates/protocol `login_name`, its hash in base64url since some
+/// sshds cut a name at a `/`. The passkey signs the name, so it signs for that
+/// key and no other.
+export const loginName = (user: string, line: string): string => `${user}:${fingerprintOf(line).replaceAll('+', '-').replaceAll('/', '_')}`
+
 export function fingerprintOf(line: string): string {
   try {
     const blob = fromB64(line.trim().split(/\s+/)[1] ?? '')

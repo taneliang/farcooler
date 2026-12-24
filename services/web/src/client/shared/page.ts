@@ -28,6 +28,8 @@ export interface SignIn {
   assert: (challenge: Uint8Array) => Promise<Signed>
   /// This browser's session key for the runner, tried before `assert`.
   sessionKey?: SessionSigner
+  /// The line of the session key `assert`'s signature will enroll, which the login names (ov-2148).
+  enrolls?: string
   onLost: (cause: string, idleMs: number) => void
   writerKey?: string
   /// No click is behind it.
@@ -198,11 +200,11 @@ export class SharedConn implements RunnerConn {
 
   /// Sign in, unless a tab has already, then run this tab's own session on
   /// the login.
-  async signIn(key: LinkKey, { assert, sessionKey, onLost, writerKey, automatic }: SignIn): Promise<WebRunner> {
+  async signIn(key: LinkKey, { assert, sessionKey, enrolls, onLost, writerKey, automatic }: SignIn): Promise<WebRunner> {
     this.assert = assert
     this.sessionKey = sessionKey
     try {
-      const link = await this.calls.call<string>('login', { link: this.link, key, automatic, sessionLine: sessionKey?.line })
+      const link = await this.calls.call<string>('login', { link: this.link, key, automatic, sessionLine: sessionKey?.line, enrolls })
       if (link !== this.link) {
         const mine = this.link
         this.link = link
@@ -380,7 +382,7 @@ export class Sharing {
 /// Sign in to a runner over `conn`, whichever kind it is.
 export async function signInOver(conn: RunnerConn, key: LinkKey, on: SignIn): Promise<WebRunner> {
   if (conn instanceof SharedConn) return await conn.signIn(key, on)
-  const { sessionKey, onLost, writerKey } = on
+  const { sessionKey, enrolls, onLost, writerKey } = on
   // Why a prompt failed, for the runner's log when this connection closes.
   const asking = async (challenge: Uint8Array) => {
     try {
@@ -392,7 +394,7 @@ export async function signInOver(conn: RunnerConn, key: LinkKey, on: SignIn): Pr
       throw e
     }
   }
-  return await unlessLate(asking, () => conn.connected(), assert => connect(conn, key.hostKey, key.user, key.keyLine, assert, onLost, writerKey, sessionKey?.line, sessionKey?.sign))
+  return await unlessLate(asking, () => conn.connected(), assert => connect(conn, key.hostKey, key.user, key.keyLine, assert, onLost, writerKey, sessionKey?.line, sessionKey?.sign, enrolls))
 }
 
 /// How long looking for a shared login may take before the page says so.
