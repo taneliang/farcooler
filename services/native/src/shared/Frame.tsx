@@ -12,6 +12,9 @@
 ///   what is typed, opened and scrolled to stays. The conversation is made
 ///   the first time it shows, and is then kept while a phone shows the page.
 ///
+/// On iOS and Android the page holds the system's own bars, and undocked the
+/// orchestrator is laid in the room they leave (`over`, ov-2091).
+///
 /// What is in each box is the platform's: the web hands in its sidebar, tab
 /// bar and pane, drawn by shell.css and pane.css; the app its own
 /// (screens/AppNav.tsx, screens/NativeOrchestrator.tsx).
@@ -42,6 +45,8 @@ const useNativeLayout = (): Layout => {
 /// The window's layout. It changes only at an edge between two, not with each pixel.
 export const useLayout: () => Layout = WEB ? useWebLayout : useNativeLayout
 
+export interface Room { left: number; top: number; width: number; height: number }
+
 export interface FrameProps {
   layout: Layout
   /// What the app's boxes leave to the system at their sides; the web's stylesheets do that themselves.
@@ -53,6 +58,10 @@ export interface FrameProps {
   page: ReactNode
   /// The orchestrator; null when there is none to draw.
   pane: ReactNode
+  /// Where the system's own bars are in the page (the app's, ov-2091), the room they leave: the orchestrator is laid over
+  /// the page there, and the page stays, with its bars. Its box starts at the page's top, so what is in it leaves `top`
+  /// itself, and a touch above it is the header's.
+  over?: Room | null
   /// What stands at the edge for a folded pane.
   rail?: ReactNode
   /// The page's and the pane's names, for a screen reader.
@@ -66,20 +75,22 @@ export interface FrameProps {
 }
 
 export function Frame(props: FrameProps): ReactNode {
-  const { layout, edges, mode, words } = props
+  const { layout, edges, mode, words, over } = props
   const t = useTheme()
   const made = useRef(false)
   if (mode !== 'hidden' && mode !== 'collapsed') made.current = true
   const foot = layout.nav === 'tabs'
   const whole = mode === 'takeover'
   const docked = mode === 'docked'
+  const first = docked && edges?.paneFirst
+  const line = first ? { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border } : { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }
   const box = (style: object, web: Web): object => WEB ? { ...look(undefined, web), style: [{ $$css: true, c: web.c }, style] } : { style, testID: web.c?.split(' ')[0] }
   return (
     <View ref={props.frameRef} {...box({ ...(foot ? boxes.column : boxes.row), ...(WEB ? {} : { flex: 1, backgroundColor: t.bgPanel }) }, { c: 'g-shell g-rn', data: props.data })}>
       {props.before}
       {foot ? null : props.nav}
-      <View {...box({ ...boxes.row, ...boxes.fill }, { c: 'g-panel' })}>
-        <View {...box(whole ? boxes.gone : { ...boxes.column, ...boxes.fill, ...(edges && { paddingLeft: edges.page.left, paddingRight: edges.page.right, paddingBottom: edges.page.bottom }) },
+      <View {...box({ ...boxes.row, ...boxes.fill, ...(first && { flexDirection: 'row-reverse' }) }, { c: 'g-panel' })}>
+        <View {...box(whole && !over ? boxes.gone : { ...boxes.column, ...boxes.fill, ...(edges && { paddingLeft: edges.page.left, paddingRight: edges.page.right, paddingBottom: edges.page.bottom }) },
           { c: 'g-page', role: 'main', nativeID: 'g-page', 'aria-label': words.page, data: { region: 'page' } })}>
           {props.page}
         </View>
@@ -89,10 +100,10 @@ export function Frame(props: FrameProps): ReactNode {
           </View>
         )}
         {props.pane && made.current && mode !== 'collapsed' && (
-          <View {...box(mode === 'hidden' ? boxes.gone : whole ? { ...boxes.column, ...boxes.fill }
-            : { ...boxes.column, ...(docked ? { width: (layout.dock ?? 0) + (edges?.pane.grow ?? 0), flexShrink: 0 } : {}), ...(WEB ? {} : { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }) },
+          <View {...box(mode === 'hidden' ? boxes.gone : whole && over ? { ...boxes.column, position: 'absolute', top: 0, left: over.left, width: over.width, height: over.top + over.height } : whole ? { ...boxes.column, ...boxes.fill }
+            : { ...boxes.column, ...(docked ? { width: (layout.dock ?? 0) + (edges?.pane.grow ?? 0), flexShrink: 0 } : {}), ...(WEB ? {} : line) },
           { c: 'g-pane', role: 'complementary', 'aria-label': words.pane, data: { mode, region: 'pane', sheet: mode === 'overlay' ? 'true' : undefined } })}
-          accessibilityLabel={WEB ? undefined : words.pane}>
+          accessibilityLabel={WEB ? undefined : words.pane} pointerEvents={whole && over ? 'box-none' : undefined}>
             {props.pane}
           </View>
         )}

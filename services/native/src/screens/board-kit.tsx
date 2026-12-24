@@ -2,16 +2,22 @@
 /// way for the shared screen (shared/Board.tsx). The list is a FlatList with
 /// the group heads sticky; the tabs are a segmented control. A touch drives
 /// it, so the list has no keyboard row.
+///
+/// On iOS the list starts at the page's top, under the header, so that the large
+/// title shrinks over it (ov-2091): the tabs are its first row, and the group
+/// heads stick below the header (sticky.ios.tsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { FlatList, Pressable, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { FlatList, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { BoardLine } from '@farcooler/glacier-core/select/board'
 import type { BoardKit, BoardListProps } from '../shared/Board'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
+import { useCovered } from './header'
 import { FIRST_ROWS, viewsFor } from './list-window'
 import { Glyph, Loading } from './needs-kit'
+import { StickyHead } from './sticky'
 
 /// Asks for the next page within a screen of the last row, or while the rows don't fill the view: asked again as each
 /// page arrives, since one may add no row and then the list never scrolls. `total` is the rows' height, `rows` them.
@@ -24,6 +30,7 @@ export function useNearEnd(total: () => number, rows: unknown, onNearEnd: (() =>
   useEffect(look, [look, rows])
   return {
     look,
+    scrolled: () => view.current.top,
     onLayout: ({ nativeEvent }: LayoutChangeEvent): void => { view.current.height = nativeEvent.layout.height; look() },
     onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>): void => {
       view.current = { top: nativeEvent.contentOffset.y, height: nativeEvent.layoutMeasurement.height }
@@ -32,14 +39,19 @@ export function useNearEnd(total: () => number, rows: unknown, onNearEnd: (() =>
   }
 }
 
+/// How much of the list is under the header: some on iOS alone.
+const useOver = Platform.OS === 'ios' ? useCovered : () => 0
+
 function List(props: BoardListProps): ReactNode {
-  const { lines, heads, row, headHeight, onNearEnd, nextPage } = props
+  const { lines, heads, row, headHeight, onNearEnd, nextPage, head } = props
+  // How tall what is over the rows is, which every row's place counts from.
+  const [above, setAbove] = useState(0)
   // Every height is known, so nothing is measured: a jump down a long board draws where it lands.
   const tops = useMemo(() => {
-    const at = [0]
+    const at = [head ? above : 0]
     for (const line of lines) at.push(at[at.length - 1] + (line.startsWith('head:') ? headHeight : props.rowHeight))
     return at
-  }, [lines, headHeight, props.rowHeight])
+  }, [lines, headHeight, props.rowHeight, head ? above : 0])
   const layout = useCallback((_: unknown, index: number) => ({ index, offset: tops[index], length: (tops[index + 1] ?? tops[index]) - tops[index] }), [tops])
   const near = useNearEnd(useCallback(() => tops[lines.length], [tops, lines]), lines, onNearEnd, nextPage)
   // A taller list keeps fewer views of rows, so the rows made at once stay few (list-window.ts).
@@ -47,9 +59,16 @@ function List(props: BoardListProps): ReactNode {
   const views = viewsFor(height, Math.min(props.rowHeight, headHeight))
   const onLayout = (e: LayoutChangeEvent): void => { setHeight(e.nativeEvent.layout.height); near.onLayout(e) }
   const renderItem = useCallback(({ index }: { index: number }) => <View style={{ height: layout(null, index).length }}>{row(index, false)}</View>, [layout, row])
+  // Another tab's rows, with this list kept: from their top, unless the tabs are in view, as they are when one is pressed.
+  const list = useRef<FlatList<BoardLine>>(null)
+  const covered = useRef(0)
+  covered.current = useOver()
+  const { scrolled } = near
+  useEffect(() => { if (head && scrolled() > 0) list.current?.scrollToOffset({ offset: -covered.current, animated: false }) }, [props.tab])
   return (
-    <FlatList testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={heads as number[]}
-      initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll} />
+    <FlatList ref={list} testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={heads as number[]}
+      initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
+      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} contentInsetAdjustmentBehavior="automatic" scrollToOverflowEnabled StickyHeaderComponent={StickyHead} />
   )
 }
 
@@ -72,8 +91,9 @@ function Tabs({ label, items, value, onChange }: ComponentProps<BoardKit['Tabs']
 
 export const boardKit: BoardKit = {
   List, Tabs, Glyph,
-  // Over the list, as the empty note is.
-  Loading: ({ label }) => <View style={styles.over}><Loading label={label} /></View>,
+  headScrolls: Platform.OS === 'ios',
+  // Over the list, as the empty note is. The tabs under it can still be pressed.
+  Loading: ({ label }) => <View pointerEvents="none" style={styles.over}><Loading label={label} /></View>,
 }
 
 const styles = StyleSheet.create({

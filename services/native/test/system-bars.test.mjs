@@ -1,0 +1,170 @@
+// The tab bar and the headers are the system's own (ov-2091): what the app asks
+// of each system's, on which device, and that every tab and header has a name
+// for VoiceOver and TalkBack. No device here: that the bars look as they should
+// is for one to show (reports/ov-2091).
+
+import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { placeOf, PAGE_TABS, ROOTS, TABS, tabOf, tabsFor, tabTitles } from '../src/wiring/tab-names.ts'
+import { TAB_ICONS } from '../src/shared/icons.ts'
+import { load } from './load.mjs'
+
+const app = resolve(import.meta.dirname, '..')
+const read = file => readFileSync(join(app, file), 'utf8')
+
+const glue = fileURLToPath(new URL('../.fc-web/farcooler_web.js', import.meta.url))
+const core = existsSync(glue)
+/// The app's own words, from the core.
+async function wordsOf() {
+  const mod = await import(glue)
+  const { default: wasm } = await import(new URL('../.fc-web/bytes.js', import.meta.url))
+  await mod.default({ module_or_path: Buffer.from(wasm, 'base64') })
+  return JSON.parse(mod.glacierWords())
+}
+const plain = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, more: 'More', tabBar: 'Screens', orchestrator: 'Orchestrator' }
+
+test('five tabs at most, and Plan is not one', () => {
+  assert.deepEqual(tabsFor(false, true), ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'])
+  assert.deepEqual(Object.keys(TABS), tabsFor(false, true))
+  // Docked, the orchestrator has no tab where one can go. Android's stay, unseen (ov-2120).
+  assert.deepEqual(tabsFor(true, true), PAGE_TABS)
+  assert.deepEqual(tabsFor(true, false), tabsFor(false, false))
+  for (const [tab, { nav }] of Object.entries(TABS)) assert.equal(tabOf(nav), tab)
+  // The web's bar at the foot has the same five, with Plan the first thing in More.
+  const bar = readFileSync(resolve(app, '../web/src/client/glacier/shell/TabBar.tsx'), 'utf8')
+  assert.deepEqual([...bar.match(/PHONE_TABS[^\n]*freeze\(\[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map(m => m[1]), ['needs', 'board', 'home', 'landings'])
+  const more = readFileSync(resolve(app, '../web/src/client/glacier/shell/MoreSheet.tsx'), 'utf8')
+  assert.match(more.match(/<SidebarItem[^>]*>/)[0], /words\.screens\.plan/)
+})
+
+test('each tab has a name, in the core\'s words, which VoiceOver and TalkBack read', { skip: !core && 'no .fc-web (scripts/core-module.mjs)' }, async () => {
+  const titles = tabTitles(await wordsOf())
+  assert.deepEqual(titles, { Orchestrator: 'Home', NeedsTab: 'Needs you', BoardTab: 'Board', LandingsTab: 'Landings', MoreTab: 'More' })
+})
+
+const Tab = { Navigator: 'Tab.Navigator', Screen: 'Tab.Screen' }
+const stack = name => ({ Navigator: `${name}.Navigator`, Screen: `${name}.Screen` })
+/// The tabs as a device on that system is asked for them.
+function tabsOn(OS, { isPad = false, docked = false, ours = false, count = 3 } = {}) {
+  const { AppTabs } = load('src/wiring/tabs.tsx', {
+    'react-native': { Platform: { OS, isPad }, StyleSheet: { create: styles => styles }, View: 'View' },
+    '@react-navigation/elements': { useHeaderHeight: () => 88 },
+    '@react-navigation/native-stack': { createNativeStackNavigator: () => stack('Conversation') },
+    'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
+    '@farcooler/glacier-core/select/hooks': { useSelector: () => count },
+    '../icons/tabs': { tabBarIcon: tab => `icon ${tab}` },
+    '../screens/header': { HEADER: { system: OS }, headerOf: screen => ({ header: screen }) },
+    '../shared/theme': { useTheme: () => ({ accentText: 'accentText', accentSoft: 'accentSoft', textMuted: 'textMuted', bgCard: 'bgCard' }) },
+    './place': { TABS_CAN_GO: OS === 'ios' }, './stack': { Stack: stack('Stack') }, './tab-names': { ROOTS, TABS, tabsFor, tabTitles },
+    './tab-navigator': { createTabNavigator: () => Tab },
+  })
+  const { type, props } = AppTabs({ words: plain, docked, ours, pages: { NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings', MoreTab: 'more' }, pageLayout: 'layout', onRoom() {}, onPress() {} })
+  assert.equal(type, Tab.Navigator)
+  return { options: props.screenOptions, first: props.initialRouteName, tabs: props.children }
+}
+
+test('iOS\'s tab bar is the system\'s, in its own material, with an icon and a name for each tab', () => {
+  const { options, first, tabs } = tabsOn('ios')
+  assert.equal(first, 'Orchestrator')
+  assert.equal(options.tabBarControllerMode, 'tabBar')
+  // A color of ours there turns the system's glass off.
+  assert.deepEqual([options.tabBarStyle, options.tabBarBlurEffect], [undefined, 'systemDefault'])
+  assert.equal(options.headerShown, false, 'the header is the page\'s own stack\'s')
+  assert.deepEqual(tabs.map(tab => [tab.props.name, tab.props.options.title, tab.props.options.tabBarIcon]), [
+    ['Orchestrator', 'Home', 'icon home'], ['NeedsTab', 'Needs you', 'icon needs'], ['BoardTab', 'Board', 'icon board'], ['LandingsTab', 'Landings', 'icon landings'], ['MoreTab', 'More', 'icon more'],
+  ])
+  // Its badge is read after its name.
+  assert.deepEqual(tabs.map(tab => tab.props.options.tabBarBadge), [undefined, 3, undefined, undefined, undefined])
+  assert.equal(tabsOn('ios', { count: 0 }).tabs[1].props.options.tabBarBadge, undefined)
+  for (const tab of tabs) assert.ok(TAB_ICONS[TABS[tab.props.name].icon], `${tab.props.name}'s icon is on the list`)
+})
+
+test('an iPad has the system\'s top bar and sidebar, and no tab for the docked orchestrator', () => {
+  const { options, first, tabs } = tabsOn('ios', { isPad: true, docked: true })
+  assert.equal(options.tabBarControllerMode, 'tabSidebar')
+  assert.equal(first, 'NeedsTab')
+  assert.deepEqual(tabs.map(tab => tab.props.name), PAGE_TABS)
+})
+
+test('Android has Material\'s navigation bar, hidden with its tabs in place where our rail is', () => {
+  const phone = tabsOn('android'), tablet = tabsOn('android', { docked: true, ours: true })
+  assert.deepEqual(phone.options.tabBarStyle, { backgroundColor: 'bgCard', display: 'flex' })
+  assert.deepEqual([phone.options.tabBarLabelVisibilityMode, phone.options.tabBarActiveIndicatorColor], ['labeled', 'accentSoft'])
+  assert.equal(tablet.options.tabBarStyle.display, 'none')
+  assert.deepEqual(tablet.tabs.map(tab => tab.props.name), phone.tabs.map(tab => tab.props.name))
+  assert.equal(tablet.first, 'NeedsTab')
+})
+
+test('Android\'s Back shows what is behind the app under the finger, once it would leave the app', () => {
+  assert.equal(JSON.parse(read('app.json')).expo.android.predictiveBackGestureEnabled, true)
+  // The one name the native half finds by itself, which R8 would change, and which React Native could.
+  for (const file of ['modules/fc-device/android/src/main/java/dev/farcooler/device/FcDeviceModule.kt', 'modules/fc-device/android/consumer-rules.pro', 'node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/ReactActivity.java']) {
+    assert.match(read(file), /mBackPressedCallback/, file)
+  }
+})
+
+test('the first page of each tab has a large title on iOS, and what opens from it a small one', () => {
+  const on = (OS, Version) => load('src/screens/header.tsx', { 'react-native': { Platform: { OS, Version }, StyleSheet: { create: styles => styles } } })
+  const ios = on('ios', '26.2'), android = on('android', 36)
+  for (const page of Object.values(ROOTS)) {
+    assert.deepEqual(ios.headerOf(page), { ...ios.HEADER, headerLargeTitleEnabled: true }, page)
+    // It shrinks only over a scroll view that starts under it.
+    assert.ok(ios.SCROLLS.has(page), page)
+    assert.deepEqual(android.headerOf(page), android.HEADER, page)
+  }
+  for (const page of ['Ticket', 'Runner', 'Account', 'Device']) assert.deepEqual(ios.headerOf(page), ios.HEADER, page)
+  assert.match(read('src/wiring/tabs.tsx'), /screenOptions=\{\(\{ route \}\) => headerOf\(route\.name\)\}/)
+})
+
+test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/core-module.mjs)' }, async () => {
+  const words = await wordsOf()
+  const wired = { loaded: { words }, runner: {}, connection: {}, frame: { layout: {}, dock: null }, opening: {}, place: {}, question: {}, boardTab: [] }
+  const titles = {}
+  for (const file of readdirSync(join(app, 'src/wiring/screens'))) {
+    const made = load(`src/wiring/screens/${file}`, {
+      '../stack': { Stack: stack('Stack') }, react: { useState() {}, useMemo() {} },
+      '../../test-setup': { testSetup: { screens: [{ name: 'Core', title: 'The core' }] } },
+    })
+    const make = Object.entries(made).find(([name]) => /Screens?$/.test(name))[1]
+    for (const { props } of [make(wired, {})].flat()) titles[props.name] = props.options.title
+  }
+  assert.deepEqual(titles, {
+    Account: 'Account', Board: words.screens.board, Core: 'The core', Home: words.more, Landings: words.screens.landings, Needs: words.needs.title, Runner: 'The runner',
+    // The ticket's own, once it has been read.
+    Ticket: 'Ticket',
+  })
+  assert.match(read('src/App.tsx'), /name="Device" component=\{ThisDevice\} options=\{\{ title: 'This device' \}\}/)
+  // And the orchestrator's: the system's on its tab, and ours where it is docked, which says it is a header.
+  assert.equal(words.orchestrator.length > 0, true)
+  assert.match(read('src/wiring/tabs.tsx'), /title: words\.orchestrator/)
+  assert.match(read('src/wiring/pane.tsx'), /accessibilityRole="header">\{title\}/)
+})
+
+test('our own rail says each tab\'s name, how many wait, and which is chosen', () => {
+  const native = { StyleSheet: { create: styles => styles, hairlineWidth: 1 }, View: 'View', Pressable: 'Pressable' }
+  const { AppNav } = load('src/screens/AppNav.tsx', {
+    'react-native': native, 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
+    '@farcooler/glacier-core/select/layout': { NAV_WIDTH: { rail: 72, full: 232 } }, '../shared/icons': { TAB_ICONS }, '../shared/theme': { useTheme: () => ({ type: {}, radius: {} }) },
+  })
+  const titles = tabTitles(plain)
+  const items = PAGE_TABS.map(tab => ({ id: TABS[tab].nav, icon: TABS[tab].icon, label: titles[tab], ...(tab === 'NeedsTab' && { count: 3 }) }))
+  const { props } = AppNav({ items, current: 'Board', nav: 'rail', label: plain.tabBar, onGo() {} })
+  assert.deepEqual([props.accessibilityRole, props.accessibilityLabel], ['tablist', 'Screens'])
+  assert.deepEqual(props.children.map(({ props }) => [props.accessibilityRole, props.accessibilityLabel, props.accessibilityState.selected]), [
+    ['tab', 'Needs you, 3', false], ['tab', 'Board', true], ['tab', 'Landings', false], ['tab', 'More', false],
+  ])
+})
+
+test('where the app is, by the navigator\'s own state', () => {
+  const at = (tab, ...pages) => ({ index: 0, routes: [{ name: tab, ...(pages.length && { state: { routes: pages.map(name => ({ name })) } }) }] })
+  assert.equal(placeOf(undefined), null)
+  assert.deepEqual(placeOf(at('Orchestrator', 'Conversation')), { tab: 'Orchestrator', page: 'Orchestrator', root: true })
+  assert.deepEqual(placeOf(at('BoardTab')), { tab: 'BoardTab', page: 'Board', root: true })
+  assert.deepEqual(placeOf(at('BoardTab', 'Board', 'Ticket')), { tab: 'BoardTab', page: 'Ticket', root: false })
+  // Asked for a page before the tab has drawn.
+  assert.deepEqual(placeOf({ index: 0, routes: [{ name: 'LandingsTab', params: { screen: 'Ticket' } }] }), { tab: 'LandingsTab', page: 'Ticket', root: false })
+})

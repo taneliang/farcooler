@@ -72,7 +72,7 @@ final class FrameTests: XCTestCase {
     }
   }
 
-  /// The system's own tab bar around the app's orchestrator (ov-2088, src/test-setup/TabFrame.tsx): another tab and back
+  /// The app's tabs (ov-2091, src/wiring/tabs.tsx) in the system's own bar, around the orchestrator: another tab and back
   /// leaves the line being read where it was, and a turn, which moves the bar or docks the pane, near it.
   func testTabsKeepThePlace() throws {
     open("tabs")
@@ -218,7 +218,7 @@ final class FrameTests: XCTestCase {
     for _ in 1...3 {
       step("launch \(screen)")
       app.launch()
-      if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "nav-Needs").waitForExistence(timeout: seconds) {
+      if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "g-page").waitForExistence(timeout: seconds) {
         // `thread` says what is there in its place if it never comes.
         if ["orchestrator", "tabs"].contains(screen) {
           step("read the thread, once it is there")

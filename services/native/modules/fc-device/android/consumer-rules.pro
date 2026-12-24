@@ -7,3 +7,8 @@
 -keep class androidx.credentials.playservices.** {
   *;
 }
+
+# FcDeviceModule's backLeaves finds this field by its name (ov-2091).
+-keepclassmembers class com.facebook.react.ReactActivity {
+  androidx.activity.OnBackPressedCallback mBackPressedCallback;
+}

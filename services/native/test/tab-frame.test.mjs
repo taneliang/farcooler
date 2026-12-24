@@ -1,7 +1,8 @@
-// The tab bar check's frame (src/test-setup/TabFrame.tsx) keeps the pane when an
-// Android phone turns, and keeps its message box out from under the system's bar
+// The app's tabs (src/wiring/shell.tsx, ov-2091) keep the orchestrator when an
+// Android phone turns, and keep its message box out from under the system's bar
 // on a tablet (ov-2120). Those are what native.yml's first run on an emulator
-// found. On both systems the pane fills the room between the clock and the bar,
+// found, in ov-2088's check of a tab bar. Each tab keeps its page, what is typed
+// there and how far it is scrolled. On both systems the pane fills the room between the clock and the bar,
 // and the thread in it is drawn (ov-2121). No device here: the frame and the
 // app's own pane run in Chrome, over a stand-in for the system's tabs with that
 // system's rules. What a device does is native.yml's run.
@@ -23,14 +24,24 @@ const TABLET = { width: 800, height: 1280, insets: { top: 24, right: 0, bottom: 
 const TABLET_TURNED = { width: 1280, height: 800, insets: { top: 24, right: 0, bottom: 48, left: 0 } }
 const IPHONE = { width: 402, height: 874, insets: { top: 62, right: 0, bottom: 34, left: 0 } }
 const IPHONE_TURNED = { width: 874, height: 402, insets: { top: 0, right: 62, bottom: 20, left: 62 } }
+const DUO = { width: 669, height: 951, insets: { top: 0, right: 84, bottom: 21, left: 0 } }
+/// An open foldable: docked, with the tabs at the foot.
+const FOLD = { width: 673, height: 841, insets: { top: 24, right: 0, bottom: 24, left: 0 } }
+const page = [{ type: 'to a page', into: 'Needs' }, { scroll: 'Needs', to: 700 }]
 const ANDROID = [
-  { first: PHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-Board' }, { tap: 'bar-Orchestrator' }, { turn: PHONE_TURNED }, { turn: PHONE }] },
-  { first: PHONE, steps: [{ type: 'half a thought' }, { turn: PHONE_TURNED }, { tap: 'nav-Board' }, { turn: PHONE }] },
+  { first: PHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' }, { turn: PHONE_TURNED }, { turn: PHONE }] },
+  { first: PHONE, steps: [{ type: 'half a thought' }, { turn: PHONE_TURNED }, { tap: 'nav-Board' }, { back: true }, { back: true }, { tap: 'nav-Board' }, { turn: PHONE }] },
   { first: TABLET, steps: [{ type: 'half a thought' }, { tap: 'nav-Board' }, { turn: TABLET_TURNED }, { turn: TABLET }] },
+  { first: FOLD, steps: [{ type: 'half a thought' }, { tap: 'nav-Board' }, { turn: PHONE }, { turn: FOLD }] },
 ]
 const IOS = [
-  { first: IPHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-Board' }, { tap: 'bar-Orchestrator' }, { turn: IPHONE_TURNED }, { turn: IPHONE }] },
+  { first: IPHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' }, { turn: IPHONE_TURNED }, { turn: IPHONE }] },
+  { first: IPHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-NeedsTab' }, ...page, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' }, { turn: IPHONE_TURNED }, { turn: IPHONE }] },
+  { first: IPHONE, steps: [{ type: 'half a thought' }, { ticket: 't-1' }, { tap: 'bar-Orchestrator' }, { tap: 'bar-BoardTab' }] },
+  { first: DUO, steps: [{ type: 'half a thought' }, { ticket: 't-1' }] },
 ]
+/// How tall each system's header is there, the clock's strip included, and the docked orchestrator's own under the clock.
+const HEADER = { android: 88, ios: 100 }, HEAD = { android: 64, ios: 44 }
 
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 test('the tabs around the orchestrator, turned and tapped, on each system\'s rules', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
@@ -39,24 +50,43 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   const built = join(scratch, 'export')
   await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/tab-frame/page.tsx', '--dev', 'true'], built, { share: true, env: { ...process.env, EXPO_OVERRIDE_METRO_CONFIG: 'test/tab-frame/metro.config.js' } })
   // A build for release would have the web's name for the system written into it, and page.tsx gives it another: hence `--dev true`.
-  const page = join(built, 'page.html')
   const seenOn = async (os, runs) => {
+    const page = join(built, `${os}.html`)
     writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify({ os, runs }))}</title><body><script src="page.js"></script>`)
     const seen = await openPage(page, { until: heard => heard.find(({ type }) => type === 'ran' || type === 'failed'), seconds: 120 })
     assert.ok(seen.runs, seen.why)
     return seen.runs
   }
-  check(t, 'android', ANDROID, await seenOn('android', ANDROID), [
-    ['Orchestrator', 'Orchestrator', 'Board', 'Orchestrator', 'Needs', 'Orchestrator'],
-    ['Orchestrator', 'Orchestrator', 'Needs', 'Board', 'Board'],
-    ['Needs', 'Needs', 'Board', 'Board', 'Board'],
-  ])
-  check(t, 'ios', IOS, await seenOn('ios', IOS), [
-    ['Orchestrator', 'Orchestrator', 'Board', 'Orchestrator', 'Needs', 'Orchestrator'],
-  ])
+  // Side by side, each in a browser of its own.
+  const [android, ios] = await Promise.all([seenOn('android', ANDROID), seenOn('ios', IOS)])
+  // Docked, the page beside the orchestrator is the tab last chosen.
+  check(t, 'android', ANDROID, android, [
+    ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
+    ['Orchestrator', 'Orchestrator', 'NeedsTab', 'BoardTab', 'NeedsTab', 'NeedsTab', 'BoardTab', 'BoardTab'],
+    ['NeedsTab', 'NeedsTab', 'BoardTab', 'BoardTab', 'BoardTab'],
+    ['NeedsTab', 'NeedsTab', 'BoardTab', 'BoardTab', 'BoardTab'],
+  ], runs => {
+    // Android's Back where the pane is docked: to the first tab, and from that out of the app.
+    assert.deepEqual(runs[1].map(seen => seen.left), [0, 0, 0, 0, 0, 1, 1, 1])
+  })
+  check(t, 'ios', IOS, ios, [
+    ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
+    ['Orchestrator', 'Orchestrator', 'NeedsTab', 'NeedsTab', 'NeedsTab', 'BoardTab', 'NeedsTab', 'NeedsTab', 'NeedsTab'],
+    ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab'],
+    // Beside Needs you, the ticket opens there.
+    ['NeedsTab', 'NeedsTab', 'NeedsTab'],
+  ], runs => {
+    // Another tab and back, then docked and undocked: the page has its words and its place.
+    for (const at of [4, 6, 7, 8]) assert.deepEqual(runs[1][at].kept, ['to a page', 700], `iOS, after step ${at}`)
+    // A ticket opened from the thread is over the Board, and still there after the orchestrator.
+    assert.deepEqual(runs[2].map(seen => seen.page), ['', '', 'Ticket', '', 'Ticket'])
+    assert.deepEqual(runs[3].at(-1).page, 'Ticket')
+    // iPhone Duo's column is at the right: the pane is at the left, and the tabs reach the column's edge.
+    for (const { pane } of runs[3]) assert.deepEqual([pane[0], pane[2]], [0, 280])
+  })
 })
 
-function check(t, os, all, runs, tabs) {
+function check(t, os, all, runs, tabs, then) {
   all.forEach(({ first, steps }, i) => {
     let size = first
     runs[i].forEach((seen, n) => {
@@ -64,25 +94,32 @@ function check(t, os, all, runs, tabs) {
       if (step?.turn) size = step.turn
       const said = `${os} run ${i}, after ${n ? JSON.stringify(step) : 'the first draw'}: ${JSON.stringify(seen)}`
       t.diagnostic(said)
-      const docked = size.width >= 744
+      const docked = size.width >= 744 || size === DUO || size === FOLD
       assert.equal(seen.died, null, said)
       assert.equal(seen.tab, tabs[i][n], said)
       assert.equal(seen.typed, n ? 'half a thought' : '', said)
-      assert.equal(seen.made, 'made 1', said)
+      assert.equal(seen.made, 1, said)
       // Docked, Android's bar is ours, at the side. iOS keeps the system's.
       const ours = docked && os === 'android'
-      assert.deepEqual([seen.bar !== null, seen.rail], [!ours, ours], said)
+      assert.deepEqual([seen.bar !== null, seen.rail !== null], [!ours, ours], said)
+      // Each tab has its name, five at most, and the orchestrator's goes while it is docked.
+      const names = seen.tabs.map(name => name.replace(/, \d+$/, ''))
+      assert.deepEqual(names, [...docked ? [] : ['Home'], 'Needs you', 'Board', 'Landings', 'More'], said)
+      // One header at a time says where this is, and the docked pane's own.
+      assert.equal(seen.header.length, docked ? 2 : 1, said)
+      assert.equal(seen.header.includes('Orchestrator'), docked || seen.tab === 'Orchestrator', said)
       if (!docked && seen.tab !== 'Orchestrator') return assert.equal(seen.box, null, said)
       // All of the box is inside the system's edges, and over none of the bar.
-      const [, , right, bottom] = seen.box
-      const foot = !docked ? seen.bar[1] : size.height - size.insets.bottom
-      assert.ok(right <= size.width - size.insets.right, said)
+      const [left, , right, bottom] = seen.box
+      const foot = !docked ? seen.bar[1] : size === FOLD ? seen.rail[1] - 4 : size.height - size.insets.bottom
+      assert.ok(left >= size.insets.left && right <= size.width - size.insets.right, said)
       assert.ok(bottom <= foot, said)
-      // And nothing is left between them: the thread starts under the clock and has all the box doesn't.
+      // And nothing is left between them: the thread starts under the header and has all the box doesn't.
       assert.ok(bottom >= foot - 16, said)
       assert.ok(seen.thread.lines > 0, said)
-      assert.equal(seen.thread.box[1], size.insets.top, said)
+      assert.equal(seen.thread.box[1], docked ? size.insets.top + HEAD[os] : HEADER[os], said)
       assert.ok(seen.thread.box[3] <= seen.box[1] && seen.thread.box[3] >= seen.box[1] - 16, said)
     })
   })
+  then(runs)
 }

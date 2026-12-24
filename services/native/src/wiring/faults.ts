@@ -14,9 +14,9 @@ export function useFaults(core: Bridge, at: string | null, source: RunnerSource 
   useEffect(() => at !== null && source ? sendFaults(faults, { core, source }) : undefined, [at, source, core])
 }
 
-/// Where a screen that failed leads: the page before it, or from a first page to Needs you, and from that to the Board.
-export function wayBack(navigation: { canGoBack(): boolean; goBack(): void; navigate(...to: never[]): void }, screen: string, words: Loaded['words']): Back {
-  if (navigation.canGoBack()) return { title: 'Go Back', press: () => navigation.goBack() }
+/// Where a screen that failed leads: the page before it, or from a tab's first page to Needs you, and from that to the Board.
+export function wayBack({ navigation, root, go }: { navigation: { goBack(): void }; root: boolean; go(id: string): void }, screen: string, words: Loaded['words']): Back {
+  if (!root) return { title: 'Go Back', press: () => navigation.goBack() }
   const [to, title] = screen === 'Needs' ? ['Board', words.screens.board] : ['Needs', words.screens.needs]
-  return { title: `Go to ${title}`, press: () => navigation.navigate(to as never) }
+  return { title: `Go to ${title}`, press: () => go(to) }
 }

@@ -19,12 +19,13 @@ const row = (i: number): ReactNode => <View testID="row" style={{ flex: 1 }}><Te
 const nothing = (): void => {}
 
 let resize: (height: number) => void = nothing
-function Listed({ first, rowHeight, headHeight }: { first: number; rowHeight: number; headHeight: number }): ReactNode {
+function Listed({ first, rowHeight, headHeight, over }: { first: number; rowHeight: number; headHeight: number; over: number }): ReactNode {
   const [height, setHeight] = useState(first)
   resize = setHeight
   return (
     <View style={{ height, width: 390 }}>
-      <boardKit.List label="Board" lines={lines} heads={heads} row={row} rowHeight={rowHeight} headHeight={headHeight} activeKey={null} onActive={nothing} onOpen={nothing} nextPage={null} />
+      <boardKit.List label="Board" lines={lines} heads={heads} row={row} rowHeight={rowHeight} headHeight={headHeight} activeKey={null} onActive={nothing} onOpen={nothing} nextPage={null}
+        head={over ? <View testID="over" style={{ height: over }} /> : undefined} />
     </View>
   )
 }
@@ -32,14 +33,14 @@ function Listed({ first, rowHeight, headHeight }: { first: number; rowHeight: nu
 const frame = (): Promise<unknown> => new Promise(done => requestAnimationFrame(done))
 
 /// The most rows at once in a list `heights[0]` tall, which is then each other height in turn, as a turned device's is.
-async function measure(heights: number[], rowHeight: number, headHeight: number): Promise<object> {
+async function measure(heights: number[], rowHeight: number, headHeight: number, over = 0): Promise<object> {
   const host = document.body.appendChild(document.createElement('div'))
   let most = 0, moved = 0
   const count = (): number => host.querySelectorAll('[data-testid="row"]').length
   const watch = new MutationObserver(() => { most = Math.max(most, count()); moved++ })
   watch.observe(host, { childList: true, subtree: true })
   const root = createRoot(host)
-  flushSync(() => root.render(<Listed first={heights[0]} rowHeight={rowHeight} headHeight={headHeight} />))
+  flushSync(() => root.render(<Listed first={heights[0]} rowHeight={rowHeight} headHeight={headHeight} over={over} />))
   const first = count()
   const list = host.querySelector<HTMLElement>('[data-testid="board-list"]')!
   const end = (): number => list.scrollHeight - list.clientHeight
@@ -49,7 +50,7 @@ async function measure(heights: number[], rowHeight: number, headHeight: number)
     for (;;) {
       await frame()
       const view = list.getBoundingClientRect()
-      const covered = [...host.querySelectorAll('[data-testid="row"]')].map(each => each.getBoundingClientRect())
+      const covered = [...host.querySelectorAll('[data-testid="row"], [data-testid="over"]')].map(each => each.getBoundingClientRect())
         .reduce((sum, row) => sum + Math.max(0, Math.min(row.bottom, view.bottom) - Math.max(row.top, view.top)), 0)
       if (covered > view.height - 1) return
       if (performance.now() > until) throw new Error(`${view.height} px of ${rowHeight} px rows: only ${covered} px of the view ever had rows`)
@@ -86,7 +87,7 @@ async function measure(heights: number[], rowHeight: number, headHeight: number)
 }
 
 const said = (type: string, data: object): void => (window as unknown as { __native(text: string): void }).__native(JSON.stringify({ type, data }))
-const asked = JSON.parse(decodeURIComponent(document.title)) as [heights: number[], rowHeight: number, headHeight: number][]
+const asked = JSON.parse(decodeURIComponent(document.title)) as [heights: number[], rowHeight: number, headHeight: number, over?: number][]
 // One at a time: many at once are too slow to fill their windows, and would count too few.
 const measured = async (): Promise<object[]> => {
   const all = []

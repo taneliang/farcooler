@@ -10,9 +10,11 @@
 /// It draws a bar as tall as `BAR`, or none where the options hide it. iOS's bar
 /// is over the page, and counted in its safe area.
 ///
-/// SafeAreaView leaves the edges as a margin of its own, on both systems
-/// (RNSSafeAreaViewShadowNode.cpp): what is inside it is at 0, 0 of it.
+/// SafeAreaView leaves the edges it is asked for as a margin of its own, on both
+/// systems (RNSSafeAreaViewShadowNode.cpp): what is inside it is at 0, 0 of it.
+/// iOS's header is over the page and in its safe area; Android's is above the page.
 
+import { HeaderHeightContext } from '@react-navigation/elements'
 import { createNavigatorFactory, TabRouter, useNavigationBuilder } from '@react-navigation/native'
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
@@ -24,9 +26,12 @@ const IOS = os === 'ios'
 const BAR = IOS ? 83 : 128
 const Edges = createContext({ top: 0, right: 0, bottom: 0, left: 0 })
 
-export function SafeAreaView({ edges: _, style, ...props }: ViewProps & { edges: object }): ReactNode {
+export function SafeAreaView({ edges, style, ...props }: ViewProps & { edges: Partial<Record<'top' | 'right' | 'bottom' | 'left', boolean>> }): ReactNode {
   const { top, right, bottom, left } = useContext(Edges)
-  return <View {...props} style={[{ flex: 1 }, style, { marginTop: top, marginRight: right, marginBottom: bottom, marginLeft: left }]} />
+  const header = useContext(HeaderHeightContext)
+  return <View {...props} style={[{ flex: 1 }, style, {
+    marginTop: edges.top ? (IOS && header) || top : 0, marginRight: edges.right ? right : 0, marginBottom: edges.bottom ? bottom : 0, marginLeft: edges.left ? left : 0,
+  }]} />
 }
 
 function Tabs({ children, screenOptions, screenListeners, initialRouteName }: any): ReactNode {
@@ -52,7 +57,7 @@ function Tabs({ children, screenOptions, screenListeners, initialRouteName }: an
       {options.tabBarStyle?.display !== 'none' && (
         <View testID="system-bar" style={[{ height: BAR, flexDirection: 'row' }, IOS && { position: 'absolute', left: 0, right: 0, bottom: 0 }]}>
           {state.routes.map(({ key, name }: { key: string; name: string }) => (
-            <Pressable key={key} testID={`bar-${name}`} onPress={() => { navigation.emit({ type: 'tabPress', target: key }); navigation.navigate(name) }}><Text>{descriptors[key].options.title}</Text></Pressable>
+            <Pressable key={key} testID={`bar-${name}`} accessibilityRole="tab" accessibilityLabel={[descriptors[key].options.title, descriptors[key].options.tabBarBadge].filter(Boolean).join(', ')} onPress={() => { navigation.emit({ type: 'tabPress', target: key }); navigation.navigate(name) }}><Text>{descriptors[key].options.title}</Text></Pressable>
           ))}
         </View>
       )}

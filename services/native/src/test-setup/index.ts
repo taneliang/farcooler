@@ -6,23 +6,20 @@
 /// metro.config.js; test/test-build.test.mjs exports both and looks.
 
 import type { ComponentType, ReactNode } from 'react'
-import type { Theme } from '@react-navigation/native'
 
-import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 import type { nativeGlacier } from '../glacier'
-import type { BoardWords } from '../shared/Board'
+import type { TabId, tabTitles } from '../wiring/tab-names'
 
 type Glacier = ReturnType<typeof nativeGlacier>
 
-/// What the app hands the tab bar check (TabFrame.tsx, ov-2088): its own orchestrator, and the words of the screens beside it.
-export interface TabFrameProps {
-  /// The pane's width beside the tabs, null where it has a tab of its own.
-  dock: number | null
-  pane: ReactNode
-  words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; tabBar: string; needs: NeedsWords; pane: string }
-  boardWords: BoardWords
-  workspace: string
-  theme: Theme
+/// What the tab bar check is told of the app's own tabs (TabsCheck.tsx, ov-2088, ov-2091).
+export interface TabsCheckProps {
+  tab: TabId | null
+  /// The orchestrator is beside the tabs, not on one.
+  docked: boolean
+  /// What the system's bars leave it, null until they are drawn.
+  room: { x: number; y: number; width: number; height: number } | null
+  words: Parameters<typeof tabTitles>[0]
 }
 
 export interface TestSetup {
@@ -37,8 +34,10 @@ export interface TestSetup {
   /// Logs what a real runner's Needs you, and its orchestrator's thread, hold (watch.ts).
   watchNeeds(glacier: Glacier): () => void
   watchThread(glacier: Glacier, workspace: string): () => void
-  /// The frame with the system's own tab bar, once `<scheme>://tabs` has asked for it.
-  useTabFrame(): ComponentType<TabFrameProps> | null
+  /// Round the orchestrator: counts how often it is made.
+  Made: ComponentType<{ children: ReactNode }>
+  /// Says that count and where the tabs are, once `<scheme>://tabs` has asked.
+  TabsCheck: ComponentType<TabsCheckProps>
   /// `<scheme>://<path>?run=1` runs a screen's checks as it opens.
   screens: { name: 'Device' | 'Core' | 'Lock' | 'RowsList' | 'RowsNative'; path: string; title: string; about: string; Screen: ComponentType<{ run: boolean }> }[]
 }

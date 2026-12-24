@@ -287,7 +287,8 @@ const ticketPages = async colorScheme => {
         })
         assert.deepEqual(past, [])
       }
-      const title = ticket.getByText('Board: keep the tab across a reload')
+      // Not the row of the Board under it, which stays there for Back.
+      const title = ticket.getByRole('heading', { name: 'Board: keep the tab across a reload' })
       await title.waitFor()
       const { x: edge } = await boxOf(title)
       const { x: from, width: across } = await boxOf(ticket)
@@ -442,7 +443,7 @@ const notStopped = async colorScheme => {
       assert.equal(await ticket.getByText(unsent).count(), 1, 'the message says its own, once')
       // The words themselves, not the padded box they are in; on the right, where they have to wrap (a line's last space hangs past it).
       const words = locator => locator.evaluate(n => { const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect(); return { left: Math.round(r.left), right: n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight), top: r.top, bottom: r.bottom } })
-      const [line, title, branch, tabs] = [await words(said), await words(ticket.getByText('Board: keep the tab across a reload')), await words(ticket.getByText('ov-1951-keep-tab', { exact: true })), await boxOf(page.getByTestId('ticket-tab-activity'))]
+      const [line, title, branch, tabs] = [await words(said), await words(ticket.getByRole('heading', { name: 'Board: keep the tab across a reload' })), await words(ticket.getByText('ov-1951-keep-tab', { exact: true })), await boxOf(page.getByTestId('ticket-tab-activity'))]
       const around = await boxOf(ticket)
       const margin = marginAt(width, 844)
       assert.deepEqual([line.left, title.left], [around.x + margin, around.x + margin], "on the title's edge")

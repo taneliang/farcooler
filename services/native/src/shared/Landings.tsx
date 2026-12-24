@@ -198,7 +198,7 @@ function Body(props: { topicKey: string; empty: boolean; more: boolean; words: L
   const note = !props.empty ? null : live && !props.more
     ? <View {...look(s.center, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
     : <props.kit.Loading label={words.loading} />
-  return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{note}{props.children}</View>
+  return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
 }
 
 const GroupHead = memo(function GroupHead(props: { id: string; title: string; count: number | null; s: Styles }): ReactNode {

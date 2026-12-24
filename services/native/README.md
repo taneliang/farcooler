@@ -16,6 +16,16 @@ navigation, the page, and the orchestrator docked beside it from 744 px. The
 widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
 `src/screens/AppNav.tsx` and the pane's head in `src/wiring/pane.tsx`.
 
+The tab bar and the headers are the system's own (ov-2091;
+[the report](../../reports/ov-2091/README.md)). `src/wiring/tabs.tsx` has the five
+tabs, each with a stack of its own; `tab-names.ts` names them, and five is the
+most there can be, so a new screen goes under More. The orchestrator's tab is
+empty: `shell.tsx` lays the one pane in the room the bars leave there, or docks it
+beside the tabs. `place.ts` says where the app is and moves it: use its `go` and
+`openTicket`, since a screen is inside its tab. A page whose title shrinks on iOS
+must start with its scroll view (`src/screens/header.tsx`). `AppNav` is Android's
+rail and the web export's bar.
+
 `src/App.tsx` only puts the app together (ov-2136). A screen registers from its
 own file in `src/wiring/screens/`, and what screens share (the connection,
 notifications, the workspace, the window) is wired in a file each in
@@ -26,7 +36,9 @@ On iPhone Duo (ov-2098) the app fills the display only when it is built with the
 iOS 27.1 SDK, which `scripts/ios-sdk.sh` checks and GitHub's `xcode-27` image
 has. Sizes come from the window (`src/screens/room.ts`), never the screen. The
 system can keep a column at one side alone: it is taken off the width first, and
-each box leaves only its own side's inset (`appLayoutOf`, `edgesOf`).
+each box leaves only its own side's inset (`appLayoutOf`, `edgesOf`). On iOS the
+system's bars are in that column, and the docked pane is at the other side
+(`systemEdgesOf`).
 
 The look is each system's own (ov-2089; [the report](../../reports/ov-2089/README.md)).
 `src/shared/theme.ios.ts` names UIKit's colors and `theme.android.ts` Material's
@@ -64,7 +76,7 @@ stand-ins, and shows the turn check failing on a pane that loses its place
 `reports/ov-2088/README.md` says which parts are the system's on each platform.
 Two of them are tried in a test build, on every Native run:
 
-    farcooler-spike-test://tabs                        the system's tab bar around the orchestrator
+    farcooler-spike-test://tabs                        the app, saying where its tabs are
     farcooler-spike-test://rows-list?run=1             600 live tickets in our list
     farcooler-spike-test://rows-native?run=1           the same in SwiftUI's List or Compose's LazyColumn
     scripts/android-emulator.sh parts phone APK OUT    the check on an emulator (scripts/parts-walk.mjs)
@@ -72,8 +84,10 @@ Two of them are tried in a test build, on every Native run:
 
 `test/board-list.test.mjs` needs no device: it scrolls the app's Board list in
 Chrome at a phone's, an Android tablet's and an iPad's heights, and holds it to
-120 rows at once. Nor does `test/tab-frame.test.mjs`: it turns the tab bar's frame
-in Chrome, over a stand-in with Android's rules for tabs (ov-2120).
+120 rows at once. Nor does `test/tab-frame.test.mjs`: it turns the app's own
+tabs in Chrome, over a stand-in with each system's rules for them (ov-2120).
+`test/system-bars.test.mjs` holds what each system is asked for, and that every
+tab and header has a name.
 
 ## Icons (ov-2090)
 

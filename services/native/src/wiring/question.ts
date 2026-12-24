@@ -7,12 +7,12 @@ import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { Loaded } from './loaded'
 import type { usePlace } from './place'
 
-export function useQuestion(words: Loaded['words'], dock: number | null, { nav, page, setOpen }: ReturnType<typeof usePlace>) {
+export function useQuestion(words: Loaded['words'], dock: number | null, { page, go }: ReturnType<typeof usePlace>) {
   const [asking, setAsking] = useState<string | null>(null)
   const [pagePrimary, setPagePrimary] = useState(false)
   const onTicketPage = useCallback((need: Entity<'need'>) => dock !== null && page === 'Ticket' && asking !== null && need.task === asking, [dock, page, asking])
   const openOnNeeds = useCallback((need: Entity<'need'>) => (dock !== null && page === 'Needs') || onTicketPage(need), [dock, page, onTicketPage])
   const openWhere = useCallback((need: Entity<'need'>) => onTicketPage(need) ? words.thread.openOnTicket : undefined, [onTicketPage, words])
-  const onOpenNeeds = useCallback((need: Entity<'need'>) => { if (onTicketPage(need)) return; setOpen(false); if (nav.isReady()) nav.navigate('Needs') }, [nav, setOpen, onTicketPage])
+  const onOpenNeeds = useCallback((need: Entity<'need'>) => { if (!onTicketPage(need)) go('Needs') }, [go, onTicketPage])
   return { setAsking, setPagePrimary, openOnNeeds, openWhere, onOpenNeeds, pagePrimary: dock !== null && page === 'Ticket' && pagePrimary }
 }

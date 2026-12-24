@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.activity.OnBackPressedCallback
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
@@ -13,6 +14,7 @@ import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialException
+import com.facebook.react.ReactActivity
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -87,6 +89,20 @@ class FcDeviceModule : Module() {
         update(Base64.decode(data, Base64.NO_WRAP))
       }.sign()
       Base64.encodeToString(signature, Base64.NO_WRAP)
+    }
+
+    /// Back is the system's while it would leave the app, so Android shows what is behind it under the finger (ov-2091).
+    /// React Native's activity has a callback for Back that is always on, which hides from the system that nothing here
+    /// wants it. The callback is private and there is no other way to it: with none found, Back works as before,
+    /// without the preview. consumer-rules.pro keeps the field's name.
+    Function("backLeaves") { leaves: Boolean ->
+      val activity = appContext.currentActivity as? ReactActivity
+      activity?.runOnUiThread {
+        runCatching {
+          val field = ReactActivity::class.java.getDeclaredField("mBackPressedCallback").apply { isAccessible = true }
+          (field.get(activity) as OnBackPressedCallback).isEnabled = !leaves
+        }
+      }
     }
 
     /// Deletes the session key: the runner refused it, or the person signed out.

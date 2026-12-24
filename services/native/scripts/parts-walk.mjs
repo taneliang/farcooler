@@ -6,7 +6,8 @@
 //   node scripts/parts-walk.mjs <out dir> phone|tablet
 //
 // tabs  the system's tab bar around the app's own orchestrator
-//       (src/test-setup/TabFrame.tsx): words are typed, the thread is scrolled,
+//       (src/wiring/tabs.tsx, ov-2091; it says where it is by
+//       src/test-setup/TabsCheck.tsx): words are typed, the thread is scrolled,
 //       and another tab and back leaves both exactly where they were. Turned
 //       and turned back, the pane is still the first one made, with its words.
 //       Where the pane is docked the bar is our own, at the side (ov-2120).

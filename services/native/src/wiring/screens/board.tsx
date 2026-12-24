@@ -15,9 +15,9 @@ export const useBoardTab = () => useState<string | null>(null)
 export const boardScreen = ({ loaded: { words, boardWords }, connection: { source }, workspace, frame: { layout, dock }, boardTab: [boardTab, setBoardTab] }: Wired, t: Theme): ReactElement => (
   <Stack.Screen name="Board" options={{ title: words.screens.board }}>
     {({ navigation }) => <Connected topic={`board:${workspace}`}>
-      <SpaceSwitch source={source} label={words.switchWorkspace} id="board" style={{ marginHorizontal: t.edge - space['3'] }} />
       <Board key={workspace} workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age}
         tab={boardTab} onTab={setBoardTab} narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')}
+        above={<SpaceSwitch source={source} label={words.switchWorkspace} id="board" style={{ marginHorizontal: t.edge - space['3'] }} />}
         onOpen={id => navigation.navigate('Ticket', { id })} />
     </Connected>}
   </Stack.Screen>

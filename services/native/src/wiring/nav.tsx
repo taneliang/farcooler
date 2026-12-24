@@ -6,14 +6,16 @@ import { needCount } from '@farcooler/glacier-core/select/agents'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { AppNav } from '../screens/AppNav'
 import type { Wired } from './stack'
+import { TABS, tabsFor, tabTitles } from './tab-names'
+import type { TabWords } from './tabs'
 
-export const navOf = ({ loaded: { words }, frame: { layout, dock }, place: { page, whole, go } }: Wired, onLeave: () => void): ReactNode => (
-  <Nav nav={layout.nav} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={id => { onLeave(); go(id) }} items={[
-    ...(dock === null ? [{ id: 'orchestrator', icon: 'home' as const, label: words.screens.home }] : []),
-    { id: 'Needs', icon: 'needs', label: words.screens.needs }, { id: 'Board', icon: 'board', label: words.screens.board },
-    { id: 'Landings', icon: 'landings', label: words.screens.landings }, { id: 'Home', icon: 'more', label: words.more },
-  ]} />
-)
+/// Ours: an Android tablet's rail and an open foldable's bar, for which there is no system part, and the web export's bar. Elsewhere the system's own
+/// bar is in the page (tabs.tsx).
+export const navOf = ({ loaded: { words }, frame: { layout, dock }, place: { tab, press } }: Pick<Wired, 'frame' | 'place'> & { loaded: { words: TabWords } }, onLeave: () => void): ReactNode => {
+  const titles = tabTitles(words)
+  return <Nav nav={layout.nav} label={words.tabBar} current={tab && TABS[tab].nav} onGo={id => { onLeave(); press(id) }}
+    items={tabsFor(dock !== null, true).map(each => ({ id: TABS[each].nav, icon: TABS[each].icon, label: titles[each] }))} />
+}
 
 /// The navigation, with how many things wait on the person beside Needs you, as on the web.
 function Nav(props: ComponentProps<typeof AppNav>): ReactNode {

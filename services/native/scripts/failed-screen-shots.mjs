@@ -85,6 +85,7 @@ try {
     await says(page, 'Something went wrong')
     await page.getByTestId('screen-back').click()
     await failed(page).waitFor({ state: 'hidden', timeout: 5000 })
+    // Its tab is as it was left, so it isn't tried a third time by itself (ov-2091).
     await page.getByTestId('nav-Board').click()
     await says(page, 'Something went wrong')
     await breaks(page, null)
@@ -104,7 +105,7 @@ try {
     const faults = page.getByTestId('account-faults')
     await faults.waitFor({ timeout: 5000 })
     const text = await faults.innerText()
-    assert.match(text, /The “Board” screen couldn’t be shown: TypeError\n3 times/)
+    assert.match(text, /The “Board” screen couldn’t be shown: TypeError\n2 times/)
     assert.match(text, /The orchestrator screen couldn’t be shown: TypeError\nOnce/)
     assert.doesNotMatch(text, /SENTINEL/)
     await faults.scrollIntoViewIfNeeded()

@@ -52,17 +52,19 @@ const SIZES = [
 ]
 
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
+/// iOS's list starts with the Board's tabs (ov-2091), which every row's place is counted from.
+const UNDER_TABS = [[[690], rowHeight(true, true), HEAD, 96]]
 test('the list itself, scrolled hard through 600 tickets in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-board-list-'))
   after(() => rmSync(scratch, { recursive: true, force: true }))
   const built = join(scratch, 'export')
   await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/board-list/page.tsx', '--dev', 'false'], built, { share: true })
   const page = join(built, 'page.html')
-  writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify(SIZES.map(([, narrow, ...heights]) => [heights, rowHeight(narrow, true), HEAD])))}</title><body><script src="page.js"></script>`)
+  writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify(SIZES.map(([, narrow, ...heights]) => [heights, rowHeight(narrow, true), HEAD]).concat(UNDER_TABS)))}</title><body><script src="page.js"></script>`)
   const { all, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'measured' || type === 'failed'), seconds: 180 })
   assert.ok(all, why)
   all.forEach((found, i) => {
-    const said = `${SIZES[i][0]}, ${found.heights.join(' then ')} px of ${found.rowHeight} px rows: ${JSON.stringify(found)}`
+    const said = `${SIZES[i]?.[0] ?? 'an iPhone, under the tabs'}, ${found.heights.join(' then ')} px of ${found.rowHeight} px rows: ${JSON.stringify(found)}`
     t.diagnostic(said)
     assert.ok(found.most <= MOST_ROWS, said)
     assert.equal(found.first, FIRST_ROWS, said)

@@ -1,12 +1,12 @@
-/// The app (ov-1945, ov-1963): a native stack over Needs you, the Board and
-/// Landings, and, in a test build, the test setup's checks (test-setup/). All three are
-/// screens the web draws too (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071;
+/// The app (ov-1945, ov-1963): the system's own tabs (ov-2091, wiring/tabs.tsx) over
+/// Needs you, the Board, Landings and More, each a native stack, with a test build's
+/// checks (test-setup/) under More. The first three are screens the web draws too (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071;
 /// shared/Landings.tsx, ov-2073).
 ///
 /// The orchestrator pane is the main surface (ov-1981, R-159). The frame is the
 /// web's too (shared/Frame.tsx, ov-2025): from 744 px, and on iPhone Duo's inner
-/// display upright (ov-2098), the pane is docked beside the stack, and the page
-/// drills in and back beside it. On a phone it is full screen, from the tab bar. Either way it is the one pane, so turning the
+/// display upright (ov-2098), the pane is docked beside the tabs, and the page
+/// drills in and back beside it. On a phone it has a tab of its own, the first. Either way it is the one pane, so turning the
 /// window keeps the conversation, what is typed and the line being read.
 ///
 /// The core comes first: a hidden DOM component runs fc-web (core/), and the
@@ -29,7 +29,6 @@
 /// tickets on two of them don't meet here. Files on a message are wired where they are drawn and sent
 /// (screens/attaching.tsx, runner/uploads.ts).
 
-import { NavigationContainer } from '@react-navigation/native'
 import { StatusBar } from 'expo-status-bar'
 import type { ReactNode } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
@@ -41,10 +40,10 @@ import { Held } from './faults/Held'
 import { Watch } from './notices/Watch'
 import { AskRunner } from './screens/AskRunner'
 import { Connection } from './screens/Connection'
-import { HEADER, SCROLLS, UnderHeader } from './screens/header'
+import { InSides, SCROLLS, UnderHeader } from './screens/header'
 import { KeyOffer } from './screens/KeyOffer'
 import { ThisDevice, UpdateWatch } from './screens/Updates'
-import { AppLayout, Frame } from './shared/Frame'
+import { AppLayout } from './shared/Frame'
 import { space, useTheme } from './shared/theme'
 import { testSetup } from './test-setup'
 import { useConnection } from './wiring/connection'
@@ -52,11 +51,10 @@ import { useFaults, wayBack } from './wiring/faults'
 import { HeadHeight, useFrame, useNavigatorTheme } from './wiring/frame'
 import { connected, linking, SCHEME } from './wiring/linking'
 import { useLoaded } from './wiring/loaded'
-import { navOf } from './wiring/nav'
 import { useTapped, useWanted } from './wiring/notices'
 import { useOpening } from './wiring/opening'
 import { usePages } from './wiring/pages'
-import { conversationOf, paneOf } from './wiring/pane'
+import { paneOf, spaceOf } from './wiring/pane'
 import { usePlace } from './wiring/place'
 import { useQuestion } from './wiring/question'
 import { useRunnerInUse } from './wiring/runner-in-use'
@@ -68,12 +66,17 @@ import { landingsScreen } from './wiring/screens/landings'
 import { needsScreen, useNeedsClock } from './wiring/screens/needs'
 import { runnerScreen } from './wiring/screens/runner'
 import { ticketScreen } from './wiring/screens/ticket'
+import { Shell, type PageLayout } from './wiring/shell'
 import { Stack, type Screens, type Started, type Wired } from './wiring/stack'
+import type { TabPages } from './wiring/tabs'
 import { useDockLog, useRunnerLog } from './wiring/test-log'
 import { useWorkspace } from './wiring/workspace'
 
 /// The screens that offer to renew a key about to end (screens/KeyOffer.tsx): where the app opens, what waits on the owner, and the runners'.
 const OFFERS = new Set<string>(['Home', 'Needs', 'Runner', 'Account'] satisfies (keyof Screens)[])
+
+/// A test build's check of the tabs (ov-2088).
+const TabsCheck = testSetup?.TabsCheck
 
 export default function App(): ReactNode {
   return <Held screen="App"><SafeAreaProvider><UpdateWatch /><CoreProvider><Starting /></CoreProvider></SafeAreaProvider></Held>
@@ -115,55 +118,45 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
   const t = useTheme()
   const theme = useNavigatorTheme()
   const frame = useFrame()
-  const { layout, dock, edges } = frame
+  const { layout, dock } = frame
   useDockLog(source, frame)
-  // A test build's check of the system's own tab bar (ov-2088).
-  const TabFrame = testSetup?.useTabFrame() ?? null
   const boardTab = useBoardTab()
   const place = usePlace(dock, address === null && !runner.remote?.ask)
-  const { nav, page, open, whole } = place
+  const { tab, page, whole, go } = place
   const { wanted, found, setReady } = useWanted(tap, source, place.go, boardTab[1])
   const question = useQuestion(words, dock, place)
   const opening = useOpening(glacier, place)
   const app: Wired = { loaded, runner, tap, address, connection, pages, clock, workspace, frame, place, boardTab, question, opening }
-  if (TabFrame) {
-    return (
-      <GlacierContext.Provider value={glacier}>
-        <AppLayout.Provider value={layout}><TabFrame dock={dock} pane={conversationOf(app)} words={words} boardWords={boardWords} workspace={workspace} theme={theme} /></AppLayout.Provider>
-      </GlacierContext.Provider>
-    )
+  /// What is round each page: its place under the system's header and beside its bars, and what is drawn if it fails.
+  const pageLayout: PageLayout = ({ children, route, navigation }) => <>
+    <HeadHeight onHeight={frame.setHeadHeight} />
+    <InSides><UnderHeader scrolls={SCROLLS.has(route.name)}>
+      <Held screen={route.name} back={wayBack({ navigation, root: navigation.getState().routes[0].key === route.key, go }, route.name, words)} under={SCROLLS.has(route.name)} docked={dock !== null}>
+        {OFFERS.has(route.name) ? <KeyOffer phone={runner.phone} older={route.name !== 'Account'} current={at} source={source} onRenew={runner.renewOther}>{children}</KeyOffer> : children}
+      </Held>
+    </UnderHeader></InSides>
+  </>
+  const tabPages: TabPages = {
+    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}</>,
+    BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}</>,
+    LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}</>,
+    MoreTab: <>
+      {homeScreen(app)}
+      {runnerScreen(app)}
+      {accountScreen(app)}
+      {!testSetup && <Stack.Screen name="Device" component={ThisDevice} options={{ title: 'This device' }} />}
+      {checkScreens()}
+    </>,
   }
   return (
     <GlacierContext.Provider value={glacier}>
-      {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board' && !whole} pane={dock !== null || open} wanted={wanted} onWanted={found} />}
+      {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board'} pane={dock !== null || whole} wanted={wanted} onWanted={found} />}
       <Connection source={source} scheme={SCHEME}><AppLayout.Provider value={layout}>
-        <Frame layout={layout} edges={edges} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
-          nav={navOf(app, found)}
-          page={
-            <NavigationContainer ref={nav} linking={address || runner.remote?.ask ? connected : linking} theme={theme}
-              onReady={() => { place.setPage(nav.getCurrentRoute()?.name); setReady(true) }} onStateChange={place.moved}>
-              <Stack.Navigator screenOptions={HEADER}
-                screenLayout={({ children, route, navigation }) => <>
-                  <HeadHeight onHeight={frame.setHeadHeight} />
-                  <UnderHeader scrolls={SCROLLS.has(route.name)}>
-                    <Held screen={route.name} back={wayBack(navigation, route.name, words)} under={SCROLLS.has(route.name)} docked={dock !== null}>
-                      {OFFERS.has(route.name) ? <KeyOffer phone={runner.phone} older={route.name !== 'Account'} current={at} source={source} onRenew={runner.renewOther}>{children}</KeyOffer> : children}
-                    </Held>
-                  </UnderHeader>
-                </>}>
-                {homeScreen(app)}
-                {needsScreen(app)}
-                {boardScreen(app, t)}
-                {ticketScreen(app)}
-                {landingsScreen(app)}
-                {runnerScreen(app)}
-                {accountScreen(app)}
-                {!testSetup && <Stack.Screen name="Device" component={ThisDevice} options={{ title: 'This device' }} />}
-                {checkScreens()}
-              </Stack.Navigator>
-            </NavigationContainer>
-          }
-          pane={paneOf(app)} />
+        <Shell frame={frame} place={place} words={words} colors={theme} linking={address || runner.remote?.ask ? connected : linking}
+          pages={tabPages} pageLayout={pageLayout} space={spaceOf(app)} onReady={() => setReady(true)} onLeave={found}
+          after={TabsCheck && (room => <TabsCheck tab={tab} docked={dock !== null} room={room} words={words} />)}>
+          {paneOf(app)}
+        </Shell>
       </AppLayout.Provider></Connection>
       <StatusBar style="auto" />
     </GlacierContext.Provider>

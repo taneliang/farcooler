@@ -7,16 +7,15 @@ import type { usePlace } from './place'
 
 type Glacier = ReturnType<typeof nativeGlacier>
 
-export function useOpening(glacier: Glacier, { nav, setOpen }: ReturnType<typeof usePlace>) {
-  const onOpenTicket = useCallback((id: string) => { setOpen(false); if (nav.isReady()) nav.navigate('Ticket', { id }) }, [nav, setOpen])
+export function useOpening(glacier: Glacier, { go, openTicket }: ReturnType<typeof usePlace>) {
+  const onOpenTicket = useCallback((id: string) => openTicket({ id }), [openTicket])
   const { ticketOn, replyTo } = useMemo(() => ticketFinder(glacier), [glacier])
   // The thread's line for a landing opens it on Landings, as on the web.
   const onOpenLanding = useCallback((id: string) => {
     glacier.actions.activate('landings', `landing:${id}`)
     glacier.actions.open(id, true)
-    setOpen(false)
-    if (nav.isReady()) nav.navigate('Landings')
-  }, [glacier, nav, setOpen])
+    go('Landings')
+  }, [glacier, go])
   return { onOpenTicket, onOpenLanding, ticketOn, replyTo }
 }
 

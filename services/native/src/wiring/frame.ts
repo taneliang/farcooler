@@ -3,11 +3,13 @@
 import { useHeaderHeight } from '@react-navigation/elements'
 import { DarkTheme, DefaultTheme } from '@react-navigation/native'
 import { useEffect, useMemo, useState } from 'react'
-import { useColorScheme } from 'react-native'
+import { Platform, useColorScheme } from 'react-native'
 
-import { edgesOf } from '@farcooler/glacier-core/select/layout'
+import { edgesOf, systemEdgesOf } from '@farcooler/glacier-core/select/layout'
 import { useRoom } from '../screens/room'
 import { useTheme } from '../shared/theme'
+
+const IOS = Platform.OS === 'ios'
 
 export function useNavigatorTheme() {
   const dark = useColorScheme() === 'dark'
@@ -25,13 +27,14 @@ export function useFrame() {
   const [headHeight, setHeadHeight] = useState(0)
   // From 744 px, and on iPhone Duo's inner display, the pane is docked beside the page; elsewhere it is full screen while `open`.
   const { width, height, insets, layout } = useRoom()
-  const edges = useMemo(() => edgesOf(layout, insets), [layout, insets])
+  const edges = useMemo(() => (IOS ? systemEdgesOf : edgesOf)(layout, insets), [layout, insets])
   return { width, height, layout, dock: layout.dock, edges, headHeight, setHeadHeight }
 }
 
 /// Says how tall the page's header is, the safe area's top included: the platform's own, so the pane's head can match it.
+/// Not iOS's: its large title shrinks as the page scrolls, and the pane's head is as tall as its bar (header.tsx's HEAD).
 export function HeadHeight({ onHeight }: { onHeight(height: number): void }): null {
   const height = useHeaderHeight()
-  useEffect(() => { if (height > 0) onHeight(height) }, [height, onHeight])
+  useEffect(() => { if (height > 0 && !IOS) onHeight(height) }, [height, onHeight])
   return null
 }

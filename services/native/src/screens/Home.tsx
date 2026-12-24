@@ -1,4 +1,5 @@
-/// More: the way to every other screen.
+/// More: the way to every screen that has no tab. Plan is one, once the app
+/// has it: five tabs are the most a phone's bar takes (ov-2091).
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { ReactNode } from 'react'
@@ -11,16 +12,15 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { testSetup } from '../test-setup'
 import { SCHEME } from '../wiring/linking'
-import type { Loaded } from '../wiring/loaded'
 import type { Screens } from '../wiring/stack'
 import { useStatus } from './Connection'
 
-export function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, 'Home'> & {
-  screens: Loaded['words']['screens']; source: RunnerSource | null
+export function Home({ navigation, source }: NativeStackScreenProps<Screens, 'Home'> & {
+  source: RunnerSource | null
 }): ReactNode {
   const t = useTheme()
   const status = useStatus(source)
-  const link = (to: Exclude<keyof Screens, 'Ticket' | 'Home'>, title: string, about: string) => (
+  const link = (to: Exclude<keyof Screens, 'Ticket' | 'Home' | 'Needs' | 'Board' | 'Landings'>, title: string, about: string) => (
     <Pressable key={to} onPress={() => navigation.navigate(to as never)} accessibilityRole="button"
       style={({ pressed }) => [styles.link, { borderRadius: t.radius.group, backgroundColor: pressed ? t.bgPressed : t.bgCard }]}>
       <Text style={[t.type.heading, { color: t.text }]}>{title}</Text>
@@ -29,9 +29,6 @@ export function Home({ navigation, screens, source }: NativeStackScreenProps<Scr
   )
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={[styles.home, { paddingHorizontal: t.edge }]} contentInsetAdjustmentBehavior="automatic">
-      {link('Needs', screens.needs, 'The one screen: React Native here, react-native-web on the web')}
-      {link('Board', screens.board, 'The one screen, as Needs you is')}
-      {link('Landings', screens.landings, 'The one screen, as Needs you is')}
       {testSetup ? testSetup.screens.map(s => link(s.name, s.title, s.about)) : link('Device', 'This device', 'Which update is running, and when the app last checked')}
       {link('Account', 'Account', 'Sign in, and your runners')}
       {link('Runner', source ? originOf(source.address) ?? source.address : 'The runner', saysStatus(status, SCHEME))}

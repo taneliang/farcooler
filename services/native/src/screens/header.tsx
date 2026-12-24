@@ -29,9 +29,16 @@ const GLASS = IOS && parseInt(String(Platform.Version), 10) >= 26
 export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible: false }
   : GLASS ? { headerTransparent: true } : { headerTransparent: true, headerBlurEffect: 'systemChromeMaterial' }
 
+/// The tabs' first pages, whose title is large on iOS and shrinks into the bar as the page scrolls (ov-2091): iOS does it
+/// for a scroll view that starts at the page's top, so each is in SCROLLS too. A page opened from one has a small title.
+const LARGE: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings'])
+export const headerOf = (screen: string): NativeStackNavigationOptions => IOS && LARGE.has(screen) ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
+/// How tall a header with a small title is, under the status bar: the docked orchestrator's own is as tall.
+export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
+
 /// The screens that scroll under iOS's header: a scroll view that starts at the page's top, which iOS insets by the
 /// header itself (`contentInsetAdjustmentBehavior`). Whatever else one draws goes in `BelowHeader`, or it is hidden.
-export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Landings', 'Runner', 'Account', 'Device'])
+export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings', 'Runner', 'Account', 'Device'])
 
 /// How much of a screen's scroll view is under the header at rest: none with something of the app's above it (`Clear`).
 export const useCovered = (): number => {
@@ -40,10 +47,16 @@ export const useCovered = (): number => {
   return IOS && !clear ? height : 0
 }
 
-/// A page in its place under the header: whole for one that scrolls under it, else below it. Android's header is
-/// above the page, never over it.
+/// A page between the system's edges and bars at its sides (iPhone Duo's are there, ov-2091). What is above and under it
+/// is UnderHeader's and the scroll view's. Elsewhere the frame's boxes leave the sides.
+export function InSides({ children }: { children: ReactNode }): ReactNode {
+  return IOS ? <SafeAreaView edges={SIDES} style={styles.fill}>{children}</SafeAreaView> : children
+}
+
+/// A page in its place under the header: whole for one that scrolls under it, else below it, and above the tab bar.
+/// Android's header is above the page, never over it, and so is its tab bar.
 export function UnderHeader({ scrolls, children }: { scrolls: boolean; children: ReactNode }): ReactNode {
-  return IOS && !scrolls ? <SafeAreaView edges={TOP} style={styles.fill}><Clear of>{children}</Clear></SafeAreaView> : children
+  return IOS && !scrolls ? <SafeAreaView edges={BETWEEN} style={styles.fill}><Clear of>{children}</Clear></SafeAreaView> : children
 }
 
 /// What such a screen puts above its scroll view: as tall as it is, and below iOS's header. The scroll view is then
@@ -84,5 +97,7 @@ function Drawn({ of, title, id, onPress }: HeaderButton): ReactNode {
 }
 
 const TOP = { top: true }
+const BETWEEN = { top: true, bottom: true }
+const SIDES = { left: true, right: true }
 const NONE = { top: false }
 const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0 }, button: { alignItems: 'center', justifyContent: 'center' } })

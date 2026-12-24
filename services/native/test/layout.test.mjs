@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { appLayoutOf, edgesOf, layoutOf, NAV_WIDTH, narrowPage } from '@farcooler/glacier-core/select/layout'
+import { appLayoutOf, edgesOf, layoutOf, NAV_WIDTH, narrowPage, systemEdgesOf } from '@farcooler/glacier-core/select/layout'
 
 const DUO = { folded: [466, 678], foldedSide: [678, 466], open: [669, 951], openSide: [951, 669], half: [475, 669] }
 const COLUMN = 84
@@ -58,6 +58,26 @@ test('each side keeps its own inset, once, on the box at that edge', () => {
   // Docked, the pane has the right, and is wider by what that side has over the left.
   assert.deepEqual(at(DUO.open), { page: { left: 11, right: 0, bottom: 0 }, pane: { left: 0, right: COLUMN, grow: over } })
   assert.deepEqual(at(DUO.openSide), { page: { left: 0, right: 0, bottom: 21 }, pane: { left: 0, right: COLUMN, grow: over } })
+})
+
+test('with the system\'s bars, iPhone Duo\'s side bar is at its column, and the docked pane is clear of the edge it is at', () => {
+  const at = (size, insets) => systemEdgesOf(appLayoutOf(...size, insets), insets)
+  const page = { left: 0, right: 0, bottom: 0 }
+  for (const size of [DUO.open, DUO.openSide]) {
+    for (const wide of COLUMNS.filter(wide => wide > 0)) {
+      // The column on the right: the pane is on the left, and leaves that side's inset. And the other way round.
+      assert.deepEqual(at(size, { left: 0, right: wide, bottom: 21 }), { page, pane: { left: 0, right: 0, grow: 0 }, paneFirst: true })
+      assert.deepEqual(at(size, { left: 11, right: wide, bottom: 21 }), { page, pane: { left: 11, right: 0, grow: 0 }, paneFirst: true })
+      assert.deepEqual(at(size, { left: wide, right: 0, bottom: 21 }), { page, pane: { left: 0, right: 0, grow: 0 } })
+      assert.deepEqual(at(size, { left: wide, right: 11, bottom: 21 }), { page, pane: { left: 0, right: 11, grow: 0 } })
+    }
+    // With no column the pane is where it is on an iPad.
+    assert.deepEqual(at(size, even), { page, pane: { left: 0, right: 0, grow: 0 } })
+  }
+  // On its side an iPhone has the same inset at both ends, and the pane its own.
+  assert.deepEqual(at([874, 402], { left: 62, right: 62, bottom: 20 }), { page, pane: { left: 0, right: 62, grow: 0 } })
+  // Folded there is no pane beside the page: the bars leave the room, and it is laid in that.
+  assert.deepEqual(at(DUO.folded, { left: 0, right: COLUMN, bottom: 21 }), { page, pane: { left: 0, right: 0, grow: 0 } })
 })
 
 test('no iPhone or iPad changed: even insets take no width from the bands', () => {

@@ -75,12 +75,20 @@ test('a test build is another app, and only FC_TEST_BUILD=1 makes one', async ()
 test('a link to a check names no screen in a normal build', () => {
   const at = (path, checks) => getStateFromPath(path, { screens: linkPaths(checks) })
   for (const path of ['device?run=1', 'device', 'core?run=1', 'lock?run=1']) assert.equal(at(path, []), undefined, path)
-  assert.equal(at('needs', []).routes.at(-1).name, 'Needs')
+  /// The pages a link opens, down from its tab.
+  const pages = (path, checks = []) => { const out = []; for (let state = at(path, checks); state; state = state.routes.at(-1).state) out.push(state.routes.map(route => route.name)); return out }
+  // Each opens on its tab, with the tab's first page under it for Back (ov-2091).
+  assert.deepEqual(['needs', 'board', 'ticket/t-1', 'landings', 'runner', 'account'].map(path => pages(path)), [
+    [['NeedsTab'], ['Needs']], [['BoardTab'], ['Board']], [['BoardTab'], ['Board', 'Ticket']], [['LandingsTab'], ['Landings']],
+    [['MoreTab'], ['Home', 'Runner']], [['MoreTab'], ['Home', 'Account']],
+  ])
+  // With no page named the app opens where it does by itself: the orchestrator, or Needs you beside it.
+  assert.equal(at('', []), undefined)
   // The orchestrator is the frame's pane, not a screen (ov-2025): the app opens it itself.
   assert.equal(at('orchestrator', []), undefined)
   for (const url of ['farcooler-spike://orchestrator', 'http://127.0.0.1:80/orchestrator?at=x']) assert.equal(isOrchestrator(url), true, url)
   for (const url of [null, 'farcooler-spike://needs', 'farcooler-spike://runner?at=http://a/orchestrator']) assert.equal(isOrchestrator(url), false, String(url))
-  assert.deepEqual(at('device?run=1', [{ name: 'Device', path: 'device' }]).routes.at(-1).params, { run: '1' })
+  assert.deepEqual(at('device?run=1', [{ name: 'Device', path: 'device' }]).routes.at(-1).state.routes.at(-1).params, { run: '1' })
 })
 
 test("the test setup is never bundled into the real app's native project", () => {

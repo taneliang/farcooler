@@ -95,7 +95,7 @@ struct Node: XCUIElementSnapshot {
   public enum ElementType: UInt { case any, other, scrollView, staticText, textView }
   let id: String
   init(id: String) { self.id = id }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "nav-Needs", "g-pane", "rows-said", "tabs-made"].contains(id) }
+  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "g-page", "g-pane", "rows-said", "tabs-made"].contains(id) }
   public var exists: Bool { id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : pane.listSays() }
   public func tap() { if let tab = Int(id) { pane.choose(tab) } }

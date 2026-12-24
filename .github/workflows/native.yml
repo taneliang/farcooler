@@ -10,7 +10,7 @@
 #   check reaches the local test setup. No signing, no Apple account, no
 #   secrets. Each step's time goes to the job summary and to timing.json, so
 #   the first run after landing measures what an iOS build costs.
-#   Then the native tab bar and the native list (ov-2088, src/test-setup/TabFrame.tsx and Rows.tsx), by a UI test.
+#   Then the native tab bar and the native list (ov-2088, src/wiring/tabs.tsx and src/test-setup/Rows.tsx), by a UI test.
 # - ios-frame: only when asked for (shell_shots), the frame's screenshots on four Simulators, iPhone Duo among them, turned both ways (ov-2060).
 # - android: builds the release APK, also as a test build, on a Linux runner with
 #   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a

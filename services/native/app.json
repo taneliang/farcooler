@@ -44,6 +44,7 @@
       "package": "dev.farcooler.spike",
       "scheme": "farcooler-canary",
       "allowBackup": false,
+      "predictiveBackGestureEnabled": true,
       "permissions": [
         "android.permission.POST_NOTIFICATIONS"
       ],

@@ -40,6 +40,9 @@ interface Native {
   crashes?(): string
   forgetCrashes?(count: number): void
   addListener?(event: 'onCrash', heard: () => void): { remove(): void }
+  /// On Android, whether Back would leave the app: then it is left to the system, which shows what is behind the app
+  /// under the finger (predictive back, ov-2091). iOS has no Back.
+  backLeaves?(leaves: boolean): void
   /// WebAuthn through the platform (Credential Manager, ASAuthorization): the
   /// request and the response are the WebAuthn JSON forms.
   passkeyCreate(requestJson: string): Promise<string>

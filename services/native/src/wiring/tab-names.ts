@@ -1,0 +1,44 @@
+/// The five tabs (ov-2091), and which of the app's screens each starts at. Five is iOS's limit, and Material's, so a
+/// screen that isn't here is reached from More: Plan, once the app has it. No React Native here, so the links' test
+/// reads it too.
+
+import type { TabName } from '../shared/icons'
+
+/// The page each tab but the orchestrator's starts at.
+export const ROOTS = { NeedsTab: 'Needs', BoardTab: 'Board', LandingsTab: 'Landings', MoreTab: 'Home' } as const
+export type PageTab = keyof typeof ROOTS
+export type TabId = 'Orchestrator' | PageTab
+export const PAGE_TABS = Object.keys(ROOTS) as PageTab[]
+
+/// A tab's icon, and its id in our own bar (screens/AppNav.tsx).
+export const TABS = {
+  Orchestrator: { icon: 'home', nav: 'orchestrator' }, NeedsTab: { icon: 'needs', nav: 'Needs' }, BoardTab: { icon: 'board', nav: 'Board' },
+  LandingsTab: { icon: 'landings', nav: 'Landings' }, MoreTab: { icon: 'more', nav: 'Home' },
+} as const satisfies Record<TabId, { icon: TabName; nav: string }>
+export type NavId = (typeof TABS)[TabId]['nav']
+
+export const tabOf = (nav: string): TabId | undefined => (Object.keys(TABS) as TabId[]).find(tab => TABS[tab].nav === nav)
+
+/// A tab's name, on the bar and to VoiceOver and TalkBack: the core's words, which the web's bar has too.
+export function tabTitles(words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string }): Record<TabId, string> {
+  const { home, needs, board, landings } = words.screens
+  return { Orchestrator: home, NeedsTab: needs, BoardTab: board, LandingsTab: landings, MoreTab: words.more }
+}
+
+/// Which tabs there are. Docked beside the page, the orchestrator needs none. iOS's bar then loses it. Android's can't
+/// lose or gain one while the app runs (ov-2120): it is hidden there instead, with ours at the side.
+export const tabsFor = (docked: boolean, canGo: boolean): TabId[] => docked && canGo ? [...PAGE_TABS] : ['Orchestrator', ...PAGE_TABS]
+
+interface State { index?: number; routes: readonly { name: string; state?: State; params?: object }[] }
+
+/// The tab showing, the page on it, and whether that is the tab's first.
+export function placeOf(state: State | undefined): { tab: TabId; page: string; root: boolean } | null {
+  const route = state?.routes[state.index ?? state.routes.length - 1]
+  if (!route) return null
+  const tab = route.name as TabId
+  if (tab === 'Orchestrator') return { tab, page: tab, root: true }
+  // A tab not drawn yet has no stack, only what it was asked for.
+  const inside = route.state?.routes[route.state.index ?? route.state.routes.length - 1]?.name
+  const page = inside ?? (route.params as { screen?: string } | undefined)?.screen ?? ROOTS[tab]
+  return { tab, page, root: page === ROOTS[tab] }
+}

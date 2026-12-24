@@ -13,6 +13,7 @@ import { test } from 'node:test'
 
 import ts from 'typescript'
 
+import { load } from './load.mjs'
 import { ANDROID, contrast, GROUNDS, IOS, IOS_STATES, moreContrast } from '../src/shared/system-colors.ts'
 import { apple } from '../src/shared/theme-apple.ts'
 import { material } from '../src/shared/theme-material.ts'
@@ -140,15 +141,6 @@ test('the header has no color of ours, and what scrolls goes under iOS\'s', () =
   }
 })
 
-/// A file of the app's as a module, with `had` for what it imports. JSX comes out as `{ type, props }`.
-function load(file, had) {
-  const { outputText } = ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } })
-  const jsx = (type, props) => ({ type, props })
-  const all = { 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' }, react: { createContext: () => ({ Provider: 'Provider' }) }, ...had }
-  const module = { exports: {} }
-  new Function('require', 'module', 'exports', outputText)(name => all[name] ?? {}, module, module.exports)
-  return module.exports
-}
 const native = (OS, Version) => ({ Platform: { OS, Version }, StyleSheet: { create: styles => styles }, KeyboardAvoidingView: 'KeyboardAvoidingView' })
 /// header.tsx's HEADER, as a phone on that system has it.
 const headerOn = (OS, Version) => load('src/screens/header.tsx', { 'react-native': native(OS, Version) }).HEADER
@@ -181,8 +173,8 @@ test('a ticket\'s message box sits on the keyboard, with the page in its place u
     }
     const { SCROLLS, UnderHeader } = load('src/screens/header.tsx', had)
     const place = UnderHeader({ scrolls: SCROLLS.has('Ticket'), children: 'page' })
-    // On iOS the page has the whole screen but for that margin; Android's header is above the page.
-    if (OS === 'ios') assert.deepEqual([place.type, place.props.edges, place.props.children.props], ['SafeAreaView', { top: true }, { of: true, children: 'page' }])
+    // On iOS the page has the whole screen but for that margin, the tab bar's room at its foot included; Android's header is above the page.
+    if (OS === 'ios') assert.deepEqual([place.type, place.props.edges, place.props.children.props], ['SafeAreaView', { top: true, bottom: true }, { of: true, children: 'page' }])
     else assert.equal(place, 'page')
     const { TicketScreen } = load('src/screens/TicketScreen.tsx', {
       ...had,
@@ -200,6 +192,7 @@ test('a ticket\'s message box sits on the keyboard, with the page in its place u
 
 /// The screens iOS's header is drawn over, and where each is written.
 const UNDER = {
+  Board: ['src/shared/Board.tsx', 'Board', 'src/screens/board-kit.tsx'],
   Home: ['src/screens/Home.tsx', 'Home'], Runner: ['src/screens/Runner.tsx', 'Runner'], Needs: ['src/shared/Needs.tsx', 'Needs', 'src/screens/needs-kit.tsx'],
   Landings: ['src/shared/Landings.tsx', 'Landings', 'src/screens/landings-kit.tsx'], Account: ['src/screens/Account.tsx', 'Account'],
   Device: ['src/screens/Updates.tsx', 'ThisDevice'],
@@ -223,7 +216,8 @@ function outside(source, name) {
     if (node.kind === ts.SyntaxKind.NullKeyword) return
     // Drawn where the component is used, so read there.
     if (/^(props\.)?children$/.test(node.getText(file))) return
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return node.left.getText(file) === 'WEB' ? undefined : draws(node.right, fn)
+    // The Board's tabs are over the list only where `headScrolls` is off, and on iOS it is on.
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return ['WEB', '!kit.headScrolls'].includes(node.left.getText(file)) ? undefined : draws(node.right, fn)
     if (ts.isConditionalExpression(node)) {
       if (node.condition.getText(file) !== 'WEB') draws(node.whenTrue, fn)
       return draws(node.whenFalse, fn)
@@ -258,7 +252,8 @@ test('a screen under iOS\'s header draws nothing outside its scroll view, which 
     if (kit) assert.deepEqual(outside(read(kit), 'List'), { strays: [], lists: 1 }, `${screen}'s list`)
   }
   assert.deepEqual(outside(read('src/test-setup/Device.tsx'), 'Device'), { strays: [], lists: 1 }, 'the test build\'s Device')
-  // What a kit's Notes and Question are let by for.
+  // What a kit's Notes and Question, and the Board's tabs, are let by for.
+  assert.match(read('src/screens/board-kit.tsx'), /headScrolls: Platform\.OS === 'ios'/)
   assert.match(read('src/screens/needs-kit.tsx'), /needsKit: NeedsKit = \{[^}]*Notes: BelowHeader\b/)
   assert.match(read('src/screens/landings-kit.tsx'), /function Question[\s\S]*?return \(\s*<Sheet open/)
 })
@@ -321,6 +316,8 @@ test('Account says which runner\'s notifications can\'t say what they are about,
   for (const standing of ['ask', 'denied', 'none', 'unknown']) assert.deepEqual(said(standing), [], standing)
   // The offer over the other screens isn't said twice there.
   assert.match(read('src/App.tsx'), /<KeyOffer phone=\{runner\.phone\} older=\{route\.name !== 'Account'\}/)
+  // A phone opens on the conversation (ov-2091), so that offer is there too.
+  assert.match(read('src/wiring/pane.tsx'), /<KeyOffer phone=\{dock === null \? runner\.phone : null\} older /)
 })
 
 test('the connection\'s line is below iOS\'s header on every screen, and what is under it leaves the header\'s height once', () => {

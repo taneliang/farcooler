@@ -85,6 +85,8 @@ export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 
 export interface Edges {
   readonly page: { readonly left: number; readonly right: number; readonly bottom: number }
   readonly pane: { readonly left: number; readonly right: number; readonly grow: number }
+  /// The docked pane is at the window's left, not its right.
+  readonly paneFirst?: true
 }
 export function edgesOf(layout: Layout, insets: Omit<Insets, 'top'>): Edges {
   // Navigation at the side has the left edge.
@@ -94,6 +96,18 @@ export function edgesOf(layout: Layout, insets: Omit<Insets, 'top'>): Edges {
     page: { left, right: docked ? 0 : insets.right, bottom: layout.nav === 'tabs' ? 0 : insets.bottom },
     pane: { left: docked ? 0 : left, right: insets.right, grow: docked ? more(insets.right, insets.left) : 0 },
   }
+}
+
+/// The same where the system draws the bars (iOS, ov-2091): each page is inside the system's own safe area, its bars'
+/// included, so the page's box leaves nothing itself, and neither does a pane laid in the room between the bars. iPhone
+/// Duo has its bars in the column at one side, under the status bar. The docked pane goes to the other side, so the tabs
+/// reach the edge that column is at.
+export function systemEdgesOf(layout: Layout, insets: Pick<Insets, 'left' | 'right'>): Edges {
+  const page = { left: 0, right: 0, bottom: 0 }
+  if (layout.dock === null) return { page, pane: { left: 0, right: 0, grow: 0 } }
+  return insets.right > insets.left
+    ? { page, pane: { left: insets.left, right: 0, grow: 0 }, paneFirst: true }
+    : { page, pane: { left: 0, right: insets.right, grow: 0 } }
 }
 
 /// Whether the page's lists draw a phone's rows (48 px, no id): a phone, or a page as narrow as one beside the pane.

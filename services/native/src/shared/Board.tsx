@@ -70,6 +70,10 @@ export interface BoardListProps {
   /// The view is near the last row, or doesn't reach it: read on, while there is a `nextPage`.
   onNearEnd?(): void
   nextPage: string | null
+  /// Which tab's rows these are.
+  tab?: string
+  /// What is over the rows and scrolls away with them (`headScrolls`): the page's tabs.
+  head?: ReactNode
 }
 
 /// What each platform draws its own way.
@@ -78,6 +82,9 @@ export interface BoardKit {
   Tabs: ComponentType<{ label: string; items: readonly { id: string; label: string }[]; value: string; onChange(tab: string): void }>
   Glyph: ComponentType<{ status: NonNullable<Entity<'ticket'>['glyph']>; label?: string; tip?: boolean }>
   Loading: ComponentType<{ label: string }>
+  /// The tabs are the list's own first row, not over it: iOS's large title shrinks only over a list that starts at the
+  /// page's top (ov-2091).
+  headScrolls?: boolean
 }
 
 export interface BoardProps {
@@ -96,6 +103,8 @@ export interface BoardProps {
   said?: string
   /// The page is a phone's width: 48 px rows, without the id.
   narrow?: boolean
+  /// What the app has over the tabs: the workspace's name.
+  above?: ReactNode
 }
 
 const isHead = (line: string): boolean => line.startsWith('head:')
@@ -141,10 +150,24 @@ export function Board(props: BoardProps): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sync, workspace, tab, !!paged])
 
+  const head = (
+    <>
+      {props.above}
+      <View {...look(s.top, { c: 'g-head g-board-head', data: { drag: true } })}>
+        {WEB && <Text {...look(undefined, { role: 'heading', 'aria-level': 1, nativeID: 'g-board-title' })}>{props.title}</Text>}
+        {tabs.length > 1 && (
+          <kit.Tabs label={words.tabs} items={tabs.map(each => ({ id: each.id, label: each.title }))} value={tab} onChange={props.onTab} />
+        )}
+      </View>
+      {props.said && <Text {...look(s.said, { c: 'g-board-said', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{props.said}</Text>}
+    </>
+  )
   const rows = (
     <kit.List
-      // Natively a tab starts at its top.
-      key={WEB ? undefined : tab}
+      // Natively a tab starts at its top. The tabs can't be made again as one is pressed, or VoiceOver would lose its
+      // place: so where they are in the list it stays, and goes to its top itself.
+      key={WEB || kit.headScrolls ? undefined : tab}
+      tab={tab}
       label={words.label}
       lines={lines}
       heads={heads}
@@ -159,17 +182,12 @@ export function Board(props: BoardProps): ReactNode {
       }}
       onNearEnd={paged ? more : undefined}
       nextPage={next}
+      head={kit.headScrolls ? head : undefined}
     />
   )
   return (
     <View {...look(s.screen, { c: 'g-screen g-board g-rn', role: 'region', 'aria-labelledby': 'g-board-title', data: { phone: narrow || undefined } })}>
-      <View {...look(s.top, { c: 'g-head g-board-head', data: { drag: true } })}>
-        {WEB && <Text {...look(undefined, { role: 'heading', 'aria-level': 1, nativeID: 'g-board-title' })}>{props.title}</Text>}
-        {tabs.length > 1 && (
-          <kit.Tabs label={words.tabs} items={tabs.map(each => ({ id: each.id, label: each.title }))} value={tab} onChange={props.onTab} />
-        )}
-      </View>
-      {props.said && <Text {...look(s.said, { c: 'g-board-said', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{props.said}</Text>}
+      {!kit.headScrolls && head}
       <BoardBody topicKey={topicKey} empty={!lines.length} more={next !== null} emptyTitle={words.empty[tab] ?? ''} loading={words.loading} kit={kit} s={s}>
         <Minutes>{rows}</Minutes>
       </BoardBody>
@@ -188,7 +206,8 @@ const useHeights = WEB ? useWebHeights : useNativeHeights
 /// The list's box, busy until the tab's topic is live, with the loading rows
 /// or the empty note over the list while it has no rows: the list is always
 /// there, so focus has its place before the first rows arrive and a page with
-/// none is read past. A component of its own, so that the topic going live
+/// none is read past. Natively it is the first thing in the box, where iOS
+/// looks for what a large title shrinks over. A component of its own, so that the topic going live
 /// draws this box and not the list: the list is the same element as before,
 /// and React leaves it be (ov-1834).
 function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emptyTitle: string; loading: string; kit: BoardKit; s: Styles; children: ReactNode }): ReactNode {
@@ -198,7 +217,7 @@ function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emp
   const note = !props.empty ? null : live && !props.more
     ? <View {...look(s.center, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{props.emptyTitle}</Text></View>
     : <props.kit.Loading label={props.loading} />
-  return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{note}{props.children}</View>
+  return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
 }
 
 /// One line: a group's head, or a ticket that renders when it changes and
@@ -258,7 +277,7 @@ const make = (t: Theme) => StyleSheet.create({
   top: { paddingHorizontal: t.edge, paddingVertical: space['2'] },
   said: { ...t.type.detail, paddingHorizontal: t.edge, paddingBottom: space['2'], color: t.textMuted },
   body: { flex: 1 },
-  center: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
+  center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
   muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
   // Opaque: the rows pass under the head at the top.
   head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'], backgroundColor: t.bgPanel },
