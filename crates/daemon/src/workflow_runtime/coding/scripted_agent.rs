@@ -637,6 +637,19 @@ impl Agent {
             None => self.draws_prompt(0, "").await,
         }
     }
+    /// Sit at the empty prompt, drawn once, and never draw what is typed there: each of those is a line of the shared
+    /// file `typed`. The fake only.
+    pub(in crate::workflow_runtime) async fn at_prompt_drawing_nothing_typed(&self, shells: usize) {
+        let Body::Fake(script) = &self.body else { panic!("a real agent draws its own prompt") };
+        let name = if self.name == "codex" { "codex" } else { "claude" };
+        script.act(move |os| {
+            os.becomes(name);
+            os.raw();
+            os.turn_over(true);
+        }).await;
+        self.draws_prompt(shells, "").await;
+        loop { self.note("typed", &format!("{:?}", String::from_utf8(script.line().await).expect("typed text"))); }
+    }
     async fn at_prompt_from(&self, shells: usize, draft: &str) -> String {
         let Body::Fake(script) = &self.body else { panic!("a real agent draws its own prompt") };
         let name = if self.name == "codex" { "codex" } else { "claude" };

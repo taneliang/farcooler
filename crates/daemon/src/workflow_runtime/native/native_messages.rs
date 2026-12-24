@@ -109,7 +109,12 @@ pub(in crate::workflow_runtime) enum IdleDirection {
     Empty,
     Waiting,
     Submitted,
+    /// Typed, and nothing says it was taken. It may be left in the box, so it's never typed again.
+    Unconfirmed,
 }
+
+/// Why a step whose work wasn't done ends when a message typed at its agent's prompt wasn't confirmed.
+pub(in crate::workflow_runtime) const UNCONFIRMED_AT_PROMPT: &str = "couldn't confirm the agent received direction at its prompt";
 
 enum QueueRead {
     Peek,
@@ -249,9 +254,21 @@ impl Exec {
         let claimed = self.native_direction(binding, QueueRead::Claim, false)?;
         if claimed.is_empty() { return Ok(IdleDirection::Waiting); }
         let sent = matches!(prompt.submit(&direction_text(&claimed)).await, Ok(true));
-        // Text that may be left in the box is never typed twice: the turn ends here, and `Inbox` says so on the ticket.
-        if sent { self.delivered(claimed)?; Ok(IdleDirection::Submitted) }
-        else { Err(Error::Refused("couldn't confirm the agent received direction at its prompt")) }
+        // Left claimed otherwise: if nothing else delivers it, `Inbox` says on the ticket that it wasn't confirmed.
+        if sent { self.delivered(claimed)?; Ok(IdleDirection::Submitted) } else { Ok(IdleDirection::Unconfirmed) }
+    }
+
+    /// Whether an agent whose turn has ended had done its step's work, so a message typed after it and not confirmed
+    /// doesn't undo it (ov-2134). A reviewer's work is its verdict. A tree that can't be read ends the turn, as it does
+    /// at a Stop: the step's settlement reads it again. `Err` says why an unfinished step can't go on.
+    pub(in crate::workflow_runtime) async fn finished_without_direction(&self, binding: &Binding, tree: &Path) -> Result<()> {
+        let unfinished = match binding.effect.kind {
+            EffectKind::Execute(StageKind::Build) => self.unfinished_build(binding, tree).await.ok().flatten().is_some(),
+            _ => !self.recorded_verdict(binding),
+        };
+        if unfinished { return Err(Error::Refused(UNCONFIRMED_AT_PROMPT)); }
+        tracing::warn!(effect = %binding.effect.id, "a message typed at the prompt wasn't confirmed; the step had already finished");
+        Ok(())
     }
 
     /// Type [`FINISH_STEP`] into an idle builder's empty prompt. `None` when nothing was typed (the step is finished,

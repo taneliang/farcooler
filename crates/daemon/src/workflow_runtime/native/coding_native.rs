@@ -448,6 +448,8 @@ impl Exec {
         let mut unheard_look = clock.now();
         // An idle builder with its step unfinished is told to finish it, once while the engine watches it (ov-1730).
         let mut told = false;
+        // A message typed at the prompt wasn't confirmed, and may be left in its box: nothing more is typed (ov-2134).
+        let mut left_typed = false;
         #[cfg(not(test))]
         let nudge_after = super::native_messages::NUDGE_AFTER;
         #[cfg(test)]
@@ -542,7 +544,16 @@ impl Exec {
                             if let Some(waiting) = &self.seams.native_unfinished_waiting { waiting.notify_one(); }
                         }
                         let closing = settled && unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
-                        match self.idle_direction(binding, runner, &pane, &owner.tty, closing).await? {
+                        let direction = if left_typed { IdleDirection::Empty }
+                            else { self.idle_direction(binding, runner, &pane, &owner.tty, closing).await? };
+                        match direction {
+                            IdleDirection::Unconfirmed => {
+                                self.finished_without_direction(binding, &tree).await?;
+                                if settled { return Ok((true, hooks, None)); }
+                                // Its shells get the time they're always given before the finished step ends.
+                                left_typed = true;
+                                unfinished = None;
+                            }
                             IdleDirection::Empty if closing => return Ok((true, hooks, None)),
                             IdleDirection::Submitted => {
                                 claude_stop = None;
@@ -589,7 +600,7 @@ impl Exec {
                         // Heard from just now, so it's working.
                         reached(id, Reach::Working);
                     }
-                    if agent == Agent::Claude && quiet && (wanted || now.saturating_sub(unheard_look) >= UNHEARD_QUIET) {
+                    if agent == Agent::Claude && quiet && !left_typed && (wanted || now.saturating_sub(unheard_look) >= UNHEARD_QUIET) {
                         unheard_look = now;
                         match self.idle_direction(binding, runner, &pane, &owner.tty, false).await? {
                             IdleDirection::Submitted => {
@@ -607,6 +618,12 @@ impl Exec {
                             // Its turn is over beside what it left, whether or not its `Stop` came (ov-2127).
                             IdleDirection::Empty if !building && prompted
                                 && self.idle_beside_shells(runner, &pane, &owner.tty).await => claude_stop = Some(ClaudeStop::default()),
+                            // At its prompt with its brief heard, its turn is over, whether or not its `Stop` was heard.
+                            IdleDirection::Unconfirmed if prompted => {
+                                self.finished_without_direction(binding, &tree).await?;
+                                return Ok((true, hooks, None));
+                            }
+                            IdleDirection::Unconfirmed => return Err(Error::Refused(super::native_messages::UNCONFIRMED_AT_PROMPT)),
                             IdleDirection::Empty | IdleDirection::Waiting => {}
                         }
                     }
@@ -616,12 +633,20 @@ impl Exec {
                     }
                     // A Codex or Cursor build whose turn's end was heard sits at its prompt, with no hook to come that
                     // could hand it a message: it's typed there (ov-1749).
-                    if agent != Agent::Claude && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= REDRAWN_WITHIN)
-                        && matches!(self.idle_direction(binding, runner, &pane, &owner.tty, false).await?, IdleDirection::Submitted) {
-                        // Its quiet wait starts again from what it was just told.
-                        unfinished = Some(clock.now());
-                        reached(id, Reach::Working);
-                        continue;
+                    if agent != Agent::Claude && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= REDRAWN_WITHIN) {
+                        match self.idle_direction(binding, runner, &pane, &owner.tty, false).await? {
+                            IdleDirection::Submitted => {
+                                // Its quiet wait starts again from what it was just told.
+                                unfinished = Some(clock.now());
+                                reached(id, Reach::Working);
+                                continue;
+                            }
+                            IdleDirection::Unconfirmed => {
+                                self.finished_without_direction(binding, &tree).await?;
+                                return Ok((true, hooks, None));
+                            }
+                            IdleDirection::Empty | IdleDirection::Waiting => {}
+                        }
                     }
                     // Codex and Cursor have no idle read like Claude's: their turn's end, then a quiet spell.
                     if building && !told && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= nudge_after)

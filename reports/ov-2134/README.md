@@ -24,7 +24,20 @@ read from the code it kept and from that report.
 | A repeat is sent when none was needed | The hook now writes a receipt as it prints a message. If it closes without one, the message was almost certainly not printed. Only a hook frozen between reading and answering leaves real doubt. |
 | A failed write ends the build | It still doesn't. ov-1464's four tests still run, and each build still commits and passes. |
 | An agent is relaunched | Never. The message is offered only to the same live turn, which alone delivers its agent's messages. A later step never gets it, and neither does a restarted runner: it writes the "couldn't confirm" note. |
-| Text is typed twice | A message typed at the prompt that can't be confirmed isn't typed again. As before, that ends the turn, and the ticket says it couldn't be confirmed. |
+| Text is typed twice | A message typed at the prompt that can't be confirmed isn't typed again, and the ticket says it couldn't be confirmed. What that does to the step is below. |
+
+## When the message typed at the prompt can't be confirmed either
+
+The same busy machine can lose both tries. Typing is confirmed by seeing the text drawn in the box within a second, and
+Enter is pressed only then. If it isn't seen, the step's own work decides how it ends:
+
+| The step | How it ends |
+| --- | --- |
+| A build that has committed everything, or a reviewer that has given its verdict | Finished, with the "couldn't confirm" note. A Claude build with shells still running first gives them their usual time. |
+| A build with no commit or with uncommitted changes, or a reviewer with no verdict | Failed, saying why. |
+
+The first version of this change failed the finished build too, so good work would have been retried or sent back. A
+message first typed to a finished Claude build after its Stop could already do that before this change. That is fixed too.
 
 ## A second loss, fixed by the receipt
 
@@ -62,6 +75,10 @@ No load or soak runs. The two orders are tested with fake hooks and a paused clo
   socket) and the first try arrived without its receipt, then a tool use or a Stop.
 - `a_message_offered_and_unconfirmed_when_the_turn_ends_says_so`
 - `a_message_unconfirmed_at_a_committed_codex_builds_stop_is_typed_at_its_prompt`: a whole scripted turn.
+- `a_finished_codex_step_stays_finished_when_a_message_typed_after_it_is_not_confirmed`, and the same for `claude`: a
+  Stop without a receipt, then a prompt that never draws what is typed. Both agents: a committed build and an
+  uncommitted one. Claude also: a committed build beside running shells, and a reviewer with its verdict (agent reviews
+  run only on Claude). The message is typed once in each.
 - `ov_1464_tool_hook_reply_timeout_does_not_end_the_build`: the real hook CLI misses its 400 ms, and the next one
   delivers the message.
 - `a_hook_says_when_it_has_a_message_and_waits_for_nobody_to_hear`: the hook finishes though its receipt is never read.

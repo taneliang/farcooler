@@ -39,7 +39,9 @@ time. A later try also says `sent again` and asks the agent not to act twice on
 an id it already has. The ticket then notes that it was delivered on a later
 try, or, if the step ended first, that it couldn't be confirmed. A Codex step
 isn't settled at a Stop whose message wasn't confirmed: the message is typed at
-its prompt. A hook CLI from before ov-2134 sends no receipt, and for it a reply
+its prompt. If that can't be confirmed either, it isn't typed again: a build that has
+committed, or a reviewer that has given its verdict, still ends as finished, and any
+other step fails. A hook CLI from before ov-2134 sends no receipt, and for it a reply
 that could be written counts as delivered.
 
 If the step times out, stops, or otherwise exits with direction still queued,

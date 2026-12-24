@@ -20,17 +20,26 @@ pub(super) async fn at_prompt(build: Step) -> AtPrompt { at_prompt_of("claude", 
 async fn at_prompt_of(name: &str, build: Step) -> AtPrompt { at_prompt_in("pass", name, build).await }
 
 /// In the scripted agent's `mode`.
-async fn at_prompt_in(mode: &str, name: &str, build: Step) -> AtPrompt {
+async fn at_prompt_in(mode: &str, name: &str, build: Step) -> AtPrompt { at_prompt_for("build", mode, name, build).await }
+
+/// Its `work` is the "build", or the "review" of the scripted agent's own.
+async fn at_prompt_for(work: &'static str, mode: &str, name: &str, does: Step) -> AtPrompt {
     let (dir, mut runtime, fake) = tests::native_agent(mode, name).await;
-    fake.agents().before("build", build);
+    fake.agents().before(work, does);
     let (service_dir, svc, repo) = crate::test_support::fixture().await;
     runtime.store = svc.store.clone();
     let ws = svc.store.ensure_main_workspace(repo).unwrap();
     let task = svc.store.create_task(ws.id, "Build beside a background shell", Actor::User).unwrap();
     let workspace = ws.id.to_string();
-    let definition = runtime.configured_definition().unwrap();
+    let review = work == "review";
+    let definition = if review { super::super::gate_tests::definition(&runtime) } else { runtime.configured_definition().unwrap() };
     super::super::tests::enqueue(&mut runtime, &workspace, &task.key, definition);
     runtime.pump(2).await.unwrap();
+    for time in 3..20 {
+        let item = &runtime.state(&workspace).unwrap().unwrap().items[&task.key];
+        if !review || item.definition.stages[item.stage].id == "agent-review" { break; }
+        runtime.pump(time).await.unwrap();
+    }
     let state = runtime.state(&workspace).unwrap().unwrap();
     let effect = runtime.store.workflow_outbox(&workspace).unwrap().into_iter().find(|s| s.active).unwrap().effect;
     let claim = runtime.store.workflow_claim_effect(&workspace, &effect.id, "idle-beside-shells", state.revision,
@@ -440,6 +449,59 @@ async fn a_message_unconfirmed_at_a_committed_codex_builds_stop_is_typed_at_its_
     assert_eq!(std::fs::read_to_string(at.runtime.tree(&at.binding).join("result.txt")).unwrap(), "steered candidate");
     let notes = at.svc.store.notes_for(task.id, None).unwrap();
     assert!(notes.iter().any(|n| n.body.starts_with("Delivered to the engine agent, sent again")), "{notes:?}");
+}
+
+/// ov-2134: an agent ends its turn at a Stop that doesn't say it has the message it's handed, and the message is then
+/// typed at a prompt that never draws it. A step whose work was done has finished all the same: the ticket says the message
+/// couldn't be confirmed, and it's typed once. One whose work wasn't done fails, saying why, as before.
+#[tokio::test]
+async fn a_finished_codex_step_stays_finished_when_a_message_typed_after_it_is_not_confirmed() {
+    unconfirmed_after("codex", &[("build", true, 0), ("build", false, 0)]).await;
+}
+/// As for codex, and beside background shells, which only claude's prompt counts, and in a review, which only claude runs.
+#[tokio::test]
+async fn a_finished_claude_step_stays_finished_when_a_message_typed_after_it_is_not_confirmed() {
+    unconfirmed_after("claude", &[("build", true, 0), ("build", true, 2), ("build", false, 0), ("review", true, 0)]).await;
+}
+async fn unconfirmed_after(name: &'static str, cases: &[(&'static str, bool, usize)]) {
+    for &(work, done, shells) in cases {
+        let case = format!("{name} {work}, done: {done}, shells: {shells}");
+        // Only the typed message, not the quiet after a verdict, may end the review.
+        VERDICT_QUIET_FOR.set(Duration::from_secs(120));
+        let at = at_prompt_for(work, "pass", name, step(move |agent| async move {
+            if work == "review" { assert!(agent.verdict(true).await); }
+            else if done { commit(&agent, "finished before the direction").await; }
+            else { std::fs::write(agent.path("result.txt"), "not committed").unwrap(); }
+            std::fs::write(agent.shared("worked"), "").unwrap();
+            let queued = agent.shared("queued");
+            agent.until(|| queued.exists()).await;
+            if shells > 0 { agent.backgrounds_a_shell().await; }
+            // Hangs up without saying it has the message.
+            agent.ask("Stop", &["followup", "receipt"], json!({})).await;
+            agent.at_prompt_drawing_nothing_typed(shells).await;
+            None
+        })).await;
+        let task = at.svc.store.tasks_with_key(None, &at.task).unwrap().remove(0);
+        let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+        let queue = async {
+            let worked = at.dir.path().join("worked");
+            assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(15), Duration::from_millis(20),
+                || worked.exists()).await, "{case}: the agent never did its work");
+            let id = terminal(&at.binding);
+            crate::engine_steering::queue_message(id, || at.svc.store.send_manual_message(task.id, Actor::Manager,
+                "Use the new API", Some(id), json!({}))).unwrap();
+            std::fs::write(at.dir.path().join("queued"), "").unwrap();
+        };
+        let (completion, ()) = tokio::join!(at.runtime.exec.run_native(&at.binding, &at.command, cancelled), queue);
+        let log = std::fs::read_to_string(at.runtime.process_log(&at.binding)).unwrap_or_default();
+        assert_eq!(completion.unwrap().code, Some(if done { 0 } else { 1 }), "{case}: {log}");
+        let typed = std::fs::read_to_string(at.dir.path().join("typed")).unwrap_or_default();
+        assert!(typed.lines().count() == 1 && typed.contains("Use the new API"), "{case}: {typed}");
+        let notes: Vec<_> = at.svc.store.notes_for(task.id, None).unwrap().into_iter().map(|n| n.body).collect();
+        assert_eq!(notes.iter().filter(|n| n.starts_with("Couldn't confirm the engine agent got the message: Use the new API.")).count(),
+            1, "{case}: {notes:?}");
+        assert!(at.svc.store.pending_message_wakes().unwrap().is_empty(), "{case}");
+    }
 }
 
 /// ov-1749: after a heard Stop, only a claude seen working is "queued" for. A question on its screen, or a prompt its
