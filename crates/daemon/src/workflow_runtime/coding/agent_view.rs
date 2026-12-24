@@ -80,8 +80,6 @@ const UNSET: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "GN
     "GITHUB_ENTERPRISE_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
 /// The engine's folder of views, under its root. No step sees it.
 const VIEWS: &str = "views";
-/// Names the runner a view belongs to, so a `farcooler` in it can't start that runner's daemon inside the view.
-pub(crate) const VIEW_ENV: &str = "FARCOOLER_AGENT_VIEW";
 /// Where `bwrap` is looked for: never in a folder a step can write.
 const BWRAP: &[&str] = &["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap", "/run/current-system/sw/bin/bwrap"];
 
@@ -188,7 +186,7 @@ fn programs(home: &Path) -> BTreeSet<PathBuf> {
 fn kept_from_steps(data: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(data).into_iter().flatten().flatten().filter(|entry| {
         let name = entry.file_name().to_string_lossy().into_owned();
-        name.starts_with("farcooler.db") || ["runner-key", "push.json", crate::claude_logins::MEMBERS_DIR, "codex"].contains(&name.as_str())
+        name.starts_with("farcooler.db") || ["runner-key", "push.json", "claude", "codex"].contains(&name.as_str())
     }).filter_map(|entry| std::fs::canonicalize(entry.path()).ok()).collect()
 }
 
@@ -361,7 +359,7 @@ impl Exec {
         for key in UNSET { environment.remove(*key); }
         environment.retain(|key, _| !crate::view_check::names_a_cloudflare_login(key));
         if environment.get("GH_TOKEN").is_some_and(|token| token != super::agent_github::NO_TOKEN) { environment.remove("GH_TOKEN"); }
-        environment.insert(VIEW_ENV.into(), root.parent().unwrap_or(&root).to_string_lossy().into_owned());
+        environment.insert(crate::view_check::VIEW_ENV.into(), root.parent().unwrap_or(&root).to_string_lossy().into_owned());
         // The owner's signing key is out of sight, so a commit that had to be signed with it would fail.
         super::agent_github::pin_git(environment, &[("commit.gpgsign", "false"), ("tag.gpgsign", "false")]);
 

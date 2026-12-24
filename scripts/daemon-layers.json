@@ -102,6 +102,7 @@
    "sessions",
    "sshd_version",
    "step_up",
+   "step_caller",
    "step_up_rpc",
    "teammate_bind",
    "terminal_writers",
@@ -243,6 +244,8 @@
    "clock",
    "boot_session",
    "native_hold",
+   "review_shells",
+   "view_check",
    "pane_runner",
    "process_reads"
   ]

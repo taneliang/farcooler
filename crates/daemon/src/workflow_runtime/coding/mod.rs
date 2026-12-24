@@ -27,7 +27,7 @@ pub(super) mod coding_pr;
 pub(super) mod review_agent;
 pub(super) mod spotlight;
 pub(super) mod agent_github;
-pub(crate) mod agent_view;
+pub(super) mod agent_view;
 pub(super) mod verdict_key;
 pub(super) mod review_shell;
 #[cfg(test)]

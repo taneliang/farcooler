@@ -350,7 +350,7 @@ impl Handler for RpcFactory {
                     return error_response(req.request_id, DomainError::AuthRequired);
                 }
                 // Before whom it says it is: a device it names, or a pane, is only its word.
-                if let Err(err) = crate::step_caller::admit(self.in_a_view, &req.method) {
+                if let Err(err) = crate::step_caller::admit(self.in_a_view, &req.method, required_scope(&req.method) == Some(Scope::Read)) {
                     return error_response(req.request_id, err);
                 }
                 if let Err(err) = crate::person_access::refuse_a_device_named_from_a_pane(&rpc.service, &rpc.peer, rpc.caller_pid, &req.method, &vouched).await {
@@ -438,7 +438,7 @@ pub(crate) fn required_scope(method: &str) -> Option<Scope> {
 /// method added to the protocol's table does not compile here until it has a
 /// scope. An unknown name never reaches this; `required_scope` refuses it
 /// rather than defaulting it.
-pub(crate) fn scope_of(method: Method) -> Scope {
+fn scope_of(method: Method) -> Scope {
     match method {
         Method::WorkspaceSetWorkflow | Method::WorkflowEnqueue | Method::WorkflowGet | Method::WorkflowApprove | Method::WorkflowResolveCancellation | Method::WorkflowCancel | Method::WorkflowResolve | Method::WorkflowRetry | Method::WorkflowHold | Method::WorkflowResumeTicket | Method::WorkflowSetRedMainFix | Method::WorkflowQueue | Method::WorkflowLeave | Method::WorkflowSettle | Method::WorkflowTrack | Method::WorkflowMove | Method::WorkflowStart | Method::WorkflowSendBack | Method::WorkflowSetModel | Method::WorkflowClose | Method::WorkflowLanded | Method::WorkflowReopen | Method::WorkflowPropose | Method::WorkflowDrafts | Method::WorkflowReview | Method::WorkflowWatch | Method::WorkflowPause | Method::WorkflowResume | Method::WorkflowAnswer => Scope::Control,
         // Themes are what a client paints with. Read, not Control: naming a

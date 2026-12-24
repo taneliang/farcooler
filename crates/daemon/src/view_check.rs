@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 /// The flag the check runs with: `farcoolerd --step-view-check <descriptor> <all, or the ids bound> -- <the command>`.
 pub(crate) const CHECK: &str = "--step-view-check";
+/// Names the runner a view belongs to, so a `farcooler` in it can't start that runner's daemon inside the view.
+pub(crate) const VIEW_ENV: &str = "FARCOOLER_AGENT_VIEW";
 
 /// What must hold inside.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -185,7 +187,7 @@ pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::i
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Hidden, Path, Placed, astray, missing, mounts, nothing_at};
 
     fn hidden(path: &str, device: &str, within: &str) -> Hidden { Hidden { path: path.into(), device: device.into(), within: within.into(), empty: true } }
 

@@ -25,24 +25,24 @@ pub(crate) fn in_a_view(pid: i32) -> bool {
     match namespace(&pid.to_string()) {
         Some(theirs) => theirs != own,
         // Root's process can't be read, and nothing in a view is root's.
-        None => crate::proc_table::uid_of(pid) != Some(0),
+        None => !std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0),
     }
 }
 /// There is no view on macOS.
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn in_a_view(_pid: i32) -> bool { false }
 
-/// Whether this process is in a view the runner at `selected` made.
-pub fn in_a_view_of(selected: &crate::paths::RuntimeSelection) -> bool {
-    std::env::var_os(crate::workflow_runtime::VIEW_ENV).is_some_and(|runner| {
-        std::fs::canonicalize(selected.root()).is_ok_and(|root| root == std::path::Path::new(&runner))
+/// Whether this process is in a view the runner whose data folder is `root` made.
+pub fn in_a_view_of(root: &std::path::Path) -> bool {
+    std::env::var_os(crate::view_check::VIEW_ENV).is_some_and(|runner| {
+        std::fs::canonicalize(root).is_ok_and(|root| root == std::path::Path::new(&runner))
     })
 }
 
-/// Refuse a caller in a view what a step may not do.
-pub(crate) fn admit(in_a_view: bool, method: &str) -> Result<(), DomainError> {
+/// Refuse a caller in a view what a step may not do. `reads` is whether the method only needs the scope to read.
+pub(crate) fn admit(in_a_view: bool, method: &str, reads: bool) -> Result<(), DomainError> {
     // A name this build doesn't know is refused for that, by its own words.
-    if !in_a_view || Method::parse(method).is_none_or(a_step_may) { return Ok(()); }
+    if !in_a_view || Method::parse(method).is_none_or(|method| a_step_may(method, reads)) { return Ok(()); }
     tracing::warn!(method, "refused: an engine step asked for something outside its view");
     Err(DomainError::Denied { said: SAID.into() })
 }
@@ -51,9 +51,9 @@ pub(crate) fn admit(in_a_view: bool, method: &str) -> Result<(), DomainError> {
 /// isn't named is refused, so a new method is until someone decides. Not here, though they look alike: publishing or
 /// approving a workflow, whose CI look runs outside a view with the owner's login; and what reads a file in a worktree,
 /// which a step can do itself, and which it could have the daemon do through a link it put in the worktree's place.
-fn a_step_may(method: Method) -> bool {
+fn a_step_may(method: Method, reads: bool) -> bool {
     use Method as M;
-    crate::rpc::scope_of(method) == farcooler_protocol::v1::Scope::Read && !matches!(method, M::ClaudeSignIn | M::ClaudeSignInFinish
+    reads && !matches!(method, M::ClaudeSignIn | M::ClaudeSignInFinish
         | M::ClaudeSignInCancel | M::ClaudeSignOut | M::ClientRekey | M::ClientEnrollSession | M::ClientRevokeSession
         | M::WorktreeListDir | M::WorktreeReadFile | M::WorktreeGrep | M::WorktreeFileSearch | M::ChangesFileDiff)
         || matches!(method,
@@ -71,22 +71,7 @@ fn a_step_may(method: Method) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    #[test]
-    fn a_step_reads_and_writes_the_board_and_starts_nothing_outside_its_view() {
-        for allowed in ["task.get", "task.note", "task.create", "plan.get", "workflow.get", "workflow.propose"] {
-            assert!(admit(true, allowed).is_ok(), "{allowed}");
-        }
-        for refused in ["terminal.create", "terminal.write", "terminal.restart", "terminal.tell", "terminal.paste_file", "terminal.compose",
-            "terminal.agent_answer", "layout.split", "workspace.start_orchestrator", "workspace.set_workflow", "workflow.approve", "rep.start",
-            "client.enroll", "approval.grant", "daemon.shutdown", "repository_root.add", "repository.register", "worktree.create", "worktree.read_file", "worktree.list_dir", "worktree.grep",
-            "changes.file_diff"] {
-            assert!(Method::parse(refused).is_some(), "{refused} is no method");
-            assert!(matches!(admit(true, refused), Err(DomainError::Denied { .. })), "{refused}");
-            assert!(admit(false, refused).is_ok(), "{refused}");
-        }
-    }
+    use super::in_a_view;
 
     /// The kernel's answer, not the caller's: this process is in the daemon's namespace, one in a bwrap isn't, and one
     /// that is gone is taken for a step's.

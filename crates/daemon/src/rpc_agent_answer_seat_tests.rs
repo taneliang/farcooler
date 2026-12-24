@@ -318,3 +318,23 @@ async fn an_answer_from_a_members_own_pane_is_theirs() {
     assert_eq!(said["person"], serde_json::json!({ "handle": "", "name": "" }), "the owner, from the runner's login: {said}");
     assert_eq!(said["for"]["handle"], "bob", "for Bob: {said}");
 }
+
+/// Whether an engine step may call `method`, as `rpc` asks it (`step_caller`, ov-2140).
+fn step_admit(in_a_view: bool, method: &str) -> Result<()> {
+    crate::step_caller::admit(in_a_view, method, crate::rpc::required_scope(method) == Some(farcooler_protocol::v1::Scope::Read))
+}
+
+#[test]
+fn a_step_reads_and_writes_the_board_and_starts_nothing_outside_its_view() {
+    for allowed in ["task.get", "task.note", "task.create", "plan.get", "workflow.get", "workflow.propose"] {
+        assert!(step_admit(true, allowed).is_ok(), "{allowed}");
+    }
+    for refused in ["terminal.create", "terminal.write", "terminal.restart", "terminal.tell", "terminal.paste_file", "terminal.compose",
+        "terminal.agent_answer", "layout.split", "workspace.start_orchestrator", "workspace.set_workflow", "workflow.approve", "rep.start",
+        "client.enroll", "approval.grant", "daemon.shutdown", "repository_root.add", "repository.register", "worktree.create", "worktree.read_file", "worktree.list_dir", "worktree.grep",
+        "changes.file_diff"] {
+        assert!(farcooler_protocol::method::Method::parse(refused).is_some(), "{refused} is no method");
+        assert!(matches!(step_admit(true, refused), Err(farcooler_core::DomainError::Denied { .. })), "{refused}");
+        assert!(step_admit(false, refused).is_ok(), "{refused}");
+    }
+}

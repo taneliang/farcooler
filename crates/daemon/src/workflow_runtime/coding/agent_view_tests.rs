@@ -149,6 +149,39 @@ async fn builds_checks_and_reviews_see_no_login_and_the_ci_look_does() {
     assert!(left.is_empty(), "each view is taken away with its step: {left:?}");
 }
 
+/// The landing check, and the checks before it, run what the candidate's own agent wrote (ov-1953 E-2). They see no login,
+/// and the push that follows still lands.
+#[tokio::test]
+async fn the_landing_check_sees_no_login_and_its_ticket_still_lands() {
+    use super::super::coding_verbs_tests::{at_join, batched_push, command, lander_process, outbox, phase_of, remote_head, until};
+    if !views_work().await { return; }
+    let (dir, mut runtime) = lander_process("pass").await;
+    let home = owner_home(dir.path());
+    let seen = dir.path().join("seen");
+    std::fs::create_dir(&seen).unwrap();
+    for (check, step) in runtime.coding.as_mut().unwrap().checks.iter_mut().zip(["check", "gate"]) {
+        let script = format!("cat '{}/.config/gh/hosts.yml' > '{}/{step}' 2>&1; exec \"$@\"", home.display(), seen.display());
+        check.argv.splice(0..0, ["/bin/sh".to_string(), "-c".into(), script, "sh".into()]);
+        check.timeout_ms = 60_000;
+    }
+    let root = runtime.root.clone();
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
+    drop(runtime);
+    let mut runtime = Runtime::open(&root).unwrap();
+    runtime.seams.user_home = Some(home);
+    let definition = batched_push(&runtime, "any", 60_000);
+    let before = remote_head(&runtime).await;
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+    assert_ne!(remote_head(&runtime).await, before);
+    assert_eq!(outbox(&runtime, StageKind::Run), 1);
+    for step in ["check", "gate"] {
+        let read = std::fs::read_to_string(seen.join(step)).unwrap();
+        assert!(!read.is_empty() && !read.contains(LOGIN), "{step}: {read}");
+    }
+}
+
 /// A reviewer's command, from Claude's place in the view: it runs in the review's own sandbox, on the caller's own
 /// input and output, with its environment and its exit code. The engine's hook runs in the view.
 #[tokio::test]

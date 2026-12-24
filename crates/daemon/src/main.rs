@@ -54,7 +54,7 @@ async fn daemon_main() {
     };
     // A `farcooler` in an agent's view starts the runner when it finds none, as during an update. Started there it would
     // hold the runner's lock with none of the owner's sign-ins in sight, so nothing could land (ov-2140).
-    if daemon_proper() && farcooler_daemon::step_caller::in_a_view_of(selected) {
+    if daemon_proper() && farcooler_daemon::step_caller::in_a_view_of(selected.root()) {
         eprintln!("this is an engine step's own view: the runner starts outside it");
         std::process::exit(1);
     }

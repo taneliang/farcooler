@@ -28,7 +28,6 @@ use tokio::sync::{mpsc, oneshot};
 
 use background_task::{BackgroundTask, Slot, effect_slot, next_finished};
 pub(crate) use coding::execution;
-pub(crate) use coding::agent_view::VIEW_ENV;
 pub(crate) use execution::PlanFacts;
 pub use inbox::{CommandHandle, Controller, DecisionSession, MoveBy, Request};
 use inbox::Inbox;
