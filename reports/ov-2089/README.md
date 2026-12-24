@@ -72,7 +72,7 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
   `shell-shots.mjs --look android` draws tablets with it and measures it.
 - **An icon takes the size and weight of our text beside it**, by ov-2090's rule. A ticket's ⋯ is in the system's header, so the system places it on iOS.
 - **A ticket's Terminal and Changes keep the web's colors.** They are the web client's own pages inside the app, so their background differs slightly from the page around them.
-- **A long landing's reason gives up more room to the title** on a wide page, as the systems' text is larger than ours was.
+- **On a wide page, a landing's reason is cut only when it and the title don't both fit.** Then the title keeps the room of its own words, up to about half the row.
 
 ## What only a device can show
 
@@ -87,3 +87,4 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
 8. Bold Text turned on while the app is open on iOS. React Native keeps fonts it has made, so words may change only after the app is restarted.
 9. The largest accessibility text sizes on all four screens. On iOS an icon grows by one factor and its words by their own style's curve, so the two may differ a little there.
 10. The Board's scrolling speed. Each piece of text on iOS is now one component more.
+11. Landings on an iPad or Android tablet: a waiting row's reason is whole beside its title, and the title is drawn once.

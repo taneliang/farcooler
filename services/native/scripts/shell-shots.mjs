@@ -153,7 +153,8 @@ const timesEnd = async (page, list, margin, what) => {
 const channels = color => color.match(/[\d.]+/g).map(Number)
 const SELECTED = scheme => channels(rgba(values[scheme][look === 'android' ? 'surfaceContainerHigh' : 'secondarySystemFill']))
 
-/// Landings from its tab, as the size draws it: the words of each kind of landing, none past the page's edge.
+/// Landings from its tab, as the size draws it: the words of each kind of landing, none past the page's edge, and a
+/// reason cut only where it and its title don't fit.
 const landings = async (page, width, height, colorScheme) => {
   await page.getByTestId('nav-Landings').tap()
   const list = page.getByTestId('landings-list')
@@ -172,9 +173,13 @@ const landings = async (page, width, height, colorScheme) => {
   assert.equal(await failed.getByText(REASON).count(), roomy || width >= 1024 ? 1 : 0)
   assert.equal(await failed.getByText('ov-1958', { exact: true }).count(), width >= 1024 ? 1 : 0, 'the id shows where the page is wide enough')
   if (width >= 1024) {
-    // The reason is cut, and the title beside it is whole.
-    const [title, reason] = await Promise.all(['Push: one notice per question', REASON].map(words => failed.getByText(words, { exact: true }).evaluate(n => ({ has: n.clientWidth, needs: n.scrollWidth }))))
+    // A long reason is cut, and the title beside it is whole; a reason that fits beside its title is whole too.
+    // The title's words are there twice, once unseen, to hold its room.
+    const room = (line, words) => line.getByText(words, { exact: true }).and(page.locator(':not([aria-hidden])')).evaluate(n => ({ has: n.clientWidth, needs: n.scrollWidth }))
+    const waiting = row(/ov-1957, Search: rank exact keys first/)
+    const [title, reason, short, whole] = await Promise.all([room(failed, 'Push: one notice per question'), room(failed, REASON), room(waiting, 'Search: rank exact keys first'), room(waiting, 'after the landing in the gate')])
     assert.ok(title.needs <= title.has && reason.needs > reason.has, `the title gives way to the reason: ${JSON.stringify({ title, reason })}`)
+    assert.ok(short.needs <= short.has && whole.needs <= whole.has, `a waiting row's title and reason are both whole: ${JSON.stringify({ short, whole })}`)
   }
   assert.ok((await failed.boundingBox()).height >= 44)
   assert.equal(await list.evaluate(node => [...node.querySelectorAll('*')].every(n => n.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1)), true, 'a part of a row is cut off')

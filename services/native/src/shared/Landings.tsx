@@ -99,7 +99,7 @@ export interface LandingsProps {
 }
 
 /// What a closed row has the room to say.
-interface Fits { rounds: boolean; note: boolean }
+interface Fits { rounds: boolean; note: boolean; /** The most of a line, in px, that a title is kept beside a long reason. */ title: number }
 
 /// What every row is given: the same object for as long as the page's props are.
 interface Shared {
@@ -178,13 +178,15 @@ export function Landings(props: LandingsProps): ReactNode {
 const idOf = (line: LandingLine): string => line.slice(line.indexOf(':') + 1)
 
 /// What a closed row's width has the room for: on the web glacier.css says, by the same widths (ov-1978, ov-2025).
-const ROOM: Fits = { rounds: true, note: true }
+const ROOM: Fits = { rounds: true, note: true, title: 0 }
 const useWebFits = (_narrow: boolean, _width: number): Fits => ROOM
 const useNativeFits = (narrow: boolean, width: number): Fits => {
   const beside = useLayout().dock !== null
   const rounds = !narrow && width >= 720
   const note = width >= 380 && !(narrow && beside)
-  return useMemo(() => ({ rounds, note }), [rounds, note])
+  // About half of a row's line, which is the page less its margins and buttons.
+  const title = Math.round(width * 0.42)
+  return useMemo(() => ({ rounds, note, title }), [rounds, note, title])
 }
 const useFits = WEB ? useWebFits : useNativeFits
 
@@ -219,6 +221,13 @@ const saying = (style: object, failed: boolean, ...children: ReactNode[]): React
   ? say(undefined, { as: 'p', className: 'g-landing-said', 'data-failed': failed || undefined, role: 'status' }, ...children)
   : createElement(Text, { style, accessibilityLiveRegion: 'polite' }, ...children)
 
+/// A title with a reason after it, off a phone, in the app: it keeps the width of its own words, up to `most`, so a long
+/// reason is cut before it is (ov-2018), and only when the two don't fit. Yoga has no min-content, so the words are there
+/// twice: once unseen, whose width is the least the box has, and once over them, as wide as the box grows.
+const besideReason = (s: Styles, title: string, most: number): ReactNode => box(s.titleBox, undefined,
+  createElement(Text, { style: [s.titleWords, { maxWidth: most }], numberOfLines: 1, 'aria-hidden': true }, title),
+  say([s.titleWords, s.titleOver], undefined, title))
+
 /// One landing: the gate's card, or a row, opened or not. It renders when its own landing, its opening or its last
 /// repair changes, and at no other time.
 const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string; active: boolean; shared: Shared }): ReactNode {
@@ -236,14 +245,15 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
   // Faint words are too quiet on an opened row's fill, as on the web.
   const quiet = opened && s.quiet
   const under = steps ? (narrow ? s.gateUnderNarrow : s.gateUnder) : narrow ? s.underNarrow : s.under
+  const reason = !!note && !steps && !time && !opened && fits.note
   const line = press([s.line, tall, !!steps && s.gateLine, !landing.retry && !landing.repairs && s.lineLast], s.pressed, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
     [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => shared.onToggle(id),
     <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
     (WEB || !narrow) && say([s.id, quiet], { className: 'g-key' }, landing.key),
-    say([s.title, !narrow && s.titleFloor], { className: 'g-title', title }, title),
+    !WEB && reason && !narrow ? besideReason(s, title, fits.title) : say(s.title, { className: 'g-title', title }, title),
     meta && say([s.meta, quiet], { className: 'g-landing-meta' }, meta),
     rounds && (fits.rounds || (opened && !narrow)) && say([s.meta, quiet], { className: 'g-landing-meta g-landing-rounds' }, rounds),
-    note && !steps && !time && !opened && fits.note && say(s.note, { className: 'g-landing-note', title: note }, note),
+    reason && say([s.note, !narrow && s.noteWide], { className: 'g-landing-note', title: note }, note),
     steps ? <Age since={landing.since} age={shared.age} style={[s.time, quiet]} /> : !!time && say([s.time, quiet], { className: 'g-landing-time' }, time))
   return box([!!steps && s.gate, opened && (steps ? s.gateOpened : s.opened)], {
     className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
@@ -351,10 +361,13 @@ const make = (t: Theme) => StyleSheet.create({
   // Only the title and the reason give way to a line's width.
   id: { ...t.type.meta, flexShrink: 0, width: 60, color: t.textFaint, fontVariant: ['tabular-nums'] },
   title: { ...t.type.body, flex: 1, color: t.text },
-  // A long reason is cut before the title is, off a phone (ov-2018): more than glacier.css's 47%, as the systems' text is larger.
-  titleFloor: { minWidth: '52%' },
+  titleBox: { flexGrow: 1, flexShrink: 0, alignItems: 'flex-start' },
+  titleWords: { ...t.type.body, color: t.text, opacity: 0 },
+  titleOver: { position: 'absolute', top: 0, left: 0, right: 0, opacity: 1 },
   meta: { ...t.type.meta, flexShrink: 0, color: t.textFaint },
   note: { ...t.type.meta, flexShrink: 1, maxWidth: '50%', color: t.textMuted },
+  // The title's box keeps its own room here.
+  noteWide: { maxWidth: '100%' },
   time: { ...t.type.meta, flexShrink: 0, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // What is under a row's line starts where its title does.
   under: { paddingLeft: t.edge + PAST_ID, paddingRight: t.edge },
