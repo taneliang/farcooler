@@ -279,6 +279,23 @@ class Flow {
     step.shot = await this.shot(label)
   }
   away(kind, label, run = async () => {}) { return this.step(kind, label, run, { shot: false, timeout: 60_000 }) }
+  /// Something that has to be so (ov-2111): the walk fails where it isn't.
+  check(label, ok, saw = '') {
+    this.note(ok ? 'observe' : 'dead-end', `${ok ? 'yes' : 'NO'}: ${label}${saw && ` (${saw})`}`)
+    if (!ok) process.exitCode = 1
+  }
+  /// The connection's line in `where`: its sentence, Connect or none, whether what is under it is called old, and no spinner.
+  async says(name, where, sentence, { connect, stale }) {
+    const line = seen(where.getByTestId('connection'))
+    await line.waitFor({ timeout: 5000 }).catch(() => {})
+    const said = await words(line)
+    // Watched for a while: a dial that follows a failed one must not bring a spinner back.
+    let spun = 0
+    for (let i = 0; i < 20; i++) { spun = Math.max(spun, await spinners(where)); await sleep(100) }
+    this.check(`${name} says why, with ${connect ? '' : 'no '}Connect`, sentence.test(said) && await seen(where.getByTestId('connection-again')).isVisible() === connect, said)
+    this.check(`${name} ${stale ? 'calls its list old' : 'has no list to call old'}`, await seen(where.getByTestId('connection-stale')).isVisible() === stale)
+    this.check(`${name} has no spinner`, spun === 0, `${spun}`)
+  }
   note(kind, words) { this.notes.push({ kind, words, at: this.steps.length }); console.log(`  [${kind}] ${words}`) }
   end() {
     this.prompts = prompts - this.from
@@ -291,6 +308,7 @@ const nav = id => page.getByTestId(`nav-${id}`)
 /// Everything on the page a finger can press, for "there is no way to".
 const offered = async (where = main()) => [...new Set((await where.locator('[role="button"], [role="tab"], [role="menuitem"], a, input, textarea').locator('visible=true').evaluateAll(es => es.map(e => (e.getAttribute('aria-label') || e.innerText || e.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 70)))).filter(Boolean))]
 const words = async (where = main()) => (await where.innerText().catch(() => '')).replace(/\s*\n\s*/g, ' | ').slice(0, 500)
+const spinners = where => where.locator('[role="progressbar"]').locator('visible=true').count()
 const badge = async () => Number(/, (\d+)$/.exec(await nav('Needs').getAttribute('aria-label') ?? '')?.[1] ?? 0)
 const go = async (f, id, label, waits = []) => {
   if (id === 'orchestrator' && docked) {
@@ -562,8 +580,19 @@ try {
   })
 
   // ---------------------------------------------------------------- Come back
+  // Why there is no connection, by where the last try stopped: the loss, or a dial with no network.
+  const GONE = /^(The connection to the runner|No network path to the runner|Far Cooler’s relay|The runner)[^|]*(Trying again in \d+\ss\.|Connecting…)/
+  const ENDED = /^This phone has no current key for the runner\. Connect to use your passkey\./
+  const unsent = () => text(/^That answer didn’t reach the runner/)
   for (const [name, key, away] of [['Come back after sleep (20 s)', 'sleep', 20_000], ['Come back after a longer sleep (75 s)', 'sleep-long', 75_000]]) {
     await run(name, key, async f => {
+      if (key === 'sleep') {
+        // Read while there is a connection, so that each has a list to keep.
+        await go(f, 'Board', undefined, [see('its list', text('Tidy the main readme'))])
+        await go(f, 'Landings')
+        await go(f, 'orchestrator')
+        await sleep(1500)
+      }
       await go(f, 'Needs')
       f.taps = 0
       const before = await badge()
@@ -574,6 +603,7 @@ try {
       const wait = await words()
       f.note('observe', `with no connection, Needs you says: ${wait}`)
       await f.shot('asleep, on Needs you')
+      await f.says('Needs you', main(), GONE, { connect: false, stale: true })
       if (key === 'sleep') {
         // Answer something with no connection.
         const last = button(/^(Hold|Keep|Drop|Run checks)$/)
@@ -583,14 +613,46 @@ try {
           await sleep(1500)
           f.note('observe', `answered “${label}” with no connection: ${await words()}`)
           await f.shot('answered with no connection')
+          f.check('it says the answer didn’t reach the runner', await unsent().isVisible())
         }
+        // The other screens, each with what it had read; then Needs you again. A tap is made as it would be with a connection.
+        await nav('Board').tap()
+        await f.says('the Board', main(), GONE, { connect: false, stale: true })
+        await f.shot('asleep, on the Board')
+        await text('Tidy the main readme').tap()
+        await f.says('a ticket never read', main(), GONE, { connect: false, stale: false })
+        await f.shot('asleep, on a ticket')
+        await nav('Landings').tap()
+        await f.says('Landings', main(), GONE, { connect: false, stale: true })
+        await f.shot('asleep, on Landings')
+        if (!docked) await nav('orchestrator').tap()
+        await f.says('the orchestrator', pane(), GONE, { connect: false, stale: true })
+        await f.shot('asleep, on the orchestrator')
+        await nav('Needs').tap()
       }
       await sleep(away / 2)
       online = true
       await f.wait('connected and the new question listed, with no tap', text(`Ship it, ${key}?`), 45_000)
       f.note('observe', `the badge went ${before} to ${await badge()}; page: ${await words()}`)
+      await sleep(500)
+      f.check('connected again, no line and nothing of the answer that didn’t go', !await seen(page.getByTestId('connection')).isVisible() && !await unsent().isVisible())
     })
   }
+  await run('Lose the connection on a ticket', 'lost-ticket', async f => {
+    const diff = seen(main().getByText('Verified deployment plan'))
+    await go(f, 'Board')
+    await f.tap('a ticket in review', text('Show the branch above the files'), [see('its page', seen(page.getByTestId('ticket-tab-changes')))])
+    await f.tap('Changes', seen(page.getByTestId('ticket-tab-changes')), [see('the diff', diff)])
+    online = false
+    for (const socket of studio.reach.sockets) socket.destroy()
+    await sleep(1000)
+    await f.says('the ticket', main(), GONE, { connect: false, stale: true })
+    f.check('the changes already read stay', await diff.isVisible())
+    await f.shot('its changes with no connection')
+    online = true
+    await f.wait('connected again, with no tap', async () => !await seen(page.getByTestId('connection')).isVisible(), 45_000)
+    await f.wait('the diff, read again', diff)
+  })
   await run('Come back after a day away', 'day', async f => {
     await sleep(500)
     await launch(f)
@@ -607,7 +669,13 @@ try {
     await go(f, 'Needs')
     await sleep(4000)
     await f.shot('Needs you with no network')
-    f.note('dead-end', `Needs you after 7 s: “${await words()}”, spinner ${await main().locator('[role="progressbar"]').locator('visible=true').count()}, offers ${JSON.stringify(await offered())}`)
+    await f.says('Needs you', main(), GONE, { connect: false, stale: false })
+    for (const [id, name] of [['Board', 'the Board'], ['Landings', 'Landings'], ['orchestrator', 'the orchestrator']]) {
+      if (id !== 'orchestrator' || !docked) await nav(id).tap()
+      await f.says(name, id === 'orchestrator' ? pane() : main(), GONE, { connect: false, stale: false })
+      await f.shot(`${name} with no network`)
+    }
+    await nav('Needs').tap()
     online = true
     await f.wait('the list, once the network is back', text(/Run the deployment checks/), 45_000)
   })
@@ -628,31 +696,34 @@ try {
     const days = (kept[0].expiresAt - Date.now()) / 86_400_000
     f.note(lines().length === before.length && lines()[0] !== before[0] && days > 6.9 && days <= 7 ? 'observe' : 'error', `the runner has ${lines().length} key, ${lines()[0] === before[0] ? 'the old one' : 'a new one'}; the phone's ends in ${days.toFixed(2)} days`)
   })
-  await run('Come back after seven days', 'week', async f => {
-    // The key's seven days are over: on the phone's note and, as sshd takes it, on the runner.
+  /// The key's seven days are over: on the phone's note and, as sshd takes it, on the runner.
+  const expire = async () => {
     await page.evaluate(() => { const at = 'secure:fc.sessions'; const all = JSON.parse(localStorage.getItem(at)); for (const key of Object.values(all.keys)) key.expiresAt = Date.now() - 1000; localStorage.setItem(at, JSON.stringify(all)) })
     const file = join(studio.core, '.ssh', 'authorized_keys')
     writeFileSync(file, readFileSync(file, 'utf8').split('\n').filter(line => !line.includes('--session-key')).join('\n'))
+  }
+  await run('Come back after seven days: each screen', 'week-screens', async f => {
+    await expire()
     await launch(f)
-    await sleep(2500)
+    await sleep(1000)
     f.note('observe', `it opens on: ${await words()}; badge ${await badge()}`)
-    await go(f, 'Needs')
-    await sleep(8000)
-    f.note('dead-end', `Needs you after 8 s: “${await words()}”, spinner ${await main().locator('[role="progressbar"]').locator('visible=true').count()}, offers ${JSON.stringify(await offered())}`)
-    await f.shot('Needs you, after 8 s')
-    await go(f, 'Board')
-    await sleep(3000)
-    f.note('dead-end', `the Board after 3 s: “${await words()}”, spinner ${await main().locator('[role="progressbar"]').locator('visible=true').count()}`)
-    await f.shot('the Board, after 3 s')
-    if (!docked) await go(f, 'orchestrator', 'Home (the orchestrator) in the tab bar')
-    await sleep(1500)
-    f.note('observe', `the orchestrator: “${await words(pane())}”, spinner ${await pane().locator('[role="progressbar"]').locator('visible=true').count()}`)
-    await f.shot('the orchestrator')
-    await go(f, 'Home', 'More in the tab bar')
-    f.note('observe', `More: ${await words()}`)
-    await f.tap('the runner', button(/^studio/))
-    await f.tap('Connect', page.getByTestId('runner-again'), [see('connected', text(/^Connected\. Workspaces/), 45_000)])
-    await go(f, 'Needs', undefined, [see('what needs me', text(/Run the deployment checks/))])
+    for (const [id, name] of [['Needs', 'Needs you'], ['Landings', 'Landings'], ['orchestrator', 'the orchestrator'], ['Board', 'the Board']]) {
+      await go(f, id)
+      await f.says(name, id === 'orchestrator' ? pane() : main(), ENDED, { connect: true, stale: false })
+      await f.shot(name)
+    }
+    // Connect on the Board leaves the owner there.
+    await f.tap('Connect, on the Board', seen(main().getByTestId('connection-again')), [see('the Board’s list, where they were', text('Tidy the main readme'), 45_000)])
+    f.check('no line once connected', !await seen(page.getByTestId('connection')).isVisible())
+  })
+  await run('Come back after seven days', 'week', async f => {
+    // The new key is kept a moment after the list is there.
+    await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('secure:fc.sessions') ?? '{}').keys ?? {}).some(key => key.expiresAt > Date.now()), undefined, { timeout: 20_000 }).catch(() => {})
+    await expire()
+    await launch(f)
+    await go(f, 'Needs', undefined, [see('Connect on it', seen(main().getByTestId('connection-again')))])
+    await f.tap('Connect', seen(main().getByTestId('connection-again')), [see('what needs me', text(/Run the deployment checks/), 45_000)])
+    f.check('3 taps and 1 prompt', f.taps === 3 && prompts - f.from === 1, `${f.taps} and ${prompts - f.from}`)
   })
   console.log(`\npage errors: ${errors.length}${errors.length ? ` ${[...new Set(errors)].slice(0, 5).join(' / ')}` : ''}`)
 } catch (e) {

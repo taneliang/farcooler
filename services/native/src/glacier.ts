@@ -10,10 +10,16 @@ import { Actions } from '@farcooler/glacier-core/sync/actions'
 import { Clock } from '@farcooler/glacier-core/sync/clock'
 import { Sync } from '@farcooler/glacier-core/sync/sync'
 
-export function nativeGlacier(transport: Transport): Glacier & { dispose(): void } {
+export function nativeGlacier(transport: Transport): Glacier & { connected(): void; dispose(): void } {
   const store = new Store(initialState())
   const sync = new Sync(store, transport)
   const actions = new Actions(store, transport)
   const clock = new Clock()
-  return { store, sync, actions, clock, dispose() { sync.dispose(); clock.dispose() } }
+  /// The runner is connected, again or for the first time: an answer that didn't reach it is back on its list, and the
+  /// line that said so has nothing left to say (ov-2111). What the runner itself refused carries its code, and stays.
+  const connected = (): void => {
+    const { refused } = store.read().ui
+    if (refused.some(each => !each.code)) store.ui({ refused: refused.filter(each => each.code) })
+  }
+  return { store, sync, actions, clock, connected, dispose() { sync.dispose(); clock.dispose() } }
 }

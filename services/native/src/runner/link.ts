@@ -55,6 +55,7 @@ export function bridgedLink(core: LinkCalls, link: number, limits: Limits | null
 
 /// How the connection stands, for the screens.
 export type Status =
+  /// `why` the last try failed, or the runner was lost, when this dial follows by itself; none on the first and on one the person asked for.
   | { state: 'dialing'; tries: number; why?: string }
   | { state: 'live'; workspaces: Dialed['workspaces'] }
   | { state: 'lost'; why: string; retryMs: number }
@@ -115,7 +116,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     if (over) return
     const retryMs = Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS)
     set({ state: 'lost', why, retryMs })
-    cancel = deps.after(() => void dial(), retryMs)
+    cancel = deps.after(() => void dial(why), retryMs)
   }
 
   const close = (link: number): void => void deps.core.call('linkClose', JSON.stringify({ link })).catch(() => {})
@@ -129,11 +130,11 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     set({ state: 'live', workspaces: dialed.workspaces })
   }
 
-  const dial = async (): Promise<void> => {
+  const dial = async (why?: string): Promise<void> => {
     cancel = null
     if (over) return
     const mine = ++turn
-    set({ state: 'dialing', tries: failures + 1 })
+    set({ state: 'dialing', tries: failures + 1, ...(why === undefined ? {} : { why }) })
     let dialed: Dialed
     try {
       dialed = await (deps.dial ? deps.dial() : deps.core.call('linkDial', '').then(out => JSON.parse(out) as Dialed))

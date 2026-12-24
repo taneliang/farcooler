@@ -10,6 +10,7 @@ import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-nativ
 
 import type { NeedsKit, NeedsListProps } from '../shared/Needs'
 import { useTheme } from '../shared/theme'
+import { useSpins } from './Connection'
 
 const none = (): void => {}
 
@@ -33,8 +34,10 @@ export function Glyph({ status, progress }: { status: string; progress?: number 
   )
 }
 
+/// Nothing while the connection has failed: the line over the screen says why, and Connect or the next try brings this back.
 export function Loading({ label }: { label: string }): ReactNode {
   const t = useTheme()
+  if (!useSpins()) return null
   return <View style={styles.center}><ActivityIndicator /><Text style={{ color: t.textMuted, fontSize: 15 }}>{label}</Text></View>
 }
 

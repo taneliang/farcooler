@@ -52,11 +52,15 @@ export const saysStatus = (status: SourceStatus | null, scheme: string): string 
   !status ? `The native screens read the stand-in runner. Sign in under Account to use yours, or open ${scheme}://runner?at=<the address farcooler web printed>.`
     : status.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(w => w.name ?? w.id).join(', ') || 'none'}.`
     : status.state === 'stopped' ? saysFailure(status.why, NOT_CONNECTED)
-    : status.state === 'lost' ? `${saysFailure(status.why, NOT_CONNECTED)} Trying again in ${Math.round(status.retryMs / 1000)} s.`
+    : status.state === 'lost' ? `${saysFailure(status.why, NOT_CONNECTED)} Trying again in ${Math.round(status.retryMs / 1000)}\u00a0s.`
     : status.state === 'refused' ? 'That address didn’t work. Run farcooler web again and open the new one.'
-    : status.state === 'dialing' ? 'Connecting…'
+    : status.state === 'dialing' ? `${status.why === undefined ? '' : `${saysFailure(status.why, NOT_CONNECTED)} `}Connecting…`
     : status.state === 'closed' ? 'Closed.'
     : 'Signing in…'
+
+/// Beside that line, over a list read before (ov-2111); and once connected again, until it has been read anew.
+export const STALE = 'What’s shown here may be out of date.'
+export const UPDATING = 'Connected. Updating…'
 
 /// What a phone that reads a runner's notices misses once its key ends (ov-2115): what still arrives says only the relay's fixed words.
 const MISSED = 'notifications won’t say what needs you, and you won’t hear of landings, a red main or resumed work'

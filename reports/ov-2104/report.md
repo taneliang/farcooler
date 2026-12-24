@@ -112,6 +112,8 @@ also needs a computer at hand, so they can wait until after Jan 6. Each is sized
 changing the live Board, so none of them is filed yet.
 
 ### 1. Native: every screen says when the runner isn't connected, and can connect
+*Done in ov-2111: [what was built and walked](../ov-2111.md). The findings above are from before it.*
+
 - **Why first:** it turns every "the app is broken" moment into one tap. The owner will meet it around Dec 30.
 - **Acceptance:**
   - Needs you, the Board, Landings, a ticket and the orchestrator each show the connection's own sentence while it is lost

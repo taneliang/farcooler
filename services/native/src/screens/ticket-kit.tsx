@@ -13,6 +13,7 @@ import { Icon } from '../icons/Icon'
 import { useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { headerButton, noHeaderButton } from './header'
+import { useSpins } from './Connection'
 import { useClear } from './room'
 import { Sheet } from './sheet'
 import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, useKeptPlace, type Asking } from './thread-parts'
@@ -161,7 +162,7 @@ function Mark({ of, like }: Props<'Icon'>): ReactNode {
 }
 
 function Loading({ label }: { label: string }): ReactNode {
-  return <View style={marks.center}><ActivityIndicator accessibilityLabel={label} /></View>
+  return <View style={marks.center}>{useSpins() && <ActivityIndicator accessibilityLabel={label} />}</View>
 }
 
 export const ticketKit: TicketKit = {

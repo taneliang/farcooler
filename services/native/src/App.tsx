@@ -39,6 +39,7 @@ import type { TicketWords } from '@farcooler/glacier-core/select/ticket'
 import { phoneNow, remoteParts } from './account/native'
 import type { Phone } from './account/phone'
 import { saysStatus } from './account/words'
+import { waitsForPress } from './connection'
 import { age } from './age'
 import type { Bridge } from './core/bridge'
 import { CoreProvider, useCore } from './core/CoreProvider'
@@ -60,6 +61,7 @@ import { Account, Button, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
 import { boardKit } from './screens/board-kit'
+import { Connected, Connection, useStatus } from './screens/Connection'
 import { KeyOffer } from './screens/KeyOffer'
 import { landingsKit } from './screens/landings-kit'
 import { needsKit } from './screens/needs-kit'
@@ -136,24 +138,20 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
 }
 
 /// How the connection to the runner stands (ov-1964). One that waits for the person has the button that tries it.
-/// So has one waiting for the phone to be unlocked: before Android 15 a face unlock leaves the key locked, and the passkey still gets in.
+/// The daily screens say the same over what they show (screens/Connection.tsx).
 function Runner({ source }: { source: RunnerSource | null }): ReactNode {
   const t = useTheme()
   const status = useStatus(source)
   const said = saysStatus(status, SCHEME)
-  const waits = status?.state === 'stopped' || (status?.state === 'lost' && status.why === 'key_locked')
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home}>
       {source && <Text style={{ color: t.textMuted }}>{originOf(source.address) ?? source.address}</Text>}
       <Text style={{ color: t.text, fontSize: 17 }} accessibilityLiveRegion="polite">{said}</Text>
-      {source?.again && waits && <Button id="runner-again" title="Connect" onPress={source.again} filled />}
+      {source?.again && waitsForPress(status) && <Button id="runner-again" title="Connect" onPress={source.again} filled />}
     </ScrollView>
   )
 }
 
-function useStatus(source: RunnerSource | null): RunnerSource['status'] | null {
-  return useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.status ?? null)
-}
 const noStatus = (): (() => void) => () => {}
 
 /// What the core said, before anything draws: the frame's words (Needs
@@ -278,6 +276,7 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
   }, [address, at, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
+  useEffect(() => source?.onStatus(() => { if (source.status.state === 'live') glacier.connected() }), [glacier, source])
   // What a ticket's embedded pages ask.
   const pages = useMemo(() => source ? bridgedPages({
     call: core.call, events: core.runner.pages, link: () => source.link, onLink: source.onStatus, closed: rules.said.closed!,
@@ -365,7 +364,7 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
   return (
     <GlacierContext.Provider value={glacier}>
       {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board' && !whole} pane={dock !== null || open} wanted={wanted} onWanted={found} />}
-      <AppLayout.Provider value={layout}>
+      <Connection source={source} scheme={SCHEME}><AppLayout.Provider value={layout}>
         <Frame layout={layout} edges={edges} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
           nav={<Nav nav={layout.nav} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={id => { setWanted(null); go(id) }} items={[
             ...(dock === null ? [{ id: 'orchestrator', icon: 'home' as const, label: words.screens.home }] : []),
@@ -385,26 +384,26 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
                   {props => <Home {...props} screens={words.screens} source={source} />}
                 </Stack.Screen>
                 <Stack.Screen name="Needs" options={{ title: needsWords.title }}>
-                  {({ navigation }) => <Needs words={needsWords} kit={needsKit} clock={clock} canOpen={(_need, terminal) => ticketOn(terminal) !== null}
+                  {({ navigation }) => <Connected topic="needs"><Needs words={needsWords} kit={needsKit} clock={clock} canOpen={(_need, terminal) => ticketOn(terminal) !== null}
                     onTicket={need => { if (need.task) navigation.navigate('Ticket', { id: need.task }) }}
                     onChanges={need => { if (need.task) navigation.navigate('Ticket', { id: need.task, tab: 'changes' }) }}
-                    onTerminal={terminal => { const id = ticketOn(terminal); if (id) navigation.navigate('Ticket', { id, tab: 'terminal', agent: terminal }) }} />}
+                    onTerminal={terminal => { const id = ticketOn(terminal); if (id) navigation.navigate('Ticket', { id, tab: 'terminal', agent: terminal }) }} /></Connected>}
                 </Stack.Screen>
                 <Stack.Screen name="Board" options={{ title: words.screens.board }}>
-                  {({ navigation }) => <Board workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age}
+                  {({ navigation }) => <Connected topic={`board:${workspace}`}><Board workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age}
                     tab={boardTab} onTab={setBoardTab} narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')}
-                    onOpen={id => navigation.navigate('Ticket', { id })} />}
+                    onOpen={id => navigation.navigate('Ticket', { id })} /></Connected>}
                 </Stack.Screen>
                 <Stack.Screen name="Ticket" options={{ title: '' }}>
-                  {({ navigation, route: { params } }) => <TicketScreen key={params.id} ticket={params.id} workspace={workspace} tab={params.tab ?? null} agent={params.agent ?? null}
+                  {({ navigation, route: { params } }) => <Connected topic={`ticket:${params.id}`}><TicketScreen key={params.id} ticket={params.id} workspace={workspace} tab={params.tab ?? null} agent={params.agent ?? null}
                     onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })}
                     onKey={title => navigation.setOptions({ title })} words={ticketWords} thread={words.thread} rules={rules} runner={pages} runnerName={source ? originOf(source.address) ?? source.address : 'the stand-in runner'}
                     narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} notTaken={needsWords.refused} onAsks={setAsking} onPrimary={setPagePrimary}
-                    onReply={need => { replyTo(need.id); navigation.navigate('Needs') }} />}
+                    onReply={need => { replyTo(need.id); navigation.navigate('Needs') }} /></Connected>}
                 </Stack.Screen>
                 <Stack.Screen name="Landings" options={{ title: words.screens.landings }}>
-                  {({ navigation }) => <Landings workspace={workspace} title={words.screens.landings} words={landingsWords} kit={landingsKit} age={age}
-                    narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} onChanges={commit => navigation.navigate('Ticket', { id: commit.task, tab: 'changes' })} />}
+                  {({ navigation }) => <Connected topic={`landings:${workspace}`}><Landings workspace={workspace} title={words.screens.landings} words={landingsWords} kit={landingsKit} age={age}
+                    narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} onChanges={commit => navigation.navigate('Ticket', { id: commit.task, tab: 'changes' })} /></Connected>}
                 </Stack.Screen>
                 <Stack.Screen name="Runner" options={{ title: 'The runner' }}>
                   {() => <Runner source={source} />}
@@ -422,7 +421,7 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
             </NavigationContainer>
           }
           pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'} left={edges.pane.left} right={edges.pane.right}>{pane}</Pane>} />
-      </AppLayout.Provider>
+      </AppLayout.Provider></Connection>
       <StatusBar style="auto" />
     </GlacierContext.Provider>
   )

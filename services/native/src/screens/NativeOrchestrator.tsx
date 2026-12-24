@@ -41,6 +41,7 @@ import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
 import { useTheme } from '../shared/theme'
+import { ConnectionLine, useSpins } from './Connection'
 import { Glyph, MessageBox, Prose, Question, stylesFor, threadPad, useKeptPlace, type Asking, type Styles } from './thread-parts'
 
 export interface NativeOrchestratorProps {
@@ -79,7 +80,9 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   useTopic(topic)
   const select = useMemo(() => threadView(terminal, workspace), [terminal, workspace])
   const view = useSelector(select, sameThread)
-  const opening = useSelector(state => state.topics[terminal === null ? `agents:${workspace}` : `thread:${terminal}`]?.status !== 'live')
+  const reads = terminal === null ? `agents:${workspace}` : `thread:${terminal}`
+  const opening = useSelector(state => state.topics[reads]?.status !== 'live')
+  const spins = useSpins()
   const seat = useSelector(useMemo(() => seatOf(workspace), [workspace]))
   const draft = useSelector(useMemo(() => draftOf(workspace), [workspace]))
   const says = paneSays(view, draft, seat, terminal, opening, words)
@@ -127,6 +130,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   return (
     <KeyboardAvoidingView style={styles.pane} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
       {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
+      <ConnectionLine topic={reads} />
       {says.firstRun ? (
         <View style={styles.first}>
           <Text style={styles.firstText}>{words.firstRun.intro}</Text>
@@ -139,7 +143,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           {!terminal && !seat && <Text style={styles.muted}>{words.noOrchestrator}</Text>}
         </View>
       ) : opening && !view.lines.length ? (
-        <View style={styles.center}><ActivityIndicator /></View>
+        <View style={styles.center}>{spins && <ActivityIndicator />}</View>
       ) : (
         <FlatList
           {...kept.list}

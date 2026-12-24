@@ -161,9 +161,9 @@ test('each word has a sentence, and an unknown one is said as it is', () => {
 test('a dropped connection is said in a plain sentence, and no screen shows an unknown word (ov-2075)', () => {
   const scheme = 'farcooler-spike'
   const status = (state, why) => saysStatus({ state, why, retryMs: 1000 }, scheme)
-  assert.equal(status('lost', 'lost'), 'The connection to the runner was lost. Trying again in 1 s.')
+  assert.equal(status('lost', 'lost'), 'The connection to the runner was lost. Trying again in 1\u00a0s.')
   for (const word of ['some_new_word', 'constructor', 'the core didn\'t answer linkDial in 5 ms', '']) {
-    assert.equal(status('lost', word), 'The connection to the runner failed. Trying again in 1 s.')
+    assert.equal(status('lost', word), 'The connection to the runner failed. Trying again in 1\u00a0s.')
     assert.equal(status('stopped', word), 'The connection to the runner failed.')
     assert.equal(status('refused', word), 'That address didn’t work. Run farcooler web again and open the new one.')
     assert.equal(saysFailure(word), 'That didn’t work. Try again.')

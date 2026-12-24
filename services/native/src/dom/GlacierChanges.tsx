@@ -109,7 +109,8 @@ export default function GlacierChanges(props: ChangesPageProps) {
       body.remove()
     }
   }, [workspace, ticket, files, links])
-  useEffect(() => { again.current?.() }, [link])
+  // Lost, what is read stays on show (ov-2111); a new connection reads it again.
+  useEffect(() => { if (link !== null) again.current?.() }, [link])
 
   return (
     <div className="g-ticket-page" data-phone={narrow || undefined} style={pageBox}>
