@@ -947,18 +947,19 @@ async fn a_review_base_read_the_remote_answered_is_kept_when_a_helper_outlives_g
 /// `reviewed` beside the runtime when it runs. The clock stands still until the test drives it.
 async fn at_review() -> (Remote, Definition, crate::clock::TestClock) {
     use super::scripted_adapter::{self as scripted, Adapter};
-    let mut r = remote("pass").await;
-    let mut config = r.runtime.coding.clone().unwrap();
+    let Remote { _dir, runtime, bare, calls } = remote("pass").await;
+    let mut config = runtime.coding.clone().unwrap();
     let mut review = config.checks[0].clone();
     review.argv[2] = "review".into();
     config.reviewer = Some(CodingReviewer { identity: "reviewer".into(), command: review });
-    let (root, home) = (r.runtime.root.clone(), r.runtime.seams.user_home.clone());
+    let (root, home) = (runtime.root.clone(), runtime.seams.user_home.clone());
     std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    drop(runtime);
     let mut runtime = Runtime::open(&root).unwrap();
     runtime.seams.user_home = home;
     let clock = crate::clock::TestClock::new();
     runtime.on_clock(&clock);
-    r.runtime = runtime;
+    let r = Remote { _dir, runtime, bare, calls };
     let mut definition = batched_push(&r.runtime, "any", 5000);
     let mut review = config.stage("review", StageKind::Review(Reviewer::Dispatch), "coding-review/v1", "reviewer");
     review.max_attempts = 1;
