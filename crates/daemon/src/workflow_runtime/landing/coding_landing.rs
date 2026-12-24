@@ -46,10 +46,12 @@ impl Unfetched {
         }
     }
 }
+/// What git adds after any connection that failed. Left in, it fills the three lines kept and pushes out the cause.
+const ADVICE: [&str; 2] = ["Please make sure you have the correct access rights", "and the repository exists."];
 /// The end of what git said, as one line short enough for a ticket's failure.
 pub(in crate::workflow_runtime) fn said(output: &[u8]) -> String {
     let text = String::from_utf8_lossy(output);
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !ADVICE.contains(l)).collect();
     let tail: String = lines[lines.len().saturating_sub(3)..].join(" / ").chars().filter(|c| !c.is_control()).collect();
     if tail.is_empty() { return "git said nothing".into(); }
     tail.chars().skip(tail.chars().count().saturating_sub(300)).collect()
