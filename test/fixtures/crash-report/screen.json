@@ -1,0 +1,29 @@
+{
+  "kind": "screen",
+  "exception_name": "TypeError",
+  "frames": [
+    {
+      "binary": "main.jsbundle",
+      "offset": 1204418,
+      "depth": 0,
+      "own": true
+    },
+    {
+      "binary": "main.jsbundle",
+      "offset": 1198002,
+      "depth": 1,
+      "own": true
+    },
+    {
+      "binary": "main.jsbundle",
+      "offset": 331207,
+      "depth": 2,
+      "own": true
+    }
+  ],
+  "app_version": "0.0.1",
+  "app_build": "1093",
+  "os": "iOS 26.1",
+  "screen": "Board",
+  "times": 3
+}

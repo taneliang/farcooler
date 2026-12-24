@@ -1,7 +1,8 @@
 /// The account, its passkey and its runners (ov-2022): sign in, one touch of
 /// the passkey for the runners it vouches for, then a runner to connect to.
 /// Signing out deletes this phone's keys. Notifications are turned on here
-/// (ov-2075): iOS asks once, so it asks on a press.
+/// (ov-2075): iOS asks once, so it asks on a press. What went wrong on this phone
+/// is listed here, with what the runner was sent (ov-2103).
 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native'
@@ -9,9 +10,12 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } f
 import { phoneNow, relay, signOut } from '../account/native'
 import type { Phone } from '../account/phone'
 import { saysFailure, saysNotices } from '../account/words'
+import { faults } from '../faults/native'
 import { leaveNotices, onStanding, standing, turnOn } from '../notices/native'
+import { WHAT_IS_SENT, saysFault } from '../faults/words'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
+import { Button } from './Button'
 
 const none = (): (() => void) => () => {}
 /// This phone, as the account signs in and out.
@@ -21,17 +25,6 @@ export function usePhone(): Phone | null {
 /// The runners it holds.
 export function useRunners(phone: Phone | null): Phone['runners'] | null {
   return useSyncExternalStore(phone ? listener => phone.onChange(listener) : none, () => phone?.runners ?? null)
-}
-
-/// The account's button, which the runner's Connect is too (App.tsx).
-export function Button({ id, title, onPress, filled = false, disabled = false }: { id: string; title: string; onPress: () => void; filled?: boolean; disabled?: boolean }): ReactNode {
-  const t = useTheme()
-  return (
-    <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
-      style={({ pressed }) => [styles.button, { borderRadius: t.radius.control, backgroundColor: filled ? t.accent : t.fill, opacity: pressed || disabled ? 0.6 : 1 }]}>
-      <Text style={[t.type.button, { color: filled ? t.onAccent : t.text }]}>{title}</Text>
-    </Pressable>
-  )
 }
 
 export function Account({ current, onRunner, onSignOut }: { current: string | null; onRunner: (id: string) => void; onSignOut: () => void }): ReactNode {
@@ -76,13 +69,37 @@ export function Account({ current, onRunner, onSignOut }: { current: string | nu
       </>}
       {said !== null && <Text testID="account-said" style={[t.type.body, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
       <View style={styles.busy}>{busy && <ActivityIndicator />}</View>
+      <Faults />
     </ScrollView>
+  )
+}
+
+/// What went wrong on this phone, and what its runner was sent of it (ov-2103): newest first, nothing when nothing did.
+function Faults(): ReactNode {
+  const t = useTheme()
+  const items = useSyncExternalStore(faults.onChange, () => faults.items)
+  if (!items.length) return null
+  return (
+    <View testID="account-faults" style={styles.faults}>
+      <Text style={[t.type.heading, { color: t.text }]} accessibilityRole="header">Problems on This Phone</Text>
+      <Text style={[t.type.detail, { color: t.textMuted }]}>{WHAT_IS_SENT}</Text>
+      {items.map((item, i) => {
+        const said = saysFault(item)
+        return (
+          <View key={i} style={[styles.runner, { borderRadius: t.radius.group, backgroundColor: t.bgCard }]}>
+            <Text style={[t.type.heading, { color: t.text }]}>{said.title}</Text>
+            <Text style={[t.type.detail, { color: t.textMuted }]}>{said.happened}</Text>
+            <Text style={[t.type.detail, { color: t.textMuted }]}>{said.standing}</Text>
+          </View>
+        )
+      }).reverse()}
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   page: { paddingVertical: space['4'], gap: space['3'] },
-  button: { minHeight: space['12'], paddingHorizontal: space['4'], alignItems: 'center', justifyContent: 'center' },
   runner: { padding: space['4'], gap: space['1'] },
   busy: { minHeight: 24 },
+  faults: { gap: space['3'] },
 })

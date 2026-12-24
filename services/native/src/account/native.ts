@@ -9,6 +9,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { Platform } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
+import { faults } from '../faults/native'
 import { installPinCrypto } from '../signin/web-crypto'
 import { CANARY } from './channel'
 import { Phone } from './phone'
@@ -53,10 +54,11 @@ export function phoneNow(): Phone | null {
   return phone
 }
 
-/// Sign out: every key and pin list on this phone first, then the account's tokens and its notifications.
+/// Sign out: every key and pin list on this phone first, with what it kept of its crashes (ov-2103), then the account's tokens and its notifications.
 /// `pushToken` is where Apple reaches this phone (notices/native.ts `leaveNotices`).
 export async function signOut(pushToken: string | null): Promise<void> {
   phoneNow()?.forget()
+  faults.forget()
   await relay.signOut(pushToken)
 }
 

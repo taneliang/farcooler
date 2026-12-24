@@ -227,6 +227,9 @@ jobs:
           test -d "$APP/PlugIns/FarCoolerNotify.appex"
           node --no-warnings --test test/notice-swift.test.mjs
           node scripts/lap.mjs notice-extension
+      # What of a MetricKit crash the app keeps (ov-2103): the app's own Swift reads one.
+      - name: The crash reader
+        run: FC_SWIFTC=swiftc node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types --test test/crash-swift.test.mjs
       - name: Wait for the Simulator
         run: |
           # Up to 15 minutes past the build; boot.exit is written last.

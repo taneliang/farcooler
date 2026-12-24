@@ -64,7 +64,16 @@ fn report_of(args: &Value) -> pb::CrashReport {
         app_version: text("app_version"),
         app_build: text("app_build"),
         os: text("os"),
+        screen: text("screen"),
+        times: args["times"].as_u64().unwrap_or_default() as u32,
     }
+}
+
+/// What the app sends for a failed Board, as services/native's tests make it
+/// (`test/faults.test.mjs`).
+fn failed_board() -> pb::CrashReport {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/crash-report/screen.json");
+    report_of(&serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap())
 }
 
 fn request(report: pb::CrashReport) -> Request {
@@ -263,6 +272,11 @@ async fn more_than_a_signature_is_refused() {
         ("build", Box::new(|c| c.app_build = "1093*".into())),
         ("build", Box::new(|c| c.app_build = "9".repeat(65))),
         ("kind", Box::new(|c| c.kind = "log".into())),
+        ("screen", Box::new(|c| c.screen = "Board".into())),
+        ("screen", Box::new(|c| c.kind = "screen".into())),
+        ("screen", Box::new(|c| (c.kind, c.screen) = ("screen".into(), "Fix the login".into()))),
+        ("screen", Box::new(|c| (c.kind, c.screen) = ("screen".into(), "B".repeat(33)))),
+        ("times", Box::new(|c| c.times = MAX_TIMES + 1)),
     ];
     for (what, break_it) in cases {
         let mut report = report_of(&fixture());
@@ -270,6 +284,35 @@ async fn more_than_a_signature_is_refused() {
         assert_eq!(call(&r, OWNERS_PHONE, report).await.unwrap_err(), format!("invalid-argument:{what}"));
     }
     assert!(r.svc.store.crash_signatures().unwrap().is_empty());
+}
+
+/// **A failed screen is one card for that screen** (ov-2103): a repeat adds
+/// the times the phone says it happened, a longer stack is the same card, and
+/// another screen, or an error outside one, is another.
+#[tokio::test]
+async fn a_failed_screen_is_one_card() {
+    let r = runner("git@github.com:taneliang/farcooler.git").await;
+    let first = call(&r, OWNERS_PHONE, failed_board()).await.unwrap();
+    assert_eq!(first.count, 3, "it happened three times before the phone connected");
+    let card = cards(&r).into_iter().find(|t| t.key == first.task_key).unwrap();
+    assert_eq!(card.title, "iOS: the Board screen fails to draw with TypeError");
+    assert!(card.intent.contains("Board screen failed to draw") && card.intent.contains("Seen 3 times"), "{}", card.intent);
+    assert!(!card.intent.contains("MetricKit"), "{}", card.intent);
+
+    let mut deeper = failed_board();
+    deeper.times = 0;
+    deeper.frames.push(deeper.frames[0].clone());
+    let again = call(&r, OWNERS_PHONE, deeper).await.unwrap();
+    assert_eq!((again.count, again.task_key.as_str()), (4, first.task_key.as_str()));
+
+    let mut ticket = failed_board();
+    ticket.screen = "Ticket".into();
+    assert_ne!(call(&r, OWNERS_PHONE, ticket).await.unwrap().task_key, first.task_key);
+    let mut error = failed_board();
+    (error.kind, error.screen) = ("error".into(), String::new());
+    let error = call(&r, OWNERS_PHONE, error).await.unwrap();
+    assert!(cards(&r).iter().any(|t| t.key == error.task_key && t.title.starts_with("iOS: a JavaScript TypeError")));
+    assert_eq!(cards(&r).len(), 3);
 }
 
 /// Far Cooler's own repository, however its origin is spelled; no other.

@@ -14,7 +14,7 @@ import { CONNECTED, saidOf, type Said } from '../connection'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
-import { Button } from './Account'
+import { Button } from './Button'
 import { BelowHeader, Clear, useClearOfHeader } from './header'
 
 const Context = createContext<Said & { again?(): void }>(CONNECTED)

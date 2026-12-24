@@ -295,6 +295,36 @@ build with no provisioning profile to read is a TestFlight or App Store one, so
 its token is Apple's production service's (`register.ts`). iOS announces every token
 it is asked for to the app's token listener, so that listener must never ask for one.
 
+## Crashes and failed screens (ov-2103)
+
+A normal build logs nothing. Instead the phone keeps what went wrong and its
+owner's runner files each as a ticket (`crates/daemon/src/crash_reports.rs`).
+
+- **What is kept:** a native crash (iOS's MetricKit tells the app on a launch
+  after, `modules/fc-device/ios/Crashes.swift`), a JavaScript error nothing
+  caught, and a screen that failed to draw. `src/faults/native.ts` starts
+  before the rest of the app.
+- **What a report holds:** the error's class, offsets into the app's own code,
+  the screen's name, and the app and system versions. No text of an error's own
+  is read into one (`src/faults/report.ts`): a message can hold anything.
+- **Where it goes:** the runner the owner's passkey pinned, over the session the
+  app already has, when it connects (`src/faults/send.ts`). The core first asks
+  that runner whose this phone is, and sends nothing to a runner that is someone
+  else's. Signing out forgets them all.
+- **A failed screen** shows a sentence, Try Again and a way out
+  (`src/faults/Held.tsx`); a DOM page that fails does so through
+  `src/dom/locked-page.tsx`. A new screen in the stack has this already.
+- **Account** lists each one, how often it happened, and whether it was sent.
+
+To see failed screens without a phone, with the real core in `.fc-web`:
+
+    npx expo export --platform web --output-dir DIR
+    node scripts/failed-screen-shots.mjs DIR --out SHOTS
+
+`FC_SWIFTC=swiftc` and `test/crash-swift.test.mjs` check the Swift that reads a
+crash down, on a Mac or with Linux's Swift. Offsets are read with the build's
+source map (JavaScript) or dSYM (native). An Android native crash isn't kept yet.
+
 ## Over-the-air updates are signed (ov-2007)
 
 The app downloads only updates signed by the owner's key. `app.json` pins

@@ -282,6 +282,12 @@ function sessions(props: { current: Props }) {
       const { link, at, repair, reason } = JSON.parse(arg) as { link: number; at: LandingAt; repair: Repair | null; reason?: string }
       return await linkOf(link).repair!(at, repair, reason)
     },
+    async linkCrash(arg) {
+      const { link, report } = JSON.parse(arg) as { link: number; report: object }
+      const held = links.get(link)
+      if (!held) throw new Error('closed')
+      return JSON.parse(await held.runner.crashReport(JSON.stringify(report)))
+    },
     async linkClose(arg) {
       const { link } = JSON.parse(arg) as { link: number }
       const held = links.get(link)

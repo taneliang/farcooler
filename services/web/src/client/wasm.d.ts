@@ -197,6 +197,8 @@ declare module 'fc-web' {
     glacierTicket(task: string, front: boolean): Promise<string>
     glacierNotes(task: string, before: string): Promise<string>
     glacierChanged(task: string, worktree: string): Promise<string>
+    /// One crash's signature, as JSON, for the runner's owner alone (ov-2103); `{count, task}` as JSON.
+    crashReport(report: string): Promise<string>
     /// Every ticket on the runner's boards, by key, as JSON for `ticketHits`.
     ticketIndex(): Promise<string>
     /// The ticket a link names by key: `{id, key, workspace}` as JSON, or null.

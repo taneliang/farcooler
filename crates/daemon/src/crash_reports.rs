@@ -1,8 +1,9 @@
 //! `crash.report` (ov-797): a crash or hang the owner's own phone recorded,
 //! kept once per signature and filed on Far Cooler's own board.
 //!
-//! The phone app (deleted in ov-1547) sent the signature MetricKit handed it
-//! and nothing else. This end refuses anything that could carry more, and
+//! The app (services/native `src/faults/`, ov-2103) sends the signature
+//! MetricKit handed it, a JavaScript error's, or that of a screen that failed
+//! to draw, and nothing else. This end refuses anything that could carry more, and
 //! anything that could read as more than a name once it is on a card the
 //! coordinator reads (the ov-797 review): each text field has a strict
 //! character set (`checked`), so no backtick, newline, Markdown or bidi
@@ -45,6 +46,8 @@ pub const MAX_FRAMES: usize = 16;
 pub const LABELS: [&str; 2] = ["found", "crash"];
 /// New signatures a runner keeps, and files cards for, in a day.
 pub const DAILY_CAP: u32 = 10;
+/// The most times one report may say it happened.
+pub const MAX_TIMES: u32 = 1000;
 /// The longest a card's title gets (`docs`' ticket titles: 60 at most).
 const MAX_TITLE: usize = 60;
 
@@ -73,6 +76,7 @@ pub fn handle(svc: &Service, watcher: &Watcher, req: pb::Request) -> Result<resu
         signature: &digest,
         detail: &detail,
         build: &report.app_build,
+        times: report.times,
         place: &place,
         daily_cap: DAILY_CAP,
         board: board.map(|b| b.id),
@@ -101,8 +105,16 @@ pub fn handle(svc: &Service, watcher: &Watcher, req: pb::Request) -> Result<resu
 /// text field has a character set that can't carry a message, a path,
 /// Markdown, a newline or a bidi control, so what reaches a card is a name.
 pub fn checked(report: &pb::CrashReport) -> Result<()> {
-    if !matches!(report.kind.as_str(), "crash" | "hang") {
+    if !matches!(report.kind.as_str(), "crash" | "hang" | "error" | "screen") {
         return Err(DomainError::InvalidArgument { what: "kind" });
+    }
+    // The app's own name for a screen, `Board`, on a failed screen alone.
+    let screen = &report.screen;
+    if screen.is_empty() == (report.kind == "screen") || screen.len() > 32 || !screen.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err(DomainError::InvalidArgument { what: "screen" });
+    }
+    if report.times > MAX_TIMES {
+        return Err(DomainError::InvalidArgument { what: "times" });
     }
     if report.frames.is_empty() || report.frames.len() > MAX_FRAMES {
         return Err(DomainError::InvalidArgument { what: "frames" });
@@ -148,7 +160,15 @@ pub fn version_text(text: &str, max: usize) -> bool {
 /// that crash the same way, an `NSInvalidArgumentException` raised from two
 /// places, share it. What tells them apart is `place`, and a new place adds
 /// a Finding with its frames rather than a card.
+///
+/// A JavaScript error's frames are all in the one bundle, and how many there
+/// are says nothing, so its signature is its class and, for a failed screen,
+/// which screen.
 pub fn signature(report: &pb::CrashReport) -> String {
+    if in_javascript(report) {
+        let key = json!([report.kind, report.exception_name, report.screen]);
+        return crate::charter_read::sha256_hex(key.to_string().as_bytes());
+    }
     let binaries: Vec<&str> = report.frames.iter().map(|f| f.binary.as_str()).collect();
     let key = json!([
         report.kind,
@@ -161,9 +181,14 @@ pub fn signature(report: &pb::CrashReport) -> String {
     crate::charter_read::sha256_hex(key.to_string().as_bytes())
 }
 
-/// What the store keeps of a report: the report itself.
+/// Whether the app's JavaScript recorded it, rather than MetricKit.
+fn in_javascript(report: &pb::CrashReport) -> bool {
+    matches!(report.kind.as_str(), "error" | "screen")
+}
+
+/// What the store keeps of a report: the report itself, its count apart.
 fn detail(report: &pb::CrashReport) -> serde_json::Value {
-    json!({
+    let mut detail = json!({
         "kind": report.kind,
         "exception_type": report.exception_type,
         "exception_code": report.exception_code,
@@ -175,7 +200,11 @@ fn detail(report: &pb::CrashReport) -> serde_json::Value {
         "app_version": report.app_version,
         "app_build": report.app_build,
         "os": report.os,
-    })
+    });
+    if !report.screen.is_empty() {
+        detail["screen"] = json!(report.screen);
+    }
+    detail
 }
 
 /// Far Cooler's own board on this runner: the Main workspace of the
@@ -213,8 +242,9 @@ pub fn place(report: &pb::CrashReport) -> String {
 /// signature is coarse, so it may be the same bug or another one that
 /// crashes the same way.
 fn again(report: &pb::CrashReport) -> String {
+    let what = if in_javascript(report) { "An error" } else { "A crash" };
     format!(
-        "A crash with this signature came back on {} after this card was closed.\n\n```\n{}\n```",
+        "{what} with this signature came back on {} after this card was closed.\n\n```\n{}\n```",
         build_line(report),
         frames_block(report)
     )
@@ -232,13 +262,25 @@ fn elsewhere(report: &pb::CrashReport) -> String {
 
 /// The card's title: "iOS: crashes with SIGSEGV in FarCooler at +0x1f2e",
 /// shortened to fit 60 characters.
+/// "iOS: the Board screen fails to draw with TypeError" for a failed screen,
+/// and "iOS: a JavaScript TypeError" for an error.
 pub fn title(report: &pb::CrashReport) -> String {
-    let area = if report.os.starts_with("macOS") { "Mac" } else { "iOS" };
-    let verb = if report.kind == "hang" { "hangs" } else { "crashes" };
-    let mut base = format!("{area}: {verb}");
-    if let Some(reason) = reason(report) {
-        base = format!("{base} with {reason}");
-    }
+    let area = match report.os.split(' ').next() {
+        Some("macOS") => "Mac",
+        Some("Android") => "Android",
+        _ => "iOS",
+    };
+    let mut base = match report.kind.as_str() {
+        "hang" => format!("{area}: hangs"),
+        "error" => format!("{area}: a JavaScript"),
+        "screen" => format!("{area}: the {} screen fails to draw", report.screen),
+        _ => format!("{area}: crashes"),
+    };
+    base = match (reason(report), report.kind.as_str()) {
+        (reason, "error") => format!("{base} {}", reason.as_deref().unwrap_or("error")),
+        (Some(reason), _) => format!("{base} with {reason}"),
+        (None, _) => base,
+    };
     let frame = report.frames.iter().find(|f| f.own).or(report.frames.first());
     let mut tries = vec![];
     if let Some(f) = frame {
@@ -302,11 +344,22 @@ fn build_line(report: &pb::CrashReport) -> String {
 
 /// The card's intent: what happened, how often, and where the frames are.
 pub fn intent(report: &pb::CrashReport, count: u32) -> String {
-    let what = if report.kind == "hang" { "hung" } else { "crashed" };
+    let what = match report.kind.as_str() {
+        "hang" => "The app hung".to_string(),
+        "error" => "The app’s JavaScript threw an error nothing caught".to_string(),
+        "screen" => format!("The app’s {} screen failed to draw, and showed a sentence instead", report.screen),
+        _ => "The app crashed".to_string(),
+    };
+    let (by, top) = if in_javascript(report) {
+        ("the owner’s own device", "The error’s top frames")
+    } else {
+        ("the owner’s own device through MetricKit on the launch after", "The faulting thread’s top frames")
+    };
     let mut how = Vec::new();
     if !report.exception_name.is_empty() {
         // In a code span, so a `_` in the name is never emphasis.
-        how.push(format!("an uncaught `{}`", report.exception_name));
+        let uncaught = if in_javascript(report) { "a" } else { "an uncaught" };
+        how.push(format!("{uncaught} `{}`", report.exception_name));
     }
     if let Some(signal) = report.signal {
         how.push(signal_name(signal).map_or_else(|| format!("signal {signal}"), str::to_string));
@@ -321,9 +374,9 @@ pub fn intent(report: &pb::CrashReport, count: u32) -> String {
     let how = if how.is_empty() { String::new() } else { format!(" ({})", how.join(", ")) };
     let times = if count == 1 { "once".to_string() } else { format!("{count} times") };
     format!(
-        "The app {what}{how}, reported by the owner’s own device through MetricKit on the launch after.\n\n\
+        "{what}{how}, reported by {by}.\n\n\
          Seen {times}; most recently on {}.\n\n\
-         The faulting thread’s top frames are in the first finding. Only the signature reached the runner: \
+         {top} are in the first finding. Only the signature reached the runner: \
          no exception message, thread name or anything typed.",
         build_line(report)
     )
@@ -345,9 +398,13 @@ fn frames_block(report: &pb::CrashReport) -> String {
 
 /// The first finding: the frames, top first, and where the report came from.
 fn finding(report: &pb::CrashReport, digest: &str) -> String {
+    let read = if in_javascript(report) {
+        "Offsets are into that build’s Hermes bytecode; read them with its source map."
+    } else {
+        "Offsets are into each binary’s text segment; symbolicate the app’s own against that build’s dSYM."
+    };
     format!(
-        "First reported on {}. Signature {}.\n\n```\n{}\n```\n\nOffsets are into each binary’s text segment; \
-         symbolicate the app’s own against that build’s dSYM.",
+        "First reported on {}. Signature {}.\n\n```\n{}\n```\n\n{read}",
         build_line(report),
         &digest[..12],
         frames_block(report)

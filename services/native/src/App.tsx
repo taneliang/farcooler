@@ -20,6 +20,9 @@
 /// ov-2022), they read the runner the owner picked there, over WebRTC
 /// (runner/remote.ts), and the app opens on it again. A notification tapped
 /// opens what it names, on its own runner (ov-2075, notices/).
+///
+/// A screen that fails to draw shows a sentence and a way on, and the rest of the
+/// app stays (ov-2103, faults/Held.tsx). What failed goes to the owner's runner.
 
 import { DefaultTheme, DarkTheme, NavigationContainer, useNavigationContainerRef, type LinkingOptions } from '@react-navigation/native'
 import { useHeaderHeight } from '@react-navigation/elements'
@@ -47,6 +50,9 @@ import type { RuleTable } from './core/terminal-rules'
 import { boardRead, landingsRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { isOrchestrator, linkPaths } from './links'
+import { Held, type Back } from './faults/Held'
+import { faults } from './faults/native'
+import { sendFaults } from './faults/send'
 import { loadIcons } from './icons/Icon'
 import { fixtureRunner, type Projected } from './runner'
 import { cancelled, confirmed, launched, left, linked, originOf, START } from './runner/choice'
@@ -57,8 +63,9 @@ import { addressOf, runnerSource, type RunnerSource } from './runner/source'
 import { keepTold, notices, onTap, told } from './notices/native'
 import type { Goes } from './notices/shown'
 import { Watch } from './notices/Watch'
-import { Account, Button, usePhone } from './screens/Account'
+import { Account, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
+import { Button } from './screens/Button'
 import { AppNav } from './screens/AppNav'
 import { HEADER, SCROLLS, UnderHeader } from './screens/header'
 import { boardKit } from './screens/board-kit'
@@ -179,7 +186,7 @@ async function load(core: Bridge): Promise<Loaded> {
 }
 
 export default function App(): ReactNode {
-  return <SafeAreaProvider><UpdateWatch /><CoreProvider><Starting /></CoreProvider></SafeAreaProvider>
+  return <Held screen="App"><SafeAreaProvider><UpdateWatch /><CoreProvider><Starting /></CoreProvider></SafeAreaProvider></Held>
 }
 
 /// The runner the app reads, and the one a link asks for (runner/choice.ts).
@@ -202,7 +209,8 @@ function useRunnerChoice() {
 function Starting(): ReactNode {
   const core = useCore()
   const t = useTheme()
-  const [loaded, setLoaded] = useState<Loaded | string | null>(null)
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [broken, setBroken] = useState<{ error: unknown } | null>(null)
   const { address, asked, connect, cancel, leave } = useRunnerChoice()
   const phone = usePhone()
   // The account's runner in use: the one it was last on, until the owner picks another. `picks` counts those, so picking the same one starts it again.
@@ -239,11 +247,12 @@ function Starting(): ReactNode {
       // The first calls' cost, the wasm's load among it, for the report.
       note?.('core: start', { ok: true, loadMs: core.loadMs, firstMs: performance.now() - start, calls: core.costs })
     }, e => {
-      setLoaded('Far Cooler couldn’t start. Close it and open it again.')
+      setBroken({ error: e })
       note?.('core: start', { ok: false, text: String(e) })
     })
   }, [core])
-  if (typeof loaded === 'string') return <View style={[styles.center, { backgroundColor: t.bgPanel }]}><Text style={[t.type.body, { color: t.dangerText }]}>{loaded}</Text></View>
+  // The app's own Held says so, and Try Again there starts the core over.
+  if (broken) throw broken.error
   if (loaded && address !== undefined) {
     return (
       <>
@@ -284,6 +293,8 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
     told()
     return source.onStatus(told)
   }, [glacier, source])
+  // This phone's crashes and errors, to the runner the owner's passkey pinned: never to an address a link named.
+  useEffect(() => at !== null && source ? sendFaults(faults, { core, source }) : undefined, [at, source, core])
   // What a ticket's embedded pages ask.
   const pages = useMemo(() => source ? bridgedPages({
     call: core.call, events: core.runner.pages, link: () => source.link, onLink: source.onStatus, closed: rules.said.closed!,
@@ -384,10 +395,12 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
             <NavigationContainer ref={nav} linking={address || remote?.ask ? connected : linking} theme={theme}
               onReady={() => { setPage(nav.getCurrentRoute()?.name); setReady(true) }} onStateChange={moved}>
               <Stack.Navigator screenOptions={HEADER}
-                screenLayout={({ children, route }) => <>
+                screenLayout={({ children, route, navigation }) => <>
                   <HeadHeight onHeight={setHeadHeight} />
                   <UnderHeader scrolls={SCROLLS.has(route.name)}>
-                    {OFFERS.has(route.name) ? <KeyOffer phone={phone} current={at} source={source} onRenew={renewOther}>{children}</KeyOffer> : children}
+                    <Held screen={route.name} back={wayBack(navigation, route.name, words)} under={SCROLLS.has(route.name)}>
+                      {OFFERS.has(route.name) ? <KeyOffer phone={phone} current={at} source={source} onRenew={renewOther}>{children}</KeyOffer> : children}
+                    </Held>
                   </UnderHeader>
                 </>}>
                 <Stack.Screen name="Home" options={{ title: 'Far Cooler' }}>
@@ -430,11 +443,20 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
               </Stack.Navigator>
             </NavigationContainer>
           }
-          pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'} left={edges.pane.left} right={edges.pane.right}>{pane}</Pane>} />
+          pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'} left={edges.pane.left} right={edges.pane.right}>
+            <Held screen="Orchestrator" back={dock === null ? { title: `Go to ${words.screens.needs}`, press: () => go('Needs') } : undefined}>{pane}</Held>
+          </Pane>} />
       </AppLayout.Provider></Connection>
       <StatusBar style="auto" />
     </GlacierContext.Provider>
   )
+}
+
+/// Where a screen that failed leads: the page before it, or from a first page to Needs you, and from that to the Board.
+function wayBack(navigation: { canGoBack(): boolean; goBack(): void; navigate(...to: never[]): void }, screen: string, words: Loaded['words']): Back {
+  if (navigation.canGoBack()) return { title: 'Go Back', press: () => navigation.goBack() }
+  const [to, title] = screen === 'Needs' ? ['Board', words.screens.board] : ['Needs', words.screens.needs]
+  return { title: `Go to ${title}`, press: () => navigation.navigate(to as never) }
 }
 
 /// The ticket an agent is on, by its terminal, and a question opened on Needs you with its reply begun.

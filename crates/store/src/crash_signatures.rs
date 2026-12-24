@@ -81,6 +81,8 @@ pub struct CrashFiling<'a> {
     /// The signature as JSON, kept with a new row.
     pub detail: &'a str,
     pub build: &'a str,
+    /// How many times it happened, by this report: 1 or more.
+    pub times: u32,
     /// Where it was reported from: its build and the app's own frames'
     /// offsets. A place the row hasn't seen adds a Finding.
     pub place: &'a str,
@@ -148,12 +150,12 @@ impl Store {
                 )
                 .map_err(map_err)?;
             if today >= i64::from(f.daily_cap) {
-                let count = bump(&tx, OVERFLOW, "{}", f.build, now)?;
+                let count = bump(&tx, OVERFLOW, "{}", f, now)?;
                 tx.commit().map_err(map_err)?;
                 return Ok(CrashRecord { count, task: None, over_cap: true });
             }
         }
-        let count = bump(&tx, f.signature, f.detail, f.build, now)?;
+        let count = bump(&tx, f.signature, f.detail, f, now)?;
         let (mut places, card): (Vec<String>, _) = match before {
             Some((places, task)) => {
                 (serde_json::from_str(&places).unwrap_or_default(), task.and_then(|b| Uuid::from_slice(&b).ok()))
@@ -213,14 +215,14 @@ impl Store {
     }
 }
 
-/// One more report of `signature`: a new row at 1 holding `detail`, or one
+/// `f.times` more of `signature`: a new row holding `detail`, or that many
 /// more on the row there, whose `detail` stays as first written.
-fn bump(tx: &rusqlite::Transaction, signature: &str, detail: &str, build: &str, now: i64) -> Result<u32> {
+fn bump(tx: &rusqlite::Transaction, signature: &str, detail: &str, f: &CrashFiling<'_>, now: i64) -> Result<u32> {
     tx.execute(
         "INSERT INTO crash_signatures (signature, detail, count, first_seen, last_seen, last_build)
-         VALUES (?1, ?2, 1, ?3, ?3, ?4)
-         ON CONFLICT(signature) DO UPDATE SET count = count + 1, last_seen = ?3, last_build = ?4",
-        params![signature, detail, now, build],
+         VALUES (?1, ?2, ?5, ?3, ?3, ?4)
+         ON CONFLICT(signature) DO UPDATE SET count = count + ?5, last_seen = ?3, last_build = ?4",
+        params![signature, detail, now, f.build, f.times.max(1)],
     )
     .map_err(map_err)?;
     let count: i64 = tx
@@ -300,6 +302,7 @@ mod tests {
             signature,
             detail: "{\"first\":true}",
             build,
+            times: 1,
             place: build,
             daily_cap: 3,
             board,

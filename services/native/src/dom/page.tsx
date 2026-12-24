@@ -9,17 +9,26 @@
 
 import './page-policy'
 import * as expo from 'expo/dom/internal'
-import { useMemo, type ComponentType } from 'react'
+import { Component as ReactComponent, useMemo, type ComponentType, type ReactNode } from 'react'
 
+import { classOf, offsetsOf } from '../faults/report'
 import { unpack } from './lock'
 
 export * from 'expo/dom/internal'
 
+/// The component failed to draw: the native side is told, and draws the way on (locked-page.tsx, ov-2103).
+class Drawn extends ReactComponent<{ failed?: (name: string, offsets: number[]) => unknown; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+  static getDerivedStateFromError(): { failed: boolean } { return { failed: true } }
+  override componentDidCatch(error: unknown): void { void this.props.failed?.(classOf(error), offsetsOf(error)) }
+  override render(): ReactNode { return this.state.failed ? null : this.props.children }
+}
+
 export function registerDOMComponent(Component: ComponentType<Record<string, unknown>>): void {
   /// The component with its props as locked-page.tsx packed them; nothing until they are here.
-  function Page({ packed, ...actions }: { packed?: string }) {
+  function Page({ packed, pageFailed, ...actions }: { packed?: string; pageFailed?: (name: string, offsets: number[]) => unknown }) {
     const data = useMemo(() => (packed === undefined ? null : unpack(packed)), [packed])
-    return data && <Component {...data} {...actions} />
+    return data && <Drawn failed={pageFailed}><Component {...data} {...actions} /></Drawn>
   }
   ;(expo as unknown as { registerDOMComponent(component: unknown): void }).registerDOMComponent(Page)
 }

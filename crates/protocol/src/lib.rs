@@ -818,6 +818,11 @@ pub mod capability {
     /// and files on Far Cooler's own board. A phone sends nothing to a runner
     /// without it, and keeps what it has for one that has it.
     pub const CRASH_REPORTS: &str = "crash_reports";
+    /// `CrashReport`'s `error` and `screen` kinds, `screen` and `times`
+    /// (ov-2103): the app's JavaScript errors and failed screens. A runner
+    /// without it would drop `times`, so a report with any of them names it,
+    /// and the phone keeps the report for a runner that has it.
+    pub const APP_FAULTS: &str = "app_faults";
     /// A Maintainer keeps the workspaces (ov-784): besides the owner, a
     /// member whose role is `maintainer` may call `workspace.rename`,
     /// `workspace.set_prefix`, and `workspace.set_settings` with the four
@@ -881,7 +886,7 @@ pub mod capability {
             REPO_SURVEY, MEMBER_ACCOUNTS, REP_SEARCH, REKEY,
             PR_ACTIONS, PR_NUDGE, REP_CONNECTORS, CLAUDE_SIGN_IN, MEMBER_OWN_LOGINS,
             WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS, NOTICE_KEYS,
-            MEMBER_DEVICES_READ, CRASH_REPORTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
+            MEMBER_DEVICES_READ, CRASH_REPORTS, APP_FAULTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
             CEREMONY_AUTHORITY, STEP_UP, PHONE_APPROVAL, AGENT_STOP, WORKSPACE_CHECK_IN, CHECK_IN_OCCURRENCE_CAS, TASK_CREATE_THEME, BOARD_THEME_LIST,
             LANDING_UPDATE_LOCK,
         ];

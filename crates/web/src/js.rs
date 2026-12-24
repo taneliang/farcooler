@@ -617,6 +617,16 @@ impl WebRunner {
         serde_json::to_string(&rows).map_err(|e| failure("protocol", &e.to_string()))
     }
 
+    /// Send the runner one crash's signature, as JSON (ov-2103): refused
+    /// `not_yours`, with nothing sent, unless this device is the runner's
+    /// owner's. Answers `{count, task}`.
+    #[wasm_bindgen(js_name = crashReport)]
+    pub async fn crash_report(&self, report: String) -> Result<String, JsValue> {
+        let runner = self.0.clone();
+        let report = serde_json::from_str(&report).map_err(|_| failure("invalid", "not JSON"))?;
+        Ok(runner.session.crash_report(&report).await.map_err(|e| web_failure(e.into()))?.to_string())
+    }
+
     /// Take one session key off this runner and end what it logged in.
     #[wasm_bindgen(js_name = revokeSessionKey)]
     pub async fn revoke_session_key(&self, device: String, fingerprint: String) -> Result<(), JsValue> {

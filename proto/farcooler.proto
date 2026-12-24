@@ -6924,15 +6924,17 @@ message CharterWritten {
 // runner has one; past ten new signatures a day it counts and files nothing.
 // Answers `CrashRecorded`.
 message CrashReport {
-  // `crash` or `hang`.
+  // `crash` or `hang`. With `app_faults` (ov-2103) also `error`, a JavaScript
+  // error nothing caught, and `screen`, a screen that failed to draw.
   string kind = 1;
   // The Mach exception type (1 is EXC_BAD_ACCESS), its code, and the signal
   // (11 is SIGSEGV), each absent when the report has none.
   optional int32 exception_type = 2;
   optional int64 exception_code = 3;
   optional int32 signal = 4;
-  // An Objective-C exception's class name, `NSInvalidArgumentException`: a
-  // name in code, never its message. Empty when there is none.
+  // An Objective-C exception's class name, `NSInvalidArgumentException`, or a
+  // JavaScript error's, `TypeError`: a name in code, never its message. Empty
+  // when there is none.
   string exception_name = 5;
   // The faulting thread's top frames, top first, then the first frame in the
   // app's own binary if none of those is. At most 16.
@@ -6943,6 +6945,13 @@ message CrashReport {
   string app_version = 7;
   string app_build = 8;
   string os = 9;
+  // Both behind `app_faults` (ov-2103), which a request with either names. The
+  // screen a `screen` report is about, by the app's own name for it (`Board`):
+  // ASCII letters, at most 32. Empty for every other kind.
+  string screen = 10;
+  // How many times it happened since the phone last reported it, at most
+  // 1000; 0 counts as once.
+  uint32 times = 11;
 }
 
 // One frame of a crash signature.

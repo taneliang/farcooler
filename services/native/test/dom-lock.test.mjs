@@ -283,6 +283,18 @@ describe('the exported pages in Chrome', { skip: !chrome && !process.env.CI && `
     assert.equal(said.actionId, 'ready', JSON.stringify(said.args))
   })
 
+  test('a page that fails to draw tells the app its error\'s class and where, and nothing else', async () => {
+    // The changes page with none of its props: `kept` isn't there to read.
+    const said = await openPage(pageOf(www, 'toTab'), {
+      names: ['pageFailed', 'keep', 'ask', 'primary', 'toTab'], props: { packed: pack({ workspace: 'SENTINEL' }) },
+      until: heard => heard.find(h => h.actionId === 'pageFailed'),
+    })
+    const [name, offsets] = said.args
+    assert.equal(name, 'TypeError')
+    assert.ok(offsets.length > 0 && offsets.every(Number.isSafeInteger), JSON.stringify(offsets))
+    assert.equal(said.args.length, 2)
+  })
+
   test('the policy names no address', () => {
     assert.doesNotMatch(CSP, /https?:|file:|'self'|\*|connect-src|'unsafe-eval'/)
     assert.match(CSP, /^default-src 'none'; script-src 'wasm-unsafe-eval';/)

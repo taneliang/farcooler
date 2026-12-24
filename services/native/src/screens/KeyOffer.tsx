@@ -13,7 +13,7 @@ import { saysNotRenewed, saysOffer } from '../account/words'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
-import { Button } from './Account'
+import { Button } from './Button'
 import { BelowHeader, Clear } from './header'
 
 /// The offer due now, looked at again when a key changes, each minute and when the app comes to the front.

@@ -28,6 +28,9 @@
 //      is a stub (a sleep, not claude), so the gate refuses it as
 //      `not_an_agent`: the walk checks the word comes back across the bridge
 //      and the pane has the core's sentence for it
+//   6. a failed screen and an error the phone kept (ov-2103) reach the runner on
+//      the connection it has, which files each as a ticket on Far Cooler's own
+//      board, or, where it has none, counts it; a repeat goes at the next one
 //
 // What this leaves out is Android's own crossing (evaluateJavascript, then
 // onMessage into Hermes) and React Native's WebSocket: only a device has them.
@@ -37,6 +40,9 @@ import { resolve } from 'node:path'
 import { makeBridge, summarize } from '../src/core/bridge.ts'
 import { makeWires } from '../src/runner/wire.ts'
 import { runnerSource } from '../src/runner/source.ts'
+import { FaultLog } from '../src/faults/log.ts'
+import { buildOf, errorReport } from '../src/faults/report.ts'
+import { sendFaults } from '../src/faults/send.ts'
 import { nativeGlacier } from '../src/glacier.ts'
 import { answersOf, needLines } from '@farcooler/glacier-core/select/needs'
 import { orchestratorTerminal, threadView } from '@farcooler/glacier-core/select/thread'
@@ -214,6 +220,28 @@ try {
     report.readsForTheMessage = [...read]
     report.eventsForTheMessage = [...new Set(events)]
   }
+
+  // 6. What the phone kept goes to the runner.
+  const phone = new Map()
+  const faults = new FaultLog({ get: key => phone.get(key) ?? null, set: (key, value) => { phone.set(key, value) } })
+  const build = buildOf('0.0.1', '1093', 'iOS 26.1')
+  const broken = new TypeError('a private title')
+  faults.add(errorReport(broken, build, 'Board'))
+  faults.add(errorReport(broken, build, 'Board'))
+  faults.add(errorReport(broken, build))
+  const stopSending = sendFaults(faults, { core: bridge, source })
+  await until('the reports sent', () => faults.waiting.length === 0, 15_000).catch(() => {})
+  report.faults = faults.items.map(({ report: { kind, screen, exception_name }, times, sent, ticket, refused }) => ({ kind, screen, exception_name, times, sent, ticket, refused }))
+  check('the runner took the failed screen, twice over, and the error', report.faults.length === 2 && report.faults.every(f => f.sent === f.times && !f.refused), JSON.stringify(report.faults))
+  // Told on this connection already, a repeat waits for the next: here, another sender's.
+  faults.add(errorReport(broken, build, 'Board'))
+  await sleep(300)
+  check('a repeat waits for the next connection', faults.waiting.length === 1)
+  stopSending()
+  const stopAgain = sendFaults(faults, { core: bridge, source })
+  await until('the repeat sent', () => faults.waiting.length === 0, 15_000).catch(() => {})
+  stopAgain()
+  check('and goes then', faults.waiting.length === 0)
 
   check('no page errors', view.errors.length === 0, view.errors.slice(0, 3).join('; '))
   report.events = [...new Set(events)]

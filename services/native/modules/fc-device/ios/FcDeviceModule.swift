@@ -16,6 +16,14 @@ public class FcDeviceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("FcDevice")
 
+    /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).
+    Events("onCrash")
+    OnCreate {
+      Crashes.shared.start { [weak self] in self?.sendEvent("onCrash", [:]) }
+    }
+    Function("crashes") { () -> String in Crashes.shared.kept() }
+    Function("forgetCrashes") { (count: Int) in Crashes.shared.forget(count) }
+
     /// Whether this is the Simulator, whose 127.0.0.1 is the computer's.
     Constant("simulator") { () -> Bool in
       #if targetEnvironment(simulator)

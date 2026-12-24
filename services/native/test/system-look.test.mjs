@@ -325,7 +325,7 @@ test('that check sees Needs you\'s notes when they are put above the list with n
 test('every size on iOS is a text style of iOS\'s, and the screens draw with the Text that says so', () => {
   const ramp = new Set([...read('src/shared/text.ios.tsx').matchAll(/(\d+): '/g)].map(m => Number(m[1])))
   for (const [name, type] of Object.entries(apple(true, 'x').type)) assert.ok(ramp.has(type.fontSize), `${name}: iOS has no style of ${type.fontSize}`)
-  for (const dir of ['src/shared', 'src/screens']) {
+  for (const dir of ['src/shared', 'src/screens', 'src/faults']) {
     for (const file of readdirSync(join(app, dir)).filter(f => /\.tsx?$/.test(f) && !f.startsWith('text.'))) {
       const from = read(join(dir, file)).match(/import \{([^}]*)\} from 'react-native'/)?.[1] ?? ''
       assert.ok(!from.split(',').some(name => name.trim() === 'Text'), `${dir}/${file} draws with React Native's own Text`)

@@ -35,6 +35,11 @@ interface Native {
   makeNoticeKey?(fingerprint: string, runner: string): string
   forgetNoticeKey?(fingerprint: string): void
   forgetNoticeKeys?(): void
+  /// On an iPhone, the crashes MetricKit told the app of (ios/Crashes.swift), as a JSON list of signatures, oldest
+  /// first, kept until the first `count` are forgotten. `onCrash` says there is another. Android has none yet.
+  crashes?(): string
+  forgetCrashes?(count: number): void
+  addListener?(event: 'onCrash', heard: () => void): { remove(): void }
   /// WebAuthn through the platform (Credential Manager, ASAuthorization): the
   /// request and the response are the WebAuthn JSON forms.
   passkeyCreate(requestJson: string): Promise<string>
