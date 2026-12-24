@@ -27,8 +27,8 @@ export interface PageWords {
 export function pageSession(runner: WebRunner, tell: (heard: Heard) => void, words: PageWords, storage: Pick<Storage, 'getItem' | 'setItem'>) {
   const streams = new Map<string, Stream>()
   const sizes = new Map<string, Size>()
-  /// The terminals a page uses the writer lease of. The orchestrator's composer uses this session's leases too, so one
-  /// is given up only when neither does (`writerFeed`).
+  /// The pages that use their terminal's writer lease. Another page can show the same terminal, and the orchestrator's
+  /// composer uses this session's leases too, so one is given up only when none of them does (`writerFeed`).
   const holds = new Map<string, () => void>()
   /// The approval the runner's last reading of each ticket's changes offered: the only one its page may take, since a
   /// page draws what agents wrote. Which item it is on is the runner's word, never the page's.
@@ -44,20 +44,23 @@ export function pageSession(runner: WebRunner, tell: (heard: Heard) => void, wor
     return mine
   })
 
-  const release = async (terminal: string): Promise<void> => {
-    holds.get(terminal)?.()
-    holds.delete(terminal)
+  const release = async (page: string, terminal: string): Promise<void> => {
+    holds.get(page)?.()
+    holds.delete(page)
     if (!holds.size) { deaf?.(); deaf = null }
     if (runner.terminal_writer_supported() && !writerFeed(runner).held(terminal)) await runner.terminal_writer(terminal, 'release')
   }
+  /// Another page's stream of `terminal`, which has it at that page's size.
+  const fittedElsewhere = (terminal: string): Stream | undefined => [...streams.values()].find(each => each.terminal === terminal && each.fitted)
   const detach = (id: string, giveBack: boolean): void => {
     const stream = streams.get(id)
     if (!stream) return
     streams.delete(id)
     stream.over = true
-    const { pane, before, fitted } = stream
+    const { pane, before, fitted, terminal } = stream
     // The page puts the terminal back to its size as it goes; one that went without a word left it as it had it.
-    if (giveBack && before && fitted && (before.columns !== fitted.columns || before.rows !== fitted.rows)) pane?.resize(before.columns, before.rows).catch(() => {})
+    // While another page still shows it, that one gives the size back.
+    if (giveBack && !fittedElsewhere(terminal) && before && fitted && (before.columns !== fitted.columns || before.rows !== fitted.rows)) pane?.resize(before.columns, before.rows).catch(() => {})
     pane?.close()
     pane?.free()
   }
@@ -75,7 +78,7 @@ export function pageSession(runner: WebRunner, tell: (heard: Heard) => void, wor
       return JSON.stringify(own)
     },
     async pageAttach({ terminal, stream: id }) {
-      const stream: Stream = { terminal, pane: null, over: false, before: sizes.get(terminal) ?? null, fitted: null }
+      const stream: Stream = { terminal, pane: null, over: false, before: (fittedElsewhere(terminal)?.before ?? sizes.get(terminal)) ?? null, fitted: null }
       streams.set(id, stream)
       try {
         const pane = await runner.attach(terminal,
@@ -103,11 +106,11 @@ export function pageSession(runner: WebRunner, tell: (heard: Heard) => void, wor
       detach(stream, false)
       return ''
     },
-    async pageWriter({ terminal, action }) {
+    async pageWriter({ page, terminal, action }) {
       if (!runner.terminal_writer_supported()) return 'null'
-      if (action === 'release') { await release(terminal); return 'null' }
-      if (!holds.has(terminal)) {
-        holds.set(terminal, writerFeed(runner).hold(terminal))
+      if (action === 'release') { await release(page, terminal); return 'null' }
+      if (!holds.has(page)) {
+        holds.set(page, writerFeed(runner).hold(terminal))
         deaf ??= writerFeed(runner).listen((moved, ours) => { if (!ours) tell({ kind: 'writer', terminal: moved }) })
       }
       const out = await runner.terminal_writer(terminal, action)
@@ -116,7 +119,7 @@ export function pageSession(runner: WebRunner, tell: (heard: Heard) => void, wor
     },
     async pageLeave({ page, terminal }) {
       for (const id of [...streams.keys()]) if (id.startsWith(page)) detach(id, true)
-      if (holds.has(terminal)) await release(terminal)
+      if (holds.has(page)) await release(page, terminal)
       return ''
     },
     async pageReview({ workspace, ticket, request }) {

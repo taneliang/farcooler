@@ -21,7 +21,7 @@ import { age } from '../age'
 import type { RuleTable } from '../core/terminal-rules'
 import type { TerminalHandle } from '../dom/GlacierTerminal'
 import { ChangesPage, TerminalPage } from '../dom/pages'
-import { CHANGES_CALLS, pagePort, TERMINAL_CALLS, type PageRunner } from '../runner/pages'
+import { CHANGES_CALLS, pagePort, TERMINAL_CALLS, type PageRunner, type Said } from '../runner/pages'
 import { Ticket, type MenuAction } from '../shared/Ticket'
 import { useTheme } from '../shared/theme'
 import { ticketKit } from './ticket-kit'
@@ -78,8 +78,8 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   // A page taken away with its script can't say it let go.
   useEffect(() => () => primary(false), [primary])
   const terminal = useCallback((agent: Entity<'agent'>, page: Entity<'page'>) => (
-    <Terminal key={agent.terminal} terminal={agent.terminal} bar={fill(words.terminal.bar, { key: page.key })} typing={words.terminal.typing} rules={rules} runner={runner} />
-  ), [words, rules, runner])
+    <Terminal key={agent.terminal} terminal={agent.terminal} bar={fill(words.terminal.bar, { key: page.key })} typing={words.terminal.typing} hidden={hidden} rules={rules} runner={runner} />
+  ), [words, hidden, rules, runner])
   const changes = useCallback((page: Entity<'page'>, files: boolean) => page.workspace && page.review ? (
     <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} onPrimary={primary} />
   ) : null, [ticket, narrow, rules, runner, onTab, primary])
@@ -94,14 +94,26 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
 
 const useLink = (runner: PageRunner): number | null => useSyncExternalStore(runner.onLink, () => runner.link)
 
-function Terminal({ terminal, runner, ...props }: { terminal: string; bar: string; typing: string; rules: RuleTable; runner: PageRunner }): ReactNode {
+const refused = async (): Promise<Said> => ({ said: 'closed' })
+
+/// Out of sight it holds nothing at the runner: its size, its stream and its writer go back, as when it closes, so a
+/// desktop showing the terminal has it at its own size and may type. The page keeps what is on its screen and attaches
+/// again once it shows.
+function Terminal({ terminal, hidden, runner, ...props }: { terminal: string; bar: string; typing: string; hidden: boolean; rules: RuleTable; runner: PageRunner }): ReactNode {
   const handle = useRef<TerminalHandle>(null)
-  const port = useMemo(() => pagePort(runner, String(++opened), TERMINAL_CALLS, { terminal }), [runner, terminal])
+  const link = useLink(runner)
+  // One for each time it shows. The page's script may not run while it is out of sight, so its `link` is new each time
+  // too: that alone has it attach again.
+  const [showing, port] = useMemo(() => {
+    const id = String(++opened)
+    return [id, hidden ? null : pagePort(runner, id, TERMINAL_CALLS, { terminal })] as const
+  }, [runner, terminal, hidden])
   useEffect(() => {
+    if (!port) return
     const deaf = port.listen(heard => handle.current?.heard?.(heard))
     return () => { deaf(); port.leave() }
   }, [port])
-  return <TerminalPage ref={handle} {...props} edge={useTheme().edge} terminal={terminal} link={useLink(runner)} ask={port.ask} style={styles.page} />
+  return <TerminalPage ref={handle} {...props} edge={useTheme().edge} terminal={terminal} link={port && link !== null ? `${showing}/${link}` : null} ask={port?.ask ?? refused} style={styles.page} />
 }
 
 function Changes({ runner, onTab, onPrimary, ...props }: {

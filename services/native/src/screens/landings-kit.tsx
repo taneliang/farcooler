@@ -16,6 +16,7 @@ import { useNearEnd } from './board-kit'
 import { useCovered } from './header'
 import { inView, offsetFor, type Place } from './list-window'
 import { Glyph, Loading } from './needs-kit'
+import { useOnShow } from './on-show'
 import { useClear } from './room'
 
 /// How many times a jump is tried: each try draws the rows around where it landed, and one not drawn before is found there.
@@ -104,8 +105,9 @@ export function Sheet({ open, onClose, onGone, children }: { open: boolean; onCl
   const t = useTheme()
   const styles = stylesFor(t)
   const clear = useClear(24)
+  const shows = useOnShow()
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} onDismiss={onGone} statusBarTranslucent
+    <Modal visible={open && shows} transparent animationType="fade" onRequestClose={onClose} onDismiss={onGone} statusBarTranslucent
       supportedOrientations={['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.around, clear]}>
         <Pressable onPress={onClose} accessible={false} style={[styles.over, { backgroundColor: t.scrim }]} />

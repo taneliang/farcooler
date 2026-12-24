@@ -63,7 +63,8 @@ export interface PagePort {
   ask(call: string, body: string): Promise<Said>
   /// Hears its own streams and its own terminal's writer.
   listen(listener: (heard: Heard) => void): () => void
-  /// The page is gone, with its script: what it held at the runner is let go for it.
+  /// The page is gone with its script, or is kept out of sight: what it held at the runner is let go for it, and
+  /// nothing more it asks this way is taken. Shown again, it needs a new port.
   leave(): void
 }
 
@@ -71,16 +72,24 @@ export interface PagePort {
 /// are named after it, so no page can write to another's.
 export function pagePort(runner: PageRunner, page: string, calls: readonly PageCall[], about: { terminal: string } | { workspace: string; ticket: string }): PagePort {
   const own = (stream: string): string => `${page}:${stream}`
+  // A terminal's writer is held by the page, since two can show the one terminal.
+  const from = 'terminal' in about ? { page: own(''), ...about } : about
+  let left = false
   return {
     async ask(call, text) {
       if (!(calls as readonly string[]).includes(call)) throw new Error(`not this page's call: ${call}`)
+      // By its name, which the page has the core's words for.
+      if (left) return { said: 'closed' }
       const body = JSON.parse(text) as Record<string, unknown>
-      return await runner.ask(call as PageCall, { ...body, ...('stream' in body ? { stream: own(String(body.stream)) } : {}), ...about })
+      return await runner.ask(call as PageCall, { ...body, ...('stream' in body ? { stream: own(String(body.stream)) } : {}), ...from })
     },
     listen: listener => runner.listen(heard => {
       if (heard.kind === 'writer') return void (('terminal' in about) && (heard.terminal === null || heard.terminal === about.terminal) && listener(heard))
       if (heard.stream.startsWith(own(''))) listener({ ...heard, stream: heard.stream.slice(own('').length) })
     }),
-    leave: () => { if ('terminal' in about) void runner.ask('pageLeave', { page: own(''), ...about }) },
+    leave() {
+      left = true
+      if ('terminal' in about) void runner.ask('pageLeave', from)
+    },
   }
 }

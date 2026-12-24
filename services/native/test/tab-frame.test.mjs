@@ -50,6 +50,14 @@ const ASKS = { android: asks(TABLET, 'nav-Needs', 'nav-Board'), ios: asks(DUO, '
 /// A ticket kept on the Board's tab, which an agent writes on while More shows.
 const READ = { asks: true, steps: [{ ticket: A }, { tap: 'bar-MoreTab' }, { news: A }, { tap: 'bar-BoardTab' }] }
 const READS = { android: { first: PHONE, ...READ }, ios: { first: IPHONE, ...READ } }
+/// A ticket whose agent runs, with its Terminal open on the Board's tab: More and back, then the same terminal opened on
+/// Needs you's tab too, closed there, and back.
+const WORKED = 't-1951'
+const TERMINAL = { asks: true, steps: [{ ticket: WORKED, on: 'terminal' }, { tap: 'bar-MoreTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' }, { ticket: WORKED, on: 'terminal' }, { pop: true }, { tap: 'bar-BoardTab' }] }
+const TERMINALS = { android: { first: PHONE, ...TERMINAL }, ios: { first: IPHONE, ...TERMINAL } }
+/// Its ⋯ menu, then Rename, and a notification tapped meanwhile that opens Needs you.
+const RENAME = { asks: true, steps: [{ ticket: WORKED }, { tap: 'ticket-more' }, { pick: 'Rename' }, { go: 'Needs' }, { tap: 'bar-BoardTab' }] }
+const RENAMES = { android: { first: PHONE, ...RENAME }, ios: { first: IPHONE, ...RENAME } }
 /// How tall each system's header is there, the clock's strip included, and the docked orchestrator's own under the clock.
 const HEADER = { android: 88, ios: 100 }, HEAD = { android: 64, ios: 44 }
 
@@ -68,7 +76,7 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     return seen.runs
   }
   // Side by side, each in a browser of its own.
-  const [android, ios] = await Promise.all([seenOn('android', [...ANDROID, READS.android, ASKS.android]), seenOn('ios', [...IOS, READS.ios, ASKS.ios])])
+  const [android, ios] = await Promise.all([seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios])])
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -101,6 +109,22 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     // iPhone Duo's column is at the right: the pane is at the left, and the tabs reach the column's edge.
     for (const { pane } of runs[3]) assert.deepEqual([pane[0], pane[2]], [0, 280])
   })
+  // A terminal is held only by the page on show. Behind another tab it is as the desktop had it, and anyone may type.
+  for (const [os, run] of [['android', android.at(-3)], ['ios', ios.at(-3)]]) {
+    const held = attached => ({ streams: 1, attached, writer: true, size: 'phone' }), free = attached => ({ streams: 0, attached, writer: false, size: 'desktop' })
+    t.diagnostic(`${os}, terminal: ${JSON.stringify(run.map(({ tab, terminal }) => [tab, terminal]))}`)
+    assert.deepEqual(run.map(({ died, tab, terminal }) => [died, tab, terminal]), [
+      [null, 'Orchestrator', free(0)], [null, 'BoardTab', held(1)], [null, 'MoreTab', free(1)], [null, 'BoardTab', held(2)],
+      [null, 'NeedsTab', free(2)], [null, 'NeedsTab', held(3)], [null, 'NeedsTab', free(3)], [null, 'BoardTab', held(4)],
+    ], os)
+  }
+  // A page's sheet is over its own tab alone, and is as it was left once that is back.
+  for (const [os, run] of [['android', android.at(-4)], ['ios', ios.at(-4)]]) {
+    t.diagnostic(`${os}, sheets: ${JSON.stringify(run.map(({ tab, sheets }) => [tab, sheets]))}`)
+    assert.deepEqual(run.map(({ died, tab, sheets }) => [died, tab, ...sheets]), [
+      [null, 'Orchestrator'], [null, 'BoardTab'], [null, 'BoardTab', 'menu'], [null, 'BoardTab', 'dialog'], [null, 'NeedsTab'], [null, 'BoardTab', 'dialog'],
+    ], os)
+  }
   // What arrives on a ticket's page is read once the page is on show, not while another tab is.
   for (const [os, run] of [['android', android.at(-2)], ['ios', ios.at(-2)]]) {
     t.diagnostic(`${os}, read: ${JSON.stringify(run.map(({ tab, read }) => [tab, read]))}`)

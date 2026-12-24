@@ -9,6 +9,7 @@ import { Icon } from '../icons/Icon'
 import type { IconName } from '../shared/icons'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
+import { useOnShow } from './on-show'
 
 export type SheetEntry = { separator: true; id: string } | { separator?: false; id: string; label: string; icon?: IconName; danger?: boolean }
 
@@ -16,6 +17,7 @@ export function Sheet({ open, onClose, entries, onSelect }: {
   open: boolean; onClose(): void; entries: readonly SheetEntry[]; onSelect(id: string): void
 }): ReactNode {
   const s = stylesFor(useTheme())
+  const shows = useOnShow()
   const { left: fromLeft, right: fromRight, bottom } = useSafeAreaInsets()
   // iOS shows no second sheet or dialog while one is still leaving: what is picked runs once this one has left.
   const picked = useRef<string | null>(null)
@@ -30,7 +32,7 @@ export function Sheet({ open, onClose, entries, onSelect }: {
     if (id !== null) onSelect(id)
   }
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} onDismiss={left} supportedOrientations={['portrait', 'landscape']}>
+    <Modal visible={open && shows} transparent animationType="fade" onRequestClose={onClose} onDismiss={left} supportedOrientations={['portrait', 'landscape']}>
       <Pressable style={s.scrim} onPress={onClose} accessibilityElementsHidden importantForAccessibility="no" />
       <View style={[s.sheet, { left: fromLeft, right: fromRight, paddingBottom: Math.max(12, bottom) }]} accessibilityViewIsModal onAccessibilityEscape={onClose} accessibilityRole="menu">
         {entries.map(entry => entry.separator ? <View key={entry.id} style={s.rule} /> : (

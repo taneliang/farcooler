@@ -3,7 +3,8 @@
 /// tabs tapped, at the sizes and system edges it is given. The system's bar is a
 /// stand-in with Android's or iOS's rules (system-tabs.tsx), and the pages are
 /// plain ones to scroll and type in. A run that `asks` has two tickets with a
-/// question each, on the app's own ticket pages. The rest is the app's.
+/// question each, on the app's own ticket pages, and a ticket's Terminal is the
+/// app's own too, over a stand-in runner (embedded.tsx). The rest is the app's.
 
 import { back, os, runs } from './platform'
 
@@ -22,7 +23,6 @@ import { readRules } from '../../src/core/terminal-rules'
 import { ticketPages } from '../../src/fixture-ticket'
 import { nativeGlacier } from '../../src/glacier'
 import { fixtureRunner } from '../../src/runner'
-import { fixturePages } from '../../src/runner/fixture-pages'
 import { AppLayout } from '../../src/shared/Frame'
 import { conversationOf } from '../../src/wiring/pane'
 import { usePlace } from '../../src/wiring/place'
@@ -31,10 +31,11 @@ import { ticketScreen } from '../../src/wiring/screens/ticket'
 import { Shell } from '../../src/wiring/shell'
 import { Stack, type Screens, type Wired } from '../../src/wiring/stack'
 import type { TabPages } from '../../src/wiring/tabs'
+import { terminalRunner } from './embedded'
 
 interface Size { width: number; height: number; insets: Insets }
 /// `link`: a ticket opened before anything the turn put off has run, as a link opens one.
-type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string } | { back: true } | { news: string }
+type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string }
 
 const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
@@ -47,7 +48,6 @@ const ticketWords = {
 }
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
 const loaded = { words: { ...words, thread, needs: { refused: '' } }, ticketWords, rules } as unknown as Wired['loaded']
-const embedded = fixturePages()
 
 /// Two of the stand-in runner's tickets, each with a question that has a marked answer.
 const ASKS = ['t-1949', 't-1940']
@@ -88,10 +88,11 @@ function Once({ children }: { children: ReactNode }): ReactNode {
 
 let turn: (size: Size) => void = nothing
 let runner: ReturnType<typeof fixtureRunner>
+let embedded: ReturnType<typeof terminalRunner>
 let at: ReturnType<typeof usePlace>
 function Window({ first, asks }: { first: Size; asks: boolean }): ReactNode {
   // One for each run: what is typed is in its store.
-  const [glacier] = useState(() => nativeGlacier(runner = fixtureRunner({ needs: asks ? asking : '{}', board: '{}', landings: '{}' })))
+  const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = fixtureRunner({ needs: asks ? asking : '{}', board: '{}', landings: '{}' }))))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = setSize
   const layout = appLayoutOf(width, height, insets)
@@ -101,7 +102,7 @@ function Window({ first, asks }: { first: Size; asks: boolean }): ReactNode {
   at = place
   const frame = { width, height, layout, dock: layout.dock, edges, headHeight: 0, setHeadHeight: nothing }
   const question = useQuestion(loaded.words, layout.dock, place)
-  const app = { loaded, address: null, connection: { source: null }, pages: embedded, workspace: WORKSPACE, frame, place, question, opening: { onOpenTicket: nothing, onOpenLanding: nothing, replyTo: nothing } } as unknown as Wired
+  const app = { loaded, address: null, connection: { source: null }, pages: embedded.pages, workspace: WORKSPACE, frame, place, question, opening: { onOpenTicket: nothing, onOpenLanding: nothing, replyTo: nothing } } as unknown as Wired
   return (
     <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width, height }}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}><AppLayout.Provider value={layout}>
       {asks && <Asked />}
@@ -174,6 +175,7 @@ async function run({ first, steps, asks = false }: { first: Size; steps: Step[];
     died, box: box('pane-box'), pane: box('g-pane'), thread: threadBox(), typed: (find('pane-box') as HTMLTextAreaElement | null)?.value ?? null, made, left: back.left,
     tab: ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
+    terminal: { ...embedded.terminal }, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map(each => each.querySelector('input') ? 'dialog' : 'menu'),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
     header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility()).map(each => each.textContent),
@@ -192,7 +194,9 @@ async function run({ first, steps, asks = false }: { first: Size; steps: Step[];
     } else if ('pop' in step) at.nav.goBack()
     else if ('tap' in step) find(step.tap)?.click()
     else if ('scroll' in step) find(`scroll-${step.scroll}`)!.scrollTop = step.to
-    else if ('ticket' in step) at.openTicket({ id: step.ticket })
+    else if ('pick' in step) [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
+    else if ('go' in step) at.go(step.go)
+    else if ('ticket' in step) at.openTicket({ id: step.ticket, tab: step.on })
     else if ('news' in step) runner.push({ kind: 'ticket', id: step.news }, { page: { put: [{ ...ticketPages(NEWS).find(({ id }) => id === step.news)!.page, v: 2 }] } } as Changes)
     else if ('back' in step) back.heard.at(-1)?.()
     else {

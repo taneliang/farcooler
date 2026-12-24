@@ -15,6 +15,7 @@ import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { headerButton, noHeaderButton } from './header'
 import { useSpins } from './Connection'
+import { useOnShow } from './on-show'
 import { useClear } from './room'
 import { Sheet } from './sheet'
 import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, useKeptPlace, type Asking } from './thread-parts'
@@ -88,8 +89,9 @@ function Dialog({ title, primary, dismiss, close, busy, disabled, field, body, f
   const s = stylesFor(theme)
   const off = disabled || busy
   const clear = useClear(24)
+  const shows = useOnShow()
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+    <Modal visible={shows} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <KeyboardAvoidingView behavior="padding" style={[s.over, clear]}>
         <Pressable style={s.scrim} onPress={onClose} accessibilityElementsHidden importantForAccessibility="no" />
         <View style={s.dialog} accessibilityViewIsModal onAccessibilityEscape={onClose}>

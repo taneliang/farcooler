@@ -30,8 +30,8 @@ export interface TerminalPageProps {
   /// How far in from the page's sides its content is, as the native page's is.
   edge: number
   rules: RuleTable
-  /// The connection it is on; null while there is none. A new one attaches again.
-  link: number | null
+  /// The connection it is on; null while there is none, or while the page is out of sight. A new one attaches again.
+  link: string | null
   ask(call: string, body: string): Promise<Said>
   dom?: DOMProps
 }

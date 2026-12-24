@@ -37,8 +37,8 @@ test('a page asks only its own calls, for its own terminal, and hears only its o
   const heard = new Set()
   const runner = { link: 1, onLink: () => () => {}, ask: async (call, body) => { asked.push([call, body]); return { out: '' } }, listen: l => { heard.add(l); return () => heard.delete(l) } }
   const port = pagePort(runner, '3', TERMINAL_CALLS, { terminal: 'mine' })
-  await port.ask('pageWrite', JSON.stringify({ terminal: 'yours', stream: '1', data: 'eA==' }))
-  assert.deepEqual(asked.pop(), ['pageWrite', { terminal: 'mine', stream: '3:1', data: 'eA==' }])
+  await port.ask('pageWrite', JSON.stringify({ page: '4:', terminal: 'yours', stream: '1', data: 'eA==' }))
+  assert.deepEqual(asked.pop(), ['pageWrite', { page: '3:', terminal: 'mine', stream: '3:1', data: 'eA==' }])
   for (const call of ['pageReview', 'pageLeave', 'linkWrite', 'toString']) await assert.rejects(port.ask(call, '{}'), /not this page's call/)
   const review = pagePort(runner, '4', CHANGES_CALLS, { workspace: 'w', ticket: 't' })
   await assert.rejects(review.ask('pageWrite', '{}'), /not this page's call/)
@@ -57,6 +57,9 @@ test('a page asks only its own calls, for its own terminal, and hears only its o
   deaf()
   port.leave()
   assert.deepEqual(asked.pop(), ['pageLeave', { page: '3:', terminal: 'mine' }])
+  const before = asked.length
+  assert.deepEqual(await port.ask('pageAttach', '{"stream":"2"}'), { said: 'closed' })
+  assert.equal(asked.length, before, 'what a page asks after it was let go never reaches the runner')
 })
 
 test('with no session, or a bridge that fails, a page is told the connection went', async () => {
@@ -121,13 +124,42 @@ test('a page that goes with its script gives back the size, the streams and the 
   const { log, pages } = session()
   await pages.ask('pageTerminals', { terminal: 'a' })
   await pages.ask('pageAttach', { terminal: 'a', stream: '1:1' })
-  await pages.ask('pageWriter', { terminal: 'a', action: 'watch' })
+  await pages.ask('pageWriter', { page: '1:', terminal: 'a', action: 'watch' })
   await pages.ask('pageResize', { stream: '1:1', columns: 40, rows: 20 })
   await pages.ask('pageAttach', { terminal: 'a', stream: '2:1' })
   log.length = 0
   await pages.ask('pageLeave', { page: '1:', terminal: 'a' })
   assert.deepEqual(log, [['resize', 120, 40], ['close'], ['free'], ['release', 'a']])
   assert.deepEqual(await pages.ask('pageWrite', { stream: '2:1', data: 'eA==' }), { out: '' }, 'another page\'s stream stands')
+})
+
+/// Two pages, `1:` and `2:`, on the one terminal, each at its own size.
+async function two() {
+  const it = session()
+  for (const [page, columns] of [['1:', 40], ['2:', 50]]) {
+    await it.pages.ask('pageTerminals', { page, terminal: 'a' })
+    await it.pages.ask('pageAttach', { page, terminal: 'a', stream: `${page}1` })
+    await it.pages.ask('pageWriter', { page, terminal: 'a', action: 'watch' })
+    await it.pages.ask('pageResize', { page, stream: `${page}1`, columns, rows: 20 })
+  }
+  it.log.length = it.told.length = 0
+  return it
+}
+
+test('of two pages on one terminal, the first to go takes nothing from the other', async () => {
+  for (const [first, last] of [['1:', '2:'], ['2:', '1:']]) {
+    const { log, told, moved, pages } = await two()
+    await pages.ask('pageLeave', { page: first, terminal: 'a' })
+    assert.deepEqual(log, [['close'], ['free']], `${first} went: the size and the writer stay`)
+    moved('a')
+    assert.deepEqual(told, [{ kind: 'writer', terminal: 'a' }], 'the other still hears who types')
+    assert.deepEqual(await pages.ask('pageWrite', { page: last, stream: `${last}1`, data: 'eA==' }), { out: '' })
+    log.length = told.length = 0
+    await pages.ask('pageLeave', { page: last, terminal: 'a' })
+    assert.deepEqual(log, [['resize', 120, 40], ['close'], ['free'], ['release', 'a']], `${last} went too: the size from before either`)
+    moved('a')
+    assert.deepEqual(told, [])
+  }
 })
 
 test('a page gone before its terminal attached leaves nothing attached', async () => {
@@ -144,7 +176,7 @@ test('the writer is let go only when the orchestrator\'s composer doesn\'t use i
   const { runner, log, told, moved, pages } = session()
   const composer = []
   writerFeed(runner).listen(terminal => composer.push(terminal))
-  await pages.ask('pageWriter', { terminal: 'a', action: 'watch' })
+  await pages.ask('pageWriter', { page: '1:', terminal: 'a', action: 'watch' })
   assert.deepEqual(composer, ['a'], 'the page took it')
   assert.deepEqual(told, [], 'and isn\'t told of its own')
   moved('a')
@@ -153,8 +185,8 @@ test('the writer is let go only when the orchestrator\'s composer doesn\'t use i
   await pages.ask('pageLeave', { page: '1:', terminal: 'a' })
   assert.deepEqual(log.filter(([what]) => what === 'release'), [])
   held()
-  await pages.ask('pageWriter', { terminal: 'a', action: 'watch' })
-  await pages.ask('pageWriter', { terminal: 'a', action: 'release' })
+  await pages.ask('pageWriter', { page: '1:', terminal: 'a', action: 'watch' })
+  await pages.ask('pageWriter', { page: '1:', terminal: 'a', action: 'release' })
   assert.deepEqual(log.at(-1), ['release', 'a'])
   await settle()
 })

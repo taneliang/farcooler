@@ -38,6 +38,9 @@ The five tabs are Home (the orchestrator), Needs you, Board, Landings and More. 
 - **A ticket opens on the tab you are on**, or on the Board's from the orchestrator or More. Back returns there.
 - **Two tabs can each have a ticket open.** The docked orchestrator goes by the ticket that is showing: that ticket's question is one line beside it, and any other's is drawn whole.
 - **A ticket kept on another tab isn't read.** What an agent writes on it meanwhile stays unread on every device until its tab shows again.
+- **A ticket kept on another tab lets go of its terminal.** Its size, its stream and the right to type go back at once, so a desktop has the terminal at its own size and can type.
+  The page keeps what was on its screen and attaches again when its tab shows. Two pages on one terminal are counted apart, so one closing takes nothing from the other.
+- **A menu or dialog left open shows only over its own tab.** A notification tapped meanwhile opens its page with nothing over it, and the dialog is there again, with its words, on the way back.
 - **A link to a page has its tab's first page under it.** Back from a linked ticket is the Board.
 - **A screen that failed stays failed when you come back to its tab**, until Try Again. Before, coming back tried it again by itself.
 - **The ticket's header says "Ticket" until the ticket is read.** It had no words, so a screen reader had nothing to say.
@@ -54,6 +57,9 @@ The five tabs are Home (the orchestrator), Needs you, Board, Landings and More. 
 | The same test, with a ticket open on each of two tabs, each with a question, on the app's own ticket pages | Passes: each question is whole once, and one answer is filled |
 | The same test, with a link opened in the moment the window turns | Passes: the app stays where the link took it |
 | The same test, with an agent writing on a ticket whose tab is hidden | Passes: it is marked read only once the tab is back |
+| The same test, with a ticket's Terminal open behind another tab, and the same terminal opened on a second tab and closed | Passes: only the page on show holds the terminal, over the app's own session code and a stand-in runner |
+| The same test, with Rename open as a notification opens Needs you | Passes: the dialog is only over its own tab |
+| `test/ticket-pages.test.mjs`: two pages on one terminal, either closed first | Passes: the size, the stream and the right to type go back once, with the second |
 | `test/board-list.test.mjs`: the app's own list in Chrome, with the tabs over its rows and without | Passes: only the group heads stick |
 | `test/system-bars.test.mjs`: what each system is asked for; every tab and header has a name | Passes |
 | `test/layout.test.mjs`: iPhone Duo's insets, with the column at each side | Passes |
@@ -75,6 +81,7 @@ VoiceOver and TalkBack read a tab's title, then its count. React Navigation give
 4. **iPad:** the top bar and the sidebar in the page's part of the window, with the orchestrator docked. The system may find that part too narrow for its sidebar.
 5. **Turning an iPhone:** the orchestrator's tab goes as it docks and comes back after. Look for a flash of another tab.
 6. **Android:** the navigation bar's colors with a wallpaper's palette, and Back from the first tab showing the home screen under the finger.
-7. **VoiceOver and TalkBack:** each tab's name and count, and that pressing one of the Board's tabs keeps the reader's place.
+7. **A ticket's Terminal behind another tab:** the desktop gets its size back at once, and the phone's screen is as it was left and goes on when the tab is back.
+8. **VoiceOver and TalkBack:** each tab's name and count, and that pressing one of the Board's tabs keeps the reader's place.
 
 The Native workflow's `tabs` check runs the app's own tabs now, on an emulator and a Simulator.
