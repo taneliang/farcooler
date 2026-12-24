@@ -1,0 +1,3917 @@
+[
+ {
+  "size": "390",
+  "name": "Sign in, before Safari has saved the runners",
+  "key": "sign-in-unsaved",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 1857,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 91,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Sign In",
+    "ms": 50,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "sheet",
+    "label": "sign in on the account’s page in the sheet",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "signed in",
+    "ms": 30,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Use Your Passkey",
+    "ms": 75,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "what it says",
+    "ms": 4,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | The runner | The native screens read the stand-in runner. Sign in under Account to use yours, or open farcooler-spike://runner?at=<the address farcooler web printed>.",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "it says: “No browser has saved your runners for the app yet. To save them, open app.canary.farcooler.com/app in this phone’s browser.” and offers [\"Far Cooler, back\",\"Use Your Passkey\",\"Sign Out\"]",
+    "at": 7
+   }
+  ],
+  "taps": 4,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 1,
+  "prompts": 0,
+  "longestMs": 30
+ },
+ {
+  "size": "390",
+  "name": "Sign in and connect",
+  "key": "sign-in",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 907,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 100,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Sign In",
+    "ms": 55,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "sheet",
+    "label": "sign in on the account’s page in the sheet",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "signed in",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Use Your Passkey",
+    "ms": 72,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "the runners",
+    "ms": 6,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "studio",
+    "ms": 91,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "connected",
+    "ms": 17,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 139,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 14,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | studio | Connected. Workspaces: Main, Main.; actions []",
+    "at": 9
+   }
+  ],
+  "taps": 6,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 1,
+  "prompts": 2,
+  "longestMs": 17
+ },
+ {
+  "size": "390",
+  "name": "See what needs me and answer it",
+  "key": "needs",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 87,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 74,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "open “Call them Browsers or Devices?”",
+    "ms": 56,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "answer “Browsers”",
+    "ms": 68,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "it to leave the list",
+    "ms": 5,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "the count to follow",
+    "ms": 2,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the badge went 7 to 6",
+    "at": 6
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 5
+ },
+ {
+  "size": "390",
+  "name": "Talk to the orchestrator",
+  "key": "orchestrator",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Home (the orchestrator) in the tab bar",
+    "ms": 195,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "its box",
+    "ms": 5,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "type",
+    "label": "a message",
+    "ms": 14,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 70,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "it in the thread",
+    "ms": 818,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "a reply",
+    "ms": 4,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the pane: Orchestrator | wo-1 asks | now | Run the deployment checks? | Run checks | Hold | Reply… | claude is working | claude | ↑",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "words": "its model heard it: true",
+    "at": 6
+   }
+  ],
+  "taps": 2,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 818
+ },
+ {
+  "size": "390",
+  "name": "Attach a file to a message",
+  "key": "attach",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Home (the orchestrator) in the tab bar",
+    "ms": 39,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "words": "the orchestrator offers [\"Run checks\",\"Hold\",\"Reply…\",\"claude is working claude\",\"Message the orchestrator\",\"Send\"]",
+    "at": 1
+   }
+  ],
+  "taps": 1,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "390",
+  "name": "Follow a ticket: start an agent",
+  "key": "follow-start",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 137,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket",
+    "ms": 105,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "its page",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 78,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Start agent",
+    "ms": 71,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "its running terminal",
+    "ms": 12,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Activity",
+    "ms": 84,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "type",
+    "label": "a message to its agent",
+    "ms": 7,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the Board offers [\"Active\",\"Backlog\",\"Done\",\"Deployment decision now\",\"Prepare the deployment now\",\"Name the landing row by its ticket now\",\"Show the branch above the files now\",\"Pick the words for the runner sheet now\",\"Tidy the main readme now\",\"Fix flaky reconnect after sleep now\"]",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the ticket: wo-5 | Fix flaky reconnect after sleep | ⋯ | Building | Claude Code | wo-5-fix-flaky-reconnect-after-sleep | started just now | Activity | Terminal | Brief | Changes | tmux · wo-5 · 43 × 26 | Typing goes to the agent",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "words": "Activity: wo-5 | Fix flaky reconnect after sleep | ⋯ | Building | Claude Code | wo-5-fix-flaky-reconnect-after-sleep | started just now | Activity | Terminal | Brief | Changes | ok | You're working wo-5 on this repository's Far Cooler board. Read the task first: 'farcooler-canary' task show wo-5. The task is your whole brief: work to its acceptance items and within its constraints. Record each decision as you make it with 'farcooler-canary' task note wo-5 --kind decision --body \"<what, and why>\". If only ",
+    "at": 7
+   },
+   {
+    "kind": "observe",
+    "words": "the box offers [\"Board, back\",\"More\",\"Activity\",\"Terminal\",\"Brief\",\"Changes\",\"Message wo-5’s agent\",\"Send\"]",
+    "at": 8
+   }
+  ],
+  "taps": 5,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 12
+ },
+ {
+  "size": "390",
+  "name": "Follow a ticket: read its progress",
+  "key": "follow-read",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 42,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket in review",
+    "ms": 31,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "brief",
+    "ms": 52,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "changes",
+    "ms": 54,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "activity",
+    "ms": 45,
+    "ok": true
+   }
+  ],
+  "notes": [],
+  "taps": 5,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "390",
+  "name": "Follow a ticket: watch it land",
+  "key": "follow-land",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Landings in the tab bar",
+    "ms": 50,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the landing to appear",
+    "ms": 784,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "it to move to CI",
+    "ms": 4,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "the landing",
+    "ms": 41,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the row: Landings | Landing | now | ⋯ | Tests | CI",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "words": "open: Landings | Landing | now | ⋯ | Tests | CI",
+    "at": 4
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 784
+ },
+ {
+  "size": "390",
+  "name": "Review a change",
+  "key": "review",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 40,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open its “Ready for review”",
+    "ms": 71,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 69,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 5,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Approve",
+    "ms": 42,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "approved",
+    "ms": 4,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the review offers [\"Needs you, back\",\"More\",\"Activity\",\"Terminal\",\"Brief\",\"Changes 1\"] [\"⋯\",\"Files\",\"Changes\",\"Approve\",\"Request changes\",\"Candidate\",\"Uncommitted\",\"Refresh\",\"review.txt\",\"Mark reviewed\",\"   1\"]",
+    "at": 4
+   },
+   {
+    "kind": "observe",
+    "words": "Approved. wo-3 is done.",
+    "at": 6
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 5
+ },
+ {
+  "size": "390",
+  "name": "Review a change: ask for changes",
+  "key": "review-back",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 72,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open its “Ready for review”",
+    "ms": 66,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 116,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 87,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Request changes",
+    "ms": 32,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "type",
+    "label": "what should change",
+    "ms": 11,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "send it",
+    "ms": 67,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "what became of it",
+    "ms": 97,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "Added to wo-4. No agent is working on it.",
+    "at": 8
+   }
+  ],
+  "taps": 4,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 97
+ },
+ {
+  "size": "390",
+  "name": "A second workspace",
+  "key": "workspace",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 58,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open the other workspace’s question",
+    "ms": 67,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "answer “MIT”",
+    "ms": 36,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "open the other question",
+    "ms": 35,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "its ticket",
+    "ms": 99,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 40,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Start agent, though one is running",
+    "ms": 52,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 38,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "tap",
+    "label": "the first workspace’s busy ticket, to compare",
+    "ms": 65,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 125,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 39,
+    "ok": true
+   },
+   {
+    "n": 12,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 87,
+    "ok": true
+   },
+   {
+    "n": 13,
+    "kind": "tap",
+    "label": "the runner",
+    "ms": 64,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "Needs you: Needs you | Run the deployment checks? | now | Decision on wo-1 · Deployment decision | Run checks | Hold | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "its ticket: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | sp-2 asks | now | Keep the badges in the readme? · owner decides: Keep or Drop | Keep | Drop | Reply… | Moved · you: moved from in_progress to needs_decision | now | Keep the badges in the readme? | Question · you | now | Agent · runner: Claude Code started. | now | Moved · you: moved from backlog to in_progress | now | Created · you: Side project: tidy the readme | now | ↑",
+    "at": 5
+   },
+   {
+    "kind": "observe",
+    "words": "its Terminal tab, with an agent running there: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | No agent is working on this ticket, so it has no terminal. | Agent | Claude Code | Codex | Cursor | Start agent",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "words": "the ticket’s record had 1 agents started, then 1; its page: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | No agent is working on this ticket, so it has no terminal. | Agent | Claude Code | Codex | Cursor | Start agent",
+    "at": 7
+   },
+   {
+    "kind": "observe",
+    "words": "the same kind of agent, in the first workspace: wo-7 | Tidy the main readme | ⋯ | Building | Claude Code | main-work | started just now | Activity | Terminal | Brief | Changes | tmux · wo-7 · 43 × 28 | Typing goes to the agent",
+    "at": 10
+   },
+   {
+    "kind": "dead-end",
+    "words": "the Board: Board | Active | Backlog | Done | Needs you | 2 | Deployment decision | now | Prepare the deployment | now | In progress | 4 | Show the branch above the files | now | Fix flaky reconnect after sleep | now | Pick the words for the runner sheet | now | Tidy the main readme | now | Landed today | 1 | Name the landing row by its ticket | now; offers [\"Active\",\"Backlog\",\"Done\",\"Deployment decision now\",\"Prepare the deployment now\",\"Show the branch above the files now\",\"Fix flaky reconnect after sleep now\",\"Pick the words for the runner sheet now\",\"Tidy the main readme now\",\"Name the landing row by its ticket now\"]",
+    "at": 11
+   },
+   {
+    "kind": "dead-end",
+    "words": "More offers [\"Needs you The one screen: React Native here, react-native-web on the w\",\"Board The one screen, as Needs you is\",\"Landings The one screen, as Needs you is\",\"This device Which update is running, and when the app last checked\",\"Account Sign in, and your runners\",\"studio Connected. Workspaces: Main, Main.\"]",
+    "at": 12
+   },
+   {
+    "kind": "dead-end",
+    "words": "the runner’s page: The runner | studio | Connected. Workspaces: Main, Main.; offers [\"Far Cooler, back\"]",
+    "at": 13
+   }
+  ],
+  "taps": 13,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "390",
+  "name": "Add a runner",
+  "key": "add-runner",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 36,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 59,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "safari",
+    "label": "Add a New Runner in Safari, and copy its command",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "runner",
+    "label": "run farcooler join at build-box, and compare the codes",
+    "ms": 39,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 51,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 78,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "build-box in the list",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "build-box in the list",
+    "ms": 65,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "build-box connected",
+    "ms": 2,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 42,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "wait",
+    "label": "its Board",
+    "ms": 5,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "words": "nothing here adds one: [\"Far Cooler, back\",\"studio In use\",\"Find Runners Again\",\"Sign Out\"]",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | build-box | Connected. Workspaces: Main.",
+    "at": 9
+   },
+   {
+    "kind": "observe",
+    "words": "then: Board | Active | Backlog | Done | Needs you | 2 | Deployment decision | now | Prepare the deployment | now",
+    "at": 11
+   }
+  ],
+  "taps": 6,
+  "typed": 0,
+  "safari": 1,
+  "runner": 1,
+  "sheet": 0,
+  "prompts": 1,
+  "longestMs": 5
+ },
+ {
+  "size": "390",
+  "name": "Go back to the first runner",
+  "key": "switch",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 45,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 47,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "studio in the list",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "studio in the list",
+    "ms": 41,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "studio connected",
+    "ms": 3,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | studio | Connected. Workspaces: Main, Main.",
+    "at": 5
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 3
+ },
+ {
+  "size": "390",
+  "name": "Add a browser (let another device in)",
+  "key": "add-device",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 33,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 65,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "words": "More offers [\"Needs you The one screen: React Native here, react-native-web on the w\",\"Board The one screen, as Needs you is\",\"Landings The one screen, as Needs you is\",\"This device Which update is running, and when the app last checked\",\"Account Sign in, and your runners\",\"studio Connected. Workspaces: Main, Main.\"]; Account offers [\"Far Cooler, back\",\"studio In use\",\"build-box Connect\",\"Find Runners Again\",\"Sign Out\"]",
+    "at": 2
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "390",
+  "name": "Come back after sleep (20 s)",
+  "key": "sleep",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 93,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected and the new question listed, with no tap",
+    "ms": 9466,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "with no connection, Needs you says: Needs you | Run the deployment checks? | now | Decision on wo-1 · Deployment decision | Run checks | Hold | Reply… | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now | Ready for review: Name the landing row by its ticket | +1 −0 | now | Ready for review: Show the branch abo",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "answered “Run checks” with no connection: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | now | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now | Rea",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the badge went 7 to 8; page: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | now | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ship it, sleep? · owner decides: Ship or Wait | now | Ready ",
+    "at": 2
+   }
+  ],
+  "taps": 0,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 9466
+ },
+ {
+  "size": "390",
+  "name": "Come back after a longer sleep (75 s)",
+  "key": "sleep-long",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 55,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected and the new question listed, with no tap",
+    "ms": 18573,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "with no connection, Needs you says: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | 1m | Call them Browsers or Devices? · owner decides: Browsers or Devices | 1m | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | 1m | Keep the badges in the readme? · owner decides: Keep or Drop | 1m | Ship it, sleep? · owner decides: Ship or Wait | now | Ready for ",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the badge went 8 to 9; page: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Blocked: Hasn’t started: nothing happened in the minute after it opened. | now | Run the deployment checks? | 2m | Call them Browsers or Devices? · owner decides: Browsers or Devices | 2m | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | 2m | Ship it, sleep? · owner decides: Ship or Wait | 2m ",
+    "at": 2
+   }
+  ],
+  "taps": 0,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 18573
+ },
+ {
+  "size": "390",
+  "name": "Come back after a day away",
+  "key": "day",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 999,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 44,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 4,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | Connected. Workspaces: Main, Main.",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "prompts 0",
+    "at": 3
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 4
+ },
+ {
+  "size": "390",
+  "name": "Come back with no network",
+  "key": "offline",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 315,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 44,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the list, once the network is back",
+    "ms": 7368,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | Far Cooler’s relay couldn’t be reached. Trying again in 4 s.",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "Needs you after 7 s: “Needs you | Reading what is waiting…”, spinner 1, offers []",
+    "at": 2
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 7368
+ },
+ {
+  "size": "390",
+  "name": "Come back after seven days",
+  "key": "week",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 312,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 30,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 48,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Home (the orchestrator) in the tab bar",
+    "ms": 166,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 62,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "the runner",
+    "ms": 73,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Connect",
+    "ms": 39,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "connected",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 53,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 4,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | This phone has no current key for the runner. Connect to use your passkey.; badge 0",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "Needs you after 8 s: “Needs you | Reading what is waiting…”, spinner 1, offers []",
+    "at": 2
+   },
+   {
+    "kind": "dead-end",
+    "words": "the Board after 3 s: “Board | Loading tickets”, spinner 1",
+    "at": 3
+   },
+   {
+    "kind": "observe",
+    "words": "the orchestrator: “Orchestrator | ↑”, spinner 1",
+    "at": 4
+   },
+   {
+    "kind": "observe",
+    "words": "More: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | This phone has no current key for the runner. Connect to use your passkey.",
+    "at": 5
+   }
+  ],
+  "taps": 8,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 1,
+  "longestMs": 4
+ },
+ {
+  "size": "folded",
+  "name": "Sign in, before Safari has saved the runners",
+  "key": "sign-in-unsaved",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 1572,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 137,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Sign In",
+    "ms": 129,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "sheet",
+    "label": "sign in on the account’s page in the sheet",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "signed in",
+    "ms": 4,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Use Your Passkey",
+    "ms": 39,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "what it says",
+    "ms": 14,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | The runner | The native screens read the stand-in runner. Sign in under Account to use yours, or open farcooler-spike://runner?at=<the address farcooler web printed>.",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "it says: “No browser has saved your runners for the app yet. To save them, open app.canary.farcooler.com/app in this phone’s browser.” and offers [\"Far Cooler, back\",\"Use Your Passkey\",\"Sign Out\"]",
+    "at": 7
+   }
+  ],
+  "taps": 4,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 1,
+  "prompts": 0,
+  "longestMs": 14
+ },
+ {
+  "size": "folded",
+  "name": "Sign in and connect",
+  "key": "sign-in",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 1054,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 109,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Sign In",
+    "ms": 61,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "sheet",
+    "label": "sign in on the account’s page in the sheet",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "signed in",
+    "ms": 4,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Use Your Passkey",
+    "ms": 63,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "the runners",
+    "ms": 4,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "studio",
+    "ms": 77,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "connected",
+    "ms": 7,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 78,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 8,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | studio | Connected. Workspaces: Main, Main.; actions []",
+    "at": 9
+   }
+  ],
+  "taps": 6,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 1,
+  "prompts": 2,
+  "longestMs": 8
+ },
+ {
+  "size": "folded",
+  "name": "See what needs me and answer it",
+  "key": "needs",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 77,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 94,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "open “Call them Browsers or Devices?”",
+    "ms": 59,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "answer “Browsers”",
+    "ms": 69,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "it to leave the list",
+    "ms": 5,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "the count to follow",
+    "ms": 11,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the badge went 7 to 6",
+    "at": 6
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 11
+ },
+ {
+  "size": "folded",
+  "name": "Talk to the orchestrator",
+  "key": "orchestrator",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Home (the orchestrator) in the tab bar",
+    "ms": 117,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "its box",
+    "ms": 6,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "type",
+    "label": "a message",
+    "ms": 36,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 61,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "it in the thread",
+    "ms": 938,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "a reply",
+    "ms": 3,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the pane: Orchestrator | wo-1 asks | now | Run the deployment checks? | Run checks | Hold | Reply… | claude is working | claude | ok | Decision on wo-6 (“Pick the words for the runner sheet”): Browsers. Continue. | ok | <command-message>farcooler:manager</command-message> | <command-name>/farcooler:manager</command-name> | ↑",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "words": "its model heard it: true",
+    "at": 6
+   }
+  ],
+  "taps": 2,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 938
+ },
+ {
+  "size": "folded",
+  "name": "Attach a file to a message",
+  "key": "attach",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Home (the orchestrator) in the tab bar",
+    "ms": 53,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "words": "the orchestrator offers [\"Run checks\",\"Hold\",\"Reply…\",\"claude is working claude\",\"Message the orchestrator\",\"Send\"]",
+    "at": 1
+   }
+  ],
+  "taps": 1,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "folded",
+  "name": "Follow a ticket: start an agent",
+  "key": "follow-start",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 85,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket",
+    "ms": 106,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "its page",
+    "ms": 4,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 49,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Start agent",
+    "ms": 76,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "its running terminal",
+    "ms": 8,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Activity",
+    "ms": 54,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "type",
+    "label": "a message to its agent",
+    "ms": 8,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the Board offers [\"Active\",\"Backlog\",\"Done\",\"Deployment decision now\",\"Prepare the deployment now\",\"Name the landing row by its ticket now\",\"Show the branch above the files now\",\"Pick the words for the runner sheet now\",\"Tidy the main readme now\",\"Fix flaky reconnect after sleep now\"]",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the ticket: wo-5 | Fix flaky reconnect after sleep | ⋯ | Building | Claude Code | wo-5-fix-flaky-reconnect-after-sleep | started just now | Activity | Terminal | Brief | Changes | tmux · wo-5 · 42 × 19 | Typing goes to the agent",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "words": "Activity: wo-5 | Fix flaky reconnect after sleep | ⋯ | Building | Claude Code | wo-5-fix-flaky-reconnect-after-sleep | started just now | Activity | Terminal | Brief | Changes | ok | You're working wo-5 on this repository's Far Cooler board. Read the task first: 'farcooler-canary' task show wo-5. The task is your whole brief: work to its acceptance items and within its constraints. Record each decision as you make it with 'farcooler-canary' task note wo-5 --kind decision --body \"<what, and why>\". If only ",
+    "at": 7
+   },
+   {
+    "kind": "observe",
+    "words": "the box offers [\"Board, back\",\"More\",\"Activity\",\"Terminal\",\"Brief\",\"Changes\",\"Message wo-5’s agent\",\"Send\"]",
+    "at": 8
+   }
+  ],
+  "taps": 5,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 8
+ },
+ {
+  "size": "folded",
+  "name": "Follow a ticket: read its progress",
+  "key": "follow-read",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 70,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket in review",
+    "ms": 36,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "brief",
+    "ms": 53,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "changes",
+    "ms": 52,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "activity",
+    "ms": 38,
+    "ok": true
+   }
+  ],
+  "notes": [],
+  "taps": 5,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "folded",
+  "name": "Follow a ticket: watch it land",
+  "key": "follow-land",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Landings in the tab bar",
+    "ms": 49,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the landing to appear",
+    "ms": 782,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "it to move to CI",
+    "ms": 2,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "the landing",
+    "ms": 37,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the row: Landings | Landing | now | ⋯ | Tests | CI",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "words": "open: Landings | Landing | now | ⋯ | Tests | CI",
+    "at": 4
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 782
+ },
+ {
+  "size": "folded",
+  "name": "Review a change",
+  "key": "review",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 60,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open its “Ready for review”",
+    "ms": 34,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 64,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 5,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Approve",
+    "ms": 67,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "approved",
+    "ms": 6,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the review offers [\"Needs you, back\",\"More\",\"Activity\",\"Terminal\",\"Brief\",\"Changes 1\"] [\"⋯\",\"Files\",\"Changes\",\"Approve\",\"Request changes\",\"Candidate\",\"Uncommitted\",\"Refresh\",\"review.txt\",\"Mark reviewed\",\"   1\"]",
+    "at": 4
+   },
+   {
+    "kind": "observe",
+    "words": "Approved. wo-3 is done.",
+    "at": 6
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 6
+ },
+ {
+  "size": "folded",
+  "name": "Review a change: ask for changes",
+  "key": "review-back",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 60,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open its “Ready for review”",
+    "ms": 39,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 62,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 189,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Request changes",
+    "ms": 68,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "type",
+    "label": "what should change",
+    "ms": 8,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "send it",
+    "ms": 62,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "what became of it",
+    "ms": 189,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "Added to wo-4. No agent is working on it.",
+    "at": 8
+   }
+  ],
+  "taps": 4,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 189
+ },
+ {
+  "size": "folded",
+  "name": "A second workspace",
+  "key": "workspace",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 137,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open the other workspace’s question",
+    "ms": 44,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "answer “MIT”",
+    "ms": 57,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "open the other question",
+    "ms": 43,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "its ticket",
+    "ms": 56,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 33,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Start agent, though one is running",
+    "ms": 34,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 58,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "tap",
+    "label": "the first workspace’s busy ticket, to compare",
+    "ms": 55,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 98,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 45,
+    "ok": true
+   },
+   {
+    "n": 12,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 44,
+    "ok": true
+   },
+   {
+    "n": 13,
+    "kind": "tap",
+    "label": "the runner",
+    "ms": 85,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "Needs you: Needs you | The item you had open is no longer waiting. Choose another to open it. | Run the deployment checks? | now | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "its ticket: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | sp-2 asks | now | Keep the badges in the readme? · owner decides: Keep or Drop | Keep | Drop | Reply… | Moved · you: moved from in_progress to needs_decision | now | Keep the badges in the readme? | Question · you | now | Agent · runner: Claude Code started. | now | Moved · you: moved from backlog to in_progress | now | Created · you: Side project: tidy the readme | now | ↑",
+    "at": 5
+   },
+   {
+    "kind": "observe",
+    "words": "its Terminal tab, with an agent running there: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | No agent is working on this ticket, so it has no terminal. | Agent | Claude Code | Codex | Cursor | Start agent",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "words": "the ticket’s record had 1 agents started, then 1; its page: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | No agent is working on this ticket, so it has no terminal. | Agent | Claude Code | Codex | Cursor | Start agent",
+    "at": 7
+   },
+   {
+    "kind": "observe",
+    "words": "the same kind of agent, in the first workspace: wo-7 | Tidy the main readme | ⋯ | Building | Claude Code | main-work | started just now | Activity | Terminal | Brief | Changes | tmux · wo-7 · 42 × 19 | Typing goes to the agent",
+    "at": 10
+   },
+   {
+    "kind": "dead-end",
+    "words": "the Board: Board | Active | Backlog | Done | Needs you | 2 | Deployment decision | now | Prepare the deployment | now | In progress | 4 | Show the branch above the files | now | Fix flaky reconnect after sleep | now | Pick the words for the runner sheet | now | Tidy the main readme | now | Landed today | 1 | Name the landing row by its ticket | now; offers [\"Active\",\"Backlog\",\"Done\",\"Deployment decision now\",\"Prepare the deployment now\",\"Show the branch above the files now\",\"Fix flaky reconnect after sleep now\",\"Pick the words for the runner sheet now\",\"Tidy the main readme now\",\"Name the landing row by its ticket now\"]",
+    "at": 11
+   },
+   {
+    "kind": "dead-end",
+    "words": "More offers [\"Needs you The one screen: React Native here, react-native-web on the w\",\"Board The one screen, as Needs you is\",\"Landings The one screen, as Needs you is\",\"This device Which update is running, and when the app last checked\",\"Account Sign in, and your runners\",\"studio Connected. Workspaces: Main, Main.\"]",
+    "at": 12
+   },
+   {
+    "kind": "dead-end",
+    "words": "the runner’s page: The runner | studio | Connected. Workspaces: Main, Main.; offers [\"Far Cooler, back\"]",
+    "at": 13
+   }
+  ],
+  "taps": 13,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "folded",
+  "name": "Add a runner",
+  "key": "add-runner",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 44,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 58,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "safari",
+    "label": "Add a New Runner in Safari, and copy its command",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "runner",
+    "label": "run farcooler join at build-box, and compare the codes",
+    "ms": 38,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 81,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 58,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "build-box in the list",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "build-box in the list",
+    "ms": 56,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "build-box connected",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 72,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "wait",
+    "label": "its Board",
+    "ms": 2,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "words": "nothing here adds one: [\"Far Cooler, back\",\"studio In use\",\"Find Runners Again\",\"Sign Out\"]",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | build-box | Connected. Workspaces: Main.",
+    "at": 9
+   },
+   {
+    "kind": "observe",
+    "words": "then: Board | Active | Backlog | Done | Needs you | 2 | Deployment decision | now | Prepare the deployment | now",
+    "at": 11
+   }
+  ],
+  "taps": 6,
+  "typed": 0,
+  "safari": 1,
+  "runner": 1,
+  "sheet": 0,
+  "prompts": 1,
+  "longestMs": 3
+ },
+ {
+  "size": "folded",
+  "name": "Go back to the first runner",
+  "key": "switch",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 39,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 48,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "studio in the list",
+    "ms": 2,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "studio in the list",
+    "ms": 55,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "studio connected",
+    "ms": 4,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | studio | Connected. Workspaces: Main, Main.",
+    "at": 5
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 4
+ },
+ {
+  "size": "folded",
+  "name": "Add a browser (let another device in)",
+  "key": "add-device",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 33,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 40,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "words": "More offers [\"Needs you The one screen: React Native here, react-native-web on the w\",\"Board The one screen, as Needs you is\",\"Landings The one screen, as Needs you is\",\"This device Which update is running, and when the app last checked\",\"Account Sign in, and your runners\",\"studio Connected. Workspaces: Main, Main.\"]; Account offers [\"Far Cooler, back\",\"studio In use\",\"build-box Connect\",\"Find Runners Again\",\"Sign Out\"]",
+    "at": 2
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "folded",
+  "name": "Come back after sleep (20 s)",
+  "key": "sleep",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 77,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected and the new question listed, with no tap",
+    "ms": 9387,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "with no connection, Needs you says: Needs you | Run the deployment checks? | now | Decision on wo-1 · Deployment decision | Run checks | Hold | Reply… | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now | Ready for review: Name the landing row by its ticket | +1 −0 | now | Ready for review: Show the branch abo",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "answered “Run checks” with no connection: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | now | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now | Rea",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the badge went 7 to 8; page: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | now | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ship it, sleep? · owner decides: Ship or Wait | now | Ready ",
+    "at": 2
+   }
+  ],
+  "taps": 0,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 9387
+ },
+ {
+  "size": "folded",
+  "name": "Come back after a longer sleep (75 s)",
+  "key": "sleep-long",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 49,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected and the new question listed, with no tap",
+    "ms": 17618,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "with no connection, Needs you says: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | 1m | Call them Browsers or Devices? · owner decides: Browsers or Devices | 1m | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | 1m | Keep the badges in the readme? · owner decides: Keep or Drop | 1m | Ship it, sleep? · owner decides: Ship or Wait | now | Ready for ",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the badge went 8 to 9; page: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Blocked: Hasn’t started: nothing happened in the minute after it opened. | 2m | Run the deployment checks? | 2m | Call them Browsers or Devices? · owner decides: Browsers or Devices | 2m | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | 2m | Ship it, sleep? · owner decides: Ship or Wait | 2m |",
+    "at": 2
+   }
+  ],
+  "taps": 0,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 17618
+ },
+ {
+  "size": "folded",
+  "name": "Come back after a day away",
+  "key": "day",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 1838,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 43,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 6,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | Connected. Workspaces: Main, Main.",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "prompts 0",
+    "at": 3
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 6
+ },
+ {
+  "size": "folded",
+  "name": "Come back with no network",
+  "key": "offline",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 361,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 45,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the list, once the network is back",
+    "ms": 7404,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | Far Cooler’s relay couldn’t be reached. Trying again in 4 s.",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "Needs you after 7 s: “Needs you | Reading what is waiting…”, spinner 1, offers []",
+    "at": 2
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 7404
+ },
+ {
+  "size": "folded",
+  "name": "Come back after seven days",
+  "key": "week",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 295,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 44,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 50,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Home (the orchestrator) in the tab bar",
+    "ms": 170,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 75,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "the runner",
+    "ms": 60,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Connect",
+    "ms": 39,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "connected",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 55,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 2,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | This phone has no current key for the runner. Connect to use your passkey.; badge 0",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "Needs you after 8 s: “Needs you | Reading what is waiting…”, spinner 1, offers []",
+    "at": 2
+   },
+   {
+    "kind": "dead-end",
+    "words": "the Board after 3 s: “Board | Loading tickets”, spinner 1",
+    "at": 3
+   },
+   {
+    "kind": "observe",
+    "words": "the orchestrator: “Orchestrator | ↑”, spinner 1",
+    "at": 4
+   },
+   {
+    "kind": "observe",
+    "words": "More: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | This phone has no current key for the runner. Connect to use your passkey.",
+    "at": 5
+   }
+  ],
+  "taps": 8,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 1,
+  "longestMs": 3
+ },
+ {
+  "size": "open",
+  "name": "Sign in, before Safari has saved the runners",
+  "key": "sign-in-unsaved",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 997,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 213,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Sign In",
+    "ms": 105,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "sheet",
+    "label": "sign in on the account’s page in the sheet",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "signed in",
+    "ms": 10,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Use Your Passkey",
+    "ms": 56,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "what it says",
+    "ms": 4,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | The runner | The native screens read the stand-in runner. Sign in under Account to use yours, or open farcooler-spike://runner?at=<the address farcooler web printed>.",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "it says: “No browser has saved your runners for the app yet. To save them, open app.canary.farcooler.com/app in this phone’s browser.” and offers [\"Far Cooler, back\",\"Use Your Passkey\",\"Sign Out\"]",
+    "at": 7
+   }
+  ],
+  "taps": 4,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 1,
+  "prompts": 0,
+  "longestMs": 10
+ },
+ {
+  "size": "open",
+  "name": "Sign in and connect",
+  "key": "sign-in",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 675,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 96,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Sign In",
+    "ms": 47,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "sheet",
+    "label": "sign in on the account’s page in the sheet",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "signed in",
+    "ms": 12,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Use Your Passkey",
+    "ms": 87,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "the runners",
+    "ms": 7,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "studio",
+    "ms": 90,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "connected",
+    "ms": 10,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 72,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 6,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | studio | Connected. Workspaces: Main, Main.; actions []",
+    "at": 9
+   }
+  ],
+  "taps": 6,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 1,
+  "prompts": 2,
+  "longestMs": 12
+ },
+ {
+  "size": "open",
+  "name": "See what needs me and answer it",
+  "key": "needs",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 153,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 53,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "open “Call them Browsers or Devices?”",
+    "ms": 50,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "answer “Browsers”",
+    "ms": 68,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "it to leave the list",
+    "ms": 7,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "the count to follow",
+    "ms": 3,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the badge went 7 to 6",
+    "at": 6
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 7
+ },
+ {
+  "size": "open",
+  "name": "Talk to the orchestrator",
+  "key": "orchestrator",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "wait",
+    "label": "its box",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "type",
+    "label": "a message",
+    "ms": 46,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 55,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "it in the thread",
+    "ms": 1322,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "a reply",
+    "ms": 12,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the orchestrator is beside the page: no tap",
+    "at": 0
+   },
+   {
+    "kind": "observe",
+    "words": "the pane: Orchestrator | wo-1 asks: Run the deployment checks? | Open on Needs you | claude is working | claude | ok | Decision on wo-6 (“Pick the words for the runner sheet”): Browsers. Continue. | ok | <command-message>farcooler:manager</command-message> | <command-name>/farcooler:manager</command-name> | ↑",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "its model heard it: true",
+    "at": 5
+   }
+  ],
+  "taps": 1,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 1322
+ },
+ {
+  "size": "open",
+  "name": "Attach a file to a message",
+  "key": "attach",
+  "steps": [],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the orchestrator is beside the page: no tap",
+    "at": 0
+   },
+   {
+    "kind": "dead-end",
+    "words": "the orchestrator offers [\"wo-1 asks: Run the deployment checks? Open on Needs you\",\"claude is working claude\",\"Message the orchestrator\",\"Send\"]",
+    "at": 0
+   }
+  ],
+  "taps": 0,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "open",
+  "name": "Follow a ticket: start an agent",
+  "key": "follow-start",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 56,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket",
+    "ms": 102,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "its page",
+    "ms": 8,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 78,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Start agent",
+    "ms": 53,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "its running terminal",
+    "ms": 4,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Activity",
+    "ms": 77,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "type",
+    "label": "a message to its agent",
+    "ms": 6,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the Board offers [\"Active\",\"Backlog\",\"Done\",\"Deployment decision now\",\"Prepare the deployment now\",\"Name the landing row by its ticket now\",\"Show the branch above the files now\",\"Pick the words for the runner sheet now\",\"Tidy the main readme now\",\"Fix flaky reconnect after sleep now\"]",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the ticket: wo-5 | Fix flaky reconnect after sleep | ⋯ | Building | Claude Code | wo-5-fix-flaky-reconnect-after-sleep | started just now | Activity | Terminal | Brief | Changes | tmux · wo-5 · 32 × 34 | Typing goes to the agent",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "words": "Activity: wo-5 | Fix flaky reconnect after sleep | ⋯ | Building | Claude Code | wo-5-fix-flaky-reconnect-after-sleep | started just now | Activity | Terminal | Brief | Changes | ok | You're working wo-5 on this repository's Far Cooler board. Read the task first: 'farcooler-canary' task show wo-5. The task is your whole brief: work to its acceptance items and within its constraints. Record each decision as you make it with 'farcooler-canary' task note wo-5 --kind decision --body \"<what, and why>\". If only ",
+    "at": 7
+   },
+   {
+    "kind": "observe",
+    "words": "the box offers [\"Board, back\",\"More\",\"Activity\",\"Terminal\",\"Brief\",\"Changes\",\"Message wo-5’s agent\",\"Send\"]",
+    "at": 8
+   }
+  ],
+  "taps": 5,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 8
+ },
+ {
+  "size": "open",
+  "name": "Follow a ticket: read its progress",
+  "key": "follow-read",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 35,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket in review",
+    "ms": 97,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "brief",
+    "ms": 56,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "changes",
+    "ms": 59,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "activity",
+    "ms": 46,
+    "ok": true
+   }
+  ],
+  "notes": [],
+  "taps": 5,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "open",
+  "name": "Follow a ticket: watch it land",
+  "key": "follow-land",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Landings in the tab bar",
+    "ms": 49,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the landing to appear",
+    "ms": 784,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "it to move to CI",
+    "ms": 4,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "the landing",
+    "ms": 48,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the row: Landings | Landing | now | ⋯ | Tests | CI",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "words": "open: Landings | Landing | now | ⋯ | Tests | CI",
+    "at": 4
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 784
+ },
+ {
+  "size": "open",
+  "name": "Review a change",
+  "key": "review",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 60,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open its “Ready for review”",
+    "ms": 54,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 41,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 8,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Approve",
+    "ms": 58,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "approved",
+    "ms": 10,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "the review offers [\"Needs you, back\",\"More\",\"Activity\",\"Terminal\",\"Brief\",\"Changes 1\"] [\"⋯\",\"Files\",\"Changes\",\"Approve\",\"Request changes\",\"Candidate\",\"Uncommitted\",\"Refresh\",\"review.txt\",\"Mark reviewed\",\"   1\"]",
+    "at": 4
+   },
+   {
+    "kind": "observe",
+    "words": "Approved. wo-3 is done.",
+    "at": 6
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 10
+ },
+ {
+  "size": "open",
+  "name": "Review a change: ask for changes",
+  "key": "review-back",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 50,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open its “Ready for review”",
+    "ms": 51,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 104,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 184,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Request changes",
+    "ms": 53,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "type",
+    "label": "what should change",
+    "ms": 9,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "send it",
+    "ms": 40,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "what became of it",
+    "ms": 9,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "Added to wo-4. No agent is working on it.",
+    "at": 8
+   }
+  ],
+  "taps": 4,
+  "typed": 1,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 184
+ },
+ {
+  "size": "open",
+  "name": "A second workspace",
+  "key": "workspace",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 62,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "open the other workspace’s question",
+    "ms": 55,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "answer “MIT”",
+    "ms": 62,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "open the other question",
+    "ms": 51,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "its ticket",
+    "ms": 57,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 34,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Start agent, though one is running",
+    "ms": 43,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 63,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "tap",
+    "label": "the first workspace’s busy ticket, to compare",
+    "ms": 57,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Terminal",
+    "ms": 73,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 70,
+    "ok": true
+   },
+   {
+    "n": 12,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 43,
+    "ok": true
+   },
+   {
+    "n": 13,
+    "kind": "tap",
+    "label": "the runner",
+    "ms": 60,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "Needs you: Needs you | Run the deployment checks? | now | Decision on wo-1 · Deployment decision | Run checks | Hold | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "its ticket: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | sp-2 asks | now | Keep the badges in the readme? · owner decides: Keep or Drop | Keep | Drop | Reply… | Moved · you: moved from in_progress to needs_decision | now | Keep the badges in the readme? | Question · you | now | Agent · runner: Claude Code started. | now | Moved · you: moved from backlog to in_progress | now | Created · you: Side project: tidy the readme | now | ↑",
+    "at": 5
+   },
+   {
+    "kind": "observe",
+    "words": "its Terminal tab, with an agent running there: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | No agent is working on this ticket, so it has no terminal. | Agent | Claude Code | Codex | Cursor | Start agent",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "words": "the ticket’s record had 1 agents started, then 1; its page: sp-2 | Side project: tidy the readme | ⋯ | Needs you | side-work | asked just now | Activity | Terminal | Brief | Changes | No agent is working on this ticket, so it has no terminal. | Agent | Claude Code | Codex | Cursor | Start agent",
+    "at": 7
+   },
+   {
+    "kind": "observe",
+    "words": "the same kind of agent, in the first workspace: wo-7 | Tidy the main readme | ⋯ | Building | Claude Code | main-work | started just now | Activity | Terminal | Brief | Changes | tmux · wo-7 · 32 × 37 | Typing goes to the agent",
+    "at": 10
+   },
+   {
+    "kind": "dead-end",
+    "words": "the Board: Board | Active | Backlog | Done | Needs you | 2 | Deployment decision | now | Prepare the deployment | now | In progress | 4 | Show the branch above the files | now | Fix flaky reconnect after sleep | now | Pick the words for the runner sheet | now | Tidy the main readme | now | Landed today | 1 | Name the landing row by its ticket | now; offers [\"Active\",\"Backlog\",\"Done\",\"Deployment decision now\",\"Prepare the deployment now\",\"Show the branch above the files now\",\"Fix flaky reconnect after sleep now\",\"Pick the words for the runner sheet now\",\"Tidy the main readme now\",\"Name the landing row by its ticket now\"]",
+    "at": 11
+   },
+   {
+    "kind": "dead-end",
+    "words": "More offers [\"Needs you The one screen: React Native here, react-native-web on the w\",\"Board The one screen, as Needs you is\",\"Landings The one screen, as Needs you is\",\"This device Which update is running, and when the app last checked\",\"Account Sign in, and your runners\",\"studio Connected. Workspaces: Main, Main.\"]",
+    "at": 12
+   },
+   {
+    "kind": "dead-end",
+    "words": "the runner’s page: The runner | studio | Connected. Workspaces: Main, Main.; offers [\"Far Cooler, back\"]",
+    "at": 13
+   }
+  ],
+  "taps": 13,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "open",
+  "name": "Add a runner",
+  "key": "add-runner",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 45,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 102,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "safari",
+    "label": "Add a New Runner in Safari, and copy its command",
+    "ms": 0,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "runner",
+    "label": "run farcooler join at build-box, and compare the codes",
+    "ms": 21,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 36,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 62,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "build-box in the list",
+    "ms": 5,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "build-box in the list",
+    "ms": 69,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "build-box connected",
+    "ms": 10,
+    "ok": true
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 53,
+    "ok": true
+   },
+   {
+    "n": 11,
+    "kind": "wait",
+    "label": "its Board",
+    "ms": 5,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "words": "nothing here adds one: [\"Far Cooler, back\",\"studio In use\",\"Find Runners Again\",\"Sign Out\"]",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | build-box | Connected. Workspaces: Main.",
+    "at": 9
+   },
+   {
+    "kind": "observe",
+    "words": "then: Board | Active | Backlog | Done | Needs you | 2 | Deployment decision | now | Prepare the deployment | now",
+    "at": 11
+   }
+  ],
+  "taps": 6,
+  "typed": 0,
+  "safari": 1,
+  "runner": 1,
+  "sheet": 0,
+  "prompts": 1,
+  "longestMs": 10
+ },
+ {
+  "size": "open",
+  "name": "Go back to the first runner",
+  "key": "switch",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 45,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 55,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "studio in the list",
+    "ms": 3,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "studio in the list",
+    "ms": 48,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "studio connected",
+    "ms": 3,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it lands on: The runner | studio | Connected. Workspaces: Main, Main.",
+    "at": 5
+   }
+  ],
+  "taps": 3,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 3
+ },
+ {
+  "size": "open",
+  "name": "Add a browser (let another device in)",
+  "key": "add-device",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 47,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Account",
+    "ms": 59,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "words": "More offers [\"Needs you The one screen: React Native here, react-native-web on the w\",\"Board The one screen, as Needs you is\",\"Landings The one screen, as Needs you is\",\"This device Which update is running, and when the app last checked\",\"Account Sign in, and your runners\",\"studio Connected. Workspaces: Main, Main.\"]; Account offers [\"Far Cooler, back\",\"studio In use\",\"build-box Connect\",\"Find Runners Again\",\"Sign Out\"]",
+    "at": 2
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 0
+ },
+ {
+  "size": "open",
+  "name": "Come back after sleep (20 s)",
+  "key": "sleep",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 47,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected and the new question listed, with no tap",
+    "ms": 9379,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "with no connection, Needs you says: Needs you | Run the deployment checks? | now | Decision on wo-1 · Deployment decision | Run checks | Hold | Reply… | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now | Ready for review: Name the landing row by its ticket | +1 −0 | now | Ready for review: Show the branch abo",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "answered “Run checks” with no connection: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | now | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now | Rea",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the badge went 7 to 8; page: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | now | Call them Browsers or Devices? · owner decides: Browsers or Devices | now | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ship it, sleep? · owner decides: Ship or Wait | now | Ready ",
+    "at": 2
+   }
+  ],
+  "taps": 0,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 9379
+ },
+ {
+  "size": "open",
+  "name": "Come back after a longer sleep (75 s)",
+  "key": "sleep-long",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 56,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected and the new question listed, with no tap",
+    "ms": 18699,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "with no connection, Needs you says: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Run the deployment checks? | 1m | Call them Browsers or Devices? · owner decides: Browsers or Devices | 1m | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | 1m | Keep the badges in the readme? · owner decides: Keep or Drop | 1m | Ship it, sleep? · owner decides: Ship or Wait | now | Ready for ",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "the badge went 8 to 9; page: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Blocked: Hasn’t started: nothing happened in the minute after it opened. | 2m | Run the deployment checks? | 2m | Call them Browsers or Devices? · owner decides: Browsers or Devices | 2m | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | 2m | Ship it, sleep? · owner decides: Ship or Wait | 2m |",
+    "at": 2
+   }
+  ],
+  "taps": 0,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 18699
+ },
+ {
+  "size": "open",
+  "name": "Come back after a day away",
+  "key": "day",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 575,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 53,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 5,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | Connected. Workspaces: Main, Main.",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "words": "prompts 0",
+    "at": 3
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 5
+ },
+ {
+  "size": "open",
+  "name": "Come back with no network",
+  "key": "offline",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 258,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 59,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the list, once the network is back",
+    "ms": 7395,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | Far Cooler’s relay couldn’t be reached. Trying again in 4 s.",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "Needs you after 7 s: “Needs you | Reading what is waiting…”, spinner 1, offers []",
+    "at": 2
+   }
+  ],
+  "taps": 2,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 0,
+  "longestMs": 7395
+ },
+ {
+  "size": "open",
+  "name": "Come back after seven days",
+  "key": "week",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 340,
+    "ok": true
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 52,
+    "ok": true
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Board in the tab bar",
+    "ms": 61,
+    "ok": true
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "More in the tab bar",
+    "ms": 63,
+    "ok": true
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "the runner",
+    "ms": 65,
+    "ok": true
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Connect",
+    "ms": 44,
+    "ok": true
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "connected",
+    "ms": 5,
+    "ok": true
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Needs in the tab bar",
+    "ms": 60,
+    "ok": true
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "what needs me",
+    "ms": 4,
+    "ok": true
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "words": "it opens on: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | This phone has no current key for the runner. Connect to use your passkey.; badge 0",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "words": "Needs you after 8 s: “Needs you | Reading what is waiting…”, spinner 1, offers []",
+    "at": 2
+   },
+   {
+    "kind": "dead-end",
+    "words": "the Board after 3 s: “Board | Loading tickets”, spinner 1",
+    "at": 3
+   },
+   {
+    "kind": "observe",
+    "words": "the orchestrator: “Orchestrator | ↑”, spinner 1",
+    "at": 3
+   },
+   {
+    "kind": "observe",
+    "words": "More: Far Cooler | Needs you | The one screen: React Native here, react-native-web on the web | Board | The one screen, as Needs you is | Landings | The one screen, as Needs you is | This device | Which update is running, and when the app last checked | Account | Sign in, and your runners | studio | This phone has no current key for the runner. Connect to use your passkey.",
+    "at": 4
+   }
+  ],
+  "taps": 7,
+  "typed": 0,
+  "safari": 0,
+  "runner": 0,
+  "sheet": 0,
+  "prompts": 1,
+  "longestMs": 5
+ }
+]
