@@ -22,6 +22,7 @@ use tokio::process::Command;
 
 mod provision_lock;
 mod worktree_metadata;
+pub(crate) mod worktree_removal;
 pub(crate) use provision_lock::{PROVISION_WRITERS, inherit_process_lock, try_process_lock, wait_provision_lock};
 
 /// How long any single git invocation may take before it is killed.

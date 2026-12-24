@@ -4,7 +4,7 @@ use serde_json::Value;
 
 /// Every repository found by inventory must belong to a pinned SwiftPM checkout/mirror pair.
 /// An unrelated repository under an ignored directory is still user data.
-pub(super) async fn check_nested_repositories(nested: &[PathBuf]) -> std::result::Result<(), String> {
+pub(in crate::workflow_runtime) async fn check_nested_repositories(nested: &[PathBuf]) -> std::result::Result<(), String> {
     let mut remaining: BTreeSet<_> = nested.iter().map(PathBuf::as_path).collect();
     for checkout in remaining.clone() {
         let Some(cache) = checkout.parent().filter(|p| p.ends_with(".build/checkouts")).and_then(Path::parent) else {

@@ -78,6 +78,8 @@ pub struct Exec {
     runner_interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Cleanup takes exclusive access to a tree. Dispatch only tries the lock, so other trees can proceed.
     tree_locks: build_cleanup::TreeLocks,
+    /// When finished tickets' worktrees are next looked at, and why some were kept, in every copy (ov-2108).
+    finished_trees: finished_trees::FinishedTrees,
     disk_usage: disk_usage::DiskUsage,
     holds: hold_reconcile::Holds,
     /// The build folders of the steps running now, their sizes and caps, in every copy (ov-1776).

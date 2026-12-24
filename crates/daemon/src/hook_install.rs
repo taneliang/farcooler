@@ -184,6 +184,11 @@ impl<'de> serde::de::Visitor<'de> for NoKeyTwiceVisitor {
     }
 }
 
+/// `holds_only_ours`, for the runner whose files are in `runtime_dir`.
+pub fn holds_only_runners(text: &str, runtime_dir: &Path) -> bool {
+    holds_only_ours(text, &crate::hook_ingress::HookIngress::socket_path(runtime_dir))
+}
+
 /// Whether a hooks file holds nothing but our registrations: a JSON object
 /// whose keys are `hooks` (and cursor's numeric `version`), every value under
 /// `hooks` a list of entries that are exactly what we write (`entry_is_ours`).

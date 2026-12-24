@@ -6,6 +6,19 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CleanupRecord { pub effect: CleanupEffect, pub result: Option<CleanupResult> }
+/// A worktree a ticket's run made, or carried on in, and how that ticket stands on the board now.
+#[derive(Clone, Debug)]
+pub struct ProvisionedTree {
+    pub workspace: String,
+    pub item: String,
+    pub restart: Option<String>,
+    /// `None` is the run's private tree.
+    pub tree: Option<farcooler_workflow::RunTree>,
+    /// The engine saw the step that made it finish.
+    pub settled: bool,
+    /// The card's status and when it took it. `None` for a run with no card.
+    pub status: Option<(String, i64)>,
+}
 /// Older writers are refused: they cannot retain and honor an explicit build-output deletion policy.
 pub(crate) fn migration(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch("CREATE TABLE engine_build_cleanup (
@@ -105,6 +118,41 @@ impl Store {
         let rows = stmt.query_map([workspace], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
+    /// Every worktree a run was provisioned with, whatever became of the run. The outbox is never pruned, so this is
+    /// the engine's own record of which worktrees it made.
+    pub fn workflow_provisioned_trees(&self) -> Result<Vec<ProvisionedTree>> {
+        let conn = self.conn();
+        // The LIKE spares parsing the payloads of every other step.
+        let mut stmt = conn.prepare("SELECT o.workspace,o.payload,o.dispatch_state,t.status,t.status_since FROM workflow_outbox o
+            LEFT JOIN workflow_owned_items w ON w.workspace=o.workspace AND w.item=json_extract(o.payload,'$.item')
+            LEFT JOIN tasks t ON t.id=w.task_id
+            WHERE o.payload LIKE '%\"Provision\"%' AND json_extract(o.payload,'$.kind.Execute')='Provision' ORDER BY o.rowid")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(3)?, r.get::<_, Option<i64>>(4)?)))?;
+        rows.map(|row| {
+            let (workspace, payload, dispatch, status, since) = row?;
+            let effect: farcooler_workflow::Effect = serde_json::from_str(&payload)?;
+            Ok(ProvisionedTree { workspace, item: effect.item, restart: effect.restart, tree: effect.tree,
+                settled: dispatch == "settled", status: status.zip(since) })
+        }).collect()
+    }
+
+    /// The build folders the workflow published for this item, as its last cleanup recorded them.
+    pub fn workflow_published_build_folders(&self, workspace: &str, item: &str) -> Result<Vec<String>> {
+        let conn = self.conn();
+        let payload: Option<String> = conn.query_row("SELECT payload FROM engine_build_cleanup WHERE workspace=?1
+            AND json_extract(payload,'$.item')=?2 AND json_extract(payload,'$.directory') IS NULL ORDER BY rowid DESC LIMIT 1",
+            params![workspace, item], |r| r.get(0)).optional()?;
+        Ok(payload.map(|p| serde_json::from_str::<CleanupEffect>(&p)).transpose()?.map_or_else(Vec::new, |effect| effect.folders))
+    }
+
+    /// The key of a ticket still open that names this worktree, on its card or its line.
+    pub fn open_ticket_naming_worktree(&self, worktree: uuid::Uuid) -> Result<Option<String>> {
+        Ok(self.conn().query_row("SELECT key FROM tasks t WHERE status NOT IN ('done','cancelled') AND (worktree_id=?1
+            OR EXISTS(SELECT 1 FROM ticket_lines l WHERE l.task_id=t.id AND l.worktree_id=?1)) LIMIT 1",
+            [crate::models::uuid_blob(worktree)], |r| r.get(0)).optional()?)
+    }
+
     /// Claim the observed pending or retryable result before filesystem mutation.
     /// The compare-and-swap prevents concurrent or stale sweeps from repeating an attempt.
     /// An interrupted attempt stays terminal until explicit group recovery; its byte count is unknown.

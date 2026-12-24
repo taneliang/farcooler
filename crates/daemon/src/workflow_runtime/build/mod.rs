@@ -7,6 +7,7 @@ pub(super) mod places;
 pub(super) mod machine_limits;
 pub(super) mod build_cleanup;
 pub(super) mod dependency_seed;
+pub(super) mod finished_trees;
 pub(super) mod disk_usage;
 pub(super) mod owned_directories;
 pub(super) mod scratch_sweep;

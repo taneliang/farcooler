@@ -7,7 +7,7 @@ use farcooler_workflow::cleanup::{CleanupEffect, CleanupResult, RetainedTree};
 use super::build_cleanup::{CLEANUP_RETRY_INTERVAL, CleanupFences, GROUP_INTERRUPTED};
 use super::*;
 
-mod swiftpm;
+pub(in crate::workflow_runtime) mod swiftpm;
 
 impl Exec {
     /// Recover interrupted cleanup intents before dispatch starts.
@@ -210,7 +210,7 @@ impl Exec {
 }
 
 /// Inventory nested Git repositories, including ones ignored by the parent.
-fn landing_tree_bytes(path: &Path, device: u64, root: bool, mut nested: Option<&mut Vec<PathBuf>>) -> std::io::Result<u64> {
+pub(in crate::workflow_runtime) fn landing_tree_bytes(path: &Path, device: u64, root: bool, mut nested: Option<&mut Vec<PathBuf>>) -> std::io::Result<u64> {
     let meta = path.symlink_metadata()?;
     if meta.dev() != device { return Err(std::io::Error::other("landing tree crosses a filesystem boundary")); }
     if !meta.is_dir() { return Ok(if meta.nlink() == 1 { meta.len() } else { 0 }); }

@@ -3288,15 +3288,18 @@ impl Service {
 
         let dest = PathBuf::from(&ws.worktree_path);
 
-        let out = git::git(
-            &repo_path,
-            &["worktree", "remove", "--force", &dest.to_string_lossy()],
-        )
-        .await?;
-
-        if !out.ok {
-            tracing::warn!(stderr = %out.stderr, "worktree remove failed");
-            return Err(DomainError::OperationFailed);
+        let left = git::worktree_removal::take_out(&repo_path, &dest, true).await.map_err(|why| {
+            tracing::warn!(path = %dest.display(), %why, "worktree remove failed; the worktree is kept whole");
+            DomainError::OperationFailed
+        })?;
+        // Off git's list and renamed, so what is left is only slow, and nobody waits for it. Under Far Cooler's own
+        // `worktrees/`, the engine's sweep finishes one that a restart cuts short (ov-2108).
+        if let Some(left) = left {
+            tokio::spawn(async move {
+                if let Err(why) = git::worktree_removal::delete(left).await {
+                    tracing::warn!(%why, "a removed worktree's files are not all deleted");
+                }
+            });
         }
 
         // The worktree row goes with the directory; the BRANCH stays.

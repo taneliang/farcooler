@@ -75,6 +75,7 @@ impl Exec {
                 Err(error) => tracing::warn!(%error, "could not sweep unowned scratch folders"),
             }
         }
+        let deadline = deadline.into_iter().chain(self.sweep_finished_trees(now()).await).min();
         let now = self.clock.now();
         if recover_trees {
             match self.private_trees() {

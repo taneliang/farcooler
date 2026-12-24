@@ -67,6 +67,16 @@ blockers keep reconciliation retryable, including when the checkout has lost its
 link. A build-folder removal that returns an error also reports unknown bytes, since
 it may already have removed part of the output.
 
+A day after a ticket is done, the engine removes the worktree it made for it. The branch and its commits stay.
+The worktree is kept whole if it has uncommitted changes, an ignored file nothing would make again, a terminal
+or a process in it, or no branch checked out, or if another ticket that used it isn't finished. The runner's log
+names each one kept and why. The engine looks again every hour and never forces a removal. A reopened ticket
+starts its day over. Worktrees made by hand or by a person in the app are never touched.
+
+Removing a worktree, by the engine or by hand, first renames its folder to `.farcooler-removing-…` beside it, then
+takes it off git's list, then deletes the files. If the runner stops partway, the engine finishes the deletion
+for folders under its own `worktrees/` within the hour.
+
 ## What needs you
 
 **Needs You** is one list of everything waiting on you, from every workspace on

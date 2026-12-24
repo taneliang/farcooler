@@ -84,7 +84,7 @@ impl Runtime {
         store.workflow_upgrade_sol_62()?;
         let (send,inbox) = mpsc::channel(32);
         let size = machine_limits::this_machine(&root);
-        Ok(Self { exec:Exec { yielding:crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root,store,service_mode:true,resource:String::new(),base:"0".repeat(40),coding:None,launched:None, clock: crate::clock::system(), runner_interrupted:Default::default(),host:None,seeding:Default::default(),tree_locks:Default::default(),
+        Ok(Self { exec:Exec { yielding:crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root,store,service_mode:true,resource:String::new(),base:"0".repeat(40),coding:None,launched:None, clock: crate::clock::system(), runner_interrupted:Default::default(),host:None,seeding:Default::default(),tree_locks:Default::default(),finished_trees:Default::default(),
             disk_usage:Default::default(), holds:Default::default(), live_builds:Default::default(), seeds:Default::default(), #[cfg(test)] seams: super::test_support::ExecSeams::new(), open_file_checks:None },
             notice_wake:None,configuration_locks:Default::default(),shutdown:None,
             instance:Uuid::now_v7(),

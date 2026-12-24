@@ -149,6 +149,31 @@ async fn a_starting_terminal_is_closed_by_worktree_removal_rather_than_blocking_
     );
 }
 
+/// A removal git refuses changes nothing, and can be asked for again (ov-2108): the folder, git's record and the row
+/// are all still there. One git allows takes all three, however long its files take to delete.
+#[tokio::test]
+async fn a_removal_git_refuses_keeps_the_worktree_whole_and_works_when_asked_again() {
+    let (dir, svc, repo) = crate::test_support::fixture().await;
+    let (main, side) = (dir.path().join("repo"), dir.path().join("side"));
+    let path = side.to_str().unwrap();
+    for args in [["worktree", "add", "-q", "-b", "feat/side", path].as_slice(), &["worktree", "lock", path]] {
+        assert!(git::git(&main, args).await.unwrap().ok);
+    }
+    std::fs::write(side.join("scratch.txt"), "work in progress").unwrap();
+    crate::reconcile::repository(&svc, repo).await.unwrap();
+    let rows = || svc.store.list_worktrees_for_repository(repo).unwrap();
+    let ws = rows().into_iter().find(|w| !w.is_main_checkout).unwrap();
+
+    let refused = svc.remove_worktree(ws.id).await;
+    assert!(matches!(refused, Err(DomainError::OperationFailed)), "{refused:?}");
+    assert!(side.join(".git").exists() && side.join("scratch.txt").exists());
+    assert!(rows().iter().any(|w| w.id == ws.id), "the row stays");
+
+    assert!(git::git(&main, &["worktree", "unlock", path]).await.unwrap().ok);
+    svc.remove_worktree(ws.id).await.unwrap();
+    assert!(!side.exists() && rows().iter().all(|w| w.id != ws.id));
+}
+
 /// The main checkout is refused by `ws.is_main_checkout`, a fact read
 /// straight from `git worktree list`, not by comparing paths.
 #[tokio::test]

@@ -1,0 +1,207 @@
+//! Each test runs a card's ticket to done in a worktree the engine made, then sweeps at a time it names.
+use super::*;
+use crate::workflow_runtime::coding_tests::{configured, rerun_command, rerun_tree};
+use crate::workflow_runtime::tests::finish;
+use farcooler_protocol::v1::TerminalIntent;
+use farcooler_store::models::{Actor, TaskStatus};
+
+struct Done {
+    _dir: tempfile::TempDir,
+    runtime: Runtime,
+    workspace: String,
+    repository: Uuid,
+    key: String,
+    card: Uuid,
+    tree: PathBuf,
+}
+
+/// A card on a board, its ticket run to done in a worktree under the folder Far Cooler keeps them in.
+async fn done() -> Done { done_in(true).await }
+
+async fn done_in(named: bool) -> Done {
+    let (dir, mut runtime) = configured(false, "pass").await;
+    let repo = runtime.repository();
+    let host = Uuid::now_v7();
+    let root = runtime.store.create_repository_root(host, repo.to_str().unwrap(), 0).unwrap();
+    let repository = runtime.store.create_repository(host, root.id, "finished", repo.join(".git").to_str().unwrap(), "").unwrap().id;
+    let board = runtime.store.create_workspace(repository, "Finished", "fi").unwrap();
+    let card = runtime.store.create_task(board.id, "Finish", Actor::User).unwrap();
+    let (workspace, key) = (board.id.to_string(), card.key.clone());
+    let trees = dir.path().canonicalize().unwrap().join("trees");
+    runtime.host = Some(WorktreeHost { dir: trees.clone(), install_id: "test".into(), locks: Default::default() });
+    std::fs::write(repo.join(".git/info/exclude"), "node_modules/\ntarget/\nstore/\n*.env\n").unwrap();
+    let ticket = Definition::ticket();
+    let resource = Exec::item_resource(&workspace, &key);
+    rerun_command(&runtime, &workspace, Command::Enqueue { item: key.clone(), initial_candidate: Some(ticket.pin()), definition: ticket,
+        policy_pin: "p".into(), resource: resource.clone(), dependencies: BTreeSet::new() });
+    let named = named.then(|| rerun_tree(&trees.join("finished"), "work", &runtime.base));
+    rerun_command(&runtime, &workspace, Command::Start { start_load: None, item: key.clone(), definition: runtime.configured_definition().unwrap(),
+        policy_pin: "p".into(), resource, dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(),
+        tree: named.clone().map(Box::new), with: vec![] });
+    let state = finish(&mut runtime, &workspace).await;
+    assert!(state.items.get(&key).is_none_or(|item| item.phase == Phase::Done), "{:?}", state.items.get(&key));
+    let tree = named.map_or_else(|| runtime.item_tree(&workspace, &key), |tree| PathBuf::from(tree.path));
+    std::fs::create_dir_all(tree.join("web/node_modules/dep")).unwrap();
+    std::fs::write(tree.join("web/node_modules/dep/index.js"), "made again").unwrap();
+    std::fs::create_dir(tree.join("store")).unwrap();
+    let done = Done { _dir: dir, runtime, workspace, repository, key, card: card.id, tree };
+    assert_eq!(done.runtime.store.get_task(card.id).unwrap().status, TaskStatus::Done);
+    done
+}
+
+impl Done {
+    /// A day after the ticket was done, and `extra` milliseconds.
+    fn a_day_later(&self, extra: i64) -> i64 {
+        self.runtime.store.get_task(self.card).unwrap().status_since + KEPT_FOR_MS + extra
+    }
+    /// Sweep as the runner does, as if no sweep had been before it.
+    async fn sweep(&self, now_ms: i64) {
+        self.runtime.finish_removals().await;
+        let trees = self.runtime.finished_trees(now_ms).await.unwrap();
+        assert!(!self.runtime.remove_finished_trees(trees, now_ms, self.runtime.clock.now()).await);
+    }
+    fn why(&self) -> String {
+        self.runtime.finished_trees.0.lock().unwrap().kept.get(&self.tree).map(|(why, _)| why.clone()).unwrap_or_default()
+    }
+    /// Sweep a day later, and find everything still there, with this reason.
+    async fn is_kept(&self, reason: &str) {
+        self.sweep(self.a_day_later(0)).await;
+        assert!(self.why().contains(reason), "{:?}", self.why());
+        assert!(self.tree.join("web/node_modules/dep/index.js").exists(), "kept whole");
+        assert!(self.is_listed().await);
+        assert!(worktree_removal::leftovers(self.tree.parent().unwrap()).unwrap().is_empty());
+    }
+    async fn is_listed(&self) -> bool {
+        crate::git::list_worktrees(&self.runtime.repository()).await.unwrap().iter().any(|listed| Path::new(&listed.path) == self.tree)
+    }
+    async fn commit(&self) -> String { adapters::git(&self.tree, &["rev-parse", "HEAD"]).await.unwrap() }
+}
+
+#[tokio::test]
+async fn a_done_tickets_worktree_goes_after_a_day_and_its_branch_and_commits_stay() {
+    let done = done().await;
+    let commit = done.commit().await;
+    done.sweep(done.a_day_later(-1)).await;
+    assert!(done.tree.join("web/node_modules/dep/index.js").exists(), "a millisecond under a day");
+    assert_eq!(done.why(), "", "it isn't due, so there is nothing to say");
+    done.sweep(done.a_day_later(0)).await;
+    assert!(!done.tree.exists(), "{}", done.why());
+    assert!(!done.is_listed().await);
+    assert_eq!(std::fs::read_dir(done.tree.parent().unwrap()).unwrap().count(), 0, "nothing is left beside it");
+    assert_eq!(adapters::git(&done.runtime.repository(), &["rev-parse", "refs/heads/work"]).await.unwrap(), commit);
+}
+
+#[tokio::test]
+async fn a_private_worktree_goes_too() {
+    let done = done_in(false).await;
+    done.sweep(done.a_day_later(0)).await;
+    assert!(!done.tree.exists(), "{}", done.why());
+}
+
+#[tokio::test]
+async fn one_with_changes_is_kept_whole_and_goes_once_they_are_gone() {
+    let done = done().await;
+    std::fs::write(done.tree.join("notes.txt"), "mine").unwrap();
+    done.is_kept("changes that aren't committed").await;
+    std::fs::remove_file(done.tree.join("notes.txt")).unwrap();
+    done.runtime.finished_trees.0.lock().unwrap().kept.clear();
+    done.sweep(done.a_day_later(0)).await;
+    assert!(!done.tree.exists(), "{}", done.why());
+}
+
+#[tokio::test]
+async fn one_with_an_unknown_ignored_file_is_kept_and_the_file_is_named() {
+    let done = done().await;
+    std::fs::write(done.tree.join("store/keys"), "only here").unwrap();
+    done.is_kept("doesn't know: store/keys").await;
+    std::fs::remove_file(done.tree.join("store/keys")).unwrap();
+    std::fs::write(done.tree.join("web/local.env"), "only here").unwrap();
+    done.runtime.finished_trees.0.lock().unwrap().kept.clear();
+    done.is_kept("doesn't know: web/local.env").await;
+}
+
+#[tokio::test]
+async fn one_in_use_is_kept() {
+    let done = done().await;
+    let open = File::open(done.tree.join("web/node_modules/dep/index.js")).unwrap();
+    done.is_kept("open files under folder").await;
+    drop(open);
+}
+
+#[tokio::test]
+async fn one_with_a_terminal_in_it_is_kept() {
+    let done = done().await;
+    let row = done.runtime.store.list_worktrees_for_repository(done.repository).unwrap().into_iter()
+        .find(|row| Path::new(&row.worktree_path) == done.tree).unwrap();
+    done.runtime.store.create_terminal(row.id, "shell", "shell", TerminalIntent::Running, 80, 24).unwrap();
+    done.is_kept("a terminal is open").await;
+}
+
+#[tokio::test]
+async fn one_whose_commits_no_branch_holds_is_kept() {
+    let done = done().await;
+    adapters::git(&done.tree, &["checkout", "--quiet", "--detach"]).await.unwrap();
+    done.is_kept("no branch is checked out").await;
+}
+
+#[tokio::test]
+async fn a_ticket_reopened_before_the_day_is_up_keeps_its_worktree() {
+    let done = done().await;
+    let due = done.a_day_later(0);
+    rerun_command(&done.runtime, &done.workspace, Command::Reopen { item: done.key.clone(), definition: Definition::ticket(),
+        policy_pin: "p".into(), resource: Exec::item_resource(&done.workspace, &done.key) });
+    assert_ne!(done.runtime.store.get_task(done.card).unwrap().status, TaskStatus::Done);
+    done.sweep(due + KEPT_FOR_MS).await;
+    assert!(done.tree.join("web/node_modules/dep/index.js").exists() && done.is_listed().await);
+    // Reopened after the sweep listed it, but before it was removed.
+    let listed = Finished { path: done.tree.clone(), workspace: done.workspace.clone(), items: [done.key.clone()].into(),
+        branches: ["work".to_string()].into(), named: true };
+    let why = done.runtime.remove_finished_tree(&listed, due + KEPT_FOR_MS).await.unwrap_err();
+    assert!(why.contains("reopened"), "{why}");
+    assert!(done.tree.join("web/node_modules/dep/index.js").exists() && done.is_listed().await);
+}
+
+#[tokio::test]
+async fn a_worktree_the_engine_did_not_make_is_never_looked_at() {
+    let done = done().await;
+    let other = done.tree.with_file_name("by-hand");
+    adapters::git(&done.runtime.repository(), &["worktree", "add", "-q", "-b", "by-hand", other.to_str().unwrap()]).await.unwrap();
+    // The engine's was replaced by one a person made at the same path, on the same branch.
+    adapters::git(&done.runtime.repository(), &["worktree", "remove", "--force", done.tree.to_str().unwrap()]).await.unwrap();
+    adapters::git(&done.runtime.repository(), &["worktree", "add", "-q", done.tree.to_str().unwrap(), "work"]).await.unwrap();
+    done.sweep(done.a_day_later(0)).await;
+    assert!(other.join(".git").exists() && done.tree.join(".git").exists());
+    assert!(done.why().contains("isn't marked as made by this runner"), "{}", done.why());
+}
+
+/// ov-1965's: an older removal lost `.git`. Nothing can say what the rest is, so it stays, and the log says so.
+#[tokio::test]
+async fn one_an_older_removal_left_without_its_git_file_is_kept_and_named() {
+    let done = done().await;
+    std::fs::remove_file(done.tree.join(".git")).unwrap();
+    done.sweep(done.a_day_later(0)).await;
+    assert!(done.why().contains("its .git is gone"), "{}", done.why());
+    assert!(done.tree.join("web/node_modules/dep/index.js").exists());
+}
+
+#[tokio::test]
+async fn a_removal_a_restart_cut_short_is_finished_by_the_next_sweep() {
+    let done = done().await;
+    let left = worktree_removal::take_out(&done.runtime.repository(), &done.tree, false).await.unwrap().unwrap();
+    std::fs::remove_file(left.join(".git")).unwrap();
+    done.sweep(0).await;
+    assert!(!left.exists() && !done.tree.exists());
+}
+
+#[tokio::test]
+async fn the_runner_looks_once_an_hour_and_a_fixture_never_does() {
+    let mut done = done().await;
+    assert!(done.runtime.sweep_finished_trees(done.a_day_later(0)).await.is_none());
+    assert!(done.tree.exists());
+    done.runtime.exec.service_mode = true;
+    let next = done.runtime.sweep_finished_trees(0).await.unwrap();
+    let wait = next.saturating_duration_since(done.runtime.clock.now());
+    assert!(wait > CLEANUP_MAINTENANCE_INTERVAL - Duration::from_secs(60) && wait <= CLEANUP_MAINTENANCE_INTERVAL, "{wait:?}");
+    assert_eq!(done.runtime.sweep_finished_trees(done.a_day_later(0)).await, Some(next));
+    assert!(done.tree.exists(), "the hour isn't up");
+}
