@@ -80,9 +80,61 @@ test('an answer that didn\'t reach the runner says so until it is connected agai
   for (const id of ['a', 'b']) assert.equal(await glacier.actions.answer(id, { how: 'send', sends: { ask: id, terminal: 't', option: 'yes' } }), false)
   const refused = () => glacier.store.read().ui.refused.map(each => each.need)
   assert.deepEqual(refused(), ['a', 'b'])
-  glacier.connected()
+  glacier.connected(true)
   assert.deepEqual(refused(), ['b'])
   assert.equal(glacier.store.read().server.need.byId.size, 2, 'both items are still listed')
   release()
+  glacier.dispose()
+})
+
+test('a list already read stays however long nobody looks at it while the runner is away, and is let go as before once it is back', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const board = { kind: 'board', workspace: 'w' }
+  const ticket = { kind: 'ticket', id: 't1' }
+  const runner = new MemoryRunner()
+  runner.push(board, { ticket: { put: [{ id: 't1', v: 1, key: 'ov-1', title: 'One', group: 'next', since: 0, rank: 0 }] } })
+  const glacier = nativeGlacier(runner)
+  const { sync, store } = glacier
+  const held = () => [store.read().topics['board:w']?.status, store.read().server.ticket.byId.size]
+  glacier.connected(true)
+  sync.want(board)()
+  await settle()
+  // Left just before the loss, and away for longer than a topic lingers.
+  t.mock.timers.tick(29_000)
+  glacier.connected(false)
+  t.mock.timers.tick(600_000)
+  assert.deepEqual(held(), ['live', 1], 'its linger ran out during the loss')
+  // Looked at again, and left again, all with no connection.
+  sync.want(board)()
+  t.mock.timers.tick(600_000)
+  assert.deepEqual(held(), ['live', 1], 'left during the loss')
+  assert.equal(runner.opens, 1)
+  // Something never read has nothing to keep.
+  const silent = runner.open
+  runner.open = () => () => {}
+  sync.want(ticket)()
+  t.mock.timers.tick(30_000)
+  assert.deepEqual(Object.keys(store.read().topics), ['board:w'])
+  runner.open = silent
+  // Back: read again with the rest, then let go after a whole linger, unless someone looks.
+  glacier.connected(true)
+  t.mock.timers.tick(29_999)
+  assert.deepEqual(held(), ['live', 1])
+  const release = sync.want(board)
+  t.mock.timers.tick(60_000)
+  assert.deepEqual(held(), ['live', 1])
+  release()
+  t.mock.timers.tick(30_000)
+  assert.deepEqual(held(), [undefined, 0])
+  // Nobody came back to it: gone a linger after the connection.
+  sync.want(board)()
+  await settle()
+  glacier.connected(false)
+  t.mock.timers.tick(60_000)
+  glacier.connected(true)
+  t.mock.timers.tick(29_999)
+  assert.deepEqual(held(), ['live', 1])
+  t.mock.timers.tick(1)
+  assert.deepEqual(held(), [undefined, 0])
   glacier.dispose()
 })

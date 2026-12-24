@@ -45,6 +45,7 @@ export class Sync {
   /// Another board's say nothing of it: a ticket that left there may be here.
   private readonly reads = new Map<Set<string>, string>()
   private readonly linger: number
+  private online = true
   /// The files the threads draw, over the same transport (ov-1895).
   readonly files: Files
 
@@ -112,6 +113,16 @@ export class Sync {
     return paging
   }
 
+  /// Whether the runner is connected, from an app that keeps its screens through a loss (ov-2111). While it isn't,
+  /// what was read stays though nobody reads it, since it couldn't be read again. Connected again, each such topic
+  /// has its `linger` from then.
+  connected(online: boolean): void {
+    if (online === this.online) return
+    this.online = online
+    if (!online) return
+    for (const [key, open] of this.open) if (open.readers === 0 && !open.closing) this.close(key, open)
+  }
+
   /// Close everything: the page is going.
   dispose(): void {
     for (const [key, open] of this.open) {
@@ -137,9 +148,16 @@ export class Sync {
   private unwant(key: string): void {
     const open = this.open.get(key)
     if (!open || --open.readers > 0) return
+    this.close(key, open)
+  }
+
+  /// Let `open` go once nobody has read it for `linger`.
+  private close(key: string, open: Open): void {
     open.closing = setTimeout(() => {
       open.closing = null
       if (open.readers > 0) return
+      // A cursor comes with the first read: without one there is nothing to keep.
+      if (!this.online && typeof this.store.read().topics[key]?.cursor === 'string') return
       open.close?.()
       this.opened(open)
       this.open.delete(key)

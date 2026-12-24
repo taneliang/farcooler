@@ -33,7 +33,7 @@
 //
 // OUT gets <size>-<flow>-<nn>-<step>.png and <size>-<part>.json. --only takes a
 // pattern of flow keys, and --part names that run's file, so the slow flows
-// (sleep, sleep-long, day, offline, renew, week) can run beside the rest.
+// (sleep, sleep-long, left, day, offline, renew, week) can run beside the rest.
 //
 // Before it: npm ci in services/web and services/native, the wasm module
 // (crates/web/test-module.sh, then services/native/scripts/core-module.mjs),
@@ -652,6 +652,29 @@ try {
     online = true
     await f.wait('connected again, with no tap', async () => !await seen(page.getByTestId('connection')).isVisible(), 45_000)
     await f.wait('the diff, read again', diff)
+  })
+  await run('Leave a screen for longer than a topic lingers (30 s), with no connection', 'left', async f => {
+    const row = text('Tidy the main readme')
+    const title = text('Show the branch above the files')
+    await go(f, 'Board', undefined, [see('its list', row)])
+    await f.tap('a ticket', title, [see('its page', seen(page.getByTestId('ticket-tab-changes')))])
+    await sleep(1500)
+    await go(f, 'Needs')
+    online = false
+    for (const socket of studio.reach.sockets) socket.destroy()
+    await sleep(35_000)
+    await go(f, 'Board')
+    // The tab goes back to where it was, which may be the ticket.
+    if (await seen(page.getByTestId('ticket-tab-changes')).isVisible()) await nav('Board').tap()
+    await f.says('the Board, 35 s later', main(), GONE, { connect: false, stale: true })
+    f.check('its list stays', await row.isVisible())
+    await f.shot('the Board, left for 35 s with no connection')
+    await title.tap()
+    await f.says('the ticket, 35 s later', main(), GONE, { connect: false, stale: true })
+    f.check('its page stays', await seen(page.getByTestId('ticket-tab-changes')).isVisible())
+    await f.shot('a ticket, left for 35 s with no connection')
+    online = true
+    await f.wait('connected again, with no tap', async () => !await seen(page.getByTestId('connection')).isVisible(), 45_000)
   })
   await run('Come back after a day away', 'day', async f => {
     await sleep(500)

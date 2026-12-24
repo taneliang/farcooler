@@ -276,7 +276,12 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
   }, [address, at, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
-  useEffect(() => source?.onStatus(() => { if (source.status.state === 'live') glacier.connected() }), [glacier, source])
+  useEffect(() => {
+    if (!source) return
+    const told = (): void => glacier.connected(source.status.state === 'live')
+    told()
+    return source.onStatus(told)
+  }, [glacier, source])
   // What a ticket's embedded pages ask.
   const pages = useMemo(() => source ? bridgedPages({
     call: core.call, events: core.runner.pages, link: () => source.link, onLink: source.onStatus, closed: rules.said.closed!,
