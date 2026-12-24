@@ -63,6 +63,8 @@
 .g-group { box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--sp-2); height: 100%; padding: 0 var(--sp-4) var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
 .g-group-count { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
 .g-ticket { height: 100%; }
+/* Two lines of a long title fit in every row, whose height is one (layout.ts, boardRowHeight). */
+.g-ticket .ui-row-title, .g-need-line .g-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: var(--lh-tight); overflow-wrap: anywhere; white-space: normal; }
 .g-ticket[data-active] { background: var(--bg-selected); }
 .g-ticket[data-pending] { color: var(--text-muted); }
 .g-board[data-phone] .g-ticket { grid-template-columns: var(--glyph) minmax(0, 1fr) auto; }
@@ -188,7 +190,7 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
    screen doesn't pass, which leaves it in the text's colour, as though typed. */
 :where(.g-rn [class^="css-"])::placeholder { color: revert; }
 
-/* Needs you (ov-1751 §3, ov-1755): 36 px rows, one open item as the page's
+/* Needs you (ov-1751 §3, ov-1755): 36 px rows, a title on up to two lines, one open item as the page's
    one filled card; 48 px rows without the id on a phone. */
 .g-needs-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--danger-text); font-size: var(--fs-sm); }
 .g-needs-runner { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0; padding: var(--sp-1) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); }
@@ -201,7 +203,7 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-need-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); margin-top: var(--sp-4); padding: 0 var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
 .v-row[data-index="0"] .g-need-head { margin-top: 0; }
 .g-need-count { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
-.g-need-line { display: grid; grid-template-columns: var(--glyph) var(--id-w) minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-2); border-radius: var(--r-md); white-space: nowrap; cursor: default; }
+.g-need-line { display: grid; grid-template-columns: var(--glyph) var(--id-w) minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--row-h-list); padding: var(--sp-0) var(--sp-2); border-radius: var(--r-md); white-space: nowrap; cursor: default; }
 .g-need-line:hover { background: var(--bg-hover); }
 .g-need:not([data-open]) .g-need-line[data-active] { background: var(--bg-selected); }
 .g-need-line .g-key { width: auto; overflow: hidden; color: var(--text-faint); }
@@ -218,21 +220,24 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-need-ref:hover { color: var(--text); }
 .g-need-answers { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .g-need-answers a.ui-button { text-decoration: none; }
+/* An answer is a full-size button that says all of its words. */
+.g-need-answers .ui-button { height: auto; min-height: var(--row-h-list); padding: var(--sp-1) var(--sp-4); border-radius: var(--r-lg); font-weight: var(--w-strong); white-space: normal; }
+.g-need-answers .ui-button-label { overflow-wrap: anywhere; }
 .g-need-reply { display: grid; gap: var(--sp-2); }
 .g-need-reply textarea { box-sizing: border-box; width: 100%; max-width: var(--measure); min-height: calc(2 * var(--row-h-list)); padding: var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: inherit; resize: vertical; }
 .g-need-reply textarea:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
 .g-shell[data-narrow] .g-need { padding: 0; }
-.g-shell[data-narrow] .g-need-line { grid-template-columns: var(--glyph) minmax(0, 1fr) auto auto; height: var(--sp-12); padding: 0 var(--sp-4); }
+.g-shell[data-narrow] .g-need-line { grid-template-columns: var(--glyph) minmax(0, 1fr) auto auto; min-height: var(--sp-12); padding: var(--sp-0) var(--sp-4); }
 .g-shell[data-narrow] .g-need-line .g-key { display: none; }
 /* The open item's title is the question being answered: it wraps, as the app's does, and only then does its line grow (ov-2025). */
 /* Its glyph, id and age stay on the title's first line; one line of title is centred as a closed row's is (ov-2025). */
-.g-need[data-open] .g-need-line { box-sizing: border-box; align-content: center; align-items: start; height: auto; min-height: var(--row-h-list); padding-block: var(--sp-2); }
+.g-need[data-open] .g-need-line { align-content: center; align-items: start; padding-block: var(--sp-2); }
 .g-need[data-open] .g-need-line > .ui-status { margin-top: var(--sp-0); }
-.g-shell[data-narrow] .g-need[data-open] .g-need-line { min-height: var(--sp-12); }
-.g-need[data-open] .g-need-line .g-title { overflow-wrap: anywhere; white-space: normal; }
+.g-need[data-open] .g-need-line .g-title { display: block; line-height: var(--lh-body); }
 .g-shell[data-narrow] .g-need-card { border-radius: 0; }
 .g-shell[data-narrow] .g-need-body { padding: var(--sp-1) var(--sp-4) 0 calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
-.g-shell[data-narrow] .g-need-answers .ui-button { height: var(--sp-10); }
+/* A phone's answers share its width, two to a line; a long one has its own. */
+.g-shell[data-narrow] .g-need-answers .ui-button { flex: 1 0 auto; min-width: calc(50% - var(--sp-1)); min-height: var(--touch-h); }
 .g-shell[data-narrow] .g-need-head { padding: 0 var(--sp-4); }
 
 /* A ticket's page (ov-1757; ov-1751 ticket.html): the head, the title, the state line, the tabs, then the tab. */

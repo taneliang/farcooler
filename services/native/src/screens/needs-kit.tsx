@@ -6,13 +6,16 @@
 /// loading is the spinner. The Board's and Landings' kits draw with both too.
 
 import { useImperativeHandle, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native'
+import { FlatList, StyleSheet, View } from 'react-native'
 
+import { Icon } from '../icons/Icon'
+import { SCREEN_ICONS, type IconName } from '../shared/icons'
 import type { NeedsKit, NeedsListProps } from '../shared/Needs'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
 import { BelowHeader } from './header'
+import { Spinner } from './spinner'
 
 const none = (): void => {}
 
@@ -21,7 +24,7 @@ function List(props: NeedsListProps): ReactNode {
   const rows = Array.from({ length: props.count }, (_, i) => i)
   return (
     <FlatList data={rows} keyExtractor={i => props.keyOf(i)} renderItem={({ item }) => <>{props.row(item, false)}</>}
-      accessibilityLabel={props.label} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
+      accessibilityLabel={props.label} contentContainerStyle={styles.list} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
   )
 }
 
@@ -40,12 +43,18 @@ export function Glyph({ status, progress }: { status: string; progress?: number 
 export function Loading({ label }: { label: string }): ReactNode {
   const t = useTheme()
   if (!useSpins()) return null
-  return <View style={styles.center}><ActivityIndicator /><Text style={[t.type.detail, { color: t.textMuted }]}>{label}</Text></View>
+  return <View style={styles.center}><Spinner /><Text style={[t.type.detail, { color: t.textMuted }]}>{label}</Text></View>
 }
 
-export const needsKit: NeedsKit = { List, Glyph, Loading, Notes: BelowHeader }
+/// The symbol over an empty page's words.
+export function EmptyMark({ of }: { of: IconName }): ReactNode {
+  return <Icon of={of} like={{ fontSize: 40, color: useTheme().textFaint }} maxFontSizeMultiplier={1.3} />
+}
+
+export const needsKit: NeedsKit = { List, Glyph, Loading, Notes: BelowHeader, EmptyMark: () => <EmptyMark of={SCREEN_ICONS.needs} /> }
 
 const styles = StyleSheet.create({
+  list: { paddingTop: space['2'], paddingBottom: space['6'] },
   glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
 })

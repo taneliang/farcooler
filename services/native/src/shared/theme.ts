@@ -61,6 +61,13 @@ export interface Theme extends Record<Neutral, ColorValue> {
     bubble: number
     code: number
   }
+  /// A group of rows (group.ts): the least a row is tall, the corner between two, the space between them, and whether a
+  /// line parts them. iOS's rows are one inset card; Material's are cards of their own, close together.
+  list: { row: number; corner: number; gap: number; line: boolean }
+  /// A question's answer: the system's large button.
+  answer: { height: number; radius: number; type: Type }
+  /// What Android spreads from a finger; null where a pressed thing changes its fill.
+  ripple: ColorValue | null
   /// The least a finger is given, and how far a page's content is from its sides.
   touch: number
   edge: number
@@ -69,11 +76,12 @@ export interface Theme extends Record<Neutral, ColorValue> {
 const none = ''
 const plain: Type = { fontSize: 0, lineHeight: 0 }
 const web: Theme = {
-  bgPanel: none, bgRaised: none, bgCard: none, fill: none, segment: none, bgSelected: none, bgPressed: none, border: none, borderStrong: none, controlEdge: none,
+  bgPanel: none, bgRaised: none, bgCard: none, fill: none, button: none, segment: none, bgSelected: none, bgPressed: none, border: none, borderStrong: none, controlEdge: none,
   text: none, textMuted: none, textFaint: none, placeholder: none, danger: none, dangerText: none,
   accent: none, accentPressed: none, accentText: none, accentSoft: none, onAccent: none, warn: none, ok: none, okText: none, diffAdd: none, diffDel: none, scrim: none,
   type: { title: plain, bar: plain, heading: plain, body: plain, detail: plain, meta: plain, group: plain, small: plain, button: plain, mono: plain, monoSmall: plain },
   radius: { control: 0, group: 0, sheet: 0, field: 0, box: 0, bubble: 0, code: 0 },
+  list: { row: 0, corner: 0, gap: 0, line: false }, answer: { height: 0, radius: 0, type: plain }, ripple: null,
   touch: 0, edge: space['4'],
 }
 export const useTheme = (): Theme => web

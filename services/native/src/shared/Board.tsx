@@ -1,8 +1,9 @@
 /// The Board (ov-1756; ov-1751 §3, board.html), the one screen (ov-2071): one
 /// list, grouped in the order you act on it (Needs you, In progress, Up next,
 /// Landed today), with Backlog and Done as tabs. React Native primitives, drawn
-/// natively on Android and iOS and through react-native-web on the web. A row
-/// is a status glyph, the ticket's id, its title and its age; the agent's name
+/// natively on Android and iOS and through react-native-web on the web. Natively
+/// each group is the system's own kind of card (group.ts). A row
+/// is a status glyph, the ticket's id, its title on up to two lines and its age; the agent's name
 /// is the glyph's tooltip. There is no Unread tag, no Mark read and no Refresh:
 /// the board keeps itself current.
 ///
@@ -33,9 +34,9 @@ import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '@farcooler/glacier-core/select/board'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
-import { rowHeight } from '@farcooler/glacier-core/select/layout'
+import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import { look } from './look'
-import { box, words as say } from './plain'
+import { box, title as titled, words as say } from './plain'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { useTouch } from './touch'
@@ -82,6 +83,8 @@ export interface BoardKit {
   Tabs: ComponentType<{ label: string; items: readonly { id: string; label: string }[]; value: string; onChange(tab: string): void }>
   Glyph: ComponentType<{ status: NonNullable<Entity<'ticket'>['glyph']>; label?: string; tip?: boolean }>
   Loading: ComponentType<{ label: string }>
+  /// The symbol over an empty tab's words, where the platform has one there.
+  EmptyMark?: ComponentType
   /// The tabs are the list's own first row, not over it: iOS's large title shrinks only over a list that starts at the
   /// page's top (ov-2091).
   headScrolls?: boolean
@@ -101,7 +104,7 @@ export interface BoardProps {
   age(ms: number): string
   /// One quiet line under the head, which stays level with the pane's: the terminal asked for is gone (ov-2035).
   said?: string
-  /// The page is a phone's width: 48 px rows, without the id.
+  /// The page is a phone's width: rows without the id, 48 px on the web.
   narrow?: boolean
   /// What the app has over the tabs: the workspace's name.
   above?: ReactNode
@@ -131,7 +134,7 @@ export function Board(props: BoardProps): ReactNode {
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   const topicKey = paged ? `board:${workspace}:${tab}` : `board:${workspace}`
   const narrow = !!props.narrow
-  const heights = useHeights(rowHeight(narrow, touch), theme)
+  const heights = useHeights(boardRowHeight(narrow, touch), theme)
   const row = useCallback(
     (i: number, isActive: boolean) => {
       const line = lines[i]
@@ -195,11 +198,12 @@ export function Board(props: BoardProps): ReactNode {
   )
 }
 
-/// The rows' heights: the tokens' on the web; natively a line of the person's own text size, and its padding, when that is more.
+/// The rows' heights, all known before they are drawn. A row always has room for two lines of its title: at the web's
+/// own size, and natively at the person's.
 const useWebHeights = (row: number, _theme: Theme): { row: number; head: number } => ({ row, head: row })
-const useNativeHeights = (row: number, { type }: Theme): { row: number; head: number } => {
+const useNativeHeights = (row: number, { type, list }: Theme): { row: number; head: number } => {
   const { fontScale } = useWindowDimensions()
-  return { row: Math.max(row, Math.ceil(type.body.lineHeight * fontScale) + 16), head: Math.max(40, Math.ceil(type.group.lineHeight * fontScale) + 18) }
+  return { row: Math.max(row, Math.ceil(2 * type.body.lineHeight * fontScale) + 16) + list.gap, head: Math.max(48, Math.ceil(type.group.lineHeight * fontScale) + 28) }
 }
 const useHeights = WEB ? useWebHeights : useNativeHeights
 
@@ -215,7 +219,7 @@ function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emp
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
   // Empty only once there is no more to read.
   const note = !props.empty ? null : live && !props.more
-    ? <View {...look(s.center, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{props.emptyTitle}</Text></View>
+    ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{props.emptyTitle}</Text></View>
     : <props.kit.Loading label={props.loading} />
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
 }
@@ -242,7 +246,7 @@ const BoardRow = memo(function BoardRow(props: {
   const open = (): void => props.onOpen(ticket.id)
   // The row's title is the glyph's tooltip already.
   const glyph = ticket.glyph ? <kit.Glyph status={ticket.glyph} label={ticket.detail} tip={!ticket.detail} /> : box(s.noGlyph)
-  const title = say(s.title, { className: 'ui-row-title' }, ticket.title)
+  const title = titled(s.title, { className: 'ui-row-title' }, ticket.title)
   const age = <Age since={ticket.since} age={props.age} s={s} />
   if (WEB) {
     return box(undefined, {
@@ -251,7 +255,7 @@ const BoardRow = memo(function BoardRow(props: {
     }, glyph, say(undefined, { className: 'ui-row-id' }, ticket.key), title, age)
   }
   return (
-    <Pressable onPress={open} accessibilityRole="button" accessibilityHint={ticket.detail}
+    <Pressable onPress={open} android_ripple={s.ripple} accessibilityRole="button" accessibilityHint={ticket.detail}
       style={({ pressed }: { pressed: boolean }) => [s.line, ticket.pending && s.pending, pressed && s.pressed]}>
       {glyph}
       {!props.narrow && say(s.id, undefined, ticket.key)}
@@ -272,22 +276,23 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
-const make = (t: Theme) => StyleSheet.create({
+const make = (t: Theme) => ({ ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   top: { paddingHorizontal: t.edge, paddingVertical: space['2'] },
   said: { ...t.type.detail, paddingHorizontal: t.edge, paddingBottom: space['2'], color: t.textMuted },
   body: { flex: 1 },
-  center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
+  center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
   muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
   // Opaque: the rows pass under the head at the top.
-  head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'], backgroundColor: t.bgPanel },
+  head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingBottom: space['2'], backgroundColor: t.bgPanel },
   headText: { ...t.type.group, color: t.textMuted },
   headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
-  line: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: t.edge },
+  // In its part of the group's card.
+  line: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
   pending: { opacity: 0.6 },
-  pressed: { backgroundColor: t.bgPressed },
+  pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   noGlyph: { width: 10 },
   id: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   title: { ...t.type.body, flex: 1, color: t.text },
   age: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
-})
+}) })

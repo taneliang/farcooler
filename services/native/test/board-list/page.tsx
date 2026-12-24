@@ -50,7 +50,7 @@ async function measure(heights: number[], rowHeight: number, headHeight: number,
     for (;;) {
       await frame()
       const view = list.getBoundingClientRect()
-      const covered = [...host.querySelectorAll('[data-testid="row"], [data-testid="over"]')].map(each => each.getBoundingClientRect())
+      const covered = [...host.querySelectorAll('[data-testid="row"], [data-testid="over"], [data-testid="board-foot"]')].map(each => each.getBoundingClientRect())
         .reduce((sum, row) => sum + Math.max(0, Math.min(row.bottom, view.bottom) - Math.max(row.top, view.top)), 0)
       if (covered > view.height - 1) return
       if (performance.now() > until) throw new Error(`${view.height} px of ${rowHeight} px rows: only ${covered} px of the view ever had rows`)

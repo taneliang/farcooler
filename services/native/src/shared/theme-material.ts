@@ -45,6 +45,11 @@ export function material(colors: Palette, isDark: boolean, strong: boolean, wide
       monoSmall: { fontSize: 12, lineHeight: 16, fontFamily: 'monospace' },
     },
     radius: { control: 24, group: 12, sheet: 28, field: 4, box: 24, bubble: 20, code: 8 },
+    list: { row: 56, corner: 4, gap: 2, line: false },
+    // Material's medium button.
+    answer: { height: 56, radius: 28, type: { fontSize: 16, lineHeight: 24, fontWeight: '500' } },
+    // Its pressed state layer: 10% of the words' color.
+    ripple: `${colors.onSurface.slice(0, 7)}1A`,
     touch: 48,
     edge: wide ? space['6'] : space['4'],
   }

@@ -6,7 +6,7 @@ import { space } from './tokens'
 
 /// San Francisco's text styles at the default setting. text.ios.tsx grows each by its own curve, found by its size.
 /// `glass` is iOS 26 and later: Liquid Glass came with rounder groups and round-ended buttons.
-export const apple = (glass: boolean, mono: string): Pick<Theme, 'type' | 'radius' | 'touch' | 'edge'> => ({
+export const apple = (glass: boolean, mono: string): Pick<Theme, 'type' | 'radius' | 'list' | 'answer' | 'ripple' | 'touch' | 'edge'> => ({
   type: {
     title: { fontSize: 20, lineHeight: 25, fontWeight: '600' },
     bar: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
@@ -21,6 +21,10 @@ export const apple = (glass: boolean, mono: string): Pick<Theme, 'type' | 'radiu
     monoSmall: { fontSize: 12, lineHeight: 16, fontFamily: mono },
   },
   radius: { control: glass ? 22 : 12, group: glass ? 26 : 10, sheet: glass ? 34 : 14, field: 12, box: 22, bubble: 18, code: 10 },
+  list: { row: glass ? 52 : 44, corner: 0, gap: 0, line: true },
+  // UIKit's large button: a capsule from iOS 26.
+  answer: { height: 50, radius: glass ? 25 : 12, type: { fontSize: 17, lineHeight: 22, fontWeight: '600' } },
+  ripple: null,
   touch: 44,
   edge: space['4'],
 })

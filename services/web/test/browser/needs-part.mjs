@@ -3,7 +3,7 @@
 // policy, over the real stylesheets and frame-harness.tsx's in-memory runner
 // with ov-1751's content:
 //
-// - 36 px rows (48 on a phone, without the id), one item open inline with its
+// - 36 px rows, taller for a title of two lines (48 on a phone, without the id), one item open inline with its
 //   answers, and one accent button in the page;
 // - J / K move the open item; 1–9 press its answers; R writes a reply that
 //   Enter sends; Enter on the list opens the ticket; an Open answer opens
@@ -110,10 +110,18 @@ const wire = page => page.evaluate(() => ({ opens: window.__frame.runner.opens, 
 const glyph = (page, terminal) => page.locator(`.g-agent[data-terminal="${terminal}"] [data-status]`).first().getAttribute('data-status')
 const focusList = page => page.locator('.g-needs [role="listbox"]').focus()
 
+/// Closed rows that aren't as they should be: a title is on one line in a row `row` tall, or on two in one that grows
+/// for them alone (ov-2092).
+const offRows = (page, row) => page.$$eval('.g-need:not([data-open]) .g-need-line', (rows, row) => rows.map(line => {
+  const title = line.querySelector('.g-title')
+  const lines = Math.round(title.clientHeight / parseFloat(getComputedStyle(title).lineHeight))
+  return { lines, height: line.getBoundingClientRect().height }
+}).filter(({ lines, height }) => !(lines === 1 ? height === row : lines === 2 && height >= row && height <= Math.max(row, 40))), row)
+
 await test('36 px rows, one open item with its answers, and one accent button', async page => {
   const heights = await page.$$eval('.g-need:not([data-open]) .g-need-line', rows => rows.map(r => r.getBoundingClientRect().height))
   assert(heights.length >= 3, `${heights.length} closed rows`)
-  assert(heights.every(h => h === 36), `closed rows are ${heights.join(', ')} px`)
+  assert.deepEqual(await offRows(page, 36), [])
   assert.equal(await page.locator('.g-need[data-open]').count(), 1)
   assert.equal(await openId(page), 'decision:ov-1747', 'the first item is open')
   assert.equal(await page.locator('.g-page .ui-button[data-variant="primary"]').count(), 1)
@@ -647,12 +655,20 @@ await test('a double-click on a closed row opens it, and presses nothing in it',
   assert.deepEqual(await writes(page), [])
 })
 
-await test('a phone: 48 px rows without the id, 40 px answers', async page => {
+await test('a phone: 48 px rows without the id, 44 px answers that share its width', async page => {
   const heights = await page.$$eval('.g-need:not([data-open]) .g-need-line', rows => rows.map(r => r.getBoundingClientRect().height))
   assert(heights.every(h => h === 48), `rows are ${heights.join(', ')} px`)
   assert.equal(await page.locator('.g-need .g-key').first().isVisible(), false)
   const buttons = await page.$$eval('.g-need[data-open] .ui-button', b => b.map(x => x.getBoundingClientRect().height))
-  assert(buttons.every(h => h === 40), `answers are ${buttons.join(', ')} px`)
+  assert(buttons.every(h => h === 44), `answers are ${buttons.join(', ')} px`)
+  // Each line of answers starts and ends where the text over it does.
+  const { lines, from, to } = await page.locator('.g-need[data-open] .g-need-answers').evaluate(box => {
+    const lines = {}
+    for (const b of box.children) { const r = b.getBoundingClientRect(); (lines[r.top] ??= []).push([Math.round(r.left), Math.round(r.right)]) }
+    const { left, right } = box.getBoundingClientRect()
+    return { lines: Object.values(lines), from: Math.round(left), to: Math.round(right) }
+  })
+  for (const line of lines) assert.deepEqual([line[0][0], line.at(-1)[1]], [from, to])
 }, PHONE)
 
 // How far the open item's glyph, id, note and age sit from the middle of its title's first line.
@@ -672,7 +688,7 @@ async function onFirstLine(page, id) {
 
 // Beside the docked orchestrator the open item's title wraps: it is the question being answered (ov-2025).
 for (const [width, colorScheme, touch = false] of [[744, 'light'], [768, 'light'], [768, 'dark'], [1024, 'light'], [1024, 'dark'], [1024, 'light', true], [1280, 'light'], [1280, 'dark'], [390, 'light'], [390, 'dark']]) {
-  await test(`at ${width}, ${colorScheme}${touch ? ', by touch' : ''}, the open item's title is whole, also with Reply open; closed rows keep one line`, async page => {
+  await test(`at ${width}, ${colorScheme}${touch ? ', by touch' : ''}, the open item's title is whole, also with Reply open; a closed row has at most two`, async page => {
     const cut = () => page.locator('.g-need[data-open] .g-title').evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight)
     const line = page.locator('.g-need[data-open] .g-need-line')
     const row = width < 1000 ? 48 : touch ? 44 : 36
@@ -682,8 +698,7 @@ for (const [width, colorScheme, touch = false] of [[744, 'light'], [768, 'light'
       const inside = await line.evaluate(n => { const [box, title] = [n, n.querySelector('.g-title')].map(x => x.getBoundingClientRect()); return title.top >= box.top + 7 && title.bottom <= box.bottom - 7 })
       assert.equal(inside, true, `${id}'s line grows with its title`)
       await onFirstLine(page, id)
-      const closed = await page.$$eval('.g-need:not([data-open]) .g-need-line', rows => rows.map(r => r.getBoundingClientRect().height))
-      assert(closed.every(h => h === row), `closed rows are ${closed.join(', ')} px`)
+      assert.deepEqual(await offRows(page, row), [])
       if (out) await page.screenshot({ path: join(out, `open-${name}-${width}-${colorScheme}${touch ? '-touch' : ''}.png`) })
     }
     await check(ALL[0], 'question')
@@ -726,8 +741,8 @@ for (const [width, colorScheme, touch = false] of [[390, 'light'], [390, 'dark']
         return new Set([...text.getClientRects()].map(r => r.top)).size
       })
       assert.equal(lines, 1, 'the title is on one line here, or this checks nothing')
-      const heights = await page.$$eval('.g-need-line', rows => rows.map(r => r.getBoundingClientRect().height))
-      assert(heights.length > 1 && heights.every(h => h === row), `the open and closed rows are ${heights.join(', ')} px`)
+      assert.equal((await page.locator('.g-need[data-open] .g-need-line').boundingBox()).height, row)
+      assert.deepEqual(await offRows(page, row), [])
       await onFirstLine(page, 'the open item')
     }
     await check()

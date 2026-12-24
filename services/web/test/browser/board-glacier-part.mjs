@@ -119,7 +119,7 @@ await test('the first tab: four groups in order, each row a glyph, an id, a titl
   assert.ok(!(await row.innerText()).includes('Claude'))
   const text = await page.locator('.g-page').innerText()
   for (const gone of ['Unread', 'Mark', 'Refresh', 'Claude', 'Codex']) assert.ok(!text.includes(gone), `“${gone}” is not on the page`)
-  assert.equal((await row.boundingBox()).height, 36)
+  assert.equal((await row.boundingBox()).height, 40)
 }))
 
 await test('the Done tab loads in pages as it scrolls, with about a screen of rows in the DOM', () => withPage({ width: 1280 }, async page => {
@@ -245,12 +245,12 @@ await test("the head of the group being read stays at the top, and the keyboard'
   const list = page.locator('.g-board .v-list')
   const scroll = async top => { await list.evaluate((n, to) => { n.scrollTop = to }, top); await settled(page) }
   await scroll(60)
-  assert.deepEqual(await pinned(page).then(p => [p.said, p.at, p.hidden]), ['Needs you 3', { top: 0, bottom: 36 }, true])
-  // Four rows a group: the second head comes to the top at 144.
+  assert.deepEqual(await pinned(page).then(p => [p.said, p.at, p.hidden]), ['Needs you 3', { top: 0, bottom: 40 }, true])
+  // Four rows a group: the second head comes to the top at 160.
   // The next head pushes this one out, rather than passing under it.
-  await scroll(130)
-  assert.deepEqual(await pinned(page).then(p => [p.said, p.at]), ['Needs you 3', { top: -22, bottom: 14 }])
-  await scroll(150)
+  await scroll(142)
+  assert.deepEqual(await pinned(page).then(p => [p.said, p.at]), ['Needs you 3', { top: -22, bottom: 18 }])
+  await scroll(166)
   assert.equal((await pinned(page)).said, 'In progress 3')
   assert.equal(await list.evaluate(n => document.elementFromPoint(n.getBoundingClientRect().left + 60, n.getBoundingClientRect().top + 10).closest('.v-pin') !== null), true, 'the rows pass under it')
   // Up from the last row to the first ticket: each is whole, under the head.
@@ -267,8 +267,27 @@ await test("the head of the group being read stays at the top, and the keyboard'
   assert.equal((await pinned(page)).said, null)
 }))
 
+await test('a long title has two lines, whole or cut at the second, inside its row; a pointer over a row fills it', () => withPage({ width: 1024 }, async page => {
+  const row = page.locator('.g-ticket[data-ticket="ov-1747"]')
+  const title = row.locator('.ui-row-title')
+  const read = words => title.evaluate((n, words) => {
+    n.textContent = words
+    const [box, line] = [n.getBoundingClientRect(), n.parentElement.getBoundingClientRect()]
+    return { lines: Math.round(box.height / parseFloat(getComputedStyle(n).lineHeight)), cut: n.scrollHeight > n.clientHeight + 1, inside: box.top >= line.top && box.bottom <= line.bottom, row: line.height }
+  }, words)
+  const long = 'Lists, rows, buttons and controls on Needs you and the Board, drawn as each platform draws its own'
+  assert.deepEqual(await read(long), { lines: 2, cut: false, inside: true, row: 40 })
+  assert.deepEqual(await read(`${long}. ${long}. ${long}`), { lines: 2, cut: true, inside: true, row: 40 })
+  const fill = () => row.evaluate(n => getComputedStyle(n).backgroundColor)
+  await page.mouse.move(0, 0)
+  const rest = await fill()
+  await row.hover()
+  await page.waitForTimeout(200)
+  assert.notEqual(await fill(), rest)
+}))
+
 for (const colorScheme of ['light', 'dark']) {
-  for (const [width, height, row, dock] of [[390, 844, 48, null], [744, 1133, 48, 340], [1024, 1366, 36, 360], [1280, 800, 36, 456]]) {
+  for (const [width, height, row, dock] of [[390, 844, 48, null], [744, 1133, 48, 340], [1024, 1366, 40, 360], [1280, 800, 40, 456]]) {
     await test(`${width} px, ${colorScheme}: ${row} px rows with nothing cut off, ${dock ? `beside the orchestrator's ${dock}` : 'the page alone'}`, () => withPage({ width, height, colorScheme }, async page => {
       const now = await page.evaluate(() => {
         const box = node => { const r = node?.getBoundingClientRect(); return r?.width ? { left: Math.round(r.left), right: Math.round(r.right), height: Math.round(r.height) } : null }

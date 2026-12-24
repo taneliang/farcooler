@@ -1,8 +1,8 @@
 /// The one list for rows, threads and activity (ARCHITECTURE.md, "Lists"):
 /// only the rows in view and `overscan` px around them are in the DOM.
 ///
-/// - `rowHeight` set: every row is that tall (Board, Needs you, Plan,
-///   Landings rows: 36 px on desktop by ov-1751). Nothing is measured.
+/// - `rowHeight` set: every row is that tall (the Board,
+///   whose rows are 40 px on desktop by ov-2092). Nothing is measured.
 /// - `rowHeight` unset: rows are drawn, measured and only then put in place,
 ///   all in the same commit, so the first frame that shows a row has it and
 ///   its neighbours where they belong. The list writes their positions and its

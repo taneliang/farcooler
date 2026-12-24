@@ -12,13 +12,15 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
-import { rowHeight } from '@farcooler/glacier-core/select/layout'
 import { expoExport } from '../scripts/one-export.mjs'
 import { FIRST_ROWS, MOST_ROWS, viewsFor } from '../src/screens/list-window.ts'
 import { CHROME, openPage } from './chrome-page.mjs'
 
 const app = resolve(import.meta.dirname, '..')
-const HEAD = 40
+const HEAD = 48
+/// iOS's rows and Material's: two lines of a title at the standard text size, and Material's gap (shared/Board.tsx).
+const ROW = 60
+const MATERIAL = 66
 
 test('the limit is the web Board\'s own', () => {
   assert.equal(MOST_ROWS, JSON.parse(readFileSync(join(app, '../web/test/browser/budget.json'), 'utf8')).board.domRowsMax)
@@ -28,7 +30,7 @@ test('the limit is the web Board\'s own', () => {
 const most = (height, least, views) => Math.ceil(height * views / least) + 1 + FIRST_ROWS + 1
 
 test('a window of rows is within the limit at any height, and always more than the view', () => {
-  for (const row of [rowHeight(true, true), rowHeight(false, true), 60, 90]) {
+  for (const row of [ROW, MATERIAL, 90]) {
     const least = Math.min(row, HEAD)
     for (let height = 100; height <= 2400; height += 7) {
       const views = viewsFor(height, least)
@@ -42,25 +44,25 @@ test('a window of rows is within the limit at any height, and always more than t
   assert.ok(most(800, 48, 7) > MOST_ROWS, 'a fixed 7 views is too many on a tablet, so this can tell')
 })
 
-/// Heights of the list itself, and whether its page is narrow: 48 px rows, or a wide page's 44. A tablet's list is never as
-/// tall as its window. The spike draws a narrow Board on every size (src/test-setup/Rows.tsx).
+/// Heights of the list itself, and whether its rows are iOS's or Material's. A tablet's list is never as
+/// tall as its window.
 const SIZES = [
   ['a short phone', true, 432], ['a phone', true, 690], ['a tall phone', true, 800],
-  ['an Android tablet, as the spike has it', true, 1100], ['an Android tablet', false, 1100], ['an Android tablet\'s whole window', false, 1280],
-  ['an iPad mini', false, 1050], ['a 13-inch iPad, as the spike has it', true, 1250], ['a 13-inch iPad\'s whole window', false, 1376],
-  ['a 13-inch iPad turned and turned back', false, 1250, 900, 1250],
+  ['an Android phone', false, 690], ['an Android tablet', false, 1100], ['an Android tablet\'s whole window', false, 1280],
+  ['an iPad mini', true, 1050], ['a 13-inch iPad', true, 1250], ['a 13-inch iPad\'s whole window', true, 1376],
+  ['a 13-inch iPad turned and turned back', true, 1250, 900, 1250],
 ]
 
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 /// iOS's list starts with the Board's tabs (ov-2091), which every row's place is counted from.
-const UNDER_TABS = [[[690], rowHeight(true, true), HEAD, 96]]
+const UNDER_TABS = [[[690], ROW, HEAD, 96]]
 test('the list itself, scrolled hard through 600 tickets in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-board-list-'))
   after(() => rmSync(scratch, { recursive: true, force: true }))
   const built = join(scratch, 'export')
   await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/board-list/page.tsx', '--dev', 'false'], built, { share: true })
   const page = join(built, 'page.html')
-  writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify(SIZES.map(([, narrow, ...heights]) => [heights, rowHeight(narrow, true), HEAD]).concat(UNDER_TABS)))}</title><body><script src="page.js"></script>`)
+  writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify(SIZES.map(([, ios, ...heights]) => [heights, ios ? ROW : MATERIAL, HEAD]).concat(UNDER_TABS)))}</title><body><script src="page.js"></script>`)
   const { all, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'measured' || type === 'failed'), seconds: 180 })
   assert.ok(all, why)
   all.forEach((found, i) => {

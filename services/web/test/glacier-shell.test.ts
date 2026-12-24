@@ -9,7 +9,7 @@ import { recall } from '../src/client/glacier/app'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { SCREENS, type Route } from '../src/client/glacier/route/route'
 import { agentIds, agentOfTicket, needCount, orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
-import { DOCK_MIN, layoutOf, narrowPage, paneMode, rowHeight, sidebarMode } from '@farcooler/glacier-core/select/layout'
+import { boardRowHeight, DOCK_MIN, layoutOf, narrowPage, paneMode, rowHeight, sidebarMode } from '@farcooler/glacier-core/select/layout'
 import { commandRoute, paletteCommands, SCREEN_ORDER } from '../src/client/glacier/shell/commands'
 import { trafficPosition, TRAFFIC_RAIL, TRAFFIC_W } from '../src/client/glacier/shell/desktop'
 import { nextRegion } from '../src/client/glacier/shell/focus'
@@ -57,6 +57,8 @@ describe('widths and the pane', () => {
     expect(narrowPage(at(834), 'collapsed')).toBe(false)
     expect(narrowPage(at(390), 'takeover')).toBe(true)
     expect([rowHeight(true, true), rowHeight(false, true), rowHeight(false, false)]).toEqual([48, 44, 36])
+    // The Board's have room for two lines of a title.
+    expect([boardRowHeight(true, true), boardRowHeight(false, true), boardRowHeight(false, false)]).toEqual([48, 44, 40])
   })
 
   const ui = { paneHome: null, sheet: false, paneHold: false } as const

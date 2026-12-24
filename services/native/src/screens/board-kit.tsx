@@ -1,22 +1,25 @@
 /// The Board's kit in the app (ov-2071): what Android and iOS draw their own
 /// way for the shared screen (shared/Board.tsx). The list is a FlatList with
-/// the group heads sticky; the tabs are a segmented control. A touch drives
+/// the group heads sticky, each ticket its part of the group's card
+/// (shared/group.ts); the tabs are the system's segmented control (segments). A touch drives
 /// it, so the list has no keyboard row.
 ///
 /// On iOS the list starts at the page's top, under the header, so that the large
 /// title shrinks over it (ov-2091): the tabs are its first row, and the group
 /// heads stick below the header (sticky.ios.tsx).
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { FlatList, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { FlatList, Platform, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { BoardLine } from '@farcooler/glacier-core/select/board'
 import type { BoardKit, BoardListProps } from '../shared/Board'
-import { Text } from '../shared/text'
+import { lineUnder, partOf } from '../shared/group'
+import { SCREEN_ICONS } from '../shared/icons'
 import { space, useTheme } from '../shared/theme'
 import { useCovered } from './header'
 import { FIRST_ROWS, viewsFor } from './list-window'
-import { Glyph, Loading } from './needs-kit'
+import { EmptyMark, Glyph, Loading } from './needs-kit'
+import { Segments } from './segments'
 import { StickyHead } from './sticky'
 
 /// Asks for the next page within a screen of the last row, or while the rows don't fill the view: asked again as each
@@ -44,6 +47,7 @@ const useOver = Platform.OS === 'ios' ? useCovered : () => 0
 
 function List(props: BoardListProps): ReactNode {
   const { lines, heads, row, headHeight, onNearEnd, nextPage, head } = props
+  const t = useTheme()
   // How tall what is over the rows is, which every row's place counts from.
   const [above, setAbove] = useState(0)
   // Every height is known, so nothing is measured: a jump down a long board draws where it lands.
@@ -60,7 +64,13 @@ function List(props: BoardListProps): ReactNode {
   const [height, setHeight] = useState(0)
   const views = viewsFor(height, Math.min(props.rowHeight, headHeight))
   const onLayout = (e: LayoutChangeEvent): void => { setHeight(e.nativeEvent.layout.height); near.onLayout(e) }
-  const renderItem = useCallback(({ index }: { index: number }) => <View style={{ height: layout(null, index).length }}>{row(index, false)}</View>, [layout, row])
+  const renderItem = useCallback(({ index }: { index: number }) => {
+    const height = layout(null, index).length
+    if (lines[index].startsWith('head:')) return <View style={{ height }}>{row(index, false)}</View>
+    const last = lines[index + 1]?.startsWith('head:') ?? true
+    const under = lineUnder(t, last)
+    return <View style={[partOf(t, index === 0 || lines[index - 1].startsWith('head:'), last), { height: height - (last ? 0 : t.list.gap) }]}>{row(index, false)}{under && <View style={under} />}</View>
+  }, [layout, row, lines, t])
   // Another tab's rows, with this list kept: from their top, unless the tabs are in view, as they are when one is pressed.
   const list = useRef<FlatList<BoardLine>>(null)
   const covered = useRef(0)
@@ -70,29 +80,13 @@ function List(props: BoardListProps): ReactNode {
   return (
     <FlatList ref={list} testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={stuck}
       initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
-      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} contentInsetAdjustmentBehavior="automatic" scrollToOverflowEnabled StickyHeaderComponent={StickyHead} />
-  )
-}
-
-function Tabs({ label, items, value, onChange }: ComponentProps<BoardKit['Tabs']>): ReactNode {
-  const t = useTheme()
-  return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.tabs, { borderRadius: t.radius.control, backgroundColor: t.fill }]}>
-      {items.map(item => {
-        const on = item.id === value
-        return (
-          <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => onChange(item.id)} accessibilityRole="tab" aria-selected={on}
-            hitSlop={{ top: 6, bottom: 6 }} style={({ pressed }) => [styles.tab, { borderRadius: t.radius.control }, (on || pressed) && { backgroundColor: on ? t.segment : t.bgPressed }]}>
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={[t.type.detail, { color: on ? t.text : t.textMuted }]}>{item.label}</Text>
-          </Pressable>
-        )
-      })}
-    </View>
+      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" scrollToOverflowEnabled StickyHeaderComponent={StickyHead} />
   )
 }
 
 export const boardKit: BoardKit = {
-  List, Tabs, Glyph,
+  List, Tabs: Segments, Glyph,
+  EmptyMark: () => <EmptyMark of={SCREEN_ICONS.board} />,
   headScrolls: Platform.OS === 'ios',
   // Over the list, as the empty note is. The tabs under it can still be pressed.
   Loading: ({ label }) => <View pointerEvents="none" style={styles.over}><Loading label={label} /></View>,
@@ -101,6 +95,5 @@ export const boardKit: BoardKit = {
 const styles = StyleSheet.create({
   list: { flex: 1 },
   over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1 },
-  tabs: { flexDirection: 'row', gap: space['0'], padding: space['0'] },
-  tab: { flex: 1, minHeight: 36, paddingHorizontal: space['2'], alignItems: 'center', justifyContent: 'center' },
+  foot: { height: space['6'] },
 })

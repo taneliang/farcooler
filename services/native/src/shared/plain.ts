@@ -24,6 +24,10 @@ export const box = (style: object | undefined, { as, ...web }: Web = {}, ...chil
 export const words = (style: object | undefined, { as, ...web }: Web = {}, ...children: ReactNode[]): ReactElement =>
   WEB ? createElement(as ?? 'span', web, ...children) : createElement(Text, { style, numberOfLines: as === 'p' ? undefined : 1 }, ...children)
 
+/// A row's title: two lines at most. The web's stylesheets say so for its own.
+export const title = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>
+  WEB ? words(style, web, ...children) : createElement(Text, { style, numberOfLines: 2 }, ...children)
+
 /// Words that take the lines they need, where nothing else on the page says them in full.
 export const lines = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>
   WEB ? words(style, web, ...children) : createElement(Text, { style }, ...children)

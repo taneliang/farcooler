@@ -7,8 +7,8 @@
 export type Neutral =
   /// The page's ground, a sheet's or dialog's, and a card's or group's on either.
   | 'bgPanel' | 'bgRaised' | 'bgCard'
-  /// A field's, a segmented control's track and a second button's.
-  | 'fill'
+  /// A field's and a segmented control's track; and an answer's that isn't the filled one.
+  | 'fill' | 'button'
   /// The chosen segment on its track, a chosen or opened row, and one under a finger.
   | 'segment' | 'bgSelected' | 'bgPressed'
   /// A line between things, a stronger one, and a control's edge.
@@ -21,7 +21,7 @@ export type Neutral =
 /// `PlatformColor` names. Each follows dark mode and Increase Contrast by itself.
 export const IOS = {
   bgPanel: 'systemGroupedBackground', bgRaised: 'secondarySystemBackground', bgCard: 'secondarySystemGroupedBackground',
-  fill: 'tertiarySystemFill',
+  fill: 'tertiarySystemFill', button: 'tertiarySystemFill',
   segment: 'tertiarySystemBackground', bgSelected: 'secondarySystemFill', bgPressed: 'systemFill',
   border: 'separator', borderStrong: 'opaqueSeparator', controlEdge: 'systemGray',
   // Never tertiaryLabel for words to read: it is under 2:1. The two quiet ones differ by size alone here.
@@ -34,7 +34,8 @@ export const IOS_STATES = { warn: 'systemOrange', ok: 'systemGreen', okText: 'sy
 /// Material 3's roles, as `getMaterialColors` names them.
 export const ANDROID = {
   bgPanel: 'surface', bgRaised: 'surfaceContainerHigh', bgCard: 'surfaceContainer',
-  fill: 'surfaceContainerHighest',
+  // Material's tonal button.
+  fill: 'surfaceContainerHighest', button: 'secondaryContainer',
   // One under `fill`: an opened row has buttons on it.
   segment: 'secondaryContainer', bgSelected: 'surfaceContainerHigh', bgPressed: 'surfaceContainerHighest',
   border: 'outlineVariant', borderStrong: 'outline', controlEdge: 'outline',

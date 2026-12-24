@@ -3,8 +3,9 @@
 /// opening anything. React Native primitives, drawn natively on Android and
 /// iOS and through react-native-web on the web.
 ///
-/// - 36 px rows (44 under a finger; 48 on a phone, without the id); one item is open inline with
-///   its answers, the window's one filled card and one accent button.
+/// - On the web 36 px rows (44 under a finger; 48 on a phone, without the id); natively each group is the system's own
+///   kind of card (group.ts). A title has up to two lines. One item is open inline, in a card of its own, with
+///   its answers as the platform's full-size buttons, the first the window's one accent button.
 /// - J / K move the open item, 1–9 press its answers in order, R writes a
 ///   reply, Enter opens its ticket. An item with a pull request or thread on
 ///   GitHub links it in a new tab, after its answers and numbered with them;
@@ -37,13 +38,14 @@
 /// selectors; it holds no timer and no connection.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
-import { Linking, Pressable, StyleSheet, TextInput, View, type Text as PlainText } from 'react-native'
+import { Linking, Pressable, StyleSheet, TextInput, useWindowDimensions, View, type Text as PlainText } from 'react-native'
 
 import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
+import { inPairs, lineUnder, partOf } from './group'
 import { look, type Web } from './look'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
@@ -86,6 +88,8 @@ export interface NeedsKit {
   List: ComponentType<NeedsListProps>
   Glyph: ComponentType<{ status: Entity<'need'>['glyph'] }>
   Loading: ComponentType<{ label: string }>
+  /// The symbol over the empty list's words, where the platform has one there.
+  EmptyMark?: ComponentType
   /// The notes above the list, clear of a header the page is drawn under (iOS's). There only while there is a note.
   Notes: ComponentType<{ children: ReactNode }>
 }
@@ -268,7 +272,7 @@ export function Needs(props: NeedsProps): ReactNode {
     const line = lines[i]
     const id = lineNeed(line)
     return (
-      <NeedRow id={id} active={active} head={line.startsWith('^')} open={id === open} words={words} kit={kit} clock={props.clock} canOpen={props.canOpen}
+      <NeedRow id={id} {...partFor(lines, i, open)} active={active} head={line.startsWith('^')} open={id === open} words={words} kit={kit} clock={props.clock} canOpen={props.canOpen}
         replying={replying === id} field={field} onAnswer={answer} onReply={() => reply(id)}
         onCancelReply={() => { setReplying(null); actions.reply(id, null); list.current?.give() }}
         onTicket={props.onTicket} ticketHref={props.ticketHref} onChoose={() => show(id)} />
@@ -310,7 +314,7 @@ export function Needs(props: NeedsProps): ReactNode {
         {opening && !lines.length ? <kit.Loading label={words.opening} />
           : !lines.length ? (
             <View {...look(s.center, { c: 'g-needs-empty' })}>
-              <View {...look(undefined, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+              <View {...look(undefined, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
             </View>
           ) : (
             <kit.List
@@ -341,8 +345,21 @@ function Keys({ text, target }: { text: string; target: RefObject<ComponentRef<t
   return null
 }
 
+/// Where an item is in its group's card, natively. The open one is a card of its own, so the card starts again after it.
+/// The web's rows have no card, and nothing here for one to draw again for.
+function partFor(lines: readonly string[], i: number, open: string | null): { first?: boolean; last?: boolean } {
+  if (WEB) return {}
+  const is = lineNeed(lines[i]) === open
+  const starts = i === 0 || lines[i].startsWith('^')
+  const ends = i === lines.length - 1 || lines[i + 1].startsWith('^')
+  return { first: is || starts || lineNeed(lines[i - 1]) === open, last: is || ends || lineNeed(lines[i + 1]) === open }
+}
+
 interface RowProps {
   id: string
+  /// It is the first, or the last, in its card.
+  first?: boolean
+  last?: boolean
   /// The list's cursor is on it: its line wears the ring and the fill.
   active: boolean
   /// Its group's head goes above it.
@@ -365,13 +382,14 @@ interface RowProps {
 /// One item: renders when it changes, opens, or closes, and at no other time.
 const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   const need = useSelector(useCallback(needOf(props.id), [props.id]))
-  const s = stylesFor(useTheme())
+  const t = useTheme()
+  const s = stylesFor(t)
   if (!need) return null
   const parts = (
     <>
       <props.kit.Glyph status={need.glyph} />
       {WEB && <Text {...look(undefined, { c: 'g-key' })}>{need.key}</Text>}
-      <Text {...look(s.title, { c: 'g-title' })} numberOfLines={props.open || WEB ? undefined : 1}>{need.title}</Text>
+      <Text {...look(props.open ? s.openTitle : s.title, { c: 'g-title' })} numberOfLines={props.open || WEB ? undefined : 2}>{need.title}</Text>
       {need.meta && <Text {...look(s.meta, { c: 'g-need-meta' })}>{need.meta}</Text>}
       <Age ages={props.words.ages} since={need.since} clock={props.clock} s={s} />
     </>
@@ -379,20 +397,22 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   // On the web the list has the keyboard, so a line is no button of its own.
   const line = WEB
     ? <View {...look(undefined, { c: 'g-need-line', data: { active: props.active || undefined, pending: need.pending }, onClick: props.onChoose })}>{parts}</View>
-    : <Pressable onPress={props.onChoose} accessibilityRole="button" accessibilityState={{ expanded: props.open }}
+    : <Pressable onPress={props.onChoose} android_ripple={s.ripple} accessibilityRole="button" accessibilityState={{ expanded: props.open }}
       style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, pressed && !props.open && s.pressed]}>{parts}</Pressable>
   return (
     <View {...look(undefined, { c: 'g-need', data: { open: props.open || undefined, need: need.id, ticket: need.ticket } })}>
       {props.head && <GroupHead group={need.group} title={need.groupTitle} s={s} />}
       {props.open ? (
-        <View {...look(s.card, { c: 'g-need-card' })}>
+        <View {...look([partOf(t, true, true), s.card, !props.head && s.clear], { c: 'g-need-card' })}>
           {line}
           <OpenItem need={need} {...props} />
         </View>
-      ) : line}
+      ) : WEB ? line : <View style={partOf(t, !!props.first, !!props.last)}>{line}<Under style={lineUnder(t, !!props.last)} /></View>}
     </View>
   )
 })
+
+const Under = ({ style }: { style: object | null }): ReactNode => style && <View style={style} />
 
 /// An item's age. It reads the clock itself, so a tick draws the ages whose
 /// words changed and no row.
@@ -410,8 +430,9 @@ function GroupHead(props: { group: string; title: string; s: Styles }): ReactNod
   )
 }
 
-/// A button: on the web the system's (`ui-button`, components.css), natively a pressable in the theme.
-function Action(props: { label: string; variant: 'primary' | 'secondary' | 'ghost'; destructive?: boolean; shortcut?: string; disabled?: boolean; data?: Web['data']; s: Styles; onPress(): void }): ReactNode {
+/// A button: on the web the system's (`ui-button`, components.css), natively the platform's own: a small one in a note, or
+/// `answer`, full-size. The box round a native one clips Android's ripple to its shape.
+function Action(props: { label: string; variant: 'primary' | 'secondary' | 'ghost'; destructive?: boolean; shortcut?: string; disabled?: boolean; data?: Web['data']; answer?: 'half' | 'whole'; link?: boolean; s: Styles; onPress(): void }): ReactNode {
   const { s, variant } = props
   if (WEB) {
     // role="button" makes react-native-web draw a <button>, and on one it turns
@@ -426,13 +447,20 @@ function Action(props: { label: string; variant: 'primary' | 'secondary' | 'ghos
       </View>
     )
   }
+  const { answer } = props
   return (
-    <Pressable onPress={props.onPress} disabled={props.disabled} accessibilityRole="button"
-      style={({ pressed }: { pressed: boolean }) => [s.button, s[variant], props.disabled && s.disabled, pressed && s.buttonPressed]}>
-      <Text style={[s.buttonText, variant === 'primary' && s.primaryText, props.destructive && s.destructiveText]}>{props.label}</Text>
-    </Pressable>
+    <View style={[answer ? s.answer : s.button, answer && s[answer], s[variant], props.disabled && s.disabled]}>
+      <Pressable onPress={props.onPress} disabled={props.disabled} android_ripple={variant === 'primary' ? s.primaryRipple : s.ripple} accessibilityRole={props.link ? 'link' : 'button'}
+        style={({ pressed }: { pressed: boolean }) => [s.press, answer && s.answerPress, pressed && s.buttonPressed]}>
+        <Text style={[answer ? s.answerText : s.buttonText, variant === 'primary' && s.primaryText, variant === 'ghost' && s.ghostText, props.destructive && s.destructiveText]}>{props.label}</Text>
+      </Pressable>
+    </View>
   )
 }
+
+/// The person's text size; the web's page is the browser's to size.
+const useNativeScale = (): number => useWindowDimensions().fontScale
+const useScale = WEB ? (): number => 1 : useNativeScale
 
 /// The open item: what it is and the ticket it is on, its whole text, and its
 /// answers, the recommended one filled. A key or click inside it stays inside
@@ -463,6 +491,8 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
     props.onAnswer(need, { how: 'decide', task: need.reply.task, body })
   }
   const offered = answersOf(need, props.canOpen)
+  const labels = writing ? [words.send, words.cancel] : [...offered.map(a => a.title), ...(need.link ? [words.onGitHub] : []), ...(need.reply ? [words.reply] : [])]
+  const size = inPairs(labels, useScale()) ? 'half' : 'whole'
   const paragraphs = need.body.split(/\n\s*\n/).filter(p => p.trim())
   const href = need.task && need.ticket ? props.ticketHref?.(need) : undefined
   return (
@@ -497,18 +527,18 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
               },
             } as object : { placeholderTextColor: theme.placeholder })} />
           <View {...look(s.answers, { c: 'g-need-answers' })}>
-            <Action variant="primary" label={words.send} disabled={!text.trim()} s={s} onPress={send} />
-            <Action variant="ghost" label={words.cancel} s={s} onPress={props.onCancelReply} />
+            <Action variant="primary" label={words.send} disabled={!text.trim()} answer={size} s={s} onPress={send} />
+            <Action variant="ghost" label={words.cancel} answer={size} s={s} onPress={props.onCancelReply} />
           </View>
         </View>
       ) : (
         <View {...look(s.answers, { c: 'g-need-answers' })}>
           {offered.map((answer, i) => (
             <Action key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} destructive={answer.destructive} label={answer.title}
-              shortcut={i < 9 ? String(i + 1) : undefined} s={s} onPress={() => props.onAnswer(need, answer.press)} />
+              shortcut={i < 9 ? String(i + 1) : undefined} answer={size} s={s} onPress={() => props.onAnswer(need, answer.press)} />
           ))}
-          {need.link && <GitHub link={need.link} primary={!offered.some(a => a.primary)} shortcut={offered.length < 9 ? String(offered.length + 1) : undefined} words={words} s={s} />}
-          {need.reply && <Action variant="ghost" label={words.reply} shortcut="R" s={s} onPress={props.onReply} />}
+          {need.link && <GitHub link={need.link} primary={!offered.some(a => a.primary)} shortcut={offered.length < 9 ? String(offered.length + 1) : undefined} words={words} size={size} s={s} />}
+          {need.reply && <Action variant="ghost" label={words.reply} shortcut="R" answer={size} s={s} onPress={props.onReply} />}
         </View>
       )}
     </View>
@@ -516,15 +546,8 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
 }
 
 /// The item's pull request or thread: a link, in a new tab, with no opener and no referrer.
-function GitHub(props: { link: string; primary: boolean; shortcut?: string; words: NeedsWords; s: Styles }): ReactNode {
-  const { s } = props
-  if (!WEB) {
-    return (
-      <Pressable onPress={() => follow(props.link)} accessibilityRole="link" style={[s.button, props.primary ? s.primary : s.secondary]}>
-        <Text style={[s.buttonText, props.primary && s.primaryText]}>{props.words.onGitHub}</Text>
-      </Pressable>
-    )
-  }
+function GitHub(props: { link: string; primary: boolean; shortcut?: string; words: NeedsWords; size: 'half' | 'whole'; s: Styles }): ReactNode {
+  if (!WEB) return <Action variant={props.primary ? 'primary' : 'secondary'} label={props.words.onGitHub} link answer={props.size} s={props.s} onPress={() => follow(props.link)} />
   return (
     <Text ref={tip(props.shortcut)} {...look(undefined, {
       c: 'ui-button', href: props.link, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' }, 'aria-keyshortcuts': props.shortcut,
@@ -540,38 +563,53 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
-const make = (t: Theme) => StyleSheet.create({
+const make = (t: Theme) => ({
+  ripple: t.ripple ? { color: t.ripple } : undefined,
+  primaryRipple: t.ripple ? { color: t.accentPressed } : undefined,
+  ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
   muted: { ...t.type.body, color: t.textMuted },
-  note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, paddingHorizontal: t.edge, paddingVertical: space['2'] },
+  note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, marginHorizontal: t.edge, marginTop: space['2'], borderRadius: t.radius.group, overflow: 'hidden', paddingHorizontal: space['4'], paddingVertical: space['2'] },
   noteText: { ...t.type.detail, flexShrink: 1, color: t.text },
-  head: { flexDirection: 'row', gap: space['2'], paddingHorizontal: t.edge, paddingTop: space['5'], paddingBottom: space['2'] },
+  head: { flexDirection: 'row', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingTop: space['5'], paddingBottom: space['2'] },
   headText: { ...t.type.group, color: t.textMuted },
   headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint },
-  line: { minHeight: 48, paddingVertical: space['2'], flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: t.edge },
+  line: { minHeight: t.list.row, paddingVertical: space['2'], flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
   pending: { opacity: 0.6 },
-  pressed: { backgroundColor: t.bgPressed },
+  pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   title: { ...t.type.body, flex: 1, color: t.text },
+  openTitle: { ...t.type.heading, flex: 1, color: t.text },
   meta: { ...t.type.meta, color: t.textMuted },
   age: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
-  card: { backgroundColor: t.bgCard, paddingBottom: space['4'] },
-  // Under the title, past the glyph and its gap.
-  open: { gap: space['3'], paddingLeft: t.edge + 22, paddingRight: t.edge },
+  // Clear of the card after it, and of one before it.
+  clear: { marginTop: space['3'] },
+  card: { marginBottom: space['3'], paddingTop: space['1'], paddingBottom: space['4'] },
+  // From the card's own side, so its answers have the card's width.
+  open: { gap: space['3'], paddingHorizontal: space['4'] },
   about: { ...t.type.detail, color: t.textMuted },
   ref: { color: t.accentText, textDecorationLine: 'underline' },
   text: { ...t.type.body, color: t.text },
   reply: { gap: space['2'] },
   field: { minHeight: 96, borderWidth: StyleSheet.hairlineWidth, borderRadius: t.radius.field, padding: space['3'], fontSize: t.type.body.fontSize, textAlignVertical: 'top', color: t.text, borderColor: t.controlEdge, backgroundColor: t.fill },
-  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'] },
-  button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
-  buttonPressed: { opacity: 0.7 },
+  // No wider than a hand's reach on a tablet.
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%', maxWidth: 480 },
+  button: { borderRadius: t.radius.control, overflow: 'hidden' },
+  press: { flexGrow: 1, minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], alignItems: 'center', justifyContent: 'center' },
+  answer: { flexGrow: 1, borderRadius: t.answer.radius, overflow: 'hidden' },
+  answerPress: { minHeight: t.answer.height },
+  // Two to a line, and one left over has the line.
+  half: { flexBasis: '45%' },
+  whole: { flexBasis: '100%' },
+  buttonPressed: t.ripple ? {} : { opacity: 0.7 },
   disabled: { opacity: 0.4 },
   primary: { backgroundColor: t.accent },
-  secondary: { backgroundColor: t.fill },
+  secondary: { backgroundColor: t.button },
   ghost: { backgroundColor: 'transparent' },
   buttonText: { ...t.type.button, color: t.text },
+  answerText: { ...t.answer.type, color: t.text, textAlign: 'center' },
+  ghostText: { color: t.accentText },
   primaryText: { color: t.onAccent },
   destructiveText: { color: t.dangerText },
-})
+}) })

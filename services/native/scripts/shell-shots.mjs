@@ -22,7 +22,7 @@
 // - iPhone Duo (ov-2098), with the system's column on one side: folded, open
 //   and in half, no box is under the column, and folding it keeps the ticket,
 //   what is typed and the conversation;
-// - the Board has a phone's rows where the page is that narrow, and its groups'
+// - the Board leaves the id out where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list;
 // - Landings says each landing's state, reason and tickets, opens a row in
 //   place, asks before a repair, and is where the thread's landing line leads.
@@ -202,6 +202,21 @@ const landings = async (page, width, height, colorScheme) => {
   await page.screenshot({ path: join(out, `native-${width}-landings-opened-${colorScheme}.png`) })
 }
 
+/// Needs you on a phone (ov-2092): the open item is a card clear of the next, its answers are the system's large buttons
+/// across it, and a closed title that doesn't fit on a line has two.
+const questions = async (page, width) => {
+  const [allow, deny] = [await boxOf(page.getByRole('button', { name: 'Allow', exact: true })), await boxOf(page.getByRole('button', { name: 'Deny', exact: true }))]
+  const tall = look === 'android' ? 56 : 50
+  assert.deepEqual([allow.height, deny.height, allow.y - deny.y], [tall, tall, 0])
+  // The page's margin and the card's own, each side.
+  assert.deepEqual([allow.x, deny.x + deny.width], [32, width - 32], 'the answers share the width of the card')
+  assert.ok(Math.abs(allow.width - deny.width) <= 1 && deny.x - allow.x - allow.width === 8)
+  const next = page.getByRole('button', { name: /^Keep the old Plan screen for one more release\?/ })
+  assert.equal((await boxOf(next)).y - allow.y - allow.height, 16 + 12, 'the next card stands clear')
+  const lines = await next.getByText(/^Keep the old Plan screen/).evaluate(n => Math.round(n.clientHeight / parseFloat(getComputedStyle(n).lineHeight)))
+  assert.equal(lines, 2)
+}
+
 // Width, height, the navigation's width, the docked orchestrator's.
 // 669 x 951 is iPhone Duo open (test/layout.test.mjs), with the tabs at the foot under both.
 const SIZES = [[390, 844, 0, null], [669, 951, 0, 300], [744, 1133, 72, 340], [1024, 1366, 72, 360], [1280, 800, 232, 456]]
@@ -223,6 +238,7 @@ const sizes = async colorScheme => {
       if (dock === null) {
         assert.deepEqual(now, { page: { left: 0, width }, pane: null, sideways: false })
         assert.ok(nav.y > height - 80, `the tabs are at the foot: ${JSON.stringify(nav)}`)
+        await questions(page, width)
         await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
         await page.getByTestId('nav-orchestrator').tap()
         await pane(page).waitFor()
@@ -646,8 +662,10 @@ const board = () => test("the Board follows the page's width, and keeps its tab 
   const { tab } = await read()
   assert.ok(tab && tab !== first.tab, `another tab shows: ${tab}`)
   await list.evaluate(node => { window.__board = node })
-  const phone = { row: 48, id: false, tab, same: true }
-  const tablet = { row: 44, id: true, tab, same: true }
+  // Two lines of a title, in each system's own size.
+  const tall = look === 'android' ? 64 : 60
+  const phone = { row: tall, id: false, tab, same: true }
+  const tablet = { row: tall, id: true, tab, same: true }
   assert.deepEqual(await read(), phone, '744: beside the orchestrator the page is a phone wide')
   for (const [width, height, want] of [[1133, 744, tablet], [744, 1133, phone], [1024, 1366, tablet], [390, 844, phone]]) {
     await page.setViewportSize({ width, height })
