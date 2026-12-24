@@ -227,6 +227,8 @@ pub struct RpcFactory {
     /// `refuse_a_device_named_from_a_pane`); new with a new pid.
     device_vouched: Arc<std::sync::OnceLock<()>>,
     client_name: Arc<std::sync::OnceLock<String>>,
+    /// The caller is an engine step's process, which gets no more than a step may ask (`step_caller`, ov-2140).
+    in_a_view: bool,
 }
 
 impl RpcFactory {
@@ -254,7 +256,9 @@ impl RpcFactory {
     /// wouldn't say is `caller_seat::UNKNOWN_PID`, never a person. `None`
     /// stays the in-process `--stdio` session's alone (ov-649).
     pub fn with_socket_caller(self, pid: Option<i32>) -> Self {
-        self.with_caller_pid(Some(pid.unwrap_or(crate::caller_seat::UNKNOWN_PID)))
+        // One the kernel wouldn't name could be anyone, so it gets the least.
+        let in_a_view = pid.map_or(cfg!(target_os = "linux"), crate::step_caller::in_a_view);
+        Self { in_a_view, ..self.with_caller_pid(Some(pid.unwrap_or(crate::caller_seat::UNKNOWN_PID))) }
     }
 
     /// Who this connection is.
@@ -299,6 +303,7 @@ impl RpcFactory {
             push,
             pushes: Arc::new(std::sync::Mutex::new(Some(pushes))),
             attachment: Arc::new(std::sync::Mutex::new(None)),
+            in_a_view: false,
             caller_pid: None,
             caller_pane: Arc::default(),
             device_vouched: Arc::default(),
@@ -343,6 +348,10 @@ impl Handler for RpcFactory {
                 // call served by a device whose access had already been withdrawn.
                 if session.is_closed() {
                     return error_response(req.request_id, DomainError::AuthRequired);
+                }
+                // Before whom it says it is: a device it names, or a pane, is only its word.
+                if let Err(err) = crate::step_caller::admit(self.in_a_view, &req.method) {
+                    return error_response(req.request_id, err);
                 }
                 if let Err(err) = crate::person_access::refuse_a_device_named_from_a_pane(&rpc.service, &rpc.peer, rpc.caller_pid, &req.method, &vouched).await {
                     return error_response(req.request_id, err);
@@ -429,7 +438,7 @@ pub(crate) fn required_scope(method: &str) -> Option<Scope> {
 /// method added to the protocol's table does not compile here until it has a
 /// scope. An unknown name never reaches this; `required_scope` refuses it
 /// rather than defaulting it.
-fn scope_of(method: Method) -> Scope {
+pub(crate) fn scope_of(method: Method) -> Scope {
     match method {
         Method::WorkspaceSetWorkflow | Method::WorkflowEnqueue | Method::WorkflowGet | Method::WorkflowApprove | Method::WorkflowResolveCancellation | Method::WorkflowCancel | Method::WorkflowResolve | Method::WorkflowRetry | Method::WorkflowHold | Method::WorkflowResumeTicket | Method::WorkflowSetRedMainFix | Method::WorkflowQueue | Method::WorkflowLeave | Method::WorkflowSettle | Method::WorkflowTrack | Method::WorkflowMove | Method::WorkflowStart | Method::WorkflowSendBack | Method::WorkflowSetModel | Method::WorkflowClose | Method::WorkflowLanded | Method::WorkflowReopen | Method::WorkflowPropose | Method::WorkflowDrafts | Method::WorkflowReview | Method::WorkflowWatch | Method::WorkflowPause | Method::WorkflowResume | Method::WorkflowAnswer => Scope::Control,
         // Themes are what a client paints with. Read, not Control: naming a

@@ -38,6 +38,8 @@ pub struct TmuxServer {
     /// how one puts a deliberately slow tmux in front of a real server without
     /// touching the process-wide lookup every other test shares.
     program: Option<PathBuf>,
+    /// Whether panes start with `/bin/sh`. See `with_plain_shell`.
+    plain_shell: bool,
     /// A deadline that replaces the verb's own, for a test whose subject is
     /// what tmux answers, not how fast. See `patient`.
     #[cfg(test)]
@@ -68,15 +70,14 @@ pub struct TmuxServer {
 /// `default-shell` was `/bin/zsh` for a user whose login shell is fish, which
 /// showed up twice: every pane command ran through a zsh wrapper it had no
 /// reason to, and `$SHELL` inside a pane named a shell nobody was typing into.
-fn managed_config() -> String {
+fn managed_config(shell: &str) -> String {
     format!(
         "\
 set -g remain-on-exit on
 set -g window-size latest
 set -g status off
-set -g default-shell {}
-",
-        farcooler_core::shell::login_shell()
+set -g default-shell {shell}
+"
     )
 }
 
@@ -220,12 +221,17 @@ impl TmuxServer {
             config_path,
             unsettled_exits: Arc::default(),
             program: None,
+            plain_shell: false,
             #[cfg(test)]
             deadline: None,
             calls: Arc::default(),
             absent_socket: Arc::default(),
         }
     }
+
+    /// This server with `/bin/sh` starting its panes' commands, not the login shell, which would first run the startup
+    /// files of a person's that an engine step may have written (ov-2140).
+    pub fn with_plain_shell(self) -> Self { Self { plain_shell: true, ..self } }
 
     /// Whether this handle runs a named program rather than the found tmux:
     /// only a test does.
@@ -275,7 +281,7 @@ impl TmuxServer {
     /// build. `default-shell` is the option that made that visible: the fix
     /// for it shipped and did nothing, because the stale file was still there.
     fn ensure_config(&self) -> Result<()> {
-        let wanted = managed_config();
+        let wanted = managed_config(&if self.plain_shell { "/bin/sh".into() } else { farcooler_core::shell::login_shell() });
         if std::fs::read_to_string(&self.config_path).is_ok_and(|on_disk| on_disk == wanted) {
             return Ok(());
         }

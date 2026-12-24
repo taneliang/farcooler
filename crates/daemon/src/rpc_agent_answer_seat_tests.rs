@@ -237,7 +237,8 @@ async fn a_person_answers_and_an_unreadable_caller_does_not() {
             assert_eq!(got.as_deref(), Some("not_a_person"), "{said}: {:?} {}", ask.0, ask.1);
         }
         let got = answered_by(&s.svc, &unsaid, pane, "user", ask).await;
-        assert_eq!(got.as_deref(), Some("not_a_person"), "a socket caller with no pid: {:?} {}", ask.0, ask.1);
+        // On Linux it is refused sooner, as one that may be an engine step's (`step_caller`).
+        assert!(got.is_some(), "a socket caller with no pid: {:?} {}", ask.0, ask.1);
     }
 }
 
@@ -281,7 +282,7 @@ async fn only_a_person_sends_a_thread_reply() {
         assert_ne!(preview.as_deref(), Some("not_a_person"), "{said}'s preview");
     }
     let unsaid = refusal(&bare(&s.svc).with_socket_caller(None), reply(true)).await.map(|(_, what)| what);
-    assert_eq!(unsaid.as_deref(), Some("not_a_person"), "a socket caller with no pid");
+    assert!(unsaid.is_some(), "a socket caller with no pid");
     for caller in [Some(remote), None] {
         let got = refusal(&from(&s.svc, caller), reply(true)).await.map(|(_, what)| what);
         assert_ne!(got.as_deref(), Some("not_a_person"), "{caller:?}");

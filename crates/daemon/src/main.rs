@@ -39,6 +39,7 @@ fn main() {
     // and no runtime. It waits for SIGCHLD with every thread blocking it, so it must be the process's only thread
     // when it blocks it: a tokio worker started first would take a child's exit and drop it (ov-1770).
     if let Some(code) = farcooler_daemon::native_hold::from_args() { std::process::exit(code); }
+    if let Some(code) = farcooler_daemon::review_shells::from_args() { std::process::exit(code); }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -51,6 +52,12 @@ async fn daemon_main() {
         Ok(selected) => selected,
         Err(e) => { eprintln!("invalid runtime root: {e}"); std::process::exit(1); }
     };
+    // A `farcooler` in an agent's view starts the runner when it finds none, as during an update. Started there it would
+    // hold the runner's lock with none of the owner's sign-ins in sight, so nothing could land (ov-2140).
+    if daemon_proper() && farcooler_daemon::step_caller::in_a_view_of(selected) {
+        eprintln!("this is an engine step's own view: the runner starts outside it");
+        std::process::exit(1);
+    }
     // stderr always: in --stdio mode stdout IS the wire, and one log line
     // on it would corrupt the first frame.
     let builder = tracing_subscriber::fmt().with_env_filter(

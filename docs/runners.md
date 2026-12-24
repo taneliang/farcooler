@@ -172,10 +172,10 @@ Do these steps in order, as the account that will run Far Cooler, never as
 root.
 
 1. **Install the tools.** Install tmux, which holds every terminal, plus git,
-   and what the installer checks the feed with:
+   bubblewrap, and what the installer checks the feed with:
 
    ```sh
-   sudo apt install -y tmux git curl openssh-client
+   sudo apt install -y tmux git bubblewrap curl openssh-client
    ```
 
    On WSL2, turn systemd on first. Put this in `/etc/wsl.conf`:
@@ -465,6 +465,11 @@ new runner.
   your agents alive across disconnects. `runner install` refuses to proceed
   without it rather than installing successfully and being mysteriously broken.
 - **git**, for worktrees.
+- **bubblewrap** (`bwrap`) 0.10 or newer, or an older one your distribution
+  patched to take `--bind-fd`, for workflows. Each step's agent runs in a view of
+  this machine where your sign-ins (`~/.config/gh`, `~/.ssh`, npm, Cloudflare and
+  the rest) are empty. Without it, a step on a runner that is signed in to GitHub
+  or has an ssh key fails and says to install it.
 - **systemd with user sessions**, for the daemon to survive logout. Almost every
   modern distribution has this.
 - **OpenSSH 8.4 or newer, for a browser to connect.** A browser's SSH key is a
@@ -477,9 +482,9 @@ new runner.
   expiry, so there every connection costs a touch.
 
 ```bash
-ssh you@box 'sudo apt-get install -y tmux git'    # Debian, Ubuntu
-ssh you@box 'sudo dnf install -y tmux git'        # Fedora, RHEL
-ssh you@box 'sudo apk add tmux git'               # Alpine
+ssh you@box 'sudo apt-get install -y tmux git bubblewrap'    # Debian, Ubuntu
+ssh you@box 'sudo dnf install -y tmux git bubblewrap'        # Fedora, RHEL
+ssh you@box 'sudo apk add tmux git bubblewrap'               # Alpine
 ```
 
 ## Installing

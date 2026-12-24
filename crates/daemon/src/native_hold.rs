@@ -104,7 +104,8 @@ pub fn from_args() -> Option<i32> {
 /// The pane command that runs `command` (a `/bin/sh -c` script) under a hold listening on `socket`.
 pub fn pane_command(hold: &Path, socket: &Path, script: &str) -> String {
     use farcooler_core::shell::shell_quote as q;
-    format!("exec {} {FLAG} {} -- /bin/sh -c {}", q(&hold.to_string_lossy()), q(&socket.to_string_lossy()), q(script))
+    // An engine's tmux starts panes with `/bin/sh` and names it in `SHELL`, where an agent looks for the person's own.
+    format!("exec /usr/bin/env SHELL={} {} {FLAG} {} -- /bin/sh -c {}", q(&farcooler_core::shell::login_shell()), q(&hold.to_string_lossy()), q(&socket.to_string_lossy()), q(script))
 }
 
 /// The pid `fork` returned to the hold. Only `spawn` makes one, and the hold never reaps it except in `end`, under

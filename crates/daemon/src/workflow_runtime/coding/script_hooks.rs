@@ -48,8 +48,14 @@ impl Exec {
         let checkout_name = checkout.to_str().ok_or(Error::Refused("invalid rule checkout path"))?;
         adapters::git(&self.repository(), &["worktree", "add", "--detach", checkout_name, &binding.base]).await?;
         let result: Result<Outcome> = async {
-            let mut command = tokio::process::Command::new(&executable);
-            command.env_clear().env("FARCOOLER_RECEIPT", self.hook_receipt(&binding.effect))
+            // It judges what agents wrote, so it sees no more of the owner's than they do (ov-2140).
+            let mut environment = BTreeMap::from([("FARCOOLER_RECEIPT".to_string(), self.hook_receipt(&binding.effect).to_string_lossy().into_owned())]);
+            let view = self.agent_view(super::agent_view::Step { id: &binding.effect.id, tree: &checkout,
+                writable: vec![self.root.join("receipts")], review: None }, &mut environment).await?;
+            let argv = vec![executable.to_string_lossy().into_owned()];
+            let argv = view.as_ref().map_or_else(|| argv.clone(), |view| view.wrap(&argv));
+            let mut command = tokio::process::Command::new(&argv[0]);
+            command.args(&argv[1..]).env_clear().envs(&environment)
                 .current_dir(&checkout).stdin(Stdio::piped()).stdout(log.try_clone()?).stderr(log)
                 .kill_on_drop(true).process_group(0);
             let mut child = match command.spawn() {

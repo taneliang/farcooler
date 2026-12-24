@@ -208,7 +208,7 @@ pub(in crate::workflow_runtime) fn terminal(binding: &Binding) -> Uuid {
 }
 fn server(root: &Path, binding: &Binding) -> TmuxServer {
     let id = terminal(binding);
-    TmuxServer::in_dir(&format!("workflow-{id}"), id, root)
+    TmuxServer::in_dir(&format!("workflow-{id}"), id, root).with_plain_shell()
 }
 pub(in crate::workflow_runtime) async fn snapshot() -> Result<crate::foreground::Foreground> {
     let raw = crate::proc_table::topology_async().await.ok_or(Error::Refused("native process table unavailable"))?;

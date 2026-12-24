@@ -243,9 +243,35 @@ impl Exec {
         if let Some(socket) = agent { environment.insert("SSH_AUTH_SOCK".into(), socket); }
         let program = git.program.to_string_lossy().into_owned();
         let output = tokio::process::Command::new(&program).current_dir(&private).env_clear().envs(&environment)
-            .args(["config", "--list", "--show-scope", "--includes"]).stdin(std::process::Stdio::null()).output().await?;
+            .args(["config", "--list", "--show-scope", "--includes", "-z"]).stdin(std::process::Stdio::null()).output().await?;
         if !output.status.success() { return Err(Error::Refused("the landing config could not be read")); }
-        steering(&String::from_utf8_lossy(&output.stdout))?;
+        // Each setting is `<scope> NUL <key> LF <value> NUL`; one with no value is only its key, and is true.
+        let listing = String::from_utf8_lossy(&output.stdout);
+        let fields: Vec<&str> = listing.split('\0').collect();
+        let settings: Vec<(&str, &str, &str)> = fields.chunks_exact(2)
+            .map(|pair| { let (key, value) = pair[1].split_once('\n').unwrap_or((pair[1], "true")); (pair[0], key, value) }).collect();
+        steering(&settings.iter().map(|(scope, key, _)| format!("{scope}\t{key}=\n")).collect::<String>())?;
+        // Agents run as this user and can write its git config, or put another in its place at any moment (ov-2140). So
+        // on Linux, where they can't read the login, git reads none of it: it is given what was checked just now.
+        if cfg!(target_os = "linux") {
+            let home = self.user_home()?;
+            let global = settings.iter().filter(|(scope, ..)| *scope == "global").map(|(_, key, value)| (*key, *value));
+            let trusted = |path: &Path| {
+                // A test's ssh is a stand-in in the home the test made.
+                #[cfg(test)]
+                if self.seams.user_home.as_ref().is_some_and(|home| path.starts_with(home.join(".ssh"))) { return Some(path.to_path_buf()); }
+                roots_alone(path)
+            };
+            let kept = carried(global, &home, &trusted)?;
+            let pins: Vec<(&str, &str)> = kept.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
+            super::coding::agent_github::pin_git(&mut environment, &pins);
+            environment.insert("GIT_CONFIG_GLOBAL".into(), "/dev/null".into());
+            // A program git or ssh finds by name is the system's, never one from a folder an agent can write.
+            if let Some(path) = environment.get_mut("PATH") {
+                let system = std::env::split_paths(path.as_str()).filter_map(|folder| roots_alone(&folder)).chain(["/usr/bin", "/bin"].map(PathBuf::from));
+                if let Ok(joined) = std::env::join_paths(system) { *path = joined.to_string_lossy().into_owned(); }
+            }
+        }
         Ok((program, environment))
     }
     /// Run git against the network landing remote `url`, in the private landing repository. Its exit, `None`
@@ -689,6 +715,78 @@ impl Exec {
         }
         Ok(())
     }
+}
+
+/// Where `path` really is, if only root can change it or put something else there. That place is what to use: `path`
+/// itself may be a link an agent can point elsewhere.
+fn roots_alone(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok().filter(|real| real.ancestors().all(|at|
+        std::fs::symlink_metadata(at).is_ok_and(|m| m.uid() == 0 && m.permissions().mode() & 0o022 == 0)))
+}
+
+/// What a landing takes from the owner's global git config: how it signs in and connects, and nothing that runs a program
+/// an agent could have put there, shows the login to another server, or writes it down (ov-2140). A setting it would need
+/// and can't trust refuses the call, by name and never with its value; what it doesn't need is left out. `trusted` says
+/// where a file really is, if no agent can change it, and that is what git is given.
+pub(in crate::workflow_runtime) fn carried<'a>(global: impl Iterator<Item = (&'a str, &'a str)>, home: &Path, trusted: &dyn Fn(&Path) -> Option<PathBuf>)
+    -> Result<Vec<(String, String)>>
+{
+    const HELPERS: [&str; 8] = ["store", "cache", "libsecret", "gnome-keyring", "osxkeychain", "manager", "manager-core", "oauth"];
+    const GH: [&str; 4] = ["/usr/bin/gh", "/usr/local/bin/gh", "/bin/gh", "/run/current-system/sw/bin/gh"];
+    let refuse = |key: &str, why: &str| Err(Error::Domain(farcooler_core::error::DomainError::refused(format!(
+        "This runner’s global git config sets {key}, which {why}. Agents on this runner could have changed it, so the engine doesn’t \
+        sign in with it. Remove it, or set it in the system’s git config."))));
+    let plain = |word: &str| word.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+@~=".contains(c));
+    let program = |path: &str| trusted(Path::new(path).is_absolute().then_some(Path::new(path))?).map(|p| p.to_string_lossy().into_owned()).filter(|p| plain(p));
+    let mut kept = Vec::new();
+    for (key, value) in global {
+        let lower = key.to_ascii_lowercase();
+        let name = lower.rsplit('.').next().unwrap_or_default();
+        let value = if lower.starts_with("credential.") {
+            match name {
+                "helper" if value.is_empty() => String::new(),
+                // Asked for a login and never told one: `store` would write it to a file, and `cache` offer it on a socket,
+                // that a step already running can see.
+                "helper" if HELPERS.contains(&value) => format!("!f() {{ test \"$1\" = get && git credential-{value} get; }}; f"),
+                "helper" => {
+                    // As `gh auth setup-git` writes it.
+                    let gh = value.strip_prefix('!').and_then(|v| v.strip_suffix(" auth git-credential")).map(|v| v.trim_matches(['\'', '"']));
+                    let gh = if gh == Some("gh") { GH.into_iter().find_map(program) } else { gh.and_then(program).filter(|gh| gh.ends_with("/gh")) };
+                    let Some(gh) = gh else { return refuse(key, "runs a program that isn’t only the system’s to change") };
+                    format!("!{gh} auth git-credential")
+                }
+                "username" | "usehttppath" => value.into(),
+                _ => continue,
+            }
+        } else if lower == "core.sshcommand" {
+            // The system's ssh, with a key named from the folder no agent sees.
+            let words: Vec<&str> = value.split(' ').filter(|w| !w.is_empty()).collect();
+            let keys = format!("{}/.ssh/", home.display());
+            let ssh = words.first().and_then(|ssh| if *ssh == "ssh" { Some("ssh".to_owned()) } else { program(ssh) }).filter(|_| words.iter().all(|word| plain(word))
+                && words[1..].chunks(2).all(|pair| match pair {
+                    ["-i", key] => (key.starts_with("~/.ssh/") || key.starts_with(&keys)) && !key.contains(".."),
+                    ["-o", option] => option.eq_ignore_ascii_case("IdentitiesOnly=yes"),
+                    _ => false,
+                }));
+            let Some(ssh) = ssh else { return refuse(key, "runs a program or an option that isn’t only the system’s to change") };
+            std::iter::once(ssh.as_str()).chain(words[1..].iter().copied()).collect::<Vec<_>>().join(" ")
+        } else if lower.starts_with("http.") {
+            match name {
+                // git always checks whose server it signs in to: `sslVerify` isn't carried, so a proxy sees no login.
+                "proxy" if value.contains('@') => return refuse(key, "holds a sign-in"),
+                "sslcainfo" | "sslcapath" => match Path::new(value).is_absolute().then(|| trusted(Path::new(value))).flatten() {
+                    Some(real) => real.to_string_lossy().into_owned(),
+                    None => return refuse(key, "names who git trusts in a file that isn’t only the system’s to change"),
+                },
+                // It would be written to the landing's receipt.
+                "extraheader" => return refuse(key, "can hold a sign-in"),
+                "proxy" | "version" | "postbuffer" | "lowspeedlimit" | "lowspeedtime" => value.into(),
+                _ => continue,
+            }
+        } else { continue };
+        kept.push((key.to_owned(), value));
+    }
+    Ok(kept)
 }
 
 /// The refusal a `git config --list --show-scope` listing of the private landing repository earns, if any. Its own

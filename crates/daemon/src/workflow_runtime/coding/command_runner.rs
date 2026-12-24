@@ -23,6 +23,8 @@ pub(in crate::workflow_runtime) struct CommandRun<'a> {
     pub owner: Option<&'a Path>,
     /// A builder pauses while a landing gate runs (ov-1214).
     pub builder: Option<crate::yielding::BuilderRegistration<'a>>,
+    /// Where it runs without the owner's sign-ins in sight (ov-2140).
+    pub view: Option<&'a super::agent_view::AgentView>,
 }
 
 pub(in crate::workflow_runtime) async fn run(run: CommandRun<'_>) -> Result<ProcessExit, ProcessFailure> {
@@ -30,14 +32,15 @@ pub(in crate::workflow_runtime) async fn run(run: CommandRun<'_>) -> Result<Proc
     if let Some(program) = scripted::unwrapped(run.argv).first().and_then(|program| scripted::find(Path::new(program))) {
         return scripted::run(program, run).await;
     }
-    crate::effect_runner::owned_yielding(run.tree, run.argv, run.environment, run.log, run.limit, run.cancel,
+    let wrapped = run.view.map(|view| view.wrap(run.argv));
+    crate::effect_runner::owned_yielding(run.tree, wrapped.as_deref().unwrap_or(run.argv), run.environment, run.log, run.limit, run.cancel,
         run.owner, run.builder).await
 }
 
 /// A configured command that no one else needs to end later, as `effect_runner::configured` runs it: its exit code.
 pub(in crate::workflow_runtime) async fn configured(tree: &Path, argv: &[String], environment: &BTreeMap<String, String>, log: &Path,
     limit: Duration, cancel: tokio::sync::watch::Receiver<bool>) -> std::io::Result<Option<i32>> {
-    run(CommandRun { tree, argv, environment, log, limit, cancel, owner: None, builder: None }).await
+    run(CommandRun { tree, argv, environment, log, limit, cancel, owner: None, builder: None, view: None }).await
         .map(|exit| exit.code).map_err(|failure| failure.error)
 }
 
@@ -185,7 +188,7 @@ mod tests {
         let argv = vec!["/scripted/step".to_owned()];
         let environment = BTreeMap::new();
         scripted::run(Arc::new(Step(step)), CommandRun { tree, argv: &argv, environment: &environment, log, limit, cancel,
-            owner: None, builder: None }).await
+            owner: None, builder: None, view: None }).await
     }
 
     #[tokio::test]

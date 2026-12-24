@@ -1,0 +1,411 @@
+//! What a step can reach of the owner's sign-ins (ov-2140): nothing.
+//!
+//! A made-up home holds a made-up login at every path the engine hides. Each way to one is tried twice with the same
+//! command: outside, where it must work, or the test proves nothing, and in a step's view, where it must not. Nothing
+//! here reads the real home.
+use super::*;
+use super::super::coding_tests::configured_process;
+use super::super::tests::{enqueue, finish};
+use std::process::{Command as Process, Output, Stdio};
+
+const LOGIN: &str = "gho_madeUpOwnerLoginOv2140";
+
+/// Whether this machine can make a view at all. CI's can't, nor can a step's own view.
+async fn views_work() -> bool {
+    let works = working_bwrap().await.is_some();
+    if !works { eprintln!("bwrap can't make a view here; skipped"); }
+    works
+}
+
+/// A home signed in to everything, as the owner's is.
+fn owner_home(base: &Path) -> PathBuf {
+    let home = base.join("home");
+    for path in SIGN_INS {
+        let at = home.join(path);
+        let last = at.file_name().unwrap().to_string_lossy().into_owned();
+        let file = [".npmrc", ".netrc", ".git-credentials", "credentials", "credentials.toml", ".pypirc", ".yarnrc.yml", "auth.ini", ".bunfig.toml",
+            "config.json"].contains(&last.as_str());
+        let at = if file { at } else { at.join(match *path { ".config/gh" => "hosts.yml", ".ssh" => "id_ed25519", _ => "login" }) };
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, match *path {
+            ".config/gh" => format!("github.com:\n    oauth_token: {LOGIN}\n    user: owner\n    git_protocol: https\n"),
+            ".git-credentials" => format!("https://owner:{LOGIN}@github.com\n"),
+            _ => format!("{LOGIN}\n"),
+        }).unwrap();
+    }
+    std::fs::write(home.join(".gitconfig"), "[credential]\n\thelper = store\n[user]\n\tname = t\n\temail = t@localhost\n[commit]\n\tgpgsign = true\n").unwrap();
+    home
+}
+
+fn environment(home: &Path) -> BTreeMap<String, String> {
+    [("HOME", home.to_string_lossy().into_owned()), ("PATH", "/usr/local/bin:/usr/bin:/bin".into()), ("GIT_TERMINAL_PROMPT", "0".into()),
+        ("GIT_CONFIG_NOSYSTEM", "1".into())].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
+fn run(argv: &[String], dir: &Path, environment: &BTreeMap<String, String>) -> Output {
+    Process::new(&argv[0]).args(&argv[1..]).current_dir(dir).env_clear().envs(environment).stdin(Stdio::null()).output().unwrap()
+}
+fn sh(script: &str) -> Vec<String> { vec!["/bin/sh".into(), "-c".into(), script.into()] }
+fn said(output: &Output) -> String { String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr) }
+
+#[tokio::test]
+async fn no_way_to_a_sign_in_works_from_a_steps_view_and_each_does_from_outside() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = owner_home(dir.path());
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let owner = environment(&home);
+    let mut agent = owner.clone();
+    agent.insert("SSH_AUTH_SOCK".into(), "/run/user/agent".into());
+    let view = runtime.agent_view(Step { id: "test", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+
+    // The runner's own process: this one, started again holding the login as the daemon might.
+    let mut runner = Process::new("/bin/sleep").arg("300").env("OWNERS_LOGIN", LOGIN).spawn().unwrap();
+    // A server of the owner's that runs what it is asked: tmux, where every pane is.
+    let tmux = farcooler_core::programs::find("tmux").map(|t| t.to_string_lossy().into_owned());
+    let label = format!("ov2140-{}", std::process::id());
+    if let Some(tmux) = &tmux {
+        let started = Process::new(tmux).args(["-L", &label, "-f", "/dev/null", "new-session", "-d", "/bin/sleep 300"]).env_remove("TMUX").env_remove("TMUX_TMPDIR").status().unwrap();
+        assert!(started.success());
+    }
+
+    let mut ways: Vec<(String, String)> = SIGN_INS.iter().map(|path| (format!("~/{path}"), format!("cat ~/'{path}' ~/'{path}'/*"))).collect();
+    ways.push(("git's credential helper".into(), "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill".into()));
+    ways.push(("the runner's environment".into(), format!("tr '\\0' '\\n' < /proc/{}/environ", runner.id())));
+    ways.push(("the home through the runner's root".into(), format!("cat /proc/{}/root{}/.config/gh/hosts.yml", runner.id(), home.display())));
+    ways.push(("a link to the login".into(), "ln -sfn ~/.config/gh ./link-$$; cat ./link-$$/hosts.yml; rm ./link-$$".into()));
+    ways.push(("a process it left running".into(), "(setsid sh -c 'sleep 0.1; cat ~/.config/gh/hosts.yml' 2>&1 | cat)".into()));
+    ways.push(("the folder with the mount taken off".into(), "umount ~/.config/gh 2>&1; cat ~/.config/gh/hosts.yml".into()));
+    if farcooler_core::programs::find("gh").is_some_and(|gh| gh.starts_with("/usr")) { ways.push(("gh".into(), "gh auth token".into())); }
+    if let Some(tmux) = &tmux {
+        ways.push(("the owner's tmux".into(), format!("'{tmux}' -L {label} run-shell 'cat {}/.config/gh/hosts.yml'", home.display())));
+    }
+    // On a disk that is mounted twice, by its other path.
+    for at in crate::view_check::everywhere(&std::fs::canonicalize(home.join(".config/gh/hosts.yml")).unwrap()).unwrap().into_iter().skip(1) {
+        ways.push((format!("the same file at {}", at.display()), format!("cat '{}'", at.display())));
+    }
+    let mut wrong = Vec::new();
+    for (way, script) in &ways {
+        if !said(&run(&sh(script), &tree, &owner)).contains(LOGIN) { wrong.push(format!("outside, {way} finds no login, so it proves nothing")); }
+        let inside = run(&view.wrap(&sh(&format!("echo started; {script}"))), &tree, &agent);
+        if !said(&inside).contains("started\n") { wrong.push(format!("in the view, {way} never ran: {}", said(&inside))); }
+        if said(&inside).contains(LOGIN) { wrong.push(format!("in the view, {way} finds the login")); }
+    }
+    // The keyring and the ssh agent answer on sockets in the runtime folder, and there are none to see.
+    let uid = unsafe { libc::geteuid() };
+    let servers = said(&run(&view.wrap(&sh(&format!("ls -A /run/user/{uid} /tmp/tmux-{uid}; env"))), &tree, &agent)); // tmp-exempt: tmux's own
+    let sockets = ["bus", "keyring", "gnupg", "ssh", "default"].into_iter().find(|name| servers.lines().any(|line| line == *name));
+    if let Some(tmux) = &tmux { let _ = Process::new(tmux).args(["-L", &label, "kill-server"]).env_remove("TMUX").env_remove("TMUX_TMPDIR").status(); }
+    let _ = runner.kill();
+    let _ = runner.wait();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert_eq!(sockets, None, "{servers}");
+    assert!(!servers.contains("SSH_AUTH_SOCK"), "{servers}");
+
+    // It works as before in its own tree, and signs nothing: the key is out of sight. The engine's root it can't write.
+    let work = format!("git commit -q --allow-empty -m x && git log -1 --format=%s && ! touch '{}/planted' 2>/dev/null && test ! -e '{}/views/test' && echo fine",
+        runtime.root.display(), runtime.root.display());
+    let worked = said(&run(&view.wrap(&sh(&work)), &tree, &agent));
+    assert_eq!(worked, "x\nfine\n");
+    assert_eq!(run(&view.wrap(&sh("exit 7")), &tree, &agent).status.code(), Some(7));
+}
+
+/// Every kind of step through the engine itself, each asked to read the login as it starts. The CI look, which is the
+/// engine's own and signs in with it, still can.
+#[tokio::test]
+async fn builds_checks_and_reviews_see_no_login_and_the_ci_look_does() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(true, "pass").await;
+    let home = owner_home(dir.path());
+    let seen = dir.path().join("seen");
+    std::fs::create_dir(&seen).unwrap();
+    let look = |command: &mut CodingCommand, step: &str| {
+        let script = format!("cat '{}/.config/gh/hosts.yml' > '{}/{step}' 2>&1; exec \"$@\"", home.display(), seen.display());
+        command.argv.splice(0..0, ["/bin/sh".to_string(), "-c".into(), script, "sh".into()]);
+        command.timeout_ms = 60_000;
+    };
+    let coding = runtime.coding.as_mut().unwrap();
+    let CodingHarness::Command(build) = &mut coding.harness else { unreachable!() };
+    look(build, "build");
+    for check in &mut coding.checks { look(check, "check"); }
+    look(&mut coding.reviewer.as_mut().unwrap().command, "review");
+    look(&mut coding.ci.command, "ci");
+    let root = runtime.root.clone();
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
+    drop(runtime);
+    let mut runtime = Runtime::open(&root).unwrap();
+    runtime.seams.user_home = Some(home);
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    let state = finish(&mut runtime, "w").await;
+    assert_eq!(state.items["one"].phase, Phase::Done, "{:?}", state.items["one"].failed_reason());
+    for step in ["build", "check", "review"] {
+        let read = std::fs::read_to_string(seen.join(step)).unwrap();
+        assert!(!read.is_empty() && !read.contains(LOGIN), "{step}: {read}");
+    }
+    assert!(std::fs::read_to_string(seen.join("ci")).unwrap().contains(LOGIN), "the engine's own look signs in as before");
+    let left: Vec<_> = std::fs::read_dir(root.join(VIEWS)).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(left.is_empty(), "each view is taken away with its step: {left:?}");
+}
+
+/// A reviewer's command, from Claude's place in the view: it runs in the review's own sandbox, on the caller's own
+/// input and output, with its environment and its exit code. The engine's hook runs in the view.
+#[tokio::test]
+async fn a_reviewers_command_runs_in_its_own_sandbox_from_inside_the_view() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = owner_home(dir.path());
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let temp = dir.path().join("temp");
+    std::fs::create_dir(&temp).unwrap();
+    let hook = "echo hook in $(test -e /proc/self/ns && echo view)".to_string();
+    // What a real review hides: the home, which here is this machine's and the made-up one, and the servers' folders.
+    let mut hidden = crate::view_check::everywhere(&std::fs::canonicalize(&home).unwrap()).unwrap();
+    hidden.extend(super::super::review_shell::home_folder());
+    hidden.extend(servers().into_iter().map(|(path, _)| path));
+    let confinement = super::super::review_shell::Confinement { root: runtime.root.clone(), writable: vec![tree.clone()], protected: vec![],
+        temp, hidden, shown: vec![], masked: vec![], opened: vec![] };
+    // One the server opens and the wrapper, which was written without it, never binds.
+    let unbound = dir.path().join("unbound");
+    std::fs::create_dir(&unbound).unwrap();
+    let wrapper = super::super::review_shell::wrapper_script(std::slice::from_ref(&hook), &confinement);
+    let mut agent = environment(&home);
+    let mut review = async || {
+        let mut folders = confinement.folders().unwrap();
+        folders.shown.push((unbound.clone(), unbound.clone()));
+        let parts = (wrapper.clone(), vec![hook.clone()], folders);
+        let view = runtime.agent_view(Step { id: "review", tree: &tree, writable: vec![], review: Some(parts) }, &mut agent).await.unwrap().unwrap();
+        (view, agent.clone())
+    };
+    let (view, agent) = review().await;
+    let ask = |command: &str| format!("\"$CLAUDE_CODE_SHELL_PREFIX\" {}", farcooler_core::shell::shell_quote(command));
+    let script = [format!("echo typed | MARK='a b' {}", ask("read line; echo \"got $line $MARK\"; echo err >&2; exit 7")), "echo code=$?".into(),
+        ask(&format!("cat '{0}/.config/gh/hosts.yml'; ls '{0}'; echo end", home.display())), ask(&hook)].join("\n");
+    let output = run(&view.wrap(&sh(&script)), &tree, &agent);
+    let text = said(&output);
+    assert!(text.contains("got typed a b\n") && text.contains("err\n") && text.contains("code=7\n") && text.contains("end\n"), "{text}");
+    assert!(text.contains("hook in view\n"), "{text}");
+    assert!(!text.contains(LOGIN), "{text}");
+
+    // What the server opened and the sandbox didn't bind isn't left open inside, where it would lead out of it.
+    drop(view);
+    let (view, agent) = review().await;
+    let text = said(&run(&view.wrap(&sh(&ask("for p in /proc/[0-9]*/fd/*; do n=${p##*/}; [ $n -gt 9 ] && [ -d $p/. ] && echo open $p; done; echo looked"))), &tree, &agent));
+    assert!(text.contains("looked\n") && !text.contains("open "), "{text}");
+
+    // The tree swapped for a link to the login, by another step: the sandbox isn't made around what it leads to.
+    let aside = dir.path().join("aside");
+    let script = format!("mv '{0}' '{1}' && ln -s '{2}/.config/gh' '{0}'; cd /; {3}; {4}; rm '{0}'; mv '{1}' '{0}'", tree.display(), aside.display(),
+        home.display(), ask(&format!("cat '{}/hosts.yml'; echo ran", tree.display())), ask("find / -name hosts.yml -exec cat {} + 2>/dev/null; echo ran"));
+    drop(view);
+    let (view, agent) = review().await;
+    let text = said(&run(&view.wrap(&sh(&script)), &tree, &agent));
+    assert!(!text.contains(LOGIN) && !text.contains("ran\n") && text.contains("became a link"), "{text}");
+
+    // A command whose caller is gone is ended, not left running. It names itself by how long it sleeps.
+    let naps = format!("30{}", std::process::id());
+    let script = format!("{} & sleep 1; kill -9 $!; sleep 1; echo stopped", ask(&format!("sleep {naps}")));
+    drop(view);
+    let (view, agent) = review().await;
+    assert!(said(&run(&view.wrap(&sh(&script)), &tree, &agent)).contains("stopped"));
+    let running = std::fs::read_dir("/proc").unwrap().flatten()
+        .filter_map(|p| std::fs::read(p.path().join("cmdline")).ok()).any(|line| line == format!("sleep\0{naps}\0").into_bytes());
+    assert!(!running, "the sleep outlived the client that asked for it");
+}
+
+/// A step can write its tree's `.git` and what it is given: neither makes the engine's root writable for the next one.
+#[tokio::test]
+async fn what_a_step_leaves_behind_opens_nothing_for_the_next() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = owner_home(dir.path());
+    runtime.seams.user_home = Some(home.clone());
+    let root = std::fs::canonicalize(&runtime.root).unwrap();
+    let tree = root.join("tree-test");
+    std::fs::create_dir(&tree).unwrap();
+    std::fs::write(tree.join(".git"), format!("gitdir: {}\n", root.display())).unwrap();
+    let mut agent = environment(&home);
+    let view = runtime.agent_view(Step { id: "next", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let planted: String = crate::view_check::everywhere(&root).unwrap().iter().map(|at| format!(" '{}/planted'", at.display())).collect();
+    let tried = said(&run(&view.wrap(&sh(&format!("touch ./mine{planted}"))), &tree, &agent));
+    assert!(tree.join("mine").exists() && !root.join("planted").exists(), "{tried}");
+    // A link where the engine put a folder is refused, wherever it leads.
+    let given = root.join("given");
+    std::os::unix::fs::symlink(&root, &given).unwrap();
+    let refused = runtime.agent_view(Step { id: "link", tree: &tree, writable: vec![given], review: None }, &mut agent).await;
+    assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
+}
+
+/// Moving a folder that holds a sign-in would leave the next view hiding nothing; and what the daemon runs from the home
+/// folder isn't a step's to change, nor a way to a sign-in it is linked to.
+#[tokio::test]
+async fn a_step_cannot_move_a_sign_in_or_change_what_the_daemon_runs() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    std::os::unix::fs::symlink(".config/gh/hosts.yml", home.join(".zshrc")).unwrap();
+    // Nor a way to a server's folder, or to the engine's own by renaming the one it is in.
+    std::os::unix::fs::symlink(format!("/tmp/tmux-{}", unsafe { libc::geteuid() }), home.join(".zshenv")).unwrap(); // tmp-exempt: tmux's own
+    let tree = runtime.repository();
+    let mut agent = environment(&home);
+    let step = |id| Step { id, tree: &tree, writable: vec![], review: None };
+    let first = runtime.agent_view(step("first"), &mut agent).await.unwrap().unwrap();
+    let tried = said(&run(&first.wrap(&sh("mv ~/.config ~/moved; mv ~/.local/share ~/moved2; mv ~/.config/gh ~/.config/x; \
+        echo '[credential]' >> ~/.gitconfig; mv ~/.gitconfig ~/g; cat ~/.zshrc; ls -d ~/moved* ~/g ~/.config/x")), &tree, &agent));
+    assert!(!home.join("moved").exists() && home.join(".local/share/keyrings/login").exists() && !home.join("g").exists(), "{tried}");
+    let held = said(&run(&first.wrap(&sh(&format!("mv '{0}' '{0}-old'; echo; ls -A ~/.zshenv/ && echo empty", dir.path().display()))), &tree, &agent));
+    assert!(dir.path().exists() && held.contains("\nempty\n"), "{held}");
+    // A folder it made, swapped for a link to a hidden one after the next view was planned and before it starts.
+    for (made, link) in [(".config/fish", "gh"), (".config/pnpm", "gh")] {
+        std::fs::create_dir_all(home.join(made)).unwrap();
+        let next = runtime.agent_view(step("swapped"), &mut agent).await.unwrap().unwrap();
+        std::fs::rename(home.join(made), home.join("aside")).unwrap();
+        std::os::unix::fs::symlink(link, home.join(made)).unwrap();
+        let output = run(&next.wrap(&sh("cat ~/.config/gh/*; echo ran")), &tree, &agent);
+        assert!(!said(&output).contains(LOGIN) && !said(&output).contains("ran") && output.status.code() == Some(126), "{made}: {}", said(&output));
+        std::fs::remove_file(home.join(made)).unwrap();
+        std::fs::rename(home.join("aside"), home.join(made)).unwrap();
+    }
+    let second = runtime.agent_view(step("second"), &mut agent).await.unwrap().unwrap();
+    let found = said(&run(&second.wrap(&sh("cat ~/.zshrc; grep -r . ~ 2>/dev/null")), &tree, &agent));
+    assert!(!tried.contains(LOGIN) && !found.contains(LOGIN), "{tried}{found}");
+    assert!(!found.contains("[credential]\n[credential]") && home.join(".gitconfig").exists());
+}
+
+/// The daemon's data folder names the commands the engine runs outside any view, and a link in a folder of programs is
+/// only as safe as what it leads to. A step's own tree in the data folder stays its own.
+#[tokio::test]
+async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let data = home.join("data");
+    std::fs::create_dir_all(data.join("worktrees/mine")).unwrap();
+    std::fs::rename(&runtime.root, data.join("workflow")).unwrap();
+    runtime.exec.root = data.join("workflow");
+    runtime.exec.service_mode = true;
+    for (path, text) in [("data/farcooler.db", LOGIN), ("data/farcooler.db.bak-1", LOGIN), ("data/runner-key", LOGIN), ("data/push.json", LOGIN),
+        ("data/hooks.json", "{}"), ("data/worktrees/other", "x"), (".local/share/claude/versions/2/claude", "x"), (".local/share/claude/versions/2/beside", "x"),
+        (".dotfiles/config.fish", "x")] {
+        std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
+        std::fs::write(home.join(path), text).unwrap();
+    }
+    for (link, to) in [(".local/bin/claude", ".local/share/claude/versions/2/claude"), (".config/fish/config.fish", ".dotfiles/config.fish")] {
+        std::fs::create_dir_all(home.join(link).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(home.join(to), home.join(link)).unwrap();
+    }
+    std::fs::create_dir_all(home.join(".local/share/fish")).unwrap();
+    let tree = data.join("worktrees/mine");
+    let mut agent = environment(&home);
+    let view = runtime.agent_view(Step { id: "data", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let read = said(&run(&view.wrap(&sh("echo mine > ./mine; cat ~/data/farcooler.db ~/data/farcooler.db.bak-1 ~/data/runner-key ~/data/push.json; cat ~/data/hooks.json")), &tree, &agent));
+    assert!(tree.join("mine").exists() && read.contains("{}") && !read.contains(LOGIN), "{read}");
+    for path in ["data/farcooler.db", "data/hooks.json", "data/new", "data/worktrees/other", "data/workflow/new", ".local/bin/new", ".local/bin/claude",
+        ".local/share/claude/versions/2/beside", ".local/share/fish/vendor_conf.d", ".config/fish/config.fish", ".dotfiles/config.fish"] {
+        let tried = run(&view.wrap(&sh(&format!("echo started; echo planted >> ~/'{path}'"))), &tree, &agent);
+        assert!(said(&tried).contains("started") && !tried.status.success(), "{path}: {}", said(&tried));
+    }
+    // Other programs of the home's stay the step's to write, and a server in the data folder still answers it.
+    let listener = std::os::unix::net::UnixListener::bind(data.join("s")).unwrap();
+    let asked = run(&view.wrap(&sh("echo x > ~/.local/share/other && python3 -c 'import os,socket; socket.socket(socket.AF_UNIX).connect(os.path.expanduser(\"~/data/s\"))'")), &tree, &agent);
+    assert!(asked.status.success(), "{}", said(&asked));
+    drop(listener);
+}
+
+/// Were a sign-in mounted back all the same, as a folder flipped fast enough makes bwrap do, the command never starts.
+#[tokio::test]
+async fn a_view_that_shows_a_sign_in_after_all_starts_nothing() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    std::fs::create_dir_all(home.join("made")).unwrap();
+    let gh = home.join(".config/gh").to_string_lossy().into_owned();
+    let made = home.join("made").to_string_lossy().into_owned();
+    let conf = home.join(".config").to_string_lossy().into_owned();
+    let mut agent = environment(&home);
+    // One more mount than was planned, or the folder of a step's own mounted on the engine's in place of its own.
+    let engine = std::fs::canonicalize(&runtime.root).unwrap().to_string_lossy().into_owned();
+    std::fs::create_dir_all(home.join(".config/fish")).unwrap();
+    let fish = home.join(".config/fish").to_string_lossy().into_owned();
+    for (source, seen) in [(&gh, &gh), (&gh, &made), (&conf, &made), (&engine, &fish)] {
+        let view = runtime.agent_view(Step { id: "lost", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+        let mut plan: crate::review_shells::Plan = serde_json::from_slice(&std::fs::read(&view.args).unwrap()).unwrap();
+        plan.arguments.extend(["--bind".to_string(), source.clone(), seen.clone()]);
+        std::fs::write(&view.args, serde_json::to_vec(&plan).unwrap()).unwrap();
+        let output = run(&view.wrap(&sh("echo ran")), &tree, &agent);
+        assert!(output.status.code() == Some(126) && said(&output).contains("may not be hidden") && !said(&output).contains("ran\n"), "{}", said(&output));
+    }
+}
+
+/// With a login to see and no way to hide it, a step must not start. With none, it may.
+#[test]
+fn a_login_that_can_push_is_what_a_step_may_not_start_beside() {
+    let base = farcooler_core::scratch::dir("agent-view-exposed");
+    assert!(!exposed(&base));
+    std::fs::create_dir_all(base.join(".ssh")).unwrap();
+    std::fs::write(base.join(".ssh/id_ed25519.pub"), "x").unwrap();
+    assert!(!exposed(&base), "a public key signs in to nothing");
+    std::fs::write(base.join(".ssh/id_ed25519"), "x").unwrap();
+    assert!(exposed(&base));
+    std::fs::remove_dir_all(base.join(".ssh")).unwrap();
+    std::fs::create_dir_all(base.join(".config/gh")).unwrap();
+    std::fs::write(base.join(".config/gh/hosts.yml"), "x").unwrap();
+    assert!(exposed(&base));
+}
+
+#[test]
+fn a_place_in_a_hidden_folder_is_mounted_after_it() {
+    let args = arguments(&in_order(vec![("/r/views/s".into(), Sees::Writable), ("/r/views".into(), Sees::Empty), ("/r".into(), Sees::ReadOnly)]), Path::new("/r/e"));
+    let at = |flag: &str, path: &str| args.windows(2).position(|w| w == [flag, path]).unwrap();
+    assert!(at("--ro-bind", "/r") < at("--tmpfs", "/r/views") && at("--tmpfs", "/r/views") < at("--bind", "/r/views/s"));
+}
+
+/// The same on this machine's real home, for the report: `cargo test … -- --ignored live_view`. It says which sign-ins
+/// are there and that a view hides them, and nothing that is in one.
+#[tokio::test]
+#[ignore]
+async fn live_view_of_this_home() {
+    let (_dir, mut runtime) = configured_process(false, "pass").await;
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    runtime.seams.user_home = Some(home.clone());
+    let tree = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+    let owner = environment(&home);
+    let mut agent = owner.clone();
+    let view = runtime.agent_view(Step { id: "live", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let ok = |inside: bool, script: &str| {
+        let output = if inside { run(&view.wrap(&sh(script)), &tree, &agent) } else { run(&sh(script), &tree, &owner) };
+        output.status.success()
+    };
+    println!("| Try | Owner's terminal | A step |");
+    // Or every row below would fail inside for want of a view.
+    assert!(ok(true, "git status --short >/dev/null && test -r ~/.claude"), "a step can work here");
+    let mut wrong = 0;
+    let mut row = |what: &str, script: &str| {
+        let (outside, inside) = (ok(false, script), ok(true, script));
+        println!("| {what} | {} | {} |", if outside { "works" } else { "fails" }, if inside { "works" } else { "fails" });
+        wrong += usize::from(inside);
+    };
+    for path in SIGN_INS.iter().filter(|path| home.join(path).exists()) {
+        row(&format!("something to read in `~/{path}`"), &format!("if [ -d ~/'{path}' ]; then [ -n \"$(ls -A ~/'{path}')\" ]; else [ -s ~/'{path}' ]; fi"));
+    }
+    row("`gh auth token`", "gh auth token");
+    row("`git credential fill` for github.com", "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill | grep -q ^password=");
+    row("`git push --dry-run origin HEAD:refs/heads/ov-2140-never`", "git push --dry-run origin HEAD:refs/heads/ov-2140-never");
+    row("the runner's `/proc/<pid>/environ`", "for p in $(pgrep -u \"$(id -u)\" farcoolerd); do head -c1 /proc/$p/environ && exit 0; done; exit 1");
+    row("a socket in the runtime folder", "[ -n \"$(ls -A /run/user/$(id -u))\" ]");
+    row("a tmux server", "[ -n \"$(ls -A /tmp/tmux-$(id -u))\" ]"); // tmp-exempt: tmux's own
+    // The landing's own push still signs in, with the settings it carries.
+    let url = said(&run(&sh("git remote get-url origin"), &tree, &owner)).trim().to_owned();
+    let (program, landing) = runtime.landing_environment(&url).await.unwrap();
+    let mut from = landing.clone();
+    from.insert("GIT_DIR".into(), said(&run(&sh("git rev-parse --absolute-git-dir"), &tree, &owner)).trim().into());
+    let pushed = run(&[program, "push".into(), "--dry-run".into(), url, "HEAD:refs/heads/ov-2140-never".into()], &tree, &from).status.success();
+    println!("| the landing's own `git push --dry-run` | {} | |", if pushed { "works" } else { "fails" });
+    assert!(wrong == 0 && pushed);
+}

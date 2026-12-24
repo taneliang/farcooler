@@ -91,14 +91,30 @@ fn commands_beside(table: &str, leader: i32) -> Option<(i32, Vec<Command>)> {
     let hold = rows.iter().find(|(_, command)| command.pid == leader)?.0;
     // Not under init: that would be everything on the machine.
     if hold <= 1 { return None; }
+    let agent = agent_layers(&rows, leader);
     let (mut found, mut parents) = (Vec::new(), vec![hold]);
     while let Some(above) = parents.pop() {
         for (_, command) in rows.iter().filter(|(parent, _)| *parent == above) {
             parents.push(command.pid);
-            if command.pid != leader { found.push(command.clone()); }
+            if !agent.contains(&command.pid) { found.push(command.clone()); }
         }
     }
     Some((hold, found))
+}
+
+/// The agent, with what its view puts in front of it (`agent_view`, ov-2140): the server of a review's commands, then
+/// `bwrap`, then the agent. Without a view, the leader is the agent.
+fn agent_layers(rows: &[(i32, Command)], leader: i32) -> Vec<i32> {
+    let is_view = |command: &Command| command.args.split(' ').next().is_some_and(|program| program.ends_with("/bwrap"))
+        && command.args.contains(" --args ");
+    let mut layers = vec![leader];
+    while let Some((_, at)) = rows.iter().find(|(_, command)| Some(&command.pid) == layers.last()) {
+        let serves = at.args.contains(&format!(" {} ", crate::review_shells::SERVE));
+        if layers.len() > 3 || !serves && !is_view(at) { break; }
+        let Some((_, below)) = rows.iter().find(|(parent, below)| *parent == at.pid && (!serves || is_view(below))) else { break };
+        layers.push(below.pid);
+    }
+    layers
 }
 
 /// Why the step ended, for the ticket.

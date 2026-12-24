@@ -20,9 +20,8 @@
 //! - git's ssh uses no ssh config, no agent and no key file, so a push to an `ssh://` or `git@` origin fails at
 //!   sign-in too.
 //!
-//! This scopes the environment the engine hands an agent; it is not a wall. The agent still runs as the owner
-//! and can read `~/.config/gh/hosts.yml` or `~/.ssh` itself. Taking that away needs the agent under another
-//! account or an OS sandbox (the report for ov-1943 says so); the ticket forbids touching those files.
+//! This scopes the environment the engine hands an agent; it is not a wall. The wall is the view the agent's
+//! processes run in, where `~/.config/gh` and the owner's other sign-ins are empty (`agent_view`, ov-2140).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -73,10 +72,16 @@ pub(in crate::workflow_runtime) fn scope(environment: &mut BTreeMap<String, Stri
     if let (true, Some(gh)) = (holds_token, gh) {
         pins.push(("credential.helper".into(), format!("!'{}' auth git-credential", gh.display())));
     }
+    let pins: Vec<(&str, &str)> = pins.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
+    pin_git(environment, &pins);
+}
+
+/// Add git configuration to `environment`, after what is pinned there already. It outranks every config file.
+pub(in crate::workflow_runtime) fn pin_git(environment: &mut BTreeMap<String, String>, pins: &[(&str, &str)]) {
     let count: usize = environment.get("GIT_CONFIG_COUNT").and_then(|c| c.parse().ok()).unwrap_or(0);
     for (i, (key, value)) in pins.iter().enumerate() {
-        environment.insert(format!("GIT_CONFIG_KEY_{}", count + i), key.clone());
-        environment.insert(format!("GIT_CONFIG_VALUE_{}", count + i), value.clone());
+        environment.insert(format!("GIT_CONFIG_KEY_{}", count + i), (*key).into());
+        environment.insert(format!("GIT_CONFIG_VALUE_{}", count + i), (*value).into());
     }
     environment.insert("GIT_CONFIG_COUNT".into(), (count + pins.len()).to_string());
 }

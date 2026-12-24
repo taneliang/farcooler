@@ -160,7 +160,11 @@ impl Exec {
             let log = self.seeds_dir().join(format!("{commit}.log"));
             let _ = std::fs::remove_file(&log);
             let (_keep, cancel) = tokio::sync::watch::channel(false);
-            let exit = crate::effect_runner::owned_yielding(&checkout, &command.argv, &environment, &log, Duration::from_millis(command.timeout_ms),
+            // It builds what agents landed, which sees none of the owner's sign-ins (ov-2140).
+            let view = self.agent_view(super::agent_view::Step { id: commit, tree: &checkout, writable: vec![partial.clone()], review: None },
+                &mut environment).await?;
+            let argv = view.as_ref().map_or_else(|| command.argv.clone(), |view| view.wrap(&command.argv));
+            let exit = crate::effect_runner::owned_yielding(&checkout, &argv, &environment, &log, Duration::from_millis(command.timeout_ms),
                 cancel, None, Some(self.yielding.unassigned())).await.map_err(|failure| Error::Io(failure.error))?;
             if exit.code != Some(0) {
                 let status = exit.code.map_or_else(|| "ended without an exit code".to_string(),

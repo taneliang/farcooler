@@ -21,7 +21,8 @@ async fn ov_1308_codex_long_ticket_starts_with_bounded_window_command() {
     std::fs::write(&stand_in, r#"#!/usr/bin/python3
 import json, os, pathlib, sys
 assert sys.argv[1] == 'codex', sys.argv
-assert os.getpid() == os.getpgrp(), 'the agent replaced its launch shells'
+parent = open('/proc/%d/comm' % os.getppid()).read().strip() if os.path.isdir('/proc/self') else ''
+assert os.getpid() == os.getpgrp() or parent == 'bwrap', 'the agent replaced its launch shells'
 assert 'TEST_LAUNCHED_PROMPT' not in os.environ
 assert 'TEST_LAUNCHED_PROMPT_FILE' not in os.environ
 pathlib.Path(__file__).with_name('received.json').write_text(json.dumps(sys.argv[2:]))

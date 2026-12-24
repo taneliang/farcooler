@@ -28,14 +28,16 @@ async fn remote_at(mode: &str, github: Option<(&str, &str)>) -> Remote {
     let bare = dir.path().join("private-remote.git").canonicalize().unwrap();
     let home = dir.path().join("home"); std::fs::create_dir(&home).unwrap();
     let calls = dir.path().join("ssh-calls");
-    let ssh = dir.path().join("ssh");
+    std::fs::create_dir(home.join(".ssh")).unwrap();
+    let ssh = home.join(".ssh/ssh");
     let mut script = SSH.to_string();
     if let Some((_, path)) = github {
         script = script.replace("exec /usr/bin/env", &format!("last=$(printf '%s' \"$last\" | sed \"s#'{path}'#'{}'#\")\nexec /usr/bin/env", bare.display()));
     }
     std::fs::write(&ssh, script.replace("$CALLS_FILE", &calls.to_string_lossy()).replace("$REFUSE_FILE", &dir.path().join("refuse").to_string_lossy())).unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    // The runner user's own global config: their ssh command is theirs to choose.
+    // The runner user's own global config: their ssh command is theirs to choose, in the folder no
+    // agent sees (ov-2140).
     std::fs::write(home.join(".gitconfig"), format!("[core]\n\tsshCommand = {}\n", ssh.display())).unwrap();
     let root = runtime.root.clone();
     let mut config = runtime.coding.clone().unwrap();
@@ -563,7 +565,7 @@ async fn a_read_of_the_remote_does_not_need_the_ref_another_read_holds() {
 async fn a_remote_that_hangs_is_given_up_on_at_start_well_inside_the_dispatch_lease() {
     let r = remote("pass").await;
     // The stand-in ssh sleeps instead of answering.
-    let ssh = r._dir.path().join("ssh");
+    let ssh = r._dir.path().join("home/.ssh/ssh");
     let script = std::fs::read_to_string(&ssh).unwrap().replace("exec /usr/bin/env", "exec sleep 600 #");
     std::fs::write(&ssh, script).unwrap();
     let log = r.runtime.root.join("receipts").join("hang.output");
@@ -589,7 +591,7 @@ fn slow_pack(r: &Remote, seconds: u64) {
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     let global = r._dir.path().join("remote-global.gitconfig");
     std::fs::write(&global, format!("[uploadpack]\n\tpackObjectsHook = {}\n", hook.display())).unwrap();
-    let ssh = r._dir.path().join("ssh");
+    let ssh = r._dir.path().join("home/.ssh/ssh");
     let script = std::fs::read_to_string(&ssh).unwrap().replace("-i PATH=", &format!("-i GIT_CONFIG_GLOBAL={} PATH=", global.display()));
     std::fs::write(&ssh, script).unwrap();
 }
@@ -932,7 +934,7 @@ async fn an_absent_candidate_does_not_settle_an_unacknowledged_network_send() {
 #[tokio::test]
 async fn a_review_base_read_the_remote_answered_is_kept_when_a_helper_outlives_git() {
     let r = remote("pass").await;
-    let ssh = r._dir.path().join("ssh");
+    let ssh = r._dir.path().join("home/.ssh/ssh");
     let helper = "/usr/bin/python3 -c 'import os,time\nif os.fork()==0: os._exit(0)\nos.setpgid(0,0); time.sleep(3)' \
         </dev/null >/dev/null 2>&1 &\nexec /usr/bin/env";
     let script = std::fs::read_to_string(&ssh).unwrap().replace("exec /usr/bin/env", helper);
@@ -984,7 +986,7 @@ async fn until_review(runtime: &mut Runtime, definition: &Definition) {
 }
 /// Make the stand-in ssh fail its next `times` calls as a dropped connection does.
 fn drop_next(r: &Remote, times: u32) {
-    let (ssh, left) = (r._dir.path().join("ssh"), r._dir.path().join("drops"));
+    let (ssh, left) = (r._dir.path().join("home/.ssh/ssh"), r._dir.path().join("drops"));
     std::fs::write(&left, times.to_string()).unwrap();
     let script = std::fs::read_to_string(&ssh).unwrap().replace("exec /usr/bin/env", &format!(
         "left=$(cat '{0}')\nif [ \"$left\" -gt 0 ]; then echo $((left - 1)) > '{0}'; echo 'kex_exchange_identification: Connection reset by peer' >&2; exit 255; fi\nexec /usr/bin/env", left.display()));
@@ -1047,4 +1049,55 @@ async fn a_review_stopped_while_its_base_is_unread_is_interrupted_not_uncertain(
     assert_eq!(outcome.unwrap(), Outcome::Interrupted);
     assert_eq!(r.runtime.reconcile_coding(&binding).await.unwrap(), Outcome::Interrupted, "a crash leaves the same evidence");
     assert!(!r._dir.path().join("reviewed").exists(), "nothing was launched");
+}
+
+/// What a landing takes from the owner's global git config names no program an agent could have put there, sends the login
+/// to no other server and writes it nowhere (ov-2140).
+#[test]
+fn a_landing_carries_only_settings_no_agent_can_turn_on_it() {
+    use super::coding_landing::carried;
+    // `/tmp/linked/gh` stands for an agent's link to the system's own.
+    let trusted = |path: &Path| if path == Path::new("/tmp/linked/gh") { Some("/usr/bin/gh".into()) } // tmp-exempt: only a name
+        else { (path.starts_with("/usr") || path.starts_with("/etc")).then(|| path.to_path_buf()) };
+    let one = |key: &str, value: &str| carried([(key, value)].into_iter(), Path::new("/home/o"), &trusted).map(|mut kept| kept.pop().map(|(_, v)| v));
+    const HELPER: &str = "credential.https://github.com.helper";
+    for (key, value, carried) in [("credential.helper", "", ""), (HELPER, "!/usr/bin/gh auth git-credential", "!/usr/bin/gh auth git-credential"),
+        (HELPER, "!gh auth git-credential", "!/usr/bin/gh auth git-credential"), (HELPER, "!'/usr/bin/gh' auth git-credential", "!/usr/bin/gh auth git-credential"),
+        (HELPER, "!/tmp/linked/gh auth git-credential", "!/usr/bin/gh auth git-credential"),
+        ("core.sshcommand", "ssh -i ~/.ssh/id_work -o IdentitiesOnly=yes", "ssh -i ~/.ssh/id_work -o IdentitiesOnly=yes"),
+        ("http.proxy", "http://proxy:3128", "http://proxy:3128"), ("http.sslcainfo", "/etc/ssl/corp.pem", "/etc/ssl/corp.pem"),
+        ("credential.https://github.com.username", "o", "o")] {
+        assert_eq!(one(key, value).unwrap().as_deref(), Some(carried), "{key}={value}");
+    }
+    for (key, value) in [("credential.helper", "!sh -c evil"), ("credential.helper", "/home/o/evil"), ("credential.helper", "evil"),
+        (HELPER, "!/tmp/x/gh auth git-credential"), (HELPER, "!/usr/bin/x;/gh auth git-credential"), ("core.sshcommand", "/home/o/.ssh/evil"),
+        ("core.sshcommand", "ssh -o ProxyCommand=evil"), ("core.sshcommand", "ssh -i ~/.ssh/k;evil"), ("core.sshcommand", "ssh -F /tmp/x"),
+        ("http.sslcainfo", "/tmp/ca.pem"), ("http.https://github.com.sslcapath", "/home/o/ca"), ("http.extraheader", "Authorization: x"),
+        ("http.proxy", "http://u:p@proxy")] {
+        assert!(one(key, value).is_err(), "{key}={value}");
+    }
+    for key in ["core.pager", "core.askpass", "core.gitproxy", "core.fsmonitor", "alias.push", "core.hookspath", "user.name", "http.sslverify",
+        "http.https://github.com.sslverify", "http.curloptresolve", "http.sslbackend", "http.proxysslcainfo", "credential.credentialstore"] {
+        assert_eq!(one(key, "00").unwrap(), None, "{key}");
+    }
+}
+
+/// A helper is asked for the login and never told it: `store` would write it to a file a running step can read.
+#[test]
+fn a_landings_helper_reads_a_login_and_writes_none() {
+    use super::coding_landing::carried;
+    let home = farcooler_core::scratch::dir("landing-helper");
+    std::fs::write(home.join(".git-credentials"), "https://o:made-up@example.invalid\n").unwrap();
+    let kept = carried([("credential.helper", "store")].into_iter(), &home, &|_| None).unwrap();
+    let ask = |what: &str, input: &str| {
+        use std::io::Write;
+        let mut child = std::process::Command::new("git").args(["-c", &format!("credential.helper={}", kept[0].1), "credential", what]).env_clear()
+            .env("HOME", &home).env("PATH", "/usr/bin:/bin").env("GIT_TERMINAL_PROMPT", "0").env("GIT_CONFIG_NOSYSTEM", "1").current_dir(&home)
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    };
+    assert!(ask("fill", "protocol=https\nhost=example.invalid\n\n").contains("password=made-up"));
+    ask("approve", "protocol=https\nhost=other.invalid\nusername=o\npassword=another\n\n");
+    assert!(!std::fs::read_to_string(home.join(".git-credentials")).unwrap().contains("another"));
 }

@@ -94,15 +94,31 @@ impl Exec {
     pub(in crate::workflow_runtime) fn review_shell(&self, binding: &Binding, settings: Option<&LaunchFile>, launch: bool) -> Result<PathBuf> {
         let path = wrapper_path(&self.root, binding);
         if launch {
-            let hooks = match settings {
-                Some(settings) => hook_commands(&serde_json::from_slice(&self.bytes(&settings.path)?)?),
-                None => Vec::new(),
-            };
-            let confinement = self.review_confinement(binding, settings.map(|s| s.path.as_path()), &hooks)?;
-            self.launch_file(&path, &wrapper_script(&hooks, &confinement))?;
+            self.launch_file(&path, &self.wrapper_for(binding, settings)?.0)?;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
         }
         Ok(path)
+    }
+
+    /// The wrapper's text, and the hooks it lets through.
+    fn wrapper_for(&self, binding: &Binding, settings: Option<&LaunchFile>) -> Result<(String, Vec<String>, crate::review_shells::Folders)> {
+        let hooks = match settings {
+            Some(settings) => hook_commands(&serde_json::from_slice(&self.bytes(&settings.path)?)?),
+            None => Vec::new(),
+        };
+        let confinement = self.review_confinement(binding, settings.map(|s| s.path.as_path()), &hooks)?;
+        let text = wrapper_script(&hooks, &confinement);
+        Ok((text, hooks, confinement.folders()?))
+    }
+
+    /// The same for the reviewer `binding` runs, made afresh: a view's copy is never read back from `receipts`, which
+    /// other steps' processes can write (ov-2140).
+    pub(in crate::workflow_runtime) fn review_shell_text(&self, binding: &Binding) -> Result<(String, Vec<String>, crate::review_shells::Folders)> {
+        let settings = match self.coding.as_ref().map(|coding| &coding.harness) {
+            Some(super::CodingHarness::Native { settings, .. }) => settings.as_ref(),
+            _ => None,
+        };
+        self.wrapper_for(binding, settings)
     }
 
     /// What a review's sandbox hides, lets it write, and must never let it write (round five).
@@ -127,7 +143,21 @@ impl Exec {
             shown = shown_folders(&user, &seen, &toolchain_folders(&home), git_folders(&self.tree(binding)));
             hidden.extend(user);
         }
-        Ok(Confinement { root, writable, protected, temp: review_temp(&scratch), hidden, shown })
+        // A shown folder may hold a sign-in, Cargo's or git's own, and that is empty inside. One that leads to a sign-in,
+        // or holds one by another path than its own, isn't shown at all (ov-2140).
+        let signs = home_folder().map(|home| super::agent_view::sign_ins(&home)).unwrap_or_default();
+        // Nor one that leads to a server's folder, such as tmux's, which would run a line outside.
+        let servers: Vec<PathBuf> = super::agent_view::servers().into_iter().map(|(path, _)| path).collect();
+        // Each is resolved here once, and the sandbox gets the place that was checked, whatever leads there later.
+        let engine: Vec<PathBuf> = [root.clone()].into_iter().chain(self.data_root()).collect();
+        let mut opened = Vec::new();
+        shown.retain(|shown| std::fs::canonicalize(shown).is_ok_and(|real| { let fine = !signs.iter().any(|sign|
+            real.starts_with(sign) || sign.starts_with(&real) && real != *shown)
+            && !servers.iter().chain(&engine).any(|kept| real.starts_with(kept) || kept.starts_with(&real));
+            if fine { opened.push((shown.clone(), real)); }
+            fine }));
+        let masked = signs.into_iter().filter(|sign| shown.iter().any(|shown| sign.starts_with(shown))).collect();
+        Ok(Confinement { root, writable, protected, temp: review_temp(&scratch), hidden, shown, masked, opened })
     }
 }
 
@@ -291,6 +321,32 @@ pub(in crate::workflow_runtime) fn review_temp(scratch: &Path) -> PathBuf { scra
 pub(in crate::workflow_runtime) struct Confinement {
     pub root: PathBuf, pub writable: Vec<PathBuf>, pub protected: Vec<String>, pub temp: PathBuf, pub hidden: Vec<PathBuf>,
     pub shown: Vec<PathBuf>,
+    /// The owner's sign-ins inside a shown folder, each empty inside (ov-2140).
+    pub masked: Vec<PathBuf>,
+    /// Where each of `shown` really is.
+    pub opened: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Confinement {
+    /// What a view's command server opens for the sandbox, each where it really is (`review_shells`, ov-2140).
+    pub(in crate::workflow_runtime) fn folders(&self) -> Result<crate::review_shells::Folders> {
+        let signs = home_folder().map(|home| super::agent_view::sign_ins(&home)).unwrap_or_default();
+        let real = |path: &PathBuf| std::fs::canonicalize(path).ok();
+        let writable: Vec<PathBuf> = self.writable.iter().filter_map(real).collect();
+        if writable.iter().any(|path| signs.iter().any(|sign| path.starts_with(sign) || sign.starts_with(path))) {
+            return Err(super::Error::Refused("a review's own folder leads to one of the owner's sign-ins"));
+        }
+        // Not made yet, or already there: under the scratch it is in, by name, so a link there is refused when opened.
+        let temp = self.temp.parent().and_then(|p| std::fs::canonicalize(p).ok()).zip(self.temp.file_name())
+            .map_or_else(|| self.temp.clone(), |(parent, name)| parent.join(name));
+        let claude = [home_folder().map(|home| home.join(".claude")), std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from)];
+        Ok(crate::review_shells::Folders { writable, temp,
+            // Where a disk mounted twice shows one again, `user_folders` hides that folder too, and it is checked.
+            hidden: signs.iter().chain(super::agent_view::servers().iter().map(|(path, _)| path))
+                .map(|path| crate::view_check::everywhere(path)).collect::<std::io::Result<Vec<_>>>()?.concat(),
+            shown: self.opened.clone(),
+            snapshots: claude.iter().flatten().filter_map(real).map(|path| path.join("shell-snapshots")).collect() })
+    }
 }
 
 /// The program each hook command runs: its first word, as the shell would split it.
@@ -370,11 +426,12 @@ pub(in crate::workflow_runtime) fn wrapper_script(hooks: &[String], confinement:
     let writable: Vec<String> = confinement.writable.iter().map(|p| p.display().to_string()).collect();
     let hidden: Vec<String> = confinement.hidden.iter().map(|p| p.display().to_string()).collect();
     let shown: Vec<String> = confinement.shown.iter().map(|p| p.display().to_string()).collect();
-    let (writable, protected, hidden, shown, unnamed) = match (lines(writable.iter().map(String::as_str)),
+    let masked: Vec<String> = confinement.masked.iter().map(|p| p.display().to_string()).collect();
+    let (writable, protected, hidden, shown, masked, unnamed) = match (lines(writable.iter().map(String::as_str)),
         lines(confinement.protected.iter().map(String::as_str)), lines(hidden.iter().map(String::as_str)),
-        lines(shown.iter().map(String::as_str))) {
-        (Some(writable), Some(protected), Some(hidden), Some(shown)) => (writable, protected, hidden, shown, ""),
-        _ => ("''".into(), "''".into(), "''".into(), "''".into(), "refuse \"a path it names holds a newline\"\n"),
+        lines(shown.iter().map(String::as_str)), lines(masked.iter().map(String::as_str))) {
+        (Some(writable), Some(protected), Some(hidden), Some(shown), Some(masked)) => (writable, protected, hidden, shown, masked, ""),
+        _ => ("''".into(), "''".into(), "''".into(), "''".into(), "''".into(), "refuse \"a path it names holds a newline\"\n"),
     };
     let confine = if cfg!(target_os = "macos") { MACOS_CONFINE } else { LINUX_CONFINE };
     // On macOS /tmp and $TMPDIR can't be made the command's own, so they stay writable, and the hooks' check counts them.
@@ -399,6 +456,7 @@ baked_writable={writable}
 baked_protected={protected}
 baked_hidden={hidden}
 baked_shown={shown}
+baked_masked={masked}
 real() {{ [ -d "$1" ] && (cd "$1" 2>/dev/null && pwd -P); }}
 # A path as the kernel finds it from its folder: the folder resolved, the last name as it is.
 placed() {{ d=$(real "$(dirname "$1")") || return 1; b=$(basename "$1"); [ "$d" = / ] && d=; printf '%s/%s' "$d" "$b"; }}
@@ -505,11 +563,22 @@ IFS=$old_ifs
 /// command could still reach by its path (read from `/proc/net/unix`: the user's tmux, the daemon, systemd, D-Bus,
 /// another agent) has `/dev/null` bound over it, so `connect` finds no socket; and the command gets a network
 /// namespace of its own, so it reaches no abstract socket and nothing listening on the host's loopback (round six).
-const LINUX_CONFINE: &str = r#"[ -r /proc/net/unix ] || refuse "it can't read /proc/net/unix to hide the sockets"
+///
+/// For a reviewer in a view, the folders come already open, as `<descriptor> <path>` lines (`review_shells`, ov-2140):
+/// the finished mounts are then checked inside, before the command (`FARCOOLER_REVIEW_CHECK`, `view_check`), since a
+/// folder other processes can write could turn into a link to the owner's sign-ins between any check here and
+/// bwrap's own look at its path. One that wasn't opened isn't bound.
+const LINUX_CONFINE: &str = r#"folders=${FARCOOLER_REVIEW_FOLDERS:-}
+check=${FARCOOLER_REVIEW_CHECK:-}
+unset FARCOOLER_REVIEW_FOLDERS FARCOOLER_REVIEW_CHECK
+[ -r /proc/net/unix ] || refuse "it can't read /proc/net/unix to hide the sockets"
 mounts=
 IFS=$nl
 for r in $hidden $temps; do mounts="$mounts$nl${#r} 1 $r"; done
 for s in $shown; do mounts="$mounts$nl${#s} 3 $s"; done
+for m in $baked_masked; do
+  if [ -d "$m" ]; then mounts="$mounts$nl${#m} 1 $m"; elif [ -e "$m" ]; then mounts="$mounts$nl${#m} 4 $m"; fi
+done
 for w in $writable; do
   mounts="$mounts$nl${#w} 2 $w"
   [ -d "$w" ] && [ -e "$w/.git" ] && mounts="$mounts$nl$((${#w} + 5)) 3 $w/.git"
@@ -544,9 +613,26 @@ while :; do
   attempt=$((attempt + 1))
   set -- --ro-bind / / --dev-bind /dev /dev --die-with-parent --new-session --unshare-pid --unshare-net --proc /proc
   IFS=$nl
+  used=
   for m in $mounts; do
     p=${m#* * }; k=${m#* }; k=${k%% *}
-    case "$k" in 1) set -- "$@" --tmpfs "$p" ;; 2) set -- "$@" --bind "$p" "$p" ;; *) set -- "$@" --ro-bind "$p" "$p" ;; esac
+    if [ -n "$folders" ] && { [ "$k" = 2 ] || [ "$k" = 3 ]; }; then
+      fd=
+      for e in $folders; do [ "${e#* }" = "$p" ] && fd=${e%% *}; done
+      if [ -z "$fd" ]; then
+        case "$k$p" in 2*|3*/.git) IFS=$old_ifs; refuse "$p isn't the folder the engine gave it" ;; esac
+        continue
+      fi
+      # bwrap closes a descriptor once it is bound, so each is bound once.
+      case "$nl$used$nl" in
+        *"$nl$k$fd$nl"*) continue ;;
+        *"$nl"[23]"$fd$nl"*) IFS=$old_ifs; refuse "$p is both writable and read-only" ;;
+      esac
+      used="$used$nl$k$fd"
+      if [ "$k" = 2 ]; then set -- "$@" --bind-fd "$fd" "$p"; else set -- "$@" --ro-bind-fd "$fd" "$p"; fi
+      continue
+    fi
+    case "$k" in 1) set -- "$@" --tmpfs "$p" ;; 2) set -- "$@" --bind "$p" "$p" ;; 4) set -- "$@" --ro-bind /dev/null "$p" ;; *) set -- "$@" --ro-bind "$p" "$p" ;; esac
   done
   sockets=$(sed -n 's|^[^ ]*: [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* \(/.*\)$|\1|p' /proc/net/unix | sort -u)
   for s in $sockets; do
@@ -556,7 +642,15 @@ while :; do
   for v in TMUX TMUX_PANE STY SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS XDG_RUNTIME_DIR; do
     set -- "$@" --unsetenv "$v"
   done
-  said=$(exec $tied bwrap "$@" -- /bin/bash -c "printf '\\n%s\\n' $started >&3; exec 3>&- 2>&4 4>&-
+  # A descriptor bwrap isn't told to bind would stay open inside, and lead out to every folder there is. So those go
+  # first: one whose folder went away since it was opened, say.
+  closing=: bound=none
+  IFS=$nl
+  for e in $folders; do
+    case "$nl$used$nl" in *"$nl"[23]"${e%% *}$nl"*) bound="$bound,${e%% *}" ;; *) closing="$closing; exec ${e%% *}>&-" ;; esac
+  done
+  IFS=$old_ifs
+  said=$(exec $tied /bin/bash -c "$closing"'; exec "$@"' bash bwrap "$@" -- ${check:+$check $bound --} /bin/bash -c "printf '\\n%s\\n' $started >&3; exec 3>&- 2>&4 4>&-
 $c" 4>&2 3>&1 2>&1 1>&6 6>&-)
   rc=$?
   case "$nl$said$nl" in
@@ -693,7 +787,7 @@ mod tests {
         }
 
         fn confinement(&self) -> Confinement {
-            Confinement { root: self.root.clone(), writable: vec![self.tree.clone()], temp: self.temp.clone(), hidden: Vec::new(), shown: Vec::new(),
+            Confinement { root: self.root.clone(), writable: vec![self.tree.clone()], temp: self.temp.clone(), hidden: Vec::new(), shown: Vec::new(), masked: Vec::new(), opened: Vec::new(),
                 protected: [self.settings.display().to_string()].into_iter().chain(hook_programs(std::slice::from_ref(&self.hook))).collect() }
         }
 
@@ -1242,7 +1336,7 @@ else: print('NEVER')""#,
             shown.extend(shown_folders(&user, &hidden, &toolchain_folders(&home), git_folders(&tree)));
             hidden.extend(user);
         }
-        let confinement = Confinement { root: PathBuf::from(var("PROOF_ROOT")), writable, protected, temp: PathBuf::from(var("PROOF_TEMP")), hidden, shown };
+        let confinement = Confinement { root: PathBuf::from(var("PROOF_ROOT")), writable, protected, temp: PathBuf::from(var("PROOF_TEMP")), hidden, shown, masked: Vec::new(), opened: Vec::new() };
         std::fs::write(var("PROOF_OUT"), wrapper_script(&hooks, &confinement)).unwrap();
         std::fs::set_permissions(var("PROOF_OUT"), std::fs::Permissions::from_mode(0o700)).unwrap();
     }

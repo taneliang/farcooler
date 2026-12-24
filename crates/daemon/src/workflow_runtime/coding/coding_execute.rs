@@ -540,9 +540,12 @@ impl Exec {
             }
             None => None,
         };
+        // Its processes see none of the owner's sign-ins (ov-2140). Kept until the step has ended.
+        let view = self.step_view(binding, &mut command.environment).await?;
         let mut timed_out = false;
         let exit = async {
             if self.is_native_agent(binding) {
+                if let Some(view) = &view { command.argv = view.wrap(&command.argv); }
                 return self.run_native(binding, &command, cancel).await;
             }
             let owner = matches!(binding.effect.kind,
@@ -553,7 +556,7 @@ impl Exec {
             let tree = self.tree(binding);
             let process = super::command_runner::run(super::command_runner::CommandRun { tree: &tree, argv: &command.argv,
                 environment: &command.environment, log: &log, limit: Duration::from_millis(command.timeout_ms), cancel,
-                owner: owner.as_deref(), builder });
+                owner: owner.as_deref(), builder, view: view.as_ref() });
             let logs = command.environment.get("FARCOOLER_LANE_GATE_LOG_DIR").filter(|_| landing_gate).map(Path::new);
             let exit = tokio::select! {
                 exit = process => exit,
@@ -823,6 +826,8 @@ impl Exec {
                     Err(error) => return Err(error),
                 };
                 // Nothing has launched: the build waits on the ticket, and the runner offers it again (ov-1516).
+                // Nor may anything launch that would see the owner's GitHub login (ov-2140).
+                if let Some(why) = self.view_refusal(kind).await? { return Ok(Outcome::SafeFailureBecause(why.into())); }
                 // Its target_cap_gb is set aside as the space is checked, so builds dispatched together see each other
                 // (ov-1776). Any return before the step runs gives it back.
                 let reserved = if matches!(kind, StageKind::Build) {
