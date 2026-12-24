@@ -946,10 +946,10 @@ impl LaunchAgent {
     }
 
     /// The domain the job is loaded in, of the login session's and the `user/<uid>` one.
-    fn loaded_in(&self) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    fn loaded_in(&self, run: runner_retire::Run) -> Result<Option<String>, Box<dyn std::error::Error>> {
         for domain in [session_domain(self.uid, "Aqua"), session_domain(self.uid, "Background")] {
             let job = format!("{domain}/{}", self.label);
-            let Some(info) = launch_info(&job)? else { continue };
+            let Some(info) = launch_info_by(run, &job)? else { continue };
             let path = info.lines().find_map(|line| line.trim_start().strip_prefix("path = ")).map(Path::new);
             let owns_job = path.is_some_and(|path| {
                 path == self.path || path.canonicalize().is_ok_and(|loaded| {
@@ -965,11 +965,11 @@ impl LaunchAgent {
     }
 
     fn is_loaded(&self) -> Result<bool, Box<dyn std::error::Error>> {
-        Ok(self.loaded_in()?.is_some())
+        Ok(self.loaded_in(&runner_retire::command)?.is_some())
     }
 
     fn bootout(&self) -> Fallible {
-        if let Some(domain) = self.loaded_in()? {
+        if let Some(domain) = self.loaded_in(&runner_retire::command)? {
             let job = format!("{domain}/{}", self.label);
             let output = Command::new("/bin/launchctl").args(["bootout", &job]).output()?;
             if !output.status.success() && self.is_loaded()? {
@@ -992,10 +992,10 @@ impl LaunchAgent {
     /// and the mark with it, was deleted (ov-1701).
     fn bootstrap_by(&self, run: runner_retire::Run) -> Fallible {
         runner_retire::launchctl_each(run, "enable", self.uid, self.label)?;
-        if !self.is_loaded()? {
+        if self.loaded_in(run)?.is_none() {
             let domain = self.domain()?;
             let output = run("/bin/launchctl", &["bootstrap", &domain, &self.path.to_string_lossy()])?;
-            if !output.status.success() && !self.is_loaded()? {
+            if !output.status.success() && self.loaded_in(run)?.is_none() {
                 success(output, &format!("register LaunchAgent {domain}/{}", self.label))?;
             }
         }
@@ -1073,7 +1073,15 @@ fn installed_version(current: &Path) -> Result<String, Box<dyn std::error::Error
 }
 
 fn launch_info(job: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
-    let output = Command::new("/bin/launchctl").args(["print", job]).output()?;
+    launch_info_by(&runner_retire::command, job)
+}
+
+/// What `launchctl print` says of a job or domain, or `None` when launchd has no such one. Any other failure is an
+/// error, "Operation not permitted" (exit 1) included, and stops the install: launchd gives it for a domain this
+/// account may not look at, so the job may be loaded there. An install asks only about its own account's domains,
+/// which it may look at.
+fn launch_info_by(run: runner_retire::Run, job: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    let output = run("/bin/launchctl", &["print", job])?;
     match output.status.code() {
         // launchctl reports a missing domain or service with these exit codes.
         Some(112 | 113) => Ok(None),

@@ -352,9 +352,10 @@ fn ov_1633_a_move_that_would_refuse_the_pinned_hooks_is_refused() {
 }
 
 /// The runner's job reaches the login keychain, where claude keeps its sign-in, whenever a job in the login session
-/// does: under a job that can't, every agent the runner starts is "Not logged in" (ov-1640, ov-1641). Live: it loads
-/// a transient job in the session the installed plist names. Without a login session, or with a keychain that even
-/// the login session can't read, there's nothing to compare, and it passes.
+/// does: under a job that can't, every agent the runner starts is "Not logged in" (ov-1640, ov-1641). A live Mac test,
+/// the only one here that runs the real launchctl: it loads a transient job in the session the installed plist names.
+/// Without a login session, or with a keychain that even the login session can't read, there's nothing to compare, and
+/// it passes.
 #[test]
 fn ov_1641_the_runners_job_reaches_the_login_keychain() {
     // SAFETY: geteuid has no preconditions.
@@ -558,25 +559,56 @@ async fn ov_1682_the_dry_run_reports_an_accepted_workflow_command() {
 }
 
 /// `runner retire` leaves the job turned off in launchd after the retired runner's data is deleted, and launchd refuses
-/// to load a job that's off, so an install turns it on first.
+/// to load a job that's off, so an install turns it on first. The stand-in answers every launchctl call, `print`
+/// included: what the real one says of another account's domain differs between Macs (ov-2129).
 #[test]
 fn ov_1701_an_install_turns_a_retired_runners_job_back_on_before_loading_it() {
-    use std::os::unix::process::ExitStatusExt;
     let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().to_owned();
-    // uid 999 has no jobs, so the real launchctl finds none loaded.
-    let install = Install { root: install_root(&home), home, uid: 999 };
+    let (install, job) = written_job(dir.path());
+    let (on, loaded) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+    job.bootstrap_by(&|program: &str, args: &[&str]| {
+        assert_eq!(program, "/bin/launchctl");
+        Ok(match args[0] {
+            "enable" => {
+                assert!(args[1].ends_with(&format!("/{LABEL}")), "{args:?}");
+                on.set(true);
+                answer(0, "")
+            }
+            "print" => answer(113, "Could not find service"),
+            "bootstrap" => {
+                assert_eq!(args[1..], [install.gui_domain().as_str(), install.plist_path().to_str().unwrap()]);
+                loaded.set(on.get());
+                if on.get() { answer(0, "") } else { answer(5, "Bootstrap failed: 5: Input/output error") }
+            }
+            other => panic!("launchctl {other}"),
+        })
+    }).unwrap();
+    assert!(loaded.get(), "the job was turned on, then loaded");
+}
+
+/// launchd refusing to say whether the job is loaded isn't "not loaded": the install stops, without loading it (ov-2129).
+#[test]
+fn ov_2129_an_install_that_may_not_ask_about_the_job_stops_before_loading_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, job) = written_job(dir.path());
+    let error = job.bootstrap_by(&|_: &str, args: &[&str]| Ok(match args[0] {
+        "enable" => answer(0, ""),
+        "print" => answer(1, "Could not print domain: 1: Operation not permitted"),
+        other => panic!("launchctl {other}"),
+    })).unwrap_err().to_string();
+    assert!(error.contains("inspect LaunchAgent") && error.contains("Operation not permitted"), "{error}");
+}
+
+/// An install in `home` whose runner's plist is written, and its job.
+fn written_job(home: &Path) -> (Install, LaunchAgent) {
+    let install = Install { root: install_root(home), home: home.to_owned(), uid: 999 };
     write_plist(&install.plist_path(), install.plist().as_bytes(), false).unwrap();
     let job = LaunchAgent::inspect(&install, LABEL, install.plist_path(), Some(install.plist())).unwrap();
-    let (on, loaded) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
-    job.bootstrap_by(&|_: &str, args: &[&str]| {
-        match args[0] {
-            "enable" => on.set(args[1].ends_with(LABEL)),
-            "bootstrap" => loaded.set(on.get()),
-            other => panic!("launchctl {other}"),
-        }
-        let code = if on.get() { 0 } else { 5 << 8 };
-        Ok(std::process::Output { status: std::process::ExitStatus::from_raw(code), stdout: vec![], stderr: vec![] })
-    }).unwrap();
-    assert!(on.get() && loaded.get());
+    (install, job)
+}
+
+/// A stand-in launchctl's exit with `code`, saying `stderr`.
+fn answer(code: i32, stderr: &str) -> std::process::Output {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::Output { status: std::process::ExitStatus::from_raw(code << 8), stdout: vec![], stderr: stderr.into() }
 }
