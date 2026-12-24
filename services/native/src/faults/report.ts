@@ -22,7 +22,7 @@ export interface Frame {
   own: boolean
 }
 
-/// `crash.report`'s arguments, by their wire names (proto/farcooler.proto `CrashReport`), but for `times` (send.ts).
+/// `crash.report`'s arguments, by their wire names (proto/farcooler.proto `CrashReport`), but for `times` and `send_id` (send.ts).
 export interface Report {
   kind: 'crash' | 'error' | 'screen'
   exception_type?: number

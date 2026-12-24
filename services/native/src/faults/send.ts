@@ -9,10 +9,13 @@
 /// one goes at once; one the runner has had already waits for the next
 /// connection, so an error in a loop isn't a call each time round.
 ///
-/// Only type imports and log.ts: the Node tests run it.
+/// An answer can be lost after the runner counted the report. So a send keeps its
+/// id until it is answered (log.ts `begin`), and the runner counts an id once.
+///
+/// Only type imports: the Node tests run it.
 
 import type { SourceStatus } from '../runner/source'
-import { type FaultLog, type Item, MAX_TIMES } from './log'
+import type { FaultLog, Item } from './log'
 
 export interface SendDeps {
   core: { call(call: 'linkCrash', arg: string): Promise<string> }
@@ -38,15 +41,16 @@ export function sendFaults(log: FaultLog, { core, source }: SendDeps): () => voi
     busy = true
     try {
       for (let item = next(link); item && !over && source.link === link; item = next(link)) {
-        const { report, times, sent } = item
+        const { report } = item
         try {
-          const got = JSON.parse(await core.call('linkCrash', JSON.stringify({ link, report: { ...report, times: Math.min(times - sent, MAX_TIMES) } }))) as { task?: unknown }
-          log.sent(report, times, typeof got.task === 'string' && TICKET.test(got.task) ? got.task : '')
+          const send = log.begin(item)
+          const got = JSON.parse(await core.call('linkCrash', JSON.stringify({ link, report: { ...report, times: send.times, send_id: send.id } }))) as { task?: unknown }
+          log.sent(report, send, typeof got.task === 'string' && TICKET.test(got.task) ? got.task : '')
         } catch (e) {
-          // Refused for what it is, by the runner or by the core, which it always will be. Anything else is the
-          // connection's, a runner too old, or someone else's runner: kept for another.
-          const { message, code } = e as Error & { code?: string }
-          if (code !== 'invalid-argument' && message !== 'protocol') {
+          // Refused for what it is, by the runner or by the core before it (crash_report.rs `payload_of`), which it
+          // always will be. Anything else may pass: a lost or slow answer, one that can't be read, a runner too old
+          // or someone else's. Kept for another connection.
+          if ((e as { code?: string }).code !== 'invalid-argument') {
             ended = link
             break
           }

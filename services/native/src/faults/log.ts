@@ -19,6 +19,10 @@ export interface Kept {
   set(key: string, value: string): void
 }
 
+/// One send of an item: its own id, and how many times it says. The runner counts an id once
+/// (crates/store/src/crash_signatures.rs), so both stay as they are until it answers.
+export interface Send { id: string; times: number }
+
 export interface Item {
   report: Report
   /// How many times it happened, and how many of those the runner has been told of.
@@ -27,6 +31,8 @@ export interface Item {
   /// The last time, by this phone's clock. A crash's is when the phone heard of it, on the launch after.
   at: number
   sentAt?: number
+  /// The send the runner hasn't answered. It may have counted it.
+  send?: Send
   /// The ticket the runner filed it on.
   ticket?: string
   /// The runner will never take it.
@@ -51,7 +57,7 @@ export class FaultLog {
   private read = false
   private readonly listeners = new Set<() => void>()
 
-  constructor(private readonly kept: Kept, private readonly clock: () => number = Date.now) {}
+  constructor(private readonly kept: Kept, private readonly newId: () => string, private readonly clock: () => number = Date.now) {}
 
   /// The kept ones join those already in memory once the store can be read: it can't before the phone's first unlock.
   private load(): void {
@@ -70,8 +76,11 @@ export class FaultLog {
     return this.now
   }
 
-  /// The ones the runner hasn't had, or hasn't had all of.
-  get waiting(): Item[] { return this.items.filter(item => item.times > item.sent && !item.refused) }
+  /// The ones the runner hasn't had, or hasn't had all of. None before the store can be read, which couldn't keep a send.
+  get waiting(): Item[] {
+    const items = this.items
+    return this.read ? items.filter(item => item.times > item.sent && !item.refused) : []
+  }
 
   onChange = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -96,9 +105,17 @@ export class FaultLog {
     this.save()
   }
 
-  /// The runner has heard of `times` of it, and filed it on `ticket` ('' for nowhere).
-  sent(report: Report, times: number, ticket: string): void {
-    this.change(report, item => ({ ...item, sent: times, sentAt: this.clock(), ...(ticket ? { ticket } : {}) }))
+  /// What to send of `item`, kept before it goes: the send still unanswered, on this launch or one before, or a new one.
+  begin({ report, times, sent, send }: Item): Send {
+    if (send) return send
+    const made = { id: this.newId(), times: Math.min(times - sent, MAX_TIMES) }
+    this.change(report, item => ({ ...item, send: made }))
+    return made
+  }
+
+  /// The runner has counted `send`, and filed it on `ticket` ('' for nowhere). An item let go and kept anew since isn't it.
+  sent(report: Report, { id, times }: Send, ticket: string): void {
+    this.change(report, ({ send, ...item }) => send?.id === id ? { ...item, sent: item.sent + times, sentAt: this.clock(), ...(ticket ? { ticket } : {}) } : { ...item, ...(send && { send }) })
   }
 
   refuse(report: Report): void { this.change(report, item => ({ ...item, refused: true })) }

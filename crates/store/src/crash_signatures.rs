@@ -9,8 +9,13 @@
 //! type, code and signal, the faulting thread's top frames, build and OS.
 //!
 //! **One transaction per report**: the count, a new card with its notes, and
-//! a repeat's raised intent land together or not at all, so a phone that
-//! retries after a failure neither counts twice nor leaves a card behind.
+//! a repeat's raised intent land together or not at all, so a report that
+//! failed leaves neither a count nor a card behind.
+//!
+//! **One count per send.** A report can land and its answer be lost, and the
+//! phone then sends it again. Each send has an id the phone keeps until it is
+//! answered, written here in the report's transaction (`crash_sends`), so the
+//! second is answered as the first would have been and changes nothing.
 //!
 //! **At most `daily_cap` new signatures a day.** Past it a report counts on
 //! one `OVERFLOW` row and files nothing, so no caller, the owner's phone or a
@@ -61,6 +66,17 @@ pub(crate) fn migration_0061_crash_signatures(tx: &rusqlite::Transaction) -> rus
     )
 }
 
+/// The sends counted (ov-2103): the phone's id for each, and the row it counted
+/// on. Rowid order is arrival order, which is what `KEPT_SENDS` trims by.
+pub(crate) fn migration_crash_sends(tx: &rusqlite::Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch("CREATE TABLE crash_sends (id BLOB PRIMARY KEY NOT NULL, signature TEXT NOT NULL);")
+}
+
+/// The most sends remembered, the oldest going first. A phone keeps at most
+/// ten items, each with one send unanswered, so this is far past any retry.
+/// By number and not by age: a phone may be away for weeks.
+pub const KEPT_SENDS: i64 = 1000;
+
 /// The row reports past the day's cap count on. No card is filed for it.
 pub const OVERFLOW: &str = "overflow";
 
@@ -83,6 +99,8 @@ pub struct CrashFiling<'a> {
     pub build: &'a str,
     /// How many times it happened, by this report: 1 or more.
     pub times: u32,
+    /// The phone's id for this send, counted once; empty counts every time.
+    pub send: &'a [u8],
     /// Where it was reported from: its build and the app's own frames'
     /// offsets. A place the row hasn't seen adds a Finding.
     pub place: &'a str,
@@ -124,6 +142,7 @@ impl Store {
     /// place is kept only when that Finding is written: a place turned away
     /// by the cap gets its Finding from its next report after the cap frees.
     /// A new card's first Finding keeps its report's place the same way.
+    /// A send counted before is answered from its row and changes nothing.
     pub fn record_crash(&self, f: &CrashFiling<'_>) -> Result<CrashRecord> {
         self.record_crash_at(f, now_millis())
     }
@@ -133,6 +152,9 @@ impl Store {
     pub(crate) fn record_crash_at(&self, f: &CrashFiling<'_>, now: i64) -> Result<CrashRecord> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(map_err)?;
+        if let Some(counted) = counted_send(&tx, f.send)? {
+            return Ok(counted);
+        }
         let before: Option<(String, Option<Vec<u8>>)> = tx
             .query_row(
                 "SELECT places, task_id FROM crash_signatures WHERE signature = ?1",
@@ -215,8 +237,30 @@ impl Store {
     }
 }
 
+/// What the send `id` was answered, by its row as it is now, if it was counted.
+fn counted_send(tx: &rusqlite::Transaction, id: &[u8]) -> Result<Option<CrashRecord>> {
+    // The card through `tasks`, so one deleted since is none.
+    tx.query_row(
+        "SELECT c.count, t.id, c.signature = ?2 FROM crash_sends s
+         JOIN crash_signatures c ON c.signature = s.signature
+         LEFT JOIN tasks t ON t.id = c.task_id
+         WHERE s.id = ?1",
+        params![id, OVERFLOW],
+        |r| {
+            Ok(CrashRecord {
+                count: u32::try_from(r.get::<_, i64>(0)?).unwrap_or(u32::MAX),
+                task: r.get::<_, Option<Vec<u8>>>(1)?.and_then(|b| Uuid::from_slice(&b).ok()),
+                over_cap: r.get(2)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(map_err)
+}
+
 /// `f.times` more of `signature`: a new row holding `detail`, or that many
-/// more on the row there, whose `detail` stays as first written.
+/// more on the row there, whose `detail` stays as first written. `f`'s send is
+/// remembered as counted on it.
 fn bump(tx: &rusqlite::Transaction, signature: &str, detail: &str, f: &CrashFiling<'_>, now: i64) -> Result<u32> {
     tx.execute(
         "INSERT INTO crash_signatures (signature, detail, count, first_seen, last_seen, last_build)
@@ -225,6 +269,10 @@ fn bump(tx: &rusqlite::Transaction, signature: &str, detail: &str, f: &CrashFili
         params![signature, detail, now, f.build, f.times.max(1)],
     )
     .map_err(map_err)?;
+    if !f.send.is_empty() {
+        tx.execute("INSERT INTO crash_sends (id, signature) VALUES (?1, ?2)", params![f.send, signature]).map_err(map_err)?;
+        tx.execute("DELETE FROM crash_sends WHERE rowid <= (SELECT MAX(rowid) FROM crash_sends) - ?1", [KEPT_SENDS]).map_err(map_err)?;
+    }
     let count: i64 = tx
         .query_row("SELECT count FROM crash_signatures WHERE signature = ?1", [signature], |r| r.get(0))
         .map_err(map_err)?;
@@ -303,6 +351,7 @@ mod tests {
             detail: "{\"first\":true}",
             build,
             times: 1,
+            send: &[],
             place: build,
             daily_cap: 3,
             board,
@@ -348,6 +397,42 @@ mod tests {
         let names: Vec<String> = s.crash_signatures().unwrap().into_iter().map(|r| r.0).collect();
         assert!(!names.contains(&"d".to_string()) && names.contains(&OVERFLOW.to_string()), "{names:?}");
         assert_eq!(names.len(), 4);
+    }
+
+    /// **A send is counted once, however often it arrives**: with a card, on
+    /// the overflow row, and after its card was deleted. Another send of the
+    /// same signature counts, and only `KEPT_SENDS` are remembered.
+    #[test]
+    fn a_send_counts_once() {
+        let s = Store::open_in_memory().unwrap();
+        let board = board(&s);
+        let intent = |n: u32| format!("seen {n}");
+        let send = |signature: &str, id: &[u8]| {
+            let mut f = filing(signature, "1", Some(board), &intent);
+            (f.times, f.send) = (3, id);
+            s.record_crash(&f).unwrap()
+        };
+        let first = send("a", b"one");
+        assert_eq!((first.count, first.task.is_some()), (3, true));
+        assert_eq!(send("a", b"one"), first);
+        assert_eq!(s.get_task(first.task.unwrap()).unwrap().intent, "seen 3");
+        assert_eq!(send("a", b"two").count, 6);
+        assert_eq!(send("a", b"one"), CrashRecord { count: 6, ..first.clone() }, "an earlier one, after a later");
+
+        send("b", b"three");
+        send("c", b"four");
+        let over = send("d", b"five");
+        assert_eq!((over.over_cap, over.count), (true, 3));
+        assert_eq!(send("d", b"five"), over);
+
+        s.conn().execute("UPDATE crash_signatures SET task_id = x'00' WHERE signature = 'a'", []).unwrap();
+        assert_eq!(send("a", b"one").task, None);
+
+        for n in 0..KEPT_SENDS {
+            send("b", &n.to_be_bytes());
+        }
+        let kept: i64 = s.conn().query_row("SELECT COUNT(*) FROM crash_sends", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, KEPT_SENDS);
     }
 
     fn places(s: &Store, signature: &str) -> Vec<String> {

@@ -55,6 +55,10 @@ pub enum WebError {
     /// heard: a tunnel that went quiet after it was dialed (ov-834).
     #[error("the runner did not answer while signing in")]
     NoAnswer,
+    /// A call on an open connection had no answer by its deadline. The runner
+    /// may have done it, and the connection may be fine.
+    #[error("the runner took too long to answer")]
+    TimedOut,
 }
 
 impl WebError {
@@ -84,6 +88,7 @@ impl WebError {
             WebError::Refused { .. } => "refused",
             WebError::Closed => "closed",
             WebError::NoAnswer => "no_answer",
+            WebError::TimedOut => "timed_out",
         }
     }
 }

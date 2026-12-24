@@ -66,6 +66,7 @@ fn report_of(args: &Value) -> pb::CrashReport {
         os: text("os"),
         screen: text("screen"),
         times: args["times"].as_u64().unwrap_or_default() as u32,
+        send_id: Default::default(),
     }
 }
 
@@ -277,6 +278,7 @@ async fn more_than_a_signature_is_refused() {
         ("screen", Box::new(|c| (c.kind, c.screen) = ("screen".into(), "Fix the login".into()))),
         ("screen", Box::new(|c| (c.kind, c.screen) = ("screen".into(), "B".repeat(33)))),
         ("times", Box::new(|c| c.times = MAX_TIMES + 1)),
+        ("send_id", Box::new(|c| c.send_id = b"the user typed this".to_vec().into())),
     ];
     for (what, break_it) in cases {
         let mut report = report_of(&fixture());
@@ -313,6 +315,20 @@ async fn a_failed_screen_is_one_card() {
     let error = call(&r, OWNERS_PHONE, error).await.unwrap();
     assert!(cards(&r).iter().any(|t| t.key == error.task_key && t.title.starts_with("iOS: a JavaScript TypeError")));
     assert_eq!(cards(&r).len(), 3);
+}
+
+/// **A send whose answer was lost counts once** (ov-2103): the phone sends it
+/// again under its id, and hears the count and ticket it would have.
+#[tokio::test]
+async fn a_send_repeated_counts_once() {
+    let r = runner("git@github.com:taneliang/farcooler.git").await;
+    let mut report = failed_board();
+    report.send_id = vec![7; 16].into();
+    let first = call(&r, OWNERS_PHONE, report.clone()).await.unwrap();
+    assert_eq!(call(&r, OWNERS_PHONE, report.clone()).await.unwrap(), first);
+    assert!(cards(&r)[0].intent.contains("Seen 3 times"), "{}", cards(&r)[0].intent);
+    report.send_id = vec![8; 16].into();
+    assert_eq!(call(&r, OWNERS_PHONE, report).await.unwrap().count, 6, "another send of the same is more of it");
 }
 
 /// Far Cooler's own repository, however its origin is spelled; no other.

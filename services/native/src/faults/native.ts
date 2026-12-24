@@ -12,6 +12,7 @@
 ///   (modules/fc-device/ios/Crashes.swift). Android has none yet.
 
 import * as Application from 'expo-application'
+import { randomUUID } from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import * as Updates from 'expo-updates'
 import { Platform } from 'react-native'
@@ -26,7 +27,7 @@ const OPTIONS: SecureStore.SecureStoreOptions = { keychainService: 'fc.faults', 
 export const faults = new FaultLog({
   get: key => SecureStore.getItem(key, OPTIONS),
   set: (key, value) => SecureStore.setItem(key, value, OPTIONS),
-})
+}, randomUUID)
 
 /// The build an offset is into: with an over-the-air update running, that update's.
 function build(): Build {

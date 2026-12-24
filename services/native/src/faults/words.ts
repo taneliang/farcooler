@@ -2,9 +2,9 @@
 
 import type { Item } from './log'
 
-/// Each screen's own title, by its route's name.
+/// What `The … screen` calls each, by its route's name: its own title, quoted, or what it is when it has none.
 const SCREENS: Record<string, string> = {
-  Home: 'More', Needs: 'Needs you', Board: 'Board', Landings: 'Landings', Ticket: 'ticket', Device: 'This device', Runner: 'runner', Account: 'Account', Orchestrator: 'orchestrator',
+  Home: '“More”', Needs: '“Needs you”', Board: '“Board”', Landings: '“Landings”', Ticket: 'ticket', Device: '“This device”', Runner: 'runner', Account: '“Account”', Orchestrator: 'orchestrator',
 }
 const date = (at: number): string => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 

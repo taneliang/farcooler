@@ -18,6 +18,8 @@ release build, and Hermes's real stacks.
 - They go when the app connects to the runner the owner's passkey pinned. A new
   one goes at once if a connection is open. A repeat of a sent one waits for the
   next connection, so an error in a loop isn't a call each time.
+- If the runner's answer is lost, the phone sends the same report again under the
+  same id, and the runner counts it once. A timeout never drops a report.
 - The runner files each as a ticket on Far Cooler's own board, and Account names
   the ticket.
 - The runner has to be updated too. An older one is sent nothing, and the phone
@@ -49,7 +51,8 @@ A docked orchestrator that fails leaves the page beside it alone: [docked](shots
 ## What was checked
 
 - The runner took a failed screen and an error over the app's own bridge and a
-  real session (`scripts/runner-walk.mjs`). That runner has no Far Cooler board,
+  real session (`scripts/runner-walk.mjs`), and counted a report once when its
+  answer was dropped and it was sent again. That runner has no Far Cooler board,
   so it counted them. Filing the ticket is covered by the daemon's tests.
 - The Swift reader ran under Swift 6.0.3 on Linux against a made-up MetricKit
   crash with a marker in every private field; none got through. The MetricKit

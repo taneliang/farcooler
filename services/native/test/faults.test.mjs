@@ -4,6 +4,7 @@
 // which the app makes here.
 
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { resolve } from 'node:path'
@@ -74,24 +75,24 @@ const store = () => {
 test('a repeat is one item with a count, and it is there on the next launch', () => {
   const phone = store()
   let now = 1000
-  const log = new FaultLog(phone, () => now)
+  const log = new FaultLog(phone, randomUUID, () => now)
   log.add(board())
   now = 2000
   log.add(board())
   log.add(errorReport(thrown('TypeError', 'other', HERMES), BUILD))
   assert.deepEqual(log.items.map(i => [i.report.kind, i.times, i.sent, i.at]), [['screen', 2, 0, 2000], ['error', 1, 0, 2000]])
-  assert.deepEqual(new FaultLog(phone).items, log.items)
-  assert.equal(new FaultLog({ ...phone, get: () => '{"garbled' }).items.length, 0)
+  assert.deepEqual(new FaultLog(phone, randomUUID).items, log.items)
+  assert.equal(new FaultLog({ ...phone, get: () => '{"garbled' }, randomUUID).items.length, 0)
 
   log.forget()
-  assert.deepEqual([log.items.length, new FaultLog(phone).items.length], [0, 0])
+  assert.deepEqual([log.items.length, new FaultLog(phone, randomUUID).items.length], [0, 0])
 })
 
 test('what is kept is bounded, the sent ones going first', () => {
-  const log = new FaultLog(store())
+  const log = new FaultLog(store(), randomUUID)
   const nth = n => ({ ...board(), app_build: String(n) })
   for (let n = 0; n < LIMIT; n += 1) log.add(nth(n))
-  log.sent(nth(4), 1, 'ov-1')
+  log.sent(nth(4), log.begin(log.items[4]), 'ov-1')
   log.add(nth(100))
   assert.deepEqual(log.items.map(i => i.report.app_build), ['0', '1', '2', '3', '5', '6', '7', '8', '9', '100'])
   log.add(nth(101))
@@ -102,9 +103,9 @@ test('what is kept is bounded, the sent ones going first', () => {
 
 test('an error before the phone\'s first unlock joins what is kept, and writes over none of it', () => {
   const phone = store()
-  new FaultLog(phone).add(board())
+  new FaultLog(phone, randomUUID).add(board())
   phone.locked = true
-  const log = new FaultLog(phone)
+  const log = new FaultLog(phone, randomUUID)
   log.add(board())
   log.add(errorReport(new Error('x'), BUILD))
   assert.equal(log.items.length, 2)
@@ -116,18 +117,24 @@ test('an error before the phone\'s first unlock joins what is kept, and writes o
 function runner(answer = () => ({ count: 1, task: 'ov-9' })) {
   const heard = new Set()
   const sent = []
+  const ids = []
   const source = {
     status: { state: 'dialing', tries: 1 }, link: null,
     onStatus: listener => { heard.add(listener); return () => heard.delete(listener) },
     now(state, link) { Object.assign(source, { status: { state }, link }); for (const listener of [...heard]) listener() },
   }
-  const core = { async call(call, arg) { const args = JSON.parse(arg); sent.push([call, args.link, args.report]); return JSON.stringify(await answer(args)) } }
-  return { source, core, sent, heard }
+  const core = { async call(call, arg) { const args = JSON.parse(arg); const { send_id, ...report } = args.report; ids.push(send_id); sent.push([call, args.link, report]); return JSON.stringify(await answer(args)) } }
+  return { source, core, sent, ids, heard }
+}
+/// A runner that counts each send's id once, as crates/store/src/crash_signatures.rs does.
+function counting() {
+  const counted = new Map()
+  return { count: () => [...counted.values()].reduce((a, b) => a + b, 0), take: ({ report }) => { counted.has(report.send_id) || counted.set(report.send_id, report.times); return { count: 1, task: 'ov-9' } } }
 }
 const refusal = (message, code) => Object.assign(new Error(message), code ? { code } : {})
 
 test('what waits goes at the next connection, once, with how often it happened', async () => {
-  const log = new FaultLog(store())
+  const log = new FaultLog(store(), randomUUID)
   log.add(board())
   log.add(board())
   log.add(board())
@@ -161,8 +168,8 @@ test('what waits goes at the next connection, once, with how often it happened',
 })
 
 test('a runner that isn\'t the owner\'s, or is too old, takes none and they are kept', async () => {
-  for (const no of [refusal('refused', 'not-yours'), refusal('refused', 'capability-unsupported'), refusal('closed')]) {
-    const log = new FaultLog(store())
+  for (const no of [refusal('refused', 'not-yours'), refusal('refused', 'capability-unsupported'), refusal('closed'), refusal('timed_out'), refusal('protocol'), new Error('the core didn\'t answer linkCrash in 30000 ms')]) {
+    const log = new FaultLog(store(), randomUUID)
     log.add(board())
     log.add(errorReport(new Error('x'), BUILD))
     const { source, core, sent } = runner(() => { throw no })
@@ -171,13 +178,13 @@ test('a runner that isn\'t the owner\'s, or is too old, takes none and they are 
     await settled()
     log.add(errorReport(new RangeError('x'), BUILD))
     await settled()
-    assert.equal(sent.length, 1, `${no.code}: asked once on a connection`)
-    assert.equal(log.waiting.length, 3)
+    assert.equal(sent.length, 1, `${no.code ?? no.message}: asked once on a connection`)
+    assert.equal(log.waiting.length, 3, no.message)
   }
 })
 
 test('one the runner will never take stops nothing behind it', async () => {
-  const log = new FaultLog(store())
+  const log = new FaultLog(store(), randomUUID)
   log.add(board())
   log.add(errorReport(new Error('x'), BUILD))
   const { source, core, sent } = runner(({ report }) => { if (report.kind === 'screen') throw refusal('refused', 'invalid-argument'); return { count: 1, task: '**not** a key' } })
@@ -188,7 +195,7 @@ test('one the runner will never take stops nothing behind it', async () => {
 })
 
 test('a call a lost connection never answers holds up the next connection no longer than itself', async () => {
-  const log = new FaultLog(store())
+  const log = new FaultLog(store(), randomUUID)
   log.add(board())
   let give
   const { source, core, sent } = runner(({ link }) => link === 1 ? new Promise((_, fail) => { give = fail }) : { count: 1, task: '' })
@@ -203,12 +210,70 @@ test('a call a lost connection never answers holds up the next connection no lon
   assert.deepEqual([sent.map(([, link]) => link), log.waiting.length], [[1, 2], 0])
 })
 
+test('an answer lost after the runner counted it is asked for again, and nothing counts twice', async () => {
+  const phone = store()
+  const log = new FaultLog(phone, randomUUID)
+  for (let n = 0; n < 3; n += 1) log.add(board())
+  const { count, take } = counting()
+  let lose = true
+  const { source, core, sent, ids } = runner(args => { const got = take(args); if (lose) throw refusal('closed'); return got })
+  const stop = sendFaults(log, { core, source })
+  source.now('live', 1)
+  await settled()
+  assert.deepEqual([count(), log.waiting.length], [3, 1])
+
+  // It happens again, and the app is closed and opened, before the next connection: the same send, then what is new.
+  log.add(board())
+  stop()
+  source.now('lost', null)
+  lose = false
+  const next = new FaultLog(phone, randomUUID)
+  sendFaults(next, { core, source })
+  source.now('live', 2)
+  await settled()
+  assert.deepEqual(sent.map(([, link, r]) => [link, r.times]), [[1, 3], [2, 3], [2, 1]])
+  assert.deepEqual([ids[0] === ids[1], ids[1] === ids[2]], [true, false])
+  assert.deepEqual([count(), next.items[0].times, next.items[0].sent, next.items[0].send], [4, 4, 4, undefined])
+})
+
+test('an answer for an item let go meanwhile is not taken for the one kept since', async () => {
+  const log = new FaultLog(store(), randomUUID)
+  log.add(board())
+  const send = log.begin(log.items[0])
+  log.forget()
+  log.add(board())
+  log.sent(board(), send, 'ov-9')
+  assert.deepEqual([log.items[0].sent, log.waiting.length], [0, 1])
+})
+
+test('nothing is sent while the phone can\'t keep what it sent', async () => {
+  const phone = store()
+  phone.locked = true
+  const log = new FaultLog(phone, randomUUID)
+  log.add(board())
+  const { source, core, sent } = runner()
+  sendFaults(log, { core, source })
+  source.now('live', 1)
+  await settled()
+  assert.equal(sent.length, 0)
+  phone.locked = false
+  source.now('live', 2)
+  await settled()
+  assert.deepEqual([sent.length, log.waiting.length], [1, 0])
+})
+
 test('the Account screen says what happened and whether it was sent', () => {
   const when = at => `day ${at}`
   const item = { report: board(), times: 1, sent: 0, at: 1 }
-  assert.deepEqual(saysFault(item, when), { title: 'The Board screen couldn’t be shown: TypeError', happened: 'Once, on day 1', standing: 'Not sent yet. It goes to your runner when you next connect.' })
+  assert.deepEqual(saysFault(item, when), { title: 'The “Board” screen couldn’t be shown: TypeError', happened: 'Once, on day 1', standing: 'Not sent yet. It goes to your runner when you next connect.' })
   assert.deepEqual(saysFault({ ...item, times: 3, sent: 3, sentAt: 2, ticket: 'ov-9' }, when), {
-    title: 'The Board screen couldn’t be shown: TypeError', happened: '3 times, last on day 1', standing: 'Sent to your runner on day 2, which filed it as ov-9.',
+    title: 'The “Board” screen couldn’t be shown: TypeError', happened: '3 times, last on day 1', standing: 'Sent to your runner on day 2, which filed it as ov-9.',
+  })
+  // Every screen the app holds (App.tsx), each in the sentence.
+  const said = Object.fromEntries(['Home', 'Needs', 'Board', 'Landings', 'Ticket', 'Device', 'Runner', 'Account', 'Orchestrator']
+    .map(screen => [screen, saysFault({ ...item, report: errorReport(new TypeError('x'), BUILD, screen) }, when).title.replace(' screen couldn’t be shown: TypeError', '')]))
+  assert.deepEqual(said, {
+    Home: 'The “More”', Needs: 'The “Needs you”', Board: 'The “Board”', Landings: 'The “Landings”', Ticket: 'The ticket', Device: 'The “This device”', Runner: 'The runner', Account: 'The “Account”', Orchestrator: 'The orchestrator',
   })
   assert.match(saysFault({ ...item, times: 4, sent: 3, sentAt: 2 }, when).standing, /It has happened again since\.$/)
   assert.equal(saysFault({ ...item, refused: true }, when).standing, 'Your runner didn’t take it.')
@@ -227,6 +292,7 @@ globalThis.HermesInternal = { enablePromiseRejectionTracker: options => { phone.
 const STANDS = {
   'react-native': `export const Platform = { OS: 'ios', Version: '26.1', isPad: false }`,
   'expo-application': `export const nativeApplicationVersion = '0.0.1'; export const nativeBuildVersion = '1093'`,
+  'expo-crypto': `export { randomUUID } from 'node:crypto'`,
   'expo-updates': `export const isEnabled = true, isEmbeddedLaunch = false, updateId = '3f2a1b2c-0000-4000-8000-000000000000'`,
   'expo-secure-store': `
     export const AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY = 1

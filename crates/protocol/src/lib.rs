@@ -818,9 +818,9 @@ pub mod capability {
     /// and files on Far Cooler's own board. A phone sends nothing to a runner
     /// without it, and keeps what it has for one that has it.
     pub const CRASH_REPORTS: &str = "crash_reports";
-    /// `CrashReport`'s `error` and `screen` kinds, `screen` and `times`
-    /// (ov-2103): the app's JavaScript errors and failed screens. A runner
-    /// without it would drop `times`, so a report with any of them names it,
+    /// `CrashReport`'s `error` and `screen` kinds, `screen`, `times`
+    /// and `send_id` (ov-2103): the app's JavaScript errors and failed screens. A runner
+    /// without it would drop them, so a report with any of them names it,
     /// and the phone keeps the report for a runner that has it.
     pub const APP_FAULTS: &str = "app_faults";
     /// A Maintainer keeps the workspaces (ov-784): besides the owner, a

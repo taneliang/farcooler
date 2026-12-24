@@ -15,6 +15,7 @@ use farcooler_protocol::capability::{APP_FAULTS, CRASH_REPORTS};
 use farcooler_protocol::v1::{self as pb, request, result};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::results::wrong;
 use super::{Session, SessionError, require};
@@ -40,6 +41,7 @@ struct Args {
     screen: String,
     #[serde(default)]
     times: u32,
+    send_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,10 +56,16 @@ struct Frame {
     own: bool,
 }
 
-/// `args` as the wire's payload, or why not.
+/// `args` as the wire's payload. Anything else is refused `invalid-argument`,
+/// the runner's own code for a report it won't have: sent again, it would be
+/// refused again. No other failure says that of a report.
 pub(crate) fn payload_of(args: &Value) -> Result<pb::CrashReport, SessionError> {
-    let a: Args = serde_json::from_value(args.clone())
-        .map_err(|e| SessionError::Protocol(format!("crash.report takes a signature only: {e}")))?;
+    let a: Args = serde_json::from_value(args.clone()).map_err(|e| SessionError::Refused {
+        code: ErrorCode::InvalidArgument as i32,
+        retryable: false,
+        message: format!("crash.report takes a signature only: {e}"),
+        what: "report".into(),
+    })?;
     Ok(pb::CrashReport {
         kind: a.kind,
         exception_type: a.exception_type,
@@ -74,6 +82,7 @@ pub(crate) fn payload_of(args: &Value) -> Result<pb::CrashReport, SessionError> 
         os: a.os,
         screen: a.screen,
         times: a.times,
+        send_id: a.send_id.map(|id| id.as_bytes().to_vec().into()).unwrap_or_default(),
     })
 }
 
@@ -172,15 +181,16 @@ mod tests {
     #[test]
     fn a_failed_screen_becomes_the_payload() {
         let args = json!({
-            "kind": "screen", "exception_name": "TypeError", "screen": "Board", "times": 3, "app_version": "1.4", "app_build": "1093", "os": "iOS 26.1",
+            "kind": "screen", "exception_name": "TypeError", "screen": "Board", "times": 3, "send_id": "0190b5c0-0000-4000-8000-000000000001", "app_version": "1.4", "app_build": "1093", "os": "iOS 26.1",
             "frames": [{ "binary": "main.jsbundle", "offset": 7982, "depth": 0, "own": true }],
         });
         let p = payload_of(&args).unwrap();
         assert_eq!((p.kind.as_str(), p.screen.as_str(), p.times, p.signal), ("screen", "Board", 3, None));
+        assert_eq!(p.send_id[..], Uuid::parse_str("0190b5c0-0000-4000-8000-000000000001").unwrap().as_bytes()[..]);
     }
 
     /// A key beyond the signature's, at the top or in a frame, is refused
-    /// before anything is sent.
+    /// before anything is sent, as the runner refuses what a report can't hold.
     #[test]
     fn anything_more_is_refused() {
         for (at, key) in [(None, "composedMessage"), (None, "callStackTree"), (Some(0), "threadName"), (Some(0), "subFrames")] {
@@ -189,7 +199,7 @@ mod tests {
                 None => args[key] = json!("x"),
                 Some(i) => args["frames"][i][key] = json!("x"),
             }
-            assert!(matches!(payload_of(&args), Err(SessionError::Protocol(m)) if m.contains(key)), "{key} was let through");
+            assert!(matches!(payload_of(&args), Err(SessionError::Refused { code, message, .. }) if code == ErrorCode::InvalidArgument as i32 && message.contains(key)), "{key} was let through");
         }
     }
 }

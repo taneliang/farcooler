@@ -97,6 +97,8 @@ export function connectFailure(word: string, runner: string): string {
       return `${runner} couldn’t open a channel for this terminal. Wait a moment, then try again.`
     case 'protocol':
       return `${runner} sent an answer this browser couldn’t read. Update Far Cooler on ${runner}, then reload this page.`
+    case 'timed_out':
+      return `${runner} took too long to answer. Try again.`
     case 'refused':
       return `${runner} refused the request. Update Far Cooler on ${runner}, then try again.`
     case 'closed':

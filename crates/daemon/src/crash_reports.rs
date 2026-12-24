@@ -55,7 +55,8 @@ const MAX_TITLE: usize = 60;
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// `crash.report`: count the report, and file or raise its card, in one
-/// store transaction (`Store::record_crash`).
+/// store transaction (`Store::record_crash`). A send it has counted already is
+/// answered again and changes nothing.
 pub fn handle(svc: &Service, watcher: &Watcher, req: pb::Request) -> Result<result::Value> {
     let Some(request::Payload::CrashReport(report)) = req.payload else {
         return Err(DomainError::InvalidArgument { what: "payload" });
@@ -77,6 +78,7 @@ pub fn handle(svc: &Service, watcher: &Watcher, req: pb::Request) -> Result<resu
         detail: &detail,
         build: &report.app_build,
         times: report.times,
+        send: &report.send_id,
         place: &place,
         daily_cap: DAILY_CAP,
         board: board.map(|b| b.id),
@@ -115,6 +117,9 @@ pub fn checked(report: &pb::CrashReport) -> Result<()> {
     }
     if report.times > MAX_TIMES {
         return Err(DomainError::InvalidArgument { what: "times" });
+    }
+    if !matches!(report.send_id.len(), 0 | 16) {
+        return Err(DomainError::InvalidArgument { what: "send_id" });
     }
     if report.frames.is_empty() || report.frames.len() > MAX_FRAMES {
         return Err(DomainError::InvalidArgument { what: "frames" });

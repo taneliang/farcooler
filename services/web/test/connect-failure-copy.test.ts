@@ -11,7 +11,7 @@ const GENERAL = connectFailure('a word nobody has met', 'Cosmo')
 
 const WEB_ERROR_WORDS = [
   'host_key_changed', 'host_key_unknown', 'key_rejected', 'handshake_failed', 'bad_key', 'passkey_declined', 'passkey_late',
-  'exec_failed', 'protocol', 'runner_too_old', 'refused', 'closed', 'no_answer',
+  'exec_failed', 'protocol', 'runner_too_old', 'refused', 'closed', 'no_answer', 'timed_out',
 ]
 const DIAL_WORDS = [
   'not_enrolled', 'runner_offline', 'busy', 'signed_out', 'signaling', 'no_answer', 'no_path', 'no_relay', 'no_sshd',

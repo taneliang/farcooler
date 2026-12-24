@@ -34,6 +34,7 @@
 //
 // What this leaves out is Android's own crossing (evaluateJavascript, then
 // onMessage into Hermes) and React Native's WebSocket: only a device has them.
+import { randomUUID } from 'node:crypto'
 import { rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -223,7 +224,7 @@ try {
 
   // 6. What the phone kept goes to the runner.
   const phone = new Map()
-  const faults = new FaultLog({ get: key => phone.get(key) ?? null, set: (key, value) => { phone.set(key, value) } })
+  const faults = new FaultLog({ get: key => phone.get(key) ?? null, set: (key, value) => { phone.set(key, value) } }, randomUUID)
   const build = buildOf('0.0.1', '1093', 'iOS 26.1')
   const broken = new TypeError('a private title')
   faults.add(errorReport(broken, build, 'Board'))
@@ -238,10 +239,18 @@ try {
   await sleep(300)
   check('a repeat waits for the next connection', faults.waiting.length === 1)
   stopSending()
-  const stopAgain = sendFaults(faults, { core: bridge, source })
+  // The runner counts it and its answer is lost; the next connection sends it again, and it is counted once.
+  const counts = []
+  const losing = lose => ({ call: async (call, arg) => { const got = await bridge.call(call, arg); counts.push(JSON.parse(got).count); if (lose) throw new Error('closed'); return got } })
+  const stopLosing = sendFaults(faults, { core: losing(true), source })
+  await until('the repeat counted', () => counts.length === 1, 15_000).catch(() => {})
+  await sleep(100)
+  stopLosing()
+  check('one whose answer was lost is kept', faults.waiting.length === 1)
+  const stopAgain = sendFaults(faults, { core: losing(false), source })
   await until('the repeat sent', () => faults.waiting.length === 0, 15_000).catch(() => {})
   stopAgain()
-  check('and goes then', faults.waiting.length === 0)
+  check('and goes again, counted once', faults.waiting.length === 0 && counts.length === 2 && counts[0] === 3 && counts[1] === 3, JSON.stringify(counts))
 
   check('no page errors', view.errors.length === 0, view.errors.slice(0, 3).join('; '))
   report.events = [...new Set(events)]

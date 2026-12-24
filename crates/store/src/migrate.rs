@@ -118,6 +118,7 @@ pub(crate) const MIGRATIONS: &[(Migration, Older)] = &[
     (crate::former_prefixes::migration, Older::Refused), // ov-1885: one new table; the engine's stamp holds the floor at the current registry
     (crate::landing_closures::migration, Older::Refused), // ov-1891: one new table; refused with the rest of the engine's registry
     (crate::engine_fences::migration, Older::Refused), // ov-2027: the cutover's tables go and its fences always apply
+    (crate::crash_signatures::migration_crash_sends, Older::Refused), // ov-2103: one new table; refused with the rest of the engine's registry
 ];
 pub(crate) const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 pub(crate) fn read_schema_version(conn: &Connection) -> farcooler_core::Result<u32> {

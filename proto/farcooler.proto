@@ -6945,13 +6945,17 @@ message CrashReport {
   string app_version = 7;
   string app_build = 8;
   string os = 9;
-  // Both behind `app_faults` (ov-2103), which a request with either names. The
+  // These three are behind `app_faults` (ov-2103), which a request with any names. The
   // screen a `screen` report is about, by the app's own name for it (`Board`):
   // ASCII letters, at most 32. Empty for every other kind.
   string screen = 10;
   // How many times it happened since the phone last reported it, at most
   // 1000; 0 counts as once.
   uint32 times = 11;
+  // This send's own id, 16 random bytes. The phone sends the same id, with the
+  // same report and `times`, until it is answered, and the runner counts an id
+  // once: an answer lost on the way doubles nothing. Empty counts every time.
+  bytes send_id = 12;
 }
 
 // One frame of a crash signature.

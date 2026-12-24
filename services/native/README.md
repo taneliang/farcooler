@@ -311,6 +311,10 @@ owner's runner files each as a ticket (`crates/daemon/src/crash_reports.rs`).
   app already has, when it connects (`src/faults/send.ts`). The core first asks
   that runner whose this phone is, and sends nothing to a runner that is someone
   else's. Signing out forgets them all.
+- **An answer lost on the way:** each send has an id the phone keeps until the
+  runner answers, and the runner counts an id once. Only `invalid-argument` drops
+  a report for good; after a timeout or anything else it waits for the next
+  connection.
 - **A failed screen** shows a sentence, Try Again and a way out
   (`src/faults/Held.tsx`); a DOM page that fails does so through
   `src/dom/locked-page.tsx`. A new screen in the stack has this already.

@@ -85,6 +85,7 @@ impl From<SessionError> for WebError {
                 what,
             },
             SessionError::Disconnected(_) | SessionError::NotSent(_) => WebError::Closed,
+            SessionError::TimedOut { .. } => WebError::TimedOut,
             other => WebError::Protocol(other.to_string()),
         }
     }
@@ -712,5 +713,23 @@ impl Pane {
             let _ = close.send(());
         }
         async {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A call that ran out of time is neither an answer that couldn't be read
+    /// nor a refusal: only a refusal's code says a report will never be taken
+    /// (services/native `src/faults/send.ts`, ov-2103).
+    #[test]
+    fn a_late_answer_is_its_own_word() {
+        let late = SessionError::TimedOut { method: "crash.report".into(), after: std::time::Duration::from_secs(30) };
+        let late = WebError::from(late);
+        assert_eq!((late.word(), late.refusal()), ("timed_out", None));
+
+        let refused = SessionError::Refused { code: ErrorCode::InvalidArgument as i32, retryable: false, message: String::new(), what: "report".into() };
+        assert_eq!(WebError::from(refused).refusal(), Some(("invalid-argument", "report")));
     }
 }

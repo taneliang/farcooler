@@ -92,7 +92,7 @@ try {
     const faults = page.getByTestId('account-faults')
     await faults.waitFor({ timeout: 5000 })
     const text = await faults.innerText()
-    assert.match(text, /The Board screen couldn’t be shown: TypeError\n3 times/)
+    assert.match(text, /The “Board” screen couldn’t be shown: TypeError\n3 times/)
     assert.match(text, /The orchestrator screen couldn’t be shown: TypeError\nOnce/)
     assert.doesNotMatch(text, /SENTINEL/)
     await faults.scrollIntoViewIfNeeded()
