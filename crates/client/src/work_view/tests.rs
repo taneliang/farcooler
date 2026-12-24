@@ -106,6 +106,17 @@ fn a_workspace_without_a_name_goes_by_its_repository() {
 }
 
 #[test]
+fn workspaces_whose_repositories_share_a_name_are_told_apart_by_their_ticket_prefix() {
+    let mut data = inventory("control");
+    data.repositories[1].label = "Product".into();
+    data.workspaces[0].prefix = "pro".into();
+    data.workspaces[1].prefix = "oth".into();
+    data.workspaces[2].prefix = "pr2".into();
+    let labels: Vec<_> = workspace_labels(&data.workspaces, &data.repositories).into_iter().map(|(_, label)| label).collect();
+    assert_eq!(labels, ["Main · Product · pro", "Other project · Product", "Main · Product · pr2"]);
+}
+
+#[test]
 fn a_worktree_link_opens_its_owner_and_never_substitutes_a_checkout() {
     let data = inventory("control");
     let select = |id: &str| view(&data, &Selection {

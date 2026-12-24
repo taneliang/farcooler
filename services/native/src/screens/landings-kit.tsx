@@ -100,7 +100,7 @@ function Button({ label, retry, hint, busy, onPress }: ComponentProps<LandingsKi
 }
 
 /// A box over the page: pressing outside it, or Android's Back, closes it. It stands clear of the keyboard.
-function Sheet({ open, onClose, onGone, children }: { open: boolean; onClose(): void; onGone?(): void; children: ReactNode }): ReactNode {
+export function Sheet({ open, onClose, onGone, children }: { open: boolean; onClose(): void; onGone?(): void; children: ReactNode }): ReactNode {
   const t = useTheme()
   const styles = stylesFor(t)
   const clear = useClear(24)

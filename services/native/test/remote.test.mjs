@@ -589,6 +589,45 @@ test('a key whose logins the runner keeps ending is left out, so the passkey get
   assert.equal(page.of('linkLogin').at(-1).sessionLine, undefined)
 })
 
+test('the workspace is remembered for each runner, for one account, until it signs out (ov-2113)', async () => {
+  const { phone, newPhone, store } = await setup()
+  phone.keepSpace('r1', 'w2')
+  phone.keepSpace('r2', 'w7')
+  assert.deepEqual(['r1', 'r2', 'r3', 'toString'].map(id => newPhone().space(id)), ['w2', 'w7', null, null])
+  assert.equal(newPhone({ id: 'u2', email: '' }).space('r1'), null)
+  store.set('fc.spaces', 'not json')
+  assert.equal(phone.space('r1'), null)
+  phone.keepSpace('r1', 'w2')
+  phone.forget()
+  assert.ok(!store.get('fc.spaces'))
+  const locked = newPhone()
+  locked.deps.kept.set = () => { throw new Error('locked') }
+  locked.keepSpace('r1', 'w3')
+  assert.equal(locked.space('r1'), null)
+})
+
+test('a chosen workspace is the phone\'s for that runner, through the app starting again (ov-2113)', async () => {
+  const { deps, keyKept, phone, page, newPhone } = await setup()
+  const { call } = page
+  page.call = async (name, arg) => { const out = await call(name, arg); return name === 'linkLogin' ? JSON.stringify({ ...JSON.parse(out), workspaces: [{ id: 'w1' }, { id: 'w2' }] }) : out }
+  const start = async (from, ask) => {
+    const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
+    const source = remoteSource('r1', ask, { ...deps, phone: from, host, after: () => () => {} })
+    deps.remote = host.remote
+    await dialed(source)
+    return source
+  }
+  const source = await start(phone, true)
+  assert.deepEqual([source.workspace, source.workspaces.map(w => w.id)], ['w1', ['w1', 'w2']])
+  await keyKept(1)
+  source.show('w2')
+  assert.equal(source.workspace, 'w2')
+  source.dispose()
+  const again = await start(newPhone(), false)
+  assert.deepEqual([again.status.state, again.workspace], ['live', 'w2'])
+  again.dispose()
+})
+
 test('the source stops for the person instead of dialing again, and a press tries once with the passkey', async () => {
   const { deps, keyKept, asked, admits, page } = await setup()
   const due = []

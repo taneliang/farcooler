@@ -13,7 +13,7 @@ use std::task::{Context, Poll};
 
 use bytes::{Bytes, BytesMut};
 use farcooler_protocol::v1::{
-    AgentRow, AgentRowChange, AgentRowChangeKind, AgentRowChanges, AgentRowPage, Empty, Error as WireError, ErrorCode, Event, NeedsYouList, Plan, Workspace, WorkspaceList, Request, Response, ServerHello, Terminal, TerminalAttachResult, TerminalFrame, TerminalList,
+    AgentRow, AgentRowChange, AgentRowChangeKind, AgentRowChanges, AgentRowPage, Empty, Error as WireError, ErrorCode, Event, NeedsYouList, Plan, Repository, RepositoryList, Workspace, WorkspaceList, Request, Response, ServerHello, Terminal, TerminalAttachResult, TerminalFrame, TerminalList,
     TerminalOutput, TerminalState, WireEnvelope, event, request, response, result, terminal_frame, wire_envelope,
 };
 use farcooler_protocol::{capability, framing};
@@ -151,7 +151,7 @@ pub struct Seen {
     /// device enrolled to look, or an ask someone else got to first.
     pub refuse_answers: Mutex<Option<(ErrorCode, &'static str)>>,
     /// What the plan holds, when a test sets it: the runner answers
-    /// `workspace.list` with one board and `plan.get` with this, and an edit
+    /// `workspace.list` with two boards and `plan.get` with this, and an edit
     /// to a theme's Next line changes it.
     pub plan: Mutex<Option<Plan>>,
     /// Every `board_theme.update` as `(theme, next, actor)`.
@@ -517,7 +517,20 @@ async fn fake_daemon(channel: Channel<Msg>, seen: Arc<Seen>) {
                     ("workspace.list", _) => answer(
                         &req,
                         result::Value::WorkspaceList(WorkspaceList {
-                            items: vec![Workspace { id: Bytes::copy_from_slice(WORKSPACE.as_bytes()), name: "Main".into(), is_main: true, ..Default::default() }],
+                            // Two repositories, each with its Main.
+                            items: vec![
+                                Workspace { id: Bytes::copy_from_slice(WORKSPACE.as_bytes()), repository_id: vec![1; 16].into(), name: "Main".into(), is_main: true, ..Default::default() },
+                                Workspace { id: vec![0xa2; 16].into(), repository_id: vec![2; 16].into(), name: "Main".into(), is_main: true, ..Default::default() },
+                            ],
+                        }),
+                    ),
+                    ("repository.list", _) => answer(
+                        &req,
+                        result::Value::RepositoryList(RepositoryList {
+                            items: vec![
+                                Repository { id: vec![1; 16].into(), display_name: "farcooler".into(), ..Default::default() },
+                                Repository { id: vec![2; 16].into(), display_name: "side-project".into(), ..Default::default() },
+                            ],
                         }),
                     ),
                     ("plan.get", _) => answer(&req, result::Value::Plan(seen.plan.lock().await.clone().unwrap_or_default())),

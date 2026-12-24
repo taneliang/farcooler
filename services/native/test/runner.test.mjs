@@ -167,6 +167,85 @@ test('the connection dials, connects the transport, and dials again when the run
   assert.equal(connection.status.state, 'closed')
 })
 
+const MAIN = { id: 'w1', name: 'Main', label: 'Main · farcooler' }
+const SIDE = { id: 'w2', name: 'Main', label: 'Main · side-project' }
+
+test('a runner\'s workspaces: one is chosen, remembered, and still on show after a loss (ov-2113)', async () => {
+  const clock = timers()
+  let link = 0
+  let spaces = [MAIN, SIDE]
+  const core = fakeCore({ linkDial: async () => ({ link: ++link, workspaces: spaces }), linkClose: async () => null })
+  let kept = null
+  const remembered = { get: () => kept, set: id => { kept = id } }
+  const dial = async () => { const made = connectRunner({ core, connect() {}, after: clock.after, remembered }); await settle(); return made }
+  const lose = async at => { at.hear(at.link, '{"kind":"lost"}'); await clock.run(1000) }
+
+  const first = await dial()
+  assert.deepEqual([first.workspace, kept], ['w1', null], 'the runner\'s first, which nobody chose')
+  assert.deepEqual(first.workspaces, [MAIN, SIDE])
+  let told = 0
+  first.onStatus(() => told++)
+  first.show('w2')
+  assert.deepEqual([first.workspace, kept, told], ['w2', 'w2', 1])
+  first.show('w2')
+  first.show('w9')
+  assert.deepEqual([first.workspace, kept, told], ['w2', 'w2', 1], 'the one on show, and one the runner has not got, move nothing')
+  await lose(first)
+  assert.deepEqual([first.status.state, first.workspace], ['live', 'w2'])
+
+  // The app started again.
+  const second = await dial()
+  assert.equal(second.workspace, 'w2')
+  // One that is gone since is not opened, nor asked for later.
+  spaces = [MAIN]
+  await lose(second)
+  assert.equal(second.workspace, 'w1')
+  first.dispose()
+  second.dispose()
+})
+
+test('a renewed key\'s session keeps the workspace on show, or opens the one tapped while the runner was lost (ov-2113, ov-2115)', async () => {
+  const clock = timers()
+  const core = fakeCore({ linkDial: async () => ({ link: 1, workspaces: [MAIN, SIDE] }), linkClose: async () => null })
+  let kept = null
+  const connection = connectRunner({ core, connect() {}, after: clock.after, remembered: { get: () => kept, set: id => { kept = id } } })
+  await settle()
+  connection.show('w2')
+  await connection.swap(async () => ({ link: 2, workspaces: [MAIN, SIDE] }))
+  assert.deepEqual([connection.link, connection.workspace, kept], [2, 'w2', 'w2'])
+  connection.hear(2, '{"kind":"lost"}')
+  connection.show('w3')
+  await connection.swap(async () => ({ link: 3, workspaces: [MAIN, SIDE, { id: 'w3', name: 'New' }] }))
+  assert.deepEqual([connection.link, connection.workspace, kept], [3, 'w3', 'w3'])
+  connection.dispose()
+})
+
+test('a workspace asked for before the runner is connected is opened once it is, and only then remembered (ov-2113)', async () => {
+  const clock = timers()
+  let up = false
+  let link = 0
+  const core = fakeCore({ linkDial: async () => { if (!up) throw new Error('core_offline'); return { link: ++link, workspaces: [MAIN, SIDE] } }, linkClose: async () => null })
+  let kept = 'w1'
+  const connection = connectRunner({ core, connect() {}, after: clock.after, remembered: { get: () => kept, set: id => { kept = id } } })
+  connection.show('w2')
+  await settle()
+  assert.deepEqual([connection.status.state, connection.workspace, kept], ['lost', null, 'w1'])
+  up = true
+  await clock.run(1000)
+  assert.deepEqual([connection.status.state, connection.workspace, kept], ['live', 'w2', 'w2'])
+  // One it never names is forgotten, so no later dial moves the app by itself.
+  connection.show('w9')
+  connection.hear(link, '{"kind":"lost"}')
+  connection.show('w8')
+  await clock.run(1000)
+  assert.deepEqual([connection.workspace, kept], ['w2', 'w2'])
+  // While it is lost, the ones it named last can still be chosen.
+  connection.hear(link, '{"kind":"lost"}')
+  connection.show('w1')
+  assert.deepEqual([connection.status.state, connection.workspace], ['lost', 'w1'])
+  connection.dispose()
+})
+
 /// A runner's Needs you, as the component's `runnerLink` reads it (the core's `glacierNeeds` rows).
 const need = (id, title, v = 1) => ({
   id, v, runner: '', group: 'yours', groupTitle: 'For you', groupOrder: 0, rank: 0, key: '', title, about: '', body: title,

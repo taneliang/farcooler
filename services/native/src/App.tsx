@@ -75,6 +75,7 @@ import { landingsKit } from './screens/landings-kit'
 import { needsKit } from './screens/needs-kit'
 import { useRoom } from './screens/room'
 import { ThisDevice, UpdateWatch } from './screens/Updates'
+import { SpaceSwitch } from './screens/Spaces'
 import { TicketScreen } from './screens/TicketScreen'
 import { Board, type BoardWords } from './shared/Board'
 import { AppLayout, Frame } from './shared/Frame'
@@ -166,7 +167,7 @@ const noStatus = (): (() => void) => () => {}
 /// What the core said, before anything draws: the frame's words (Needs
 /// you's among them), the Board's, Landings', and the stand-in runner's lists as items.
 interface Loaded {
-  words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; tabBar: string; page: string; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
+  words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; tabBar: string; switchWorkspace: string; page: string; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
   boardWords: BoardWords
   landingsWords: LandingsWords
   projected: Projected
@@ -348,10 +349,12 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
   useEffect(() => {
     if (!tapped || !ready) return
     onArrived()
+    // Said to the source before it has connected, when the tap opened the app: it shows it once the runner names it.
+    if (tapped.workspace) source?.show(tapped.workspace)
     if (tapped.to === 'Board') setBoardTab(null)
     setWanted(tapped.to === 'Needs' ? tapped.need : null)
     go(tapped.to)
-  }, [tapped, ready])
+  }, [tapped, ready, source])
   // A question open on Needs you beside the pane shrinks to its line in the thread, so the window draws it once.
   // On its own ticket's page it does too.
   const [asking, setAsking] = useState<string | null>(null)
@@ -371,7 +374,8 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
   }, [glacier, nav, setOpen])
   const renewOther = useCallback((id: string) => onRunner(id, true), [onRunner])
   const pane = (
-    <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={dock !== null && page === 'Ticket' && pagePrimary} onOpenNeeds={onOpenNeeds}
+    // Another workspace's is another conversation: made anew, at its newest line.
+    <NativeOrchestrator key={workspace} words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={dock !== null && page === 'Ticket' && pagePrimary} onOpenNeeds={onOpenNeeds}
       onOpenTicket={onOpenTicket} onOpenLanding={onOpenLanding} age={age} notTaken={needsWords.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
   )
   if (TabFrame) {
@@ -413,9 +417,12 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
                     onTerminal={terminal => { const id = ticketOn(terminal); if (id) navigation.navigate('Ticket', { id, tab: 'terminal', agent: terminal }) }} /></Connected>}
                 </Stack.Screen>
                 <Stack.Screen name="Board" options={{ title: words.screens.board }}>
-                  {({ navigation }) => <Connected topic={`board:${workspace}`}><Board workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age}
-                    tab={boardTab} onTab={setBoardTab} narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')}
-                    onOpen={id => navigation.navigate('Ticket', { id })} /></Connected>}
+                  {({ navigation }) => <Connected topic={`board:${workspace}`}>
+                    <SpaceSwitch source={source} label={words.switchWorkspace} id="board" style={{ marginHorizontal: t.edge - space['3'] }} />
+                    <Board key={workspace} workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age}
+                      tab={boardTab} onTab={setBoardTab} narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')}
+                      onOpen={id => navigation.navigate('Ticket', { id })} />
+                  </Connected>}
                 </Stack.Screen>
                 <Stack.Screen name="Ticket" options={{ title: '' }}>
                   {({ navigation, route: { params } }) => <Connected topic={`ticket:${params.id}`}><TicketScreen key={params.id} ticket={params.id} tab={params.tab ?? null} agent={params.agent ?? null}
@@ -443,7 +450,8 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
               </Stack.Navigator>
             </NavigationContainer>
           }
-          pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'} left={edges.pane.left} right={edges.pane.right}>
+          pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'} left={edges.pane.left} right={edges.pane.right}
+            space={<SpaceSwitch source={source} label={words.switchWorkspace} id="pane" style={styles.paneSpace} />}>
             <Held screen="Orchestrator" back={dock === null ? { title: `Go to ${words.screens.needs}`, press: () => go('Needs') } : undefined} docked={dock !== null}>{pane}</Held>
           </Pane>} />
       </AppLayout.Provider></Connection>
@@ -483,15 +491,16 @@ function HeadHeight({ onHeight }: { onHeight(height: number): void }): null {
   return null
 }
 
-/// What the pane's box holds: its own head, level with the page's, and the thread within the safe area's edges. With
+/// What the pane's box holds: its own head, level with the page's, with the workspace's name (`space`), and the thread within the safe area's edges. With
 /// tabs at the foot, those have the bottom edge. `left` and `right` are its own sides' (edgesOf).
-function Pane({ title, headHeight, foot, left, right, children }: { title: string; headHeight: number; foot: boolean; left: number; right: number; children: ReactNode }): ReactNode {
+function Pane({ title, space, headHeight, foot, left, right, children }: { title: string; space: ReactNode; headHeight: number; foot: boolean; left: number; right: number; children: ReactNode }): ReactNode {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   return (
     <View style={[styles.pane, { backgroundColor: t.bgPanel, paddingLeft: left, paddingRight: right, paddingBottom: foot ? 0 : insets.bottom }]}>
       <View style={[styles.paneHead, { height: headHeight || insets.top + 56, paddingTop: insets.top, paddingHorizontal: t.edge }]}>
         <Text style={[t.type.bar, { color: t.text }]} accessibilityRole="header">{title}</Text>
+        {space}
       </View>
       {children}
     </View>
@@ -516,5 +525,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
   link: { padding: space['4'], gap: space['1'] },
   pane: { flex: 1 },
-  paneHead: { justifyContent: 'center' },
+  // SpaceSwitch's press shows round the name by this much, so the name itself ends at the pane's edge.
+  paneSpace: { flexShrink: 1, alignSelf: 'center', marginLeft: 'auto', marginRight: -space['3'] },
+  paneHead: { flexDirection: 'row', alignItems: 'center', gap: space['3'] },
 })

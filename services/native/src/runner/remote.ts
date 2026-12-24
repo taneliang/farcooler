@@ -282,6 +282,7 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
     // With no session key, the next dial by itself could only answer that the passkey is needed: it would put that over the reason
     // this one failed, and never reach the runner. So it stops here, on the reason, and Connect tries again.
     stops: why => STOPS.has(why) || !deps.phone.session(id),
+    remembered: { get: () => deps.phone.space(id), set: workspace => deps.phone.keepSpace(id, workspace) },
   })
   deps.host.events.add(connection.hear)
   let renewing: Promise<void> | null = null
@@ -299,6 +300,8 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
     address: deps.phone.runner(id)?.label ?? id,
     get status(): SourceStatus { return connection.status },
     get workspace() { return connection.workspace },
+    get workspaces() { return connection.workspaces },
+    show: workspace => connection.show(workspace),
     get link() { return connection.link },
     onStatus: listener => connection.onStatus(listener),
     again() {

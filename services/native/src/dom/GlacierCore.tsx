@@ -39,6 +39,7 @@ import { unlessLate } from '@farcooler/web-client/passkey-prompt'
 import { dial, type RunnerConn } from '@farcooler/web-client/tunnel'
 import type { Answer, CoreCall, Fault } from '../core/bridge'
 import { readRules } from '../core/terminal-rules'
+import type { Space } from '../runner/link'
 import type { Heard, PageCall } from '../runner/pages'
 import { Uploads, type Piece, type Send } from '../runner/uploads'
 import { fromBase64, toBase64 } from '../runner/wire'
@@ -123,7 +124,7 @@ function sessions(props: { current: Props }) {
       lost = true
       void props.current.event(id, JSON.stringify({ kind: 'lost', cause }))
     })
-    const workspaces = (JSON.parse(await runner.workspaces()) as { id: string; name?: string }[]).map(({ id: ws, name }) => ({ id: ws, name }))
+    const workspaces = (JSON.parse(await runner.workspaces()) as Space[]).map(({ id: ws, name, label }) => ({ id: ws, name, label }))
     const link = runnerLink(runner as unknown as LinkedRunner, PROJECTIONS)
     // Before anything is read, so no change falls between (push.ts's `connect`).
     link.subscribe(json => {

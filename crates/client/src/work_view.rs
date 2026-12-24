@@ -158,6 +158,26 @@ pub fn inventory(
     }
 }
 
+/// Each workspace's name, and the label a list of them shows: the name with its repository's, since most are "Main".
+/// Repositories can share a name too (two clones), and then the ticket prefix, which is the runner's only one, follows.
+pub fn workspace_labels(workspaces: &[Workspace], repositories: &[Choice]) -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String)> = workspaces.iter().map(|w| {
+        // One with no name of its own goes by its repository's, never by its id (ov-2035).
+        let repository = repositories.iter().map(|r| (&r.id, r.label.trim())).find(|(id, label)| **id == w.repository && !label.is_empty()).map(|(_, label)| label);
+        match (w.name.trim(), repository) {
+            ("", repository) => { let name = repository.unwrap_or("Workspace"); (name.into(), name.into()) }
+            (name, Some(repository)) => (name.into(), format!("{name} · {repository}")),
+            (name, None) => (name.into(), name.into()),
+        }
+    }).collect();
+    let mut seen = std::collections::HashMap::<String, usize>::new();
+    for (_, label) in &rows { *seen.entry(label.clone()).or_default() += 1; }
+    for (w, (_, label)) in workspaces.iter().zip(&mut rows) {
+        if seen[label.as_str()] > 1 && !w.prefix.is_empty() { *label = format!("{label} · {}", w.prefix); }
+    }
+    rows
+}
+
 fn id(bytes: &[u8]) -> Option<String> {
     Uuid::from_slice(bytes).ok().map(|u| u.to_string())
 }
@@ -480,14 +500,7 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
     } else {
         ""
     };
-    let workspace_rows: Vec<_> = workspaces.iter().map(|w| {
-        // One with no name of its own goes by its repository's, never by its id (ov-2035).
-        let repository = repositories.iter().map(|r| (&r.id, r.label.trim())).find(|(id, label)| **id == w.repository && !label.is_empty()).map(|(_, label)| label);
-        let (name, label) = match (w.name.trim(), repository) {
-            ("", repository) => { let name = repository.unwrap_or("Workspace"); (name, name.to_string()) }
-            (name, Some(repository)) => (name, format!("{name} · {repository}")),
-            (name, None) => (name, name.to_string()),
-        };
+    let workspace_rows: Vec<_> = workspaces.iter().zip(workspace_labels(workspaces, repositories)).map(|(w, (name, label))| {
         json!({"id": w.id, "name": name, "isMain": w.is_main, "repository": w.repository, "label": label})
     }).collect();
     json!({

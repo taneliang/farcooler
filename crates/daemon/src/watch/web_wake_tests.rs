@@ -412,6 +412,21 @@ async fn a_push_the_relay_never_answered_is_sent_again() {
     }
 }
 
+/// A tap opens the orchestrator whose turn ended, so the notice says whose workspace it is in (ov-2113).
+#[tokio::test]
+async fn a_finished_turn_names_its_workspace_and_its_pane() {
+    let (_dir, svc, watcher, workspace, pane) = a_runner().await;
+    notice_seal::tests::a_browser_with_a_notice_key(&svc, 7);
+    let mut relay = a_relay(&svc, vec![Some("200 OK")]).await;
+    watcher.announce_transition(pane, AgentActivity::Done, "claude", finished(), false, None);
+    let body = tokio::time::timeout(std::time::Duration::from_secs(30), relay.recv()).await.unwrap().unwrap();
+    let (mine, _) = notice_seal::tests::browser(7);
+    let plain = notice_seal::tests::open(&mine, body["sealed"][0]["c"].as_str().expect("sealed")).expect("this browser's");
+    let said: serde_json::Value = serde_json::from_slice(&plain).unwrap();
+    let line = &said["lines"][0];
+    assert_eq!((&line["workspace"], &line["terminal"]), (&workspace.to_string().into(), &pane.to_string().into()));
+}
+
 /// A refusal isn't sent again, and a push given up is owed: the next beat that
 /// lands sends the item it never told.
 #[tokio::test]

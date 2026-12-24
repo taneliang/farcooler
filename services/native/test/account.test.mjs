@@ -168,6 +168,9 @@ test('a dropped connection is said in a plain sentence, and no screen shows an u
     assert.equal(status('refused', word), 'That address didn’t work. Run farcooler web again and open the new one.')
     assert.equal(saysFailure(word), 'That didn’t work. Try again.')
   }
+  // Workspaces that share a name are told apart (ov-2113); one from a core that has no label goes by its name.
+  assert.equal(saysStatus({ state: 'live', workspaces: [{ id: 'a', name: 'Main', label: 'Main · farcooler' }, { id: 'b', name: 'Main', label: 'Main · side-project' }, { id: 'c', name: 'Billing' }] }, scheme),
+    'Connected. Workspaces: Main · farcooler, Main · side-project, Billing.')
   assert.equal(status('stopped', 'passkey_needed'), saysWhy('passkey_needed'))
   assert.equal(saysFailure('declined'), 'You closed the prompt.')
 })

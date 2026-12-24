@@ -5,6 +5,7 @@
 
 import type { Standing } from '../notices/register'
 import type { SourceStatus } from '../runner/source'
+import { labelOf } from '../runner/link'
 import { CANARY } from './channel'
 
 /// The web page that saves a browser's runners for the app with one touch (services/web src/client/for-app.ts).
@@ -50,7 +51,7 @@ const NOT_CONNECTED = 'The connection to the runner failed.'
 /// How the connection stands, in a line. `scheme` is the app's own, for the link that opens a runner's address.
 export const saysStatus = (status: SourceStatus | null, scheme: string): string =>
   !status ? `The native screens read the stand-in runner. Sign in under Account to use yours, or open ${scheme}://runner?at=<the address farcooler web printed>.`
-    : status.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(w => w.name ?? w.id).join(', ') || 'none'}.`
+    : status.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(labelOf).join(', ') || 'none'}.`
     : status.state === 'stopped' ? saysFailure(status.why, NOT_CONNECTED)
     : status.state === 'lost' ? `${saysFailure(status.why, NOT_CONNECTED)} Trying again in ${Math.round(status.retryMs / 1000)}\u00a0s.`
     : status.state === 'refused' ? 'That address didn’t work. Run farcooler web again and open the new one.'

@@ -22,12 +22,22 @@ export interface LinkCalls {
   call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll', arg?: string): Promise<string>
 }
 
+/// A runner's workspace. `label` is the core's name for it in a list: "Main · farcooler", never a second "Main".
+export interface Space { id: string; name?: string; label?: string }
+export const labelOf = (space: Space): string => space.label ?? space.name ?? space.id
+
 /// What a dial answers: the session's id in the component, and the runner's workspaces.
 export interface Dialed {
   link: number
-  workspaces: { id: string; name?: string }[]
+  workspaces: Space[]
   /// What its runner takes beside a message, which doesn't change while it is connected.
   limits?: Limits | null
+}
+
+/// The workspace this device was last on, on this runner.
+export interface Remembered {
+  get(): string | null
+  set(workspace: string): void
 }
 
 /// One session's `PushLink`, its calls by the session's id. `hear` is given
@@ -65,8 +75,15 @@ export type Status =
 
 export interface Connection {
   readonly status: Status
-  /// The first workspace the runner named, kept while the connection is lost and dialed again; null until it has.
+  /// The workspace on show, kept while the connection is lost and dialed again; null until the runner has named its own.
+  /// It is the one asked for (`show`), else the one remembered, else the runner's first.
   readonly workspace: string | null
+  /// Every workspace the runner named when it was last dialed.
+  readonly workspaces: readonly Space[]
+  /// Show `workspace`, and remember it. While the runner isn't connected, one it hasn't named waits for the next dial:
+  /// a tapped notification comes before the connection does. Connected, one it didn't name is gone, or newer than the
+  /// dial, and the app stays where it is.
+  show(workspace: string): void
   /// The session in the component, null while there is none.
   readonly link: number | null
   /// Told each time `status` moves.
@@ -87,6 +104,7 @@ export interface ConnectionDeps {
   dial?(): Promise<Dialed>
   /// Whether a dial that failed with `why` waits for the person instead of being tried again.
   stops?(why: string): boolean
+  remembered?: Remembered
   /// What happened to the connection, for the local test setup's log.
   log?(what: string, detail: object): void
 }
@@ -106,6 +124,8 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   let current: (PushLink & { hear(json: string): void }) | null = null
   let currentId = -1
   let workspace: string | null = null
+  let workspaces: readonly Space[] = []
+  let wanted: string | null = null
   let failures = 0
   let cancel: (() => void) | null = null
   let over = false
@@ -123,7 +143,11 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   const take = (dialed: Dialed): void => {
     failures = 0
     currentId = dialed.link
-    workspace = dialed.workspaces[0]?.id ?? null
+    workspaces = dialed.workspaces
+    const named = (id: string | null | undefined): id is string => workspaces.some(each => each.id === id)
+    if (named(wanted)) deps.remembered?.set(wanted)
+    workspace = [wanted, workspace, deps.remembered?.get()].find(named) ?? workspaces[0]?.id ?? null
+    wanted = null
     current = bridgedLink(deps.core, dialed.link, dialed.limits)
     deps.log?.('runner: dial', { ok: true, link: dialed.link, workspaces: dialed.workspaces.length })
     deps.connect(current)
@@ -154,6 +178,16 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   return {
     get status() { return status },
     get workspace() { return workspace },
+    get workspaces() { return workspaces },
+    show(next) {
+      const named = workspaces.some(each => each.id === next)
+      wanted = named || status.state === 'live' ? null : next
+      if (!named) return
+      deps.remembered?.set(next)
+      if (next === workspace) return
+      workspace = next
+      set(status)
+    },
     get link() { return current ? currentId : null },
     onStatus(listener) {
       listeners.add(listener)

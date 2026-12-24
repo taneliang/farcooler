@@ -48,11 +48,11 @@ test('news is read once what it opens is on show', () => {
 })
 
 test('a tap opens the one item it names, the list for several, and what it can for one that wasn\'t opened', () => {
-  assert.deepEqual(goes(notice('needs', [DECISION]), 'needs_you'), { to: 'Needs', need: DECISION.id })
+  assert.deepEqual(goes(notice('needs', [DECISION]), 'needs_you'), { to: 'Needs', need: DECISION.id, workspace: 'w1' })
   assert.deepEqual(goes(notice('needs', [DECISION, ASK]), 'needs_you'), { to: 'Needs', need: null })
   assert.deepEqual(goes(notice('needs', [DECISION], { count: 9 }), 'needs_you'), { to: 'Needs', need: null })
-  assert.deepEqual(goes(notice('landed', [DECISION]), 'landed'), { to: 'Board' })
-  assert.deepEqual(goes(notice('main_red', [DECISION]), 'main_red'), { to: 'Board' })
+  assert.deepEqual(goes(notice('landed', [DECISION]), 'landed'), { to: 'Board', workspace: 'w1' })
+  assert.deepEqual(goes(notice('main_red', [DECISION]), 'main_red'), { to: 'Board', workspace: 'w1' })
   assert.deepEqual(goes(notice('finished', [ASK]), 'orchestrator_finished'), { to: 'orchestrator' })
   assert.equal(goes(notice('resumed', [ASK]), 'resumed'), null)
   assert.deepEqual(goes(notice('login', [item('login')]), 'login'), { to: 'Needs', need: null })
@@ -62,6 +62,18 @@ test('a tap opens the one item it names, the list for several, and what it can f
   assert.deepEqual(goes(null, 'needs_you'), { to: 'Needs', need: null })
   assert.deepEqual(goes(null, 'orchestrator_finished'), { to: 'orchestrator' })
   for (const thread of ['runner_connected', 'device_added', 'account_device_added', 'needs', null]) assert.equal(goes(null, thread), null)
+})
+
+test('a tap goes to the workspace the notification is about, when it is about one (ov-2113)', () => {
+  const at = (id, workspace) => item(id, workspace ? { workspace } : {})
+  const where = (kind, items, more) => goes(notice(kind, items, more), null).workspace
+  assert.equal(where('finished', [item('finished:o2', { terminal: 'o2', workspace: 'w2' })]), 'w2')
+  assert.equal(where('finished', [ASK]), undefined, 'an older runner doesn\'t say')
+  assert.equal(where('landed', [at('a', 'w2'), at('b', 'w1')]), 'w2', 'the Board is one workspace\'s: the first')
+  assert.equal(where('needs', [at('a', 'w2'), at('b', 'w2')]), 'w2')
+  assert.equal(where('needs', [at('a', 'w2'), at('b', 'w1')]), undefined, 'Needs you is every workspace\'s')
+  assert.equal(where('needs', [at('a', 'w2'), at('b')]), undefined)
+  assert.equal(where('needs', [at('a', 'w2')], { count: 9 }), undefined, 'the ones it doesn\'t name may be anywhere')
 })
 
 /// A phone's notifications, by id.

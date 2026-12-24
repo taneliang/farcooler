@@ -879,7 +879,7 @@ impl WebRunner {
         self.0.reorder_task(id, anchor, after).await.map_err(web_failure)
     }
 
-    /// `workspace.list`, as JSON in the phones' shape (`workspace_json`).
+    /// `workspace.list`, as JSON in the phones' shape (`workspace_json`), each with its `label`.
     pub async fn workspaces(&self) -> Result<String, JsValue> {
         Ok(self.0.workspaces().await.map_err(web_failure)?.to_string())
     }

@@ -162,11 +162,12 @@ fn line_of(item: &farcooler_protocol::v1::NeedsYouItem, task: Option<Uuid>, term
 }
 
 /// What an orchestrator's finished turn is, in a notification's words.
-fn finished(o: &Outgoing<'_>) -> Summary {
+/// `workspace` is the one it leads, so a tap opens that one's orchestrator (ov-2113).
+fn finished(o: &Outgoing<'_>, workspace: Option<Uuid>) -> Summary {
     let who = if o.label.trim().is_empty() { "The orchestrator" } else { o.label };
     let terminal = o.terminal.map(str::to_string);
     let id = format!("finished:{}", o.terminal.unwrap_or_default());
-    Summary::new("finished", 1, vec![Line { id, line: format!("{who} is waiting for you"), about: o.said.to_string(), ticket: None, terminal, workspace: None }])
+    Summary::new("finished", 1, vec![Line { id, line: format!("{who} is waiting for you"), about: o.said.to_string(), ticket: None, terminal, workspace: workspace.map(|w| w.to_string()) }])
 }
 
 /// What a read of the list holds that the browsers haven't been told.
@@ -341,7 +342,10 @@ impl Watcher {
         let read = if tells_of_items(&outgoing) { self.needs_you_read().await } else { None };
         let telling = read.as_ref().map(|read| self.web_telling(read)).unwrap_or_default();
         let summary = match (&read, outgoing.web) {
-            (_, Some("finished")) => Some(finished(&outgoing)),
+            (_, Some("finished")) => {
+                let pane = outgoing.terminal.and_then(|t| Uuid::parse_str(t).ok());
+                Some(finished(&outgoing, pane.and_then(|t| self.service.store.get_terminal(t).ok()?.workspace_id)))
+            }
             (Some(read), _) => Some(self.needs_summary(read)),
             _ => None,
         };

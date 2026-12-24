@@ -65,6 +65,7 @@ async fn the_browser_reads_the_board_the_runner_holds() {
             let boards = runner.workspaces().await.expect("workspace.list");
             assert_eq!(boards[0]["id"], WORKSPACE.to_string());
             assert_eq!(boards[0]["is_main"], true);
+            assert_eq!((&boards[0]["label"], &boards[1]["label"]), (&"Main · farcooler".into(), &"Main · side-project".into()), "never Main and Main");
             let plan = runner.plan(WORKSPACE, None).await.expect("plan.get");
             assert_eq!(plan["themes"][0]["name"], "Visual language");
             assert_eq!(plan["themes"][0]["next"], "Frosted window plane");

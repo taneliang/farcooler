@@ -270,6 +270,23 @@ opens on it again next time.
 headless Chrome against a stub relay, a real sshd and a real workday core; its
 header has the command. `reports/ov-2022/README.md` has the owner's steps.
 
+## Which workspace (ov-2113)
+
+The Board and the orchestrator show the workspace's name. With more than one, it
+opens a list (`src/screens/Spaces.tsx`), and a pick moves the Board, Landings and the
+orchestrator.
+
+- **Which one is on show** is the connection's to say (`src/runner/link.ts`): the one
+  asked for, else the one remembered for this runner (`src/account/phone.ts`), else
+  the runner's first. Signing out forgets them all.
+- **The names are the core's** (`workspace_labels` in crates/client), the same as the
+  web's switcher: "Main · farcooler". Two repositories with one name get their ticket
+  prefix as well.
+- **The list is read at each connection.** A workspace made since is in it after the next.
+- **A tapped notification** opens the workspace it is about (`workspaceOf` in
+  `src/notices/shown.ts`). One naming things in several opens Needs you, and the app
+  stays on its own.
+
 ## Notifications on an iPhone (ov-2075)
 
 What needs you arrives through APNs. The runner seals what it is about to a key

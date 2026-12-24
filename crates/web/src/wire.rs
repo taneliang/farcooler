@@ -583,9 +583,21 @@ impl Runner {
     }
 
     /// The runner's workspaces, in the shape the phones and the Mac read
-    /// (`workspace_json`): the page picks the board whose plan it shows.
+    /// (`workspace_json`): the page picks the board whose plan it shows. Each
+    /// has a `label` too, the web switcher's (`workspace_labels`), which tells
+    /// two called Main apart. A runner that won't name its repositories still
+    /// lists its workspaces, told apart by their ticket prefixes.
     pub async fn workspaces(&self) -> Result<serde_json::Value, WebError> {
-        Ok(self.session.workspaces().await?.iter().map(farcooler_client::workspaces_json::workspace_json).collect())
+        use farcooler_client::{work_view, workspaces_json::workspace_json};
+        let (workspaces, repositories) = futures::future::join(self.session.workspaces(), self.session.repositories()).await;
+        let workspaces = workspaces?;
+        let mut rows: Vec<_> = workspaces.iter().map(workspace_json).collect();
+        let named = work_view::inventory("", workspaces, repositories.unwrap_or_default(), Vec::new(), Vec::new());
+        let labels = work_view::workspace_labels(&named.workspaces, &named.repositories);
+        for (w, (_, label)) in named.workspaces.iter().zip(labels) {
+            if let Some(row) = rows.iter_mut().find(|row| row["id"] == *w.id) { row["label"] = label.into(); }
+        }
+        Ok(rows.into())
     }
 
     /// One task with its record, in the shape `farcooler task show --json`

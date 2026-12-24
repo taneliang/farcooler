@@ -12,7 +12,7 @@
 /// same code against a real runner.
 
 import { PushTransport } from '@farcooler/glacier-core/protocol/push'
-import { connectRunner, type LinkCalls, type Status } from './link'
+import { connectRunner, type LinkCalls, type Space, type Status } from './link'
 import type { RemoteHost } from './remote'
 import { localWire, type WireAt, type Wires } from './wire'
 
@@ -34,6 +34,9 @@ export interface RunnerSource {
   readonly status: SourceStatus
   /// The workspace on show, as the connection keeps it (link.ts): a runner lost for a moment leaves its Board up.
   readonly workspace: string | null
+  /// The runner's workspaces, and another of them put on show (link.ts).
+  readonly workspaces: readonly Space[]
+  show(workspace: string): void
   /// The session a ticket's embedded pages ask (pages.ts), null while there is none.
   readonly link: number | null
   onStatus(listener: () => void): () => void
@@ -52,7 +55,10 @@ export interface SourceDeps {
   log?(what: string, detail: object): void
 }
 
-/// Glacier's push link to the runner at `address`, starting now.
+const NONE: readonly Space[] = []
+
+/// Glacier's push link to the runner at `address`, starting now. An address is one run of `farcooler web`, so its
+/// workspace is kept only while this is.
 export function runnerSource(address: string, deps: SourceDeps): RunnerSource {
   const transport = new PushTransport({ after: deps.after })
   const listeners = new Set<() => void>()
@@ -82,6 +88,8 @@ export function runnerSource(address: string, deps: SourceDeps): RunnerSource {
     address,
     get status() { return status },
     get workspace() { return connection?.workspace ?? null },
+    get workspaces() { return connection?.workspaces ?? NONE },
+    show: workspace => connection?.show(workspace),
     get link() { return connection?.link ?? null },
     onStatus(listener) {
       listeners.add(listener)

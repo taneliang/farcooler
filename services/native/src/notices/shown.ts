@@ -13,7 +13,8 @@
 ///   with the orchestrator's pane.
 /// - **A new key** on a runner (ov-2130) stays until the person takes it down.
 ///   This app has no Devices screen yet, so its words say where to look.
-/// - **A tap** opens Needs you on the item, the Board or the orchestrator.
+/// - **A tap** opens Needs you on the item, the Board or the orchestrator, in
+///   the workspace the notification is about (ov-2113).
 ///
 /// No React Native here: the Node tests run this.
 
@@ -53,18 +54,28 @@ export function read(notice: Notice, seen: Seen): boolean {
   return (notice.kind === 'landed' || notice.kind === 'main_red') && notice.items.every(item => item.workspace === seen.board)
 }
 
-/// Where a tap goes. `need` is the item to open; several are the list.
-export type Goes = { to: 'Needs'; need: string | null } | { to: 'Board' } | { to: 'orchestrator' }
-  /// The app's first screen, which offers to renew a key (reminders.ts).
-  | { to: 'Home' }
+/// Where a tap goes. `need` is the item to open; several are the list. `workspace` is the one it is about, when the
+/// notification names one: absent, the app stays on its own.
+export type Goes = ({ to: 'Needs'; need: string | null } | { to: 'Board' } | { to: 'orchestrator' }) & { workspace?: string }
+  /// The app's first screen, which offers to renew a key (reminders.ts). It is about the runner, so it names none.
+  | { to: 'Home'; workspace?: undefined }
+
+/// The workspace a notice is about. What needs you is one list over every workspace, so several from more than one name
+/// none; news opens a workspace's own screen, so it is the first's.
+function workspaceOf({ kind, count, items }: Notice): { workspace?: string } {
+  const workspace = items[0]?.workspace
+  const one = kind !== 'needs' || (count === items.length && items.every(item => item.workspace === workspace))
+  return workspace && one ? { workspace } : {}
+}
 
 /// `thread` is the push's own kind, all there is of one this phone couldn't open. Null: the app, as it stands.
 export function goes(notice: Notice | null, thread: string | null): Goes | null {
   if (!notice) return thread === 'needs_you' || thread === 'login' ? { to: 'Needs', need: null } : thread === 'orchestrator_finished' ? { to: 'orchestrator' } : null
+  const about = workspaceOf(notice)
   switch (notice.kind) {
-    case 'needs': return { to: 'Needs', need: notice.count === 1 ? notice.items[0]!.id : null }
-    case 'landed': case 'main_red': return { to: 'Board' }
-    case 'finished': return { to: 'orchestrator' }
+    case 'needs': return { to: 'Needs', need: notice.count === 1 ? notice.items[0]!.id : null, ...about }
+    case 'landed': case 'main_red': return { to: 'Board', ...about }
+    case 'finished': return { to: 'orchestrator', ...about }
     case 'login': return { to: 'Needs', need: null }
     case 'resumed': case 'device_added': case 'session_key_added': case 'approval': return null
   }

@@ -214,7 +214,7 @@ describe('what a sealed notice is about (ov-1926)', () => {
     const ticket = '6f1c0d1e-0000-4000-8000-000000001899'
     const pane = '0a7e0000-0000-4000-8000-00000000000b'
     const one = { v: 1, kind: 'needs', count: 1, lines: [{ id: `decision:${ticket}`, line: 'ov-1899 needs your decision', about: '7-day session keys', ticket, workspace: space }] }
-    const done = { v: 1, kind: 'finished', count: 1, lines: [{ id: `finished:${pane}`, line: 'Overnight orchestrator is waiting for you', about: 'Batch 3 is landed.', terminal: pane }] }
+    const done = { v: 1, kind: 'finished', count: 1, lines: [{ id: `finished:${pane}`, line: 'Overnight orchestrator is waiting for you', about: 'Batch 3 is landed.', terminal: pane, workspace: space }] }
     const notices = [
       { id: 'f-1', kind: 'orchestrator_finished', title: 'Orchestrator finished', body: 'Its turn ended.', createdAt: 3, sealed: [{ k: FP, c: await sealTo(fixture.point, done) }] },
       { id: 'q-1', kind: 'needs_you', ...generic, sealed: [{ k: FP, c: await sealTo(fixture.point, one) }] },
@@ -222,14 +222,14 @@ describe('what a sealed notice is about (ov-1926)', () => {
     const worker = load(() => Response.json({ notices }), await records())
     await worker.push()
     expect(worker.shown.map(n => [n.title, n.options.body, n.options.data!.open])).toEqual([
-      ['Overnight orchestrator is waiting for you', 'Batch 3 is landed.', `/?runner=run-1&terminal=${pane}`],
+      ['Overnight orchestrator is waiting for you', 'Batch 3 is landed.', `/?runner=run-1&workspace=${space}&terminal=${pane}`],
       ['ov-1899 needs your decision', '7-day session keys', `/?runner=run-1&workspace=${space}&view=board&ticket=${ticket}`],
     ])
     // What the page takes it down by (client/notice-withdraw.ts).
     expect(worker.shown[0].options.data!.pane).toEqual({ runner: 'run-1', terminal: pane })
     await worker.click(worker.shown[0])
     await worker.click(worker.shown[1])
-    expect(worker.opened).toEqual([`/?runner=run-1&terminal=${pane}`, `/?runner=run-1&workspace=${space}&view=board&ticket=${ticket}`])
+    expect(worker.opened).toEqual([`/?runner=run-1&workspace=${space}&terminal=${pane}`, `/?runner=run-1&workspace=${space}&view=board&ticket=${ticket}`])
   })
 
   it('never shows a finished turn, a landing or a red main again once it was taken down', async () => {

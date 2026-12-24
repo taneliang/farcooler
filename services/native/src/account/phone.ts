@@ -71,6 +71,7 @@ const PHONE = 'fc.phone'
 const FLOOR = 'fc.pin-floor'
 const SESSIONS = 'fc.sessions'
 const CHOSEN = 'fc.runner'
+const SPACES = 'fc.spaces'
 const KEYLESS = 'fc.keyless'
 /// Connections in a row that a key's login started and the runner then ended, before the key is left out (session-key.ts).
 const ENDED_LIMIT = 2
@@ -131,6 +132,21 @@ export class Phone {
     return id && this.runner(id) ? id : null
   }
   choose(id: string): void { this.deps.kept.set(CHOSEN, id) }
+
+  /// The workspace this phone was last on, on `runner` (ov-2113). Only a convenience: a phone that can't keep it opens the runner's first.
+  space(runner: string): string | null {
+    const all = this.parsed(SPACES)
+    const id = all?.account === this.account.id && Object.hasOwn(all.on ?? {}, runner) ? all.on[runner] : null
+    return typeof id === 'string' ? id : null
+  }
+  keepSpace(runner: string, workspace: string): void {
+    const all = this.parsed(SPACES)
+    try {
+      this.deps.kept.set(SPACES, JSON.stringify({ account: this.account.id, on: { ...(all?.account === this.account.id ? all.on : null), [runner]: workspace } }))
+    } catch {
+      // The key store is shut while the phone is locked.
+    }
+  }
 
   private parsed(key: string): any {
     try {
@@ -389,7 +405,7 @@ export class Phone {
     this.coming.clear()
     this.device = null
     this.list()
-    for (const key of [PHONE, SESSIONS, CHOSEN, KEYLESS]) this.deps.kept.remove(key)
+    for (const key of [PHONE, SESSIONS, CHOSEN, SPACES, KEYLESS]) this.deps.kept.remove(key)
     this.changed()
   }
 }
