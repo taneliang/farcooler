@@ -4,6 +4,8 @@
 if [ "$1" = --sdk ]; then echo "${FC_SDK-27.1}"; exit; fi
 # FC_HANG=boot:<size> never boots, and won't be told to stop (ov-2137).
 if [ "$1 $2 ${FC_HANG-}" = "simctl bootstatus boot:${3-}" ]; then trap '' TERM; echo 'Waiting on Data Migration'; while :; do sleep 1; done; fi
+# FC_BOOT_SECONDS: how long a boot takes that does end.
+if [ "$1 $2" = 'simctl bootstatus' ]; then sleep "${FC_BOOT_SECONDS-0}"; exit; fi
 if [ "$1 $2 ${4-}" = 'simctl io screenshot' ]; then echo '1 1' > "$5"; exit; fi
 if [ "$1 $2 ${4-}" = 'simctl spawn launchctl' ]; then echo '- 0 dev.farcooler.spike.test'; exit; fi
 [ "$1 $2" = 'simctl list' ] || exit 0

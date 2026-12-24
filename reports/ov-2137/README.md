@@ -16,14 +16,14 @@ Minutes from the moment the app is unpacked. `scripts/ios-shoot.mjs` holds them.
 
 | By | What |
 |---|---|
-| 10 | iPhone Duo's pictures (then its upload, at most 2) |
-| 17 | phone |
-| 22 | iPad mini |
-| 27 | 13-inch iPad, then the turning checks in what is left |
+| 18 | iPhone Duo's pictures (then its upload, at most 2) |
+| 25 | phone |
+| 27 | iPad mini, then the 13-inch iPad, then the turning checks, in what is left |
 | 29 | the last upload, at most 2 |
 
 A size that ends early leaves its time to the ones after it. One that is slow is
 stopped at its own time, with 40 s kept to ask for its state and shut it down.
+Duo's is late enough for the slowest boot that the boot's limit allows.
 If every call in those 40 s hangs too, it can run some seconds over.
 The checkout, the download (at most 5) and unpacking (at most 3) come before. The
 job's limit is 40.
@@ -39,11 +39,34 @@ job's limit is 40.
 
 The limits don't add up to 27 minutes; the "by" times are what bound the set.
 
-**It may not all fit.** A first boot took 157 to 519 s in ov-1972, on an older
-image. Run 51361242073 didn't finish its second size in 30 minutes, though it
-slept only 72 s for each. On a Mac that slow, expect Duo and little else.
-The turning checks come last and are the first thing lost; they are then red, as
-"NOT CHECKED".
+### How slow a boot fits
+
+ov-1972 recorded six boots, on an older image: 157, 197, 372, 493, 499 and 519 s.
+A boot is stopped at 540.
+
+| Size | Gets its 12 pictures when each boot so far took up to | If the size before it used all its time |
+|---|---|---|
+| iPhone Duo | 540 s, the boot's own limit | It is first |
+| phone | 540 s | about 100 s |
+| iPad mini | about 360 s | no boot fits |
+| 13-inch iPad | about 230 s | no boot fits |
+
+So every one of the six recorded boots leaves Duo and the phone all their pictures.
+The iPads fit only at the two fastest, 157 and 197 s; at 372 s the iPad mini gets 9
+of 12, and at 493 s and up neither iPad gets any.
+
+These come from replaying the whole set on stand-ins, on a clock 40 times as fast.
+**30 s for `xcodebuild` to begin and 8 s a launch are assumed, not measured**, and
+turns and pictures cost almost nothing there. A size then needs about 160 s after
+its boot. The replay had no upload in it: if Duo's takes its whole 2 minutes, take
+120 s off the phone's boot, 40 off the iPad mini's and 30 off the 13-inch iPad's.
+
+Duo has room for a slower Mac than that. With everything before its pictures at its
+limit, 365 s are left for them, over twice what the replay needs.
+
+The iPads and the turning checks pay for this. Each turning check boots its device
+again, and even four boots of 157 s leave them only about 5 minutes. Expect most of
+them to be red, as "NOT CHECKED".
 
 ## What probably hung on ipad-13
 
@@ -69,7 +92,8 @@ and after `ipad-13: turning`, the turning check.
 - `STUCK` names the step that passed its limit, then the Simulator's state, what
   runs on it and the Mac's load. `stuck-<size>-<n>.txt` and `.png` have the same,
   with the busiest processes and the screen.
-- `out of time` means that the size's time ended, not that the step hung.
+- `OUT OF TIME` means that the size's time ended, not that the step hung. Its state
+  is in `out-of-time-<size>-<n>.txt` and `.png`, and the size's next look is skipped.
 - `steps.tsv` has the time of each step that ended.
 - Artifacts: `shell-shots-duo`, then `shell-shots` with everything.
 
@@ -77,7 +101,12 @@ and after `ipad-13: turning`, the turning check.
 
 - **All three screens are taken in the shape the app opens in, then all three
   turned.** A turn that hangs costs three pictures of a look, not five.
-- **After a hang, the next look is still tried** on the same Simulator.
+- **After a hang, the next look is still tried** on the same Simulator, if the size
+  has time left.
+- **A later end for Duo, not a window from the end of its boot.** Both allow the
+  slowest boot; a fixed end keeps the total at 30 minutes with nothing else to add up.
+- **The later sizes' ends are late too.** Five minutes kept for an iPad would be too
+  few to boot it, and at a 519 s boot would have cost the phone 3 pictures.
 - **The turning checks come after every size's pictures.** Each needs another boot.
 - **One job means one size can't be run again alone.** The whole job can, for three days.
 
@@ -87,5 +116,10 @@ and after `ipad-13: turning`, the turning check.
   and a picture that never come back. Each is named with the state, the pictures
   before it are kept, and the next size gets all 12. It runs in every `npm test`
   on a stand-in for the UI test, and here on the real UI test's code with Swift 6.4.4.
-- The native tests (301 passed, 11 skipped), the type check, actionlint,
+- The same file: a 540 s boot, on a fast clock, still gets Duo its 12 pictures, and
+  fails with Duo's old end of 10 minutes. A size out of time in light is not called
+  stuck, and dark is not tried.
+- The native tests, the three that need Swift too, the type check,
   `ci-macos-capacity.py`, `proto-lint.py` and `ci-runner-retry-test.py`.
+- actionlint 1.7.12 says one thing of `native.yml`: it doesn't know `queue: max`,
+  on line 48, which was there before this ticket.

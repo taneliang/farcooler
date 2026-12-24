@@ -293,7 +293,8 @@ jobs:
   # for every size (ov-2137): with one each, three of run 51530649657's four never
   # got theirs. iPhone Duo goes first and is uploaded before the next begins.
   # scripts/ios-shoot.mjs holds each step and each size to its time, 27 minutes
-  # from the set's start with Duo's upload inside them; the limits here are for when
+  # from the set's start with Duo's upload inside them, and Duo to 18, so that a slow
+  # boot costs the later sizes theirs and not Duo its own. The limits here are for when
   # it can't. With the last upload, 29 of the 30 minutes are planned.
   ios-frame:
     name: The frame's screenshots
@@ -323,7 +324,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/ios-frame.tar.gz" -C "$RUNNER_TEMP/pack"
           echo "FC_SET_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - name: iPhone Duo's pictures
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: scripts/ios-shell-shots.sh shoot "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots" duo
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

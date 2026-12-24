@@ -32,14 +32,17 @@ for name in FC_OUT FC_SIZE FC_LOOK FC_STEPS; do
 done
 # With no Swift compiler: the steps and the pictures of FrameTests.swift's testPictures, and its hangs. The
 # test that has a compiler runs the same cases on the real one, which keeps this like it.
+# FC_START_SECONDS and FC_LAUNCH_SECONDS: how long it takes to begin, and each launch.
 if [ ! -e "$products/check" ]; then
   IFS=: read -r what where nth <<< "${FC_HANG-}:::"
   shots=0
   hang() { [ "$what $where" != "$1 $FC_DEVICE" ] || [ "$2" -lt "${nth%%:*}" ] || sleep 600; }
   [ "${only[*]}" = testPictures ] || exit 0
+  sleep "${FC_START_SECONDS-0}"
   for turned in 0 1; do
     for screen in needs board orchestrator; do
       echo "launch $screen" >> "$FC_STEPS"
+      sleep "${FC_LAUNCH_SECONDS-0}"
       if [ "$turned $screen" = '1 needs' ]; then echo 'turn to the other' >> "$FC_STEPS"; hang turn 1; fi
       name=$FC_SIZE dims='300 600'
       if [ "$turned" = 1 ]; then name+=-landscape dims='600 300'; fi

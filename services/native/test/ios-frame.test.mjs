@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { DONE_BY, LIMITS, SET_SECONDS } from '../scripts/ios-shoot.mjs'
+import { CLOSING, DONE_BY, LIMITS, SET_SECONDS } from '../scripts/ios-shoot.mjs'
 import { needsList, orchestratorThread } from '../src/fixture.ts'
 import { blocks } from '../src/prose.ts'
 
@@ -149,6 +149,38 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
   })
 }
 
+/// A Mac this slow, on a clock 60 times as fast: 30 s for xcodebuild to begin and 8 s a launch are assumed, not measured.
+const SLOW = 60
+const slowly = (tests, scratch, boot, sizes) => shoot(tests, scratch, '', sizes, {
+  FC_CLOCK: String(SLOW), FC_BOOT_SECONDS: String(boot / SLOW), FC_START_SECONDS: String(30 / SLOW), FC_LAUNCH_SECONDS: String(8 / SLOW),
+  // Not tried here, and a busy computer's half second is 30 s of them. The sizes' times are as they are.
+  FC_LIMITS: Object.keys(LIMITS).map(name => `${name}=900`).join(),
+})
+
+test('a boot as slow as its limit allows still gets iPhone Duo its 12 pictures, and a size out of time is not called stuck (ov-2137)', async () => {
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-slow-'))
+  try {
+    const tests = join(scratch, 'tests')
+    mkdirSync(join(tests, 'Build/Products'), { recursive: true })
+    writeFileSync(join(tests, 'Build/Products/Frame.xctestrun'), '')
+    const [slow, late] = await Promise.all([
+      slowly(tests, scratch, LIMITS.boot, ['duo']),
+      // Duo has 4 s left, and its second picture never comes.
+      shoot(tests, scratch, 'picture:duo:2', ['duo', 'phone'], { FC_LIMITS: '', FC_SET_STARTED: String(Date.now() / 1000 - DONE_BY.duo + CLOSING + 4) }),
+    ])
+    assert.deepEqual([slow.status, slow.taken('duo')], [0, 12], slow.said)
+
+    assert.equal(late.status, 1, late.said)
+    assert.match(late.said, /duo: OUT OF TIME: \d+ s into 'picture duo board', whose own limit is 30 s/)
+    assert.match(late.said, /duo: dark: NOT TAKEN: its time was up before it began/)
+    assert.doesNotMatch(late.said, /STUCK|duo: look dark/)
+    assert.deepEqual(readdirSync(late.out).filter(name => /^(stuck|out-of-time)-.*\.txt$/.test(name)), ['out-of-time-duo-1.txt'])
+    assert.deepEqual([late.taken('duo'), late.taken('phone')], [1, 12], late.said)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
 test('the set, iPhone Duo first, is planned inside 30 minutes with its uploads (ov-2137)', () => {
   const job = /^  ios-frame:\n[\s\S]*?(?=^  \w)/m.exec(readFileSync(join(app, '../../.github/workflows/native.yml'), 'utf8'))[0]
   const uploads = [...job.matchAll(/uses: actions\/upload-artifact.*\n(?: {8}.*\n)*?/g)].length
@@ -158,7 +190,11 @@ test('the set, iPhone Duo first, is planned inside 30 minutes with its uploads (
   assert.ok(job.indexOf('" duo') > 0 && job.indexOf('" duo') < job.indexOf('shell-shots-duo') && job.indexOf('shell-shots-duo') < job.indexOf('phone ipad-mini ipad-13'), 'Duo is uploaded before the next size')
   assert.ok(Math.max(...Object.values(DONE_BY)) <= SET_SECONDS)
   assert.ok(SET_SECONDS + limits.at(-1) <= 30 * 60)
-  assert.ok(LIMITS.boot < DONE_BY.duo)
+  // A step's own limit is for when the script can't hold its time, so it comes after.
+  const step = Number(/name: iPhone Duo's pictures\n {8}timeout-minutes: (\d+)/.exec(job)[1]) * 60
+  assert.ok(step > DONE_BY.duo && step <= DONE_BY.duo + 180, `${step} s`)
+  // All that comes before Duo's pictures, each at its limit, leaves 6 minutes for them.
+  assert.ok(DONE_BY.duo - CLOSING - (2 * LIMITS.find + LIMITS.boot + LIMITS.install + LIMITS.look) >= 360)
 })
 
 test('turning the device: a pane that keeps its place passes, and one that doesn\'t fails', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler' }, t => {

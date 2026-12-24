@@ -23,7 +23,8 @@
 #
 # A test that fails leaves failed-<test>.png and .txt in the output folder: the
 # screen, and all that XCTest saw on it. A step that hung leaves stuck-<size>-<n>
-# .txt and .png there: which one, and the Simulator's state.
+# .txt and .png there: which one, and the Simulator's state. out-of-time-<size>-<n> is the
+# same for a size whose time ended, which doesn't mean that anything hung.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 

@@ -10,9 +10,13 @@
 //
 // Each size also has a time to be done by, counted from the set's start, so a slow
 // one takes no time that is kept for another. One done early leaves its rest to those after it.
+// iPhone Duo's is late enough for the slowest boot that its limit allows, and the time for
+// that is the later sizes': on a slow Mac it is Duo that is wanted. The others' are late
+// too, since a few minutes kept for an iPad are too few to boot it (reports/ov-2137).
 //
 // FC_SET_STARTED (seconds since 1970): when the set began, if not now.
 // FC_LIMITS ("boot=1,turn=2"): other limits, for test/ios-frame.test.mjs.
+// FC_CLOCK (40): seconds that pass here in each real one, so that test can replay a slow Mac.
 
 import { spawn } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -39,28 +43,32 @@ export const LIMITS = {
 }
 
 /// Seconds from the set's start by which each size has its pictures. The phone's time has the upload of iPhone Duo's in it.
-export const DONE_BY = { duo: 600, phone: 1020, 'ipad-mini': 1320, 'ipad-13': 1620 }
+export const DONE_BY = { duo: 1080, phone: 1500, 'ipad-mini': 1620, 'ipad-13': 1620 }
 /// The turning checks come after every size's pictures, in what is left until then.
 export const SET_SECONDS = 1620
 /// The most that one size's turning check takes of it.
 export const TURNING_SECONDS = 300
 
 /// Kept at a size's end, to stop what runs, ask for its state and shut it down.
-const CLOSING = 40
+export const CLOSING = 40
 
 const NAMES = { duo: /^iPhone Duo/, phone: /^iPhone 1[5-9]/, 'ipad-mini': /^iPad mini/, 'ipad-13': /^iPad (Pro|Air) .*13/ }
 const APP = 'dev.farcooler.spike.test'
 const RUNNER = 'dev.farcooler.spike.frame.xctrunner'
 
-const now = () => Date.now() / 1000
+const born = Date.now() / 1000, speed = Number(process.env.FC_CLOCK) || 1
+const now = () => born + (Date.now() / 1000 - born) * speed
 const wait = seconds => new Promise(done => setTimeout(done, seconds * 1000))
 const say = words => console.log(`${new Date().toTimeString().slice(0, 8)} ${words}`)
 const text = file => existsSync(file) ? readFileSync(file, 'utf8') : ''
 
+/// A step passed its own limit: it may hang.
 class Stuck extends Error {}
+/// The size's time ended during a step, which says nothing against the step.
+class OutOfTime extends Error {}
 
 /// Runs a command with its output in `log`, and gives its exit code. `over()` is asked four times a second, and what
-/// it says ends the command and all it started. One that can't be ended is left: nothing waits for it.
+/// it says, or the error it gives, ends the command and all it started. One that can't be ended is left: nothing waits for it.
 async function run(command, args, { log, env, over }) {
   const out = openSync(log, 'a')
   const child = spawn(command, args, { detached: true, stdio: ['ignore', out, out], env: { ...process.env, ...env } })
@@ -80,7 +88,7 @@ async function run(command, args, { log, env, over }) {
         if (signal === 'SIGTERM') await wait(0.2)
       }
       child.unref()
-      throw new Stuck(why)
+      throw why instanceof Error ? why : new Stuck(why)
     }
     await Promise.race([ended, wait(0.25)])
   }
@@ -90,7 +98,7 @@ async function run(command, args, { log, env, over }) {
 /// One size's work: its Simulator, and the time it has.
 class Size {
   constructor(size, set, end) {
-    Object.assign(this, { size, set, end, failed: false, stuck: 0 })
+    Object.assign(this, { size, set, end, failed: false, stopped: 0 })
   }
 
   fail(words) {
@@ -98,13 +106,16 @@ class Size {
     say(`${this.size}: ${words}`)
   }
 
+  /// Whether only the closing's time is left.
+  get late() { return now() >= this.end - CLOSING }
+
   limit(name) { return this.set.limits[name.split(' ')[0]] ?? this.set.limits.launch }
 
-  /// Whether a step begun at `began` has had its time, in words, or the size has.
+  /// Whether a step begun at `began` has had its time, or the size has, and which.
   over(name, began) {
     const took = now() - began
     if (took >= this.limit(name)) return `'${name}' passed its limit of ${this.limit(name)} s`
-    if (now() >= this.end - CLOSING) return `out of time ${Math.round(took)} s into '${name}', whose own limit is ${this.limit(name)} s`
+    if (this.late) return new OutOfTime(`${Math.round(took)} s into '${name}', whose own limit is ${this.limit(name)} s`)
   }
 
   took(name, began) {
@@ -122,14 +133,15 @@ class Size {
     return text(log)
   }
 
-  /// What went wrong, said; and when something hung, the Simulator's state.
+  /// What went wrong, said; and when something was stopped, the Simulator's state.
   async caught(error) {
-    this.fail(error instanceof Stuck ? `STUCK: ${error.message}` : error.message)
-    if (error instanceof Stuck) await this.state(error.message)
+    const [words, name] = error instanceof Stuck ? ['STUCK: ', 'stuck'] : error instanceof OutOfTime ? ['OUT OF TIME: ', 'out-of-time'] : ['']
+    this.fail(words + error.message)
+    if (name) await this.state(words + error.message, `${name}-${this.size}-${++this.stopped}`)
   }
 
-  async state(why) {
-    const file = join(this.set.out, `stuck-${this.size}-${++this.stuck}`)
+  async state(why, name) {
+    const file = join(this.set.out, name)
     const ask = async (name, command, args) => {
       const log = `${file}.${name}`, began = now()
       const limit = this.set.limits.state
@@ -197,7 +209,7 @@ class Size {
         began = now()
       }
       seen = lines.length
-      if (now() >= end - CLOSING && end < this.end) return `out of time in '${at}': this check has ${this.set.turning} s`
+      if (now() >= end - CLOSING && end < this.end) return new OutOfTime(`in '${at}': this check has ${this.set.turning} s`)
       return this.over(at, began)
     }
     try {
@@ -229,6 +241,7 @@ class Size {
   async pictures() {
     await this.up()
     for (const look of ['light', 'dark']) {
+      if (this.late) return this.fail(`${look}: NOT TAKEN: its time was up before it began`)
       try {
         await this.step(`look ${look}`, ['simctl', 'ui', this.udid, 'appearance', look])
       } catch (error) {
