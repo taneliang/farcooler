@@ -33,7 +33,7 @@
 //
 // OUT gets <size>-<flow>-<nn>-<step>.png and <size>-<part>.json. --only takes a
 // pattern of flow keys, and --part names that run's file, so the slow flows
-// (sleep, sleep-long, day, offline, week) can run beside the rest.
+// (sleep, sleep-long, day, offline, renew, week) can run beside the rest.
 //
 // Before it: npm ci in services/web and services/native, the wasm module
 // (crates/web/test-module.sh, then services/native/scripts/core-module.mjs),
@@ -578,6 +578,23 @@ try {
     f.note('dead-end', `Needs you after 7 s: “${await words()}”, spinner ${await main().locator('[role="progressbar"]').locator('visible=true').count()}, offers ${JSON.stringify(await offered())}`)
     online = true
     await f.wait('the list, once the network is back', text(/Run the deployment checks/), 45_000)
+  })
+  // ov-2115: the phone's note of the key's end is moved to 30 hours from now, since the runner's clock can't be.
+  await run('Renew the key before its end', 'renew', async f => {
+    const lines = () => readFileSync(join(studio.core, '.ssh', 'authorized_keys'), 'utf8').split('\n').filter(line => line.includes('--session-key'))
+    const before = lines()
+    await page.evaluate(() => { const at = 'secure:fc.sessions'; const all = JSON.parse(localStorage.getItem(at)); for (const key of Object.values(all.keys)) key.expiresAt = Date.now() + 30 * 3_600_000; localStorage.setItem(at, JSON.stringify(all)) })
+    await launch(f)
+    const offer = () => seen(main().getByTestId('key-offer'))
+    await f.wait('the offer, where the app opens', offer())
+    f.note('observe', `it says: “${await words(offer())}”`)
+    await go(f, 'Needs', undefined, [see('the offer on Needs you', offer()), see('the list under it', text(/Run the deployment checks/), 45_000)])
+    await f.tap('Renew', button('Renew'), [see('the offer gone', async () => await main().getByTestId('key-offer').locator('visible=true').count() === 0)])
+    await sleep(2000)
+    await f.shot('Needs you, renewed')
+    const kept = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('secure:fc.sessions')).keys))
+    const days = (kept[0].expiresAt - Date.now()) / 86_400_000
+    f.note(lines().length === before.length && lines()[0] !== before[0] && days > 6.9 && days <= 7 ? 'observe' : 'error', `the runner has ${lines().length} key, ${lines()[0] === before[0] ? 'the old one' : 'a new one'}; the phone's ends in ${days.toFixed(2)} days`)
   })
   await run('Come back after seven days', 'week', async f => {
     // The key's seven days are over: on the phone's note and, as sshd takes it, on the runner.

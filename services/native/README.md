@@ -219,6 +219,13 @@ opens on it again next time.
   unlock isn't enough for it: unlock with the PIN, or press Connect. A phone
   with no secure hardware for the key keeps none, and each connection asks for
   the passkey. Only a test build and the Simulator use a software key.
+- **Renewing the key** (ov-2115, `src/account/renewal.ts`). In a key's last two
+  days Home, Needs you, The runner and Account offer to renew it, and an iPhone
+  shows one notification of its own a day before the end
+  (`src/notices/reminders.ts`). Nothing extends a key: Renew connects again
+  with the passkey, once, and the runner puts a new key in the old one's place.
+  The relay is told of the new key first. The old key's notice key opens what was
+  sealed to it until that key's own end, and no longer.
 - **Android** signs in only once its release certificate is in
   `proto/android-apps.json`. A test build has no account sign-in on Android,
   since the link scheme belongs to the real app.

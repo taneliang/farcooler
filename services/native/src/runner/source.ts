@@ -39,6 +39,8 @@ export interface RunnerSource {
   onStatus(listener: () => void): () => void
   /// Try a connection that waits for the person (`stopped`), now that they asked.
   again?(): void
+  /// Renew this phone's key for the runner, now that the person asked (remote.ts). Rejects with the word for why it couldn't.
+  renew?(): Promise<void>
   dispose(): void
 }
 

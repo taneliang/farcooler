@@ -68,6 +68,8 @@ export interface Connection {
   onStatus(listener: () => void): () => void
   /// Dial now, unless it is dialing or live already.
   again(): void
+  /// Take the session `dial` opens in place of the one there is, which stays until then and if `dial` fails.
+  swap(dial: () => Promise<Dialed>): Promise<void>
   dispose(): void
 }
 
@@ -102,6 +104,8 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   let failures = 0
   let cancel: (() => void) | null = null
   let over = false
+  /// Counts the dials begun and the sessions swapped in, so a dial that a swap overtook changes nothing.
+  let turn = 0
 
   const again = (why: string): void => {
     if (over) return
@@ -110,21 +114,8 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     cancel = deps.after(() => void dial(), retryMs)
   }
 
-  const dial = async (): Promise<void> => {
-    cancel = null
-    if (over) return
-    set({ state: 'dialing', tries: failures + 1 })
-    let dialed: Dialed
-    try {
-      dialed = await (deps.dial ? deps.dial() : deps.core.call('linkDial', '').then(out => JSON.parse(out) as Dialed))
-    } catch (e) {
-      const why = String((e as Error).message ?? e)
-      deps.log?.('runner: dial', { ok: false, text: why })
-      if (over || !deps.stops?.(why)) return again(why)
-      failures = 0
-      return set({ state: 'stopped', why })
-    }
-    if (over) return void deps.core.call('linkClose', JSON.stringify({ link: dialed.link })).catch(() => {})
+  const close = (link: number): void => void deps.core.call('linkClose', JSON.stringify({ link })).catch(() => {})
+  const take = (dialed: Dialed): void => {
     failures = 0
     currentId = dialed.link
     workspace = dialed.workspaces[0]?.id ?? null
@@ -132,6 +123,26 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     deps.log?.('runner: dial', { ok: true, link: dialed.link, workspaces: dialed.workspaces.length })
     deps.connect(current)
     set({ state: 'live', workspaces: dialed.workspaces })
+  }
+
+  const dial = async (): Promise<void> => {
+    cancel = null
+    if (over) return
+    const mine = ++turn
+    set({ state: 'dialing', tries: failures + 1 })
+    let dialed: Dialed
+    try {
+      dialed = await (deps.dial ? deps.dial() : deps.core.call('linkDial', '').then(out => JSON.parse(out) as Dialed))
+    } catch (e) {
+      const why = String((e as Error).message ?? e)
+      deps.log?.('runner: dial', { ok: false, text: why })
+      if (mine !== turn) return
+      if (over || !deps.stops?.(why)) return again(why)
+      failures = 0
+      return set({ state: 'stopped', why })
+    }
+    if (over || mine !== turn) return close(dialed.link)
+    take(dialed)
   }
 
   void dial()
@@ -151,7 +162,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
         const gone = currentId
         current = null
         currentId = -1
-        void deps.core.call('linkClose', JSON.stringify({ link: gone })).catch(() => {})
+        close(gone)
         deps.log?.('runner: lost', { link: gone, event: json })
         again('lost')
       }
@@ -161,10 +172,23 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
       cancel?.()
       void dial()
     },
+    async swap(open) {
+      const dialed = await open()
+      if (over) {
+        close(dialed.link)
+        throw new Error('closed')
+      }
+      turn += 1
+      cancel?.()
+      cancel = null
+      const gone = currentId
+      take(dialed)
+      if (gone >= 0) close(gone)
+    },
     dispose() {
       over = true
       cancel?.()
-      if (currentId >= 0) void deps.core.call('linkClose', JSON.stringify({ link: currentId })).catch(() => {})
+      if (currentId >= 0) close(currentId)
       current = null
       set({ state: 'closed' })
     },

@@ -290,15 +290,36 @@ try {
   const again = await terminalHeard('3')
   check('a ticket\'s terminal page is heard again on the new session', again.ok, again.ok ? `${again.heard} heard` : JSON.stringify(again))
 
+  // ---- 3b. The key renewed before its end (ov-2115): one press and one touch, a new connection in place of the one there is, and seven days more.
+  const held = phone.session('r1')
+  const lost = []
+  const deaf = source.onStatus(() => { if (source.status.state !== 'live') lost.push(source.status) })
+  const [touched, was] = [touches.length, source.link]
+  await source.renew()
+  const renewed = phone.session('r1')
+  check('one press and one touch renewed the key', touches.length === touched + 1 && touches.at(-1) === 'required' && renewed.line !== held.line && renewed.expiresAt > held.expiresAt)
+  check('the runner has the new key in the old one\'s place, for seven days by its own clock', sessionLines().length === 1 && sessionLines()[0].includes(renewed.line.split(' ')[1]) && Math.abs(renewed.expiresAt - Date.now() - 7 * 86_400_000) < 60_000, sessionLines()[0])
+  if (platform === 'ios') check('and seals notices to the new notice key', JSON.parse(readFileSync(join(env.FARCOOLER_HOME, 'notice-keys.json'), 'utf8')).keys[renewed.fingerprint] === device.pointOf(renewed.fingerprint))
+  // The runner closes the old key's connections: long enough for that to have reached this side.
+  await sleep(1500)
+  check('the screens moved to the new connection with none lost', source.status.state === 'live' && source.link !== was && !lost.length, JSON.stringify(lost))
+  deaf()
+  await until('Needs you live on it', () => state().topics.needs?.status === 'live')
+  // Back on the new key alone. The app has no way to enroll a key from here; the runner's own refusal is crates/daemon session_keys_tests.rs's.
+  await drop('live')
+  check('the next connection is the new key\'s, with no prompt', touches.length === touched + 1)
+  const self = await bridge.call('linkEnroll', JSON.stringify({ link: source.link, line: renewed.line, label: 'x', replaces: '', keyA: phone.passkey.line, hostKey, notifyKey: '' })).then(() => 'enrolled', e => e.message)
+  check('a connection the key signed in enrolls nothing', self !== 'enrolled' && JSON.stringify(phone.session('r1')) === JSON.stringify(renewed), self)
+
   // ---- 4. A revoked key: the phone deletes it and waits; one press and one touch bring it back.
   writeFileSync(keysFile, readFileSync(keysFile, 'utf8').split('\n').filter(line => !line.includes('--session-key')).join('\n'))
   await drop('stopped')
-  check('the runner refused the revoked key, and nothing prompted by itself', source.status.why === 'passkey_needed' && touches.length === 2, source.status.why)
-  check('the phone deleted that key', phone.session('r1') === null && !device.forgetSessionKey(phone.aliasOf('r1')))
+  check('the runner refused the revoked key, and nothing prompted by itself', source.status.why === 'passkey_needed' && touches.length === touched + 1, source.status.why)
+  check('the phone deleted that key', phone.session('r1') === null && !device.keys.size)
   source.again()
   await settled('the next sign-in', 'live')
   const next = await until('the next session key', () => phone.session('r1'), 15_000).catch(() => null)
-  check('one press and one touch signed in and enrolled the next key', touches.length === 3 && !!next && next.line !== session?.line)
+  check('one press and one touch signed in and enrolled the next key', touches.length === touched + 2 && !!next && next.line !== renewed.line)
 
   // ---- 5. An ended key costs the same.
   const live = JSON.parse(store.get('fc.sessions'))
@@ -307,7 +328,7 @@ try {
   await drop('stopped')
   source.again()
   await settled('the sign-in after that', 'live')
-  check('an ended key cost one verified touch', touches.length === 4 && touches.every(uv => uv === 'required'))
+  check('an ended key cost one verified touch', touches.length === touched + 3 && touches.every(uv => uv === 'required'))
   await until('its session key', () => phone.session('r1'), 15_000)
 
   // ---- 6. Another host key than the one pinned: nothing is signed for it.
@@ -321,11 +342,10 @@ try {
 
   // ---- 7. Signed out: nothing is left.
   source.dispose()
-  const alias = phone.aliasOf('r1')
   phone.forget()
   await relay.signOut()
   check('signing out deleted every notice key', !device.notices?.size)
-  check('signing out deleted the key, the pins and the tokens', !device.forgetSessionKey(alias) && !relay.account && !['fc.account', 'fc.phone', 'fc.sessions'].some(name => store.get(name)))
+  check('signing out deleted the key, the pins and the tokens', !device.keys.size && !relay.account && !['fc.account', 'fc.phone', 'fc.sessions'].some(name => store.get(name)))
 
   // ---- And all along.
   check('the page signaled, and asked for nothing else', [...signaled].every(route => route.startsWith('rtc/')) && signaled.has('rtc/open'), [...signaled].join(', '))

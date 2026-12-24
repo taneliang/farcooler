@@ -18,6 +18,11 @@
 /// every one, on sign-out. An iPhone's notice key (ov-2075), which opens what
 /// that runner seals for its notifications, is made and deleted with it.
 ///
+/// **A key renewed before its end (ov-2115)** is a new key beside the old one,
+/// under the runner's other name, until the runner has enrolled it; then it
+/// takes the old one's place. The old key's notice key stays to that key's own
+/// end and no longer: a notice sealed to it may still be on its way.
+///
 /// No React Native imports: the Node tests run this over fakes.
 
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -47,6 +52,8 @@ export interface SessionRecord {
   expiresAt: number
   /// The runner seals notices to it: this phone has a notice key by its fingerprint.
   notices?: boolean
+  /// The key this one was renewed from: what was sealed to it opens until its own end.
+  before?: { fingerprint: string; expiresAt: number }
 }
 
 export interface PhoneDeps {
@@ -68,6 +75,13 @@ const KEYLESS = 'fc.keyless'
 /// Connections in a row that a key's login started and the runner then ended, before the key is left out (session-key.ts).
 const ENDED_LIMIT = 2
 
+/// A runner's key and the one that renews it take turns at two names.
+const NEXT = '-next'
+const bothNames = (alias: string): [string, string] => {
+  const first = alias.endsWith(NEXT) ? alias.slice(0, -NEXT.length) : alias
+  return [first, first + NEXT]
+}
+
 const bytesToHex = (bytes: Uint8Array): string => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
 
 export class Phone {
@@ -75,6 +89,8 @@ export class Phone {
   private readonly ended = new Map<string, number>()
   private readonly listeners = new Set<() => void>()
   private listed: readonly Runner[] = []
+  /// By runner, the key it is being asked to enroll in place of the one it has.
+  private readonly coming = new Map<string, string>()
 
   constructor(private readonly deps: PhoneDeps, readonly account: Account) {
     this.leaveOther()
@@ -88,7 +104,7 @@ export class Phone {
   private leaveOther(): void {
     const all = this.parsed(SESSIONS)
     if (!all?.keys || all.account === this.account.id) return
-    for (const record of Object.values(all.keys as Record<string, SessionRecord>)) this.forgetKey(record.alias)
+    for (const record of Object.values(all.keys as Record<string, SessionRecord>)) for (const name of bothNames(record.alias)) this.forgetKey(name)
     this.forgetNoticeKeys()
     this.deps.kept.remove(SESSIONS)
   }
@@ -225,6 +241,14 @@ export class Phone {
     return `fc-session-${bytesToHex(sha256(new TextEncoder().encode(JSON.stringify([this.account.id, runner])))).slice(0, 32)}`
   }
 
+  /// The name for `runner`'s next key: the one of its two that isn't in use. Whatever a renewal cut short left there goes.
+  nextAlias(runner: string): string {
+    const [first, second] = bothNames(this.aliasOf(runner))
+    const next = this.records()[runner]?.alias === first ? second : first
+    this.forgetKey(next)
+    return next
+  }
+
   private records(): Record<string, SessionRecord> {
     const all = this.parsed(SESSIONS)
     return Object.assign(Object.create(null), all?.account === this.account.id ? all.keys : null)
@@ -236,6 +260,7 @@ export class Phone {
 
   /// This phone's key for `runner`, while the runner takes it. One that has ended is deleted.
   session(runner: string): SessionRecord | null {
+    this.forgetPast()
     const record = this.records()[runner]
     if (!record) return null
     if (record.expiresAt <= this.deps.now()) {
@@ -245,6 +270,16 @@ export class Phone {
     return (this.ended.get(runner) ?? 0) < ENDED_LIMIT ? record : null
   }
 
+  /// Every key that hasn't ended, with the runner it is for (account/renewal.ts).
+  get held(): { runner: Runner; key: SessionRecord }[] {
+    const now = this.deps.now()
+    const records = this.records()
+    return this.listed.flatMap(runner => {
+      const key = records[runner.id]
+      return key && key.expiresAt > now ? [{ runner, key }] : []
+    })
+  }
+
   /// Whether this phone last had no secure hardware for a session key, so each connection takes the passkey.
   get keyless(): boolean { return this.deps.kept.get(KEYLESS) === '1' }
   noteKeyless(): void { this.deps.kept.set(KEYLESS, '1') }
@@ -252,21 +287,57 @@ export class Phone {
   keepSession(runner: string, record: SessionRecord): void {
     if (this.keyless) this.deps.kept.remove(KEYLESS)
     this.ended.delete(runner)
-    this.keepRecords({ ...this.records(), [runner]: record })
+    this.coming.delete(runner)
+    const records = this.records()
+    const old = records[runner]
+    let kept = record
+    if (old && old.alias !== record.alias) {
+      this.forgetKey(old.alias)
+      if (old.before) this.forgetNoticeKey(old.before.fingerprint)
+      if (old.notices && record.notices) kept = { ...record, before: { fingerprint: old.fingerprint, expiresAt: old.expiresAt } }
+      else this.forgetNoticeKey(old.fingerprint)
+    }
+    this.keepRecords({ ...records, [runner]: kept })
+    this.changed()
+  }
+
+  /// `runner` is about to be asked to enroll the key `fingerprint` in place of the one it has, or (null) wasn't.
+  /// Until it is kept the relay is told both: the runner seals to the new one from the moment it takes it.
+  expect(runner: string, fingerprint: string | null): void {
+    if (fingerprint) this.coming.set(runner, fingerprint)
+    else if (!this.coming.delete(runner)) return
     this.changed()
   }
 
   /// The session keys whose notices this phone can open, by fingerprint: what the relay is told (notices/register.ts).
+  /// It takes only so many, so the keys in use are first and those they were renewed from last.
   get noticeKeys(): string[] {
-    return Object.values(this.records()).filter(r => r.notices && r.expiresAt > this.deps.now()).map(r => r.fingerprint).sort()
+    const now = this.deps.now()
+    const records = Object.values(this.records()).filter(r => r.notices && r.expiresAt > now)
+    const before = records.flatMap(r => r.before && r.before.expiresAt > now ? [r.before.fingerprint] : [])
+    return [...records.map(r => r.fingerprint).sort(), ...[...this.coming.values()].sort(), ...before.sort()]
+  }
+
+  /// The notice keys of renewed keys that have reached their own end.
+  private forgetPast(): void {
+    const records = this.records()
+    const past = Object.entries(records).filter(([, r]) => r.before && r.before.expiresAt <= this.deps.now())
+    if (!past.length) return
+    for (const [runner, { before, ...record }] of past) {
+      this.forgetNoticeKey(before!.fingerprint)
+      records[runner] = record
+    }
+    this.keepRecords(records)
   }
 
   forgetSession(runner: string): void {
-    this.forgetKey(this.aliasOf(runner))
-    this.ended.delete(runner)
     const { [runner]: gone, ...rest } = this.records()
+    // Its own name alone: the old key can end while the one that renews it is being enrolled under the other.
+    for (const name of gone ? [gone.alias] : bothNames(this.aliasOf(runner))) this.forgetKey(name)
+    this.ended.delete(runner)
     if (!gone) return
     this.forgetNoticeKey(gone.fingerprint)
+    if (gone.before) this.forgetNoticeKey(gone.before.fingerprint)
     this.keepRecords(rest)
     this.changed()
   }
@@ -297,7 +368,8 @@ export class Phone {
     }
   }
 
-  private forgetKey(alias: string): void {
+  /// Deletes the session key named `alias`, if there is one.
+  forgetKey(alias: string): void {
     try {
       this.deps.device.forgetSessionKey(alias)
     } catch {
@@ -312,8 +384,9 @@ export class Phone {
   /// Everything but the floor, which holds a relay to what this phone has seen
   /// if the account signs in here again.
   forget(): void {
-    for (const id of new Set([...Object.keys(this.records()), ...this.listed.map(r => r.id)])) this.forgetKey(this.aliasOf(id))
+    for (const id of new Set([...Object.keys(this.records()), ...this.listed.map(r => r.id)])) for (const name of bothNames(this.aliasOf(id))) this.forgetKey(name)
     this.forgetNoticeKeys()
+    this.coming.clear()
     this.device = null
     this.list()
     for (const key of [PHONE, SESSIONS, CHOSEN, KEYLESS]) this.deps.kept.remove(key)

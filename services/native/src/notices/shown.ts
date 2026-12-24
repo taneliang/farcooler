@@ -53,6 +53,8 @@ export function read(notice: Notice, seen: Seen): boolean {
 
 /// Where a tap goes. `need` is the item to open; several are the list.
 export type Goes = { to: 'Needs'; need: string | null } | { to: 'Board' } | { to: 'orchestrator' }
+  /// The app's first screen, which offers to renew a key (reminders.ts).
+  | { to: 'Home' }
 
 /// `thread` is the push's own kind, all there is of one this phone couldn't open. Null: the app, as it stands.
 export function goes(notice: Notice | null, thread: string | null): Goes | null {

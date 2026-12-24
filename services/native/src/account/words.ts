@@ -58,6 +58,28 @@ export const saysStatus = (status: SourceStatus | null, scheme: string): string 
     : status.state === 'closed' ? 'Closed.'
     : 'Signing in…'
 
+/// What a phone that reads a runner's notices misses once its key ends (ov-2115): what still arrives says only the relay's fixed words.
+const MISSED = 'notifications won’t say what needs you, and you won’t hear of landings, a red main or resumed work'
+
+const HOUR = 3_600_000
+const saysLeft = (ms: number): string => {
+  const hours = Math.round(ms / HOUR)
+  return ms < HOUR ? 'in less than an hour' : hours >= 48 ? 'in 2 days' : hours === 1 ? 'in an hour' : `in ${hours} hours`
+}
+/// The app's offer to renew its key for `runner`, which ends `ms` from now. `notices`: the runner seals notices to it.
+export const saysOffer = (runner: string, ms: number, notices: boolean): string =>
+  `This phone’s key for ${runner} ends ${saysLeft(ms)}. After that, ${notices ? MISSED : 'connecting needs your passkey'}. Your passkey renews it for seven days.`
+
+/// Why a renewal didn't happen. The key this phone has still works.
+export const saysNotRenewed = (word: string): string =>
+  word === 'declined' || word === 'passkey_declined' ? 'You closed the prompt, so the key wasn’t renewed.' : `The key wasn’t renewed. ${saysFailure(word)}`
+
+/// The phone's own notification, a day before the end.
+export const saysReminder = (runner: string): { title: string; body: string } => ({
+  title: `This phone’s key for ${runner} ends tomorrow`,
+  body: `After that, ${MISSED}. Open Far Cooler to renew it.`,
+})
+
 const NOTICES: Partial<Record<Standing, string>> = {
   ask: 'Get a notification when something needs you.',
   on: 'Notifications are on.',

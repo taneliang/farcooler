@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 
-const phone = globalThis.__fcPhone = { token: 'AB'.repeat(32), asked: 0, sent: [], status: 200, tokens: new Set(), fronts: new Set() }
+const phone = globalThis.__fcPhone = { token: 'AB'.repeat(32), asked: 0, sent: [], status: 200, tokens: new Set(), fronts: new Set(), keys: new Set(), held: [], pending: [], showing: [], tap: null }
 phone.announce = () => { for (const heard of [...phone.tokens]) heard({ type: 'ios', data: phone.token }) }
 
 const STANDS = {
@@ -18,6 +18,16 @@ const STANDS = {
   'expo-notifications': `
     export const setNotificationHandler = () => {}
     export const getPermissionsAsync = async () => ({ granted: true, status: 'granted', canAskAgain: true })
+    export const SchedulableTriggerInputTypes = { DATE: 'date' }
+    export const DEFAULT_ACTION_IDENTIFIER = 'default'
+    export const getAllScheduledNotificationsAsync = async () => phone.pending
+    export const getPresentedNotificationsAsync = async () => phone.showing.map(request => ({ request }))
+    export const scheduleNotificationAsync = async request => { phone.pending.push(request); return request.identifier }
+    export const cancelScheduledNotificationAsync = async id => { phone.pending = phone.pending.filter(r => r.identifier !== id) }
+    export const dismissNotificationAsync = async id => { phone.showing = phone.showing.filter(r => r.identifier !== id) }
+    export const getLastNotificationResponse = () => null
+    export const clearLastNotificationResponse = () => {}
+    export const addNotificationResponseReceivedListener = heard => { phone.tap = heard; return { remove: () => { phone.tap = null } } }
     export const unregisterForNotificationsAsync = async () => {}
     export const addPushTokenListener = heard => { phone.tokens.add(heard); return { remove: () => phone.tokens.delete(heard) } }
     export async function getDevicePushTokenAsync() {
@@ -28,7 +38,7 @@ const STANDS = {
     }`,
   '../../modules/fc-device': `export const FcDevice = { simulator: false }`,
   '../account/native': `
-    const holder = { account: { id: 'u1' }, noticeKeys: ['SHA256:a'], onChange: () => () => {} }
+    const holder = { account: { id: 'u1' }, noticeKeys: ['SHA256:a'], get held() { return phone.held }, onChange: heard => { phone.keys.add(heard); return () => phone.keys.delete(heard) } }
     export const phoneNow = () => holder
     export const relay = {
       onAccount: () => () => {},
@@ -40,7 +50,7 @@ registerHooks({
     ? { url: `data:text/javascript,${encodeURIComponent(`const phone = globalThis.__fcPhone\n${STANDS[specifier]}`)}`, format: 'module', shortCircuit: true }
     : next(specifier, context),
 })
-const { keepTold, standing } = await import('../src/notices/native.ts')
+const { keepTold, onTap, standing } = await import('../src/notices/native.ts')
 
 /// Long enough for a loop to go round many times.
 const settled = async () => { for (let i = 0; i < 50; i += 1) await new Promise(setImmediate) }
@@ -68,4 +78,31 @@ test('Apple is asked for the token once at each launch and return to the front, 
 
   stop()
   assert.deepEqual([phone.tokens.size, phone.fronts.size], [0, 0])
+})
+
+test('iOS is handed a notification for the day before a key ends, a renewed key moves it, and a tap opens the app\'s first screen (ov-2115)', async () => {
+  const DAY = 86_400_000
+  const key = (fingerprint, expiresAt) => ({ runner: { id: 'r1', label: 'studio' }, key: { fingerprint, expiresAt, notices: true } })
+  const ends = Date.now() + 7 * DAY
+  phone.held = [key('SHA256:a', ends)]
+  const stop = keepTold()
+  await settled()
+  assert.deepEqual(phone.pending.map(r => [r.identifier, r.trigger]), [['fc.key-ends:SHA256:a', { type: 'date', date: ends - DAY }]])
+  assert.match(phone.pending[0].content.title, /studio ends tomorrow/)
+  // Shown, then renewed.
+  phone.showing = [...phone.pending, { identifier: 'needs_you:1' }]
+  phone.pending = []
+  phone.held = [key('SHA256:b', ends + 6 * DAY)]
+  for (const heard of phone.keys) heard()
+  await settled()
+  assert.deepEqual([phone.pending.map(r => r.identifier), phone.showing.map(r => r.identifier)], [['fc.key-ends:SHA256:b'], ['needs_you:1']])
+  const taps = []
+  const deaf = onTap(tap => taps.push(tap))
+  const tap = (identifier, content = { data: null }) => phone.tap({ actionIdentifier: 'default', notification: { date: 1, request: { identifier, content } } })
+  tap('fc.key-ends:SHA256:b')
+  tap('other')
+  assert.deepEqual(taps, [{ runner: null, goes: { to: 'Home' } }])
+  deaf()
+  stop()
+  assert.equal(phone.keys.size, 0)
 })

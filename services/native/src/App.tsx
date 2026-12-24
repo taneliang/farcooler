@@ -53,13 +53,14 @@ import { fixturePages } from './runner/fixture-pages'
 import { bridgedPages } from './runner/pages'
 import { remoteSource } from './runner/remote'
 import { addressOf, runnerSource, type RunnerSource } from './runner/source'
-import { keepTold, notices, onTap } from './notices/native'
+import { keepTold, notices, onTap, told } from './notices/native'
 import type { Goes } from './notices/shown'
 import { Watch } from './notices/Watch'
 import { Account, Button, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
 import { boardKit } from './screens/board-kit'
+import { KeyOffer } from './screens/KeyOffer'
 import { landingsKit } from './screens/landings-kit'
 import { needsKit } from './screens/needs-kit'
 import { useRoom } from './screens/room'
@@ -95,6 +96,8 @@ type Screens = {
   Account: undefined
 }
 const Stack = createNativeStackNavigator<Screens>()
+/// The screens that offer to renew a key about to end (screens/KeyOffer.tsx): where the app opens, what waits on the owner, and the runners'.
+const OFFERS = new Set<string>(['Home', 'Needs', 'Runner', 'Account'] satisfies (keyof Screens)[])
 
 const opened = testSetup?.opened ?? null
 
@@ -203,11 +206,12 @@ function Starting(): ReactNode {
   const { address, asked, connect, cancel, leave } = useRunnerChoice()
   const phone = usePhone()
   // The account's runner in use: the one it was last on, until the owner picks another. `picks` counts those, so picking the same one starts it again.
-  const [picked, setPicked] = useState<{ id: string | null; picks: number }>(() => ({ id: phoneNow()?.chosen ?? null, picks: 0 }))
-  const pick = useCallback((id: string) => {
+  const [picked, setPicked] = useState<{ id: string | null; picks: number; renews?: boolean }>(() => ({ id: phoneNow()?.chosen ?? null, picks: 0 }))
+  // `renews`: with a new key for it (ov-2115), so its first connection takes the passkey.
+  const pick = useCallback((id: string, renews = false) => {
     phoneNow()?.choose(id)
     leave()
-    setPicked(now => ({ id, picks: now.picks + 1 }))
+    setPicked(now => ({ id, picks: now.picks + 1, renews }))
   }, [leave])
   // Where the last notification tapped goes, until the app is there.
   const [tapped, setTapped] = useState<Goes | null>(null)
@@ -244,7 +248,7 @@ function Starting(): ReactNode {
     return (
       <>
         <Main key={address ?? (phone && picked.id ? `${picked.id} ${picked.picks}` : '')} loaded={loaded} address={address}
-          remote={!address && phone && picked.id ? { phone, id: picked.id, ask: picked.picks > 0 } : null} onRunner={pick} onSignOut={drop}
+          remote={!address && phone && picked.id ? { phone, id: picked.id, ask: picked.picks > 0, renews: picked.renews === true } : null} phone={phone} onRunner={pick} onSignOut={drop}
           tapped={tapped} onArrived={arrived} />
         {asked !== null && <AskRunner asked={asked} onConnect={() => connect(asked)} onCancel={cancel} />}
       </>
@@ -257,8 +261,8 @@ function Starting(): ReactNode {
   )
 }
 
-function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived }: {
-  loaded: Loaded; address: string | null; remote: { phone: Phone; id: string; ask: boolean } | null; onRunner: (id: string) => void; onSignOut: () => void
+function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onArrived }: {
+  loaded: Loaded; address: string | null; remote: { phone: Phone; id: string; ask: boolean; renews: boolean } | null; phone: Phone | null; onRunner: (id: string, renews?: boolean) => void; onSignOut: () => void
   tapped: Goes | null; onArrived: () => void
 }): ReactNode {
   const { words, boardWords, landingsWords, projected, ticketWords, rules } = loaded
@@ -270,7 +274,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
     const after = (run: () => void, ms: number) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }
     const log = note ?? undefined
     if (address) return runnerSource(address, { core, host: core.runner, fetch: (url, init) => fetch(url, init), after, log })
-    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, log, notices }) : null
+    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, log, notices, told, renews: remote.renews }) : null
   }, [address, at, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
@@ -346,6 +350,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
     setOpen(false)
     if (nav.isReady()) nav.navigate('Landings')
   }, [glacier, nav, setOpen])
+  const renewOther = useCallback((id: string) => onRunner(id, true), [onRunner])
   const pane = (
     <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={dock !== null && page === 'Ticket' && pagePrimary} onOpenNeeds={onOpenNeeds}
       onOpenTicket={onOpenTicket} onOpenLanding={onOpenLanding} age={age} notTaken={needsWords.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
@@ -371,7 +376,11 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
             <NavigationContainer ref={nav} linking={address || remote?.ask ? connected : linking} theme={theme}
               onReady={() => { setPage(nav.getCurrentRoute()?.name); setReady(true) }} onStateChange={moved}>
               <Stack.Navigator screenOptions={{ headerTitleStyle: styles.title }}
-                screenLayout={({ children }) => <><HeadHeight onHeight={setHeadHeight} />{children}</>}>
+                screenLayout={({ children, route }) => <>
+                  <HeadHeight onHeight={setHeadHeight} />
+                  {OFFERS.has(route.name) && <KeyOffer phone={phone} current={at} source={source} onRenew={renewOther} />}
+                  {children}
+                </>}>
                 <Stack.Screen name="Home" options={{ title: 'Far Cooler' }}>
                   {props => <Home {...props} screens={words.screens} source={source} />}
                 </Stack.Screen>
@@ -401,7 +410,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
                   {() => <Runner source={source} />}
                 </Stack.Screen>
                 <Stack.Screen name="Account" options={{ title: 'Account' }}>
-                  {() => <Account current={at} onRunner={onRunner} onSignOut={onSignOut} />}
+                  {() => <Account current={at} onRunner={id => onRunner(id)} onSignOut={onSignOut} />}
                 </Stack.Screen>
                 {!testSetup && <Stack.Screen name="Device" component={ThisDevice} options={{ title: 'This device' }} />}
                 {testSetup?.screens.map(({ name, title, Screen }) => (

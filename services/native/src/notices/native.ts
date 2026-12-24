@@ -12,6 +12,7 @@ import { AppState, Platform } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
 import { phoneNow, relay } from '../account/native'
+import { isReminder, Reminders } from './reminders'
 import { PushRegistration, type Standing } from './register'
 import { goes, noticeOf, needsRead, type Goes, type Notice, type Tray } from './shown'
 
@@ -50,6 +51,21 @@ const registration = new PushRegistration({
   call: relay.call,
 }, phoneNow)
 
+/// The phone's own notification a day before a key ends (ov-2115). iOS keeps it and shows it, with the app closed too.
+const reminders = new Reminders({
+  scheduled: async () => (await Notifications.getAllScheduledNotificationsAsync()).map(({ identifier }) => identifier),
+  shown: async () => (await Notifications.getPresentedNotificationsAsync()).map(({ request }) => request.identifier),
+  async schedule({ id, at, title, body }) {
+    await Notifications.scheduleNotificationAsync({ identifier: id, content: { title, body, sound: 'default' }, trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at } })
+  },
+  cancel: id => Notifications.cancelScheduledNotificationAsync(id),
+  dismiss: id => Notifications.dismissNotificationAsync(id),
+  now: () => Date.now(),
+}, () => phoneNow()?.held ?? [])
+
+/// For runner/remote.ts: the relay has been told of the keys as they are now.
+export const told = (): Promise<void> => HERE ? registration.tell() : Promise.resolve()
+
 /// How notifications stand on this phone, for the Account screen.
 export const standing = (): Standing => HERE ? registration.standing : 'none'
 export const onStanding = (listener: () => void): (() => void) => registration.onChange(listener)
@@ -63,7 +79,10 @@ export function keepTold(): () => void {
   if (!HERE) return () => {}
   let phone: ReturnType<typeof phoneNow> = null
   let stopKeys = (): void => {}
-  const tell = (): void => void registration.tell()
+  const tell = (): void => {
+    void registration.tell()
+    void reminders.sync()
+  }
   const follow = (): void => {
     const now = phoneNow()
     if (now !== phone) {
@@ -75,12 +94,15 @@ export function keepTold(): () => void {
   }
   follow()
   const stopAccount = relay.onAccount(follow)
+  // Allowed just now, on Account: iOS keeps none it wasn't allowed to show.
+  const stopStanding = registration.onChange(() => void reminders.sync())
   const front = AppState.addEventListener('change', state => { if (state === 'active') tell() })
   // Not `tell`: it asks for the token, which calls this listener, without end.
   const token = Notifications.addPushTokenListener(({ data }) => void registration.heard(String(data)))
   return () => {
     stopKeys()
     stopAccount()
+    stopStanding()
     front.remove()
     token.remove()
   }
@@ -106,7 +128,7 @@ export function onTap(heard: (tap: Tap) => void): () => void {
     Notifications.clearLastNotificationResponse()
     const notice: Notice | null = noticeOf(request.content.data)
     const thread = (request.content as { threadIdentifier?: string | null }).threadIdentifier ?? null
-    const to = goes(notice, thread)
+    const to: Goes | null = isReminder(request.identifier) ? { to: 'Home' } : goes(notice, thread)
     if (to) heard({ runner: notice?.runner ?? null, goes: to })
   }
   const sub = Notifications.addNotificationResponseReceivedListener(take)
