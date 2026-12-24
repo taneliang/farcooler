@@ -2,20 +2,24 @@
 /// the passkey for the runners it vouches for, then a runner to connect to.
 /// Signing out deletes this phone's keys. Notifications are turned on here
 /// (ov-2075): iOS asks once, so it asks on a press. What went wrong on this phone
-/// is listed here, with what the runner was sent (ov-2103).
+/// is listed here, with what the runner was sent (ov-2103). A runner whose
+/// notifications can't say what they are about has why, and the button that
+/// ends it (ov-2160).
 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 
 import { phoneNow, relay, signOut } from '../account/native'
 import type { Phone } from '../account/phone'
-import { saysFailure, saysNotices } from '../account/words'
+import { wordless } from '../account/renewal'
+import { saysFailure, saysNotices, saysWordless } from '../account/words'
 import { faults } from '../faults/native'
 import { leaveNotices, onStanding, standing, turnOn } from '../notices/native'
 import { WHAT_IS_SENT, saysFault } from '../faults/words'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Button } from './Button'
+import { Renew, type Renews, useKeyBeat } from './KeyOffer'
 
 const none = (): (() => void) => () => {}
 /// This phone, as the account signs in and out.
@@ -27,7 +31,7 @@ export function useRunners(phone: Phone | null): Phone['runners'] | null {
   return useSyncExternalStore(phone ? listener => phone.onChange(listener) : none, () => phone?.runners ?? null)
 }
 
-export function Account({ current, onRunner, onSignOut }: { current: string | null; onRunner: (id: string) => void; onSignOut: () => void }): ReactNode {
+export function Account({ current, source, onRenew, onRunner, onSignOut }: Renews & { onRunner: (id: string) => void; onSignOut: () => void }): ReactNode {
   const t = useTheme()
   const phone = usePhone()
   const runners = useRunners(phone)
@@ -65,6 +69,7 @@ export function Account({ current, onRunner, onSignOut }: { current: string | nu
         {!!runners!.length && saysNotices(notices) !== null && <Text testID="account-notices" style={[t.type.body, { color: t.textMuted }]}>{saysNotices(notices)}</Text>}
         {!!runners!.length && (notices === 'ask' || notices === 'failed') && button('account-notices-on', notices === 'ask' ? 'Turn On Notifications' : 'Try Again', run(turnOn))}
         {!!runners!.length && notices === 'denied' && button('account-notices-settings', 'Open Settings', run(() => Linking.openSettings()))}
+        {notices === 'on' && <Wordless phone={phone} current={current} source={source} onRenew={onRenew} />}
         {button('account-sign-out', 'Sign Out', run(async () => { onSignOut(); await signOut(leaveNotices()) }))}
       </>}
       {said !== null && <Text testID="account-said" style={[t.type.body, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
@@ -72,6 +77,16 @@ export function Account({ current, onRunner, onSignOut }: { current: string | nu
       <Faults />
     </ScrollView>
   )
+}
+
+/// The runners whose notifications keep the relay's fixed words here, while notifications are on: nothing when none does.
+function Wordless({ phone, ...renews }: Renews & { phone: Phone }): ReactNode {
+  useKeyBeat(phone)
+  return wordless(phone, Date.now()).map(({ runner, why }) => (
+    <View key={runner.id} testID={`account-wordless-${runner.label}`}>
+      <Renew id={`account-renew-${runner.label}`} runner={runner.id} words={saysWordless(runner.label, why)} {...renews} />
+    </View>
+  ))
 }
 
 /// What went wrong on this phone, and what its runner was sent of it (ov-2103): newest first, nothing when nothing did.

@@ -276,8 +276,8 @@ test('the offer to renew a key is below iOS\'s header, and what is under it leav
     // Above the screen's own scroll view, so in no safe area of UnderHeader's.
     for (const screen of offers) assert.equal(header.UnderHeader({ scrolls: header.SCROLLS.has(screen), children: 'page' }), 'page', screen)
     const drawn = due => load('src/screens/KeyOffer.tsx', {
-      'react-native': native(OS, '26.2'), './header': header, '../shared/theme': { space: {} }, '../account/renewal': { offers: () => due },
-      react: { useState: value => [value, () => {}], useEffect() {}, useMemo: make => make() }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({}) },
+      'react-native': native(OS, '26.2'), './header': header, '../shared/theme': { space: {} }, '../account/renewal': { offerOf: () => due[0] ?? null }, '../notices/native': { onStanding() {}, standing: () => 'on' },
+      react: { useState: value => [value, () => {}], useEffect() {}, useMemo: make => make(), useSyncExternalStore: (_, read) => read() }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({}) },
     }).KeyOffer({ phone: { held: [] }, children: 'page' }).props.children
     for (const due of [[], [{ runner: {}, key: {} }]]) {
       const [offer, page] = drawn(due)
@@ -290,6 +290,33 @@ test('the offer to renew a key is below iOS\'s header, and what is under it leav
       else assert.equal(notes, 'notes')
     }
   }
+})
+
+test('Account says which runner\'s notifications can\'t say what they are about, with the button, only while notifications are on', () => {
+  const runner = { id: 'r1', label: 'studio' }
+  const phone = { account: { email: '' }, runners: [runner] }
+  const said = standing => {
+    const react = { useState: value => [value, () => {}], useEffect() {}, useMemo: make => make(), useSyncExternalStore: (_, read) => read() }
+    const { Account } = load('src/screens/Account.tsx', {
+      'react-native': native('ios', '26.2'), react, '../shared/theme': { space: {}, useTheme: () => ({ type: {}, radius: {} }) }, '../account/native': { phoneNow: () => phone, relay: {} },
+      '../account/renewal': { wordless: () => [{ runner, why: 'old' }] }, '../account/words': { saysNotices: () => null, saysWordless: (name, why) => `${name}: ${why}` },
+      '../notices/native': { onStanding() {}, standing: () => standing }, '../faults/native': { faults: { items: [] } }, './KeyOffer': { Renew: 'Renew', useKeyBeat: () => 0 },
+    })
+    const found = []
+    const walk = node => {
+      if (Array.isArray(node)) return node.forEach(walk)
+      if (!node || typeof node !== 'object') return
+      if (node.type === 'Renew') found.push(node.props)
+      else if (node.type?.name === 'Wordless') walk(node.type(node.props))
+      else walk(node.props?.children)
+    }
+    walk(Account({ current: 'r1', source: 'source', onRenew: 'renews' }))
+    return found
+  }
+  assert.deepEqual(said('on'), [{ id: 'account-renew-studio', runner: 'r1', words: 'studio: old', current: 'r1', source: 'source', onRenew: 'renews' }])
+  for (const standing of ['ask', 'denied', 'none', 'unknown']) assert.deepEqual(said(standing), [], standing)
+  // The offer over the other screens isn't said twice there.
+  assert.match(read('src/App.tsx'), /<KeyOffer phone=\{runner\.phone\} notices=\{route\.name !== 'Account'\}/)
 })
 
 test('the connection\'s line is below iOS\'s header on every screen, and what is under it leaves the header\'s height once', () => {

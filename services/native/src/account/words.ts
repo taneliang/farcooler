@@ -3,6 +3,7 @@
 /// as it is, so the screens say `saysFailure` and `saysStatus` (ov-2075), which
 /// never show one.
 
+import type { Wordless } from './renewal'
 import type { Standing } from '../notices/register'
 import type { SourceStatus } from '../runner/source'
 import { labelOf } from '../runner/link'
@@ -74,6 +75,14 @@ const saysLeft = (ms: number): string => {
 /// The app's offer to renew its key for `runner`, which ends `ms` from now. `notices`: the runner seals notices to it.
 export const saysOffer = (runner: string, ms: number, notices: boolean): string =>
   `This phone’s key for ${runner} ends ${saysLeft(ms)}. After that, ${notices ? MISSED : 'connecting needs your passkey'}. Your passkey renews it for seven days.`
+
+const WORDLESS: Record<Wordless['why'], string> = {
+  old: 'this phone’s key for it was made without one that opens them. Your passkey renews the key, and new notifications then name what they’re about.',
+  without: 'that couldn’t be set up when this phone’s key for it was made. Update the runner, then renew the key with your passkey.',
+  none: 'this phone has no current key for it. Your passkey makes one that lasts seven days.',
+}
+/// Why notifications from `runner` keep the relay's fixed words on this phone (ov-2160).
+export const saysWordless = (runner: string, why: Wordless['why']): string => `Notifications from ${runner} can’t say what they’re about: ${WORDLESS[why]}`
 
 /// Why a renewal didn't happen. The key this phone has still works.
 export const saysNotRenewed = (word: string): string =>

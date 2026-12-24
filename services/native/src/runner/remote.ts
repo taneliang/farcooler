@@ -24,6 +24,10 @@
 ///   passkey alone and enrolls the next key in place of the last; the screens
 ///   move to it, and until the runner answers the old key still works. The
 ///   relay hears of the new key first, so no notice sealed to it is passed over.
+///   A key enrolled before the app read notices gets its notice key this way too
+///   (ov-2160), and no other: the runner takes one only under the passkey's own
+///   signature, since a page with a connection of the session key's could name a
+///   key of its own and go on reading what is sealed to it (crates/daemon `step_up`).
 /// - **Needs you, as it is read,** goes to the notifications still showing
 ///   (notices/shown.ts), which come down once what they name is handled.
 ///
@@ -68,6 +72,8 @@ type LinkCall = Parameters<LinkCalls['call']>[0]
 /// What the page answers a login with.
 interface LoggedIn extends Dialed {
   takesSessionKeys: boolean
+  /// Whether it seals notices to a key enrolled beside one.
+  takesNoticeKeys: boolean
 }
 
 /// The page's signaling calls (services/web src/client/tunnel.ts), and no other route.
@@ -139,7 +145,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       }))) as LoggedIn
       phone.sessionWorked(runner.id)
       deps.log?.('runner: login', { passkey: held.signed.passkey, session: held.signed.session })
-      if (!renews && held.signed.passkey && out.takesSessionKeys) void enroll(runner, out.link, had?.fingerprint ?? '')
+      if (!renews && held.signed.passkey && out.takesSessionKeys) void enroll(runner, out, had?.fingerprint ?? '')
       return out
     } catch (e) {
       const word = (e as Error).message
@@ -153,7 +159,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
   }
 
   /// A new session key over `link`, which the passkey just signed in, in place of the one before.
-  const enroll = async (runner: Runner, link: number, replaces: string): Promise<void> => {
+  const enroll = async (runner: Runner, { link, takesNoticeKeys }: LoggedIn, replaces: string): Promise<void> => {
     // A new key each time: the last one's name and place go to this one.
     phone.forgetSession(runner.id)
     const alias = phone.nextAlias(runner.id)
@@ -165,14 +171,14 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     try {
       const key = sessionKey(deps.device, alias)
       named = fingerprintOf(key.line)
-      const notifyKey = phone.makeNoticeKey(named, runner.id)
+      const notifyKey = takesNoticeKeys ? phone.makeNoticeKey(named, runner.id) : ''
       const { fingerprint, expiresAt } = JSON.parse(await core.call('linkEnroll', JSON.stringify({
         link, line: key.line, label: deps.label, replaces, keyA: passkey!.line, hostKey: runner.host_key, notifyKey,
       }))) as { fingerprint: string; expiresAt: number }
       // Signed out while the runner enrolled it: the key mustn't stay.
       if (!phone.passkey) return undo()
       // The runner names what it seals by the fingerprint it answered: another than the key's is one this phone can't look up.
-      phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt, ...(notifyKey && fingerprint === named ? { notices: true } : {}) })
+      phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt, notices: !!notifyKey && fingerprint === named })
       deps.log?.('runner: session key', { ok: true, expiresAt })
     } catch (e) {
       keyless(e)
@@ -182,13 +188,13 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
   }
 
   /// A new session key over `link`, beside the one this phone has until the runner has put it in that one's place.
-  const renewKey = async (runner: Runner, link: number): Promise<void> => {
+  const renewKey = async (runner: Runner, { link, takesNoticeKeys }: LoggedIn): Promise<void> => {
     const alias = phone.nextAlias(runner.id)
     let named = ''
     try {
       const key = sessionKey(deps.device, alias)
       named = fingerprintOf(key.line)
-      const notifyKey = phone.makeNoticeKey(named, runner.id)
+      const notifyKey = takesNoticeKeys ? phone.makeNoticeKey(named, runner.id) : ''
       if (notifyKey) {
         phone.expect(runner.id, named)
         await deps.told?.()
@@ -199,7 +205,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
         link, line: key.line, label: deps.label, replaces: phone.session(runner.id)?.fingerprint ?? '', keyA: passkey!.line, hostKey: runner.host_key, notifyKey,
       }))) as { fingerprint: string; expiresAt: number }
       if (!phone.passkey) throw new Error('signed_out')
-      phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt, ...(notifyKey && fingerprint === named ? { notices: true } : {}) })
+      phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt, notices: !!notifyKey && fingerprint === named })
       deps.log?.('runner: session key', { ok: true, expiresAt, renewed: true })
     } catch (e) {
       keyless(e)
@@ -235,12 +241,13 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       return { link, workspaces, limits }
     },
     async renew() {
-      const { runner, value: { link, workspaces, limits, takesSessionKeys } } = await open((runner, conn) => login(runner, conn, true, true))
+      const { runner, value } = await open((runner, conn) => login(runner, conn, true, true))
+      const { link, workspaces, limits, takesSessionKeys } = value
       return {
         link, workspaces, limits,
         async kept() {
           if (!takesSessionKeys) throw new Error('runner_too_old')
-          await renewKey(runner, link)
+          await renewKey(runner, value)
         },
       }
     },

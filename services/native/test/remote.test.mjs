@@ -147,7 +147,7 @@ test('a user name past ASCII is compared as UTF-8', () => {
 const dialed = source => until('the dial\'s end', () => source.status.state !== 'dialing')
 
 /// The app's native half for one runner. `page` plays the hidden component: `login(remote, args)` is its `linkLogin`.
-async function setup({ platform = 'ios', pins, listing = {}, login, takesSessionKeys = true } = {}) {
+async function setup({ platform = 'ios', pins, listing = {}, login, takesSessionKeys = true, takesNoticeKeys = true } = {}) {
   const own = await owned(platform)
   const store = new Map()
   const kept = { get: key => store.get(key) || null, set: (key, value) => void store.set(key, value), remove: key => void store.delete(key) }
@@ -196,7 +196,7 @@ async function setup({ platform = 'ios', pins, listing = {}, login, takesSession
       if (name === 'tunnelOpen') { page.signaled = await deps.remote.relay('rtc/open', JSON.stringify(args) && args); return JSON.stringify({ conn: ++link }) }
       if (name === 'linkLogin') {
         await (login ?? signIn)(deps.remote, args, signIn)
-        return JSON.stringify({ link: ++link, workspaces: [{ id: 'w1' }], limits: LIMITS, takesSessionKeys })
+        return JSON.stringify({ link: ++link, workspaces: [{ id: 'w1' }], limits: LIMITS, takesSessionKeys, takesNoticeKeys })
       }
       if (name === 'linkEnroll') {
         admits.session = args.line

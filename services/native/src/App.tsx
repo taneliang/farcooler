@@ -147,7 +147,7 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
                   <HeadHeight onHeight={frame.setHeadHeight} />
                   <UnderHeader scrolls={SCROLLS.has(route.name)}>
                     <Held screen={route.name} back={wayBack(navigation, route.name, words)} under={SCROLLS.has(route.name)} docked={dock !== null}>
-                      {OFFERS.has(route.name) ? <KeyOffer phone={runner.phone} current={at} source={source} onRenew={runner.renewOther}>{children}</KeyOffer> : children}
+                      {OFFERS.has(route.name) ? <KeyOffer phone={runner.phone} notices={route.name !== 'Account'} current={at} source={source} onRenew={runner.renewOther}>{children}</KeyOffer> : children}
                     </Held>
                   </UnderHeader>
                 </>}>

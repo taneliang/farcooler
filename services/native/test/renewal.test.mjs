@@ -7,18 +7,21 @@
 // renews against a real one.
 
 import assert from 'node:assert/strict'
+import { createPrivateKey } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import { Phone } from '../src/account/phone.ts'
-import { offers, REMINDER, remindersOf } from '../src/account/renewal.ts'
-import { saysNotRenewed, saysOffer, saysReminder } from '../src/account/words.ts'
+import { offerOf, offers, REMINDER, remindersOf, wordless } from '../src/account/renewal.ts'
+import { saysNotRenewed, saysOffer, saysReminder, saysWordless } from '../src/account/words.ts'
 import { PushRegistration } from '../src/notices/register.ts'
 import { isReminder, Reminders } from '../src/notices/reminders.ts'
 import { connectRunner } from '../src/runner/link.ts'
 import { remoteSource } from '../src/runner/remote.ts'
-import { makePasskey } from '../src/signin/device.ts'
+import { makePasskey, sessionKey } from '../src/signin/device.ts'
 import { fingerprintOf } from '../src/signin/fingerprint.ts'
 import { fromB64, toB64 } from '../src/signin/webauthn.ts'
+import { pushWorker } from '../../web/src/web-push-worker.ts'
 import { iphone, phone as android } from './phone.mjs'
 import { until } from './until.mjs'
 
@@ -98,7 +101,7 @@ async function setup({ device = iphone(), takesSessionKeys = true } = {}) {
   phone.onChange(() => { void registration.tell(); void reminders.sync() })
 
   /// What the stand-in runner does next: `sheet` is the person at the passkey's prompt, `enroll` runs before it answers.
-  const plan = { sheet: async () => {}, enroll: async () => {}, prompts: 0 }
+  const plan = { sheet: async () => {}, enroll: async () => {}, prompts: 0, takesNoticeKeys: true }
   let next = 0
   const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
   const lose = link => { links.delete(link); for (const hear of host.events) hear(link, '{"kind":"lost"}') }
@@ -114,7 +117,7 @@ async function setup({ device = iphone(), takesSessionKeys = true } = {}) {
         const link = ++next
         links.set(link, live ? 'session' : 'passkey')
         events.push(['login', links.get(link)])
-        return JSON.stringify({ link, workspaces: [{ id: 'w1' }], limits: LIMITS, takesSessionKeys })
+        return JSON.stringify({ link, workspaces: [{ id: 'w1' }], limits: LIMITS, takesSessionKeys, takesNoticeKeys: plan.takesNoticeKeys })
       }
       if (name === 'linkEnroll') {
         assert.equal(links.get(args.link), 'passkey', 'the runner refuses a key asked for on a session key\'s connection')
@@ -142,7 +145,7 @@ async function setup({ device = iphone(), takesSessionKeys = true } = {}) {
   }
   /// Whether a notice the runner seals now, news too, reaches the phone and opens there: its key is live, the relay has it, and the phone does.
   const opens = () => line.expiresAt > clock.now && relay.keys.includes(fingerprintOf(line.key)) && device.notices.has(fingerprintOf(line.key)) && line.notice !== ''
-  return { clock, center, phone, newPhone, device, store, relay, line, links, plan, events, start, opens, due, reminders, lose }
+  return { clock, center, phone, newPhone, device, store, relay, line, links, plan, events, start, opens, due, reminders, registration, lose }
 }
 
 // ---- When the app offers, and what it says -------------------------------------
@@ -450,4 +453,123 @@ test('a connection swapped in overtakes a dial under way, which changes nothing 
     await assert.rejects(connection.swap(async () => ({ link: 9, workspaces: [] })), /closed/)
     assert.ok(closed.includes(9))
   }
+})
+
+// ---- A key from before the app read notices (ov-2160) ------------------------------
+
+/// A summary the runner's own Rust sealed, and the key it sealed it to (crates/daemon `push::notice_seal`).
+const SEALED = JSON.parse(readFileSync(new URL('../../../test/fixtures/notice-seal.json', import.meta.url), 'utf8'))
+const FIXED = { title: 'Needs you', body: 'Something needs your attention.' }
+
+/// An iPhone whose next notice keys are the fixture's, so what the runner sealed there opens here.
+function fixtureIphone() {
+  const device = iphone()
+  const point = Buffer.from(SEALED.point, 'base64url')
+  const jwk = { kty: 'EC', crv: 'P-256', d: SEALED.d, x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url') }
+  device.makeNoticeKey = (fingerprint, runner) => {
+    device.notices.set(fingerprint, { privateKey: createPrivateKey({ key: jwk, format: 'jwk' }), jwk, runner })
+    return device.pointOf(fingerprint)
+  }
+  return device
+}
+
+/// The notification this phone shows for a wake now. The runner seals to the notice key it was given, the relay passes on the
+/// one sealed to a key it was told of (services/relay src/app-push.ts), and the phone opens it. The words are the web worker's
+/// own code: notice-swift.test.mjs holds the extension's Swift to the same words for this same fixture.
+async function notification({ line, relay, device }) {
+  const sealed = line.notice ? [{ k: fingerprintOf(line.key), c: SEALED.sealed }] : []
+  if (line.notice) assert.equal(line.notice, SEALED.point)
+  const passed = sealed.filter(({ k }) => relay.keys.includes(k))
+  const keys = new Map()
+  for (const [fingerprint, { jwk, runner }] of device.notices) {
+    keys.set(fingerprint, { runner, point: SEALED.point, key: await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']) })
+  }
+  const { opened, needsGroup } = new Function('self', `${pushWorker}; return { opened, needsGroup }`)({ addEventListener() {} })
+  const summary = await opened({ sealed: passed }, keys)
+  const { title, body } = summary ? needsGroup([summary]) : FIXED
+  return { title, body }
+}
+
+/// A phone as build 7756 left it: a live key on r1, which the runner takes, and a record that says nothing of notices.
+async function from7756(o = {}) {
+  const s = await setup({ device: fixtureIphone(), ...o })
+  const alias = s.phone.aliasOf('r1')
+  const { line } = sessionKey(s.device, alias)
+  const expiresAt = START + 5 * DAY
+  Object.assign(s.line, { key: line, expiresAt })
+  s.store.set('fc.sessions', JSON.stringify({ account: ACCOUNT.id, keys: { r1: { alias, line, fingerprint: fingerprintOf(line), expiresAt } } }))
+  await s.registration.tell()
+  return s
+}
+
+test('a key from before notices, as build 7756 kept it, is offered at the next connection, and one touch later a notification names its item', async () => {
+  const s = await from7756()
+  const source = await s.start()
+  assert.deepEqual([source.status.state, s.plan.prompts], ['live', 0], 'connecting asks for nothing')
+  assert.deepEqual([s.registration.standing, s.relay.keys], ['on', []])
+  assert.deepEqual(await notification(s), FIXED, 'the fault: the relay\'s fixed words')
+
+  // What the screens and Account show then.
+  const offer = offerOf(s.phone, s.clock.now, true)
+  assert.deepEqual([offer.runner.id, offer.why], ['r1', 'notices'])
+  assert.deepEqual(wordless(s.phone, s.clock.now).map(w => [w.runner.id, w.why]), [['r1', 'old'], ['r2', 'none']])
+
+  await source.renew()
+  await settled()
+  assert.equal(s.plan.prompts, 1)
+  const { title, body } = await notification(s)
+  assert.equal(title, '3 things need you')
+  assert.match(body, /^ov-1899 needs your decision: 7-day session keys\n/)
+  assert.equal(offerOf(s.phone, s.clock.now, true), null)
+  assert.deepEqual(wordless(s.phone, s.clock.now).map(w => w.runner.id), ['r2'])
+  // And after the app starts again.
+  assert.equal(offerOf(s.newPhone(), s.clock.now, true), null)
+})
+
+test('closing the prompt leaves the old key working and the offer up', async () => {
+  const s = await from7756()
+  const source = await s.start()
+  const old = s.phone.session('r1')
+  s.plan.sheet = async () => { throw new Error('ASAuthorizationError 1001: ') }
+  await assert.rejects(source.renew(), /passkey_declined/)
+  assert.deepEqual([s.phone.session('r1'), source.status.state], [old, 'live'])
+  assert.equal(offerOf(s.phone, s.clock.now, true).why, 'notices')
+})
+
+test('the offer waits for notifications to be on, and gives way to a key about to end', async () => {
+  const s = await from7756()
+  assert.equal(offerOf(s.phone, s.clock.now, false), null)
+  assert.equal(offerOf(s.phone, START + 4 * DAY, true).why, 'ends')
+  assert.equal(offerOf(s.phone, START + 4 * DAY, false).why, 'ends')
+  s.clock.now = START + 5 * DAY
+  assert.equal(offerOf(s.phone, s.clock.now, true), null)
+  assert.equal(wordless(s.phone, s.clock.now)[0].why, 'none')
+  // Android opens no notices, so it has none to offer.
+  const other = await from7756({ device: android() })
+  assert.deepEqual([offerOf(other.phone, START, true), wordless(other.phone, START)], [null, []])
+})
+
+test('a runner that takes no notice keys gets none and isn\'t offered again, and Account goes on saying so until it does', async () => {
+  const s = await from7756()
+  s.plan.takesNoticeKeys = false
+  s.plan.enroll = async ({ notifyKey }) => assert.equal(notifyKey, '')
+  const source = await s.start()
+  await source.renew()
+  await settled()
+  assert.deepEqual([s.phone.session('r1').notices, s.device.notices.size, s.relay.keys], [false, 0, []])
+  assert.equal(offerOf(s.phone, s.clock.now, true), null)
+  assert.equal(wordless(s.phone, s.clock.now)[0].why, 'without')
+  // Updated since: Account's button is the same renewal.
+  Object.assign(s.plan, { takesNoticeKeys: true, enroll: async () => {} })
+  await source.renew()
+  await settled()
+  assert.equal((await notification(s)).title, '3 things need you')
+})
+
+test('Account says why for each runner', () => {
+  const start = /^Notifications from studio can’t say what they’re about: /
+  for (const why of ['old', 'without', 'none']) assert.match(saysWordless('studio', why), start)
+  assert.match(saysWordless('studio', 'old'), /key for it was made without .*passkey renews/)
+  assert.match(saysWordless('studio', 'without'), /Update the runner/)
+  assert.match(saysWordless('studio', 'none'), /no current key/)
 })

@@ -50,7 +50,8 @@ export interface SessionRecord {
   fingerprint: string
   /// Milliseconds since the epoch, by the runner.
   expiresAt: number
-  /// The runner seals notices to it: this phone has a notice key by its fingerprint.
+  /// The runner seals notices to it: this phone has a notice key by its fingerprint. False: the runner or this phone
+  /// couldn't when it was enrolled. Absent on one from before the app wrote it (ov-2160): nothing is sealed to that either.
   notices?: boolean
   /// The key this one was renewed from: what was sealed to it opens until its own end.
   before?: { fingerprint: string; expiresAt: number }
@@ -357,6 +358,9 @@ export class Phone {
     this.keepRecords(rest)
     this.changed()
   }
+
+  /// Whether this is a phone that opens notices at all: an iPhone.
+  get opensNotices(): boolean { return typeof this.deps.device.makeNoticeKey === 'function' }
 
   /// A key for the notices `runner` will seal beside its session key `fingerprint`: the point to enroll,
   /// or '' where this phone can make none, and its notifications then say only the relay's fixed words.

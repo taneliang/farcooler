@@ -579,6 +579,12 @@ impl WebRunner {
         self.0.session.takes_session_keys()
     }
 
+    /// Whether it keeps a notice key beside one (ov-1926). `enrollSessionKey` leaves it out for one that doesn't.
+    #[wasm_bindgen(getter, js_name = takesNoticeKeys)]
+    pub fn takes_notice_keys(&self) -> bool {
+        self.0.session.takes_notice_keys()
+    }
+
     /// Enroll `line` as this browser's session key, in place of `replaces`:
     /// `{fingerprint, expiresAt}`. Signed by the passkey on `key_a`'s line,
     /// the person verified (ov-1948): by `login`, the assertion that signed

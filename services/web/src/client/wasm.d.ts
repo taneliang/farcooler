@@ -165,6 +165,7 @@ declare module 'fc-web' {
   export class WebRunner {
     devices(keyA: string): Promise<string>
     readonly takesSessionKeys: boolean
+    readonly takesNoticeKeys: boolean
     /// `{fingerprint, expiresAt}` as JSON; only on a login the passkey signed.
     /// `login`: the assertion that signed this connection in (ov-1968), or null.
     enrollSessionKey(line: string, label: string, replaces: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>, login: unknown, notifyKey: string): Promise<string>

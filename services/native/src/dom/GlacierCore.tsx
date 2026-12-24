@@ -236,7 +236,7 @@ function sessions(props: { current: Props }) {
         () => ({ conn, login: signed }),
       )
       tunnels.delete(tunnel)
-      return { link: id, workspaces, limits, takesSessionKeys: runner.takesSessionKeys }
+      return { link: id, workspaces, limits, takesSessionKeys: runner.takesSessionKeys, takesNoticeKeys: runner.takesNoticeKeys }
     },
     async linkEnroll(arg) {
       const { link, line, label, replaces, keyA, hostKey, notifyKey } = JSON.parse(arg) as Record<'line' | 'label' | 'replaces' | 'keyA' | 'hostKey' | 'notifyKey', string> & { link: number }

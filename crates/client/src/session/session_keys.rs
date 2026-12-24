@@ -28,10 +28,15 @@ impl Session {
         self.capabilities().iter().any(|c| c == SESSION_KEYS)
     }
 
+    /// Whether this runner takes a notice key with a session key (ov-1926).
+    pub fn takes_notice_keys(&self) -> bool {
+        self.capabilities().iter().any(|c| c == NOTICE_KEYS)
+    }
+
     /// `notify_key` if this runner takes notice keys (ov-1926), else empty:
     /// one that doesn't would refuse the signed request's unknown field.
     pub fn notice_key<'a>(&self, notify_key: &'a str) -> &'a str {
-        if self.capabilities().iter().any(|c| c == NOTICE_KEYS) { notify_key } else { "" }
+        if self.takes_notice_keys() { notify_key } else { "" }
     }
 
     /// The arguments `client.enroll_session` is signed over (`step_up_begin`,
