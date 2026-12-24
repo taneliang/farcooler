@@ -35,7 +35,7 @@ export function AttachButton({ draftKey, words, disabled, testID }: { draftKey: 
   return (
     <>
       <Pressable onPress={() => setOpen(true)} disabled={disabled} accessibilityRole="button" accessibilityLabel={words.attach} testID={testID}
-        style={({ pressed }) => [s.button, pressed && s.pressed, disabled && s.off]}>
+        style={({ pressed }) => [s.button, s.attach, pressed && s.pressed, disabled && s.off]}>
         <Icon of="plus" like={s.plus} maxFontSizeMultiplier={1.3} />
       </Pressable>
       <Sheet open={open} onClose={() => setOpen(false)} onSelect={from => void attach(from)}
@@ -74,6 +74,8 @@ const make = (t: Theme) => StyleSheet.create({
   file: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: t.touch, paddingLeft: space['3'], borderRadius: t.radius.code, backgroundColor: t.bgCard },
   name: { ...t.type.detail, flexShrink: 1, color: t.text },
   button: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, alignItems: 'center', justifyContent: 'center' },
+  // Its mark, 16 wide, starts at the page's margin and is level with Send's, 44 tall (thread-parts.tsx).
+  attach: { marginLeft: -(t.touch / 2 - 8), marginBottom: (44 - t.touch) / 2 },
   plus: { color: t.text, fontSize: 20 },
   off: { opacity: 0.45 },
   pressed: { backgroundColor: t.bgPressed },

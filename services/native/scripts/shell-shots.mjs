@@ -320,7 +320,11 @@ const ticketPages = async colorScheme => {
       const at = await boxOf(box)
       const { y, height: tall } = await boxOf(ticket)
       assert.ok(at.y + at.height <= y + tall && at.y > y + tall / 2, `the message box: ${JSON.stringify(at)}`)
-      await edges(box, box.locator('xpath=following-sibling::*[last()]'), 'the message row')
+      // The row starts with Attach's mark, 16 wide in the middle of a larger button that is level with Send.
+      const send = page.getByTestId('ticket-send')
+      const [plus, sends] = [await boxOf(page.getByTestId('ticket-attach')), await boxOf(send)]
+      assert.deepEqual([plus.x + plus.width / 2 - 8, sends.x + sends.width], [edge, from + across - margin], "the message row keeps the page's edges")
+      assert.equal(plus.y + plus.height / 2, sends.y + sends.height / 2, 'Attach is level with Send')
       assert.equal(await box.getAttribute('placeholder'), 'Message ov-1951’s agent')
       await box.fill('Read the address first')
       // Rename and Close: named, labeled, and two marked ways out that change nothing.
