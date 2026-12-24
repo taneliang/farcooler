@@ -4,19 +4,19 @@
 plus a second workspace, attaching a file, and coming back after seven days.
 
 **The daily work holds up.** Answering a question, messaging the orchestrator, starting an agent, watching a landing and
-reviewing a change all work in the app, in as few taps as the web or fewer. Five things still send the owner to Safari or leave them stuck:
+reviewing a change all work in the app, in as few taps as the web or fewer. Four things still send the owner to Safari or leave them stuck:
 
 1. **When the phone isn't connected, the screens in daily use don't say so.** After seven days, Needs you, the Board
    and the orchestrator only show a spinner. Opened with no network, Needs you does the same.
-2. **Notifications stop after seven days** unless the owner touches the passkey again, and nothing warns them. If the
-   owner signed in around Dec 23, that is around **Dec 30**, a week before they are back on Jan 6. (Read in the code, not walked.)
-3. **No photo or file can be attached.**
-4. **Only the runner's first workspace opens.** The owner's runner has four, all named "Main".
-5. **A ticket in any other workspace says "No agent is working on this ticket" while one is.** It offers Start agent, and
+2. **No photo or file can be attached.**
+3. **Only the runner's first workspace opens.** The owner's runner has four, all named "Main".
+4. **A ticket in any other workspace says "No agent is working on this ticket" while one is.** It offers Start agent, and
    pressing that does nothing.
 
-**Until ticket 2 lands,** the owner can restart the seven days early: More, Account, Sign Out, then sign in again and tap the
-runner. That deletes the old key and makes a new one. It is from the code too: I didn't walk it.
+**Notifications keep coming after seven days, but say less.** Without another passkey prompt, one about something that needs
+the owner still buzzes, but says only "Something needs your attention." Landings, main going red and work resuming aren't
+sent at all. If the owner signed in around Dec 23, that starts around **Dec 30**. Pressing Connect then brings
+both back from then on, for one prompt, so there is nothing to do beforehand. (Read in the code, not walked.)
 
 ## Taps, waits and dead ends
 
@@ -72,15 +72,25 @@ stayed on the screen after the phone had reconnected, until the walk left it.
 **The first screen** is a [menu](shots/390-sign-in-01-open-the-app.png) whose lines are notes to developers, such as "The one screen: React
 Native here, react-native-web on the web". After connecting, the app lands on a status page, not on Needs you.
 
-**Notifications after seven days** (from the code). The runner seals each notification only to keys that are still live
-(`enrollment/notice_keys.rs`, `recipients`), and the phone registers only unexpired ones (`account/phone.ts`, `noticeKeys`).
-Using the app doesn't extend a key, and while it is connected the app offers no way to renew one.
+**Notifications after seven days** (from the code). The runner seals the details of each notification to keys that are still
+live (`enrollment/notice_keys.rs`, `recipients`). With no live key on the phone
+(the relay's `app-push.test.ts` covers a phone with no key):
+
+| About | What the phone gets |
+|---|---|
+| Something needs the owner | "Something needs your attention.", without saying what. A tap opens Needs you, not the item |
+| The orchestrator finished | "Its turn ended. Open Far Cooler to read it." |
+| A landing, main going red, work resuming | Nothing: the fixed words would say nothing, so the relay skips this phone (`sealedOnly` in the relay's `web-push.ts` and `app-push.ts`) |
+
+Until ticket 1 lands, the Needs you that a tap opens is the endless spinner above. Using the app doesn't extend a key, and while it is
+connected the app offers no way to renew one. Connect, once the key has ended, makes a new one.
 
 **Also missing, with a ticket already:** the Plan (ov-2074).
 
 ## What must work before a day without Safari, in order
 
-Tickets 1 to 5 are the must-haves. 6 and 7 make every return quicker. 8 and 9 matter only when setting something up, which
+Tickets 1 to 4 are the must-haves. 5 isn't: without it, what needs the owner still buzzes, and one prompt brings the rest back.
+6 and 7 make every return quicker. 8 and 9 matter only when setting something up, which
 also needs a computer at hand, so they can wait until after Jan 6. Each is sized for one review. ov-2104's constraints rule out
 changing the live Board, so none of them is filed yet.
 
@@ -93,15 +103,7 @@ changing the live Board, so none of them is filed yet.
   - A list already read stays, and is marked as not current. "That answer didn't reach the runner" goes once connected again.
   - `app-walk.mjs`'s `offline` and `week` flows show no endless spinner at the three sizes. After seven days: 3 taps and 1 prompt to Needs you.
 
-### 2. Native: notifications don't stop silently after seven days
-- **Why:** the owner relies on them to know when to open the app, and silence looks like "nothing needs me".
-- **Acceptance:**
-  - In a key's last two days, the app offers to renew it, with one passkey prompt. Renewing gives another seven days.
-  - The phone shows one local notification a day before the end, even if the app stays closed. Renewing cancels it.
-  - The seven-day limit and what a key can do are unchanged. A key still can't renew itself. The security review passes.
-  - Tests with a fake clock cover the offer, the notification and the renewal.
-
-### 3. Native: attach a photo or file to a message
+### 2. Native: attach a photo or file to a message
 - **Why:** a screenshot is how the owner shows what is wrong, and on the phone nothing else can do it.
 - **Acceptance:**
   - The orchestrator's message box and a ticket's take photos and files, show each by name, and can remove one before sending.
@@ -109,7 +111,7 @@ changing the live Board, so none of them is filed yet.
   - The bridge now carries files, with a test. `app-walk.mjs`'s `attach` flow sends one.
 - **Note:** a picker is native code, so this needs a new TestFlight build. If it is more than one review, split off the ticket's box.
 
-### 4. Native: switch workspace
+### 3. Native: switch workspace
 - **Why:** three of the owner's four workspaces can be reached only through a question.
 - **Acceptance:**
   - The workspace's name is on the Board and the orchestrator, and opens a list. Choosing one changes both, and the app remembers it per runner.
@@ -117,13 +119,25 @@ changing the live Board, so none of them is filed yet.
   - A tapped notification opens its own workspace.
   - `app-walk.mjs`'s `workspace` flow reaches the second workspace's Board in 2 taps from the first's.
 
-### 5. Native: a ticket in another workspace shows its agent
-- **Why:** it states something false about running work. It is separate from 4, because Needs you opens such tickets without a switch.
+### 4. Native: a ticket in another workspace shows its agent
+- **Why:** it states something false about running work. It is separate from 3, because Needs you opens such tickets without a switch.
 - **Acceptance:**
   - A ticket opened from Needs you shows its agent and terminal, whatever workspace the app is on. A test covers two workspaces.
   - Until the agents have been read, the Terminal tab says so and doesn't offer Start agent.
   - A Start agent that can't start one says why.
 - **Check first:** whether the web's ticket page does the same, since they share the core.
+
+### 5. Native: renew the phone's key before its seven days end, so notifications keep their details
+- **Why:** after seven days a notification no longer says what needs the owner, and news of landings, a red main and resumed work
+  stops without a word. It comes after the must-haves because every item in Needs you still buzzes, and with ticket 1 the
+  way back is one tap and one prompt. It comes before 6 and 7 because they save seconds, while this news never arrives.
+- **Acceptance:**
+  - In a key's last two days, the app offers to renew it, with one passkey prompt. Renewing gives another seven days.
+  - After renewing, notifications still name the item, and landings, a red main and resumed work still arrive, with no gap at the old key's end.
+  - The phone shows one local notification a day before the end, even if the app stays closed. It says what will be missing. Renewing cancels it.
+  - Not renewed, what needs the owner still arrives in the fixed words, as now.
+  - The seven-day limit and what a key can do are unchanged. A key still can't renew itself. The security review passes.
+  - Tests with a fake clock cover the offer, the notification and the renewal.
 
 ### 6. Native: coming back to the app reconnects at once
 - **Acceptance:** when the app comes to the front, or the network returns, it dials without waiting and starts the delays again
@@ -147,7 +161,7 @@ changing the live Board, so none of them is filed yet.
 2. **Waking after an hour locked.** How many seconds until Needs you is current? iOS stops the app in the background, and this walk couldn't.
 3. **Connecting on mobile data,** and moving between Wi-Fi and mobile data with the app open.
 4. **Folding and unfolding the Duo in the middle of a message.** Is the text still there, and does the keyboard leave Send in view?
-5. **The first passkey prompt after seven days,** around Dec 30: does Connect bring the sheet, and do notifications come again after it?
+5. **The first passkey prompt after seven days,** around Dec 30: does Connect bring the sheet, and do notifications name the item again after it?
 
 ## How it was walked
 
