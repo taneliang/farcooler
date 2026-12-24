@@ -26,7 +26,7 @@
 ///   browser's profile, with nothing of the device's hardware around it. So
 ///   whoever copies that profile can open the runner from anywhere, with no
 ///   touch, until the key ends, and deleting it here ends nothing. It ends on
-///   the runner: seven days after the touch, once nobody has used it for a day
+///   the runner: seven days after the touch, once nobody has used it for 3 days
 ///   (crates/fence `SESSION_KEY_IDLE_SECS`; a copy in use counts as use), when
 ///   it is revoked under Devices, or at Sign Out, which revokes it on each
 ///   runner it can reach and names the others (end-keys.ts).

@@ -35,9 +35,9 @@ pub const SESSION_KEY_LIFE_SECS: i64 = 7 * 24 * 60 * 60;
 /// How long a session key may go unused before the daemon refuses it
 /// (ov-2144), counted from its last use or, never used, from its enrollment.
 /// A copy of a browser's files opens the runner until its key ends, so a key
-/// nobody uses shouldn't last the whole seven days. The owner's to change:
-/// this is the one place. sshd knows nothing of it.
-pub const SESSION_KEY_IDLE_SECS: i64 = 24 * 60 * 60;
+/// nobody uses shouldn't last the whole seven days. The owner chose three
+/// (Dec 24), and this is the one place to change it. sshd knows nothing of it.
+pub const SESSION_KEY_IDLE_SECS: i64 = 3 * 24 * 60 * 60;
 
 /// The forced command's flag.
 const FLAG: &str = "--session-key";

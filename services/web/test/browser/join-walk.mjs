@@ -441,16 +441,16 @@ async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
   await keepsKey(page, sessionLines()[0])
   console.log('join: an expired session key cost one touch, which renewed it')
 
-  // Idle for over 24 hours (ov-2144): its line, never used, ends in 5 days, so it was enrolled two days ago. sshd takes
+  // Idle for over 3 days (ov-2144): its line, never used, ends in 3 days, so it was enrolled four days ago. sshd takes
   // the key and the daemon ends that login, so the page connects again by itself for the passkey. First on a login of
   // the tab's own, then on one every tab shares.
   for (const shared of [false, true]) {
     await signsInAlone(page, !shared)
     const before = touches
     const [idle] = sessionLines()
-    const fiveDays = new Date(Date.now() + 5 * 86_400_000).toISOString().replace(/[-:T]|\.\d+Z/g, '')
-    rewrite(l => l === idle ? l.replace(/expiry-time="\d{14}Z"/, `expiry-time="${fiveDays}Z"`) : l)
-    assert(sessionLines()[0].includes(fiveDays), 'the session key’s line wasn’t aged')
+    const threeDays = new Date(Date.now() + 3 * 86_400_000).toISOString().replace(/[-:T]|\.\d+Z/g, '')
+    rewrite(l => l === idle ? l.replace(/expiry-time="\d{14}Z"/, `expiry-time="${threeDays}Z"`) : l)
+    assert(sessionLines()[0].includes(threeDays), 'the session key’s line wasn’t aged')
     for (const socket of runner.sockets) socket.destroy()
     await page.reload()
     const cant = statusSays(page, 'Can’t connect', wait.timeout).then(async () => {
@@ -459,10 +459,10 @@ async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
     cant.catch(() => {})
     await Promise.race([opened(page), cant])
     assert(touches - before === 1, `an idle key${shared ? ', on a shared login,' : ''} cost ${touches - before} touches`)
-    await until(() => sessionLines().length === 1 && !sessionLines()[0].includes(fiveDays), 'the touch didn’t renew the idle key')
+    await until(() => sessionLines().length === 1 && !sessionLines()[0].includes(threeDays), 'the touch didn’t renew the idle key')
     await keepsKey(page, sessionLines()[0])
   }
-  console.log('join: a session key unused for 24 hours cost one touch and no error screen, which renewed it')
+  console.log('join: a session key unused for 3 days cost one touch and no error screen, which renewed it')
 
   // The renewed key signs in to a login every tab shares.
   const signedIn = touches

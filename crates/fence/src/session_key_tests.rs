@@ -110,7 +110,7 @@ fn a_session_key_is_idle_a_while_after_its_last_use() {
     let enrolled = AT - SESSION_KEY_LIFE_SECS;
     assert!(!key.idle(0, enrolled + SESSION_KEY_IDLE_SECS - 1));
     assert!(key.idle(0, enrolled + SESSION_KEY_IDLE_SECS));
-    let used = enrolled + 3 * SESSION_KEY_IDLE_SECS;
+    let used = enrolled + SESSION_KEY_IDLE_SECS;
     assert!(!key.idle(used, used + SESSION_KEY_IDLE_SECS - 1));
     assert!(key.idle(used, used + SESSION_KEY_IDLE_SECS));
 }

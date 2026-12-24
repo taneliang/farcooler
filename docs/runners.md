@@ -725,14 +725,14 @@ can't verify you, a security key without a PIN for instance, is asked once
 more to approve the key. The browser then opens that runner without asking for 7 days, with a **session key** it made and the
 runner enrolled. Your phone is told each time a browser adds one. The key allows whatever that browser's passkey does, so anyone
 who can use that browser in those 7 days can open the runner. After 7 days, once
-nobody has used the key for 24 hours, or once it is revoked, the browser asks for
+nobody has used the key for 3 days, or once it is revoked, the browser asks for
 the passkey once more, which makes the next key. The key can't extend itself.
 
 **A copy of the browser's files works until the key ends.** The page can't read
 the key out, but the browser keeps it in its profile on disk. Someone who copies
 that profile, as malware does, can open the runner from their own computer with
 no passkey, and their use keeps the key from going idle. What stops them is the
-key ending on the runner: at 7 days, after 24 hours unused, on **Revoke**, or at
+key ending on the runner: at 7 days, after 3 days unused, on **Revoke**, or at
 Sign Out. Deleting the browser's data, or the browser, ends nothing on the runner.
 
 **Sign Out** revokes this browser's key on each runner it can reach, without
