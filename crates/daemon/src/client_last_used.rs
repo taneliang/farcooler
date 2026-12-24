@@ -6,8 +6,10 @@
 //! a person can tell a passkey that signs in from one that never does.
 //!
 //! One small JSON file in the runner's root, client id to milliseconds. Not
-//! the store: it is a note, not a record anything decides by, and a lost or
-//! unreadable file only means "never seen" again. A device is written at most
+//! the store: a lost or unreadable file only means "never seen" again. One thing
+//! is decided by it (ov-2144): a session key unused for
+//! `fence::SESSION_KEY_IDLE_SECS` is refused. A lost note there counts from the
+//! key's enrollment, so it can end a key early and never late. A device is written at most
 //! once a minute, so a busy device costs one write a minute.
 
 use std::collections::HashMap;
@@ -39,6 +41,11 @@ pub fn note_key(root: &Path, client_id: Option<&str>, word: &str) {
     if let Some(id) = client_id {
         note(root, &key_name(id, word), now());
     }
+}
+
+/// When the session key `word` was last in use, in seconds, or 0 for never.
+pub fn key_used_secs(root: &Path, client_id: &str, word: &str) -> i64 {
+    all(root).get(&key_name(client_id, word)).copied().unwrap_or(0) / 1000
 }
 
 /// `client_id` connected at `at`. Cheap when it was noted within the minute.

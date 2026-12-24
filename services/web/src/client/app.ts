@@ -48,13 +48,14 @@ import { drawUnenrolled, type Unenrolled } from './add-runner'
 import { thisDevice } from './device-name'
 import { connectScreen } from './connect'
 import { loadDoor, openDoor } from './doors'
+import type { EndKeys } from './end-keys'
 import { enrollingScreens } from './enrolling'
 import type { Asking, Vouch } from './join-session'
 import { claimOf, RestoringLogin } from './restore-login'
 import { say } from './say'
 import { AccountSheet, type AccountView } from './account'
 import { DevicesSheet } from './devices'
-import { liveRunners } from './live-runners'
+import { liveRunners, sessionKeyEnder } from './live-runners'
 import { readLocal, Shortcuts, writeLocal } from './shortcuts'
 import { TicketBook, type Hit } from './ticket-book'
 import type { TicketPort } from './ticket-cards'
@@ -737,6 +738,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     return current ? { account: session.device.account, host: target.id, session: current } : null
   }, localStorage)
   link = reconnector
+  front.runner = target.id
   front.path = null
   let inventory: string
   let initial: WorkView
@@ -1141,10 +1143,13 @@ async function addAgain(session: Session): Promise<void> {
 function signOutForgets(session: () => Session | null): void {
   const form = document.querySelector<HTMLFormElement>('form[action="/sign-out"]')
   if (!form) return
+  // Its keys are read once, as Sign Out is chosen, and kept for another try.
+  let ender: EndKeys | null = null
   isSigningOut = installSignOut(form, $<HTMLDialogElement>('sign-out'), {
     session,
     call: relayCopy,
     forget: () => Promise.allSettled([forgetPlace(localStorage), forgetDevice(), stopWebPush(), signedIn?.sharing?.signOut()]),
+    endKeys: () => (ender ??= sessionKeyEnder(session(), id => (id === front.runner ? link : null) ?? beside.get(id))).run(),
     dropSecret,
     leaving: () => {
       link?.signingOut()

@@ -23,6 +23,12 @@ pub fn view(count: usize, current: bool) -> Value {
         "deleteDetail": "Far Cooler couldn’t confirm that your passkey’s shared recovery copy was deleted. It may still restore your runners in browsers using this passkey. Retry, or sign out and clear it later from Saved Copies.",
         "retry": "Retry Delete",
         "anyway": "Sign Out Anyway",
+        // Sign Out and this browser's session keys (ov-2144). The page puts the
+        // names of the runners it couldn't reach in `{runners}`.
+        "keysTitle": "This browser’s key may still open some runners",
+        "keysDetail": "Far Cooler couldn’t end this browser’s session key on {runners}. Until it ends, within 7 days, a copy of this browser’s files can open them. Try again, or sign out and revoke the key from another browser: Settings, Devices, Session Keys.",
+        "keysUnlisted": "a runner this browser no longer lists",
+        "keysRetry": "Try Again",
     })
 }
 

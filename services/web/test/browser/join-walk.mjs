@@ -595,6 +595,22 @@ export async function revokeWalk(stub) {
   assert(logged.map(l => l.split(' ')[0]).join() === 'device_added,device_added,device_removed', `the audit log holds ${logged}`)
   console.log('join: the runner’s audit log holds both approvals and the removal')
 
+  // Sign Out ends this browser's session key on the runner, over the connection the page has (ov-2144). Its passkey's
+  // line stays.
+  const signOut = async page => {
+    const before = touches
+    await page.evaluate(() => document.querySelector('form[action="/sign-out"]').requestSubmit())
+    await page.waitForFunction(() => document.body?.innerText === 'signed out', null, { timeout: 30_000 }).catch(async () => {
+      throw new Error(`Sign Out didn’t finish: ${await page.textContent('#sign-out-title')} ${await page.textContent('#sign-out-detail')}`)
+    })
+    assert(sessionLines().length === 0, `Sign Out left a session key on the runner: ${sessionLines()}`)
+    assert(touches === before, `Sign Out cost ${touches - before} touches`)
+  }
+  assert(sessionLines().length === 1, 'the first browser has a session key to end')
+  await signOut(a)
+  assert(lines().length === 1, 'Sign Out took the passkey’s line too')
+  console.log('join: Sign Out ended the session key over the page’s connection')
+
   // 3. No enrolled browser left: back in from the runner's own terminal.
   await session.context.close()
   await second.context.close()
@@ -610,4 +626,12 @@ export async function revokeWalk(stub) {
   await open(c, 'studio', 'recovered')
   assert(lines().length === 1, 'the recovering browser has the only line')
   console.log('join: with every enrolled browser gone, farcooler join at the runner’s terminal let a new one back in')
+
+  // And Sign Out on a page with no connection makes one with the key itself, for no touch (ov-2144).
+  await until(() => sessionLines().length === 1, 'the recovering browser enrolled no session key')
+  await keepsKey(c, sessionLines()[0])
+  await c.goto(`${origin}/?runner=none`)
+  await statusSays(c, 'This runner is unavailable')
+  await signOut(c)
+  console.log('join: Sign Out with no connection open ended the session key too')
 }

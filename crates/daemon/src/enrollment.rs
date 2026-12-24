@@ -38,6 +38,7 @@ pub(crate) use added::{Guard, revoke_guarded};
 pub use grant::{Attempt, may_grant};
 pub use node_keys::strip_node_keys;
 pub use rekey::rekey;
+pub(crate) use session_keys::remove_idle_key;
 pub use session_keys::{enroll_session_key, revoke_session_key};
 
 /// Every line in this runner's fence, ours and otherwise.

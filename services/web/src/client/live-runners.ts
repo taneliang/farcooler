@@ -3,11 +3,14 @@
 
 import { rpId, type WebRunner } from 'fc-web'
 
-import { type Granted, type Passkey, verifyWith } from './device'
+import { type Granted, keptSessionKeys, type Passkey, readDevice, verifyWith } from './device'
 import type { LiveRunner, SessionKeyRow } from './devices'
+import { EndKeys } from './end-keys'
 import type { Reconnector } from './reconnect'
 import type { Session } from './session'
+import { signInOver } from './shared/page'
 import type { RunnerConn } from './tunnel'
+import words from '../../../../crates/client/src/testdata/recovery-view.json'
 
 /// Every runner connected now that this browser can change, the one in front
 /// first. `beside` holds the connections to the ones behind it, by runner id.
@@ -39,5 +42,25 @@ export function liveRunners(session: Session, front: Granted, rec: Reconnector<W
         await session.keys.revoked(session, grant.id, row.fingerprint)
       },
     }]
+  })
+}
+
+/// What Sign Out ends this browser's session keys with (end-keys.ts): over
+/// `linkTo`'s connection when it is up, or one signed in with the key itself.
+/// With no session, on a page that couldn't start, it can only name runners.
+export function sessionKeyEnder(session: Session | null, linkTo: (runner: string) => Reconnector<WebRunner, RunnerConn> | null | undefined): EndKeys {
+  return new EndKeys({
+    kept: keptSessionKeys,
+    runners: async () => (session ? session.device : await readDevice())?.runners ?? [],
+    live: id => {
+      const rec = linkTo(id)
+      return rec?.current && !rec.hasLost(rec.current) ? rec.current : null
+    },
+    dial: session?.sharing ? async (grant, sessionKey, assert) => {
+      const { value: runner, conn } = await session.dialer.open(grant, conn => signInOver(conn, session.sharing!.key(grant), { assert, sessionKey, onLost: () => {}, automatic: true }))
+      return { runner, close: () => { runner.free(); conn.close() } }
+    } : null,
+    unlisted: words.keysUnlisted,
+    now: () => Date.now(),
   })
 }

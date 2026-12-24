@@ -29,6 +29,10 @@
 //!   the passkey's signature from that touch over the runner's own socket, for
 //!   the browser it is letting in (`join_vouch`).
 //!
+//! - **Unused, it ends sooner** (ov-2144). A login with one nobody used for
+//!   `SESSION_KEY_IDLE_SECS` is refused and its line removed
+//!   (`Session::logged_in_with`), and a browser that signs out revokes its own.
+//!
 //! - **Its notice key goes with it** (ov-1926): `notify_key`, kept by this
 //!   key's fingerprint (`notice_keys`) and sealed to only while this
 //!   line lives.
@@ -267,6 +271,25 @@ pub async fn revoke_session_key(svc: &Service, peer: &Peer, session: &Session, r
     let closed = svc.sessions().close_revoked_key(&device, word(&fingerprint), session);
     tracing::info!(client = %device, closed, "revoked a browser's session key and closed its connections");
     Ok(super::added::with_added_by(svc, remaining))
+}
+
+/// Take `client_id`'s session key `fingerprint` off this runner, if it is
+/// still idle under the lock: one enrolled again or used meanwhile stays.
+/// Blocks, so it is called on the blocking pool.
+pub(crate) fn remove_idle_key(keys: &std::path::Path, root: &std::path::Path, client_id: &str, fingerprint: &str) {
+    let removed = fence::update(keys, fence::AUTHORIZED_KEYS, fence::Placement::Last, |entries| {
+        let used = crate::client_last_used::key_used_secs(root, client_id, word(fingerprint));
+        let idle = |e: &Entry| e.client_id == client_id && e.fingerprint == fingerprint && fence::session_key(e).is_some_and(|k| k.idle(used, now_millis() / 1000));
+        let remaining: Vec<Entry> = entries.iter().filter(|e| !idle(e)).cloned().collect();
+        if remaining.len() == entries.len() {
+            return Err(Refusal(DomainError::NotFound));
+        }
+        let (ours, foreign) = sorted(&remaining);
+        Ok((fence::Change::Write { entries: ours, foreign }, ()))
+    });
+    if let Err(Refusal(error)) = removed {
+        tracing::warn!(client = client_id, %error, "an idle session key's line stays; its logins are still refused");
+    }
 }
 
 #[cfg(test)]

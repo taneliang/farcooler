@@ -346,8 +346,11 @@ export class Sharing {
     }
   }
 
-  /// End every login the account's tabs share; resolves once it is done.
+  /// End every login the account's tabs share; resolves once it is done. The
+  /// worker takes no login of this page's after that, so one more try at a
+  /// runner (end-keys.ts) is dialed from here.
   async signOut(): Promise<void> {
+    this.off = true
     await (await this.tab)?.signOut(this.deps.account)
   }
 

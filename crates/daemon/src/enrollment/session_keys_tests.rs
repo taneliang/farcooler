@@ -403,6 +403,66 @@ async fn an_expired_edited_or_orphaned_key_serves_nothing() {
     assert_eq!(refusal(call(&by_key(&r, &key), list()).await), "(served)");
 }
 
+/// ov-2144: a key nobody used for `SESSION_KEY_IDLE_SECS` is refused, counted
+/// from the last use kept in `client-last-used.json`, or from its enrollment.
+/// Its line goes, so the next login is refused by sshd and asks the passkey.
+#[tokio::test]
+async fn a_key_unused_too_long_is_refused_and_its_line_goes() {
+    let _offer = offering().await;
+    let (hour, idle) = (60 * 60, fence::SESSION_KEY_IDLE_SECS);
+    // Hours since its enrollment, and since its last use, if it had one.
+    for (enrolled_ago, used_ago, served) in [
+        (idle - hour, None, true),
+        (idle + hour, None, false),
+        (5 * 24 * hour, Some(idle - hour), true),
+        (5 * 24 * hour, Some(idle + hour), false),
+    ] {
+        let what = format!("enrolled {enrolled_ago} s ago, used {used_ago:?} s ago");
+        let r = browser().await;
+        let now = now_millis() / 1000;
+        let line = fence::render_session_key(&browser_key(40), "Chrome", WEB, Scope::Control, now - enrolled_ago + fence::SESSION_KEY_LIFE_SECS).unwrap();
+        let mut lines: Vec<String> = entries(&r).into_iter().map(|e| e.line).collect();
+        lines.push(line.clone());
+        write(&r, &lines);
+        let key = BrowserSessionKey { fingerprint: read_back(&line).unwrap().fingerprint, ..Default::default() };
+        let name = crate::client_last_used::key_name(WEB, &key.fingerprint);
+        if let Some(ago) = used_ago {
+            crate::client_last_used::note(r.svc.root_dir(), &name, (now - ago) * 1000);
+        }
+        let conn = by_key(&r, &key);
+        assert_eq!(refusal(call(&conn, list()).await) == "(served)", served, "{what}");
+        let noted = crate::client_last_used::all(r.svc.root_dir()).get(&name).copied().unwrap_or(0);
+        if served {
+            assert!(noted >= now * 1000, "{what}: served, and noted as a use");
+            assert_eq!(session_lines(&r).len(), 1, "{what}");
+            continue;
+        }
+        assert!(noted < now * 1000, "{what}: a refused login isn't a use");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !session_lines(&r).is_empty() && std::time::Instant::now() < until {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(session_lines(&r).is_empty(), "{what}: its line went");
+        assert_eq!(refusal(call(&r.conn(WEB), list()).await), "(served)", "{what}: the passkey still opens it");
+    }
+}
+
+/// ov-2144: Sign Out revokes over the connection the key logged in, which
+/// closes after the answer and not before it.
+#[tokio::test]
+async fn a_key_that_revokes_itself_hears_so_and_then_its_connection_closes() {
+    let _offer = offering().await;
+    let r = browser().await;
+    let key = enrolled(&r, &r.conn(WEB), 40, "").await;
+    let (conn, other) = (by_key(&r, &key), by_key(&r, &key));
+    call(&conn, revoke(WEB, &key.fingerprint)).await.expect("its own key");
+    assert!(session_lines(&r).is_empty());
+    assert_ne!(refusal(call(&other, list()).await), "(served)", "the key's other connection closes at once");
+    use farcooler_transport::Handler as _;
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(50), conn.closed()).await.is_err(), "open for the answer");
+    tokio::time::timeout(std::time::Duration::from_secs(10), conn.closed()).await.expect("closed after it");
+}
+
 /// sshd reads `expiry-time` at login and never again, so the daemon ends what
 /// the key opened.
 #[tokio::test]
@@ -414,6 +474,8 @@ async fn a_connection_ends_when_its_key_expires() {
     lines.push(line.clone());
     write(&r, &lines);
     let key = BrowserSessionKey { fingerprint: read_back(&line).unwrap().fingerprint, ..Default::default() };
+    // In use until now, so it isn't its idle time that ends it.
+    crate::client_last_used::note(r.svc.root_dir(), &crate::client_last_used::key_name(WEB, &key.fingerprint), now_millis() - 60_000);
     let conn = by_key(&r, &key);
     assert_eq!(refusal(call(&conn, list()).await), "(served)");
     tokio::time::sleep(std::time::Duration::from_millis(2500)).await;

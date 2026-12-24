@@ -102,6 +102,19 @@ fn a_session_key_lives_only_beside_its_passkey_and_until_it_expires() {
     assert_eq!(live_session_key(&entries[1..], "farcooler-1", &word, AT - 1), None, "the passkey's line is gone");
 }
 
+/// ov-2144: idle is counted from the last use, or from the enrollment when
+/// that is later or there was none.
+#[test]
+fn a_session_key_is_idle_a_while_after_its_last_use() {
+    let key = SessionKey { fingerprint: String::new(), expires_at: AT };
+    let enrolled = AT - SESSION_KEY_LIFE_SECS;
+    assert!(!key.idle(0, enrolled + SESSION_KEY_IDLE_SECS - 1));
+    assert!(key.idle(0, enrolled + SESSION_KEY_IDLE_SECS));
+    let used = enrolled + 3 * SESSION_KEY_IDLE_SECS;
+    assert!(!key.idle(used, used + SESSION_KEY_IDLE_SECS - 1));
+    assert!(key.idle(used, used + SESSION_KEY_IDLE_SECS));
+}
+
 /// A demotion lowers a session line as it does the passkey's, and keeps its
 /// expiry; the device's own `with_scope` never touches one.
 #[test]

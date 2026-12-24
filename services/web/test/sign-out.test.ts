@@ -4,7 +4,7 @@ import { relayCopy, relayRaw } from '../src/client/relay-client'
 import { deriveKeys, syncCopy } from '../src/client/vault'
 import words from '../../../crates/client/src/testdata/recovery-view.json'
 
-function setup(call: () => Promise<{ status: number; body: any }>, copyWork?: Promise<void>, start = true) {
+function setup(call: () => Promise<{ status: number; body: any }>, copyWork?: Promise<void>, start = true, endKeys: () => Promise<string[]> = async () => []) {
   const form = new EventTarget() as EventTarget & { submit: () => void }
   form.submit = vi.fn()
   const active = { device: { passkey: { id: new Uint8Array([1]) } }, copyWork, signingOut: false }
@@ -25,7 +25,7 @@ function setup(call: () => Promise<{ status: number; body: any }>, copyWork?: Pr
   const forget = vi.fn(async () => {})
   const leaving = vi.fn()
   const isSigningOut = installSignOut(form as unknown as HTMLFormElement, dialog as unknown as HTMLDialogElement,
-    { session: () => active, call, forget, dropSecret: vi.fn(), leaving })
+    { session: () => active, call, forget, dropSecret: vi.fn(), leaving, endKeys })
   const submit = () => form.dispatchEvent(new Event('submit', { cancelable: true }))
   if (start) submit()
   return { form, forget, active, dialog, title, detail, retry, anyway, submit, isSigningOut, leaving }
@@ -141,5 +141,41 @@ describe('Sign Out recovery deletion', () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(stalled.title.textContent).toBe(words.deleteTitle)
     expect(stalled.form.submit).not.toHaveBeenCalled()
+  })
+
+  // ov-2144: a copy of this browser's files opens a runner until its key ends there.
+  it('ends the session keys before it forgets them, and names the runners it couldn’t reach', async () => {
+    vi.useFakeTimers()
+    const order: string[] = []
+    let missed = ['studio', 'build $& box']
+    const call = vi.fn(async () => ({ status: 200, body: {} }))
+    const { form, forget, title, detail, retry, anyway, submit } = setup(call, undefined, false, async () => {
+      await new Promise(done => setTimeout(done, 5_000))
+      order.push('ended')
+      return missed
+    })
+    forget.mockImplementation(async () => void order.push('forgot'))
+    submit()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(order).toEqual(['ended', 'forgot'])
+    expect(form.submit).not.toHaveBeenCalled()
+    expect(title.textContent).toBe(words.keysTitle)
+    expect(detail.textContent).toBe(words.keysDetail.replace('{runners}', () => 'studio and build $& box'))
+    expect([retry.textContent, retry.hidden, anyway.hidden]).toEqual([words.keysRetry, false, false])
+    missed = []
+    retry.onclick()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(form.submit).toHaveBeenCalledOnce()
+    expect(call).toHaveBeenCalledOnce()
+  })
+
+  it('says both when neither the copy nor a key could be ended', async () => {
+    vi.useFakeTimers()
+    const { form, title, detail, anyway } = setup(async () => ({ status: 502, body: {} }), undefined, true, async () => ['studio'])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(title.textContent).toBe(words.deleteTitle)
+    expect(detail.textContent).toBe(`${words.deleteDetail} ${words.keysDetail.replace('{runners}', 'studio')}`)
+    anyway.onclick()
+    expect(form.submit).toHaveBeenCalledOnce()
   })
 })

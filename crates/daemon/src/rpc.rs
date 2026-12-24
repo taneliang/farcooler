@@ -277,9 +277,7 @@ impl RpcFactory {
     /// A login with a browser's session key (ov-1899), as the preamble named it.
     pub fn with_session_key(self, word: Option<String>) -> Self {
         if let Some(word) = word {
-            if self.session.logged_in_with(&word, self.service.authorized_keys()) {
-                crate::client_last_used::note_key(self.service.root_dir(), self.peer.client_id.as_deref(), &word);
-            }
+            self.session.logged_in_with(&word, self.service.authorized_keys(), self.service.root_dir());
         }
         self
     }

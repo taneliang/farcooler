@@ -21,6 +21,8 @@ export interface FrontPage {
 }
 
 export class FrontLink {
+  /// The runner in front's id, or empty before there is one.
+  runner = ''
   /// Which way the front runner's connection goes, once it has said.
   path: Path | null = null
   /// Whether this page has opened its first link to the runner in front.

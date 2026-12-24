@@ -19,8 +19,17 @@
 ///   authenticator that can't), or the runner won't take it (one from before
 ///   ov-1968), is the person asked again over the request (`deps.verify`).
 /// - **The key can't be read.** WebCrypto makes it non-extractable, so script
-///   here may sign with it and never copy it. It is kept in IndexedDB beside
+///   here may sign with it and never copy it out. It is kept in IndexedDB beside
 ///   the passkey's record, and goes with it (`forgetDevice`).
+/// - **A copy of this browser's files is a copy of the key** (ov-2144).
+///   Non-extractable binds script, not the disk: IndexedDB keeps the key in the
+///   browser's profile, with nothing of the device's hardware around it. So
+///   whoever copies that profile can open the runner from anywhere, with no
+///   touch, until the key ends, and deleting it here ends nothing. It ends on
+///   the runner: seven days after the touch, once nobody has used it for a day
+///   (crates/fence `SESSION_KEY_IDLE_SECS`; a copy in use counts as use), when
+///   it is revoked under Devices, or at Sign Out, which revokes it on each
+///   runner it can reach and names the others (end-keys.ts).
 /// - **It never renews itself.** The runner decides when it ends. An expired
 ///   one isn't offered, and one the runner refuses falls back to the passkey on
 ///   the same connection; either way the touch enrolls the next.
@@ -185,7 +194,7 @@ export class SessionKeys {
     }
     this.ended.delete(target.id)
     // The passkey is asked last, so a touch that got in is what signed.
-    if (asked && runner.takesSessionKeys) void this.renew(holder, target, runner, had, login, next)
+    if (asked && runner.takesSessionKeys && !holder.signingOut) void this.renew(holder, target, runner, had, login, next)
     return runner
   }
 

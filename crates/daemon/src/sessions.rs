@@ -218,11 +218,22 @@ impl Sessions {
     /// (ov-1898), so until it ends that browser needs neither key nor passkey.
     /// Which one isn't known here. Another browser of the same passkey comes
     /// back with its own session key, at no touch.
+    ///
+    /// `caller`'s own, when the key logged it in, closes `ANSWER_WAIT` later:
+    /// closed at once it would never hear that the key is gone, and Sign Out
+    /// (ov-2144) couldn't tell that from a runner it didn't reach.
     pub fn close_revoked_key(&self, client_id: &str, word: &str, caller: &Session) -> usize {
-        self.close_quietly(client_id, |id, session| match session.session_key.as_deref() {
-            Some(key) => key == word,
-            None => id != caller.id,
-        })
+        let closed = self.close_quietly(client_id, |id, session| id != caller.id && session.session_key.as_deref().is_none_or(|key| key == word));
+        if caller.client_id.as_deref() != Some(client_id) || caller.session_key.get().map(String::as_str) != Some(word) {
+            return closed;
+        }
+        let (gate, quiet) = (caller.gate.clone(), caller.quiet.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(ANSWER_WAIT).await;
+            quiet.store(true, Ordering::SeqCst);
+            gate.close();
+        });
+        closed + 1
     }
 
     fn close_quietly(&self, client_id: &str, which: impl Fn(u64, &Live) -> bool) -> usize {
@@ -321,6 +332,13 @@ impl Sessions {
     }
 }
 
+/// How long a connection that revoked its own session key stays open, for the
+/// answer to reach it.
+const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// How often an open connection's session key is noted as in use.
+const NOTE_USE_SECS: i64 = 10 * 60;
+
 fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -378,8 +396,13 @@ impl Session {
     ///
     /// Marked first and the file read after, so a revoke on either side of the
     /// read is seen: it takes the line out, then closes what is marked.
-    /// Whether the key was live and the connection kept.
-    pub(crate) fn logged_in_with(&self, word: &str, keys: &std::path::Path) -> bool {
+    ///
+    /// One unused for `SESSION_KEY_IDLE_SECS` is refused too (ov-2144), by the
+    /// last use `client_last_used` keeps in `root`, and its line goes, so that
+    /// sshd refuses it next time and the browser is asked for its passkey on
+    /// that same connection. Only a login ends an idle key: until one comes,
+    /// notices are still sealed to its phone (`enrollment::notice_keys`).
+    pub(crate) fn logged_in_with(&self, word: &str, keys: &std::path::Path, root: &std::path::Path) {
         if let Some(live) = self.sessions.live.lock().unwrap().get_mut(&self.id) {
             live.session_key = Some(word.to_string());
         }
@@ -392,12 +415,27 @@ impl Session {
         let Some(key) = farcooler_fence::live_session_key(&entries, device, word, now_secs()) else {
             tracing::warn!(device, "refused: a login with a session key that isn't on this runner, or has expired");
             self.close_quietly();
-            return false;
+            return;
         };
+        if key.idle(crate::client_last_used::key_used_secs(root, device, word), now_secs()) {
+            tracing::warn!(device, key = %key.fingerprint, "refused: a login with a session key that went unused too long");
+            self.close_quietly();
+            let (keys, root, device) = (keys.to_path_buf(), root.to_path_buf(), device.to_string());
+            tokio::task::spawn_blocking(move || crate::enrollment::remove_idle_key(&keys, &root, &device, &key.fingerprint));
+            return;
+        }
+        let used = {
+            let (root, device, word) = (root.to_path_buf(), device.to_string(), word.to_string());
+            move || crate::client_last_used::note_key(&root, Some(&device), &word)
+        };
+        used();
         let (gate, quiet) = (self.gate.clone(), self.quiet.clone());
         tokio::spawn(async move {
             // The wall clock is read again each minute, since a runner that
-            // slept has a timer that didn't count it.
+            // slept has a timer that didn't count it. An open connection is a
+            // use of the key: noted as it goes on, in case the daemon stops,
+            // and as it ends.
+            let mut noted = now_secs();
             loop {
                 let left = key.expires_at - now_secs();
                 if left <= 0 {
@@ -408,11 +446,14 @@ impl Session {
                 let wait = std::time::Duration::from_secs(left.min(60) as u64);
                 // Finishes only by the gate closing: the connection ended.
                 if tokio::time::timeout(wait, gate.acquire()).await.is_ok() {
-                    return;
+                    return used();
+                }
+                if now_secs() - noted >= NOTE_USE_SECS {
+                    noted = now_secs();
+                    used();
                 }
             }
         });
-        true
     }
 
     fn close_quietly(&self) {

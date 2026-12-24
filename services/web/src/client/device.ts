@@ -144,6 +144,15 @@ export const keyStore: KeyStore = Object.freeze({
   remove: runner => transact('readwrite', store => store.delete(sessionKeyAt(runner))),
 } satisfies KeyStore)
 
+/// Every session key kept here, by runner id, for Sign Out to end
+/// (end-keys.ts): those of a runner no longer listed too.
+export async function keptSessionKeys(): Promise<[string, SessionKey][]> {
+  const prefix = sessionKeyAt('')
+  const names = (await transact<IDBValidKey[]>('readonly', store => store.getAllKeys())).filter((name): name is string => typeof name === 'string' && name.startsWith(prefix))
+  const keys = await Promise.all(names.map(name => transact<SessionKey | undefined>('readonly', store => store.get(name))))
+  return names.flatMap((name, at) => keys[at] ? [[name.slice(prefix.length), keys[at]] as [string, SessionKey]] : [])
+}
+
 /// This browser's device for `account`, made the first time it is needed.
 ///
 /// A device kept for any other account, or for none, is deleted first: its key

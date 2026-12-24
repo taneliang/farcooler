@@ -5,6 +5,9 @@
 //! `expiry-time` is sshd's to enforce, so only sshd can say the line is right:
 //! one it couldn't read would be refused whole, and one whose `Z` it took for
 //! local time would last hours too long or too short.
+//!
+//! One that went unused too long is the daemon's to refuse (ov-2144): sshd
+//! admits it once more, and the line is gone for the login after.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -48,6 +51,11 @@ fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
 }
 
+/// When a session key enrolled `secs` ago ends.
+fn enrolled_ago(secs: i64) -> i64 {
+    now() - secs + fence::SESSION_KEY_LIFE_SECS
+}
+
 /// The browser's passkey line, and its session key's good until `expires_at`.
 fn enroll(runner: &Runner, key: &str, scope: Scope, expires_at: Option<i64>) {
     let mut lines = vec![fence::render(&passkey(), "Chrome", WEB, scope, Grant::FarCooler).unwrap()];
@@ -89,7 +97,27 @@ async fn a_session_key_is_served_until_it_expires_or_its_line_goes() {
     let runner = real_sshd::start_with(Some(&passkey()), WEB, Scope::Control).await;
     let (identity, key) = browser_key(&runner);
 
-    enroll(&runner, &key, Scope::Read, Some(now() + 3600));
+    // Good for days yet, and nobody has used it: the daemon serves nothing.
+    enroll(&runner, &key, Scope::Read, Some(enrolled_ago(fence::SESSION_KEY_IDLE_SECS + 60)));
+    let mut child = ssh(&runner, &identity).spawn().expect("run ssh");
+    let (stdout, stdin) = (child.stdout.take().unwrap(), child.stdin.take().unwrap());
+    let served = within(&runner, "the idle key's login", async {
+        match Client::over(stdout, stdin, "test-browser", "0.0.0").await {
+            Ok(mut client) => client.call(request("host.get")).await.is_ok(),
+            Err(_) => false,
+        }
+    }).await;
+    assert!(!served, "a session key unused too long was served");
+    let keys = runner.runtime.join("ssh").join("authorized_keys");
+    within(&runner, "the idle key's line to go", async {
+        while std::fs::read_to_string(&keys).unwrap().contains("--session-key") {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }).await;
+    let said = refused(&runner, &identity).await;
+    assert!(said.contains("Permission denied"), "{said}");
+
+    enroll(&runner, &key, Scope::Read, Some(enrolled_ago(3600)));
     let (_ssh, mut client) = connect(&runner, &identity).await;
     let host = client.call(request("host.get")).await.unwrap_or_else(|err| {
         panic!("host.get: {err:?}; sshd's log:\n{}", std::fs::read_to_string(&runner.log).unwrap_or_default())
@@ -103,7 +131,7 @@ async fn a_session_key_is_served_until_it_expires_or_its_line_goes() {
     let said = refused(&runner, &identity).await;
     assert!(said.contains("Permission denied"), "{said}");
 
-    enroll(&runner, &key, Scope::Read, Some(now() + 3600));
+    enroll(&runner, &key, Scope::Read, Some(enrolled_ago(3600)));
     connect(&runner, &identity).await;
 
     enroll(&runner, &key, Scope::Read, None);
