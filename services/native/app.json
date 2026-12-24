@@ -27,6 +27,9 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "To send a photo you choose to your runner.",
+        "NSCameraUsageDescription": "Far Cooler doesn’t use the camera.",
+        "NSMicrophoneUsageDescription": "Far Cooler doesn’t use the microphone.",
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,
           "NSAllowsLocalNetworking": false
@@ -43,6 +46,12 @@
       "allowBackup": false,
       "permissions": [
         "android.permission.POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "plugins": [

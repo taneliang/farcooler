@@ -67,6 +67,26 @@ alone, since iPhone Duo's side bar needs a symbol and a title.
 `test/icons.test.mjs` fails on a name one set lacks, on a file out of date, and on
 an icon drawn another way.
 
+## A photo or a file with a message (ov-2112)
+
+The orchestrator's box and a ticket's have a + that opens the system's photo or
+file picker (`src/screens/attaching.tsx`, `pick.ts`). What is chosen waits above
+the box, by name, and goes with the message.
+
+- **Limits** are the runner's, sent with each dial, and `glacier-core`'s
+  `sync/attach.ts` holds files to them, as on the web. A file over them is
+  refused without being read.
+- **Over the bridge** a file goes in pieces of 384 KB, then the message
+  (`src/runner/uploads.ts`). The hidden page sends it as the web does.
+- **An iPhone's photo** arrives as a JPEG: agents don't read its own format. A
+  screenshot stays a PNG.
+- **No permission is asked for.** The pickers are the system's. `app.json` gives
+  Apple the three usage texts it checks an upload for, and blocks the Android
+  permissions `expo-image-picker` would add.
+- The pickers are native code: this needs a new build, not an update.
+- **To see it work with no device:** the `attach` flow of
+  `reports/ov-2104/src/app-walk.mjs`.
+
 ## The test build (ov-2044)
 
 The device checks, the core's cost screen and the log the walks wait on talk to

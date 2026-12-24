@@ -3,10 +3,11 @@
 /// ov-2072): an agent's Markdown, a question's card, the status glyph, the
 /// message box, and how a list keeps its place as the window turns.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { Entity, NeedAnswer, Press } from '@farcooler/glacier-core/protocol/messages'
+import type { Compose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needOf, primaryQuestion, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
@@ -14,6 +15,7 @@ import { offsetOf, placeAt, type Place } from '../pane'
 import { blocks, type Span } from '../prose'
 import { Icon } from '../icons/Icon'
 import type { Theme } from '../shared/theme'
+import { AttachButton, Waiting } from './attaching'
 
 /// What a question's card is told by the thread around it.
 export interface Asking {
@@ -42,22 +44,29 @@ export interface Asking {
 const place = (press: Press): press is Extract<Press, { how: 'open' | 'changes' }> => press.how === 'open' || press.how === 'changes'
 
 /// The message box and what sends it. `instead` is drawn in Send's place (Stop, while the orchestrator works).
+/// `files`, its words, says files can wait beside the message (ov-2112), and `attach` that more can be added.
 export function MessageBox(props: {
-  box: RefObject<ComponentRef<typeof TextInput> | null>; text: string; onText(text: string): void; onSend(): void
-  label: string; sendLabel: string; disabled?: boolean; editable?: boolean; sending?: boolean; instead?: ReactNode; testID: string; styles: Styles; theme: Theme
+  compose: Compose<ComponentRef<typeof TextInput>>; label: string; sendLabel: string; disabled?: boolean; editable?: boolean; instead?: ReactNode
+  files?: ThreadWords; attach?: boolean; testID: string; styles: Styles; theme: Theme
 }): ReactNode {
-  const { styles, theme, text, label } = props
-  const off = !!props.disabled || !text.trim()
+  const { compose: { draftKey, draft, box, submit }, styles, theme, label, files: words } = props
+  const { actions } = useGlacier()
+  const waiting = draft.files ?? []
+  const off = !!props.disabled || (!draft.text.trim() && !waiting.length)
   return (
-    <View style={styles.composer}>
-      <TextInput ref={props.box} testID={`${props.testID}-box`} style={styles.box} value={text} onChangeText={props.onText} placeholder={label} placeholderTextColor={theme.textFaint}
-        accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
-      {props.instead ?? (
-        <Pressable onPress={props.onSend} accessibilityRole="button" accessibilityLabel={props.sendLabel} testID={`${props.testID}-send`}
-          disabled={off || props.sending} style={[styles.send, off && styles.off]}>
-          {props.sending ? <ActivityIndicator color={theme.onAccent} /> : <Icon of="arrow-up" like={styles.sendMark} maxFontSizeMultiplier={1.3} />}
-        </Pressable>
-      )}
+    <View style={styles.composing}>
+      {words && <Waiting draftKey={draftKey} files={waiting} words={words} />}
+      <View style={styles.composer}>
+        {words && props.attach && <AttachButton draftKey={draftKey} words={words} disabled={props.editable === false} testID={`${props.testID}-attach`} />}
+        <TextInput ref={box} testID={`${props.testID}-box`} style={styles.box} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
+          placeholder={label} placeholderTextColor={theme.textFaint} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
+        {props.instead ?? (
+          <Pressable onPress={submit} accessibilityRole="button" accessibilityLabel={props.sendLabel} testID={`${props.testID}-send`}
+            disabled={off || draft.sending} style={[styles.send, off && styles.off]}>
+            {draft.sending ? <ActivityIndicator color={theme.onAccent} /> : <Icon of="arrow-up" like={styles.sendMark} maxFontSizeMultiplier={1.3} />}
+          </Pressable>
+        )}
+      </View>
     </View>
   )
 }
@@ -280,7 +289,8 @@ const make = (t: Theme) => StyleSheet.create({
   doing: { color: t.textFaint, fontSize: 13, paddingHorizontal: 16, paddingBottom: 6 },
   notSent: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 6 },
   notSentText: { flex: 1, color: t.dangerText, fontSize: 14 },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+  composing: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
   box: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: 12, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, fontSize: 16, color: t.text, backgroundColor: t.bgCard },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent },
   sendMark: { color: t.onAccent, fontSize: 18, fontWeight: '600' },

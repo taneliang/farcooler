@@ -22,16 +22,19 @@
 /// - Turned, or moved between docked and full screen, the list keeps the line
 ///   at the top of the view there (ov-2025), though every row wraps anew.
 ///
-/// What it leaves to later tickets: attaching files (the bridge refuses a
-/// message with files: ov-1964), a file's picture (named, with its size), and
-/// the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
+/// - Photos and files chosen from the system's pickers wait above the box and
+///   go with the message (ov-2112); a message can be files alone.
+///
+/// What it leaves to later tickets: a file's picture (named, with its size),
+/// and the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
 
-import { memo, useCallback, useMemo, useRef, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native'
+import { memo, useCallback, useMemo, type ComponentRef, type ReactNode } from 'react'
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, type TextInput, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
+import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { draftOf, landingOf, orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
@@ -80,21 +83,14 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const seat = useSelector(useMemo(() => seatOf(workspace), [workspace]))
   const draft = useSelector(useMemo(() => draftOf(workspace), [workspace]))
   const says = paneSays(view, draft, seat, terminal, opening, words)
-  const box = useRef<ComponentRef<typeof TextInput>>(null)
+  const { log } = props
+  const compose = useCompose<ComponentRef<typeof TextInput>>(workspace, terminal && !seat ? async (text, pasted, files) => {
+    const why = await actions.say(terminal, text, pasted, files)
+    log?.('runner: sent', { ok: why === null, why })
+    return why
+  } : null)
+  const { box, submit } = compose
 
-  const send = useCallback(async (text: string): Promise<void> => {
-    const held = draftOf(workspace)(store.read())
-    if (!terminal || seat || held.sending || !text.trim()) return
-    actions.draft(workspace, { sending: true, notSent: false, notAttached: null })
-    // The words go as typed (ov-1739): nothing trimmed or rewrapped.
-    const why = await actions.say(terminal, text, [])
-    props.log?.('runner: sent', { ok: why === null, why })
-    const now = draftOf(workspace)(store.read()).text
-    if (why !== null) return actions.draft(workspace, { sending: false, notSent: true, why, ...(now ? {} : { text }) })
-    // Words typed while it was going wait for the next message.
-    actions.draft(workspace, { sending: false, ...(now === text ? { text: '', pasted: [] } : {}) })
-  }, [actions, store, workspace, terminal, seat, props.log])
-  const submit = useCallback(() => void send(draftOf(workspace)(store.read()).text), [send, store, workspace])
   const stop = async (): Promise<void> => {
     if (!terminal) return
     const { turn } = view
@@ -103,7 +99,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
     if (word !== null) actions.draft(workspace, { notStopped: { word, turn } })
   }
   const ask = (text: string): void => {
-    if (says.live) void send(text)
+    if (says.live) void compose.send(text, [])
     else {
       actions.draft(workspace, { text, pasted: [], notSent: false })
       box.current?.focus()
@@ -169,8 +165,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
         </View>
       )}
       {notStopped && <Text style={[styles.notSent, styles.notSentText]} accessibilityRole="alert">{notStopped}</Text>}
-      <MessageBox box={box} text={draft.text} onText={text => actions.draft(workspace, { text, pasted: [], notSent: false })} onSend={submit} testID="pane"
-        label={words.composer} sendLabel={words.send} disabled={!says.live} editable={says.live || !terminal} sending={draft.sending} styles={styles} theme={theme}
+      <MessageBox compose={compose} testID="pane" files={words} attach
+        label={words.composer} sendLabel={words.send} disabled={!says.live} editable={says.live || !terminal} styles={styles} theme={theme}
         instead={says.stopping && (
           <Pressable onPress={() => void stop()} accessibilityRole="button" accessibilityLabel={words.stop} style={[styles.send, styles.stop]}>
             <Icon of="square" like={styles.stopMark} maxFontSizeMultiplier={1.3} />

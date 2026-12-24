@@ -6,16 +6,15 @@
 
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 
-import { useGlacier } from '@farcooler/glacier-core/select/hooks'
 import { Icon } from '../icons/Icon'
 import { useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { headerButton, noHeaderButton } from './header'
 import { useClear } from './room'
+import { Sheet } from './sheet'
 import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, useKeptPlace, type Asking } from './thread-parts'
 
 const none = (): void => {}
@@ -50,12 +49,9 @@ function Asked({ id, asks }: Props<'Question'>): ReactNode {
   return shared && <Question id={id} shared={shared} />
 }
 
-function Composer({ compose, label, sendLabel }: Props<'Composer'>): ReactNode {
-  const { actions } = useGlacier()
+function Composer({ compose, label, sendLabel, files, attach }: Props<'Composer'>): ReactNode {
   const theme = useTheme()
-  const { draftKey, draft, box, submit } = compose
-  return <MessageBox box={box} text={draft.text} onText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })} onSend={submit}
-    label={label} sendLabel={sendLabel} sending={draft.sending} testID="ticket" styles={partsFor(theme)} theme={theme} />
+  return <MessageBox compose={compose} label={label} sendLabel={sendLabel} files={files} attach={attach} testID="ticket" styles={partsFor(theme)} theme={theme} />
 }
 
 function Tabs({ label, items, value, onChange }: Props<'Tabs'>): ReactNode {
@@ -76,40 +72,13 @@ function Tabs({ label, items, value, onChange }: Props<'Tabs'>): ReactNode {
 }
 
 function Menu({ label, entries, onSelect }: Props<'Menu'>): ReactNode {
-  const s = stylesFor(useTheme())
-  const { left: fromLeft, right: fromRight, bottom } = useSafeAreaInsets()
   const [open, setOpen] = useState(false)
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>()
   useLayoutEffect(() => {
     navigation.setOptions(headerButton({ of: 'ellipsis', title: label, id: 'ticket-more', onPress: () => setOpen(true) }))
     return () => navigation.setOptions(noHeaderButton)
   }, [navigation, label])
-  const close = (): void => setOpen(false)
-  // iOS shows no second sheet or dialog while one is still leaving: what is picked runs once this one has left.
-  const picked = useRef<string | null>(null)
-  const pick = (id: string): void => {
-    close()
-    if (Platform.OS === 'ios') picked.current = id
-    else onSelect(id)
-  }
-  const left = (): void => {
-    const id = picked.current
-    picked.current = null
-    if (id !== null) onSelect(id)
-  }
-  return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={close} onDismiss={left} supportedOrientations={['portrait', 'landscape']}>
-      <Pressable style={s.scrim} onPress={close} accessibilityElementsHidden importantForAccessibility="no" />
-      <View style={[s.sheet, { left: fromLeft, right: fromRight, paddingBottom: Math.max(12, bottom) }]} accessibilityViewIsModal onAccessibilityEscape={close} accessibilityRole="menu">
-        {entries.map(entry => entry.separator ? <View key={entry.id} style={s.rule} /> : (
-          <Pressable key={entry.id} onPress={() => pick(entry.id)} accessibilityRole="menuitem" style={({ pressed }) => [s.entry, pressed && s.pressed]}>
-            <Icon of={entry.icon} like={s.entryText} color={entry.danger ? s.danger.color : undefined} />
-            <Text style={[s.entryText, entry.danger && s.danger]}>{entry.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </Modal>
-  )
+  return <Sheet open={open} onClose={() => setOpen(false)} entries={entries} onSelect={onSelect} />
 }
 
 function Dialog({ title, primary, dismiss, close, busy, disabled, field, body, failed, onClose, onSubmit }: TicketDialogProps): ReactNode {
@@ -226,10 +195,6 @@ const make = (t: Theme) => StyleSheet.create({
   pressed: { backgroundColor: t.bgPressed },
   more: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   scrim: { ...StyleSheet.absoluteFill as object, backgroundColor: t.scrim },
-  sheet: { position: 'absolute', bottom: 0, maxWidth: 560, marginHorizontal: 'auto', paddingTop: 12, paddingHorizontal: 8, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: t.bgRaised },
-  entry: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, borderRadius: 10 },
-  entryText: { flexShrink: 1, color: t.text, fontSize: 17 },
-  rule: { height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 16, backgroundColor: t.border },
   over: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   dialog: { width: '100%', maxWidth: 420, padding: 20, gap: 14, borderRadius: 16, backgroundColor: t.bgRaised },
   // The close icon ends at the content's edge, inside its 44 px.

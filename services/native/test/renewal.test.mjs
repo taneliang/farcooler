@@ -27,6 +27,8 @@ const DAY = 24 * HOUR
 const START = Date.UTC(2026, 11, 23, 9)
 const ACCOUNT = { id: 'u1', email: '' }
 const HOST_KEY = `SHA256:${'h'.repeat(43)}`
+/// What the runner takes beside a message.
+const LIMITS = { images: true, files: true, each: 16, total: 50 }
 const RP = 'app.canary.farcooler.com'
 const string = bytes => [0, 0, bytes.length >> 8, bytes.length & 255, ...bytes]
 /// What an SSH client signs to log in as `me` with the key of `line` (bridge-signers.ts `isLogin`), base64.
@@ -112,7 +114,7 @@ async function setup({ device = iphone(), takesSessionKeys = true } = {}) {
         const link = ++next
         links.set(link, live ? 'session' : 'passkey')
         events.push(['login', links.get(link)])
-        return JSON.stringify({ link, workspaces: [{ id: 'w1' }], takesSessionKeys })
+        return JSON.stringify({ link, workspaces: [{ id: 'w1' }], limits: LIMITS, takesSessionKeys })
       }
       if (name === 'linkEnroll') {
         assert.equal(links.get(args.link), 'passkey', 'the runner refuses a key asked for on a session key\'s connection')
@@ -265,6 +267,7 @@ test('one prompt renews the key for seven more days, on a connection of the pass
   assert.deepEqual(states, ['live'])
   assert.deepEqual([...links.values()], ['passkey'])
   assert.ok(links.has(later.link))
+  assert.deepEqual(later.transport.limits(), LIMITS, 'and still take files')
   // The next connection is the new key's, and so is the next renewal: the two names take turns.
   for (const link of [...links.keys()]) links.delete(link)
   later.dispose()

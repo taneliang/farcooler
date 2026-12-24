@@ -155,7 +155,11 @@ pub struct Changed {
 
 /// The page's words. `{key}` and `{n}` mark where values go.
 pub fn words() -> Value {
+    // Why a file wasn't attached, or a message with files didn't go (ov-2112).
+    let mut refused = crate::glacier_thread::refusals(&crate::conversation_words::words("the agent"));
+    refused["no_agent"] = json!("Only an agent can take files, and none is running on this ticket. Remove the files to add this as a note.");
     json!({
+        "refused": refused,
         "tabs": "Ticket",
         "activity": "What happened on this ticket",
         "stop": "Stop", "stopTip": "Stop the agent",
@@ -419,6 +423,14 @@ mod tests {
         assert_eq!(page["brief"][4]["lines"], json!(["Nothing."]));
         assert_eq!((&page["review"]["files"], &page["review"]["changes"]), (&json!("Files"), &json!("Changes")));
         assert_eq!(out["more"], "n2");
+    }
+
+    #[test]
+    fn a_file_is_refused_in_words_about_the_ticket_s_agent() {
+        let refused = words()["refused"].clone();
+        for word in ["file_too_large", "files_too_large", "files", "image_too_large", "images", "unreadable", "runner_too_old", "no_agent"] {
+            assert!(refused[word].as_str().is_some_and(|s| s.ends_with('.') && !s.contains("orchestrator")), "{word}");
+        }
     }
 
     #[test]

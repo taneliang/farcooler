@@ -6,6 +6,7 @@ import type { ThreadWords } from '../../src/client/glacier/app'
 
 export const THREAD_WORDS: ThreadWords = {
   attach: 'Attach files',
+  attachFrom: { files: 'Choose files', photos: 'Choose photos' },
   attached: 'Files to send',
   composer: 'Message the orchestrator',
   retry: 'Retry',

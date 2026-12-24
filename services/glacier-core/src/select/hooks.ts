@@ -8,7 +8,7 @@
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 
 import type { Repair, RowFile, Sends, Topic } from '../protocol/messages'
-import type { Attachment, LandingAt, PlanWrite } from '../protocol/transport'
+import type { Attachable, Attachment, LandingAt, PlanWrite } from '../protocol/transport'
 import type { Draft, Refusal, State, Store } from '../store/store'
 
 /// A picture a thread draws: its bytes, and its own size once it has been drawn.
@@ -39,7 +39,7 @@ export interface Glacier {
     say(terminal: string, text: string, pasted?: readonly string[], files?: readonly Attachment[]): Promise<string | null>
     /// Keep `ui.viewing` for `terminal` while this device's hold on its input moves; returns what stops it.
     watchWriter(terminal: string): () => void
-    attach(workspace: string, files: readonly File[]): Promise<void>
+    attach(workspace: string, files: readonly Attachable[]): Promise<void>
     detach(workspace: string, id: number): void
     open(row: string, on: boolean): void
     stop(terminal: string): Promise<string | null>

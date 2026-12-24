@@ -10,7 +10,7 @@
 /// retried), never a guess at what else the runner will do.
 
 import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
-import type { Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
+import type { Attachable, Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
 import { NO_DRAFT, type Draft, type Refusal, type Repairing, type Store } from '../store/store'
 import { admit, readFiles } from './attach'
 
@@ -68,12 +68,13 @@ export class Actions {
 
   /// Put `files` beside `workspace`'s message: each that the runner will take
   /// waits there, and the first reason one didn't is said.
-  async attach(workspace: string, files: readonly File[]): Promise<void> {
+  async attach(workspace: string, files: readonly Attachable[]): Promise<void> {
     if (!files.length) return
-    const { read, unreadable } = await readFiles(files)
+    const limits = this.transport.limits?.() ?? null
+    const { read, unreadable, refused: unread } = await readFiles(files, limits)
     const held = this.store.read().ui.drafts[workspace]?.files ?? []
-    const { files: next, refused } = admit(held, read, this.transport.limits?.() ?? null)
-    this.draft(workspace, { files: next, notAttached: refused ?? (unreadable ? 'unreadable' : null), notSent: false })
+    const { files: next, refused } = admit(held, read, limits)
+    this.draft(workspace, { files: next, notAttached: unread ?? refused ?? (unreadable ? 'unreadable' : null), notSent: false })
   }
 
   /// Take a waiting file out of `workspace`'s message.

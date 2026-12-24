@@ -10,27 +10,31 @@
 /// dials again, a second, then four, up to thirty: the transport resets
 /// every open topic on the new link, so each is read again from a snapshot.
 ///
-/// Only type imports: the Node tests load this file as it is.
+/// The Node tests load this file as it is.
 
 import type { Changes, Outcome, Page, Repair, Topic } from '@farcooler/glacier-core/protocol/messages'
 import type { PushLink, TopicRead } from '@farcooler/glacier-core/protocol/push'
-import type { Write } from '@farcooler/glacier-core/protocol/transport'
+import type { Limits, Write } from '@farcooler/glacier-core/protocol/transport'
+import { sendWithFiles } from './uploads'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll', arg?: string): Promise<string>
 }
 
 /// What a dial answers: the session's id in the component, and the runner's workspaces.
 export interface Dialed {
   link: number
   workspaces: { id: string; name?: string }[]
+  /// What its runner takes beside a message, which doesn't change while it is connected.
+  limits?: Limits | null
 }
 
 /// One session's `PushLink`, its calls by the session's id. `hear` is given
-/// each event the component heard on this session.
-export function bridgedLink(core: LinkCalls, link: number): PushLink & { hear(json: string): void } {
+/// each event the component heard on this session, and `limits` is its dial's.
+export function bridgedLink(core: LinkCalls, link: number, limits: Limits | null = null): PushLink & { hear(json: string): void } {
   let listener: ((json: string) => void) | null = null
+  let uploads = 0
   const ask = <T>(call: Parameters<LinkCalls['call']>[0], body: object): Promise<T> =>
     core.call(call, JSON.stringify({ link, ...body })).then(out => JSON.parse(out) as T)
   return {
@@ -40,10 +44,10 @@ export function bridgedLink(core: LinkCalls, link: number): PushLink & { hear(js
     follow: (topic, after) => ask<{ changes: Changes; after: string } | null>('linkFollow', { topic, after }),
     older: (topic: Topic, before: string) => ask<Page>('linkOlder', { topic, before }),
     async write(action: Write) {
-      // A message's files are bytes; JSON doesn't carry them, and no native screen sends one yet.
-      if (action.action === 'say' && action.files?.length) throw new Error('unsupported')
+      if (action.action === 'say' && action.files?.length) return sendWithFiles(++uploads, action, piece => ask<null>('linkPiece', piece), send => ask<null>('linkSend', send))
       await ask<null>('linkWrite', { write: action })
     },
+    limits: () => limits,
     repairs: (at, failed) => ask<Repair[]>('linkRepairs', { at, failed }),
     repair: (at, repair, reason) => ask<Outcome>('linkRepair', { at, repair, reason }),
   }
@@ -119,7 +123,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     failures = 0
     currentId = dialed.link
     workspace = dialed.workspaces[0]?.id ?? null
-    current = bridgedLink(deps.core, dialed.link)
+    current = bridgedLink(deps.core, dialed.link, dialed.limits)
     deps.log?.('runner: dial', { ok: true, link: dialed.link, workspaces: dialed.workspaces.length })
     deps.connect(current)
     set({ state: 'live', workspaces: dialed.workspaces })

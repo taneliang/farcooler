@@ -231,13 +231,13 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     async dial(ask) {
       // Known before anything is sent: it would only reach the runner to stop at its door.
       if (!ask && phone.runner(id)?.host_key && passkey && !phone.session(id)) throw needed()
-      const { value: { link, workspaces } } = await open((runner, conn) => login(runner, conn, ask))
-      return { link, workspaces }
+      const { value: { link, workspaces, limits } } = await open((runner, conn) => login(runner, conn, ask))
+      return { link, workspaces, limits }
     },
     async renew() {
-      const { runner, value: { link, workspaces, takesSessionKeys } } = await open((runner, conn) => login(runner, conn, true, true))
+      const { runner, value: { link, workspaces, limits, takesSessionKeys } } = await open((runner, conn) => login(runner, conn, true, true))
       return {
-        link, workspaces,
+        link, workspaces, limits,
         async kept() {
           if (!takesSessionKeys) throw new Error('runner_too_old')
           await renewKey(runner, link)

@@ -143,7 +143,7 @@ pub struct RowFile {
 
 /// What the composer says for each word a message or a file is refused with:
 /// the conversation's own sentences, and the two only this composer needs.
-fn refusals(said: &Words) -> Value {
+pub(crate) fn refusals(said: &Words) -> Value {
     let mut out = json!({
         "unreadable": "That file couldn’t be read, so it wasn’t attached.",
         "runner_too_old": "This runner needs a newer Far Cooler to take that. Update it, then try again.",
@@ -160,6 +160,7 @@ pub fn words() -> Value {
     let phrase = |name: &str| Style::Material.from_title(said.phrases.get(name).map_or("", String::as_str));
     json!({
         "attach": "Attach files",
+        "attachFrom": { "photos": "Choose photos", "files": "Choose files" },
         "attached": "Files to send",
         "remove": "Remove {name}",
         "drop": "Drop files to attach",

@@ -17,6 +17,7 @@
 //
 // `heard(text)` says whether a turn's request to the model held `text` in a
 // user message: the message reached the orchestrator, not only its box.
+// `texts` are all of them, and `pictures` the images' bytes in them (ov-2112).
 
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -49,10 +50,16 @@ const userTexts = body => (body.tools?.length ? body.messages ?? [] : [])
   .filter(m => m.role === 'user')
   .flatMap(m => typeof m.content === 'string' ? [m.content] : (m.content ?? []).map(b => b.text).filter(Boolean))
 
+/// The images of the same messages, as the bytes the API is given.
+const userPictures = body => (body.tools?.length ? body.messages ?? [] : [])
+  .filter(m => m.role === 'user' && Array.isArray(m.content))
+  .flatMap(m => m.content.filter(b => b.type === 'image' && b.source?.type === 'base64').map(b => Buffer.from(b.source.data, 'base64')))
+
 export async function claudeStandIn(claudeFlag) {
   const claude = claudeFlag ?? execFileSync('/bin/sh', ['-c', 'command -v claude'], { encoding: 'utf8' }).trim()
   if (!claude) throw new Error('the orchestrator needs claude installed, or --claude PATH')
   const asked = []
+  const pictures = []
   const model = createServer((req, res) => {
     const chunks = []
     req.on('data', c => chunks.push(c))
@@ -61,6 +68,7 @@ export async function claudeStandIn(claudeFlag) {
       try { body = JSON.parse(Buffer.concat(chunks).toString() || '{}') } catch {}
       const messages = req.method === 'POST' && req.url.startsWith('/v1/messages') && !req.url.startsWith('/v1/messages/count_tokens')
       if (messages) asked.push(...userTexts(body))
+      if (messages) pictures.push(...userPictures(body))
       if (messages && body.stream === true) {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         res.end(events())
@@ -107,5 +115,7 @@ exec env -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN -u CLAUDE_CODE_USE_B
     standIn,
     config,
     heard: text => asked.some(t => t.includes(text)),
+    texts: asked,
+    pictures,
   }
 }

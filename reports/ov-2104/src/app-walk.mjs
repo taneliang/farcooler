@@ -300,6 +300,36 @@ const go = async (f, id, label, waits = []) => {
   }
   await f.tap(label ?? `${id} in the tab bar`, nav(id), waits)
 }
+// A photo and files, by the app's own pickers: the system's are the browser's file chooser here.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+/// Attaches a photo and three files at one message box, takes one out, is refused one, and sends: ov-2112's acceptance, end to end.
+async function attachAndSend(f, where, box, said) {
+  const chip = name => seen(where.getByText(name, { exact: true }))
+  const choose = async (what, files, waits) => {
+    await f.tap('Attach files', seen(page.getByTestId(`${box}-attach`)))
+    page.once('filechooser', chooser => void chooser.setFiles(files))
+    await f.tap(what, seen(page.getByRole('menuitem', { name: what })), waits)
+  }
+  const [shot, notes, extra] = [`${box}-shot.png`, `${box}-notes.md`, `${box}-extra.txt`]
+  // More than one of the bridge's pieces, and no two alike.
+  const bytes = Buffer.from(Array.from({ length: 150_000 }, (_, i) => `${i} ${box}`).join('\n'))
+  await f.type('a message', seen(page.getByTestId(`${box}-box`)), said)
+  await choose('Choose photos', [{ name: shot, mimeType: 'image/png', buffer: PNG }], [see('the photo, by name', chip(shot))])
+  await choose('Choose files', [{ name: notes, mimeType: 'text/markdown', buffer: bytes }, { name: extra, mimeType: 'text/plain', buffer: Buffer.from('extra') }], [see('the files, by name', chip(extra))])
+  await f.tap(`Remove ${extra}`, seen(where.getByRole('button', { name: `Remove ${extra}` })), [see('it gone', async () => !await chip(extra).isVisible())])
+  // Most of this wait is Playwright handing the browser 16 MB: the app reads none of it.
+  await choose('Choose files', [{ name: 'recording.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(16 * 1024 * 1024 + 1) }], [see('why it was refused', seen(where.getByText(/That file is too large to send/)))])
+  const kept = await seen(page.getByTestId(`${box}-box`)).inputValue()
+  f.note(kept === said && await chip(shot).isVisible() && await chip(notes).isVisible() ? 'observe' : 'dead-end', `after the refusal the box holds “${kept}”, and the others wait`)
+  const had = claude.pictures.length
+  await f.tap('Send', seen(page.getByTestId(`${box}-send`)), [
+    see('the box empty again', async () => await seen(page.getByTestId(`${box}-box`)).inputValue() === '' && !await chip(notes).isVisible(), 60_000),
+    see('its agent to hear it', async () => claude.heard(said), 60_000),
+  ])
+  const at = claude.texts.join('\n').match(new RegExp(`/\\S*${notes}`))?.[0]
+  const same = !!at && existsSync(at) && readFileSync(at).equals(bytes)
+  f.note(same && claude.pictures.length > had ? 'observe' : 'dead-end', `the agent’s message had ${claude.pictures.length - had} picture(s), and ${notes} is ${same ? 'on the runner, byte for byte' : `not the same at ${at}`}`)
+}
 const launch = f => f.step('tap', 'open the app', async () => { await page.goto(`${front}/`); await nav('Needs').waitFor({ timeout: 40_000 }) }, { timeout: 45_000 })
 /// The app's own screens to a runner of the account, from the More list.
 async function toRunner(f, label) {
@@ -409,9 +439,11 @@ try {
   })
   await run('Attach a file to a message', 'attach', async f => {
     await go(f, 'orchestrator', 'Home (the orchestrator) in the tab bar')
-    const there = await offered(pane())
-    f.note(there.some(a => /attach|photo|file/i.test(a)) ? 'observe' : 'dead-end', `the orchestrator offers ${JSON.stringify(there)}`)
-    await f.shot('no way to attach')
+    await attachAndSend(f, pane(), 'pane', 'The Board after a landing')
+    // A ticket's box takes them too, while an agent works on it.
+    await go(f, 'Board')
+    await f.tap('the busy ticket', text('Tidy the main readme'), [see('its box', seen(page.getByTestId('ticket-box')))])
+    await attachAndSend(f, main(), 'ticket', 'The readme as it is')
   })
 
   // ---------------------------------------------------------------- Follow a ticket from start to landing

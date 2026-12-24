@@ -28,7 +28,7 @@ const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', lan
 const boardWords = { label: 'Board', tabs: 'Tabs', loading: 'Loading', empty: {} }
 const nothing = (): void => {}
 
-const thread = { thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', refused: {}, firstRun: { asks: [] } } as never
+const thread = { thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
 
 /// The app's own pane, on the stand-in runner's thread.
 const pane = <NativeOrchestrator words={thread} workspace={WORKSPACE} openOnNeeds={() => false} onOpenNeeds={nothing} onOpenTicket={nothing} onOpenLanding={nothing} age={() => ''} notTaken="" local={null} />

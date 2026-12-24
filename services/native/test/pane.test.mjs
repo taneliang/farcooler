@@ -46,7 +46,7 @@ test('on a launch address the pane says it is a local runner, and which', () => 
 
 const WORDS = {
   thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', older: '', reply: 'Reply', openOnNeeds: '', openLanding: '',
-  notSent: 'Not sent.', retry: 'Retry', attach: '', attached: '', remove: '', drop: '',
+  notSent: 'Not sent.', retry: 'Retry', attach: '', attachFrom: { photos: '', files: '' }, attached: '', remove: '', drop: '',
   refused: { too_long: 'Too long to send.', 'too_long:command': 'A command can\'t be that long.' },
   files: {}, noOrchestrator: 'No orchestrator yet.', firstRun: { intro: 'i', prompt: 'p', asks: ['a', 'b', 'c'] },
 }
@@ -70,6 +70,9 @@ test('the pane says first run, Stop, what it is doing and why a message did not 
   assert.equal(paneSays(working, { ...refused, text: 'long' }, undefined, 't', false, WORDS).notSent, 'Too long to send.')
   assert.equal(paneSays(working, { ...refused, text: ' /compact' }, undefined, 't', false, WORDS).notSent, 'A command can\'t be that long.')
   assert.equal(paneSays(working, { ...refused, why: 'gone' }, undefined, 't', false, WORDS).notSent, 'Not sent.')
+  // A file that wasn't attached says why too, and files alone are a message: Send, not Stop.
+  assert.equal(paneSays(working, { ...NO_DRAFT, notAttached: 'too_long' }, undefined, 't', false, WORDS).notSent, 'Too long to send.')
+  assert.equal(paneSays(working, { ...NO_DRAFT, files: [{ id: 1, name: 'a.png' }] }, undefined, 't', false, WORDS).stopping, false)
 })
 
 test('a reply is drawn in blocks: paragraphs, heads, items, quotes and fenced code, with its inline marks', () => {

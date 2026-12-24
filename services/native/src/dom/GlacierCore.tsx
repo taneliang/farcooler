@@ -40,6 +40,7 @@ import { dial, type RunnerConn } from '@farcooler/web-client/tunnel'
 import type { Answer, CoreCall, Fault } from '../core/bridge'
 import { readRules } from '../core/terminal-rules'
 import type { Heard, PageCall } from '../runner/pages'
+import { Uploads, type Piece, type Send } from '../runner/uploads'
 import { fromBase64, toBase64 } from '../runner/wire'
 import type { PasskeySignature, Signature } from '../signin/bridge-signers'
 import { pageSession, type PageWords } from './page-sessions'
@@ -105,7 +106,7 @@ const bufferOf = (data: string): ArrayBuffer => fromBase64(data).buffer as Array
 /// The sessions this page holds, by the id the native side knows each by.
 function sessions(props: { current: Props }) {
   const wires = new Map<number, Wire>()
-  interface Held { runner: WebRunner; link: PushLink; pages: ReturnType<typeof pageSession>; conn?: RunnerConn; login?: Signed | null }
+  interface Held { runner: WebRunner; link: PushLink; pages: ReturnType<typeof pageSession>; uploads: Uploads; conn?: RunnerConn; login?: Signed | null }
   const links = new Map<number, Held>()
   /// Connections made, not signed in over yet.
   const tunnels = new Map<number, RunnerConn>()
@@ -132,8 +133,8 @@ function sessions(props: { current: Props }) {
       }
       void props.current.event(id, json)
     })
-    links.set(id, { runner, link, pages: pageSession(runner, heard => void props.current.page(id, heard), PAGE_WORDS, localStorage), ...more() })
-    return { id, runner, workspaces }
+    links.set(id, { runner, link, pages: pageSession(runner, heard => void props.current.page(id, heard), PAGE_WORDS, localStorage), uploads: new Uploads(), ...more() })
+    return { id, runner, workspaces, limits: link.limits?.() ?? null }
   }
 
   /// A channel shaped as crates/web takes one (local.ts's `openWire`): loopback, so nothing to move.
@@ -183,17 +184,18 @@ function sessions(props: { current: Props }) {
     take(bytes)
   }
 
-  const linkOf = (id: number): PushLink => {
+  const heldAt = (id: number): Held => {
     const held = links.get(id)
     if (!held) throw new Error('closed')
-    return held.link
+    return held
   }
+  const linkOf = (id: number): PushLink => heldAt(id).link
 
   const calls: Partial<Record<CoreCall, (arg: string) => Promise<unknown>>> = {
     async linkDial() {
       await load()
-      const { id, workspaces } = await hold(async onLost => await connectLocal(await open(), open, onLost, undefined))
-      return { link: id, workspaces }
+      const { id, workspaces, limits } = await hold(async onLost => await connectLocal(await open(), open, onLost, undefined))
+      return { link: id, workspaces, limits }
     },
     async tunnelOpen(arg) {
       const { runner, device } = JSON.parse(arg) as { runner: string; device: string }
@@ -228,12 +230,12 @@ function sessions(props: { current: Props }) {
         if ('error' in answer) throw new Error(answer.error)
         return bufferOf(answer.signature)
       }
-      const { id, runner, workspaces } = await hold(
+      const { id, runner, workspaces, limits } = await hold(
         onLost => unlessLate(passkey, () => conn.connected(), assert => connect(conn, hostKey, user, keyA, assert, onLost, undefined, sessionLine, sessionLine ? session : undefined)),
         () => ({ conn, login: signed }),
       )
       tunnels.delete(tunnel)
-      return { link: id, workspaces, takesSessionKeys: runner.takesSessionKeys }
+      return { link: id, workspaces, limits, takesSessionKeys: runner.takesSessionKeys }
     },
     async linkEnroll(arg) {
       const { link, line, label, replaces, keyA, hostKey, notifyKey } = JSON.parse(arg) as Record<'line' | 'label' | 'replaces' | 'keyA' | 'hostKey' | 'notifyKey', string> & { link: number }
@@ -259,6 +261,17 @@ function sessions(props: { current: Props }) {
     async linkWrite(arg) {
       const { link, write } = JSON.parse(arg) as { link: number; write: Write }
       await linkOf(link).write(write)
+      return null
+    },
+    async linkPiece(arg) {
+      const { link, ...piece } = JSON.parse(arg) as Piece & { link: number }
+      heldAt(link).uploads.add(piece)
+      return null
+    },
+    async linkSend(arg) {
+      const { link, ...send } = JSON.parse(arg) as Send & { link: number }
+      const held = heldAt(link)
+      await held.link.write(held.uploads.take(send))
       return null
     },
     async linkRepairs(arg) {

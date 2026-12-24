@@ -101,6 +101,8 @@ export interface TicketWords {
   notSent: string
   retry: string
   notAdded: string
+  /// Why a file wasn't attached, or a message with files didn't go, by the word for it (ov-2112).
+  refused: Readonly<Record<string, string>>
   /// What a call answered, when its line is open.
   output: string
   terminal: { none: string; bar: string; typing: string }

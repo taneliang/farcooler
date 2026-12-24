@@ -175,10 +175,18 @@ export const needOf = (id: string) => (state: State): Entity<'need'> | undefined
 /// Why the last answer to question `need` wasn't taken, if it wasn't.
 export const refusalOf = (need: string) => (state: State): Refusal | undefined => state.ui.refused.find(r => r.need === need)
 
+/// Why the message `draft` holds didn't go, or else its last file wasn't
+/// attached, in `refused`'s sentences; `plain` for a word they don't have. The
+/// core words a slash command's refusal apart, under the same word.
+export function refusedOf(draft: Draft, refused: ThreadWords['refused'], plain: string): string | null {
+  const { notSent, why = '', notAttached } = draft
+  if (notSent) return (draft.text.trimStart().startsWith('/') && refused[`${why}:command`] || refused[why]) ?? plain
+  return notAttached ? refused[notAttached] ?? plain : null
+}
+
 /// The orchestrator pane's words, in the core's voice (R-112): crates/client
 /// glacier_thread.rs `words()`, carried in the frame's words as `thread`.
 /// Here so the web's screens, the app's and the shared ones can all name the type.
-
 export interface ThreadWords {
   /// The thread's accessible name.
   thread: string
@@ -202,6 +210,8 @@ export interface ThreadWords {
   /// Attaching files (ov-1895): the button, the list of what waits, a waiting
   /// file's own button ("Remove {name}"), and the pane while files are held over it.
   attach: string
+  /// Where the app's attach button takes them from (ov-2112): the photo library, or files.
+  attachFrom: { photos: string; files: string }
   attached: string
   remove: string
   drop: string

@@ -64,6 +64,9 @@ export interface Attachment {
   readonly data: Uint8Array
 }
 
+/// What a file is attached from: a browser's `File`, or what the app's picker gave.
+export type Attachable = Pick<File, 'name' | 'type' | 'size' | 'arrayBuffer'>
+
 export type Write =
   /// Answer a Needs you item on the runner it came from (`runner`, "" for
   /// the one in front): one of its answers, or a reply (a `decide` press

@@ -37,7 +37,8 @@ import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { useCompose, type Compose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { BRIEF_BESIDE_MIN } from '@farcooler/glacier-core/select/layout'
-import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
+import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
+import { refusedOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import type { Beside, IconName } from './icons'
@@ -110,7 +111,8 @@ export interface TicketKit {
   Question: ComponentType<{ id: string; active: boolean; asks: Asks }>
   /// The message box and its Send. Its state is glacier-core's (select/compose.ts); the box is the platform's.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  Composer: ComponentType<{ compose: Compose<any>; label: string; sendLabel: string }>
+  /// `files`, the pane's words, draws the files waiting beside the message (ov-2112), and `attach` lets more be added.
+  Composer: ComponentType<{ compose: Compose<any>; label: string; sendLabel: string; files?: ThreadWords; attach?: boolean }>
   Tabs: ComponentType<{ label: string; items: readonly { id: string; label: string; count?: number }[]; value: string; onChange(tab: string): void }>
   Menu: ComponentType<{ label: string; entries: readonly MenuEntry[]; onSelect(id: string): void }>
   Dialog: ComponentType<TicketDialogProps>
@@ -286,7 +288,7 @@ export function Ticket(props: TicketProps): ReactNode {
                 <Activity key={terminal ?? ''} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age} kit={kit} s={s}
                   notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} onReply={props.onReply} places={page.tabs} onTab={onTab} onTerminal={props.onTerminal} />
                 {agent?.stopped && <Stopped agent={agent} kit={kit} s={s} />}
-                {page.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} kit={kit} s={s} />}
+                {page.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} thread={props.thread} kit={kit} s={s} />}
               </View>
             </View>
           )}
@@ -427,19 +429,25 @@ function Seat({ line, why, failed, s, children }: { line: string; why?: string; 
 }
 
 /// One line: a message to the agent, or a note on the ticket when none runs.
-function TicketComposer(props: { ticket: string; runner: string; page: Page; agent?: Agent; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
+/// In the app files go with a message (ov-2112). A note takes none: ones still
+/// waiting as the agent stops hold it back, saying so, until they are taken out.
+function TicketComposer(props: { ticket: string; runner: string; page: Page; agent?: Agent; words: TicketWords; thread?: ThreadWords; kit: TicketKit; s: Styles }): ReactNode {
   const { ticket, runner, page, agent, words, kit, s } = props
   const { actions } = useGlacier()
   const to = agent?.terminal
   const compose = useCompose<unknown>(`ticket:${ticket}`, useCallback(
-    (text: string, pasted: readonly string[]) => (to ? actions.say(to, text, pasted) : actions.note(ticket, runner, text)),
+    async (text: string, pasted: readonly string[], files: readonly Attachment[]) =>
+      to ? actions.say(to, text, pasted, files) : files.length ? 'no_agent' : actions.note(ticket, runner, text),
     [actions, to, ticket, runner]))
+  const { draft } = compose
+  const refused = refusedOf(draft, draft.files?.length || draft.notAttached ? words.refused : {}, to ? words.notSent : words.notAdded)
   return <>
-    <kit.Composer compose={compose} sendLabel={words.send} label={fill(to ? words.message : words.note, { key: page.key })} />
-    {compose.draft.notSent && (
+    <kit.Composer compose={compose} sendLabel={words.send} label={fill(to ? words.message : words.note, { key: page.key })}
+      files={WEB ? undefined : props.thread} attach={!WEB && !!to} />
+    {refused && (
       <View {...look(s.notSent, { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>
-        <Text {...look([s.failed, s.fill])}>{to ? words.notSent : words.notAdded}</Text>
-        <kit.Button ghost retry label={words.retry} loading={compose.draft.sending} onPress={compose.submit} />
+        <Text {...look([s.failed, s.fill])}>{refused}</Text>
+        {draft.notSent && <kit.Button ghost retry label={words.retry} loading={draft.sending} onPress={compose.submit} />}
       </View>
     )}
   </>

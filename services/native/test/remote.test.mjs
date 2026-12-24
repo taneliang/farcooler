@@ -26,6 +26,9 @@ import { sshLogin } from '../src/test-setup/alone.ts'
 import { CERT, iphone, phone as android } from './phone.mjs'
 import { until } from './until.mjs'
 
+/// What the runner takes beside a message, which its login answers (ov-2112).
+const LIMITS = { images: true, files: true, each: 16, total: 50 }
+
 const RP = 'app.canary.farcooler.com'
 const ACCOUNT = { id: 'u1', email: 'o@example.com' }
 const USER = 'me'
@@ -193,7 +196,7 @@ async function setup({ platform = 'ios', pins, listing = {}, login, takesSession
       if (name === 'tunnelOpen') { page.signaled = await deps.remote.relay('rtc/open', JSON.stringify(args) && args); return JSON.stringify({ conn: ++link }) }
       if (name === 'linkLogin') {
         await (login ?? signIn)(deps.remote, args, signIn)
-        return JSON.stringify({ link: ++link, workspaces: [{ id: 'w1' }], takesSessionKeys })
+        return JSON.stringify({ link: ++link, workspaces: [{ id: 'w1' }], limits: LIMITS, takesSessionKeys })
       }
       if (name === 'linkEnroll') {
         admits.session = args.line
@@ -217,7 +220,7 @@ for (const platform of PLATFORMS) {
     const { remote, page, asked, enrolled, phone, keyKept, passkey } = await setup({ platform })
     assert.deepEqual(phone.runners, [{ id: 'r1', label: 'studio', user: USER, host_key: HOST_KEY }])
     assert.equal(phone.passkey.line.split(' ')[1], passkey.line.split(' ')[1])
-    assert.deepEqual(await remote.dial(true), { link: 2, workspaces: [{ id: 'w1' }] })
+    assert.deepEqual(await remote.dial(true), { link: 2, workspaces: [{ id: 'w1' }], limits: LIMITS })
     await keyKept(1)
     assert.deepEqual(asked.map(([kind]) => kind), ['passkey'])
     assert.equal(enrolled.length, 1)

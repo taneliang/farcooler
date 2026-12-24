@@ -51,6 +51,19 @@ describe('attach and say', () => {
     expect([draft().files, draft().notAttached]).toEqual([[], null])
   })
 
+  it('a file the runner would not take is refused with its reason, unread, and the words and the rest stay', async () => {
+    const store = new Store(initialState())
+    const runner = new MemoryRunner()
+    runner.limits = () => limits
+    const actions = new Actions(store, runner)
+    actions.draft('w', { text: 'look at this' })
+    let read = 0
+    const video = { name: 'a.mov', type: 'video/quicktime', size: 11, arrayBuffer: async () => { read++; return new ArrayBuffer(11) } }
+    await actions.attach('w', [video, new File(['hi'], 'a.txt', { type: 'text/plain' })])
+    const draft = store.read().ui.drafts.w
+    expect([read, draft.text, draft.notAttached, draft.files?.map(f => f.name)]).toEqual([0, 'look at this', 'file_too_large', ['a.txt']])
+  })
+
   it('a refusal is the runner\'s own word when it gave one', async () => {
     const runner = new MemoryRunner()
     const actions = new Actions(new Store(initialState()), runner)

@@ -4,12 +4,12 @@
 /// window turns. Where the pane goes at each width is glacier-core's
 /// select/layout.ts; the drawing is screens/NativeOrchestrator.tsx.
 ///
-/// No imports beyond types: the Node tests load this file as it is.
+/// The Node tests load this file as it is.
 
 import type { Draft } from '@farcooler/glacier-core/store/store'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { ThreadView } from '@farcooler/glacier-core/select/thread'
-import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
+import { refusedOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 
 /// A place in the thread: a line, and how far through it (0 to 1).
 export interface Place { line: string; through: number }
@@ -50,7 +50,7 @@ export interface PaneSays {
   stopping: boolean
   /// The faint last line: what it is doing.
   doing: string | null
-  /// Why the last message didn't go, in the core's words; null when it went.
+  /// Why the last message didn't go or the last file wasn't attached, in the core's words; null when it did.
   notSent: string | null
   /// There is an orchestrator to send to.
   live: boolean
@@ -59,14 +59,11 @@ export interface PaneSays {
 /// `opening` is whether the Agents list (or, with an orchestrator, its thread) is still being read.
 export function paneSays(view: ThreadView, draft: Draft, seat: Entity<'seat'> | undefined, terminal: string | null, opening: boolean, words: ThreadWords): PaneSays {
   const empty = !draft.text.trim() && !(draft.files ?? []).length
-  const why = draft.why ?? ''
-  // A slash command's refusal has its own words, as the web pane's.
-  const notSent = draft.notSent ? ((draft.text.trimStart().startsWith('/') && words.refused[`${why}:command`]) || words.refused[why] || words.notSent) : null
   return {
     firstRun: view.empty && !opening && seat?.state !== 'ended',
     stopping: !seat && view.working && empty,
     doing: !seat ? view.doing : null,
-    notSent,
+    notSent: refusedOf(draft, words.refused, words.notSent),
     live: !seat && terminal !== null,
   }
 }

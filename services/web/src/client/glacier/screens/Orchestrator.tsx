@@ -26,7 +26,7 @@ import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { seatOf } from '@farcooler/glacier-core/select/agents'
-import { orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
+import { orchestratorTerminal, refusedOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import { Composer, NotSent } from './Composer'
 import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { Seat } from './Seat'
@@ -108,9 +108,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
   }
 
   const files = draft.files ?? []
-  // The core words a slash command that can't carry files apart from too many of them, under the same refusal.
-  const why = draft.why ?? ''
-  const said = draft.notSent ? (draft.text.trimStart().startsWith('/') && words.refused[`${why}:command`] || words.refused[why]) ?? words.notSent : draft.notAttached && (words.refused[draft.notAttached] ?? words.notSent)
+  const said = refusedOf(draft, words.refused, words.notSent)
   // Send becomes Stop while the orchestrator works and the box is empty; a message typed meanwhile still sends, and waits its turn.
   const empty = !draft.text.trim() && !files.length
   const stopping = !seat && view.working && empty
