@@ -315,6 +315,24 @@ test('the connection\'s line is below iOS\'s header on every screen, and what is
   }
 })
 
+test('what takes a failed screen\'s place is below iOS\'s header, as the screen was', () => {
+  for (const OS of ['ios', 'android']) {
+    const header = load('src/screens/header.tsx', { 'react-native': native(OS, '26.2'), 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' } })
+    const { Held } = load('src/faults/Held.tsx', {
+      'react-native': native(OS, '26.2'), '../screens/header': header, react: { Component: class { constructor(props) { this.props = props } } },
+      '../shared/theme': { space: {}, useTheme: () => ({ type: {} }) },
+    })
+    for (const under of [true, false]) {
+      const held = new Held({ screen: 'Needs', under })
+      held.state = Held.getDerivedStateFromError()
+      const failed = held.render(), placed = failed.type(failed.props)
+      assert.equal(placed.type, header.UnderHeader)
+      assert.equal(header.UnderHeader(placed.props).type, OS === 'ios' && under ? 'SafeAreaView' : placed.props.children.type)
+    }
+  }
+  assert.match(read('src/App.tsx'), /<Held screen=\{route\.name\}[^>]* under=\{SCROLLS\.has\(route\.name\)\}/)
+})
+
 test('that check sees Needs you\'s notes when they are put above the list with nothing to clear the header', () => {
   const bare = read('src/shared/Needs.tsx').replace('<kit.Notes>', '<>').replace('</kit.Notes>', '</>')
   const { strays } = outside(bare, 'Needs')
