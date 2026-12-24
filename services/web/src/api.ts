@@ -38,6 +38,12 @@ import { withHeaders } from './headers'
 /// - `directory/teams/runners` (ov-1490): a team's runners, so the page can
 ///   list the account's runners this browser doesn't open yet. The relay
 ///   checks the caller is in the team.
+/// - `directory/runners/old-paired` (ov-1582, ov-1594): the signed-in account's
+///   own runners paired before runners joined the directory, so the page can
+///   say what each needs. It only reads, and the relay takes the account from
+///   the session, never from the body, so it can't name anyone else's. It
+///   answers each one's name and when it was last heard from: no id, key or
+///   token (services/relay/src/directory/runners.ts `listOldPaired`).
 /// - `web/vault`, `web/vault/save` and `web/vault/delete`: this browser's
 ///   sealed copy of its runners (ov-779), read as a GET and saved as a POST at
 ///   the relay's `/v1/web/vault`, and deleted at Sign Out as a POST to
@@ -94,7 +100,7 @@ import { withHeaders } from './headers'
 ///
 /// With WEB_CLIENT "everyone" a route here is reachable by every signed-in
 /// stranger, so any new route needs its own security review (ov-810).
-export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'join/state', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
+export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'directory/runners/old-paired', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'join/state', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
 
 /// A ceremony id as the relay mints it (`fresh_ceremony_id`): 128 bits as hex.
 const CEREMONY = /^[0-9a-f]{32}$/

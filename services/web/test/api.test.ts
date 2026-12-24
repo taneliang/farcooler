@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ROUTES } from '../src/api'
+import { oldPairedRunners } from '../src/client/old-paired'
 import { ACCESS, envWith, get, ORIGIN, OWNER, relay, SESSION } from './helpers'
 
 // /api/relay: the page's only way to the relay (src/api.ts). Each of its
@@ -42,7 +43,7 @@ describe('/api/relay', () => {
   })
 
   it('forwards nothing off the allowlist, however the path is spelled', async () => {
-    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'join/state', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
+    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'directory/runners/old-paired', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'join/state', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
     // The phone apps' session-only routes for the account page's changes
     // (ov-1549) are never forwarded, so a session cookie alone removes nothing.
     for (const path of ['account', 'daemons/revoke', 'devices/revoke', 'account/web', 'account/web/', 'account/web/signout', 'web/vault/', 'web/vault/../me', 'web', 'web/vault/remove', 'directory/teams/members', 'join', 'join/register', 'join/reply', 'directory/teams/audit', 'ceremony/reply/0123456789abcdef0123456789abcdef', 'ceremony', 'directory/devices/revoke', 'directory/devices/certify', 'account/signout-all', 'auth/token', 'rtc/runner', 'rtc/open/', 'rtc', 'directory/me/', 'directory/me/../teams', 'directory//me', '../v1/directory/me']) {
@@ -52,6 +53,19 @@ describe('/api/relay', () => {
       expect([404, 405], path).toContain(res.status)
       expect(calls, path).toEqual([])
     }
+  })
+
+  // ov-1594: the page's own call, through the Worker. Off ROUTES it got a 404,
+  // which the page shows as no older pairings at all.
+  it("carries the page's call for its older pairings to the relay", async () => {
+    const mac = { name: 'This Mac', lastSeenAt: 5 }
+    const calls = relay(OWNER, { '/v1/directory/runners/old-paired': () => Response.json({ runners: [mac] }) })
+    const listed = await oldPairedRunners(async (route, body) => {
+      const res = await post(`/api/relay/${route}`, { ...good, 'content-type': 'application/json' }, JSON.stringify(body))
+      return { status: res.status, body: await res.json() }
+    })
+    expect(listed).toEqual([mac])
+    expect(calls.at(-1)).toEqual({ path: '/v1/directory/runners/old-paired', method: 'POST', authorization: `Bearer ${ACCESS}`, body: {} })
   })
 
   it('takes POST only', async () => {
