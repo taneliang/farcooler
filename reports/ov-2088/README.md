@@ -51,17 +51,21 @@ Versions, for Expo 58.1.4 and React Native 0.88.2:
 
 ## Native parts against our own
 
-| | System bars, sheets and menus | System lists (UI) | Our own drawing |
-|---|---|---|---|
-| **Look** | Right by definition, and it moves with each iOS and Android | Right for rows. No heads that stick on Android | Has to be matched by hand, and again each year |
-| **Accessibility** | VoiceOver and TalkBack names, traits and order come with it | Same | Ours to write and test. Rows already have it |
-| **Large text** | Bars and menus have the system's own answer, such as iOS's enlarged label on a long press | Rows grow | `fontScale` works today; rows measure their own height |
-| **Speed** | Bars cost JavaScript nothing. Every tab once shown stays mounted | Makes about 20 rows more than show, for each group. A new list of tickets draws the whole pool again | 83 rows at most for 600 tickets, one row for one change (measured in Chromium) |
-| **Upkeep** | Tabs is under `/unstable` until React Navigation 8, so 7.x may break it. Pinned exactly | Three rows to keep instead of one, against R-160 | One row for every platform |
+| | System bars, sheets and menus | System lists (UI) | Our bar on `expo-glass-effect` 58.0.6 | Our own drawing |
+|---|---|---|---|---|
+| **Look** | Right by definition, and it moves with each iOS and Android | Right for rows. No heads that stick on Android | The real Liquid Glass, on iOS 26 and later. The bar's shape, layout and motion are still ours to match. A plain `View` on Android, the web and older iOS | Has to be matched by hand, and again each year |
+| **Accessibility** | VoiceOver and TalkBack names, traits and order come with it | Same | None comes with it: it is a background. Names, traits and order are ours. It can be there with Reduce Transparency on, so we'd ask iOS for that setting | Ours to write and test. Rows already have it |
+| **Large text** | Bars and menus have the system's own answer, such as iOS's enlarged label on a long press | Rows grow | Ours: no enlarged label | Ours. The Board's row heights are worked out from `fontScale`, not measured. Rows in Needs you and Landings take the height of their text |
+| **Speed** | Bars cost JavaScript nothing. Every tab once shown stays mounted | Makes about 20 rows more than show, for each group. A new list of tickets draws the whole pool again | One effect view for each piece of glass, so for bars and never for rows. A tab press goes through JavaScript. Not measured | At most 109 rows at once for 600 tickets, at every height measured, and one row for one change (in Chrome) |
+| **Upkeep** | Tabs is under `/unstable` until React Navigation 8, so 7.x may break it. Pinned exactly | Three rows to keep instead of one, against R-160 | Small, but one more native package. Two of its 58.0 fixes are for glass that didn't draw after a fade. The bar on it is still ours to keep up | One row for every platform |
+
+**Why not our own bar on `expo-glass-effect`.** It gives the material and nothing else. The bar on it would have to copy the system's by hand, and iOS would never move it to a Duo's
+side. So it is the tab bar's fallback on iOS, and isn't in the app now.
 
 **Why FlatList and not the system's list.** `List` and `LazyColumn` take only SwiftUI or Compose views as rows. The Board's shared row would become three,
-and the same for Needs you and Landings. The system's list has to win by enough to pay for that. So far nothing says FlatList misses a limit. If CI shows that FlatList
-drops frames and the system's list doesn't, look again.
+and the same for Needs you and Landings. The system's list has to win by enough to pay for that. FlatList as the app had it did miss
+ov-1754's limit of 120 rows: it kept 7 views of rows, so a taller list made more. [It now keeps fewer views the taller it is](#the-boards-rows-by-height), and holds the limit. If CI
+shows that it drops frames and the system's list doesn't, look again.
 
 **Why buttons in a page are ours.** Each UI control sits in a native host view of its own. Needs you has two or three answers a row, so that is a host for each.
 A segmented control or a menu is one to a screen.
@@ -140,9 +144,34 @@ What was checked here, on Linux:
 
 - **It compiles for Android:** the release test build, one processor type, with Tabs and UI in it.
 - **It bundles for iOS,** and Expo writes the iOS project. No Swift was compiled against Xcode here.
-- **Our list with the 600 live tickets, through react-native-web in Chromium at 390 px:** at most 83 rows at once, scrolled to ticket 600. One ticket's change drew one row.
-  This is the same list code, and not a phone.
-- **Both device checks can fail.** On stand-ins they pass a part that works, and fail one that loses its place, its words or its count.
+- **One ticket's change draws one row** in our list with the 600 live tickets, through react-native-web in Chrome.
+- **Our list's rows at each height:** below.
+- **Both device checks can fail.** On stand-ins they pass a part that works, and fail one that loses its place, its words or its count, or makes the pane again.
+
+### The Board's rows, by height
+
+The most rows at once in the app's own list, with 600 tickets scrolled from end to end, through react-native-web in Chrome. It is not a phone. The limit is 120.
+
+| List | Height | Row | Before | Now |
+|---|---|---|---|---|
+| A short phone | 432 | 48 | 85 | 81 |
+| A phone | 690 | 48 | **123** | 102 |
+| A tall phone | 800 | 48 | **139** | 102 |
+| Android tablet, as the spike draws it | 1100 | 48 | **183** | 101 |
+| Android tablet | 1100 | 44 | **197** | 109 |
+| Android tablet's whole window | 1280 | 44 | **225** | 109 |
+| iPad mini | 1050 | 44 | **189** | 109 |
+| 13-inch iPad, as the spike draws it | 1250 | 48 | **205** | 102 |
+| 13-inch iPad's whole window | 1376 | 44 | **241** | 109 |
+| 13-inch iPad, turned and turned back | 1250, 900, 1250 | 44 | **221** | 109 |
+
+- **Before**, the list had `windowSize` 7 and 20 first rows, which it always keeps. This was in the app already, so tablets and taller phones were over the limit.
+- **Now** `src/screens/list-window.ts` works out `windowSize` from the list's height and its lowest row, and the first rows are 16. A tall list pays for it with fewer rows ready past
+  its view: about one view each way on a 13-inch iPad, and two on a phone. Only a device shows whether a hard scroll outruns that.
+- `test/board-list.test.mjs` holds it, with no device: the sum at every height from 100 to 2400 px, and the list itself in Chrome at the heights above.
+
+**iPad is not covered on a Simulator.** The Native workflow runs these checks on one iPhone Simulator. An iPad's list heights are checked in Chrome only, and its top tab bar and
+sidebar nowhere. Android's checks run on a phone and a tablet.
 
 **Where to read the answer:** the Native workflow's run on `main`. iOS: the step "The native tab bar and list", and `parts/parts.log` in the `ios-simulator` artifact. Android: the
 two "Native tab bar and list" steps, and `walk/parts/parts-phone.json` and `parts-tablet.json`. The workflow holds no landing, so a red one is an answer.
@@ -151,7 +180,7 @@ two "Native tab bar and list" steps, and `walk/parts/parts-phone.json` and `part
 
 - **Tab bar:** our own bar in the same frame, with `expo-glass-effect` on iOS and Material's tone on Android. On a Duo that bar stays along the foot.
 - **System list:** nothing changes, since we keep FlatList.
-- **FlatList:** a smaller `windowSize`, then the system's list on the platform that failed.
+- **FlatList:** if it is over 120 rows, a lower count in `list-window.ts`. If it shows blank rows or drops frames, the system's list on the platform that failed.
 
 ## What should change in tickets 2 to 8
 
@@ -160,8 +189,8 @@ two "Native tab bar and list" steps, and `walk/parts/parts-phone.json` and `part
 | **2 · ov-2089** Colors, type, corners | It can't be done from `theme.ts` and `tokens.css` alone. In the app, neutrals become system colors, which have no hex, so `native-theme.mjs` writes only our accent, amber, green, diffs and spacing. Drop "all colors from tokens" for the app. Add a contrast check of the accent. Fix the opaque header here |
 | **3 · ov-2090** Icons | Android's tab bar takes pictures only, so the five tab icons are needed as image files as well as symbols. Every header button needs a symbol and a title for the Duo |
 | **4 · ov-2091** Bars, headers, sheets | Start from the spike's `TabFrame`. **The Android tablet rail is ours.** iPad gets the system's top bar and sidebar, not Floe's glass rail. Five tabs is the limit, so Plan goes under More. Wait for the spike's CI run, and check the Duo's side bar beside the docked pane. It is large: move sheets and menus to a ticket of their own |
-| **5 · ov-2092** Lists, rows, buttons | Keep FlatList and the shared row. "Material lists" means their look, not Compose's `LazyColumn`. The web's 120-row limit now has a check in the app too |
-| **6 · ov-2093** Ticket page, Landings | Replace three hand-drawn `Modal`s (two on the ticket page, one on Landings) with `formSheet`, menus and alerts. Its tabs become the system's segments |
+| **5 · ov-2092** Lists, rows, buttons | Keep FlatList and the shared row. "Material lists" means their look, not Compose's `LazyColumn`. The 120-row limit now holds in the app at any height, with a test. A new row or head height has to go through `list-window.ts`, and never a fixed `windowSize` |
+| **6 · ov-2093** Ticket page, Landings | Replace three hand-drawn `Modal`s (two on the ticket page, one on Landings) with `formSheet`, menus and alerts. Its tabs become the system's segments. Landings' list still has a fixed `windowSize` of 7, so a tablet makes too many rows there as well. Its rows have no known height, so bound it by the lowest one |
 | **7 · ov-2094** Conversation | Say whether the orchestrator's message bar is in. Floe has it on every phone screen, and **no ticket in this plan does**. iOS draws its content twice, so its state has to live in the store. Recommended: add it here, after ov-2091 |
 | **8 · ov-2095** Home, motion, full pass | Add the Duo to the list of pictures: folded, open both ways, and beside another app. Reduce Transparency needs no work on system bars |
 

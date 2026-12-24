@@ -83,7 +83,7 @@ final class FrameTests: XCTestCase {
     }
   }
 
-  /// And what is typed.
+  /// And what is typed, there and through a turn and back, with the pane still the first one made.
   func testTabsKeepWhatIsTyped() {
     open("tabs")
     let box = found("pane-box")
@@ -97,6 +97,13 @@ final class FrameTests: XCTestCase {
     choose(2)
     choose(0)
     XCTAssertEqual(box.value as? String, "half a thought", "back from tab 2")
+    for side in [UIDeviceOrientation.landscapeLeft, .portrait] {
+      turn(side)
+      XCTAssertEqual(box.value as? String, "half a thought", "the tabs turned to \(side.rawValue)")
+      let made = found("tabs-made").label
+      print("the tabs turned to \(side.rawValue): \(made)")
+      XCTAssertEqual(made, "made 1", "the tabs turned to \(side.rawValue), the pane was made again")
+    }
   }
 
   /// The Board's 600 live rows, by our list and by SwiftUI's (ov-2088, src/test-setup/Rows.tsx): scrolled while tickets

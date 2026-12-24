@@ -62,7 +62,7 @@ run() { # <udid> <log's name> <test>...
   shift 2
   for test in "$@"; do only+=("-only-testing:Frame/FrameTests/$test"); done
   xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" "${only[@]}" > "$log" 2>&1 || code=$?
-  grep -E '^shot |^not taken|^turned to |^back from |^rows-|error: |Test Case .*(passed|failed)' "$log" || true
+  grep -E '^shot |^not taken|^turned to |^the tabs turned to |^back from |^rows-|error: |Test Case .*(passed|failed)' "$log" || true
   [ "$code" = 0 ] || tail -30 "$log"
   return "$code"
 }

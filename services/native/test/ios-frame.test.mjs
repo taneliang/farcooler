@@ -63,6 +63,8 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['none', [], /rows-native: \{/],
       ['switched', all.slice(0, 1), /error: XCTUnwrap failed - back from tab 1: the conversation is gone/],
       ['forgotten', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - back from tab 2/],
+      ['untyped', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - the tabs turned to 3/],
+      ['remade', all.slice(1, 2), /error: XCTAssertEqual failed: made 2 is not made 1 - the tabs turned to 3, the pane was made again/],
       ['over', all.slice(0, 2), /tab 1, and the pane is still over it/],
       ['many', all.slice(2), /600 rows at once, more than 120/],
       ['redraws', all.slice(2), /one ticket's change drew 1 to 88 rows/],

@@ -73,7 +73,8 @@ async function walk(is) {
   const LOCAL_PORT = String(await freePort())
   const server = spawn(process.execPath, ['local/server.mjs', '--port', LOCAL_PORT], { cwd: app, stdio: 'ignore' })
   try {
-    for (let n = 0; n < 100 && !await fetch(`http://127.0.0.1:${LOCAL_PORT}/log`).then(r => r.ok, () => false); n++) await new Promise(done => setTimeout(done, 100))
+    // A minute: a busy computer takes more than ten seconds to start it.
+    for (let n = 0; n < 600 && !await fetch(`http://127.0.0.1:${LOCAL_PORT}/log`).then(r => r.ok, () => false); n++) await new Promise(done => setTimeout(done, 100))
     const form = is.tablet ? 'tablet' : 'phone'
     const child = spawn(process.execPath, ['scripts/parts-walk.mjs', out, form], {
       cwd: app, stdio: ['ignore', 'pipe', 'pipe'],

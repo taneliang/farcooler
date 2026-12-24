@@ -15,7 +15,7 @@ import { createNativeBottomTabNavigator } from '@react-navigation/bottom-tabs/un
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { Keyboard, StyleSheet, View, type LayoutRectangle } from 'react-native'
+import { Keyboard, StyleSheet, Text, View, type LayoutRectangle } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { needCount } from '@farcooler/glacier-core/select/agents'
@@ -106,9 +106,11 @@ export function TabFrame({ dock, pane, words, boardWords, workspace, theme }: Ta
         </NavigationContainer>
       </View>
       <View testID="g-pane" accessibilityLabel={words.pane} style={[place, { backgroundColor: t.bgPanel }]}><Once onMade={onMade}>{pane}</Once></View>
+      {/* For scripts/ios-frame, which reads the screen and not the log. */}
+      <Text testID="tabs-made" pointerEvents="none" maxFontSizeMultiplier={1} style={[styles.made, { color: t.textFaint }]}>{`made ${made}`}</Text>
     </View>
   )
 }
 const nothing = (): void => {}
 
-const styles = StyleSheet.create({ fill: { flex: 1 }, row: { flex: 1, flexDirection: 'row' } })
+const styles = StyleSheet.create({ fill: { flex: 1 }, row: { flex: 1, flexDirection: 'row' }, made: { position: 'absolute', top: 0, left: 0, fontSize: 9 } })

@@ -3,12 +3,13 @@
 /// the group heads sticky; the tabs are a segmented control. A touch drives
 /// it, so the list has no keyboard row.
 
-import { useCallback, useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { BoardLine } from '@farcooler/glacier-core/select/board'
 import type { BoardKit, BoardListProps } from '../shared/Board'
 import { useTheme } from '../shared/theme'
+import { FIRST_ROWS, viewsFor } from './list-window'
 import { Glyph, Loading } from './needs-kit'
 
 /// Asks for the next page within a screen of the last row, or while the rows don't fill the view: asked again as each
@@ -40,10 +41,14 @@ function List(props: BoardListProps): ReactNode {
   }, [lines, headHeight, props.rowHeight])
   const layout = useCallback((_: unknown, index: number) => ({ index, offset: tops[index], length: (tops[index + 1] ?? tops[index]) - tops[index] }), [tops])
   const near = useNearEnd(useCallback(() => tops[lines.length], [tops, lines]), lines, onNearEnd, nextPage)
+  // A taller list keeps fewer views of rows, so the rows made at once stay few (list-window.ts).
+  const [height, setHeight] = useState(0)
+  const views = viewsFor(height, Math.min(props.rowHeight, headHeight))
+  const onLayout = (e: LayoutChangeEvent): void => { setHeight(e.nativeEvent.layout.height); near.onLayout(e) }
   const renderItem = useCallback(({ index }: { index: number }) => <View style={{ height: layout(null, index).length }}>{row(index, false)}</View>, [layout, row])
   return (
     <FlatList testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={heads as number[]}
-      initialNumToRender={20} windowSize={7} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={near.onLayout} onScroll={near.onScroll} />
+      initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll} />
   )
 }
 

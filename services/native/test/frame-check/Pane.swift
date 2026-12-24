@@ -19,6 +19,8 @@ public enum Fault: String {
   case gone
   /// What was typed is lost.
   case untyped
+  /// It is made again, though its place and what was typed are put back.
+  case remade
   /// Another tab and back leaves it at its newest line.
   case switched
   /// Another tab and back leaves its box empty.
@@ -45,6 +47,8 @@ public enum Fault: String {
   var wide = false
   var typed = ""
   var turned = false
+  /// How often the pane was made.
+  var made = 1
   /// How far the list is from its newest line.
   var offset: CGFloat = 0
 
@@ -62,7 +66,7 @@ public enum Fault: String {
   var swipes = 0
   var asked = 0
 
-  func launch(_ screen: String) { typed = ""; offset = 0; turned = false; tab = 0; swipes = 0; asked = 0 }
+  func launch(_ screen: String) { typed = ""; offset = 0; turned = false; made = 1; tab = 0; swipes = 0; asked = 0 }
 
   func choose(_ next: Int) {
     if tab != 0, next == 0 {
@@ -144,6 +148,7 @@ public enum Fault: String {
     wide = side
     turned = true
     if fault == .untyped { typed = "" }
+    if fault == .remade { made += 1 }
     if fault == .newest { offset = 0 }
     guard offset > 0, fault != .offset, let at, let through else { return scroll(to: offset) }
     let after = laidOut()
