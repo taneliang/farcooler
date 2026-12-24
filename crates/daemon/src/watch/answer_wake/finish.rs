@@ -39,6 +39,30 @@
 //! heard from is read between turns twice, `idle_twice` apart, before its
 //! Enter.
 //!
+//! **A dialog that leaves the box the keyboard** (ov-391). Measured on claude
+//! 2.1.358 (2.1.346 alike), a line pasted in the box as a permission dialog,
+//! or a question, came up over it:
+//! - with text in the box, a key goes to the box and never the dialog:
+//!   `1` made it `Drill in1`, Down and Tab did nothing, and Enter queued the
+//!   text (an `enqueue` record) with the dialog still up. Esc alone goes to
+//!   the dialog, which it refuses, stopping the turn; the box is unchanged;
+//! - with the box empty, every key goes to the dialog and none to the box;
+//! - emptied under a dialog (sent, cleared, or stashed with ctrl+s), the box
+//!   keeps the keys a moment longer: an Enter 0.3 s after did nothing, one
+//!   0.7 s after answered the dialog;
+//! - text stashed so isn't put back once the dialog is answered.
+//!
+//! So a waiting answer keeps the person from answering the dialog, and one
+//! they stash to do it is out of reach. `enter_over_dialog` presses the
+//! Enter while the dialog is up instead: only when claude's own line says
+//! the box has the keys (`claude_box_has_keys`; an older claude, whose dialog
+//! takes the box's place, never draws it, and waits as above), the box holds
+//! exactly the text, nobody has typed for `QUIET_MS`, and the Enter goes
+//! within `OVER_DIALOG` of asking for that screen, inside the moment above if
+//! the box is emptied meanwhile. No fence: a dialog drawn meanwhile doesn't
+//! take the keys either. A box holding the person's words too gets no Enter.
+//! One they submitted themselves is told, not "not sent" (`recorded_since`).
+//!
 //! A box holding anything else, or nothing, settles "Paste left in the
 //! composer; not sent", as a box that never matched always has. The text is
 //! never pasted again. The mark comes off before the Enter goes, so a crash
@@ -51,6 +75,10 @@ use farcooler_store::models::{Task, Terminal};
 use super::{Held, PASTE_LEFT, Pass, Turn, couldnt_confirm, mid_turn, told};
 use crate::runtime::{Runtime, last_input};
 use crate::watch::Watcher;
+
+/// From asking for the screen to the Enter having gone, over a dialog: under
+/// the 0.3 s an emptied box was measured to keep the keys.
+const OVER_DIALOG: std::time::Duration = std::time::Duration::from_millis(250);
 
 impl Watcher {
     /// A dialog came up between `wake`'s paste, begun at `pasted` (Unix ms),
@@ -91,7 +119,11 @@ impl Watcher {
             Ok(Ok((true, Turn::During))) => Turn::During,
             Ok(Err(held)) => return Pass::Waiting(held),
             Err(_) => return Pass::Waiting(Held::Unfamiliar),
-            Ok(Ok(_)) => return self.settle(wake, Some(task), Some(PASTE_LEFT.into())),
+            // The person may have sent it themselves, to reach a dialog.
+            Ok(Ok(_)) => {
+                let took = if preset == "claude" { self.sent_since(pid, pasted, text).await } else { None };
+                return self.settle(wake, Some(task), took.map_or(Some(PASTE_LEFT.into()), |took| told(wake.kind, to, took)));
+            }
         };
         // A screen between turns while codex's rollout says one runs: wait.
         let turn = match (preset, turn) {
@@ -181,6 +213,53 @@ impl Watcher {
             },
         };
         self.settle(wake, Some(task), told(wake.kind, to, turn))
+    }
+
+    /// Press the Enter for `wake`, whose `text` waits in `to`'s box under a
+    /// dialog that leaves the box the keyboard, or go on waiting. See this
+    /// module's docs, "A dialog that leaves the box the keyboard".
+    pub(super) async fn enter_over_dialog(&self, wake: &PendingWake, task: &Task, to: &Terminal, text: &str) -> Pass {
+        const WAITS: Pass = Pass::Waiting(Held::Prompt);
+        let Some(pasted) = wake.pasted_at else { return WAITS };
+        let Ok(("claude", _, pid)) = self.proven_agent(to).await else { return WAITS };
+        let expected = composer::drawn::Expected::plain(text);
+        let ready = async || {
+            let Ok((screen, _, _)) = self.service.screen(to.id).await else { return false };
+            composer::claude_box_has_keys(&screen) && expected.shown_on("claude", &screen) && !self.typed_lately(to.id, crate::watch::now_millis())
+        };
+        if !ready().await {
+            return WAITS;
+        }
+        // What will say the Enter landed; without it there's no Enter.
+        let Some(witness) = self.witness_over_dialog(pid, text).await else { return WAITS };
+        match self.service.store.take_wake_paste(wake) {
+            Ok(true) => {}
+            Ok(false) => return Pass::Settled,
+            Err(_) => return WAITS,
+        }
+        // Read again, last: the write above can be slow, and the Enter must
+        // land soon after the screen that allows it.
+        let asked = tokio::time::Instant::now();
+        if !ready().await || asked.elapsed() >= OVER_DIALOG {
+            return self.paste_waits(wake, task, pasted);
+        }
+        let runtime = Runtime { marks: None, ..self.service.runtime() };
+        // One that overran, or failed, may still have landed: the transcript says.
+        let _ = tokio::time::timeout_at(asked + OVER_DIALOG, runtime.send_bytes_hex(to.id, "0d")).await;
+        self.mark_told(to.id);
+        match self.queued_how(&witness, text).await {
+            Some(took) => self.settle(wake, Some(task), told(wake.kind, to, took)),
+            None => self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind))),
+        }
+    }
+
+    /// How claude, `pid`, took `text` since `pasted`, whoever pressed Enter;
+    /// `None` when its transcript doesn't say it did.
+    async fn sent_since(&self, pid: i32, pasted: i64, text: &str) -> Option<Turn> {
+        let config = super::registry_turn::config_of(pid).await.ok().flatten()?;
+        let (_, transcript) = mid_turn::transcript_in(&config, pid)?;
+        let kind = mid_turn::recorded_since(&transcript, pasted, text)?;
+        Some(if kind == "enqueue" { Turn::During } else { Turn::Between })
     }
 
     /// Whether claude in `to` recorded a turn the person stopped (No or Esc

@@ -34,6 +34,10 @@
 # `ANSWERED <key>`, and the box keeps what it held (ov-816). `2` (No) or a
 # lone Esc refuses it: an interrupt record, and the mode back to idle.
 #
+# box-menu is claude 2.1.358's dialog over a box holding text (ov-391): the
+# box stays and takes every key but a lone Esc, and Enter queues it. With the
+# box empty it is `menu`, and Enter, too, answers it.
+#
 # While working, Enter queues the box as the real agents do (ov-360): it
 # logs `QUEUED <box>`, draws it above the box as claude 2.1.290 or codex
 # 0.153.4 does, and submits it when the mode next turns idle. A claude
@@ -231,12 +235,14 @@ sub status_of {
     return "shell" if $m eq 'shells';
     return "busy" if $m eq 'shells-busy' || $m eq 'agents-shells';
     return "busy" if $m eq 'working-menu' || $m eq 'background' || (working($m) && $m ne 'working-lagging');
-    return $m eq 'menu' ? "waiting" : "idle";
+    return $m =~ /^(box-)?menu$/ ? "waiting" : "idle";
 }
 
 # A permission dialog drawn: menu, working-menu, or menu-lagging (drawn
 # before claude's registry says so, which still says idle, ov-827).
-sub menu { return $_[0] =~ /^(working-)?menu(-lagging)?$/ }
+# box-menu is one only while the box is empty.
+sub menu { return $_[0] eq 'box-menu' ? $composer eq "" : $_[0] =~ /^(working-)?menu(-lagging)?$/ }
+sub boxed { return $_[0] eq 'box-menu' && $composer ne "" }
 
 # working-lagging: the screen works, the registry still says idle.
 # working-waiting: the screen works, the registry says a dialog is up.
@@ -395,6 +401,8 @@ sub draw {
         } else {
             my $rule = "─" x 70;
             push @rows, map { my $q = $_; $q =~ s/\n/ /g; ("❯ $q", "  ctrl+x ctrl+s to send now") } @queued;
+            push @rows, " Do you want to create haiku.txt?", "   1. Yes", "   2. No", "",
+                "  Send or clear your message to answer · ctrl+s to stash", "" if boxed($mode);
             push @rows, "✻ Pondering… (3s)" if working($mode) && $mode ne 'working-hidden';
             push @rows, "✻ Waiting for 2 background agents to finish", "" if $mode eq 'background';
             push @rows, "✻ Worked for 3s · done 11:08 PM · 2 shells still running", "" if $mode =~ /^shells(-busy)?$/;
@@ -416,7 +424,7 @@ sub draw {
             push @rows, "  -- INSERT --" if ($ENV{STAND_IN_VIM} // "") eq "INSERT";
             push @rows, $mode =~ /^working-(hidden|long)$/ ? "  paste again to expand"
                 : working($mode) && $composer eq "" ? "  ⏸ manual mode on · esc to interrupt"
-                : working($mode) || ($mode eq 'background' && $composer ne "") ? "  ⏸ manual mode on"
+                : working($mode) || boxed($mode) || ($mode eq 'background' && $composer ne "") ? "  ⏸ manual mode on"
                 : $mode eq 'background' ? "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage"
                 # claude 2.1.309 keeps its shells' count, and drops the hint,
                 # once its box holds something (ov-795).
@@ -614,9 +622,11 @@ while (1) {
             } elsif (defined(my $hl = highlighted())) {
                 logit("COMMAND $hl");
                 $composer = "";
-            } elsif ($composer ne "" && working($mode)) {
+            } elsif ($mode eq 'box-menu' && $composer eq "") {
+                logit("ANSWERED enter");
+            } elsif ($composer ne "" && (working($mode) || boxed($mode))) {
                 logit("QUEUED " . logged($sent));
-                record('{"type":"queue-operation","operation":"enqueue","content":' . json($sent) . '}')
+                record('{"type":"queue-operation","operation":"enqueue","content":' . json($sent) . ',"timestamp":"' . stamp() . '"}')
                     if $mode ne 'working-quiet';
                 push @queued, $sent;
                 $composer = "";
@@ -631,7 +641,7 @@ while (1) {
                 push @said, $shown;
                 $composer = "";
             }
-        } elsif ($buf eq "\e" && (menu($mode))) {
+        } elsif ($buf eq "\e" && (menu($mode) || boxed($mode))) {
             # Esc on a permission dialog: claude 2.1.309 ends the turn as the
             # person stopping it, and keeps its box (ov-816).
             $buf = "";

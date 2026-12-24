@@ -209,10 +209,23 @@ impl Watcher {
         if !asks.quiet_mid_turn(&session) || asks.is_holding(to.id) {
             return None;
         }
+        Some(Self::watching(session, path, text))
+    }
+
+    /// A `Witness` for `text` over a dialog that leaves claude's box the
+    /// keyboard (`finish`'s docs, ov-391): what the transcript will say of
+    /// the Enter, and nothing about whether it's safe.
+    pub(super) async fn witness_over_dialog(&self, pid: i32, text: &str) -> Option<Witness> {
+        let config = super::registry_turn::config_of(pid).await.ok().flatten()?;
+        let (session, path) = transcript_in(&config, pid)?;
+        Some(Self::watching(session, path, text))
+    }
+
+    fn watching(session: String, path: PathBuf, text: &str) -> Witness {
         let from = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let queued_before = enqueued_before(&path, from, text);
         let pasted_ms = crate::watch::now_millis();
-        Some(Witness { session, path, from, queued_before, pasted: Instant::now(), pasted_ms })
+        Witness { session, path, from, queued_before, pasted: Instant::now(), pasted_ms }
     }
 
     /// Press Enter in `to`, mid-turn, past the checks in this module's docs.
@@ -513,6 +526,20 @@ pub(super) fn recorded_as(path: &Path, from: u64, text: &str, queued_before: boo
         .iter()
         .filter_map(said)
         .find(|(kind, held)| squeeze(held) == want && (*kind == "enqueue" || !queued_before))
+        .map(|(kind, _)| kind)
+}
+
+/// How the transcript at `path` took `text` at or after `at_ms` (Unix ms),
+/// whoever pressed the Enter, as `recorded_as` says it; `None` if it didn't.
+/// Read from its last `LONGEST_READ` bytes.
+pub(super) fn recorded_since(path: &Path, at_ms: i64, text: &str) -> Option<&'static str> {
+    let want = squeeze(text);
+    let len = std::fs::metadata(path).ok()?.len();
+    records_between(path, len.saturating_sub(LONGEST_READ), len)
+        .iter()
+        .filter(|r| farcooler_core::session_log::claude::timestamp_ms(&r.to_string()).is_some_and(|at| at >= at_ms))
+        .filter_map(said)
+        .find(|(_, held)| squeeze(held) == want)
         .map(|(kind, _)| kind)
 }
 

@@ -666,6 +666,10 @@ impl Registry {
         if rules.preset == "claude" && first_run::kind(screen).is_some() {
             return AgentActivity::Blocked;
         }
+        // A dialog above a box that holds text, however tall the box (ov-391).
+        if rules.preset == "claude" && crate::composer::claude_box_has_keys(screen) {
+            return AgentActivity::Blocked;
+        }
         // Blocked first. An agent asking permission still shows its working
         // furniture, so checking working first would hide every question.
         if rules.blocked.iter().any(|needle| footer.contains(needle.as_str())) {

@@ -246,3 +246,10 @@ footer is lower case: `enter to confirm · esc to cancel`.
 `capture-pane -e` against a stand-in model: the spinner, the empty box and `esc to interrupt`. The same run's pane
 output held `ESC[?2004h` twice, both as claude started, and never again during the turn. Its working directory line
 was rewritten to `/home/u/work`.
+
+## A dialog above a box that holds text (ov-391)
+
+`claude-2.1.358-dialog-over-draft-120x40-e.txt` and `claude-2.1.358-question-over-draft-120x40-e.txt` are claude
+2.1.358 with a permission dialog, and a question, that came up while its box held a pasted line. Taken with
+`capture-pane -p -e` against a stand-in model; the scratch folder in the first is rewritten to `/home/u`. The box
+stays, and keeps the keyboard, as `Send or clear your message to answer · ctrl+s to stash` says; no option is marked.

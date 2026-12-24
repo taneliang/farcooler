@@ -75,7 +75,10 @@
 //! passes again (`finish`). A box holding anything else is "Paste left in the
 //! composer; not sent", as before; the text is never typed twice. A dialog
 //! answered by typing in the pane from Far Cooler leaves the box as it was,
-//! so the answer waits on (`finish`, ov-827).
+//! so the answer waits on (`finish`, ov-827). A later claude keeps the
+//! keyboard in a box that holds text, under the dialog, so the waiting answer
+//! would keep the person from answering: there the Enter goes in over the
+//! dialog, which queues the answer and leaves the dialog up (`finish`, ov-391).
 //!
 //! **Mid-turn** (ov-360). claude takes a message submitted while it works,
 //! as the person typing it would, and queues it for its next turn. Measured
@@ -527,6 +530,7 @@ impl Watcher {
         }
         let Some(_typing) = self.try_typing(to.id) else { return Pass::Skipped };
         let pass = match self.ready(&to).await {
+            Err(Held::Prompt) if wake.pasted_at.is_some() => self.enter_over_dialog(wake, &task, &to, &text).await,
             Err(held) => Pass::Waiting(held),
             Ok(turn) => {
                 if let Some(pasted) = wake.pasted_at {
@@ -711,7 +715,10 @@ impl Watcher {
                 Ok(_) => return self.settle(wake, Some(task), Some(LEFT_AT_A_SHELL.into())),
                 Err(_) => return self.refuse_unreadable(wake, task),
             }
-            if dialog && !typed {
+            // In claude a key typed by then may be the dialog's answer, which
+            // leaves the box as it was: the next pass reads the box and says
+            // (`finish`, ov-391). Any other agent's box was never measured.
+            if dialog && (!typed || preset == "claude") {
                 return self.paste_waits(wake, task, started);
             }
             return self.settle(wake, Some(task), Some(PASTE_LEFT.into()));

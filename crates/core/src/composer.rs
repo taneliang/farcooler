@@ -282,6 +282,24 @@ pub(crate) fn claude_agent_rows(screen: &str) -> bool {
     claude_box_at(&lines).is_some_and(|(_, end)| lines.iter().skip(end + 2).any(|row| text(row).starts_with("  ◯ ")))
 }
 
+/// Whether `screen` shows a dialog with claude's box still under it holding
+/// the keyboard: the box, and right above its rule claude's own line saying
+/// so, `Send or clear your message to answer`. Measured on 2.1.346 and
+/// 2.1.358 (ov-391): while the box holds text every key but Esc goes to it,
+/// and an Enter queues the text and leaves the dialog up. An older claude
+/// draws its dialog in place of the box, and never this line.
+pub fn claude_box_has_keys(screen: &str) -> bool {
+    const SAYS: &str = "Send or clear your message to answer";
+    if !screen.contains(SAYS) {
+        return false;
+    }
+    let lines: Vec<Vec<(char, bool)>> = screen.lines().map(cells).collect();
+    let Some((start, _)) = claude_box_at(&lines) else { return false };
+    // Between the two, at most a row of notices at the pane's right edge.
+    let above = lines[..start.saturating_sub(1)].iter().rev().take(3).map(|row| text(row));
+    above.into_iter().any(|row| row.strip_prefix("  ").is_some_and(|row| row.starts_with(SAYS)))
+}
+
 /// Whether a printed row is the rule claude 2.1.339 draws above a box that
 /// has scrolled, `─── ↑ 17 more ───…`: the rows above are out of sight, and
 /// no `❯` is drawn (`claude-2.1.339-typed-scrolled-80x23-e.txt`, ov-1739).
@@ -455,6 +473,24 @@ mod tests {
         ] {
             assert_eq!(read(preset, &capture(name)), Composer::Unrecognized, "{preset} on {name}");
         }
+    }
+
+    /// claude 2.1.358's box under a dialog says it has the keyboard; no
+    /// other screen of claude's does, nor the words said in the transcript.
+    #[test]
+    fn a_box_under_a_dialog_says_it_has_the_keys() {
+        for name in ["claude-2.1.358-dialog-over-draft-120x40-e.txt", "claude-2.1.358-question-over-draft-120x40-e.txt"] {
+            let screen = capture(name);
+            assert!(claude_box_has_keys(&screen), "{name}");
+            assert_eq!(read("claude", &screen), Composer::Holds("[Far Cooler] Answer: Drill in".into()), "{name}");
+        }
+        for name in ["claude-asking.txt", "claude-2.1.339-typed-whole-160x45-e.txt", "claude-2.1.352-working-bash-tool-120x40-e.txt"] {
+            assert!(!claude_box_has_keys(&capture(name)), "{name}");
+        }
+        let rule = "─".repeat(40);
+        let said = format!("  Send or clear your message to answer\n\n● ok\n\n{rule}\n❯ x\n{rule}\n  ⏸ manual mode on\n");
+        assert!(!claude_box_has_keys(&said));
+        assert!(!claude_box_has_keys("  Send or clear your message to answer\n"), "no box");
     }
 
     /// A box with a draft holds it, across wrapped lines; vim's NORMAL mode

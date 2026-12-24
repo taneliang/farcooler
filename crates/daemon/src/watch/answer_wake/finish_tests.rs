@@ -205,16 +205,146 @@ async fn a_menu_during_the_read_back_marks_the_answer_pasted() {
     assert!(b.pending()[0].pasted_at.is_some(), "not marked pasted: {:?}", b.pending());
 }
 
-/// The same with a key typed: the key may have gone into the box, so it
-/// settles as a paste left there, with no mark to finish from.
+/// The same with a key typed: it may be the menu's answer, so the answer
+/// waits, and is sent once the menu has gone and the box still holds exactly
+/// it (ov-391). It used to settle there as a paste left in the box.
 #[tokio::test]
-async fn a_menu_and_a_key_during_the_read_back_leave_the_paste() {
+async fn a_menu_answered_during_the_read_back_still_sends_the_answer() {
     let b = board().await;
     let agent = b.agent("Agent 2", "claude").await;
     let si = b.stand_in(&agent, "claude", "claude").await;
     answered_as_a_menu_comes_up(&b, &agent, &si, true).await;
+    assert!(b.settled().is_empty(), "{:?}", b.settled());
+    assert!(b.pending()[0].pasted_at.is_some(), "not marked pasted: {:?}", b.pending());
+    answered_by_typing(&b, &agent, &si).await;
+    assert_eq!(si.submitted(), [b.told("Drill in")], "{}", si.log());
+}
+
+/// Wait for the stand-in to log `what`.
+async fn logs(si: &StandIn, what: &str) {
+    for _ in 0..500 {
+        if si.log().contains(what) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no {what:?}: {}", si.log());
+}
+
+/// Answer the menu over `agent`'s box as the person does from the Mac or a
+/// phone, by typing `1` in the pane through `send_input`; the turn then ends,
+/// and passes run once they've been quiet.
+async fn answered_by_typing(b: &Board, agent: &Terminal, si: &StandIn) {
+    b.svc.send_input(agent.id, "1").await.unwrap();
+    logs(si, "ANSWERED 1").await;
+    let wake = b.pending().remove(0);
+    let now = now_millis();
+    assert!(b.svc.store.mark_wake_pasted(&wake, now - QUIET_MS - 2_000).unwrap());
+    typed_at(b, agent.id, now - QUIET_MS - 1_000);
+    si.show("idle").await;
+    b.doing(agent.id, AgentActivity::Idle).await;
+    b.svc.hooks().asks().turn_bounded(SESSION);
+    b.pump().await;
+    si.submits(1).await;
+    assert_eq!(si.log().matches("PASTE ").count(), 1, "pasted again: {}", si.log());
+}
+
+/// An answer waiting behind a menu that takes the box's place, the menu
+/// answered by typing in the pane: sent, once, and nothing before (ov-391).
+#[tokio::test]
+async fn an_answer_behind_a_menu_answered_by_typing_is_sent() {
+    let b = board().await;
+    let agent = b.agent("Agent 2", "claude").await;
+    let si = b.stand_in(&agent, "claude", "claude").await;
+    answered_as_a_menu_comes_up(&b, &agent, &si, false).await;
+    b.doing(agent.id, AgentActivity::Blocked).await;
+    b.pump().await;
+    assert!(!si.log().contains("ENTER"), "an Enter on the menu: {}", si.log());
+    answered_by_typing(&b, &agent, &si).await;
+    assert_eq!(si.submitted(), [b.told("Drill in")], "{}", si.log());
+}
+
+/// An answer in the box under claude 2.1.358's dialog, which leaves the box
+/// the keyboard (`box-menu`), marked pasted long enough ago to go.
+async fn answer_under_a_dialog(b: &Board, agent: &Terminal, si: &StandIn) {
+    hooked(b);
+    b.doing(agent.id, AgentActivity::Idle).await;
+    si.show("box-menu-on-paste").await;
+    b.answer("Drill in");
+    b.pump().await;
+    assert!(si.log().contains("PASTE ") && !si.log().contains("ENTER"), "{}", si.log());
+    let wake = b.pending().remove(0);
+    assert!(wake.pasted_at.is_some(), "not marked pasted: {wake:?}");
+    assert!(b.svc.store.mark_wake_pasted(&wake, now_millis() - QUIET_MS - 2_000).unwrap());
+    b.doing(agent.id, AgentActivity::Blocked).await;
+}
+
+/// There the answer would keep the person's keys from the dialog, so it's
+/// queued with the dialog up, which the Enter doesn't answer; their `1` then
+/// does (ov-391).
+#[tokio::test]
+async fn an_answer_whose_box_has_the_keys_is_queued_under_the_dialog() {
+    let b = board().await;
+    let agent = b.agent("Agent 2", "claude").await;
+    let si = b.stand_in(&agent, "claude", "claude").await;
+    answer_under_a_dialog(&b, &agent, &si).await;
+    b.pump().await;
+    let told = b.told("Drill in");
+    assert!(si.log().contains(&format!("QUEUED {told}")), "{}", si.log());
+    assert!(!si.log().contains("ANSWERED"), "the dialog was answered: {}", si.log());
+    assert_eq!(b.settled(), ["Told Agent 2 about the decision. It was working, so it's queued for when it's ready"]);
+    assert!(b.pending().is_empty());
+
+    b.svc.send_input(agent.id, "1").await.unwrap();
+    logs(&si, "ANSWERED 1").await;
+    b.pump().await;
+    assert_eq!(si.log().matches("ENTER").count(), 1, "{}", si.log());
+    assert_eq!(si.log().matches("PASTE ").count(), 1, "{}", si.log());
+}
+
+/// The person's own words in the box beside the answer: never sent, with the
+/// dialog up or gone. Nor is a box they typed in a moment ago.
+#[tokio::test]
+async fn words_typed_beside_an_answer_under_a_dialog_are_never_sent() {
+    let b = board().await;
+    let agent = b.agent("Agent 2", "claude").await;
+    let si = b.stand_in(&agent, "claude", "claude").await;
+    answer_under_a_dialog(&b, &agent, &si).await;
+    typed_at(&b, agent.id, now_millis());
+    b.pump().await;
+    assert!(!si.log().contains("ENTER"), "an Enter as they typed: {}", si.log());
+
+    b.svc.send_input(agent.id, " and mine").await.unwrap();
+    logs(&si, "TYPED  and mine").await;
+    b.screen_with(agent.id, "and mine").await;
+    typed_at(&b, agent.id, now_millis() - QUIET_MS - 1_000);
+    b.pump().await;
+    assert!(!si.log().contains("ENTER"), "{}", si.log());
+    assert!(b.pending()[0].pasted_at.is_some() && b.settled().is_empty(), "{:?}", b.settled());
+
+    si.show("idle").await;
+    b.doing(agent.id, AgentActivity::Idle).await;
+    b.pump().await;
+    assert!(!si.log().contains("ENTER"), "{}", si.log());
     assert_eq!(b.settled(), ["Paste left in the composer; not sent"]);
-    assert!(b.pending().is_empty(), "{:?}", b.pending());
+}
+
+/// An answer the person sent themselves, to get at the dialog: told, not
+/// said to be left in the box, and not sent again.
+#[tokio::test]
+async fn an_answer_the_person_sent_from_under_a_dialog_reads_as_told() {
+    let b = board().await;
+    let agent = b.agent("Agent 2", "claude").await;
+    let si = b.stand_in(&agent, "claude", "claude").await;
+    answer_under_a_dialog(&b, &agent, &si).await;
+    b.svc.send_input(agent.id, "\r").await.unwrap();
+    logs(&si, "QUEUED ").await;
+    typed_at(&b, agent.id, now_millis() - QUIET_MS - 1_000);
+    si.show("idle").await;
+    b.doing(agent.id, AgentActivity::Idle).await;
+    b.pump().await;
+    assert_eq!(si.log().matches("ENTER").count(), 1, "{}", si.log());
+    assert_eq!(b.settled(), ["Told Agent 2 about the decision. It was working, so it's queued for when it's ready"]);
 }
 
 /// The runner's notice of a train that left on its own (`open_train_scan`).
