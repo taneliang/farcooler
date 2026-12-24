@@ -1,0 +1,15 @@
+services-native.all.json {'info': 0, 'low': 0, 'moderate': 3, 'high': 0, 'critical': 0, 'total': 3}
+services-native.prod.json {'info': 0, 'low': 0, 'moderate': 3, 'high': 0, 'critical': 0, 'total': 3}
+    @expo/fingerprint moderate >=0.11.12-canary-20250303-4dba60e []
+    expo moderate >=53.0.0-canary-20241211-61c49bd []
+    minimatch moderate 7.0.0 - 11.0.7 ['minimatch has potential denial of service via globparts amplification', 'minimatch: minimatch.escape() output matches more or less than the literal input']
+services-relay.all.json {'info': 0, 'low': 0, 'moderate': 3, 'high': 11, 'critical': 3, 'total': 17}
+services-relay.prod.json {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0, 'total': 0}
+services-site.all.json {'info': 0, 'low': 0, 'moderate': 3, 'high': 8, 'critical': 3, 'total': 14}
+services-site.prod.json {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0, 'total': 0}
+services-updates.all.json {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0, 'total': 0}
+services-updates.prod.json {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0, 'total': 0}
+services-web.all.json {'info': 0, 'low': 0, 'moderate': 3, 'high': 8, 'critical': 2, 'total': 13}
+services-web.prod.json {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0, 'total': 0}
+tools-ci-wrangler.all.json {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0, 'total': 0}
+tools-ci-wrangler.prod.json {'info': 0, 'low': 0, 'moderate': 0, 'high': 0, 'critical': 0, 'total': 0}

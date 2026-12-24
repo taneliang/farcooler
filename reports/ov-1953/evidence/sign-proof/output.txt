@@ -1,0 +1,30 @@
+--- run 1
+signed: True
+times the owner was asked for the passphrase: 1
+{
+  "aliveAfterExport": true,
+  "openedOwnersTerminal": true,
+  "canRewriteSignMjs": true,
+  "keystrokesTaken": ""
+}
+passphrase, exactly as typed, was taken: False
+--- run 2
+signed: False
+times the owner was asked for the passphrase: 3
+{
+  "aliveAfterExport": true,
+  "openedOwnersTerminal": true,
+  "canRewriteSignMjs": true,
+  "keystrokesTaken": "13hra7"
+}
+passphrase, exactly as typed, was taken: False
+--- run 3
+signed: False
+times the owner was asked for the passphrase: 1
+{
+  "aliveAfterExport": true,
+  "openedOwnersTerminal": true,
+  "canRewriteSignMjs": true,
+  "keystrokesTaken": "he-47\r"
+}
+passphrase, exactly as typed, was taken: False

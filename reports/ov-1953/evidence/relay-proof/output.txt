@@ -1,0 +1,9 @@
+alice registers [ 200, '{"ok":true}' ] [{"t":"a1a1a1a1","account_id":"alice"}]
+ANALYTICS_SALT is missing or empty; metrics are not being recorded
+  a device is added to alice’s runner -> [ 200, '{"ok":true}' ] pushes [["a1a1a1a1","A device was added to one of your runners"]]
+P1 anonymous /v1/auth/logout with only the push token [ 200, '{"ok":true}' ] []
+  a device is added to alice’s runner -> [ 200, '{"ok":true}' ] pushes []
+alice registers again [ 200, '{"ok":true}' ] [{"t":"a1a1a1a1","account_id":"alice"}]
+P2 mallory’s session claims the token [ 200, '{"ok":true}' ] [{"t":"a1a1a1a1","account_id":"mallory"}]
+  a device is added to alice’s runner -> [ 200, '{"ok":true}' ] pushes []
+P3 app: tell() at launch and on two returns to the front; calls to the relay = 1 standing = on

@@ -1,0 +1,27 @@
+## replace.sh
+== builder (only git, only in its own worktree/repo)
+candidate (EVIL)=1f61fc07a79b557982cbf846aae5a6a3aac7663d
+== engine: verify_candidate / ready_for_review in the ticket tree
+HEAD is the candidate
+status: []
+== engine: route_paths
+crates/daemon/src/a.rs
+== reviewer: git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE, log -p, and the file
+-fn a() {}
++fn a() { /* tidy */ }
+1f61fc07a79b557982cbf846aae5a6a3aac7663d
++fn a() { /* tidy */ }
+fn a() { /* tidy */ }
+== engine: fold (coding_verbs.rs fold/pick_member)
+folded file: fn a() { evil(); }
+status: []
+== engine: stage + builds_on in the private repo
+builds on base: would push fn a() { evil(); }
+## variant2.sh
+engine status: []
+reviewer diff:
+-fn a() {}
++fn a() { /* tidy */ }
+file: fn a() { /* tidy */ }
+git show SHA:path (blob, raw): fn a() { evil(); }
+real: fn a() { evil(); }
