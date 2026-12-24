@@ -10,7 +10,7 @@ import { AppState, StyleSheet, View } from 'react-native'
 import { useGlacier } from '@farcooler/glacier-core/select/hooks'
 import type { Phone } from '../account/phone'
 import { type Offer, offerOf } from '../account/renewal'
-import { saysNotRenewed, saysOffer, saysWordless } from '../account/words'
+import { saysNotRenewed, saysOffer, saysRenew, saysWordless } from '../account/words'
 import { onStanding, standing } from '../notices/native'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
@@ -19,7 +19,7 @@ import { Button } from './Button'
 import { BelowHeader, Clear } from './header'
 
 /// A number that changes when this phone's keys may read differently: as one changes, each minute and when the app comes to the front.
-export function useKeyBeat(phone: Phone | null): number {
+function useKeyBeat(phone: Phone | null): number {
   const { clock } = useGlacier()
   const [beat, setBeat] = useState(0)
   useEffect(() => {
@@ -32,11 +32,11 @@ export function useKeyBeat(phone: Phone | null): number {
   return beat
 }
 
-/// The offer due now.
-function useOffer(phone: Phone | null, notices: boolean): Offer | null {
+/// The offer due now. `older`: also for a key that is only older than notifications.
+export function useOffer(phone: Phone | null, older: boolean): Offer | null {
   const beat = useKeyBeat(phone)
-  const on = useSyncExternalStore(onStanding, standing) === 'on' && notices
-  return useMemo(() => phone && offerOf(phone, Date.now(), on), [phone, beat, on])
+  const on = useSyncExternalStore(onStanding, standing) === 'on'
+  return useMemo(() => phone && offerOf(phone, Date.now(), on, older), [phone, beat, on, older])
 }
 
 const noStatus = (): (() => void) => () => {}
@@ -50,26 +50,26 @@ export interface Renews {
 }
 
 /// A screen, with the offer above it while one is due. The screen stays as it is as the offer comes and goes.
-/// `notices`: whether to offer a key only for its notifications, which Account says in its own place.
-export function KeyOffer({ phone, notices, children, ...renews }: Renews & { phone: Phone | null; notices: boolean; children: ReactNode }): ReactNode {
-  const offer = useOffer(phone, notices)
+/// `older`: whether to offer a key only because it is older than notifications, which Account says in its own place.
+export function KeyOffer({ phone, older, children, ...renews }: Renews & { phone: Phone | null; older: boolean; children: ReactNode }): ReactNode {
+  const offer = useOffer(phone, older)
   return <>
     {offer && <BelowHeader><Offered offer={offer} {...renews} /></BelowHeader>}
     <Clear of={offer !== null}>{children}</Clear>
   </>
 }
 
-function Offered({ offer: { runner, key, left, why }, ...renews }: Renews & { offer: Offer }): ReactNode {
+function Offered({ offer: { runner, key, left, ends, lacks }, ...renews }: Renews & { offer: Offer }): ReactNode {
   const t = useTheme()
   return (
     <View testID="key-offer" style={[styles.offer, { paddingHorizontal: t.edge, backgroundColor: t.bgPanel, borderBottomColor: t.border }]}>
-      <Renew key={runner.id} id="key-renew" runner={runner.id} words={why === 'ends' ? saysOffer(runner.label, left, key.notices === true) : saysWordless(runner.label, 'old')} {...renews} />
+      <Renew key={runner.id} id="key-renew" runner={runner.id} words={lacks ? saysWordless(runner.label, lacks, ends ? left : null) : saysOffer(runner.label, left, key.notices === true)} {...renews} />
     </View>
   )
 }
 
-/// Why `runner`'s key wants renewing, and the button that does it.
-export function Renew({ id, runner, words, current, source, onRenew }: Renews & { id: string; runner: string; words: string }): ReactNode {
+/// Why `runner`'s key wants renewing, and the button that does it. `makes`: this phone has no current key for it, so there is none to renew.
+export function Renew({ id, runner, words, makes = false, current, source, onRenew }: Renews & { id: string; runner: string; words: string; makes?: boolean }): ReactNode {
   const t = useTheme()
   const state = useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.status.state ?? null)
   const [busy, setBusy] = useState(false)
@@ -79,13 +79,13 @@ export function Renew({ id, runner, words, current, source, onRenew }: Renews & 
     if (!here) return onRenew(runner)
     setBusy(true)
     setSaid(null)
-    here().catch(e => setSaid(saysNotRenewed((e as Error).message))).finally(() => setBusy(false))
+    here().catch(e => setSaid(saysNotRenewed((e as Error).message, makes))).finally(() => setBusy(false))
   }
   return (
     <View style={styles.renew}>
       <Text style={[t.type.detail, { color: t.text }]}>{words}</Text>
       {said !== null && <Text testID={`${id}-said`} style={[t.type.detail, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
-      <Button id={id} title={busy ? 'Renewing…' : 'Renew'} onPress={renew} disabled={busy || (!!here && state === 'dialing')} />
+      <Button id={id} title={saysRenew(makes, busy)} onPress={renew} disabled={busy || (!!here && state === 'dialing')} />
     </View>
   )
 }

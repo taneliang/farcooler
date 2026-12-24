@@ -3,7 +3,7 @@
 /// as it is, so the screens say `saysFailure` and `saysStatus` (ov-2075), which
 /// never show one.
 
-import type { Wordless } from './renewal'
+import type { Lacks } from './renewal'
 import type { Standing } from '../notices/register'
 import type { SourceStatus } from '../runner/source'
 import { labelOf } from '../runner/link'
@@ -72,21 +72,30 @@ const saysLeft = (ms: number): string => {
   const hours = Math.round(ms / HOUR)
   return ms < HOUR ? 'in less than an hour' : hours >= 48 ? 'in 2 days' : hours === 1 ? 'in an hour' : `in ${hours} hours`
 }
+const saysEnds = (runner: string, ms: number, notices: boolean): string =>
+  `This phone’s key for ${runner} ends ${saysLeft(ms)}. After that, ${notices ? MISSED : 'connecting needs your passkey'}.`
 /// The app's offer to renew its key for `runner`, which ends `ms` from now. `notices`: the runner seals notices to it.
 export const saysOffer = (runner: string, ms: number, notices: boolean): string =>
-  `This phone’s key for ${runner} ends ${saysLeft(ms)}. After that, ${notices ? MISSED : 'connecting needs your passkey'}. Your passkey renews it for seven days.`
+  `${saysEnds(runner, ms, notices)} Your passkey renews it for seven days.`
 
-const WORDLESS: Record<Wordless['why'], string> = {
-  old: 'this phone’s key for it was made without one that opens them. Your passkey renews the key, and new notifications then name what they’re about.',
+const WORDLESS: Record<Lacks, string> = {
+  old: 'this phone’s key for it is from before the app could show that. Your passkey renews the key for seven days, and new notifications then name what they’re about.',
   without: 'that couldn’t be set up when this phone’s key for it was made. Update the runner, then renew the key with your passkey.',
   none: 'this phone has no current key for it. Your passkey makes one that lasts seven days.',
 }
-/// Why notifications from `runner` keep the relay's fixed words on this phone (ov-2160).
-export const saysWordless = (runner: string, why: Wordless['why']): string => `Notifications from ${runner} can’t say what they’re about: ${WORDLESS[why]}`
+/// Why notifications from `runner` keep the relay's fixed words on this phone (ov-2160). `ends`: how long this phone's key for it
+/// has left, when that is a reason to renew it too.
+export const saysWordless = (runner: string, why: Lacks, ends: number | null = null): string =>
+  `${ends === null ? '' : `${saysEnds(runner, ends, false)} `}Notifications from ${runner} can’t say what they’re about: ${WORDLESS[why]}`
 
-/// Why a renewal didn't happen. The key this phone has still works.
-export const saysNotRenewed = (word: string): string =>
-  word === 'declined' || word === 'passkey_declined' ? 'You closed the prompt, so the key wasn’t renewed.' : `The key wasn’t renewed. ${saysFailure(word)}`
+/// The button that renews a key, or makes one where there is none to renew, and the same at work.
+export const saysRenew = (makes: boolean, busy: boolean): string => makes ? busy ? 'Making…' : 'Make a Key' : busy ? 'Renewing…' : 'Renew'
+
+/// Why a renewal didn't happen. The key this phone has, if any, still works. `makes`: there was none to renew.
+export const saysNotRenewed = (word: string, makes = false): string => {
+  const not = makes ? 'no key was made' : 'the key wasn’t renewed'
+  return word === 'declined' || word === 'passkey_declined' ? `You closed the prompt, so ${not}.` : `${not[0]!.toUpperCase()}${not.slice(1)}. ${saysFailure(word)}`
+}
 
 /// The phone's own notification, a day before the end.
 export const saysReminder = (runner: string): { title: string; body: string } => ({

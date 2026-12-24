@@ -271,9 +271,10 @@ opens on it again next time.
 - **A key from before notifications** (ov-2160). A key enrolled before the app
   read notices has no notice key, so every push keeps the relay's fixed words.
   Once notifications are on, those screens offer the same renewal at any age, and
-  Account says which runners' notifications can't say what they are about. It
-  takes a touch because the runner takes a notice key only under the passkey's
-  signature: a page on a connection the session key made could otherwise name a
+  Account says which runners' notifications can't say what they are about. Each
+  runner has one offer on a screen, with both reasons when its key is also about
+  to end. Renewing takes a touch because the runner takes a notice key only under
+  the passkey's signature: a page on a connection the session key made could otherwise name a
   key of its own, and go on reading summaries after it was closed.
 - **Android** signs in only once its release certificate is in
   `proto/android-apps.json`. A test build has no account sign-in on Android,

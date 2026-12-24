@@ -294,13 +294,14 @@ test('the offer to renew a key is below iOS\'s header, and what is under it leav
 
 test('Account says which runner\'s notifications can\'t say what they are about, with the button, only while notifications are on', () => {
   const runner = { id: 'r1', label: 'studio' }
-  const phone = { account: { email: '' }, runners: [runner] }
-  const said = standing => {
+  const other = { id: 'r2', label: 'carson' }
+  const phone = { account: { email: '' }, runners: [runner, other] }
+  const said = (standing, above = null) => {
     const react = { useState: value => [value, () => {}], useEffect() {}, useMemo: make => make(), useSyncExternalStore: (_, read) => read() }
     const { Account } = load('src/screens/Account.tsx', {
       'react-native': native('ios', '26.2'), react, '../shared/theme': { space: {}, useTheme: () => ({ type: {}, radius: {} }) }, '../account/native': { phoneNow: () => phone, relay: {} },
-      '../account/renewal': { wordless: () => [{ runner, why: 'old' }] }, '../account/words': { saysNotices: () => null, saysWordless: (name, why) => `${name}: ${why}` },
-      '../notices/native': { onStanding() {}, standing: () => standing }, '../faults/native': { faults: { items: [] } }, './KeyOffer': { Renew: 'Renew', useKeyBeat: () => 0 },
+      '../account/renewal': { wordless: () => [{ runner, why: 'old', ends: 5 }, { runner: other, why: 'none', ends: null }] }, '../account/words': { saysNotices: () => null, saysWordless: (name, why, ends) => `${name}: ${why} ${ends}` },
+      '../notices/native': { onStanding() {}, standing: () => standing }, '../faults/native': { faults: { items: [] } }, './KeyOffer': { Renew: 'Renew', useOffer: (_, older) => { assert.equal(older, false); return above } },
     })
     const found = []
     const walk = node => {
@@ -313,10 +314,13 @@ test('Account says which runner\'s notifications can\'t say what they are about,
     walk(Account({ current: 'r1', source: 'source', onRenew: 'renews' }))
     return found
   }
-  assert.deepEqual(said('on'), [{ id: 'account-renew-studio', runner: 'r1', words: 'studio: old', current: 'r1', source: 'source', onRenew: 'renews' }])
+  const renews = { current: 'r1', source: 'source', onRenew: 'renews' }
+  const carson = { id: 'account-renew-carson', runner: 'r2', words: 'carson: none null', makes: true, ...renews }
+  assert.deepEqual(said('on'), [{ id: 'account-renew-studio', runner: 'r1', words: 'studio: old 5', makes: false, ...renews }, carson])
+  assert.deepEqual(said('on', { runner }), [carson], 'the offer above has both reasons, so it is the only one')
   for (const standing of ['ask', 'denied', 'none', 'unknown']) assert.deepEqual(said(standing), [], standing)
   // The offer over the other screens isn't said twice there.
-  assert.match(read('src/App.tsx'), /<KeyOffer phone=\{runner\.phone\} notices=\{route\.name !== 'Account'\}/)
+  assert.match(read('src/App.tsx'), /<KeyOffer phone=\{runner\.phone\} older=\{route\.name !== 'Account'\}/)
 })
 
 test('the connection\'s line is below iOS\'s header on every screen, and what is under it leaves the header\'s height once', () => {

@@ -19,7 +19,7 @@ import { WHAT_IS_SENT, saysFault } from '../faults/words'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Button } from './Button'
-import { Renew, type Renews, useKeyBeat } from './KeyOffer'
+import { Renew, type Renews, useOffer } from './KeyOffer'
 
 const none = (): (() => void) => () => {}
 /// This phone, as the account signs in and out.
@@ -80,11 +80,12 @@ export function Account({ current, source, onRenew, onRunner, onSignOut }: Renew
 }
 
 /// The runners whose notifications keep the relay's fixed words here, while notifications are on: nothing when none does.
+/// The one whose key the offer above the screen (KeyOffer.tsx) is about has both reasons there, so it isn't offered twice.
 function Wordless({ phone, ...renews }: Renews & { phone: Phone }): ReactNode {
-  useKeyBeat(phone)
-  return wordless(phone, Date.now()).map(({ runner, why }) => (
+  const above = useOffer(phone, false)?.runner.id
+  return wordless(phone, Date.now()).filter(({ runner }) => runner.id !== above).map(({ runner, why, ends }) => (
     <View key={runner.id} testID={`account-wordless-${runner.label}`}>
-      <Renew id={`account-renew-${runner.label}`} runner={runner.id} words={saysWordless(runner.label, why)} {...renews} />
+      <Renew id={`account-renew-${runner.label}`} runner={runner.id} words={saysWordless(runner.label, why, ends)} makes={why === 'none'} {...renews} />
     </View>
   ))
 }

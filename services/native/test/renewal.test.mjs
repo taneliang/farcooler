@@ -13,7 +13,7 @@ import { test } from 'node:test'
 
 import { Phone } from '../src/account/phone.ts'
 import { offerOf, offers, REMINDER, remindersOf, wordless } from '../src/account/renewal.ts'
-import { saysNotRenewed, saysOffer, saysReminder, saysWordless } from '../src/account/words.ts'
+import { saysNotRenewed, saysOffer, saysReminder, saysRenew, saysWordless } from '../src/account/words.ts'
 import { PushRegistration } from '../src/notices/register.ts'
 import { isReminder, Reminders } from '../src/notices/reminders.ts'
 import { connectRunner } from '../src/runner/link.ts'
@@ -511,7 +511,8 @@ test('a key from before notices, as build 7756 kept it, is offered at the next c
 
   // What the screens and Account show then.
   const offer = offerOf(s.phone, s.clock.now, true)
-  assert.deepEqual([offer.runner.id, offer.why], ['r1', 'notices'])
+  assert.deepEqual([offer.runner.id, offer.ends, offer.lacks], ['r1', false, 'old'])
+  assert.equal(offerOf(s.phone, s.clock.now, true, false), null, 'Account lists it itself')
   assert.deepEqual(wordless(s.phone, s.clock.now).map(w => [w.runner.id, w.why]), [['r1', 'old'], ['r2', 'none']])
 
   await source.renew()
@@ -533,14 +534,20 @@ test('closing the prompt leaves the old key working and the offer up', async () 
   s.plan.sheet = async () => { throw new Error('ASAuthorizationError 1001: ') }
   await assert.rejects(source.renew(), /passkey_declined/)
   assert.deepEqual([s.phone.session('r1'), source.status.state], [old, 'live'])
-  assert.equal(offerOf(s.phone, s.clock.now, true).why, 'notices')
+  assert.equal(offerOf(s.phone, s.clock.now, true).lacks, 'old')
 })
 
-test('the offer waits for notifications to be on, and gives way to a key about to end', async () => {
+test('the offer waits for notifications to be on, and a key about to end is offered with both reasons', async () => {
   const s = await from7756()
   assert.equal(offerOf(s.phone, s.clock.now, false), null)
-  assert.equal(offerOf(s.phone, START + 4 * DAY, true).why, 'ends')
-  assert.equal(offerOf(s.phone, START + 4 * DAY, false).why, 'ends')
+  const at = START + 4 * DAY
+  for (const older of [true, false]) {
+    const both = offerOf(s.phone, at, true, older)
+    assert.deepEqual([both.ends, both.left, both.lacks], [true, DAY, 'old'])
+    assert.equal(offerOf(s.phone, at, false, older).lacks, null)
+  }
+  assert.deepEqual(wordless(s.phone, at).map(w => [w.why, w.ends]), [['old', DAY], ['none', null]])
+  assert.equal(wordless(s.phone, START)[0].ends, null)
   s.clock.now = START + 5 * DAY
   assert.equal(offerOf(s.phone, s.clock.now, true), null)
   assert.equal(wordless(s.phone, s.clock.now)[0].why, 'none')
@@ -569,7 +576,15 @@ test('a runner that takes no notice keys gets none and isn\'t offered again, and
 test('Account says why for each runner', () => {
   const start = /^Notifications from studio can’t say what they’re about: /
   for (const why of ['old', 'without', 'none']) assert.match(saysWordless('studio', why), start)
-  assert.match(saysWordless('studio', 'old'), /key for it was made without .*passkey renews/)
+  assert.match(saysWordless('studio', 'old'), /key for it is from before the app could show that\. .*passkey renews/)
   assert.match(saysWordless('studio', 'without'), /Update the runner/)
   assert.match(saysWordless('studio', 'none'), /no current key/)
+  // One about to end as well: both reasons, in one offer.
+  for (const why of ['old', 'without']) {
+    assert.equal(saysWordless('studio', why, DAY), `This phone’s key for studio ends in 24 hours. After that, connecting needs your passkey. ${saysWordless('studio', why)}`)
+  }
+  // With no key there is nothing to renew.
+  assert.deepEqual([saysRenew(false, false), saysRenew(true, false)], ['Renew', 'Make a Key'])
+  assert.equal(saysNotRenewed('passkey_declined', true), 'You closed the prompt, so no key was made.')
+  assert.equal(saysNotRenewed('runner_offline', true), 'No key was made. The runner is offline.')
 })

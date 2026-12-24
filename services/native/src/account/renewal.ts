@@ -30,36 +30,49 @@ export interface Offer {
   key: SessionRecord
   /// How long the key has left.
   left: number
-  /// Why it is offered: its end is near, or nothing is sealed to it.
-  why: 'ends' | 'notices'
+  /// Whether that is its last two days. Otherwise it is offered only for its notifications.
+  ends: boolean
+  /// Why its runner's notifications can't say what they are about here, while notifications are on (ov-2160).
+  lacks: Lacks | null
 }
+
+/// Why a runner's notifications can't say what they are about here: this phone's key for it is from before they could
+/// (`old`), was enrolled without them (`without`), or has ended or was never made (`none`).
+export type Lacks = 'old' | 'without' | 'none'
+
+const lacksOf = (key: SessionRecord | undefined): Lacks | null => !key ? 'none' : key.notices ? null : key.notices === undefined ? 'old' : 'without'
+const ending = (left: number): boolean => left > 0 && left <= OFFER_MS
 
 /// The keys to offer at `now`, the nearest its end first.
 export const offers = (held: Held, now: number): Offer[] =>
-  held.map(({ runner, key }) => ({ runner, key, left: key.expiresAt - now, why: 'ends' as const }))
-    .filter(({ left }) => left > 0 && left <= OFFER_MS)
+  held.map(({ runner, key }) => ({ runner, key, left: key.expiresAt - now, ends: true, lacks: null }))
+    .filter(({ left }) => ending(left))
     .sort((a, b) => a.left - b.left)
 
 type Reads = Pick<Phone, 'held' | 'runners' | 'opensNotices'>
 
-/// The one offer to show at `now`. `on`: notifications are on, and the screen doesn't say what they lack itself.
-export const offerOf = (phone: Reads, now: number, on: boolean): Offer | null => {
-  const [ending] = offers(phone.held, now)
-  if (ending || !on || !phone.opensNotices) return ending ?? null
-  const old = phone.held.find(({ key }) => key.notices === undefined && key.expiresAt > now)
-  return old ? { ...old, left: old.key.expiresAt - now, why: 'notices' } : null
+/// The one offer to show at `now`, with every reason for it. `on`: notifications are on.
+/// `older`: also offer a key only because it is older than notifications. Account lists those itself.
+export const offerOf = (phone: Reads, now: number, on: boolean, older = true): Offer | null => {
+  const reads = on && phone.opensNotices
+  const [first] = offers(phone.held, now)
+  if (first) return { ...first, lacks: reads ? lacksOf(first.key) : null }
+  const old = reads && older && phone.held.find(({ key }) => lacksOf(key) === 'old' && key.expiresAt > now)
+  return old ? { ...old, left: old.key.expiresAt - now, ends: false, lacks: 'old' } : null
 }
 
-/// A runner whose notifications can't say what they are about here, and why: this phone's key for it is from before
-/// they could (`old`), was enrolled without them (`without`), or has ended or was never made (`none`).
+/// A runner whose notifications can't say what they are about here, and why.
 export interface Wordless {
   runner: Runner
-  why: 'old' | 'without' | 'none'
+  why: Lacks
+  /// How long this phone's key for it has left, in its last two days.
+  ends: number | null
 }
 
 export const wordless = (phone: Reads, now: number): Wordless[] => !phone.opensNotices ? [] : phone.runners.flatMap((runner): Wordless[] => {
   const key = phone.held.find(h => h.runner.id === runner.id && h.key.expiresAt > now)?.key
-  return key?.notices ? [] : [{ runner, why: !key ? 'none' : key.notices === undefined ? 'old' : 'without' }]
+  const why = lacksOf(key)
+  return why ? [{ runner, why, ends: key && ending(key.expiresAt - now) ? key.expiresAt - now : null }] : []
 })
 
 export interface Reminder {
