@@ -253,3 +253,29 @@ fn a_ticket_leaving_a_group_at_a_usage_limit_starts_it_over_unless_it_has_pushed
         assert_eq!(log.members(&group), ["a", "b"]);
     }
 }
+
+/// ov-1686: a landing group whose review meets a provider outage keeps its tickets and goes on from that step. A
+/// ticket that leaves meanwhile starts it over without that ticket's commits.
+#[test]
+fn a_group_in_a_provider_outage_waits_with_its_tickets_and_goes_on_from_its_step() {
+    let outage = || {
+        let (mut log, group) = at_limit("review", None);
+        log.run(Command::Retry { item: group.clone() });
+        log.outcome(&group, Outcome::ProviderOutage(format!("{TURN_FAILED}{PROVIDER_DOWN}.")));
+        assert!(log.state.items[&group].outage_wait().is_some());
+        (log, group)
+    };
+    let (mut log, group) = outage();
+    assert!(log.run(Command::Advance).effects.is_empty(), "not before its time");
+    assert_eq!((log.phase(&group), log.phase("a"), log.members(&group)), (Phase::Blocked, Phase::Joined, vec!["a", "b"]));
+    log.run(Command::Retry { item: group.clone() });
+    assert_eq!((log.stage(&group), log.phase(&group)), ("review".into(), Phase::Running));
+    while log.phase(&group) == Phase::Running { log.pass(&group); }
+    assert_eq!((log.phase(&group), log.phase("a"), log.phase("b")), (Phase::Done, Phase::Done, Phase::Done));
+    for command in [Command::Cancel { item: "a".into(), reason: None }, Command::Leave { item: "a".into() }] {
+        let (mut log, group) = outage();
+        log.run(command);
+        assert_eq!((log.stage(&group), log.phase(&group), log.members(&group)), ("base".into(), Phase::Running, vec!["b"]));
+        assert!(log.state.items[&group].candidate.is_none() && log.state.items[&group].outage.is_none());
+    }
+}
