@@ -6,13 +6,16 @@
 /// `useSpins`, so none turns once a connection has failed.
 
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { STALE, UPDATING } from '../account/words'
 import { CONNECTED, saidOf, type Said } from '../connection'
 import type { RunnerSource } from '../runner/source'
-import { useTheme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, useTheme } from '../shared/theme'
+import { Button } from './Account'
+import { BelowHeader, Clear, useClearOfHeader } from './header'
 
 const Context = createContext<Said & { again?(): void }>(CONNECTED)
 
@@ -31,42 +34,52 @@ export function Connection({ source, scheme, children }: { source: RunnerSource 
 /// Whether what isn't read yet may still be on its way.
 export const useSpins = (): boolean => useContext(Context).spins
 
-/// The line itself, for a screen that reads the topic `topic` (its key).
-export function ConnectionLine({ topic }: { topic: string }): ReactNode {
-  const t = useTheme()
+/// What the line says on a screen that reads the topic `topic` (its key); null while there is nothing to say.
+function useLine(topic: string): Line | null {
   const { line, waits, again } = useContext(Context)
   // A cursor comes with the first read, and stays through a loss.
   const read = useSelector(state => typeof state.topics[topic]?.cursor === 'string')
   // Connected again, and the list is still the one from before.
   const updating = useSelector(state => state.topics[topic]?.status === 'resyncing')
   if (line === null && !(read && updating)) return null
+  return { says: line ?? UPDATING, stale: read && line !== null, again: waits ? again : undefined }
+}
+interface Line { says: string; stale: boolean; again?(): void }
+
+/// The line itself, where nothing is drawn over it: the orchestrator's pane.
+export function ConnectionLine({ topic }: { topic: string }): ReactNode {
+  const line = useLine(topic)
+  return line && <Drawn {...line} />
+}
+
+function Drawn({ says, stale, again }: Line): ReactNode {
+  const t = useTheme()
   return (
-    <View testID="connection" style={[styles.line, { backgroundColor: t.bgCard, borderBottomColor: t.border }]}>
+    <View testID="connection" style={[styles.line, { paddingHorizontal: t.edge, backgroundColor: t.bgCard, borderBottomColor: t.border }]}>
       <View style={styles.words} accessibilityLiveRegion="polite">
-        <Text style={[styles.text, { color: t.text }]}>{line ?? UPDATING}</Text>
-        {read && line !== null && <Text testID="connection-stale" style={[styles.stale, { color: t.textMuted }]}>{STALE}</Text>}
+        <Text style={[t.type.detail, { color: t.text }]}>{says}</Text>
+        {stale && <Text testID="connection-stale" style={[t.type.meta, { color: t.textMuted }]}>{STALE}</Text>}
       </View>
-      {waits && again && (
-        <Pressable testID="connection-again" onPress={again} accessibilityRole="button"
-          style={({ pressed }) => [styles.button, { backgroundColor: t.bgPanel, borderColor: t.borderStrong, opacity: pressed ? 0.6 : 1 }]}>
-          <Text style={[styles.buttonText, { color: t.accentText }]}>Connect</Text>
-        </Pressable>
-      )}
+      {again && <Button id="connection-again" title="Connect" onPress={again} />}
     </View>
   )
 }
 
-/// A screen under its line. The box is always there, so a connection lost or made again never makes the screen again.
+/// A screen under its line, which is below iOS's header (ov-2089). The boxes are always there, so a connection lost or
+/// made again never makes the screen again.
 export function Connected({ topic, children }: { topic: string; children: ReactNode }): ReactNode {
-  return <View style={styles.screen}><ConnectionLine topic={topic} />{children}</View>
+  const line = useLine(topic)
+  const clear = useClearOfHeader()
+  return (
+    <View style={styles.screen}>
+      {line && <BelowHeader><Drawn {...line} /></BelowHeader>}
+      <Clear of={clear || line !== null}>{children}</Clear>
+    </View>
+  )
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  words: { flex: 1, gap: 2 },
-  text: { fontSize: 14, lineHeight: 19 },
-  stale: { fontSize: 13, lineHeight: 18 },
-  button: { minHeight: 44, paddingHorizontal: 16, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { fontSize: 15, fontWeight: '600' },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingVertical: space['2'], borderBottomWidth: StyleSheet.hairlineWidth },
+  words: { flex: 1, gap: space['1'] },
 })

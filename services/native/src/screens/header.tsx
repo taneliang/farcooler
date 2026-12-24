@@ -33,28 +33,31 @@ export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible
 /// header itself (`contentInsetAdjustmentBehavior`). Whatever else one draws goes in `BelowHeader`, or it is hidden.
 export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Landings', 'Runner', 'Account', 'Device'])
 
-/// How much of a scroll view that starts at the page's top is under the header.
+/// How much of a screen's scroll view is under the header at rest: none with something of the app's above it (`Clear`).
 export const useCovered = (): number => {
   const height = useHeaderHeight()
-  return IOS ? height : 0
+  const clear = useClearOfHeader()
+  return IOS && !clear ? height : 0
 }
 
 /// A page in its place under the header: whole for one that scrolls under it, else below it. Android's header is
 /// above the page, never over it.
 export function UnderHeader({ scrolls, children }: { scrolls: boolean; children: ReactNode }): ReactNode {
-  return IOS && !scrolls ? <SafeAreaView edges={TOP} style={styles.fill}>{children}</SafeAreaView> : children
+  return IOS && !scrolls ? <SafeAreaView edges={TOP} style={styles.fill}><Clear of>{children}</Clear></SafeAreaView> : children
 }
 
 /// What such a screen puts above its scroll view: as tall as it is, and below iOS's header. The scroll view is then
 /// clear of the header too, and iOS insets one only by what covers it, so it isn't inset twice. This is: it keeps the
 /// header's height wherever it is, so one under another (`Clear`) keeps none.
 export function BelowHeader({ children }: { children: ReactNode }): ReactNode {
-  const clear = useContext(ClearOfHeader)
+  const clear = useClearOfHeader()
   return IOS ? <SafeAreaView edges={clear ? NONE : TOP} style={styles.own}>{children}</SafeAreaView> : children
 }
 
 const ClearOfHeader = createContext(false)
-/// A page, and whether something of the app's is above it, below the header (KeyOffer.tsx).
+export const useClearOfHeader = (): boolean => useContext(ClearOfHeader)
+/// A page, and whether it is below the header already: by `UnderHeader`, or with something of the app's above it
+/// (KeyOffer.tsx, Connection.tsx).
 export function Clear({ of, children }: { of: boolean; children: ReactNode }): ReactNode {
   return <ClearOfHeader.Provider value={of}>{children}</ClearOfHeader.Provider>
 }

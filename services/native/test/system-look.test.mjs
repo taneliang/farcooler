@@ -176,7 +176,7 @@ test('a ticket\'s message box sits on the keyboard, with the page in its place u
     const { SCROLLS, UnderHeader } = load('src/screens/header.tsx', had)
     const place = UnderHeader({ scrolls: SCROLLS.has('Ticket'), children: 'page' })
     // On iOS the page has the whole screen but for that margin; Android's header is above the page.
-    if (OS === 'ios') assert.deepEqual([place.type, place.props.edges, place.props.children], ['SafeAreaView', { top: true }, 'page'])
+    if (OS === 'ios') assert.deepEqual([place.type, place.props.edges, place.props.children.props], ['SafeAreaView', { top: true }, { of: true, children: 'page' }])
     else assert.equal(place, 'page')
     const { TicketScreen } = load('src/screens/TicketScreen.tsx', {
       ...had,
@@ -282,6 +282,35 @@ test('the offer to renew a key is below iOS\'s header, and what is under it leav
       const notes = header.BelowHeader({ children: 'notes' })
       if (OS === 'ios') assert.deepEqual([notes.type, notes.props.edges], ['SafeAreaView', { top: !due.length }])
       else assert.equal(notes, 'notes')
+    }
+  }
+})
+
+test('the connection\'s line is below iOS\'s header on every screen, and what is under it leaves the header\'s height once', () => {
+  for (const OS of ['ios', 'android']) {
+    let clear = false, said
+    const header = load('src/screens/header.tsx', {
+      'react-native': native(OS, '26.2'), 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
+      '@react-navigation/elements': { useHeaderHeight: () => 116 },
+      react: { createContext: () => ({ Provider: 'Provider' }), useContext: () => clear },
+    })
+    const { Connected } = load('src/screens/Connection.tsx', {
+      'react-native': native(OS, '26.2'), './header': header, '../shared/theme': { space: {} }, '../connection': { CONNECTED: {} },
+      react: { createContext: () => ({}), useContext: () => said }, '@farcooler/glacier-core/select/hooks': { useSelector: () => false },
+    })
+    // Needs you or Landings; the same under the offer to renew a key; and the Board or a ticket, which UnderHeader has placed.
+    for (const placed of [false, true]) for (const line of [null, 'Not connected.']) {
+      clear = placed
+      said = { line, waits: false }
+      const [drawn, page] = Connected({ topic: 'needs', children: 'page' }).props.children
+      // The page keeps its place among its siblings, so it isn't made again.
+      assert.deepEqual([page.type, page.props], [header.Clear, { of: placed || line !== null, children: 'page' }])
+      assert.equal(drawn?.type ?? null, line ? header.BelowHeader : null)
+      if (drawn && OS === 'ios') assert.deepEqual(header.BelowHeader(drawn.props).props.edges, { top: !placed })
+      clear = header.Clear(page.props).props.value
+      // Landings' jump counts the header only where the list is under it.
+      assert.equal(header.useCovered(), OS === 'ios' && !clear ? 116 : 0)
+      if (OS === 'ios') assert.deepEqual(header.BelowHeader({ children: 'notes' }).props.edges, { top: !placed && !line })
     }
   }
 })
