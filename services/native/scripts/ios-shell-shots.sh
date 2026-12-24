@@ -18,6 +18,9 @@
 #
 # `parts` runs the native parts' checks (ov-2088) on a Simulator that is up, with
 # the test build installed: native.yml's Simulator job runs it on every build.
+#
+# A test that fails leaves failed-<test>.png and .txt in the output folder: the
+# screen, and all that XCTest saw on it.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 pkg=dev.farcooler.spike.test
@@ -62,13 +65,13 @@ run() { # <udid> <log's name> <test>...
   shift 2
   for test in "$@"; do only+=("-only-testing:Frame/FrameTests/$test"); done
   xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" "${only[@]}" > "$log" 2>&1 || code=$?
-  grep -E '^shot |^not taken|^turned to |^the tabs turned to |^back from |^rows-|error: |Test Case .*(passed|failed)' "$log" || true
+  grep -E '^shot |^not taken|^kept |^not kept|^turned to |^the tabs turned to |^back from |^rows-|error: |Test Case .*(passed|failed)' "$log" || true
   [ "$code" = 0 ] || tail -30 "$log"
   return "$code"
 }
 
 if [ "$mode" = parts ]; then
-  run "$app" parts testTabsKeepThePlace testTabsKeepWhatIsTyped testRowsStayFew || exit 1
+  TEST_RUNNER_FC_OUT=$out run "$app" parts testTabsKeepThePlace testTabsKeepWhatIsTyped testRowsStayFew || exit 1
   exit
 fi
 
@@ -93,7 +96,7 @@ for size in "$@"; do
     TEST_RUNNER_FC_OUT=$out TEST_RUNNER_FC_SIZE=$size TEST_RUNNER_FC_LOOK=$look run "$udid" "$size-$look" testPictures || failed=1
   done
   say "$size: turning"
-  TEST_RUNNER_FC_SIZE=$size run "$udid" "$size-turning" testTurningKeepsThePlace testTurningKeepsWhatIsTyped || failed=1
+  TEST_RUNNER_FC_OUT=$out TEST_RUNNER_FC_SIZE=$size run "$udid" "$size-turning" testTurningKeepsThePlace testTurningKeepsWhatIsTyped || failed=1
   say "$size: done"
   xcrun simctl terminate "$udid" "$pkg" 2>/dev/null || true
   xcrun simctl shutdown "$udid"

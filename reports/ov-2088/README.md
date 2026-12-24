@@ -14,7 +14,7 @@ The rule is the owner's, of Dec 24: "I actually just want it to look native on a
 - **iPhone Duo is the strongest case for system bars.** iOS moves them to the side of the display by itself. It never moves one we draw.
 
 **The spike's first run on an Android emulator failed its tab bar and passed its lists.** [ov-2120](#the-first-run-on-android-ov-2120) has the causes and the fixes, which
-`native.yml` has yet to run. [What is proven so far](#the-spike) says what else is open.
+`native.yml` has yet to run. **On iOS too:** [ov-2121](#the-first-run-on-ios-ov-2121) has what is known, and its cause is not proven. [What is proven so far](#the-spike) says what else is open.
 
 ## The parts
 
@@ -136,11 +136,11 @@ On Android the tabs never change (ov-2120). Docked, the system's bar is hidden a
 
 | Check | Limit | iOS Simulator | Android phone and tablet |
 |---|---|---|---|
-| Another tab and back: the same line, the same words | Exact | **Not run** | Phone passed. Tablet: not reached |
-| Turned and turned back: the same words, and the pane made once | Exact | **Not run** | Phone **failed**. Tablet: not reached |
-| Rows made at once, scrolled hard | 120 (ov-1754) | **Not run** | Ours 101 on both. The system's 46 and 51 |
-| Rows drawn for one ticket's change | 1 | **Not run** | 1 on both, in both lists |
-| First row, one change, late frames | Reported only (ov-1773) | **Not run** | In `parts-phone.json` and `parts-tablet.json` |
+| Another tab and back: the same line, the same words | Exact | **Failed** before it: [no thread found](#the-first-run-on-ios-ov-2121) | Phone passed. Tablet: not reached |
+| Turned and turned back: the same words, and the pane made once | Exact | Not reached | Phone **failed**. Tablet: not reached |
+| Rows made at once, scrolled hard | 120 (ov-1754) | 101 in both lists | Ours 101 on both. The system's 46 and 51 |
+| Rows drawn for one ticket's change | 1 | 1 in both lists | 1 on both, in both lists |
+| First row, one change, late frames | Reported only (ov-1773) | First row 55 ms ours, 181 ms the system's. Longest frame 28 and 32 ms | In `parts-phone.json` and `parts-tablet.json` |
 
 ### The first run on Android (ov-2120)
 
@@ -156,6 +156,24 @@ Native run 51486419207, on db28c9157. Android's column above is that run. The ro
   crash log and pictures could not be fetched here. The next Native run on `main` is the proof.
 - **For ov-2091:** on Android, never add or remove a tab while the app runs. One added later is not shown either.
 - **The check now says** what stopped the app, which window and words were on the screen, and where the picture is. An app that stops fails it at once, not after two minutes.
+
+### The first run on iOS (ov-2121)
+
+The same run. The rows passed. Both tab bar tests stopped at their first look: "no thread in the pane".
+
+**Why the thread was not found is not proven.** The run kept no picture and no list of what was in the pane, and no Mac has tried since.
+
+| Could it be | What is known |
+|---|---|
+| The frame draws no thread | Not by its code or its layout. In Chrome, over a stand-in with iOS's rules, the app's own pane draws a thread 652 pt tall in the same frame. An iPhone picture from an earlier run shows the thread in the app's own frame |
+| A second or an empty pane | One pane in the code and in Chrome. The next failure says how many iOS counted |
+| **The check (most likely)** | It took for granted that iOS tells of a React Native list as a scroll view inside `g-pane`. No Mac had ever run that code: the turning tests that share it were always skipped or cut off |
+
+- **The check now** asks for the thread by its own name (`pane-thread`), gives it 20 s to come, and still fails if it is missing, has no height, or is not inside the pane.
+- **A fault in the frame, found on the way and fixed.** The pane was laid from the top of the screen, under the clock, and ended 62 pt above the bar. react-native-screens' `SafeAreaView`
+  leaves the edges as a margin of its own, and the frame measured a view inside it, which is always at 0, 0. It was so on Android too. It doesn't explain the missing thread.
+- **A failure now says** what was in the pane, and leaves `failed-<test>.png` and `.txt`, the screen and all that XCTest saw, in the `ios-simulator` artifact's `parts` folder.
+- **`shell_shots` pictures** are now taken when this check fails, if the app was built and passed its smoke test. The run is still red.
 
 What was checked here, on Linux:
 

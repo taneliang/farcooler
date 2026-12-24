@@ -150,6 +150,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           data={newestFirst}
           keyExtractor={line => line}
           renderItem={renderItem}
+          testID="pane-thread"
           accessibilityLabel={words.thread}
           onEndReached={older}
           onEndReachedThreshold={0.5}

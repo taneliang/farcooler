@@ -49,9 +49,10 @@ const symbols = { Orchestrator: 'bubble.left.and.bubble.right', Needs: 'bell', B
 const TABS_CAN_GO = Platform.OS === 'ios'
 const ALL = { top: true, right: true, bottom: true, left: true }
 
-/// The empty tab, and the room the system's bars and the device leave in it.
+/// The empty tab, and the room the system's bars and the device leave in it. SafeAreaView's edges are a margin of its own,
+/// so it is asked for its box: a view inside it is at 0, 0, which put the pane under the clock and off the bar (ov-2121).
 function Room({ onRoom }: { onRoom(room: LayoutRectangle): void }): ReactNode {
-  return <SafeAreaView edges={ALL} style={styles.fill}><View style={styles.fill} onLayout={e => onRoom(e.nativeEvent.layout)} /></SafeAreaView>
+  return <SafeAreaView edges={ALL} style={styles.fill} onLayout={e => onRoom(e.nativeEvent.layout)} />
 }
 
 function Titled({ title, children }: { title: string; children: ReactNode }): ReactNode {

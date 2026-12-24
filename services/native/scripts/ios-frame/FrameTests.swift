@@ -129,6 +129,26 @@ final class FrameTests: XCTestCase {
 
   // MARK: -
 
+  /// A test that failed keeps the screen as it was, and everything XCTest saw on it, beside the log (ov-2121).
+  override func tearDown() async throws {
+    if (testRun?.totalFailureCount ?? 0) > 0 { keepFailure() }
+    try await super.tearDown()
+  }
+
+  func keepFailure() {
+    guard let out = env["FC_OUT"] else { return }
+    // `name` is "-[Frame.FrameTests testX]". The sizes and looks of a `shoot` share a folder.
+    let test = name.split(separator: " ").last.map { $0.filter { $0.isLetter || $0.isNumber } } ?? "test"
+    let file = "\(out)/failed-\([env["FC_SIZE"], env["FC_LOOK"], test].compactMap { $0 }.joined(separator: "-"))"
+    do {
+      try picture().write(to: URL(fileURLWithPath: "\(file).png"))
+      try Data(app.debugDescription.utf8).write(to: URL(fileURLWithPath: "\(file).txt"))
+      print("kept \(file).png and .txt")
+    } catch {
+      print("not kept: \(file), \(error)")
+    }
+  }
+
   /// What a list says of itself, of src/test-setup/rows-board.ts's `Said`.
   private struct Said: Decodable { let tickets, mostMounted, deepest, changes, mostDrawn, leastDrawn: Int }
   private func said(_ line: XCUIElement) throws -> Said { try JSONDecoder().decode(Said.self, from: Data(line.label.utf8)) }
@@ -171,6 +191,8 @@ final class FrameTests: XCTestCase {
     for _ in 1...3 {
       app.launch()
       if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "nav-Needs").waitForExistence(timeout: 90) {
+        // `thread` says what is there in its place if it never comes.
+        if ["orchestrator", "tabs"].contains(screen) { _ = found("pane-thread").waitForExistence(timeout: 20) }
         Thread.sleep(forTimeInterval: 2) // the lists draw after the frame
         return
       }
@@ -210,12 +232,21 @@ final class FrameTests: XCTestCase {
     return (app.frame.width > app.frame.height) == wide
   }
 
-  /// The thread's box and the text in it, from one look at the screen.
+  /// The thread's box and the text in it, from one look at it. It is asked for by its own name: that iOS tells of a React
+  /// Native list as a scroll view inside the pane was a guess that no Mac had tried (ov-2121).
   private func thread() throws -> (box: CGRect, pieces: [Piece]) {
     func all(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [node] + node.children.flatMap(all) }
-    let pane = all(try found("g-pane").snapshot())
-    let list = try XCTUnwrap(pane.first { $0.elementType == .scrollView }, "no thread in the pane")
+    let pane = try found("g-pane").snapshot(), named = found("pane-thread")
+    let list = try XCTUnwrap(named.exists ? try named.snapshot() : nil, "no thread in the pane: \(inside(all(pane)))")
+    XCTAssertTrue(pane.frame.insetBy(dx: -1, dy: -1).contains(list.frame) && list.frame.height > 0, "the thread is at \(list.frame), not in the pane: \(inside(all(pane)))")
     return (list.frame, all(list).map { Piece(text: $0.label, frame: $0.frame) })
+  }
+
+  /// What a failure says was in the pane, and how many panes there were.
+  private func inside(_ nodes: [XCUIElementSnapshot]) -> String {
+    let panes = app.descendants(matching: .any).matching(identifier: "g-pane").count
+    let lines = nodes.prefix(40).map { "type \($0.elementType.rawValue) '\($0.identifier)' \"\($0.label.prefix(40))\" \($0.frame)" }
+    return "\(panes) with that name, the first has \(nodes.count - 1) elements in it: \(lines.joined(separator: "; "))"
   }
 
   /// The row at the top of the view, below the list's own 12 pt of padding (PAD, by the app's useKeptPlace). Nil among the questions.

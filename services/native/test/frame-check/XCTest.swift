@@ -18,15 +18,23 @@ public struct CGVector {
 open class XCTestCase {
   public init() {}
   public var continueAfterFailure = true
+  public var name: String { "-[Frame.FrameTests \(CommandLine.arguments[1])]" }
+  public var testRun: XCTestRun? { nil }
+  open func tearDown() async throws {}
 }
+public struct XCTestRun { public var totalFailureCount = 0 }
+
+/// A failure ends the process, so what the test does after one is called here and not by `tearDown`.
+@MainActor public var afterFailure: () -> Void = {}
 
 /// A test ends at its first failure: FrameTests asks for that, and each test has a process of its own here.
 public func XCTFail(_ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
   print("\(file):\(line): error: \(message)")
+  MainActor.assumeIsolated { afterFailure() }
   exit(65)
 }
-public func XCTAssertTrue(_ value: Bool, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
-  if !value { XCTFail("XCTAssertTrue failed - \(message)", file: file, line: line) }
+public func XCTAssertTrue(_ value: Bool, _ message: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) {
+  if !value { XCTFail("XCTAssertTrue failed - \(message())", file: file, line: line) }
 }
 public func XCTAssertNotNil(_ value: Any?, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
   if value == nil { XCTFail("XCTAssertNotNil failed - \(message)", file: file, line: line) }
@@ -37,8 +45,8 @@ public func XCTAssertEqual<T: Equatable>(_ a: T, _ b: T, _ message: String = "",
 public func XCTAssertEqual<T: FloatingPoint>(_ a: T, _ b: T, accuracy: T, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
   if abs(a - b) > accuracy { XCTFail("XCTAssertEqual failed: \(a) is not \(b), give or take \(accuracy) - \(message)", file: file, line: line) }
 }
-public func XCTUnwrap<T>(_ value: T?, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) throws -> T {
-  if value == nil { XCTFail("XCTUnwrap failed - \(message)", file: file, line: line) }
+public func XCTUnwrap<T>(_ value: T?, _ message: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line) throws -> T {
+  if value == nil { XCTFail("XCTUnwrap failed - \(message())", file: file, line: line) }
   return value!
 }
 
@@ -61,34 +69,38 @@ public enum UIDeviceOrientation: Int {
 
 public protocol XCUIElementSnapshot {
   var elementType: XCUIElement.ElementType { get }
+  var identifier: String { get }
   var label: String { get }
   var frame: CGRect { get }
   var children: [XCUIElementSnapshot] { get }
 }
 struct Node: XCUIElementSnapshot {
   var elementType: XCUIElement.ElementType
+  var identifier = ""
   var label = ""
   var frame: CGRect
   var children: [XCUIElementSnapshot] = []
 }
 
 @MainActor public class XCUIElement {
-  public enum ElementType { case any, other, scrollView, staticText, textView }
+  public enum ElementType: UInt { case any, other, scrollView, staticText, textView }
   let id: String
   init(id: String) { self.id = id }
   public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "nav-Needs", "g-pane", "rows-said", "tabs-made"].contains(id) }
-  public var exists: Bool { id != "pane-box" || pane.tab == 0 || pane.fault == .over }
+  public var exists: Bool { id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : pane.listSays() }
   public func tap() { if let tab = Int(id) { pane.choose(tab) } }
   public func typeText(_ text: String) { pane.typed += text }
   public var value: Any? { id == "pane-box" ? pane.typed : nil }
-  public func snapshot() throws -> XCUIElementSnapshot { pane.snapshot() }
+  public func snapshot() throws -> XCUIElementSnapshot { id == "pane-thread" ? pane.list() : pane.snapshot() }
+  public var debugDescription: String { "what XCTest saw" }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
 }
 @MainActor public struct XCUIElementQuery {
   let id: String
   public func matching(identifier: String) -> XCUIElementQuery { XCUIElementQuery(id: identifier) }
   public var firstMatch: XCUIElement { XCUIElement(id: id) }
+  public var count: Int { 1 }
   public var buttons: XCUIElementQuery { self }
   public func element(boundBy: Int) -> XCUIElement { XCUIElement(id: String(boundBy)) }
 }

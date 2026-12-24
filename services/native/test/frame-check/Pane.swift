@@ -17,6 +17,10 @@ public enum Fault: String {
   case offset
   /// Its conversation isn't drawn.
   case gone
+  /// It has no list, only its message box.
+  case bare
+  /// Its list is outside it.
+  case outside
   /// What was typed is lost.
   case untyped
   /// It is made again, though its place and what was typed are put back.
@@ -157,7 +161,7 @@ public enum Fault: String {
     scroll(to: after.height - box.height - (place - 12) + (fault == .adrift ? 160 : 0))
   }
 
-  func snapshot() -> XCUIElementSnapshot {
+  func list() -> XCUIElementSnapshot {
     let box = box, top = top
     var texts: [XCUIElementSnapshot] = []
     for row in laidOut().rows {
@@ -169,8 +173,13 @@ public enum Fault: String {
         texts.append(Node(elementType: .staticText, label: piece.text, frame: frame))
       }
     }
-    let list = Node(elementType: .scrollView, frame: box, children: [Node(elementType: .other, frame: box, children: texts)])
-    return Node(elementType: .other, frame: box, children: [Node(elementType: .staticText, label: "Orchestrator", frame: .zero), list])
+    return Node(elementType: .other, identifier: "pane-thread", frame: box, children: [Node(elementType: .other, frame: box, children: texts)])
+  }
+
+  func snapshot() -> XCUIElementSnapshot {
+    let message = Node(elementType: .textView, identifier: "pane-box", label: "Message the orchestrator", frame: CGRect(x: box.minX, y: box.maxY - 50, width: box.width, height: 50))
+    let at = fault == .outside ? box.offsetBy(dx: 0, dy: 62) : box
+    return Node(elementType: .other, identifier: "g-pane", frame: at, children: fault == .bare ? [message] : [list(), message])
   }
 }
 

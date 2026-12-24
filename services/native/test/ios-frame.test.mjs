@@ -68,12 +68,18 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['over', all.slice(0, 2), /tab 1, and the pane is still over it/],
       ['many', all.slice(2), /600 rows at once, more than 120/],
       ['redraws', all.slice(2), /one ticket's change drew 1 to 88 rows/],
+      ['bare', all.slice(0, 2), /no thread in the pane: 1 with that name, the first has 1 elements in it: .*'pane-box' "Message the orchestrator"/],
+      ['outside', all.slice(0, 2), /the thread is at .*, not in the pane: /],
     ]) {
       const { status, stdout, stderr } = spawnSync(script, ['parts', 'phone', tests, join(scratch, fault)], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
       const log = readFileSync(join(scratch, fault, 'parts.log'), 'utf8')
       assert.equal(status, failing.length ? 1 : 0, `${fault}: ${stdout}${stderr}${log}`)
       for (const name of all) assert.equal(log.includes(`${name}]' passed`), !failing.includes(name), `${fault}, ${name}: ${log}`)
       assert.match(log, words, fault)
+      // What fails keeps the screen, and the run's own log says where.
+      const kept = readdirSync(join(scratch, fault)).filter(file => file.startsWith('failed-')).sort()
+      assert.deepEqual(kept, failing.flatMap(name => [`failed-${name}.png`, `failed-${name}.txt`]).sort(), `${fault}: ${stdout}`)
+      for (const name of failing) assert.match(stdout, new RegExp(`^kept .*/failed-${name}\\.png and \\.txt$`, 'm'))
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
@@ -93,9 +99,9 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
       const { status, stdout, stderr } = spawnSync(script, ['shoot', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
       const files = readdirSync(out)
       // Taken first, so a failed check loses none.
-      assert.deepEqual(files.filter(name => name.endsWith('.png')).sort(), SIZES.flatMap(size => ['', '-landscape'].flatMap(side =>
+      assert.deepEqual(files.filter(name => /^ios-.*\.png$/.test(name)).sort(), SIZES.flatMap(size => ['', '-landscape'].flatMap(side =>
         ['needs', 'board', 'orchestrator'].flatMap(screen => ['light', 'dark'].map(look => `ios-${size}${side}-${screen}-${look}.png`)))).sort(), stdout + stderr)
-      for (const name of files.filter(name => name.endsWith('.png'))) {
+      for (const name of files.filter(name => /^ios-.*\.png$/.test(name))) {
         const [wide, tall] = readFileSync(join(out, name), 'utf8').split(' ').map(Number)
         assert.equal(wide > tall, name.includes('-landscape-'), `${name} is ${wide} by ${tall}`)
       }
@@ -109,7 +115,7 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
       const { status, stdout } = spawnSync(script, ['shoot', 'App.app', tests, out, 'duo'], { env: { ...env, FC_PANE: 'none', FC_STUCK: '1' }, encoding: 'utf8' })
       assert.equal(status, 1)
       assert.match(stdout, /duo: 6 of 12 pictures, the Simulator did not turn/)
-      assert.equal(readdirSync(out).filter(name => name.endsWith('.png')).length, 6)
+      assert.equal(readdirSync(out).filter(name => /^ios-.*\.png$/.test(name)).length, 6)
       assert.match(readFileSync(join(out, 'duo-turning.log'), 'utf8'), /error: .*the app did not turn/)
     }
 

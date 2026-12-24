@@ -4,6 +4,7 @@ import XCTest
 @main struct Run {
   @MainActor static func main() throws {
     let tests = FrameTests(), name = CommandLine.arguments[1]
+    afterFailure = { tests.keepFailure() }
     switch name {
     case "testPictures": try tests.testPictures()
     case "testTurningKeepsThePlace": try tests.testTurningKeepsThePlace()

@@ -1,0 +1,62 @@
+/// A stand-in for react-native-screens' tabs and SafeAreaView, under React
+/// Navigation's own tab router (ov-2120, ov-2121). On Android it keeps the two
+/// rules of TabsContainer.kt (4.31.0) that a tab bar whose tabs change runs into:
+///
+/// - Any change of the tabs looks up the selected one, and throws when it is
+///   not there. In the app that is a crash.
+/// - Only the tabs there at the start are given to Android's FragmentManager, so
+///   one added later shows nothing when it is chosen.
+///
+/// It draws a bar as tall as `BAR`, or none where the options hide it. iOS's bar
+/// is over the page, and counted in its safe area.
+///
+/// SafeAreaView leaves the edges as a margin of its own, on both systems
+/// (RNSSafeAreaViewShadowNode.cpp): what is inside it is at 0, 0 of it.
+
+import { createNavigatorFactory, TabRouter, useNavigationBuilder } from '@react-navigation/native'
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Pressable, Text, View, type ViewProps } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+
+import { os } from './platform'
+
+const IOS = os === 'ios'
+const BAR = IOS ? 83 : 128
+const Edges = createContext({ top: 0, right: 0, bottom: 0, left: 0 })
+
+export function SafeAreaView({ edges: _, style, ...props }: ViewProps & { edges: object }): ReactNode {
+  const { top, right, bottom, left } = useContext(Edges)
+  return <View {...props} style={[{ flex: 1 }, style, { marginTop: top, marginRight: right, marginBottom: bottom, marginLeft: left }]} />
+}
+
+function Tabs({ children, screenOptions, screenListeners, initialRouteName }: any): ReactNode {
+  const { state, descriptors, navigation, render } = useNavigationBuilder(TabRouter, { children, screenOptions, screenListeners, initialRouteName } as any) as any
+  const chosen: string = state.routes[state.index].key
+  const keys: string[] = state.routes.map((route: { key: string }) => route.key)
+  const first = useRef(keys).current
+  const selected = useRef(chosen)
+  useLayoutEffect(() => {
+    if (!IOS && !keys.includes(selected.current)) throw new Error('[RNScreens] No selected tab present')
+    selected.current = chosen
+  }, [keys.join(), chosen])
+  const { options } = descriptors[chosen]
+  const insets = useSafeAreaInsets()
+  const edges = { ...insets, bottom: IOS ? BAR : 0 }
+  return render(
+    <Edges.Provider value={edges}><View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>
+        {state.routes.map(({ key, name }: { key: string; name: string }) => (
+          <View key={key} testID={`tab-${name}`} style={key === chosen && (IOS || first.includes(key)) ? { flex: 1 } : { display: 'none' }}>{descriptors[key].render()}</View>
+        ))}
+      </View>
+      {options.tabBarStyle?.display !== 'none' && (
+        <View testID="system-bar" style={[{ height: BAR, flexDirection: 'row' }, IOS && { position: 'absolute', left: 0, right: 0, bottom: 0 }]}>
+          {state.routes.map(({ key, name }: { key: string; name: string }) => (
+            <Pressable key={key} testID={`bar-${name}`} onPress={() => { navigation.emit({ type: 'tabPress', target: key }); navigation.navigate(name) }}><Text>{descriptors[key].options.title}</Text></Pressable>
+          ))}
+        </View>
+      )}
+    </View></Edges.Provider>,
+  )
+}
+export const createNativeBottomTabNavigator = createNavigatorFactory(Tabs as any) as any

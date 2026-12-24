@@ -122,6 +122,9 @@ jobs:
     name: iOS Simulator build and smoke test
     needs: core
     runs-on: xcode-27
+    # Whether the app and the UI test are there for ios-frame, whatever fails after them.
+    outputs:
+      packed: ${{ steps.packed.outcome }}
     # A test build (test-build.js, ov-2044): the device checks are in no other.
     env:
       FC_TEST_BUILD: '1'
@@ -234,6 +237,7 @@ jobs:
           cp -R "$RUNNER_TEMP/frame-tests/Build/Products" "$RUNNER_TEMP/pack/tests/Build/Products"
           tar -czf "$RUNNER_TEMP/ios-frame.tar.gz" -C "$RUNNER_TEMP/pack" .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: packed
         if: inputs.shell_shots
         with:
           name: ios-frame
@@ -275,7 +279,8 @@ jobs:
   # this workflow has one Mac.
   ios-frame:
     name: The frame's screenshots
-    if: inputs.shell_shots
+    # Also when the Simulator job failed after its smoke test, as the native tab bar's check may: the run stays red (ov-2121).
+    if: ${{ !cancelled() && inputs.shell_shots && needs.ios-simulator.outputs.packed == 'success' }}
     needs: ios-simulator
     runs-on: xcode-27
     timeout-minutes: 50
