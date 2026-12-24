@@ -157,6 +157,9 @@ fn holds(wanted: &Wanted, bound: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `CLOUDFLARE_API_TOKEN` and every other by that name, and the older `CF_API_*` ones.
+pub(crate) fn names_a_cloudflare_login(key: &str) -> bool { key.starts_with("CLOUDFLARE_") || key.starts_with("CF_API_") }
+
 /// Check, then become the command. Only an error returns.
 pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::io::Error {
     use std::os::unix::process::CommandExt;
@@ -174,7 +177,10 @@ pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::i
             unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC); }
         }
     }
-    std::process::Command::new(&command[0]).args(&command[1..]).exec()
+    // Whatever environment this was started with: a pane's is its tmux server's too.
+    let mut next = std::process::Command::new(&command[0]);
+    for (key, _) in std::env::vars_os() { if key.to_str().is_some_and(names_a_cloudflare_login) { next.env_remove(key); } }
+    next.args(&command[1..]).exec()
 }
 
 #[cfg(test)]

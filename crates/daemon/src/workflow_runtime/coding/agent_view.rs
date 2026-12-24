@@ -77,7 +77,7 @@ const MOVED: &[(&str, &str)] = &[("GH_CONFIG_DIR", ""), ("XDG_CONFIG_HOME", "gh"
 /// What names a server of the owner's, or carries a token: never in a step's environment.
 const UNSET: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "GNOME_KEYRING_CONTROL", "DBUS_SESSION_BUS_ADDRESS",
     "XDG_RUNTIME_DIR", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_KEY", "CF_API_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
+    "GITHUB_ENTERPRISE_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
 /// The engine's folder of views, under its root. No step sees it.
 const VIEWS: &str = "views";
 /// Names the runner a view belongs to, so a `farcooler` in it can't start that runner's daemon inside the view.
@@ -311,6 +311,12 @@ impl Exec {
 
         // The daemon's data folder too, which the root is in: its database names the commands the engine runs.
         let base = self.data_root().unwrap_or_else(|| root.clone());
+        // Where wrangler signs in, made before it does: a folder that is there can be hidden from a step that is already
+        // running. It uses `~/.wrangler` only if that is there first.
+        if home.join(".config").is_dir() {
+            use std::os::unix::fs::DirBuilderExt;
+            let _ = std::fs::DirBuilder::new().mode(0o700).create(home.join(".config/.wrangler"));
+        }
         let mut places: Vec<(PathBuf, Sees)> = vec![(base.clone(), Sees::ReadOnly), (root.clone(), Sees::ReadOnly), (views.clone(), Sees::Empty)];
         let kept = if base == root { Vec::new() } else { kept_from_steps(&base) };
         places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
@@ -353,6 +359,7 @@ impl Exec {
         }
 
         for key in UNSET { environment.remove(*key); }
+        environment.retain(|key, _| !crate::view_check::names_a_cloudflare_login(key));
         if environment.get("GH_TOKEN").is_some_and(|token| token != super::agent_github::NO_TOKEN) { environment.remove("GH_TOKEN"); }
         environment.insert(VIEW_ENV.into(), root.parent().unwrap_or(&root).to_string_lossy().into_owned());
         // The owner's signing key is out of sight, so a commit that had to be signed with it would fail.

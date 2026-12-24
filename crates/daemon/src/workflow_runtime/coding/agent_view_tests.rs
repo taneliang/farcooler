@@ -316,6 +316,42 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     drop(listener);
 }
 
+/// The owner may sign in to Cloudflare at any time: before a step or during one, by file or by variable.
+#[tokio::test]
+async fn a_wrangler_login_made_after_the_runner_started_is_hidden_from_a_step() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(home.join(".config")).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let owner = environment(&home);
+    let mut agent = owner.clone();
+    agent.insert("CLOUDFLARE_ACCOUNT_ID".into(), LOGIN.into());
+    let first = runtime.agent_view(Step { id: "first", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    assert!(!agent.contains_key("CLOUDFLARE_ACCOUNT_ID"));
+    // What the process it starts from has, a pane's tmux server say.
+    agent.insert("CLOUDFLARE_API_TOKEN".into(), LOGIN.into());
+    let read = "cat ~/.config/.wrangler/config/default.toml ~/.wrangler/config/default.toml; env; echo looked";
+    // The step is running when the owner signs in.
+    let running = Process::new("/bin/sh").args(["-c", "exec \"$@\"", "sh"]).args(first.wrap(&sh(&format!("touch ./up; while [ ! -e ./signed-in ]; do sleep 0.05; done; {read}"))))
+        .current_dir(&tree).env_clear().envs(&agent).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    for _ in 0..200 { if tree.join("up").exists() { break; } std::thread::sleep(Duration::from_millis(50)); }
+    let login = home.join(".config/.wrangler/config/default.toml");
+    std::fs::create_dir_all(login.parent().unwrap()).unwrap();
+    std::fs::write(&login, format!("oauth_token = \"{LOGIN}\"\n")).unwrap();
+    std::fs::write(tree.join("signed-in"), "").unwrap();
+    let during = said(&running.wait_with_output().unwrap());
+    assert!(said(&run(&sh(read), &tree, &owner)).contains(LOGIN), "outside, it is there to read");
+    assert!(during.contains("looked") && !during.contains(LOGIN), "{during}");
+    // The next step, with a login in wrangler's older folder too.
+    std::fs::create_dir_all(home.join(".wrangler/config")).unwrap();
+    std::fs::write(home.join(".wrangler/config/default.toml"), LOGIN).unwrap();
+    let next = runtime.agent_view(Step { id: "next", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let after = said(&run(&next.wrap(&sh(read)), &tree, &agent));
+    assert!(after.contains("looked") && !after.contains(LOGIN), "{after}");
+}
+
 /// Were a sign-in mounted back all the same, as a folder flipped fast enough makes bwrap do, the command never starts.
 #[tokio::test]
 async fn a_view_that_shows_a_sign_in_after_all_starts_nothing() {
