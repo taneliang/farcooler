@@ -6,16 +6,16 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CleanupRecord { pub effect: CleanupEffect, pub result: Option<CleanupResult> }
-/// A worktree a ticket's run made, or carried on in, and how that ticket stands on the board now.
+/// A worktree a ticket's run made, tried to make, or carried on in, and how that ticket stands on the board now.
 #[derive(Clone, Debug)]
 pub struct ProvisionedTree {
     pub workspace: String,
+    /// The id of the effect that provisioned it.
+    pub effect: String,
     pub item: String,
     pub restart: Option<String>,
     /// `None` is the run's private tree.
     pub tree: Option<farcooler_workflow::RunTree>,
-    /// The engine saw the step that made it finish.
-    pub settled: bool,
     /// The card's status and when it took it. `None` for a run with no card.
     pub status: Option<(String, i64)>,
 }
@@ -118,22 +118,22 @@ impl Store {
         let rows = stmt.query_map([workspace], |r| r.get::<_, String>(0))?;
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
-    /// Every worktree a run was provisioned with, whatever became of the run. The outbox is never pruned, so this is
-    /// the engine's own record of which worktrees it made.
+    /// Every worktree a run was provisioned with, whatever became of the run. The outbox is never pruned. Which of them
+    /// a run made, and didn't find there, isn't in it.
     pub fn workflow_provisioned_trees(&self) -> Result<Vec<ProvisionedTree>> {
         let conn = self.conn();
         // The LIKE spares parsing the payloads of every other step.
-        let mut stmt = conn.prepare("SELECT o.workspace,o.payload,o.dispatch_state,t.status,t.status_since FROM workflow_outbox o
+        let mut stmt = conn.prepare("SELECT o.workspace,o.payload,t.status,t.status_since FROM workflow_outbox o
             LEFT JOIN workflow_owned_items w ON w.workspace=o.workspace AND w.item=json_extract(o.payload,'$.item')
             LEFT JOIN tasks t ON t.id=w.task_id
             WHERE o.payload LIKE '%\"Provision\"%' AND json_extract(o.payload,'$.kind.Execute')='Provision' ORDER BY o.rowid")?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?,
-            r.get::<_, Option<String>>(3)?, r.get::<_, Option<i64>>(4)?)))?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?, r.get::<_, Option<i64>>(3)?)))?;
         rows.map(|row| {
-            let (workspace, payload, dispatch, status, since) = row?;
+            let (workspace, payload, status, since) = row?;
             let effect: farcooler_workflow::Effect = serde_json::from_str(&payload)?;
-            Ok(ProvisionedTree { workspace, item: effect.item, restart: effect.restart, tree: effect.tree,
-                settled: dispatch == "settled", status: status.zip(since) })
+            Ok(ProvisionedTree { workspace, effect: effect.id, item: effect.item, restart: effect.restart, tree: effect.tree,
+                status: status.zip(since) })
         }).collect()
     }
 

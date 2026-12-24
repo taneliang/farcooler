@@ -22,7 +22,6 @@ use tokio::process::Command;
 
 mod provision_lock;
 mod worktree_metadata;
-pub(crate) mod worktree_removal;
 pub(crate) use provision_lock::{PROVISION_WRITERS, inherit_process_lock, try_process_lock, wait_provision_lock};
 
 /// How long any single git invocation may take before it is killed.
@@ -1361,28 +1360,26 @@ pub async fn mark_forked(worktree: &Path, install_id: &str) {
     mark(worktree, FORKED_MARKER, install_id).await;
 }
 
-/// The marker saying this install's engine made the worktree, for a ticket's run.
-const PROVISIONED_MARKER: &str = "farcooler-provisioned";
+/// The marker an engine's run leaves in the worktree it made: an id the run also keeps in its own record.
+const MADE_MARKER: &str = "farcooler-made";
 
-/// Record that the engine made this checkout. Written by provisioning and by
-/// nothing else, so it tells the engine's worktree from one a person made
-/// later at the same path, on the same branch: git deletes the record it is
-/// in along with the worktree. The engine removes only worktrees that have it
-/// (ov-2108). Best effort: one that could not be marked is kept.
-pub async fn mark_provisioned(worktree: &Path, install_id: &str) {
-    mark(worktree, PROVISIONED_MARKER, install_id).await;
+/// Leave a run's `id` in git's record of the worktree it just made. Git deletes that record with the worktree, so
+/// one made later at the same path, on the same branch, doesn't have it (ov-2108). Best effort: one that could not
+/// be marked is never removed by the engine.
+pub async fn mark_made(worktree: &Path, id: &str) {
+    mark(worktree, MADE_MARKER, id).await;
 }
 
-/// Which install's engine made this checkout, if one did.
-pub async fn provisioned_by(worktree: &Path) -> Option<String> {
-    read_mark(worktree, PROVISIONED_MARKER).await
+/// The id the run that made this worktree left in git's record of it.
+pub async fn made_mark(worktree: &Path) -> Option<String> {
+    read_mark(worktree, MADE_MARKER).await
 }
 
-/// Write `install_id` as the marker `name` in git's record of `worktree`.
-async fn mark(worktree: &Path, name: &str, install_id: &str) {
+/// Write `value` as the marker `name` in git's record of `worktree`.
+async fn mark(worktree: &Path, name: &str, value: &str) {
     match admin_dir(worktree).await {
         Ok(dir) => {
-            if let Err(e) = std::fs::write(dir.join(name), install_id) {
+            if let Err(e) = std::fs::write(dir.join(name), value) {
                 tracing::warn!(error = %e, marker = name, "could not mark a worktree");
             }
         }

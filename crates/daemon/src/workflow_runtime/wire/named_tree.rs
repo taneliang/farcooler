@@ -323,7 +323,8 @@ impl Exec {
     }
 
     /// Make the run's named worktree, record it, and claim it for the board, under the repository's lock.
-    pub(in crate::workflow_runtime) async fn provision_named(&self, workspace: &str, binding: &Binding, tree: &RunTree) -> Result<()> {
+    /// `false` when it was there already, so the run made nothing.
+    pub(in crate::workflow_runtime) async fn provision_named(&self, workspace: &str, binding: &Binding, tree: &RunTree) -> Result<bool> {
         check_base(binding, tree)?;
         let host = self.host.as_ref().ok_or(Error::Refused("this runner can't make a named worktree for a run"))?;
         let board = Uuid::parse_str(workspace).map_err(|_| Error::Refused("invalid workspace"))?;
@@ -343,7 +344,6 @@ impl Exec {
             Err(error) => return Err(unmade(&self.repository(), path, Some(&tree.branch), error, "named worktree provisioning uncertain").await),
         };
         crate::git::mark_owner(path, &host.install_id).await;
-        crate::git::mark_provisioned(path, &host.install_id).await;
         if created.forked { crate::git::mark_forked(path, &host.install_id).await; }
         // The tree is made, so a failure to record or claim it takes it back out (it is clean and at its base),
         // and a retry can name the same tree and branch again.
@@ -355,7 +355,7 @@ impl Exec {
             let _ = crate::git::rollback_worktree(&self.repository(), &tree.branch, path, &tree.base).await;
             return Err(error);
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -431,11 +431,12 @@ impl Exec {
     /// one writer; it is recorded and claimed for the board if it isn't already.
     /// A refusal here comes before anything is changed, so it is said as a sentence and the step fails with it
     /// (ov-1074); only a failure while making the tree is an unknown outcome.
-    pub(in crate::workflow_runtime) async fn provision_adopted(&self, board: Uuid, repository: Uuid, install_id: &str, tree: &RunTree) -> Result<()> {
+    async fn provision_adopted(&self, board: Uuid, repository: Uuid, install_id: &str, tree: &RunTree) -> Result<bool> {
         let path = Path::new(&tree.path);
         let row = self.store.list_worktrees_for_repository(repository).map_err(|_| Error::Refused("adopted worktrees unreadable"))?
             .into_iter().find(|w| same_path(Path::new(&w.worktree_path), path));
-        if path.try_exists()? {
+        let there = path.try_exists()?;
+        if there {
             let head = adapters::git(path, &["symbolic-ref", "HEAD"]).await?;
             if head != format!("refs/heads/{}", tree.branch) { return Err(said("The worktree has moved to another branch. Check out the run's branch there, then start the run again.")); }
             refuse_adopting_changes(path).await?;
@@ -454,7 +455,6 @@ impl Exec {
                 return Err(unmade(&self.repository(), path, None, error, "adopted worktree provisioning uncertain").await);
             }
             crate::git::mark_owner(path, install_id).await;
-            crate::git::mark_provisioned(path, install_id).await;
         }
         let row = match row {
             Some(row) => row,
@@ -465,7 +465,7 @@ impl Exec {
             self.store.claim_worktree(row.id, board, farcooler_store::models::ClaimSource::Explicit)
                 .map_err(|_| Error::Refused("adopted worktree could not be claimed"))?;
         }
-        Ok(())
+        Ok(!there)
     }
 }
 

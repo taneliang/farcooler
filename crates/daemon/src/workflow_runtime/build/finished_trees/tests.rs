@@ -18,7 +18,10 @@ struct Done {
 /// A card on a board, its ticket run to done in a worktree under the folder Far Cooler keeps them in.
 async fn done() -> Done { done_in(true).await }
 
-async fn done_in(named: bool) -> Done {
+async fn done_in(named: bool) -> Done { done_with(named, None).await }
+
+/// `older`: the branch was there before the ticket, and whether a person's worktree for it was too.
+async fn done_with(named: bool, older: Option<bool>) -> Done {
     let (dir, mut runtime) = configured(false, "pass").await;
     let repo = runtime.repository();
     let host = Uuid::now_v7();
@@ -34,7 +37,16 @@ async fn done_in(named: bool) -> Done {
     let resource = Exec::item_resource(&workspace, &key);
     rerun_command(&runtime, &workspace, Command::Enqueue { item: key.clone(), initial_candidate: Some(ticket.pin()), definition: ticket,
         policy_pin: "p".into(), resource: resource.clone(), dependencies: BTreeSet::new() });
-    let named = named.then(|| rerun_tree(&trees.join("finished"), "work", &runtime.base));
+    let mut named = named.then(|| rerun_tree(&trees.join("finished"), "work", &runtime.base));
+    if let (Some(tree), Some(found)) = (&mut named, older) {
+        tree.adopted = true;
+        adapters::git(&repo, &["branch", "work", &runtime.base]).await.unwrap();
+        if found {
+            std::fs::create_dir_all(Path::new(&tree.path).parent().unwrap()).unwrap();
+            crate::git::create_worktree_from_branch(&repo, "work", Path::new(&tree.path)).await.unwrap();
+            runtime.store.create_worktree(repository, "work", &tree.path, false).unwrap();
+        }
+    }
     rerun_command(&runtime, &workspace, Command::Start { start_load: None, item: key.clone(), definition: runtime.configured_definition().unwrap(),
         policy_pin: "p".into(), resource, dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(),
         tree: named.clone().map(Box::new), with: vec![] });
@@ -56,7 +68,6 @@ impl Done {
     }
     /// Sweep as the runner does, as if no sweep had been before it.
     async fn sweep(&self, now_ms: i64) {
-        self.runtime.finish_removals().await;
         let trees = self.runtime.finished_trees(now_ms).await.unwrap();
         assert!(!self.runtime.remove_finished_trees(trees, now_ms, self.runtime.clock.now()).await);
     }
@@ -69,12 +80,9 @@ impl Done {
         assert!(self.why().contains(reason), "{:?}", self.why());
         assert!(self.tree.join("web/node_modules/dep/index.js").exists(), "kept whole");
         assert!(self.is_listed().await);
-        assert!(worktree_removal::leftovers(&self.notes()).unwrap().is_empty());
     }
-    fn notes(&self) -> PathBuf { removal_notes(self.runtime.host.as_ref().unwrap()).unwrap() }
-    async fn take_out(&self) -> Option<worktree_removal::Left> {
-        worktree_removal::take_out(&self.notes(), self.repository, &self.runtime.repository(), &self.tree, true).await.unwrap()
-    }
+    async fn git(&self, args: &[&str]) { adapters::git(&self.runtime.repository(), args).await.unwrap(); }
+    fn path(&self) -> &str { self.tree.to_str().unwrap() }
     async fn is_listed(&self) -> bool {
         crate::git::list_worktrees(&self.runtime.repository()).await.unwrap().iter().any(|listed| Path::new(&listed.path) == self.tree)
     }
@@ -152,73 +160,122 @@ async fn one_whose_commits_no_branch_holds_is_kept() {
 async fn a_ticket_reopened_before_the_day_is_up_keeps_its_worktree() {
     let done = done().await;
     let due = done.a_day_later(0);
+    let listed = done.runtime.finished_trees(due).await.unwrap().remove(0);
     rerun_command(&done.runtime, &done.workspace, Command::Reopen { item: done.key.clone(), definition: Definition::ticket(),
         policy_pin: "p".into(), resource: Exec::item_resource(&done.workspace, &done.key) });
     assert_ne!(done.runtime.store.get_task(done.card).unwrap().status, TaskStatus::Done);
     done.sweep(due + KEPT_FOR_MS).await;
     assert!(done.tree.join("web/node_modules/dep/index.js").exists() && done.is_listed().await);
     // Reopened after the sweep listed it, but before it was removed.
-    let listed = Finished { path: done.tree.clone(), workspace: done.workspace.clone(), items: [done.key.clone()].into(),
-        branches: ["work".to_string()].into(), named: true };
     let why = done.runtime.remove_finished_tree(&listed, due + KEPT_FOR_MS).await.unwrap_err();
     assert!(why.contains("reopened"), "{why}");
     assert!(done.tree.join("web/node_modules/dep/index.js").exists() && done.is_listed().await);
 }
 
+const NO_RECORD: &str = "the engine has no record of making this folder";
+
 #[tokio::test]
-async fn a_worktree_the_engine_did_not_make_is_never_looked_at() {
+async fn a_persons_worktree_at_the_same_path_and_branch_is_kept_every_time_the_engine_looks() {
     let done = done().await;
     let other = done.tree.with_file_name("by-hand");
-    adapters::git(&done.runtime.repository(), &["worktree", "add", "-q", "-b", "by-hand", other.to_str().unwrap()]).await.unwrap();
-    // The engine's was replaced by one a person made at the same path, on the same branch.
-    adapters::git(&done.runtime.repository(), &["worktree", "remove", "--force", done.tree.to_str().unwrap()]).await.unwrap();
-    adapters::git(&done.runtime.repository(), &["worktree", "add", "-q", done.tree.to_str().unwrap(), "work"]).await.unwrap();
-    done.sweep(done.a_day_later(0)).await;
-    assert!(other.join(".git").exists() && done.tree.join(".git").exists());
-    assert!(done.why().contains("isn't marked as made by this runner's engine"), "{}", done.why());
-}
-
-/// `Service::adopt_branch` puts the worktree where the engine's was, on its branch, with this install's owner mark.
-#[tokio::test]
-async fn a_worktree_a_person_opens_again_in_the_app_is_kept_every_time_the_engine_looks() {
-    let done = done().await;
-    done.sweep(done.a_day_later(0)).await;
-    assert!(!done.tree.exists(), "{}", done.why());
+    done.git(&["worktree", "add", "-q", "-b", "by-hand", other.to_str().unwrap()]).await;
+    done.git(&["worktree", "remove", "--force", done.path()]).await;
+    // What `Service::adopt_branch` does: this install's owner mark, where the engine's worktree was.
     crate::git::create_worktree_from_branch(&done.runtime.repository(), "work", &done.tree).await.unwrap();
     crate::git::mark_owner(&done.tree, "test").await;
-    for hour in 1..3 {
+    for hour in 0..3 {
         done.runtime.finished_trees.0.lock().unwrap().kept.clear();
         done.sweep(done.a_day_later(hour * 3_600_000)).await;
-        assert!(done.tree.join(".git").exists() && done.is_listed().await);
-        assert!(done.why().contains("isn't marked as made by this runner's engine"), "{}", done.why());
+        assert!(done.tree.join(".git").exists() && done.is_listed().await && other.join(".git").exists());
+        assert!(done.why().contains(NO_RECORD), "{}", done.why());
     }
 }
 
-/// One made before the mark was written has only the owner mark, or, a private one, none.
+/// Git still lists the engine's worktree there, as nothing has pruned it.
 #[tokio::test]
-async fn a_worktree_older_than_the_mark_is_kept_and_named() {
+async fn a_separate_clone_at_the_path_is_kept() {
+    for separate in [false, true] {
+        let done = done().await;
+        std::fs::remove_dir_all(&done.tree).unwrap();
+        let (repo, elsewhere) = (done.runtime.repository(), done._dir.path().join("elsewhere"));
+        let mut args = vec!["clone", "-q", "-b", "work"];
+        // Its `.git` is then a file, as a worktree's is.
+        if separate { args.extend(["--separate-git-dir", elsewhere.to_str().unwrap()]); }
+        args.extend([repo.to_str().unwrap(), done.path()]);
+        // The daemon's own git may not clone.
+        assert!(std::process::Command::new("/usr/bin/git").args(&args).status().unwrap().success());
+        assert!(done.is_listed().await);
+        done.sweep(done.a_day_later(0)).await;
+        assert!(done.why().contains(if separate { NO_RECORD } else { "a repository of its own" }), "{}", done.why());
+        assert!(done.tree.join(".git").exists() && done.commit().await.len() == 40);
+    }
+}
+
+/// The path, the branch and git's mark all match, and the folder isn't the one the run made.
+#[tokio::test]
+async fn a_copy_of_the_worktree_in_its_place_is_kept() {
+    let done = done().await;
+    let first = done.tree.with_file_name("first");
+    std::fs::rename(&done.tree, &first).unwrap();
+    std::fs::create_dir(&done.tree).unwrap();
+    for entry in std::fs::read_dir(&first).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::rename(entry.path(), done.tree.join(entry.file_name())).unwrap();
+    }
+    done.is_kept(NO_RECORD).await;
+}
+
+#[tokio::test]
+async fn one_the_engine_has_no_record_of_making_is_kept_and_named() {
     for named in [true, false] {
         let done = done_in(named).await;
-        let record = adapters::git(&done.tree, &["rev-parse", "--absolute-git-dir"]).await.unwrap();
-        std::fs::remove_file(Path::new(&record).join("farcooler-provisioned")).unwrap();
-        done.is_kept("older than the mark").await;
+        let mut records = 0;
+        for entry in std::fs::read_dir(done.runtime.root.join("receipts")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.to_str().unwrap().ends_with(".made.json") { std::fs::remove_file(path).unwrap(); records += 1; }
+        }
+        assert_eq!(records, 1);
+        done.is_kept(NO_RECORD).await;
     }
 }
 
-/// A run on a branch that was there before: the engine makes its worktree, or carries on in a person's.
+/// A run on a branch that was there before: the engine makes its worktree, which goes like any other, or carries on
+/// in a person's, which stays.
 #[tokio::test]
-async fn a_run_marks_the_worktree_it_makes_on_an_older_branch_and_never_one_it_finds() {
+async fn a_worktree_made_on_an_older_branch_goes_and_one_a_run_found_there_stays() {
+    for found in [false, true] {
+        let done = done_with(true, Some(found)).await;
+        if found {
+            done.is_kept(NO_RECORD).await;
+        } else {
+            done.sweep(done.a_day_later(0)).await;
+            assert!(!done.tree.exists() && !done.is_listed().await, "{}", done.why());
+            done.git(&["rev-parse", "--verify", "refs/heads/work"]).await;
+        }
+    }
+}
+
+/// The engine asks without `--force`, so git's own refusal holds, whatever the engine's checks made of it.
+#[tokio::test]
+async fn what_git_refuses_to_remove_is_kept_whole_and_gits_reason_is_logged() {
     let done = done().await;
-    let board = Uuid::parse_str(&done.workspace).unwrap();
-    let mut tree = rerun_tree(done.tree.parent().unwrap(), "work", &done.runtime.base);
-    tree.adopted = true;
-    done.sweep(done.a_day_later(0)).await;
-    done.runtime.provision_adopted(board, done.repository, "test", &tree).await.unwrap();
-    assert_eq!(crate::git::provisioned_by(&done.tree).await.as_deref(), Some("test"));
-    adapters::git(&done.runtime.repository(), &["worktree", "remove", done.tree.to_str().unwrap()]).await.unwrap();
-    crate::git::create_worktree_from_branch(&done.runtime.repository(), "work", &done.tree).await.unwrap();
-    done.runtime.provision_adopted(board, done.repository, "test", &tree).await.unwrap();
-    assert_eq!(crate::git::provisioned_by(&done.tree).await, None);
+    // Git won't remove a worktree with a submodule checked out, and nothing before it asks about one.
+    let record = adapters::git(&done.tree, &["rev-parse", "--absolute-git-dir"]).await.unwrap();
+    std::fs::create_dir_all(Path::new(&record).join("modules/dep")).unwrap();
+    done.is_kept("git refused to remove it: fatal: working trees containing submodules").await;
+}
+
+/// Git would stop partway at it.
+#[tokio::test]
+async fn one_with_files_the_runner_cant_delete_is_kept_whole() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() { return; }
+    let done = done().await;
+    let held = done.tree.join("web/node_modules/dep");
+    let mode = |mode| std::fs::set_permissions(&held, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    done.is_kept("can't delete what is in").await;
+    mode(0o700);
 }
 
 /// ov-1965's: an older removal lost `.git`. Nothing can say what the rest is, so it stays, and the log says so.
@@ -232,69 +289,6 @@ async fn one_an_older_removal_left_without_its_git_file_is_kept_and_named() {
 }
 
 #[tokio::test]
-async fn a_removal_a_restart_cut_short_is_finished_by_the_next_sweep() {
-    let done = done().await;
-    let left = done.take_out().await.unwrap();
-    std::fs::remove_file(left.moved.join(".git")).unwrap();
-    done.sweep(0).await;
-    assert!(!left.moved.exists() && !done.tree.exists());
-}
-
-/// The sweep lists a folder that a person's removal has just renamed. It waits for that removal to let the repository
-/// go, then finds the note gone or the files left to delete, and never puts the folder back.
-#[tokio::test]
-async fn a_sweep_during_a_removal_leaves_nothing_at_the_worktrees_path() {
-    let done = done().await;
-    for folder in 0..40 {
-        let folder = done.tree.join(format!("web/node_modules/dep/{folder}"));
-        std::fs::create_dir(&folder).unwrap();
-        for file in 0..20 { std::fs::write(folder.join(file.to_string()), "x").unwrap(); }
-    }
-    let lock = done.runtime.host.as_ref().unwrap().lock(done.repository);
-    let held = lock.lock_owned().await;
-    let removal = async {
-        let left = done.take_out().await.unwrap();
-        // Still held, as it is while git answers: the sweep has the note by now.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(left.moved.join("web/node_modules/dep/index.js").exists(), "the sweep waits");
-        drop(held);
-        worktree_removal::delete(left).await.unwrap();
-    };
-    let sweep = async {
-        while worktree_removal::leftovers(&done.notes()).unwrap().is_empty() { tokio::time::sleep(Duration::from_millis(1)).await; }
-        done.runtime.finish_removals().await;
-    };
-    tokio::join!(removal, sweep);
-    assert!(!done.tree.exists() && !done.is_listed().await);
-    assert_eq!(std::fs::read_dir(done.tree.parent().unwrap()).unwrap().count(), 0);
-    assert!(worktree_removal::leftovers(&done.notes()).unwrap().is_empty());
-}
-
-/// A delete that fails is tried again by every later sweep, wherever the worktree was.
-#[tokio::test]
-async fn a_failed_delete_is_kept_in_mind_until_it_works() {
-    use std::os::unix::fs::PermissionsExt;
-    if rustix::process::geteuid().is_root() { return; }
-    let done = done().await;
-    // One a person made by hand, outside every folder Far Cooler makes worktrees in.
-    let (repo, outside) = (done.runtime.repository(), done._dir.path().canonicalize().unwrap().join("by-hand"));
-    adapters::git(&repo, &["worktree", "add", "-q", "-b", "by-hand", outside.to_str().unwrap()]).await.unwrap();
-    std::fs::create_dir(outside.join("held")).unwrap();
-    std::fs::write(outside.join("held/file"), "x").unwrap();
-    let left = worktree_removal::take_out(&done.notes(), done.repository, &repo, &outside, true).await.unwrap().unwrap();
-    let held = left.moved.join("held");
-    let mode = |mode| std::fs::set_permissions(&held, std::fs::Permissions::from_mode(mode)).unwrap();
-    mode(0o500);
-    assert!(worktree_removal::delete(left.clone()).await.unwrap_err().contains("partly deleted"));
-    done.sweep(0).await;
-    assert!(held.join("file").exists() && !outside.exists());
-    mode(0o700);
-    done.sweep(0).await;
-    assert!(!left.moved.exists());
-    assert!(worktree_removal::leftovers(&done.notes()).unwrap().is_empty());
-}
-
-#[tokio::test]
 async fn the_runner_looks_once_an_hour_and_a_fixture_never_does() {
     let mut done = done().await;
     assert!(done.runtime.sweep_finished_trees(done.a_day_later(0)).await.is_none());
@@ -305,4 +299,24 @@ async fn the_runner_looks_once_an_hour_and_a_fixture_never_does() {
     assert!(wait > CLEANUP_MAINTENANCE_INTERVAL - Duration::from_secs(60) && wait <= CLEANUP_MAINTENANCE_INTERVAL, "{wait:?}");
     assert_eq!(done.runtime.sweep_finished_trees(done.a_day_later(0)).await, Some(next));
     assert!(done.tree.exists(), "the hour isn't up");
+}
+
+#[test]
+fn only_a_folder_with_something_that_cant_be_deleted_is_undeletable() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() { return; }
+    let dir = tempfile::tempdir().unwrap();
+    let held = dir.path().join("a/held");
+    std::fs::create_dir_all(&held).unwrap();
+    let mode = |mode| std::fs::set_permissions(&held, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    assert_eq!(undeletable(dir.path()).unwrap(), None, "an empty one goes");
+    mode(0o700);
+    std::fs::write(held.join("file"), "x").unwrap();
+    assert_eq!(undeletable(dir.path()).unwrap(), None);
+    for refused in [0o500, 0o300] {
+        mode(refused);
+        assert_eq!(undeletable(dir.path()).unwrap().as_ref(), Some(&held));
+    }
+    mode(0o700);
 }

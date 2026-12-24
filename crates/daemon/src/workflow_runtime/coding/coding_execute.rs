@@ -710,7 +710,9 @@ impl Exec {
                     Err(Error::Domain(refused)) => {
                         return Ok(Some(refused.to_string()));
                     }
-                    other => other?,
+                    Ok(false) => {}
+                    Ok(true) => self.note_made(workspace, &binding.effect, tree).await,
+                    Err(error) => return Err(error),
                 },
                 None => {
                     let branch = adapters::private_branch(workspace, &binding.effect);
@@ -722,7 +724,7 @@ impl Exec {
                             uncertain => Err(uncertain),
                         };
                     }
-                    if let Some(host) = &self.host { crate::git::mark_provisioned(tree, &host.install_id).await; }
+                    self.note_made(workspace, &binding.effect, tree).await;
                 }
             }
         }

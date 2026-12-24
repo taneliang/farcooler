@@ -70,15 +70,15 @@ it may already have removed part of the output.
 A day after a ticket is done, the engine removes the worktree it made for it. The branch and its commits stay.
 The worktree is kept whole if it has uncommitted changes, an ignored file nothing would make again, a terminal
 or a process in it, or no branch checked out, or if another ticket that used it isn't finished. The runner's log
-names each one kept and why. The engine looks again every hour and never forces a removal. A reopened ticket
-starts its day over. Worktrees made by hand or by a person in the app are never touched, even where the engine's
-was and on the same branch: the engine marks each one it makes in git's record of that worktree, and removes only
-those. One the engine made before it wrote that mark is kept and named in the log; remove it in the app.
+names each one kept and why. The engine looks again every hour. A reopened ticket starts its day over.
 
-Removing a worktree, by the engine or in the app, first notes it in the runner's `removing/` folder. It then renames
-the worktree's folder to `.farcooler-removing-…` beside it, takes it off git's list and deletes the files. If the
-runner stops partway or a delete fails, the engine tries again within the hour until the files are gone, wherever the
-worktree was. A worktree with a folder the runner may not delete from is refused before anything is changed.
+Only a folder a run made is removed. The run writes a record as it makes one, with the folder's path and inode and an
+id that is also in git's record of the worktree, and all three must match. A person's worktree or clone is therefore
+kept, even where the engine's was and on the same branch. So is one the engine made before it wrote such records;
+remove that in the app.
+
+Git does the removing, with `git worktree remove` and no `--force`, and what it refuses is kept whole. If the runner
+stops while git is deleting, part of the folder can be left. The log names it from then on, and a person can delete it.
 
 ## What needs you
 

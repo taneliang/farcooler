@@ -3247,19 +3247,6 @@ impl Service {
             return Err(DomainError::TmuxUnavailable);
         }
 
-        // Asked before anything is closed: a removal that would stop partway, at a folder this user may not delete from,
-        // changes nothing and says which folder (ov-2108).
-        let tree = PathBuf::from(&ws.worktree_path);
-        let held = tokio::task::spawn_blocking(move || git::worktree_removal::undeletable(&tree)).await
-            .map_err(|_| DomainError::OperationFailed)?
-            .map_err(|error| {
-                tracing::warn!(path = %ws.worktree_path, %error, "could not check that a worktree can be deleted");
-                DomainError::OperationFailed
-            })?;
-        if let Some(folder) = held {
-            return Err(DomainError::refused(format!("Far Cooler doesn't have permission to delete the files in {}.", folder.display())));
-        }
-
         // Closing what is running here is part of removing it, not a reason to
         // refuse. This used to return `RunningProcesses`, which meant a client
         // told the user to go and stop four terminals by hand — the thing they
@@ -3301,19 +3288,15 @@ impl Service {
 
         let dest = PathBuf::from(&ws.worktree_path);
 
-        let notes = git::worktree_removal::notes_dir(&self.root);
-        let left = git::worktree_removal::take_out(&notes, repo.id, &repo_path, &dest, true).await.map_err(|why| {
-            tracing::warn!(path = %dest.display(), %why, "worktree remove failed; the worktree is kept whole");
-            DomainError::OperationFailed
-        })?;
-        // Off git's list and renamed, so what is left is only slow, and nobody waits for it. It is noted
-        // until its last file is deleted, and the engine's sweep finishes one that fails or is cut short (ov-2108).
-        if let Some(left) = left {
-            tokio::spawn(async move {
-                if let Err(why) = git::worktree_removal::delete(left).await {
-                    tracing::warn!(%why, "a removed worktree's files are not all deleted; trying again within the hour");
-                }
-            });
+        let out = git::git(
+            &repo_path,
+            &["worktree", "remove", "--force", &dest.to_string_lossy()],
+        )
+        .await?;
+
+        if !out.ok {
+            tracing::warn!(stderr = %out.stderr, "worktree remove failed");
+            return Err(DomainError::OperationFailed);
         }
 
         // The worktree row goes with the directory; the BRANCH stays.
