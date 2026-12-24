@@ -26,7 +26,7 @@ type Props<K extends keyof TicketKit> = ComponentProps<TicketKit[K]>
 function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode {
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...lines].reverse(), [lines])
-  const { list, measured } = useKeptPlace(newestFirst)
+  const { list, measured } = useKeptPlace(newestFirst, useOnShow())
   const renderItem = useCallback(({ item, index }: { item: string; index: number }) => (
     <View onLayout={event => measured(item, event)}>{row(newestFirst.length - 1 - index, false)}</View>
   ), [row, measured, newestFirst.length])

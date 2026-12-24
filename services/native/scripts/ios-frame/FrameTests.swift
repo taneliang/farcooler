@@ -51,7 +51,7 @@ final class FrameTests: XCTestCase {
     for side in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
       turn(side)
       // A list that lost its place is among the questions again, where there is no row to read.
-      let now = try XCTUnwrap(try read(), "turned to \(side.rawValue): the conversation is gone, was \(place)")
+      let now = try readAgain("turned to \(side.rawValue)", place)
       print("turned to \(side.rawValue): \(now), was \(place)")
       XCTAssertEqual(now.row, place.row, "turned to \(side.rawValue): \(now), was \(place)")
       XCTAssertEqual(now.through, place.through, accuracy: 0.25, "turned to \(side.rawValue)")
@@ -80,14 +80,14 @@ final class FrameTests: XCTestCase {
     for tab in [1, 2] {
       choose(tab)
       choose(0)
-      let now = try XCTUnwrap(try read(), "back from tab \(tab): the conversation is gone, was \(place)")
+      let now = try readAgain("back from tab \(tab)", place)
       print("back from tab \(tab): \(now), was \(place)")
       XCTAssertEqual(now.row, place.row, "back from tab \(tab): \(now), was \(place)")
       XCTAssertEqual(now.through, place.through, accuracy: 0.02, "back from tab \(tab)")
     }
     for side in [UIDeviceOrientation.landscapeLeft, .portrait] {
       turn(side)
-      let now = try XCTUnwrap(try read(), "turned to \(side.rawValue): the conversation is gone, was \(place)")
+      let now = try readAgain("turned to \(side.rawValue)", place)
       XCTAssertEqual(now.row, place.row, "turned to \(side.rawValue): \(now), was \(place)")
     }
   }
@@ -288,6 +288,30 @@ final class FrameTests: XCTestCase {
     step("read the thread")
     let (box, pieces) = try thread()
     return reading(at: box.minY + 12, in: pieces)
+  }
+
+  /// The same, where there has to be a row. A failure says what the thread had instead, then and two seconds later, so a
+  /// list back at its questions, an empty one, and one that was only read too early tell themselves apart (ov-2168).
+  private func readAgain(_ when: String, _ was: Reading) throws -> Reading {
+    step("read the thread")
+    let (box, pieces) = try thread()
+    if let now = reading(at: box.minY + 12, in: pieces) { return now }
+    Thread.sleep(forTimeInterval: 2)
+    step("read the thread")
+    let (laterBox, later) = try thread()
+    let row = reading(at: laterBox.minY + 12, in: later).map(String.init(describing:)) ?? "still none"
+    let made = found("tabs-made")
+    XCTFail("\(when): the conversation is gone, was \(was). \(shown(box, pieces)). Two seconds later: \(row), \(shown(laterBox, later))\(made.exists ? ". The pane: \(made.label)" : "")")
+    return was
+  }
+
+  /// What can be read in the thread's box, from the top, and how far the text in the list reaches above and below it.
+  private func shown(_ box: CGRect, _ pieces: [Piece]) -> String {
+    let texts = pieces.filter { !$0.text.isEmpty && $0.frame.height > 0 }.sorted { $0.frame.minY < $1.frame.minY }
+    let seen = texts.filter { $0.frame.maxY > box.minY && $0.frame.minY < box.maxY }
+    let lines = seen.prefix(12).map { "\"\($0.text.prefix(40))\" at \(Int($0.frame.minY))" }.joined(separator: "; ")
+    let reach = texts.isEmpty ? "" : ", from \(Int(texts[0].frame.minY)) to \(Int(texts.map { $0.frame.maxY }.max() ?? 0))"
+    return "The thread at \(box) \(atNewest(box, pieces) ? "is at its newest line" : "is not at its newest line") and shows \(seen.count) of the \(texts.count) texts in it\(reach): \(lines)"
   }
 
   /// Pulls the thread down, to older lines, and lets go when it is still.

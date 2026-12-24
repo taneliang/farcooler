@@ -2,7 +2,7 @@
 // Android phone turns, and keep its message box out from under the system's bar
 // on a tablet (ov-2120). Those are what native.yml's first run on an emulator
 // found, in ov-2088's check of a tab bar. Each tab keeps its page, what is typed
-// there and how far it is scrolled. On both systems the pane fills the room between the clock and the bar,
+// there and how far it is scrolled, with what React Native doesn't tell a hidden list (ov-2168). On both systems the pane fills the room between the clock and the bar,
 // and the thread in it is drawn (ov-2121). No device here: the frame and the
 // app's own pane run in Chrome, over a stand-in for the system's tabs with that
 // system's rules. What a device does is native.yml's run.
@@ -58,6 +58,14 @@ const TERMINALS = { android: { first: PHONE, ...TERMINAL }, ios: { first: IPHONE
 /// Its ⋯ menu, then Rename, and a notification tapped meanwhile that opens Needs you.
 const RENAME = { asks: true, steps: [{ ticket: WORKED }, { tap: 'ticket-more' }, { pick: 'Rename' }, { go: 'Needs' }, { tap: 'bar-BoardTab' }] }
 const RENAMES = { android: { first: PHONE, ...RENAME }, ios: { first: IPHONE, ...RENAME } }
+/// The app's own pages, each scrolled, left for another tab while agents write, and come back to (ov-2168).
+const PLACES = { places: true, steps: [
+  { list: 'thread', to: 1500 }, { tap: 'bar-NeedsTab' }, { tap: 'bar-Orchestrator' }, { tap: 'bar-NeedsTab' },
+  { list: 'needs', to: 900 }, { tap: 'bar-BoardTab' }, { list: 'board', to: 900 }, { tap: 'bar-LandingsTab' }, { list: 'landings', to: 900 }, { arrives: true },
+  { tap: 'bar-Orchestrator' }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-LandingsTab' },
+  { ticket: WORKED }, { list: 'ticket', to: 300 }, { tap: 'bar-MoreTab' }, { arrives: true }, { tap: 'bar-LandingsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' },
+] }
+const PLACED = { android: { first: PHONE, ...PLACES }, ios: { first: IPHONE, ...PLACES } }
 /// How tall each system's header is there, the clock's strip included, and the docked orchestrator's own under the clock.
 const HEADER = { android: 88, ios: 100 }, HEAD = { android: 64, ios: 44 }
 
@@ -76,7 +84,8 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     return seen.runs
   }
   // Side by side, each in a browser of its own.
-  const [android, ios] = await Promise.all([seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios])])
+  const [android, ios] = await Promise.all([seenOn('android', [PLACED.android, ...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [PLACED.ios, ...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios])])
+  for (const [os, run] of [['ios', ios.shift()], ['android', android.shift()]]) places(t, os, run)
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -172,6 +181,26 @@ function check(t, os, all, runs, tabs, then) {
     })
   })
   then(runs)
+}
+
+/// Each list is where it was scrolled to whenever its tab shows again, whatever was written meanwhile.
+function places(t, os, run) {
+  const left = {}
+  run.forEach(({ died, tab, made, lists }, n) => {
+    const step = PLACES.steps[n - 1]
+    const said = `${os}, places, after ${n ? JSON.stringify(step) : 'the first draw'}: ${tab}, ${JSON.stringify(lists)}`
+    t.diagnostic(said)
+    assert.deepEqual([died, made], [null, 1], said)
+    if (step?.list) {
+      assert.notEqual(lists[step.list], run[n - 1].lists[step.list], `it scrolled: ${said}`)
+      left[step.list] = lists[step.list]
+    }
+    for (const [name, line] of Object.entries(lists)) if (left[name]) assert.equal(line, left[name], said)
+  })
+  assert.deepEqual(Object.keys(left), ['thread', 'needs', 'board', 'landings', 'ticket'])
+  // Each was seen again after it was left.
+  const seen = [[3, 'thread'], [11, 'thread'], [12, 'needs'], [13, 'board'], [14, 'landings'], [19, 'ticket'], [20, 'board'], [21, 'thread']]
+  for (const [n, name] of seen) assert.equal(run[n].lists[name], left[name], `${os}, after step ${n}`)
 }
 
 /// A question is whole once in the window, on the page where its ticket shows, and one answer is filled, whichever

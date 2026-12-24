@@ -59,6 +59,7 @@ The five tabs are Home (the orchestrator), Needs you, Board, Landings and More. 
 | The same test, with an agent writing on a ticket whose tab is hidden | Passes: it is marked read only once the tab is back |
 | The same test, with a ticket's Terminal open behind another tab, and the same terminal opened on a second tab and closed | Passes: only the page on show holds the terminal, over the app's own session code and a stand-in runner |
 | The same test, with Rename open as a notification opens Needs you | Passes: the dialog is only over its own tab |
+| The same test, with the conversation, Needs you, the Board, Landings and a ticket each scrolled, left for another tab while agents write, and come back to (ov-2168) | Passes: each has the same line at the top. The code before ov-2168 fails, as the Simulator did |
 | `test/ticket-pages.test.mjs`: two pages on one terminal, either closed first | Passes: the size, the stream and the right to type go back once, with the second |
 | `test/board-list.test.mjs`: the app's own list in Chrome, with the tabs over its rows and without | Passes: only the group heads stick |
 | `test/system-bars.test.mjs`: what each system is asked for; every tab and header has a name | Passes |

@@ -3,7 +3,7 @@
 /// ov-2072): an agent's Markdown, a question's card, the status glyph, the
 /// message box, and how a list keeps its place as the window turns.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, Linking, Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { Entity, NeedAnswer, Press } from '@farcooler/glacier-core/protocol/messages'
@@ -79,10 +79,14 @@ export const threadPad = { paddingVertical: PAD }
 
 /// The list's place in the thread, held while the rows wrap to a new width: the line at the top of the view stays there.
 /// At the newest line there is nothing to hold, since the list is inverted.
-export function useKeptPlace(lines: readonly string[]) {
+///
+/// `shown` is false while the list is kept behind another tab, and its place is put back as it shows again. The list
+/// can't find that out: a browser gives a hidden one no size, but React Native lays nothing out under `display: none`,
+/// so it hears of no change, and once shown has the size it had (ov-2168).
+export function useKeptPlace(lines: readonly string[], shown: boolean) {
   const ref = useRef<FlatList<string>>(null)
   const heights = useRef(new Map<string, number>()).current
-  const now = useRef({ lines, offset: 0, height: 0, width: 0, hidden: false, place: null as Place | null, holding: null as ReturnType<typeof setTimeout> | null })
+  const now = useRef({ lines, offset: 0, height: 0, width: 0, hidden: false, away: !shown, place: null as Place | null, holding: null as ReturnType<typeof setTimeout> | null })
   now.current.lines = lines
   const settle = useCallback(() => {
     const at = now.current
@@ -95,24 +99,35 @@ export function useKeptPlace(lines: readonly string[]) {
     now.current.holding = null
   }, [])
   useEffect(() => release, [release])
+  const hold = useCallback(() => {
+    release()
+    now.current.holding = setTimeout(() => {
+      settle()
+      now.current.holding = null
+    }, SETTLE_MS)
+    settle()
+  }, [release, settle])
+  // Before it is drawn. Where it scrolls meanwhile, or as it goes and comes, is the system's doing and not the person's.
+  useLayoutEffect(() => {
+    const at = now.current
+    if (shown && at.away && at.place) hold()
+    at.away = !shown
+  }, [shown, hold])
   const onScroll = useCallback(({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const at = now.current
     // A size not heard of yet is a turn under way: this scroll is the list's own, not the person's.
-    if (at.holding || at.hidden || !e.layoutMeasurement.width || Math.abs(e.layoutMeasurement.width - at.width) > 1) return
+    if (at.holding || at.hidden || at.away || !e.layoutMeasurement.width || Math.abs(e.layoutMeasurement.width - at.width) > 1) return
     at.offset = e.contentOffset.y
     at.place = at.offset > 2 ? placeAt(at.lines, heights, at.offset + at.height - PAD) : null
   }, [heights])
   const onLayout = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     const at = now.current
-    // Hidden behind a phone's page: the list may lose its scroll, so the place is put back when it shows again.
+    // A browser's list with no size loses its scroll, so the place is put back when it has one again.
     if (!layout.width || !layout.height) { at.hidden = true; return }
     const turned = at.hidden || (at.width !== 0 && (layout.width !== at.width || layout.height !== at.height))
     Object.assign(at, { width: layout.width, height: layout.height, hidden: false })
-    if (!turned || !at.place) return
-    release()
-    at.holding = setTimeout(() => { at.holding = null }, SETTLE_MS)
-    settle()
-  }, [release, settle])
+    if (turned && at.place) hold()
+  }, [hold])
   const measured = useCallback((line: string, { nativeEvent: { layout } }: LayoutChangeEvent) => {
     if (!layout.height || heights.get(line) === layout.height) return
     heights.set(line, layout.height)

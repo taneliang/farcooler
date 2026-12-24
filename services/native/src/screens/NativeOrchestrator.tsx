@@ -21,6 +21,7 @@
 ///
 /// - Turned, or moved between docked and full screen, the list keeps the line
 ///   at the top of the view there (ov-2025), though every row wraps anew.
+///   Hidden behind a phone's other tabs it keeps it too (ov-2168).
 ///
 /// - Photos and files chosen from the system's pickers wait above the box and
 ///   go with the message (ov-2112); a message can be files alone.
@@ -28,7 +29,7 @@
 /// What it leaves to later tickets: a file's picture (named, with its size),
 /// and the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
 
-import { memo, useCallback, useMemo, type ComponentRef, type ReactNode } from 'react'
+import { memo, useCallback, useContext, useMemo, type ComponentRef, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
@@ -40,6 +41,7 @@ import { draftOf, landingOf, orchestratorTerminal, sameThread, threadView } from
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
+import { PaneShows } from '../shared/Frame'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSpins } from './Connection'
@@ -123,7 +125,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   }), [words, workspace, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])
-  const kept = useKeptPlace(newestFirst)
+  const kept = useKeptPlace(newestFirst, useContext(PaneShows))
   const { measured } = kept
   const renderItem = useCallback(({ item }: { item: string }) => <View onLayout={e => measured(item, e)}><Line line={item} shared={shared} /></View>, [shared, measured])
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])

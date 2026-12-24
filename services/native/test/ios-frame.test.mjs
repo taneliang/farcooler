@@ -63,7 +63,7 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
     const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew']
     for (const [fault, failing, words] of [
       ['none', [], /rows-native: \{/],
-      ['switched', all.slice(0, 1), /error: XCTUnwrap failed - back from tab 1: the conversation is gone/],
+      ['switched', all.slice(0, 1), /error: back from tab 1: the conversation is gone, was row \d.*is at its newest line and shows [1-9]\d* of the \d+ texts in it.*: ".+" at \d+.*Two seconds later: still none.*The pane: made 1/],
       ['forgotten', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - back from tab 2/],
       ['untyped', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - the tabs turned to 3/],
       ['remade', all.slice(1, 2), /error: XCTAssertEqual failed: made 2 is not made 1 - the tabs turned to 3, the pane was made again/],
@@ -322,7 +322,7 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
     for (const [fault, failing, other, words] of [
       ['newest', place, typed, /turned to 3: the conversation is gone, was row/],
       ['adrift', place, typed, /error: XCTAssertEqual failed: .*turned to 3/],
-      ['offset', place, typed, /error: XCT.*turned to 3/],
+      ['offset', place, typed, /error: (?:XCTAssertEqual failed: .*|)turned to 3/],
       ['gone', place, typed, /error: XCTAssertTrue failed - turned to [13], not at the newest line/],
       ['untyped', typed, place, /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - turned to 3/],
     ]) {

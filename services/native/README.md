@@ -85,7 +85,9 @@ Two of them are tried in a test build, on every Native run:
 `test/board-list.test.mjs` needs no device: it scrolls the app's Board list in
 Chrome at a phone's, an Android tablet's and an iPad's heights, and holds it to
 120 rows at once. Nor does `test/tab-frame.test.mjs`: it turns the app's own
-tabs in Chrome, over a stand-in with each system's rules for them (ov-2120).
+tabs in Chrome, over a stand-in with each system's rules for them (ov-2120). A
+list in the orchestrator's pane isn't told when a tab hides it, on either system:
+it asks `PaneShows` (`src/shared/Frame.tsx`, ov-2168).
 `test/system-bars.test.mjs` holds what each system is asked for, and that every
 tab and header has a name.
 

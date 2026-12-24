@@ -45,6 +45,10 @@ const useNativeLayout = (): Layout => {
 /// The window's layout. It changes only at an edge between two, not with each pixel.
 export const useLayout: () => Layout = WEB ? useWebLayout : useNativeLayout
 
+/// Whether what this is drawn in shows: the pane is kept while a phone shows the page, and iOS and Android don't tell a
+/// list in it that it is hidden, by its size or otherwise (screens/thread-parts.tsx's useKeptPlace, ov-2168).
+export const PaneShows = createContext(true)
+
 export interface Room { left: number; top: number; width: number; height: number }
 
 export interface FrameProps {
@@ -103,8 +107,11 @@ export function Frame(props: FrameProps): ReactNode {
           <View {...box(mode === 'hidden' ? boxes.gone : whole && over ? { ...boxes.column, position: 'absolute', top: 0, left: over.left, width: over.width, height: over.top + over.height } : whole ? { ...boxes.column, ...boxes.fill }
             : { ...boxes.column, ...(docked ? { width: (layout.dock ?? 0) + (edges?.pane.grow ?? 0), flexShrink: 0 } : {}), ...(WEB ? {} : line) },
           { c: 'g-pane', role: 'complementary', 'aria-label': words.pane, data: { mode, region: 'pane', sheet: mode === 'overlay' ? 'true' : undefined } })}
+          // Always a view of its own: React Native leaves one out of the system's tree when it can, which `display: none`
+          // stops, so hiding the pane took its list out of the window and put it back in another view (ov-2168).
+          collapsable={WEB ? undefined : false}
           accessibilityLabel={WEB ? undefined : words.pane} pointerEvents={whole && over ? 'box-none' : undefined}>
-            {props.pane}
+            <PaneShows.Provider value={mode !== 'hidden'}>{props.pane}</PaneShows.Provider>
           </View>
         )}
       </View>

@@ -4,7 +4,8 @@
 /// stand-in with Android's or iOS's rules (system-tabs.tsx), and the pages are
 /// plain ones to scroll and type in. A run that `asks` has two tickets with a
 /// question each, on the app's own ticket pages, and a ticket's Terminal is the
-/// app's own too, over a stand-in runner (embedded.tsx). The rest is the app's.
+/// app's own too, over a stand-in runner (embedded.tsx). A run of `places` has the app's own Needs you, Board and
+/// Landings, with rows enough to scroll. The rest is the app's.
 
 import { back, os, runs } from './platform'
 
@@ -18,16 +19,20 @@ import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-a
 import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 import { GlacierContext, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { appLayoutOf, edgesOf, systemEdgesOf, type Insets } from '@farcooler/glacier-core/select/layout'
-import { WORKSPACE } from '../../src/fixture'
+import { ORCHESTRATOR, WORKSPACE } from '../../src/fixture'
 import { readRules } from '../../src/core/terminal-rules'
-import { ticketPages } from '../../src/fixture-ticket'
+import { BUILDER, ticketPages } from '../../src/fixture-ticket'
 import { nativeGlacier } from '../../src/glacier'
 import { fixtureRunner } from '../../src/runner'
 import { AppLayout } from '../../src/shared/Frame'
 import { conversationOf } from '../../src/wiring/pane'
 import { usePlace } from '../../src/wiring/place'
 import { useQuestion } from '../../src/wiring/question'
+import { boardScreen, useBoardTab } from '../../src/wiring/screens/board'
+import { landingsScreen } from '../../src/wiring/screens/landings'
+import { needsScreen, useNeedsClock } from '../../src/wiring/screens/needs'
 import { ticketScreen } from '../../src/wiring/screens/ticket'
+import { useTheme } from '../../src/shared/theme'
 import { Shell } from '../../src/wiring/shell'
 import { Stack, type Screens, type Wired } from '../../src/wiring/stack'
 import type { TabPages } from '../../src/wiring/tabs'
@@ -35,10 +40,31 @@ import { terminalRunner } from './embedded'
 
 interface Size { width: number; height: number; insets: Insets }
 /// `link`: a ticket opened before anything the turn put off has run, as a link opens one.
-type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string }
+type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number } | { arrives: true }
 
-const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
+const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
+
+/// Each list of a run of `places`, by what it is on the page.
+const LISTS = { thread: '[data-testid="pane-thread"]', needs: '[aria-label="Items"]', board: '[data-testid="board-list"]', landings: '[data-testid="landings-list"]', ticket: '[data-testid="ticket-activity"]' }
+type ListName = keyof typeof LISTS
+const many = <T,>(make: (i: number) => T): T[] => Array.from({ length: 60 }, (_, i) => make(i))
+const PLACES = {
+  needs: JSON.stringify({ changes: { need: { put: many(i => ({
+    id: `n${i}`, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: i, key: `ov-${i}`, title: `Need ${i}`, about: 'Decision', body: `Need ${i}`, since: 1, workspace: WORKSPACE, text: `Need ${i}`,
+    counted: true, glyph: 'ask', answers: [],
+  })) } } }),
+  board: JSON.stringify({ changes: { group: { put: [{ id: 'todo', v: 1, title: 'To Do', tab: 'active', tabTitle: 'Active', order: 0 }] }, ticket: { put: many(i => (
+    { id: `b${i}`, v: 1, key: `ov-${i}`, title: `Ticket ${i}`, group: 'todo', since: 1, rank: i, workspace: WORKSPACE, glyph: 'todo', detail: 'To Do' })) } } }),
+  landings: JSON.stringify({ changes: { landingRow: { put: many(i => (
+    { id: `l${i}`, v: 1, workspace: WORKSPACE, group: 'day', groupTitle: 'Today', groupOrder: 1, rank: i, glyph: 'done', detail: 'Landed', key: `ov-${i}`, title: `Landing ${i}`, since: 1, commits: [] })) } } }),
+}
+/// What agents write while another tab shows: a line on each list, at its start, where it would push the others.
+const arrive = (): void => {
+  runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: [{ id: 'late', v: 1, thread: ORCHESTRATOR, ord: 999, kind: 'prose', text: 'Written meanwhile, on a line that is long enough to wrap to a second one on a phone.' }] } } as Changes)
+  runner.push({ kind: 'thread', terminal: BUILDER }, { row: { put: [{ id: 'late-b', v: 1, thread: BUILDER, ord: 9999, kind: 'prose', text: 'Written meanwhile' }] } } as Changes)
+  runner.push({ kind: 'board', workspace: WORKSPACE }, { ticket: { put: [{ id: 'b0', v: 2, key: 'ov-0', title: 'Renamed meanwhile', group: 'todo', since: 1, rank: 0, workspace: WORKSPACE, glyph: 'run', detail: 'Running' }] } } as Changes)
+}
 
 const thread = { openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
 
@@ -47,7 +73,7 @@ const ticketWords = {
   terminal: { none: '', unread: '', unsent: '', bar: '', typing: '' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
 }
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
-const loaded = { words: { ...words, thread, needs: { refused: '' } }, ticketWords, rules } as unknown as Wired['loaded']
+const loaded = { words: { ...words, thread, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } }, boardWords: { label: 'Tickets', tabs: 'Board', loading: '', empty: {} }, landingsWords: { label: 'Landings' }, ticketWords, rules } as unknown as Wired['loaded']
 
 /// Two of the stand-in runner's tickets, each with a question that has a marked answer.
 const ASKS = ['t-1949', 't-1940']
@@ -90,9 +116,9 @@ let turn: (size: Size) => void = nothing
 let runner: ReturnType<typeof fixtureRunner>
 let embedded: ReturnType<typeof terminalRunner>
 let at: ReturnType<typeof usePlace>
-function Window({ first, asks }: { first: Size; asks: boolean }): ReactNode {
+function Window({ first, asks, places }: { first: Size; asks: boolean; places: boolean }): ReactNode {
   // One for each run: what is typed is in its store.
-  const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = fixtureRunner({ needs: asks ? asking : '{}', board: '{}', landings: '{}' }))))
+  const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = fixtureRunner(places ? PLACES : { needs: asks ? asking : '{}', board: '{}', landings: '{}' }))))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = setSize
   const layout = appLayoutOf(width, height, insets)
@@ -101,13 +127,18 @@ function Window({ first, asks }: { first: Size; asks: boolean }): ReactNode {
   const place = usePlace(layout.dock, true)
   at = place
   const frame = { width, height, layout, dock: layout.dock, edges, headHeight: 0, setHeadHeight: nothing }
+  const boardTab = useBoardTab()
+  const clock = useNeedsClock(glacier)
+  const theme = useTheme()
   const question = useQuestion(loaded.words, layout.dock, place)
-  const app = { loaded, address: null, connection: { source: null }, pages: embedded.pages, workspace: WORKSPACE, frame, place, question, opening: { onOpenTicket: nothing, onOpenLanding: nothing, replyTo: nothing } } as unknown as Wired
+  const app = { loaded, address: null, connection: { source: null }, pages: embedded.pages, workspace: WORKSPACE, frame, place, question, clock, boardTab, opening: { onOpenTicket: nothing, onOpenLanding: nothing, replyTo: nothing, ticketOn: () => null } } as unknown as Wired
   return (
     <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width, height }}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}><AppLayout.Provider value={layout}>
       {asks && <Asked />}
       <View testID="window" style={{ position: 'absolute', top: 0, left: 0, width, height }}>
-        <Shell frame={frame} place={place} words={words} colors={DefaultTheme} pages={pagesWith(asks ? ticketScreen(app) : page('Ticket'))} space={null} onLeave={nothing}>
+        <Shell frame={frame} place={place} words={words} colors={DefaultTheme} pages={places ? {
+          ...pagesWith(page('Ticket')), NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}</>, BoardTab: <>{boardScreen(app, theme)}{ticketScreen(app)}</>, LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}</>,
+        } : pagesWith(asks ? ticketScreen(app) : page('Ticket'))} space={null} onLeave={nothing}>
           <Once>{conversationOf(app)}</Once>
         </Shell>
       </View>
@@ -136,7 +167,7 @@ async function settle(look: () => object): Promise<object> {
 }
 
 /// The frame through `steps`, and what is on the screen after the first draw and after each.
-async function run({ first, steps, asks = false }: { first: Size; steps: Step[]; asks?: boolean }): Promise<object[]> {
+async function run({ first, steps, asks = false, places = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean }): Promise<object[]> {
   const host = document.body.appendChild(document.createElement('div'))
   const find = (id: string): HTMLElement | null => host.querySelector(`[data-testid="${id}"]`)
   const shows = (id: string): boolean => (find(id)?.getClientRects().length ?? 0) > 0
@@ -168,6 +199,16 @@ async function run({ first, steps, asks = false }: { first: Size; steps: Step[];
     out.pane.sort((a, b) => ASKS.indexOf(a.split(' ')[0]) - ASKS.indexOf(b.split(' ')[0]))
     return out
   }
+  const listOf = (name: ListName): Element | undefined => [...host.querySelectorAll(LISTS[name])].find(each => each.getClientRects().length)
+  /// Each list on show: the row at the top of its view, under a group's head that stays there, and how far it is from the top.
+  const lists = (): object => Object.fromEntries((Object.keys(LISTS) as ListName[]).flatMap(name => {
+    const list = listOf(name)
+    if (!list) return []
+    const { top } = list.getBoundingClientRect()
+    const [first] = [...list.querySelectorAll('[dir="auto"]')].map(each => ({ text: each.textContent!, box: each.getBoundingClientRect() }))
+      .filter(({ text, box }) => box.height && text.trim() && box.bottom > top + 40 && (name === 'thread' || name === 'ticket' ? text : /^(Need|Ticket|Landing) \d/.test(text))).sort((a, b) => a.box.top - b.box.top)
+    return [[name, first ? `${first.text.slice(0, 30)}, ${Math.round(first.box.top - top)}` : 'nothing']]
+  }))
   died = null
   made = 0
   back.left = 0
@@ -176,6 +217,7 @@ async function run({ first, steps, asks = false }: { first: Size; steps: Step[];
     tab: ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
     terminal: { ...embedded.terminal }, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map(each => each.querySelector('input') ? 'dialog' : 'menu'),
+    ...(places && { lists: lists() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
     header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility()).map(each => each.textContent),
@@ -183,7 +225,7 @@ async function run({ first, steps, asks = false }: { first: Size; steps: Step[];
     kept: ['Needs', 'Board'].filter(name => shows(`page-${name}`)).map(name => [(find(`type-${name}`) as HTMLInputElement).value, find(`scroll-${name}`)!.scrollTop]).flat(),
   })
   const root = createRoot(host)
-  flushSync(() => root.render(<Died><Window first={first} asks={asks} /></Died>))
+  flushSync(() => root.render(<Died><Window first={first} asks={asks} places={places} /></Died>))
   // The first draw is the pane's: its box is there once the room is known.
   for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
   const seen = [await settle(look)]
@@ -194,6 +236,8 @@ async function run({ first, steps, asks = false }: { first: Size; steps: Step[];
     } else if ('pop' in step) at.nav.goBack()
     else if ('tap' in step) find(step.tap)?.click()
     else if ('scroll' in step) find(`scroll-${step.scroll}`)!.scrollTop = step.to
+    else if ('list' in step) listOf(step.list)!.scrollTop = step.to
+    else if ('arrives' in step) arrive()
     else if ('pick' in step) [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
     else if ('go' in step) at.go(step.go)
     else if ('ticket' in step) at.openTicket({ id: step.ticket, tab: step.on })
