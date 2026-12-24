@@ -10,7 +10,7 @@ The rule is the owner's, of Dec 24: "I actually just want it to look native on a
 - **Each tab keeps its page.** Another tab and back, or a turn of the device, finds the same page, the same words typed and the same place in the list.
 - **The web client was already there**: a sidebar, or five tabs at the foot when narrow, with Plan first under More, in the system's font. Nothing changed; a test now holds the five.
 
-**None of this has run on a phone, a Simulator or an emulator.** This computer has none, and it can't compile Swift or Kotlin either.
+**None of this has run on a phone, a Simulator or an emulator.** This computer has none, and it can't build either app. Only the Kotlin of our own Android module was compiled here.
 The iOS and Android JavaScript was bundled, and the app's frame was run in Chrome over stand-ins that keep each system's rules.
 [What only a device can show](#what-only-a-device-can-show) lists what that leaves open.
 
@@ -58,7 +58,9 @@ The five tabs are Home (the orchestrator), Needs you, Board, Landings and More. 
 | The web client: types, its Glacier unit tests, and its frame, Board and Landings walks | Pass |
 | `scripts/failed-screen-shots.mjs` | Passes |
 | `scripts/pane-shots.mjs`, on a real runner | Not run |
-| Swift UI test and Kotlin module | Not compiled here; the Native workflow does both |
+| Our Android module's Kotlin, by the Kotlin 2.2.0 compiler against React Native 0.88.2 and Expo's module code | Compiles. Without React Native in the module's `build.gradle` it fails, as the review said, and `test/system-bars.test.mjs` now fails too |
+| The Android app itself, by Gradle | Not built here: there is no Android SDK. The Native workflow does it, and could not be started from here (no working GitHub login) |
+| Swift UI test | Not compiled here; the Native workflow does it |
 
 VoiceOver and TalkBack read a tab's title, then its count. React Navigation gives no other way to name a tab.
 

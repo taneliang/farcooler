@@ -18,6 +18,9 @@ android {
 }
 
 dependencies {
+  // For `backLeaves` (ov-2091): expo-modules-core doesn't pass React Native on. The version is the app's,
+  // and androidx.activity comes with it, through androidx.appcompat.
+  implementation 'com.facebook.react:react-android'
   implementation "androidx.credentials:credentials:1.5.0"
   implementation "androidx.credentials:credentials-play-services-auth:1.5.0"
 }

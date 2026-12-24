@@ -107,6 +107,27 @@ test('Android\'s Back shows what is behind the app under the finger, once it wou
   }
 })
 
+test('the Android module declares every library its Kotlin imports, as no other passes one on', () => {
+  const at = 'modules/fc-device/android'
+  const declared = [...read(`${at}/build.gradle`).matchAll(/^\s*implementation ['"]([^'":]+:[^'":]+)/gm)].map(m => m[1])
+  /// Whose each package is. The system's, Java's and expo-modules-core's (its Gradle plugin's) need no line.
+  const FROM = [
+    [/^(android|java|javax|kotlin|expo\.modules\.kotlin)\./, null],
+    [/^com\.facebook\.react\./, 'com.facebook.react:react-android'],
+    // React Native's `api` androidx.appcompat brings it.
+    [/^androidx\.activity\./, 'com.facebook.react:react-android'],
+    [/^androidx\.credentials\./, 'androidx.credentials:credentials'],
+  ]
+  const sources = readdirSync(join(app, at, 'src/main'), { recursive: true }).filter(file => /\.(kt|java)$/.test(file))
+  const imports = sources.flatMap(file => [...read(`${at}/src/main/${file}`).matchAll(/^import (?:static )?([\w.]+)/gm)].map(m => m[1]))
+  assert.ok(imports.includes('com.facebook.react.ReactActivity'))
+  for (const name of imports) {
+    const from = FROM.find(([its]) => its.test(name))
+    assert.ok(from, `${name}: say here which library has it`)
+    if (from[1]) assert.ok(declared.includes(from[1]), `${name} needs ${from[1]} in ${at}/build.gradle`)
+  }
+})
+
 test('the first page of each tab has a large title on iOS, and what opens from it a small one', () => {
   const on = (OS, Version) => load('src/screens/header.tsx', { 'react-native': { Platform: { OS, Version }, StyleSheet: { create: styles => styles } } })
   const ios = on('ios', '26.2'), android = on('android', 36)
