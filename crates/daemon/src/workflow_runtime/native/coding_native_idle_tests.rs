@@ -10,10 +10,11 @@ use serde_json::json;
 
 /// The scripted agent sits at its empty prompt once its step has done what it says: a claude with background shells
 /// counted on its mode line, or with nothing beside it.
-struct AtPrompt { dir: tempfile::TempDir, runtime: Runtime, binding: Binding, command: CodingCommand, fake: tests::Fake,
-    svc: std::sync::Arc<crate::service::Service>, _service_dir: crate::test_support::ScratchDir, task: String, workspace: Uuid }
+pub(super) struct AtPrompt { pub(super) dir: tempfile::TempDir, pub(super) runtime: Runtime, pub(super) binding: Binding,
+    pub(super) command: CodingCommand, pub(super) fake: tests::Fake, pub(super) svc: std::sync::Arc<crate::service::Service>,
+    pub(super) _service_dir: crate::test_support::ScratchDir, pub(super) task: String, pub(super) workspace: Uuid }
 
-async fn at_prompt(build: Step) -> AtPrompt { at_prompt_of("claude", build).await }
+pub(super) async fn at_prompt(build: Step) -> AtPrompt { at_prompt_of("claude", build).await }
 
 /// `name` is the agent, and `build` the whole of its build.
 async fn at_prompt_of(name: &str, build: Step) -> AtPrompt { at_prompt_in("pass", name, build).await }

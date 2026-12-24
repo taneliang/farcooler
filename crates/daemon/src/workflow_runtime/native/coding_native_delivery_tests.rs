@@ -6,6 +6,9 @@ use super::super::scripted_agent::{Agent, step};
 use crate::pane_runner::{ProcessState, fake::Event};
 use serde_json::json;
 
+/// The turn's limit where a test waits for what the turn does. Only nextest's own limit ends one that never does it.
+const NOT_BY_TIME: Duration = Duration::from_secs(24 * 3600);
+
 async fn commit(agent: &Agent, text: &str) {
     std::fs::write(agent.path("result.txt"), text).unwrap();
     agent.commit(Path::new("result.txt"), text).await;
@@ -105,7 +108,7 @@ async fn accepted_native_claude_delivers_message_and_acceptance_before_turn_ends
         std::fs::remove_dir(subdir).unwrap();
         commit(&agent, "candidate native PTY").await;
         agent.pinned_hook("Stop", json!({})).await;
-        agent.sleep(Duration::from_secs(30)).await;
+        agent.sleep(NOT_BY_TIME).await;
         None
     }));
     runtime.exec.validate_native_host().unwrap();
@@ -132,15 +135,20 @@ async fn accepted_native_claude_delivers_message_and_acceptance_before_turn_ends
 
     // The validated command may use the channel's bare CLI name. Resolve it only inside this
     // scratch agent's PATH, to the binary built from this checkout, never an installed CLI.
+    // A hook gives up on a reply after 400 ms, and what it was being told is then noted on the ticket and not sent
+    // again. A slow Mac can take that long, so here it waits a minute (ov-2100).
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let hook_binary = crate::hook_install::binary_path();
     assert!(!Path::new(&hook_binary).is_absolute(), "unit harness should use the channel CLI name");
-    std::os::unix::fs::symlink(&cli, bin.join(hook_binary)).unwrap();
+    let patient = bin.join(hook_binary);
+    std::fs::write(&patient, format!("#!/bin/sh\nexec '{}' \"$@\" --deadline-ms 60000\n", cli.display())).unwrap();
+    std::fs::set_permissions(&patient, std::fs::Permissions::from_mode(0o755)).unwrap();
     let CodingHarness::Native { settings: Some(settings), .. } = &runtime.coding.as_ref().unwrap().harness else { unreachable!() };
     let settings = settings.path.to_string_lossy().into_owned();
     let mut command = runtime.exec.coding_command(&binding).unwrap();
-    command.timeout_ms = 20_000;
+    // A 20 s limit ended this turn on a slow Mac between the two deliveries (ov-2100).
+    command.timeout_ms = NOT_BY_TIME.as_millis() as u64;
     command.environment.insert("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()));
     command.environment.insert("TEST_AGENT_SETTINGS".into(), settings);
     let (log, finish) = (dir.path().join("context.jsonl"), dir.path().join("finish"));
@@ -149,8 +157,7 @@ async fn accepted_native_claude_delivers_message_and_acceptance_before_turn_ends
     tokio::pin!(run);
     let delivery = async {
         let started = dir.path().join("started");
-        assert!(super::wait_until(tokio::time::Instant::now() + Duration::from_secs(60),
-            Duration::from_millis(20), || started.exists()).await, "native agent never submitted its prompt");
+        while !started.exists() { tokio::time::sleep(Duration::from_millis(20)).await; }
         // The notice of an acceptance change finds the run by its watch listing, which only real tmux serves: list the
         // fake's pane as `run_native` lists a real one. `real_pane_contract` proves that it does.
         let pane = runtime.exec.pane_runner(&binding).panes().await.unwrap().remove(0);
@@ -181,11 +188,13 @@ async fn accepted_native_claude_delivers_message_and_acceptance_before_turn_ends
                 }).unwrap();
                 watcher.engine_acceptance_changed(&revised);
             }
-            assert!(wait_until_async!(tokio::time::Instant::now() + Duration::from_secs(60),
-                Duration::from_millis(20), async || {
-                    watcher.pump_wakes().await;
-                    std::fs::read_to_string(&log).unwrap_or_default().contains(text)
-                }), "CLI never delivered {text}");
+            while !std::fs::read_to_string(&log).unwrap_or_default().contains(text) {
+                let notes = notes(&svc, task.id);
+                assert!(!notes.iter().any(|n| n.contains("Couldn't confirm") || n.contains("Not delivered")),
+                    "CLI never delivered {text}: {notes:?}");
+                watcher.pump_wakes().await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
             let received = std::fs::read_to_string(&log).unwrap_or_default();
             let replies: Vec<serde_json::Value> = received.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
             let field = if text.starts_with("Acceptance") { "additionalContext" } else { "permissionDecisionReason" };
@@ -214,6 +223,47 @@ async fn accepted_native_claude_delivers_message_and_acceptance_before_turn_ends
     let NativeSettlement::Launched { hooks, .. } = settled else { panic!("never launched") };
     assert!(hooks.iter().any(|h| h.event == "PreToolUse" && h.takes.iter().any(|t| t == "additional_context")));
     assert!(hooks.iter().any(|h| h.event == "Stop"));
+}
+
+fn notes(svc: &crate::service::Service, task: Uuid) -> Vec<String> {
+    svc.store.notes_for(task, None).unwrap().into_iter().map(|n| n.body).collect()
+}
+
+/// A turn can end with no hook left to take what is queued for its agent. Neither a message nor a notice of changed
+/// acceptance is dropped then: each is said on the ticket not to have arrived (ov-2100).
+#[tokio::test]
+async fn what_a_turns_end_leaves_undelivered_is_said_on_the_ticket() {
+    let super::idle_tests::AtPrompt { dir, runtime, binding, mut command, svc, task, workspace, fake: _fake, _service_dir } =
+        super::idle_tests::at_prompt(step(|agent| async move {
+            std::fs::write(agent.shared("working"), "").unwrap();
+            let queued = agent.shared("queued");
+            agent.until(|| queued.exists()).await;
+            Some(1)
+        })).await;
+    command.timeout_ms = NOT_BY_TIME.as_millis() as u64;
+    let watcher = crate::watch::Watcher::new(svc.clone());
+    let task = svc.store.tasks_with_key(None, &task).unwrap().remove(0);
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    let queue = async {
+        while !dir.path().join("working").exists() { tokio::time::sleep(Duration::from_millis(20)).await; }
+        let pane = runtime.exec.pane_runner(&binding).panes().await.unwrap().remove(0);
+        let unserved = farcooler_tmux::TmuxServer::in_dir("never-started", terminal(&binding), dir.path());
+        let _listed = crate::watch_view::publish_effect(&workspace.to_string(), &binding.effect, unserved, pane);
+        let id = terminal(&binding);
+        crate::engine_steering::queue_message(id, || svc.store.send_manual_message(task.id, Actor::Manager,
+            "Use the new API", Some(id), json!({}))).unwrap();
+        watcher.engine_acceptance_changed(&task);
+        assert_eq!(svc.store.pending_message_wakes().unwrap().len(), 2);
+        std::fs::write(dir.path().join("queued"), "").unwrap();
+    };
+    let (ended, ()) = tokio::join!(runtime.exec.run_native(&binding, &command, cancelled), queue);
+    assert_eq!(ended.unwrap().code, Some(1));
+    assert!(svc.store.pending_message_wakes().unwrap().is_empty());
+    let notes = notes(&svc, task.id);
+    for text in ["Use the new API", "Acceptance changed on"] {
+        assert!(notes.iter().any(|n| n.starts_with("Not delivered to the engine agent") && n.contains(text)
+            && n.contains("send this direction again")), "{text}: {notes:?}");
+    }
 }
 
 #[tokio::test]
