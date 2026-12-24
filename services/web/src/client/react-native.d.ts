@@ -5,6 +5,9 @@
 
 import type { Component, ComponentType } from 'react'
 
+/** A color: CSS's words here; in the app also a color the system looks up. */
+export type ColorValue = string
+
 export class View extends Component<any> {}
 export class Text extends Component<any> {}
 export class TextInput extends Component<any> {
