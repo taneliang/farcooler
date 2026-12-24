@@ -367,8 +367,9 @@ file is, is in `reports/ov-1661.md`.
    - to keep the runner's place in your account, `runner-key` and `push.json`
      too (see step 7).
 
-   Don't copy sockets, `*.lock` files, `runner-retired`, hook settings, `farcooler-plugin/` or
-   `tmux.conf`: the new runner writes its own. Copy
+   Don't copy `runner-retired`, which marks the old runner. Don't copy sockets,
+   `*.lock` files, hook settings, `farcooler-plugin/` or `tmux.conf` either:
+   the new runner writes its own. Copy
    `~/.config/farcooler/config.toml`. Clone or copy each workspace's main
    checkout. Copy worktrees without their build output
    (`rsync -a --exclude target/`), or create them again from their pushed
