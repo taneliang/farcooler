@@ -106,8 +106,10 @@ async function startSshd(core, env) {
   ].join('\n'))
   const started = spawnSync('/usr/sbin/sshd', ['-f', join(core, 'sshd_config'), '-E', join(core, 'sshd.log')])
   if (started.status !== 0) throw new Error(`sshd did not start: ${started.stderr}`)
-  for (let i = 0; i < 100 && !existsSync(pidFile); i++) await sleep(100)
-  const pid = Number(readFileSync(pidFile, 'utf8').trim())
+  // The file is there a moment before its number is, and pid 0 would be this walk's own process group.
+  let pid = 0
+  for (let i = 0; i < 100 && !pid; i++) { await sleep(100); pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) : 0 }
+  if (!pid) throw new Error('sshd wrote no pid')
   stopping.push(async () => { process.kill(pid) })
   return { port, hostKey: execFileSync('/usr/bin/ssh-keygen', ['-lf', join(core, 'host.pub')], { encoding: 'utf8' }).split(' ')[1] }
 }
