@@ -9,6 +9,10 @@
 //     remade          a turn makes the pane again
 //     over            the pane stays over the Board
 //     stuck           the thread doesn't scroll
+//     crashed         a turn stops the app, as Android's tabs did (ov-2120)
+//     under           the docked pane's box is under the system's bar, which has the tap (ov-2120)
+//     slow            nothing wrong, but a turn takes longer than the log's server keeps a connection
+//     covered         as the first, but another app comes to the front and this one runs on
 //     many, redraws   Compose's list makes every row, or a change draws them all
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -30,10 +34,11 @@ const rows = async () => {
   })
 }
 const pane = () => docked() ? [w - 340, 0, w, h] : [0, 0, w, h - 80]
-const box = () => { const [a, , c, d] = pane(); return [a + 10, d - 50, c - 60, d - 10] }
+const BAR = 48
+const box = () => { const [a, , c, e] = pane(), d = docked() && fault !== 'under' ? e - BAR : e; return [a + 10, d - 50, c - 60, d - 10] }
 const shown = () => s.screen === 'tabs' && (docked() || s.tab === 'Orchestrator' || fault === 'over')
-const labels = () => s.screen !== 'tabs' ? {} : { ...(docked() ? {} : { Home: [0, h - 30, 80, h - 10] }), Board: [160, h - 30, 240, h - 10] }
-const node = (id, text, [a, b, c, d]) => `<node text="${text}" resource-id="${id}" bounds="[${a},${b}][${c},${d}]" />`
+const labels = () => s.screen !== 'tabs' ? {} : docked() ? { Board: [4, 80, 68, 130] } : { Home: [0, h - 30, 80, h - 10], Board: [160, h - 30, 240, h - 10] }
+const node = (id, text, [a, b, c, d], focused = false) => `<node text="${text}" resource-id="${id}" package="dev.farcooler.spike.test" focused="${focused}" bounds="[${a},${b}][${c},${d}]" />`
 
 const link = /am start .*:\/\/([\w-]+)\?run=1/.exec(asked)?.[1]
 const tap = /input tap (\d+) (\d+)$/.exec(asked)?.slice(1).map(Number)
@@ -41,17 +46,20 @@ const swipe = /input swipe \d+ (\d+) \d+ (\d+) /.exec(asked)?.slice(1).map(Numbe
 const side = /user_rotation (\d)$/.exec(asked)?.[1]
 const hit = ([a, b, c, d]) => tap[0] >= a && tap[0] <= c && tap[1] >= b && tap[1] <= d
 if (link) {
-  Object.assign(s, { screen: link, tab: tablet ? 'Needs' : 'Orchestrator', typed: '', focus: false, top: 0, made: 1, swipes: 0, changes: 0 })
+  Object.assign(s, { screen: link, tab: tablet ? 'Needs' : 'Orchestrator', typed: '', focus: false, top: 0, made: 1, swipes: 0, changes: 0, away: false, dead: false })
   await (link === 'tabs' ? tabs() : rows())
 } else if (side !== undefined) {
+  if (fault === 'slow' && side === '1') await new Promise(done => setTimeout(done, 6000))
   const was = s.turned
   s.turned = side === '1'
   if (was !== s.turned && s.screen === 'tabs') {
     if (fault === 'remade') { s.made++; s.typed = '' }
-    await tabs()
+    if (fault === 'crashed') Object.assign(s, { away: true, dead: true })
+    else if (fault === 'covered') s.away = true
+    else await tabs()
   }
 } else if (tap) {
-  s.focus = shown() && hit(box())
+  s.focus = shown() && hit(box()) && !(docked() && tap[1] >= h - BAR)
   const to = Object.entries(labels()).find(([, at]) => hit(at))?.[0]
   if (to) {
     if (to === 'Home' && fault === 'moved') s.top += 7
@@ -63,6 +71,13 @@ if (link) {
   if (s.screen === 'tabs' && fault !== 'stuck') s.top += swipe[1] - swipe[0]
   s.swipes++
 } else if (asked.includes('input text ') && s.focus) s.typed = asked.split('input text ')[1].replaceAll('%s', ' ')
+else if (asked.includes('pidof ')) console.log(s.dead ? '' : '4242')
+else if (asked.includes('logcat -b crash -d')) console.log(s.dead ? `FATAL EXCEPTION: main
+Process: dev.farcooler.spike.test, PID: 4242
+java.lang.IllegalStateException: [RNScreens] No selected tab present
+\tat com.swmansion.rnscreens.gamma.tabs.container.TabsContainer.getSelectedTab(TabsContainer.kt:105)
+\tat com.swmansion.rnscreens.gamma.tabs.container.TabsContainer.onMenuItemSelected(TabsContainer.kt:629)` : '')
+else if (asked.includes('mCurrentFocus')) console.log(`  mCurrentFocus=Window{1 u0 ${s.away ? 'com.android.launcher3/.Launcher' : 'dev.farcooler.spike.test/.MainActivity'}}`)
 else if (asked.includes('dumpsys input_method')) console.log('  mInputShown=false')
 else if (asked.includes('dumpsys gfxinfo') && !asked.endsWith('reset')) {
   await rows()
@@ -70,7 +85,8 @@ else if (asked.includes('dumpsys gfxinfo') && !asked.endsWith('reset')) {
 } else if (asked.includes('wm size')) console.log(`Physical size: ${w}x${h}`)
 else if (asked.includes('cat /sdcard/fc-ui.xml')) {
   const at = pane()
-  process.stdout.write(`<hierarchy>${shown() ? node('g-pane', '', at) + node('pane-box', s.typed, box()) + [0, 1, 2].map(i => node('', `line &amp; ${i}`, [at[0] + 5, 100 + i * 40 + s.top % 90, at[2] - 5, 130 + i * 40 + s.top % 90])).join('') : ''}${
-    node('', 'Board', [10, 10, 100, 40])}${Object.entries(labels()).map(([text, box]) => node('', text, box)).join('')}</hierarchy>`)
+  if (s.away) { process.stdout.write(`<hierarchy><node text="Clock" resource-id="" package="com.android.launcher3" bounds="[0,0][90,90]" /></hierarchy>`); process.exit() }
+  process.stdout.write(`<hierarchy>${shown() ? node('g-pane', '', at) + node('pane-box', s.typed || 'Message the orchestrator', box(), s.focus) + [0, 1, 2].map(i => node('', `line &amp; ${i}`, [at[0] + 5, 100 + i * 40 + s.top % 90, at[2] - 5, 130 + i * 40 + s.top % 90])).join('') : ''}${
+    node('', 'Board', [10, 10, 100, 40])}${Object.entries(labels()).map(([text, box]) => node(docked() ? `nav-${text}` : '', docked() ? '' : text, box)).join('')}</hierarchy>`)
 } else if (asked.includes('screencap')) process.stdout.write('a picture')
 writeFileSync(file, JSON.stringify(s))

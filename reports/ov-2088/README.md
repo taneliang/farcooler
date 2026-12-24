@@ -13,8 +13,8 @@ The rule is the owner's, of Dec 24: "I actually just want it to look native on a
 - **Android tablets have no system rail to use**, in react-native-screens or in @expo/ui. We draw that one.
 - **iPhone Duo is the strongest case for system bars.** iOS moves them to the side of the display by itself. It never moves one we draw.
 
-**The spike is built and has not run on a device, a Simulator or an emulator.** This computer has none, and agents can't start CI. `native.yml`
-runs it on the first push to `main` that has it. [What is proven so far](#the-spike) says what that leaves open.
+**The spike's first run on an Android emulator failed its tab bar and passed its lists.** [ov-2120](#the-first-run-on-android-ov-2120) has the causes and the fixes, which
+`native.yml` has yet to run. [What is proven so far](#the-spike) says what else is open.
 
 ## The parts
 
@@ -116,7 +116,7 @@ From Apple's [Designing for iPhone Duo](https://developer.apple.com/design/human
 - react-native-screens 4.30 and 4.31 already carry fixes for the Duo, one of them for tabs missing when the app starts unfolded.
 - A header button needs a symbol **and** a title. A button with only words stays in a horizontal bar.
 - iOS moves alerts, menus and sheets off the fold. Nothing of ours moves, so the edge of the docked orchestrator should fall on the fold.
-- Each box already leaves its own side's inset (`edgesOf`, ov-2098). The spike's docked pane does not: it takes the width alone, so on a Duo a column on its side would cover it.
+- Each box already leaves its own side's inset (`edgesOf`, ov-2098). The spike's docked pane does too, since ov-2120.
 - **Open question for the Duo Simulator:** the spike puts the docked orchestrator beside the tabs, so the tabs don't reach the window's right edge. The side bar may then land
   between the two. If it does, let the tabs fill the window and lay the docked pane over them, as the spike already does on a phone.
 
@@ -130,15 +130,32 @@ It is in the test build only (`FC_TEST_BUILD=1`). A normal build holds none of i
 empty and measures the room the bar leaves, and the one pane is laid over it. Docked, the same pane stands beside the tabs. So a tab change or a turn never makes it again. Put
 inside the tab, docking would make it again and lose the line being read, which is kept only while it is mounted.
 
+On Android the tabs never change (ov-2120). Docked, the system's bar is hidden and our own (`AppNav`) is at the side. On iOS the orchestrator's tab goes.
+
 **The list** (`src/test-setup/Rows.tsx`). The Board with 600 live tickets, one changing twice a second. Drawn once by our FlatList and once by the system's list.
 
 | Check | Limit | iOS Simulator | Android phone and tablet |
 |---|---|---|---|
-| Another tab and back: the same line, the same words | Exact | **Not run** | **Not run** |
-| Turned and turned back: the same words, and the pane made once | Exact | **Not run** | **Not run** |
-| Rows made at once, scrolled hard | 120 (ov-1754) | **Not run** | **Not run** |
-| Rows drawn for one ticket's change | 1 | **Not run** | **Not run** |
-| First row, one change, late frames | Reported only (ov-1773) | **Not run** | **Not run** |
+| Another tab and back: the same line, the same words | Exact | **Not run** | Phone passed. Tablet: not reached |
+| Turned and turned back: the same words, and the pane made once | Exact | **Not run** | Phone **failed**. Tablet: not reached |
+| Rows made at once, scrolled hard | 120 (ov-1754) | **Not run** | Ours 101 on both. The system's 46 and 51 |
+| Rows drawn for one ticket's change | 1 | **Not run** | 1 on both, in both lists |
+| First row, one change, late frames | Reported only (ov-1773) | **Not run** | In `parts-phone.json` and `parts-tablet.json` |
+
+### The first run on Android (ov-2120)
+
+Native run 51486419207, on db28c9157. Android's column above is that run. The rows passed and the tab bar failed on both sizes. Both faults were the frame's, not the check's.
+
+| | Phone, turned on its side | Tablet, typing |
+|---|---|---|
+| **What the check said** | The pane was not on the screen in 120 s | The box still had only its hint |
+| **Cause** | Docking took the orchestrator's tab away while the bar was on it. react-native-screens 4.31.0 looks that tab up to leave it, throws `No selected tab present`, and the app dies | The docked pane left no room for the system's bar. The message box was under it, so the bar had the tap and nothing was typed |
+| **Fix** | On Android the tabs never change. Docked, the system's bar is hidden and ours is at the side, as the table of parts has it for tablets | The docked pane keeps within the system's edges, by the same rule as the app's own (`edgesOf`) |
+
+- **How sure:** the causes were read from the frame's code and the library's, then reproduced in Chrome by `test/tab-frame.test.mjs`, over a stand-in for the system's tabs. That run's
+  crash log and pictures could not be fetched here. The next Native run on `main` is the proof.
+- **For ov-2091:** on Android, never add or remove a tab while the app runs. One added later is not shown either.
+- **The check now says** what stopped the app, which window and words were on the screen, and where the picture is. An app that stops fails it at once, not after two minutes.
 
 What was checked here, on Linux:
 

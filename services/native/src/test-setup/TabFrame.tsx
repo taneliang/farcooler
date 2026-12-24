@@ -3,10 +3,16 @@
 ///
 /// The orchestrator is not inside its tab. That tab is empty and says where
 /// the bar leaves room (`Room`), and the one pane is laid over it there. From
-/// 744 px the pane is docked beside the tabs, and its tab goes. Either way it
-/// has one place in the tree, so neither a tab nor a turn makes it again: the
-/// words, the line being read and the bar's own insets, at the foot or at a
+/// 744 px the pane is docked beside the tabs, within the system's edges. Either
+/// way it has one place in the tree, so neither a tab nor a turn makes it again:
+/// the words, the line being read and the bar's own insets, at the foot or at a
 /// side, are kept with nothing to restore.
+///
+/// Docked, the orchestrator needs no tab. On iOS its tab goes. Android's bar
+/// can't lose the tab it is on (ov-2120): react-native-screens looks that tab up
+/// to leave it, throws "No selected tab present", and the app dies. One added
+/// later is not shown either. So there the tabs never change: docked, the
+/// system's bar is hidden and our own is at the side, as ov-2088 chose for tablets.
 ///
 /// Needs you and the Board are the real screens, each under the system's
 /// header, so their lists run under both bars. In a test build only (index.ts).
@@ -15,15 +21,19 @@ import { createNativeBottomTabNavigator } from '@react-navigation/bottom-tabs/un
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { Keyboard, StyleSheet, Text, View, type LayoutRectangle } from 'react-native'
+import { BackHandler, Keyboard, Platform, StyleSheet, Text, View, type LayoutRectangle } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { needCount } from '@farcooler/glacier-core/select/agents'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
+import { edgesOf } from '@farcooler/glacier-core/select/layout'
 import { age } from '../age'
+import { AppNav } from '../screens/AppNav'
 import { boardKit } from '../screens/board-kit'
 import { needsKit } from '../screens/needs-kit'
 import { Board } from '../shared/Board'
+import { useLayout } from '../shared/Frame'
 import { Needs } from '../shared/Needs'
 import { useTheme } from '../shared/theme'
 import type { TabFrameProps } from './index'
@@ -35,6 +45,8 @@ const Page = createNativeStackNavigator<{ Page: undefined }>()
 
 /// Apple's symbols; Android's bar takes only pictures from the app (ov-2090 has the icons).
 const symbols = { Orchestrator: 'bubble.left.and.bubble.right', Needs: 'bell', Board: 'rectangle.split.3x1', Landings: 'arrow.down.to.line', More: 'ellipsis' } as const
+/// Whether a tab can go while it is the one showing.
+const TABS_CAN_GO = Platform.OS === 'ios'
 const ALL = { top: true, right: true, bottom: true, left: true }
 
 /// The empty tab, and the room the system's bars and the device leave in it.
@@ -59,41 +71,66 @@ function Once({ onMade, children }: { onMade(): void; children: ReactNode }): Re
 export function TabFrame({ dock, pane, words, boardWords, workspace, theme }: TabFrameProps): ReactNode {
   const t = useTheme()
   const { clock: minutes } = useGlacier()
-  const [selected, setSelected] = useState<string>('Orchestrator')
+  const docked = dock !== null
+  const side = docked && !TABS_CAN_GO
+  const layout = useLayout()
+  const insets = useSafeAreaInsets()
+  const [selected, setSelected] = useState<string>(docked ? 'Needs' : 'Orchestrator')
   const [room, setRoom] = useState<LayoutRectangle | null>(null)
   const [made, setMade] = useState(0)
   const [boardTab, setBoardTab] = useState<string | null>(null)
   const onMade = useCallback(() => setMade(n => n + 1), [])
   const clock = useMemo((): ComponentProps<typeof Needs>['clock'] => ({ read: () => Date.now(), subscribe: listener => minutes.onMinute(listener) }), [minutes])
   const count = useSelector(needCount)
-  const docked = dock !== null
   const shown = docked || selected === 'Orchestrator'
   // The bar's words go with it: scripts/parts-walk.mjs taps a tab by its name.
   useEffect(() => { void note('parts: tabs', { selected, docked, made, room, home: words.screens.home, board: words.screens.board }) }, [selected, docked, made, room, words])
-  // Docking takes the orchestrator's tab away, and the bar goes to another. Undocked, it is the orchestrator's again unless a
-  // tab was chosen meanwhile: a phone turned and turned back is where it was, as in the app's own frame.
+  // Docking leaves the orchestrator's empty tab for another. Undocked, the bar is on the orchestrator's again unless a tab
+  // was chosen meanwhile: a phone turned and turned back is where it was, as in the app's own frame.
   const nav = useNavigationContainerRef<Tabs>()
   const open = useRef(true)
   useEffect(() => {
-    if (docked || !open.current) return
-    // The navigator has the tab again after this pass.
-    const timer = setTimeout(() => { if (nav.isReady()) nav.navigate('Orchestrator') }, 0)
+    if (docked ? !side : !open.current) return
+    // On iOS the navigator has the tab again after this pass.
+    const timer = setTimeout(() => {
+      const now = nav.isReady() ? nav.getRootState() : null
+      if (now && (now.routes[now.index].name === 'Orchestrator') === docked) nav.navigate(docked ? 'Needs' : 'Orchestrator')
+    }, 0)
     return () => clearTimeout(timer)
-  }, [docked, nav])
+  }, [docked, side, nav])
+  // Android's Back would go to the first tab, which is empty while the pane is docked. Needs you is the first there.
+  useEffect(() => {
+    if (!side) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selected === 'Needs') BackHandler.exitApp()
+      else nav.navigate('Needs')
+      return true
+    })
+    return () => back.remove()
+  }, [side, selected, nav])
+  const go = (id: string): void => { open.current = false; nav.navigate(id as keyof Tabs) }
   // A tab left with the keyboard up would keep it over the next one.
   useEffect(() => { if (!shown) Keyboard.dismiss() }, [shown])
-  const place = docked ? { width: dock, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }
+  const { pane: edges } = edgesOf(layout, insets)
+  const place = docked ? { width: dock + edges.grow, paddingTop: insets.top, paddingRight: edges.right, paddingBottom: insets.bottom, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }
     : shown && room ? { position: 'absolute' as const, top: 0, left: room.x, width: room.width, paddingTop: room.y, height: room.y + room.height }
       : { display: 'none' as const }
   return (
     <View style={[styles.row, { backgroundColor: t.bgPanel }]}>
+      {side ? (
+        <AppNav nav={layout.nav === 'full' ? 'full' : 'rail'} label={words.tabBar} current={selected} onGo={go} items={[
+          { id: 'Needs', label: words.screens.needs, count }, { id: 'Board', label: words.screens.board },
+          { id: 'Landings', label: words.screens.landings }, { id: 'More', label: words.more },
+        ]} />
+      ) : null}
       <View style={styles.fill}>
         <NavigationContainer ref={nav} theme={theme} onStateChange={state => { if (state) setSelected(state.routes[state.index].name) }}>
-          <Tab.Navigator screenListeners={({ route }) => ({ tabPress: () => { open.current = route.name === 'Orchestrator' } })} screenOptions={({ route }) => ({
+          <Tab.Navigator initialRouteName={docked ? 'Needs' : 'Orchestrator'} screenListeners={({ route }) => ({ tabPress: () => { open.current = route.name === 'Orchestrator' } })} screenOptions={({ route }) => ({
             headerShown: false, tabBarActiveTintColor: t.accentText, tabBarLabelVisibilityMode: 'labeled',
             tabBarIcon: { type: 'sfSymbol', name: symbols[route.name] },
+            tabBarStyle: side ? { display: 'none' } : undefined,
           })}>
-            {!docked && <Tab.Screen name="Orchestrator" options={{ title: words.screens.home }}>{() => <Room onRoom={setRoom} />}</Tab.Screen>}
+            {(!docked || side) && <Tab.Screen name="Orchestrator" options={{ title: words.screens.home }}>{() => <Room onRoom={setRoom} />}</Tab.Screen>}
             <Tab.Screen name="Needs" options={{ title: words.screens.needs, tabBarBadge: count || undefined }}>
               {() => <Titled title={words.screens.needs}><Needs words={words.needs} kit={needsKit} clock={clock} canOpen={() => false} onTicket={nothing} onChanges={nothing} onTerminal={nothing} /></Titled>}
             </Tab.Screen>

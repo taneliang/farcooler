@@ -6,13 +6,13 @@
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, describe, test } from 'node:test'
 
-import { MOST_ROWS, rowProblems } from '../scripts/parts-walk.mjs'
+import { crashOf, MOST_ROWS, rowProblems } from '../scripts/parts-walk.mjs'
 import { manyTickets, RowCounts } from '../src/test-setup/rows-board.ts'
 
 const app = resolve(import.meta.dirname, '..')
@@ -62,13 +62,20 @@ test('the limit is the web Board\'s own, in both walks', () => {
   assert.equal(rowProblems({ tickets: 60, deepest: 20, mostMounted: 121, changes: 0, mostDrawn: 0, leastDrawn: 0 }).length, 5)
 })
 
+test('a crash is the app\'s own, the last one, in Java or below it', () => {
+  const java = (pkg, why) => `FATAL EXCEPTION: main\nProcess: ${pkg}, PID: 1\n${why}\n\tat a.B.c(B.kt:1)\n`
+  assert.equal(crashOf(java('a.b', 'E: old') + java('a.b', 'E: new') + java('a.b.c', 'E: another app\'s'), 'a.b'), 'E: new at a.B.c(B.kt:1)')
+  assert.equal(crashOf('*** *** ***\npid: 1, tid: 1, name: x  >>> a.b <<<\nsignal 11 (SIGSEGV), code 1\nAbort message: \'gone\'\n', 'a.b'), "signal 11 (SIGSEGV), code 1, Abort message: 'gone'")
+  assert.equal(crashOf('', 'a.b'), null)
+})
+
 const bin = join(scratch, 'bin')
 mkdirSync(bin)
 writeFileSync(join(bin, 'adb'), `#!/bin/sh\nexec "${process.execPath}" --no-warnings "${join(app, 'test/stand-in-parts-phone.mjs')}" "$@"\n`)
 chmodSync(join(bin, 'adb'), 0o755)
 const freePort = () => new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 
-async function walk(is) {
+async function walk(is, wait = '15') {
   const out = mkdtempSync(join(scratch, 'run-'))
   const LOCAL_PORT = String(await freePort())
   const server = spawn(process.execPath, ['local/server.mjs', '--port', LOCAL_PORT], { cwd: app, stdio: 'ignore' })
@@ -78,12 +85,12 @@ async function walk(is) {
     const form = is.tablet ? 'tablet' : 'phone'
     const child = spawn(process.execPath, ['scripts/parts-walk.mjs', out, form], {
       cwd: app, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOCAL_PORT, PHONE_STATE: join(out, 'phone.json'), PHONE_IS: JSON.stringify(is), PARTS_WAIT: '15', PARTS_SETTLE: '0' },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOCAL_PORT, PHONE_STATE: join(out, 'phone.json'), PHONE_IS: JSON.stringify(is), PARTS_WAIT: wait, PARTS_SETTLE: '0' },
     })
     let said = ''
     for (const from of [child.stdout, child.stderr]) from.on('data', d => { said += d })
     const code = await new Promise((done, fail) => { child.once('error', fail); child.once('close', done) })
-    return { code, said, ...JSON.parse(readFileSync(join(out, `parts-${form}.json`), 'utf8')) }
+    return { code, said, files: readdirSync(out), ...JSON.parse(readFileSync(join(out, `parts-${form}.json`), 'utf8')) }
   } finally { server.kill() }
 }
 
@@ -99,7 +106,7 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
     })
   }
   for (const [fault, why] of [
-    ['moved', /^tabs: back from the Board, the thread moved/], ['forgot', /^tabs: back from the Board, the box says ""/], ['remade', /^tabs: on its side, the box says ""/],
+    ['moved', /^tabs: back from the Board, the thread moved/], ['forgot', /^tabs: back from the Board, the box says "Message the orchestrator"/], ['remade', /^tabs: on its side, the box says "Message the orchestrator"/],
     ['over', /^tabs: the pane is still over the Board/], ['stuck', /^tabs: the thread did not scroll/],
     ['many', /^rows-native: 600 rows at once, more than 120/], ['redraws', /^rows-native: one ticket's change drew 1 to 90 rows/],
   ]) {
@@ -108,6 +115,32 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
       assert.equal(code, 1, said)
       assert.equal(failures.length, 1, said)
       assert.match(failures[0], why)
+      assert.match(failures[0], /\n  on the screen, dev\.farcooler\.spike\.test: .*\n  in front, mCurrentFocus=.*\n  picture, parts-phone-/)
     })
   }
+
+  test('passes parts that work when adb is slow', async () => {
+    const { code, said } = await walk({ fault: 'slow' })
+    assert.equal(code, 0, said)
+  })
+
+  // The first run on an emulator (ov-2120): the walk waited two minutes for a pane, and said no more than that.
+  test('says that the app stopped, and why, with what was on the screen', async () => {
+    const { said, failures, files } = await walk({ fault: 'crashed' })
+    assert.equal(failures.length, 1, said)
+    assert.equal(failures[0], [
+      'tabs: on its side, the pane: the app stopped; the app\'s crash: java.lang.IllegalStateException: [RNScreens] No selected tab present '
+        + 'at com.swmansion.rnscreens.gamma.tabs.container.TabsContainer.getSelectedTab(TabsContainer.kt:105) at com.swmansion.rnscreens.gamma.tabs.container.TabsContainer.onMenuItemSelected(TabsContainer.kt:629)',
+      '  on the screen, com.android.launcher3: Clock', '  in front, mCurrentFocus=Window{1 u0 com.android.launcher3/.Launcher}', '  picture, parts-phone-tabs-failed.png'].join('\n'))
+    assert.ok(files.includes('parts-phone-tabs-failed.png') && files.includes('parts-phone-tabs-failed.xml'), files.join())
+  })
+  test('says what covers an app that still runs', async () => {
+    const { said, failures } = await walk({ fault: 'covered' }, '2')
+    assert.match(failures.join(), /^tabs: on its side, the pane: not on the screen in 2 s\n  on the screen, com\.android\.launcher3: Clock\n/, said)
+  })
+  test('says that a box under the system\'s bar never had the tap', async () => {
+    const { said, failures } = await walk({ tablet: true, fault: 'under' })
+    assert.equal(failures.length, 1, said)
+    assert.match(failures[0], /^tabs: typed, and the box says "Message the orchestrator", tapped at 605,1250; it has no focus, so something over it may have had the tap\n/)
+  })
 })

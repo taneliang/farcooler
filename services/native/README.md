@@ -48,7 +48,8 @@ Two of them are tried in a test build, on every Native run:
 
 `test/board-list.test.mjs` needs no device: it scrolls the app's Board list in
 Chrome at a phone's, an Android tablet's and an iPad's heights, and holds it to
-120 rows at once.
+120 rows at once. Nor does `test/tab-frame.test.mjs`: it turns the tab bar's frame
+in Chrome, over a stand-in with Android's rules for tabs (ov-2120).
 
 ## The test build (ov-2044)
 

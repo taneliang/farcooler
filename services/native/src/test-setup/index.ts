@@ -19,7 +19,7 @@ export interface TabFrameProps {
   /// The pane's width beside the tabs, null where it has a tab of its own.
   dock: number | null
   pane: ReactNode
-  words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; needs: NeedsWords; pane: string }
+  words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; tabBar: string; needs: NeedsWords; pane: string }
   boardWords: BoardWords
   workspace: string
   theme: Theme
