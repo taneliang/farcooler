@@ -33,6 +33,10 @@
 /// - **It never renews itself.** The runner decides when it ends. An expired
 ///   one isn't offered, and one the runner refuses falls back to the passkey on
 ///   the same connection; either way the touch enrolls the next.
+/// - **One that went idle ends the login it signed** (ov-2144). sshd still takes
+///   it, so it is the daemon that ends that login and takes the line out. The
+///   page connects again by itself (`keyEnded`), and that login is asked for
+///   the passkey, as for any refused key.
 ///
 /// - **A notice key goes with it** (ov-1926). Beside the session key this
 ///   browser makes a P-256 ECDH key, non-extractable too, and the runner
@@ -139,8 +143,18 @@ export interface Fresh {
 
 /// After this many connections in a row that its login started and the runner
 /// then ended, a key is left out of the next: whatever is wrong with its line,
-/// the passkey gets in.
-const ENDED_LIMIT = 2
+/// the passkey gets in. So it is also how often a sign-in is worth making again
+/// at once (`keyEnded`). The first may be a key that went idle, whose line the
+/// runner is taking out: the second login finds it gone and asks the passkey,
+/// or, if it came too soon, the third offers no key.
+export const ENDED_LIMIT = 2
+
+/// The words for a login the runner ended, rather than one it answered.
+const ENDED = new Set(['closed', 'exec_failed', 'handshake_failed'])
+
+/// Whether a sign-in failed because the runner ended a login the session key
+/// signed, with no passkey asked: signing in again gets to the passkey.
+export const keyEnded = (e: unknown): boolean => (e as { keyEnded?: boolean }).keyEnded === true
 
 export class SessionKeys {
   private readonly ended = new Map<string, number>()
@@ -189,8 +203,10 @@ export class SessionKeys {
       runner = await connect(touch, key ? { line: key.line, sign } : undefined, next?.key.line)
     } catch (e) {
       // A tunnel that went quiet says nothing about the key.
-      if (signed && !asked && (e as Error).message !== 'no_answer') this.ended.set(target.id, (this.ended.get(target.id) ?? 0) + 1)
-      throw e
+      const word = (e as Error).message
+      if (!signed || asked || word === 'no_answer') throw e
+      this.ended.set(target.id, (this.ended.get(target.id) ?? 0) + 1)
+      throw ENDED.has(word) ? Object.assign(e as Error, { keyEnded: true }) : e
     }
     this.ended.delete(target.id)
     // The passkey is asked last, so a touch that got in is what signed.

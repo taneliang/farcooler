@@ -431,6 +431,8 @@ async fn a_key_unused_too_long_is_refused_and_its_line_goes() {
         }
         let conn = by_key(&r, &key);
         assert_eq!(refusal(call(&conn, list()).await) == "(served)", served, "{what}");
+        let admitted = factory(&r.svc, Some(WEB), Scope::Control).admit_session_key(Some(word(&key.fingerprint).into())).is_some();
+        assert_eq!(admitted, served, "{what}: a refused login gets no hello");
         let noted = crate::client_last_used::all(r.svc.root_dir()).get(&name).copied().unwrap_or(0);
         if served {
             assert!(noted >= now * 1000, "{what}: served, and noted as a use");

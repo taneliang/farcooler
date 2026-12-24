@@ -274,8 +274,16 @@ impl RpcFactory {
         &self.peer
     }
 
-    /// A login with a browser's session key (ov-1899), as the preamble named it.
-    pub fn with_session_key(self, word: Option<String>) -> Self {
+    /// A login with a browser's session key (ov-1899), as the preamble named it,
+    /// or `None` for one that is refused: the caller drops the connection, with
+    /// no hello (`Session::key_refused`). Without a key, any login.
+    pub fn admit_session_key(self, word: Option<String>) -> Option<Self> {
+        let login = self.with_session_key(word);
+        (!login.session.key_refused()).then_some(login)
+    }
+
+    /// [`admit_session_key`](Self::admit_session_key), refused or not.
+    pub(crate) fn with_session_key(self, word: Option<String>) -> Self {
         if let Some(word) = word {
             self.session.logged_in_with(&word, self.service.authorized_keys(), self.service.root_dir());
         }

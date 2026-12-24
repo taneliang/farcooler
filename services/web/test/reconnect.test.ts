@@ -10,6 +10,7 @@ import {
   ASLEEP_MS, AUTO_FOR_MS, type Deps, HEARD_WAIT_MS, RESTART_FOR_MS, RESTART_GAPS_MS, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, RETRY_GAPS_MS, Reconnector, Replacement, cameBack, firstOpening, paneOutput, recheckOnReturn,
 } from '../src/client/reconnect'
 import { LATE } from '../src/client/passkey-prompt'
+import { ENDED_LIMIT } from '../src/client/session-key'
 import { LEAVE_HOPS } from '../src/client/page-leave'
 
 class Runner implements Linked {
@@ -60,7 +61,7 @@ class Runner implements Linked {
 interface Options {
   dialFails?: () => boolean
   /// The sign-in's failure word, if any; `automatic` when no click is behind it.
-  connectFails?: (automatic: boolean) => string | null
+  connectFails?: (automatic: boolean) => string | Error | null
   /// A restart's failure word, if any.
   restartFails?: () => string | null
   /// Nothing arrives over a connection once it is restarted.
@@ -98,7 +99,7 @@ function rig(options: Options = {}) {
     connect: async (conn, onLost, automatic) => {
       log.push(automatic ? `sign in over ${conn} by itself` : `touch over ${conn}`)
       const why = options.connectFails?.(automatic)
-      if (why) throw new Error(why)
+      if (why) throw typeof why === 'string' ? new Error(why) : why
       const runner = new Runner(onLost, conn)
       runners.push(runner)
       return runner
@@ -388,6 +389,26 @@ describe('a connection that is lost', () => {
     await t.link.reconnect()
     expect(t.log.filter(l => l.startsWith('touch'))).toEqual(['touch over tunnel 0', 'touch over tunnel 2', 'touch over tunnel 3'])
     expect(t.last()).toEqual({ kind: 'up' })
+  })
+
+  it('signs in again at a click whose session key signed a login the runner ended, a few times (ov-2144)', async () => {
+    const ended = Object.assign(new Error('exec_failed'), { keyEnded: true })
+    let ends = 0
+    const t = rig({ connectFails: automatic => (automatic ? 'passkey_declined' : ends-- > 0 ? ended : null) })
+    const first = await t.link.open('tunnel 0')
+    first.onLost()
+    await t.settle()
+    ends = 1
+    await t.link.reconnect()
+    expect(t.log.filter(l => l.startsWith('touch'))).toEqual(['touch over tunnel 0', 'touch over tunnel 2', 'touch over tunnel 3'])
+    expect(t.last()).toEqual({ kind: 'up' })
+    t.runners.at(-1)!.onLost()
+    await t.settle()
+    ends = Infinity
+    const before = t.log.filter(l => l.startsWith('touch')).length
+    await t.link.reconnect()
+    expect(t.log.filter(l => l.startsWith('touch')).length - before).toBe(1 + ENDED_LIMIT)
+    expect(t.last()).toEqual({ kind: 'failed', word: 'exec_failed' })
   })
 
   it('keeps a tunnel that is exactly as old as the limit', async () => {

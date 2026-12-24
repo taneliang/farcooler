@@ -3,7 +3,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Signed } from '../src/client/device'
 import { LATE } from '../src/client/passkey-prompt'
-import { type Holder, type KeyStore, type SessionKey, SessionKeys, type SessionSigner } from '../src/client/session-key'
+import { RunnerDialer } from '../src/client/runner-dial'
+import { ENDED_LIMIT, type Holder, keyEnded, type KeyStore, type SessionKey, SessionKeys, type SessionSigner } from '../src/client/session-key'
+import type { RunnerConn } from '../src/client/tunnel'
 
 const DAY = 24 * 60 * 60 * 1000
 const target = { id: 'r1', label: 'studio', host_key: 'host-1' }
@@ -198,6 +200,66 @@ describe('a session key', () => {
     await signIn(s)
     expect(s.asks[1].replaces).toBe('key-1')
     expect((await signIn(s)).byPasskey).toBe(false)
+  })
+
+  // ov-2144: sshd takes an idle key, and the daemon ends the login it signed and takes its line out. The runner in
+  // front and those beside it both sign in through `RunnerDialer.open`.
+  const opening = (s: ReturnType<typeof setup>, over: (assert: any, sessionKey?: SessionSigner, enrolls?: string) => Promise<any>) => {
+    const dialed: { close: ReturnType<typeof vi.fn> }[] = []
+    const dialer = new RunnerDialer({
+      call: async route => ({ status: 200, body: route === 'directory/me' ? { teams: [{ id: 't', role: 'admin' }], devices: [{ id: 'd', keyAFingerprint: 'mine', state: 'trusted' }] } : { runners: [{ id: 'a', name: 'studio', access: [{ user: 'me' }] }] } }),
+      dial: async () => { const conn = { close: vi.fn() }; dialed.push(conn); return conn as unknown as RunnerConn },
+      reach: async () => {}, fingerprint: () => 'mine',
+      memory: { get: () => null, set: () => {}, remove: () => {} },
+    }, 'me', () => 'passkey-1')
+    return { dialed, open: () => dialer.open(target, () => signIn(s, s.keys, over)) }
+  }
+  /// A login, which the daemon ends when the key signed it, `removing` the line that many logins later.
+  const idle = (s: ReturnType<typeof setup>, removing: number, word = 'exec_failed') => async (assert: any, sessionKey?: SessionSigner, enrolls?: string) => {
+    const runner = await s.connect(assert, sessionKey, enrolls)
+    if (runner.byPasskey) return runner
+    if (removing-- <= 0) s.on.clear()
+    throw new Error(word)
+  }
+
+  it('that went idle is asked its passkey at once, on a connection of its own, however soon the line goes', async () => {
+    for (const [removing, dials] of [[0, 2], [1, 3], [9, 3]]) {
+      const s = setup()
+      await signIn(s)
+      const { dialed, open } = opening(s, idle(s, removing!))
+      expect((await open()).value.byPasskey).toBe(true)
+      expect([dialed.length, s.touches()]).toEqual([dials, 2])
+      expect(dialed.map(c => c.close.mock.calls.length)).toEqual([...Array(dials! - 1).fill(1), 0])
+      expect(s.asks[1].replaces).toBe('key-1')
+      // And the renewed key signs in with no touch.
+      expect((await signIn(s)).byPasskey).toBe(false)
+    }
+  })
+
+  it('is not signed in with again by itself when the passkey was asked, or the runner answered or went quiet', async () => {
+    const s = setup()
+    await signIn(s)
+    for (const word of ['no_answer', 'runner_too_old', 'timed_out']) {
+      const { dialed, open } = opening(s, idle(s, 9, word))
+      await expect(open()).rejects.toThrow(word)
+      expect(dialed.length).toBe(1)
+    }
+    const fresh = setup()
+    const { dialed, open } = opening(fresh, async assert => { await assert(new Uint8Array(1)); throw new Error('exec_failed') })
+    await expect(open()).rejects.toThrow('exec_failed')
+    expect([dialed.length, fresh.touches()]).toEqual([1, 1])
+  })
+
+  it('is said to have ended only as often as it is offered, so signing in again ends', async () => {
+    const s = setup()
+    await signIn(s)
+    let ended = 0
+    for (;;) {
+      const e = await signIn(s, s.keys, async (_: unknown, sessionKey?: SessionSigner) => { await sessionKey?.sign(new Uint8Array(1)); throw new Error('closed') }).catch(e => e)
+      if (!keyEnded(e)) break
+      ended++
+    }
+    expect(ended).toBe(ENDED_LIMIT)
   })
 
   it('is still offered after a touch that came too late, and the touch that gets in replaces it', async () => {

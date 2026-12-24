@@ -97,17 +97,13 @@ async fn a_session_key_is_served_until_it_expires_or_its_line_goes() {
     let runner = real_sshd::start_with(Some(&passkey()), WEB, Scope::Control).await;
     let (identity, key) = browser_key(&runner);
 
-    // Good for days yet, and nobody has used it: the daemon serves nothing.
+    // Good for days yet, and nobody has used it: the daemon serves nothing, and doesn't say hello, which is how the
+    // browser knows to connect again for its passkey.
     enroll(&runner, &key, Scope::Read, Some(enrolled_ago(fence::SESSION_KEY_IDLE_SECS + 60)));
     let mut child = ssh(&runner, &identity).spawn().expect("run ssh");
     let (stdout, stdin) = (child.stdout.take().unwrap(), child.stdin.take().unwrap());
-    let served = within(&runner, "the idle key's login", async {
-        match Client::over(stdout, stdin, "test-browser", "0.0.0").await {
-            Ok(mut client) => client.call(request("host.get")).await.is_ok(),
-            Err(_) => false,
-        }
-    }).await;
-    assert!(!served, "a session key unused too long was served");
+    let greeted = within(&runner, "the idle key's login", Client::over(stdout, stdin, "test-browser", "0.0.0")).await.is_ok();
+    assert!(!greeted, "a session key unused too long got a hello");
     let keys = runner.runtime.join("ssh").join("authorized_keys");
     within(&runner, "the idle key's line to go", async {
         while std::fs::read_to_string(&keys).unwrap().contains("--session-key") {

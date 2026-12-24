@@ -9,7 +9,12 @@ function setup(call: () => Promise<{ status: number; body: any }>, copyWork?: Pr
   form.submit = vi.fn()
   const active = { device: { passkey: { id: new Uint8Array([1]) } }, copyWork, signingOut: false }
   const title = { textContent: '' }
-  const detail = { textContent: '' }
+  const detail = {
+    paragraphs: [] as string[],
+    get textContent() { return this.paragraphs.join('') },
+    replaceChildren(...children: { textContent: string }[]) { this.paragraphs = children.map(c => c.textContent) },
+  }
+  vi.stubGlobal('document', { createElement: () => ({ textContent: '' }) })
   const button = () => ({ textContent: '', hidden: true, onclick: () => {}, focus: vi.fn() })
   const retry = button()
   const anyway = button()
@@ -93,7 +98,7 @@ describe('Sign Out recovery deletion', () => {
     expect(dialog.open).toBe(true)
     expect(dialog.dispatchEvent(new Event('cancel', { cancelable: true }))).toBe(false)
     expect(title.textContent).toBe(words.deleteTitle)
-    expect(detail.textContent).toBe(words.deleteDetail)
+    expect(detail.paragraphs).toEqual([`${words.deleteDetail} ${words.deleteNext}`])
     expect(retry.hidden).toBe(false)
     expect(anyway.hidden).toBe(false)
   })
@@ -160,7 +165,7 @@ describe('Sign Out recovery deletion', () => {
     expect(order).toEqual(['ended', 'forgot'])
     expect(form.submit).not.toHaveBeenCalled()
     expect(title.textContent).toBe(words.keysTitle)
-    expect(detail.textContent).toBe(words.keysDetail.replace('{runners}', () => 'studio and build $& box'))
+    expect(detail.paragraphs).toEqual([`${words.keysDetail.replace('{runners}', () => 'studio and build $& box')} ${words.keysNext}`])
     expect([retry.textContent, retry.hidden, anyway.hidden]).toEqual([words.keysRetry, false, false])
     missed = []
     retry.onclick()
@@ -169,12 +174,13 @@ describe('Sign Out recovery deletion', () => {
     expect(call).toHaveBeenCalledOnce()
   })
 
-  it('says both when neither the copy nor a key could be ended', async () => {
+  it('says each problem, and what to do once, when neither the copy nor a key could be ended', async () => {
     vi.useFakeTimers()
-    const { form, title, detail, anyway } = setup(async () => ({ status: 502, body: {} }), undefined, true, async () => ['studio'])
+    const { form, title, detail, retry, anyway } = setup(async () => ({ status: 502, body: {} }), undefined, true, async () => ['studio'])
     await vi.advanceTimersByTimeAsync(0)
-    expect(title.textContent).toBe(words.deleteTitle)
-    expect(detail.textContent).toBe(`${words.deleteDetail} ${words.keysDetail.replace('{runners}', 'studio')}`)
+    expect(title.textContent).toBe(words.bothTitle)
+    expect(detail.paragraphs).toEqual([words.deleteDetail, words.keysDetail.replace('{runners}', 'studio'), words.bothNext])
+    expect(retry.textContent).toBe(words.keysRetry)
     anyway.onclick()
     expect(form.submit).toHaveBeenCalledOnce()
   })

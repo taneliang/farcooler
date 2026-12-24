@@ -18,7 +18,7 @@
 //   first (its code pasted there), with both screens showing one code;
 // - one passkey touch enrolls each browser's session key (ov-1899): a reload
 //   and a new connection after it cost no touch, an expired or revoked key
-//   costs one, and Settings lists each key and revokes one;
+//   costs one, and so does an idle one (ov-2144), and Settings lists each key and revokes one;
 // - the first removes the second, which loses its connection at once and can't
 //   sign in again; the runner's audit log holds each approval and removal;
 // - with every enrolled browser gone, a third gets back in with the same
@@ -439,11 +439,38 @@ async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
   assert(touches - start === 2, `an expired key cost ${touches - start - 1} touches`)
   await until(() => sessionLines().length === 1 && sessionLines()[0] !== renewed, 'the touch didn’t renew the key')
   await keepsKey(page, sessionLines()[0])
-  await signsInAlone(page, false)
+  console.log('join: an expired session key cost one touch, which renewed it')
+
+  // Idle for over 24 hours (ov-2144): its line, never used, ends in 5 days, so it was enrolled two days ago. sshd takes
+  // the key and the daemon ends that login, so the page connects again by itself for the passkey. First on a login of
+  // the tab's own, then on one every tab shares.
+  for (const shared of [false, true]) {
+    await signsInAlone(page, !shared)
+    const before = touches
+    const [idle] = sessionLines()
+    const fiveDays = new Date(Date.now() + 5 * 86_400_000).toISOString().replace(/[-:T]|\.\d+Z/g, '')
+    rewrite(l => l === idle ? l.replace(/expiry-time="\d{14}Z"/, `expiry-time="${fiveDays}Z"`) : l)
+    assert(sessionLines()[0].includes(fiveDays), 'the session key’s line wasn’t aged')
+    for (const socket of runner.sockets) socket.destroy()
+    await page.reload()
+    const cant = statusSays(page, 'Can’t connect', wait.timeout).then(async () => {
+      throw new Error(`an idle key got an error screen: ${await page.textContent('#status')}`)
+    })
+    cant.catch(() => {})
+    await Promise.race([opened(page), cant])
+    assert(touches - before === 1, `an idle key${shared ? ', on a shared login,' : ''} cost ${touches - before} touches`)
+    await until(() => sessionLines().length === 1 && !sessionLines()[0].includes(fiveDays), 'the touch didn’t renew the idle key')
+    await keepsKey(page, sessionLines()[0])
+  }
+  console.log('join: a session key unused for 24 hours cost one touch and no error screen, which renewed it')
+
+  // The renewed key signs in to a login every tab shares.
+  const signedIn = touches
+  logins = log()
+  for (const socket of runner.sockets) socket.destroy()
   await page.reload()
   await opened(page)
-  assert(touches - start === 2, 'the renewed key signs in to a login every tab shares')
-  console.log('join: an expired session key cost one touch, which renewed it')
+  assert(touches === signedIn && log() > logins && byKey(), `the renewed key cost ${touches - signedIn} touches`)
 }
 
 /// Enrol and revoke a device: the first browser approves a second, then removes it.

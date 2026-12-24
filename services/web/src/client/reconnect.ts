@@ -46,8 +46,9 @@
 ///   socket-close when ICE gives up on a page that stopped answering
 ///   (ov-1623).
 
-import { LATE, LATE_RETRIES } from './passkey-prompt'
+import { isLate, LATE_RETRIES } from './passkey-prompt'
 import { afterMicrotasks } from './page-leave'
+import { ENDED_LIMIT, keyEnded } from './session-key'
 
 /// How long a tunnel dialed ahead of the click is kept.
 export const PREDIAL_MAX_AGE_MS = 30_000
@@ -448,8 +449,9 @@ export class Reconnector<R extends Linked, C> {
     this.dialAhead()
     for (let n = 0; ; n++) {
       if (!mine()) return
-      const word = await this.attempt(true)
-      if (word === null || !mine()) return
+      const failure = await this.attempt(true)
+      if (failure === null || !mine()) return
+      const word = failure.message
       const seconds = Math.round((this.deps.now() - started) / 1000)
       if (word === 'passkey_declined') return this.offer({ why: 'passkey' })
       if (FINAL.has(word)) return this.set({ kind: 'failed', word })
@@ -466,8 +468,8 @@ export class Reconnector<R extends Linked, C> {
   }
 
   /// One try at a new connection, on the tunnel dialed ahead when it is
-  /// fresh. Null when it is up, else the failure word.
-  private async attempt(automatic: boolean): Promise<string | null> {
+  /// fresh. Null when it is up, else the failure, whose message is its word.
+  private async attempt(automatic: boolean): Promise<Error | null> {
     try {
       const conn = await this.tunnel()
       let runner: R
@@ -481,7 +483,7 @@ export class Reconnector<R extends Linked, C> {
       await this.deps.resume(runner)
       return null
     } catch (e) {
-      return (e as Error).message
+      return e as Error
     }
   }
 
@@ -542,10 +544,13 @@ export class Reconnector<R extends Linked, C> {
     if (this.stopped || this.view.kind === 'up' || this.view.kind === 'connecting' || this.view.kind === 'resuming') return
     this.tries++
     this.set({ kind: 'connecting' })
-    let word = await this.attempt(false)
-    // The runner stopped waiting before the passkey answered: ask once more.
-    for (let late = 0; word === LATE && late < LATE_RETRIES && !this.stopped && !this.runner; late++) word = await this.attempt(false)
-    if (word !== null && !this.stopped && !this.runner) this.set({ kind: 'failed', word })
+    const waiting = () => !this.stopped && !this.runner
+    let failure = await this.attempt(false)
+    // The runner stopped waiting before the passkey answered, or ended a login
+    // the session key signed: ask for the passkey again. `retry` needs no such
+    // rule, since it tries again whatever ended the last.
+    for (let late = 0, ended = 0; failure && waiting() && (isLate(failure) ? late++ < LATE_RETRIES : keyEnded(failure) && ended++ < ENDED_LIMIT);) failure = await this.attempt(false)
+    if (failure && waiting()) this.set({ kind: 'failed', word: failure.message })
   }
 
   /// The tunnel to sign in over: the one dialed ahead when it is fresh, else

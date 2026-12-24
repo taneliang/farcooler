@@ -308,7 +308,7 @@ async fn main() {
                         Arc::new(Notify::new()),
                         peer,
                     )
-                    .with_session_key(preamble.and_then(|said| said.session_key)),
+                    .admit_session_key(preamble.and_then(|said| said.session_key))?,
                 ))
             })
             .await

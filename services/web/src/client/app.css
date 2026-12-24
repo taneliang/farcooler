@@ -47,6 +47,7 @@ button.danger { color: var(--danger-text); }
 .saved-copies::backdrop, .sign-out::backdrop { background: var(--scrim); }
 .saved-copies h2, .sign-out h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-xl); }
 .saved-copies p, .sign-out p { color: var(--text-muted); }
+.sign-out p { overflow-wrap: anywhere; }
 .saved-copies ul { padding: 0; list-style: none; }
 .saved-copies li { padding: var(--sp-3) 0; border-top: var(--hairline) solid var(--border); }
 .saved-copies li p { margin: 0 0 var(--sp-1); color: var(--text); }

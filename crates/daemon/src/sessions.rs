@@ -201,7 +201,7 @@ impl Sessions {
         let quiet = Arc::new(AtomicBool::new(false));
         live.insert(id, Live { client_id: client_id.clone(), gate: gate.clone(), quiet: quiet.clone(), session_key: None });
         drop(live);
-        Arc::new(Session { sessions: self.clone(), id, client_id, revocations_at_open, gate, quiet, challenges: Default::default(), writer_instance: Default::default(), track_writers: Default::default(), writer_terminals: Default::default(), displaced_terminals: Default::default(), session_key: Default::default() })
+        Arc::new(Session { sessions: self.clone(), id, client_id, revocations_at_open, gate, quiet, challenges: Default::default(), writer_instance: Default::default(), track_writers: Default::default(), writer_terminals: Default::default(), displaced_terminals: Default::default(), session_key: Default::default(), key_refused: Default::default() })
     }
 
     /// Close the connections `client_id`'s session key `word` logged in, and
@@ -379,6 +379,8 @@ pub struct Session {
     pub(crate) displaced_terminals: Mutex<std::collections::HashSet<uuid::Uuid>>,
     /// See [`Session::by_session_key`].
     session_key: std::sync::OnceLock<String>,
+    /// See [`Session::key_refused`].
+    key_refused: AtomicBool,
 }
 
 impl Session {
@@ -386,6 +388,19 @@ impl Session {
     /// passkey (ov-1899): nobody touched anything for it, so it enrolls no key.
     pub fn by_session_key(&self) -> bool {
         self.session_key.get().is_some()
+    }
+
+    /// Whether the session key it logged in with was refused as it came. It is
+    /// then dropped before the daemon says hello (ov-2144): a browser that got
+    /// a hello would take itself for signed in, and show the first call's
+    /// failure instead of connecting again for its passkey.
+    pub fn key_refused(&self) -> bool {
+        self.key_refused.load(Ordering::SeqCst)
+    }
+
+    fn refuse_key(&self) {
+        self.key_refused.store(true, Ordering::SeqCst);
+        self.close_quietly();
     }
 
     /// This connection logged in with the session key `word` (ov-1899), which
@@ -414,12 +429,12 @@ impl Session {
         });
         let Some(key) = farcooler_fence::live_session_key(&entries, device, word, now_secs()) else {
             tracing::warn!(device, "refused: a login with a session key that isn't on this runner, or has expired");
-            self.close_quietly();
+            self.refuse_key();
             return;
         };
         if key.idle(crate::client_last_used::key_used_secs(root, device, word), now_secs()) {
             tracing::warn!(device, key = %key.fingerprint, "refused: a login with a session key that went unused too long");
-            self.close_quietly();
+            self.refuse_key();
             let (keys, root, device) = (keys.to_path_buf(), root.to_path_buf(), device.to_string());
             tokio::task::spawn_blocking(move || crate::enrollment::remove_idle_key(&keys, &root, &device, &key.fingerprint));
             return;
