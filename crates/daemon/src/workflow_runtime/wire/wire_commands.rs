@@ -967,16 +967,66 @@ mod tests {
     async fn workflow_owner_can_resolve_a_lost_review_cancellation_then_reopen() {
         lost_cancellation(true).await;
     }
+    /// The other order: the daemon died after admitting the review and before launching it. No person is needed.
+    #[tokio::test]
+    async fn an_admitted_review_that_never_launched_runs_once_after_a_restart() {
+        let (dir, mut runtime) = super::super::coding_tests::configured(true, "pass").await;
+        let definition = runtime.configured_definition().unwrap();
+        super::super::tests::enqueue(&mut runtime, "w", "one", definition);
+        for at in 2..6 { runtime.pump(at).await.unwrap(); }
+        let original = super::super::coding_tests::admitted(&runtime).await;
+        assert!(matches!(original.effect.kind, EffectKind::Execute(StageKind::Review(_))), "{:?}", original.effect.kind);
+        let launches = count_reviews(dir.path());
+        runtime.pump(200).await.unwrap();
+        let state = runtime.state("w").unwrap().unwrap();
+        assert_eq!(state.items["one"].phase, Phase::Running);
+        assert_eq!(state.items["one"].run, original.effect.run, "the same attempt");
+        assert_ne!(state.items["one"].pending.as_ref(), Some(&original.effect.id), "a new effect, so the old one can't settle it");
+        assert_eq!(launches.load(std::sync::atomic::Ordering::SeqCst), 0);
+        runtime.pump(201).await.unwrap();
+        assert_eq!(launches.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_ne!(runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Uncertain);
+    }
+    /// How many times the scripted reviewer has started, from here on.
+    fn count_reviews(dir: &std::path::Path) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+        use super::super::scripted_adapter::{step, Adapter};
+        let launches = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = launches.clone();
+        Adapter::of(dir).before("review", step(move |_| {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { None }
+        }));
+        launches
+    }
+    /// Runs the admitted review to its end, then removes the records of how it ended and of who owned it.
+    async fn launch_and_lose_settlement(runtime: &Runtime, binding: &super::super::Binding) {
+        assert!(matches!(binding.effect.kind, EffectKind::Execute(StageKind::Review(_))), "{:?}", binding.effect.kind);
+        let (_hold, cancel) = tokio::sync::watch::channel(false);
+        runtime.execute_coding("w", binding, cancel).await.unwrap();
+        std::fs::remove_file(runtime.root.join("receipts").join(format!("{}.process.json", super::super::digest(&binding.effect)))).unwrap();
+        match std::fs::remove_file(runtime.owner_path(binding)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => panic!("{error}"),
+            _ => {}
+        }
+    }
     async fn lost_cancellation(review: bool) {
-        let (_dir, mut runtime) = super::super::coding_tests::configured(review, "pass").await;
+        let (dir, mut runtime) = super::super::coding_tests::configured(review, "pass").await;
         let definition = runtime.configured_definition().unwrap();
         super::super::tests::enqueue(&mut runtime, "w", "one", definition);
         // The admitted Provision or review lost its settlement before a restart could read it.
         if review { for at in 2..6 { runtime.pump(at).await.unwrap(); } }
         let original = super::super::coding_tests::admitted(&runtime).await;
+        // Those sweeps end with the review only pending. One that never launched is run again (ov-1787), so this one
+        // is launched here, and then loses the receipts that say how it ended (ov-2122).
+        let launches = review.then(|| count_reviews(dir.path()));
+        if review { launch_and_lose_settlement(&runtime, &original).await; }
         runtime.pump(200).await.unwrap();
         let state = runtime.state("w").unwrap().unwrap();
         assert_eq!(state.items["one"].phase, Phase::Uncertain);
+        if let Some(launches) = launches {
+            runtime.pump(200).await.unwrap();
+            assert_eq!(launches.load(std::sync::atomic::Ordering::SeqCst), 1, "a review that launched is never run a second time");
+        }
         let resolve = |state: &State, id: &str, reason: &str| Action::ResolveCancellation {
             mutation:m(id,state.revision,state.revision + 100),item:"one".into(),run:state.items["one"].run.clone(),
             pin:state.items["one"].pin.clone(),reason:reason.into(),
