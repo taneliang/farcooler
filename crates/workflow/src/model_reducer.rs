@@ -14,6 +14,24 @@ pub(super) fn spend_retry(item: &mut Item) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Retry, or RestartReview (`review`): the step runs again.
+pub(super) fn run_again(item: &mut Item, input: &Input, review: bool) -> Result<(), Refusal> {
+    // It would start again by itself; a retry starts it now, whatever is spent (ov-1686).
+    if !review && item.outage_wait().is_some() { return end_outage_wait(item); }
+    // A failed run does not own its resource, so a retry queues like new work.
+    // A landing group has no retry of its own, but one stopped at a usage limit goes on from its step.
+    let group_at_limit = item.group_of.is_some() && item.at_limit() && !review;
+    if !group_at_limit && (item.phase != Phase::Failed || item.group_of.is_some()) { return Err(Refusal::Phase); }
+    if item.rescope_due() { return Err(Refusal::TicketControl(crate::RESCOPE_NOT_RETRY.into())); }
+    let lifted = item.limit_lifted(input.now_ms);
+    if review { back_to_build(item)?; } else { spend_retry(item)?; }
+    requeue(item)?;
+    if lifted {
+        item.reason = Some(format!("The usage limit lifted, so the {} step started again.", item.definition.stages[item.stage].id));
+    }
+    Ok(())
+}
+
 /// A run whose review ran out of send-backs goes back to its build, with that gate's allowance and its step
 /// retries fresh.
 pub(super) fn back_to_build(item: &mut Item) -> Result<(), Refusal> {

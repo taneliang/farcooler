@@ -844,27 +844,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     controller(input)?;
                     group_fold::pull(&mut next, id, &mut item, input, &mut effects)?;
                 }
-                // It would start again by itself; a retry starts it now, whatever is spent (ov-1686).
-                Command::Retry { .. } if item.outage_wait().is_some() => {
-                    controller(input)?;
-                    model_reducer::end_outage_wait(&mut item)?;
-                }
                 Command::Retry { .. } | Command::RestartReview { .. } => {
                     controller(input)?;
-                    // A failed run does not own its resource, so a retry queues like new work.
-                    // A landing group has no retry of its own, but one stopped at a usage limit goes on from its step.
-                    let group_at_limit = item.group_of.is_some() && item.at_limit() && matches!(command, Command::Retry { .. });
-                    if !group_at_limit && (item.phase != Phase::Failed || item.group_of.is_some()) { return Err(Refusal::Phase); }
-                    if item.rescope_due() {
-                        return Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
-                    }
-                    let lifted = item.limit_lifted(input.now_ms);
-                    if matches!(command, Command::RestartReview { .. }) { model_reducer::back_to_build(&mut item)?; }
-                    else { model_reducer::spend_retry(&mut item)?; }
-                    model_reducer::requeue(&mut item)?;
-                    if lifted {
-                        item.reason = Some(format!("The usage limit lifted, so the {} step started again.", item.definition.stages[item.stage].id));
-                    }
+                    model_reducer::run_again(&mut item, input, matches!(command, Command::RestartReview { .. }))?;
                 }
                 Command::Rescope { brief, .. } => {
                     controller(input)?;
