@@ -3,7 +3,8 @@
 // gives it and no others, with a throwaway key made here. GitHub's API is played
 // by a small server; the repository, the update host (workerd, as wrangler
 // builds it) and the bucket's S3 API are real. What the phone makes of the
-// answer is local/signing.mjs's rules, as in worker.test.mjs.
+// answer is local/signing.mjs's rules, as in worker.test.mjs. Which jobs the file
+// lets run, and when, is workflows.test.mjs.
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -19,9 +20,10 @@ import { signManifest, updateFor } from '../../native/local/signing.mjs'
 import { makeKey } from '../../native/local/temporary-key.mjs'
 import { served } from '../../native/local/upload.mjs'
 import { KEY, startHost } from './host.mjs'
+import { readWorkflow, stepsWith } from './workflow.mjs'
 
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-github-update-'))
-const workflow = readFileSync(resolve(import.meta.dirname, '../../../.github/workflows/native-update.yml'), 'utf8')
+const workflow = readWorkflow('native-update.yml')
 const temporary = makeKey()
 /// The owner's own key, as README.md's one-time setup names its certificate.
 const permanent = (() => {
@@ -146,9 +148,9 @@ function setup({ certificate = temporary.certificate } = {}) {
 
 /// The `env:` block of the workflow step that runs `verb`.
 function stepEnv(verb) {
-  const step = workflow.split(/\n {6}- /).find(text => new RegExp(`github-update\\.mjs ${verb}$`, 'm').test(text))
-  assert.ok(step, `a step runs ${verb}`)
-  return Object.fromEntries([...step.matchAll(/^ {10}([A-Z0-9_]+): (.*)$/gm)].map(m => [m[1], m[2]]))
+  const steps = Object.values(workflow.jobs).flatMap(job => stepsWith(job, new RegExp(`github-update\\.mjs ${verb}$`, 'm')))
+  assert.equal(steps.length, 1, `one step runs ${verb}`)
+  return steps[0].env ?? {}
 }
 
 test('an approved update is on the phone, and the page said what it was', async () => {
@@ -361,42 +363,4 @@ test('a phone takes nothing signed for a temporary certificate that has ended', 
   const at = days => ({ runtime: s.runtime, body, signature, certificatePem: temporary.certificate, now: new Date(Date.now() + days * 24 * 60 * 60 * 1000) })
   assert.ok(updateFor(at(29)))
   assert.throws(() => updateFor(at(31)), /not valid now/)
-})
-
-const jobsOf = text => Object.fromEntries(text.split(/^jobs:$/m)[1].split(/\n {2}(?=[a-z-]+:\n)/).slice(1).map(job => [job.split(':')[0], job]))
-const jobs = jobsOf(workflow)
-
-test("the commit and main's signer pass every check native.yml has, before the export and the approval", () => {
-  // Each `run` with the folder it runs in, npm's own flags and retries aside.
-  const checks = job => job.split(/\n {6}- /).slice(1).flatMap(step => {
-    const folder = /^ {8}working-directory: (.*)$/m.exec(step)?.[1] ?? 'services/native'
-    const script = /(?:^| {8})run: (?:\|\n((?: {10}.*(?:\n|$))+)|(.*))/m.exec(step)
-    return (script?.[1] ?? script?.[2] ?? '').split('\n').map(line => line.trim()).filter(line => /^(npx tsc|npm test|node .*--check)/.test(line)).map(line => `${folder}: ${line}`)
-  })
-  const native = checks(jobsOf(readFileSync(resolve(import.meta.dirname, '../../../.github/workflows/native.yml'), 'utf8')).fingerprint)
-  assert.equal(native.length, 4)
-  assert.deepEqual(checks(jobs.tests), native)
-  assert.match(jobs.tests, /part: \[commit, main\]/)
-  assert.match(jobs.tests, /ref: \$\{\{ matrix\.part == 'commit' && needs\.commit\.outputs\.commit \|\| github\.sha \}\}/)
-  // GitHub skips a job once one it needs isn't green, unless a job says otherwise.
-  const needs = Object.fromEntries(Object.entries(jobs).map(([name, job]) => [name, /^ {4}needs: (.*)$/m.exec(job)?.[1]]))
-  assert.deepEqual(needs, { commit: undefined, tests: 'commit', export: '[commit, tests]', check: '[commit, tests, export]', sign: '[commit, check]' })
-  assert.doesNotMatch(workflow, /continue-on-error|always\(\)|cancelled\(\)|failure\(\)/)
-})
-
-// scripts/ci-secrets-lint.py and ci-lock-check.py hold the rest: the triggers, the owner, main, no package, no cache.
-test('the key is in one step of one job, which waits for its environment, and the export has no secret', () => {
-  assert.deepEqual(Object.keys(jobs), ['commit', 'tests', 'export', 'check', 'sign'])
-  for (const [name, text] of Object.entries(jobs)) {
-    assert.equal(/secrets\./.test(text), name === 'sign', name)
-    assert.equal(/environment: update-signing/.test(text), name === 'sign', name)
-    assert.equal(/npm|npx|rustup|publish\.mjs/.test(text), ['tests', 'export'].includes(name), name)
-  }
-  for (const job of [jobs.tests, jobs.export]) assert.doesNotMatch(job, /github\.token|actions: read/)
-  assert.equal(workflow.match(/secrets\.APP_UPDATE_KEY/g).length, 1)
-  assert.ok(!('APP_UPDATE_KEY' in stepEnv('upload')))
-  // The build's record is made by a job after the one Apple took the build from.
-  const testflight = readFileSync(resolve(import.meta.dirname, '../../../.github/workflows/testflight.yml'), 'utf8')
-  assert.match(testflight, /\n {2}record:\n[\s\S]*needs: \[archive, sign\][\s\S]*name: testflight-ios-\$\{\{ needs\.archive\.outputs\.runtime \}\}/)
-  assert.equal(buildRecord('x'), 'testflight-ios-x')
 })

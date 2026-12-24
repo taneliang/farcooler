@@ -187,6 +187,27 @@ class LandingTests(unittest.TestCase):
         self.assertEqual([s.run.strip() for s in plans["wire"]],
                          ["./scripts/actionlint.sh"])
 
+    def test_an_edit_to_the_app_workflows_runs_the_test_of_their_jobs(self):
+        """ov-2166: ov-2163's own files, landed as 496fb7e96, turned main red on a test no landing check ran."""
+        landed = [".github/workflows/ci-runner-retry-recover.yml", ".github/workflows/ci-runner-retry.yml",
+                  ".github/workflows/testflight.yml", "docs/ci-reruns.md", "reports/ov-2163/README.md",
+                  "scripts/ci-runner-retry-test.py", "scripts/ci-runner-retry.py",
+                  "services/native/scripts/testflight-sign.sh", "services/native/test/testflight.test.mjs"]
+        def runs(files):
+            plans = {"wire": []}
+            policy.workflow_checks(plans, files, lane.Step, True)
+            for review in (False, True):  # before a review too, with nothing to install or build
+                quick, _ = policy.split_quick(plans, ["wire"], "HEAD", lane.Step, typeshare_ready=True, review=review)
+                self.assertEqual([s.run for s in quick["wire"] if policy.WORKFLOW_TEST in s.run],
+                                 [s.run for s in plans["wire"] if policy.WORKFLOW_TEST in s.run])
+            return policy.WORKFLOW_TEST in [s.run.strip() for s in plans["wire"]]
+        self.assertTrue(runs(landed))
+        self.assertIn("wire", self.script_reach(landed))
+        self.assertFalse(runs([path for path in landed if not path.endswith("/testflight.yml")]))
+        for path in policy.WORKFLOW_TEST_READS:
+            self.assertTrue((ROOT / path).exists(), path)
+            self.assertTrue(runs([path]), path)
+
     def test_quick_checks_precede_fixture_compilation(self):
         workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
         ctx = lane.make_ctx(ROOT, ROOT, "HEAD")

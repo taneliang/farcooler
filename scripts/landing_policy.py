@@ -43,8 +43,8 @@ SCRIPT_USERS = {
     '.github/workflows/macos-rust-soak.yml': {'wire'},  # Wire checks workflow syntax and controller capacity.
     '.github/workflows/nightly.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/native-supersede.yml': {'wire'},  # Workflow lint, capacity and the retry tests cover it; it calls only the Actions API (ov-2059).
-    '.github/workflows/native-update.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2159), never a landing.
-    '.github/workflows/native.yml': {'wire'},  # Wire lints workflow syntax; the native app's jobs (ov-1945) run only in Actions, never in a landing.
+    '.github/workflows/native-update.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2159), never a landing; workflow_checks adds the test of its jobs (ov-2166).
+    '.github/workflows/native.yml': {'wire'},  # Wire lints workflow syntax; the native app's jobs (ov-1945) run only in Actions, never in a landing; workflow_checks adds the test that reads its checks (ov-2166).
     '.github/workflows/openai-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/perf.yml': {'wire'},  # Wire lints workflow syntax; the measurements run only in Actions on main and judge against stored baselines, never in a landing.
     '.github/workflows/promote.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -53,7 +53,7 @@ SCRIPT_USERS = {
     '.github/workflows/site-analytics.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/site.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/test-proof.yml': {'wire'},  # Wire lints workflow syntax; the proof runs only in Actions on proof/** pushes and dispatches, never in a landing.
-    '.github/workflows/testflight.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2067), never a landing.
+    '.github/workflows/testflight.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2067), never a landing; workflow_checks adds the test of its jobs (ov-2166).
     '.github/workflows/updates.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2106), never a landing.
     '.github/workflows/web.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/actionlint.sh': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
@@ -819,12 +819,23 @@ def web_walks(steps, files, landing=False, repo=None, changes=None):
     return f"browser walks the change reaches (ov-1974): {named}"
 
 
+# What a TestFlight run records and who can reach the update key, read from the workflows' jobs. Only native.yml
+# ran it, after landing, so ov-2163's edit to testflight.yml turned main red (ov-2166). It needs no `npm ci`.
+WORKFLOW_TEST = "node --test services/updates/test/workflows.test.mjs"
+WORKFLOW_TEST_READS = (
+    ".github/workflows/testflight.yml", ".github/workflows/native-update.yml", ".github/workflows/native.yml",
+    "services/updates/test/workflows.test.mjs", "services/updates/test/workflow.mjs", "services/native/local/github-update.mjs",
+)
+
+
 def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=None):
     """Keep workflow validation without selecting a platform build for it, and the web job's browser walks to
     the changes they cover. Returns what it chose for the walks, or None with no web job."""
     said = web_walks(plans["web"], files, landing, repo, changes) if "web" in plans else None
     if any(path.startswith(".github/workflows/") for path in files):
         plans["wire"].append(step_type("wire", "Workflow lint", "./scripts/actionlint.sh\n"))
+    if any(path in WORKFLOW_TEST_READS for path in files):
+        plans["wire"].append(step_type("wire", "The app's update and TestFlight workflows", WORKFLOW_TEST + "\n"))
     return said
 
 

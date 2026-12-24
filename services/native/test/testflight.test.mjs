@@ -211,8 +211,7 @@ test('signing runs on an ordinary Mac, and the same way on xcode-27 if that one 
   for (const name of ['sign', 'sign-again']) assert.match(job(name), /^    environment: release$/m)
   assert.equal(steps('sign').replace('          OTHER_MAC: xcode-27\n', ''), steps('sign-again'))
   assert.notEqual(steps('sign'), steps('sign-again'))
-  // Only an upload is recorded, whichever job made it.
-  assert.match(job('record'), /\(needs\.sign\.outputs\.uploaded == 'true' \|\| needs\.sign-again\.outputs\.uploaded == 'true'\) \}\}$/m)
+  // That only an upload is recorded, whichever job made it: services/updates/test/workflows.test.mjs.
 })
 
 // Apple's tools, as far as the script uses them. Each call is written down.
