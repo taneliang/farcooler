@@ -113,7 +113,7 @@ pub(crate) fn fire(item: &mut Item, id: &str, input: &Input, point: HookPoint,
             let mut moves = vec!["leave"];
             // A run stopped for a re-scope (ov-1978) is restarted by a person's rescope, never by a rule's retry or send-back.
             if item.group_of.is_none() && item.review_limit_failure().is_none() && item.rescope_wait().is_none() {
-                if item.retries < item.definition.execution_limits().retries || item.refused_launch == Some(item.fence) {
+                if item.retries < item.definition.execution_limits().retries || item.retry_is_free() {
                     moves.push("retry");
                 }
                 if (item.fold_failed() || item.counted_send_backs() < usize::from(item.definition.send_back_limit()))

@@ -17,6 +17,8 @@ impl Runtime {
         let mut priority_landing = None;
         let mut held_targets_possible = false;
         let mut blocked_boards = Vec::new();
+        // Steps whose wait after a provider outage is over (ov-1686): each asks for one advance.
+        let mut outages_over = Vec::new();
         for workspace in workspaces {
             if let Some(state) = self.state(workspace)? {
                 let waiting_landing = state.items.values().any(|i| i.group_of.is_some()
@@ -28,13 +30,15 @@ impl Runtime {
                 if let Some((id, group)) = state.waiting_red_main_landing() {
                     priority_landing = Some((workspace.clone(), id.to_owned(), group.resource.clone()));
                 }
+                outages_over.extend(state.items.iter().filter(|(_, i)| i.outage_wait().is_some_and(|o| o.over(now_ms)))
+                    .map(|(id, item)| (workspace.clone(), id.clone(), item.fence)));
                 for (id, item) in state.items.iter().filter(|(_, i)| owns_resource(i)) {
                     occupancy.push((workspace.clone(), id.clone(), item.resource.clone(), item.run.clone()));
                 }
             }
         }
         let holds = if held_targets_possible { self.store.workflow_landing_holds()? } else { Default::default() };
-        let fingerprint = digest(&(occupancy, priority_landing, holds));
+        let fingerprint = digest(&(occupancy, priority_landing, holds, outages_over));
         let released_or_recovered = self.last_occupancy.as_ref() != Some(&fingerprint);
         self.last_occupancy = Some(fingerprint);
         if released_or_recovered {

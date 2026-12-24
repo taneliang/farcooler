@@ -5,9 +5,9 @@ use super::*;
 /// A model's harness: `codex` in `codex:gpt-5.5`.
 fn harness_of(model: &str) -> &str { model.split(':').next().unwrap_or(model) }
 
-/// What running a failed step again costs: one of the run's retries, unless the runner or the provider refused it.
+/// What running a failed step again costs: one of the run's retries, unless it is free (`Item::retry_is_free`).
 pub(super) fn spend_retry(item: &mut Item) -> Result<(), Refusal> {
-    if item.refused_launch != Some(item.fence) {
+    if !item.retry_is_free() {
         if item.retries >= item.definition.execution_limits().retries { return Err(Refusal::Limit); }
         item.retries += 1;
     }
@@ -43,6 +43,7 @@ pub(super) fn requeue(item: &mut Item) -> Result<(), Refusal> {
     item.failure = None;
     item.reason = None;
     item.limit_stop = None;
+    item.outage = None;
     item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
     item.phase = Phase::Blocked;
     Ok(())
@@ -72,6 +73,34 @@ pub(super) fn usage_limit(item: &mut Item, id: &str, input: &Input, (harness, re
         // waits at its step instead, still holding them. It leaves the target free for other groups meanwhile.
         item.phase = if item.group_of.is_some() { Phase::Blocked } else { Phase::Failed };
     }
+    Ok(())
+}
+
+/// The step's agent turn ended on a provider outage (ov-1686): the step waits, then runs again in the same tree. It
+/// spends no attempt, however often it happens, and real failures before and after still count.
+pub(super) fn provider_outage(item: &mut Item, input: &Input, reason: &str, prior: Option<&Outage>) -> Result<(), Refusal> {
+    let said = crate::provider_outage(reason).ok_or(Refusal::Invalid)?;
+    if item.run.starts_with("cancel:") || !starts_agent(&item.definition.stages[item.stage].kind)
+        || !valid_rework_reason(reason) { return Err(Refusal::Invalid); }
+    let outage = Outage::after(prior, input.now_ms);
+    let minutes = (outage.retry_ms - outage.since_ms) / 60_000;
+    let again = if outage.times > 1 { format!(" That is {} times in a row.", outage.times) } else { String::new() };
+    let cause = format!("Waiting on the provider: {said}{again} The step starts again by itself after {minutes} minute{}, and \
+        this used none of its attempts.", if minutes == 1 { "" } else { "s" });
+    item.reason = Some(format_reason(&item.definition.stages[item.stage].id, &cause, Some(&input.id)));
+    item.pending = None;
+    item.startup_relaunched = false;
+    item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
+    item.phase = Phase::Blocked;
+    item.outage = Some(outage);
+    Ok(())
+}
+
+/// Someone retried a step that waits out an outage: it starts now, with the attempts it had.
+pub(super) fn end_outage_wait(item: &mut Item) -> Result<(), Refusal> {
+    let outage = item.outage.as_mut().ok_or(Refusal::Phase)?;
+    outage.retry_ms = outage.since_ms;
+    item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
     Ok(())
 }
 
@@ -147,6 +176,9 @@ pub(super) fn set_model(item: &mut Item, id: &str, input: &Input, model: &str, s
         if item.review_restart_stage().is_some() { back_to_build(item)?; }
         else { spend_retry(item)?; }
         requeue(item)?;
+    } else if here && item.outage_wait().is_some() {
+        // The new model may be another provider's, which isn't down.
+        end_outage_wait(item)?;
     } else if here && let Some(operation) = item.pending.take() {
         // Never two agents in one tree: the old one is stopped, and its stop's receipt queues the step again.
         item.deciding = None;

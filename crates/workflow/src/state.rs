@@ -144,6 +144,10 @@ pub struct Item {
     /// The run failed at its provider's usage limit, and when that lifts (ov-2052). Gone once the run moves on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit_stop: Option<LimitStop>,
+    /// The step's agent turn ended on a provider outage (ov-1686): how many times in a row, and when it starts again.
+    /// Kept while the step runs again, so the waits grow; gone once the step answers anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outage: Option<Outage>,
     /// The phase to restore after a ticket hold. Set before fencing any active execution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_from: Option<Phase>,
@@ -239,6 +243,38 @@ impl LimitStop {
     pub fn restarts_ms(&self) -> Option<i64> {
         self.lifts_ms.map(|lifts| lifts.saturating_add(LIMIT_MARGIN_MS).max(self.since_ms.saturating_add(LIMIT_LEAST_WAIT_MS)))
     }
+}
+/// A step whose agent's turn a provider outage ended (ov-1686). It says nothing about the work, so it spends no
+/// attempt: the step waits, Blocked, and starts again by itself at `retry_ms`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outage {
+    /// Outages in a row at this step.
+    pub times: u32,
+    pub since_ms: i64,
+    pub retry_ms: i64,
+}
+/// The first wait after an outage, and the longest. The agent has already retried for some minutes by itself.
+pub const OUTAGE_FIRST_WAIT_MS: i64 = 60_000;
+pub const OUTAGE_LONGEST_WAIT_MS: i64 = 15 * 60_000;
+impl Outage {
+    /// The outage after `prior`: each wait is twice the one before, up to the longest.
+    pub(crate) fn after(prior: Option<&Outage>, now_ms: i64) -> Self {
+        let times = prior.map_or(0, |o| o.times).saturating_add(1);
+        let wait = OUTAGE_FIRST_WAIT_MS.saturating_mul(1 << (times - 1).min(16)).min(OUTAGE_LONGEST_WAIT_MS);
+        Self { times, since_ms: now_ms, retry_ms: now_ms.saturating_add(wait) }
+    }
+    /// Whether its wait is over. A clock set back to before it began must not hold the step until it catches up.
+    pub fn over(&self, now_ms: i64) -> bool { now_ms >= self.retry_ms || now_ms < self.since_ms }
+}
+/// How the reason of an agent's failed turn starts, and what it then says of a provider that was down or cut its
+/// answer short, or that could not be reached (ov-1686). `provider_outage` reads them back.
+pub const TURN_FAILED: &str = "The agent's turn failed: ";
+pub const PROVIDER_DOWN: &str = "the provider was overloaded or down";
+pub const PROVIDER_UNREACHED: &str = "the provider could not be reached";
+/// What a failed turn's reason says of the provider, when an outage ended the turn.
+pub fn provider_outage(reason: &str) -> Option<&str> {
+    let said = reason.strip_prefix(TURN_FAILED)?;
+    (said.starts_with(PROVIDER_DOWN) || said.starts_with(PROVIDER_UNREACHED)).then_some(said)
 }
 /// One review's rejection, kept until its round ends: the step that gave it, for what evidence, its finding, and the
 /// receipt that finding was read from.
@@ -457,6 +493,18 @@ impl Item {
             && self.limit_stop.as_ref().and_then(LimitStop::restarts_ms).is_some_and(|at| now_ms >= at)
     }
 
+    /// Waiting for its provider to come back from an outage (ov-1686). It starts again by itself.
+    pub fn outage_wait(&self) -> Option<&Outage> {
+        self.outage.as_ref().filter(|_| self.phase == Phase::Blocked && self.pending.is_none())
+    }
+
+    /// Whether a Retry spends none of the run's retries: the runner or the provider refused the launch, or the run
+    /// failed on a provider outage under an earlier engine, which counted one as an attempt (ov-1686).
+    pub fn retry_is_free(&self) -> bool {
+        self.refused_launch == Some(self.fence)
+            || self.phase == Phase::Failed && self.failure.as_deref().and_then(provider_outage).is_some()
+    }
+
     /// The build a rescope sends this review's run back to: the one its rejections go to, else, as for a send-back, the
     /// nearest before it. Never one across a landing: what it landed would be built and landed again.
     pub(crate) fn review_build(&self) -> Option<usize> {
@@ -565,8 +613,9 @@ impl Item {
         self.failure.as_deref().filter(|reason| reason.starts_with("Main CI is red"))
     }
 
+    /// Why the run failed, or what its provider is keeping it waiting for.
     pub fn failed_reason(&self) -> Option<String> {
-        (self.phase == Phase::Failed || self.at_limit()).then(|| self.reason.clone().unwrap_or_else(|| {
+        (self.phase == Phase::Failed || self.at_limit() || self.outage_wait().is_some()).then(|| self.reason.clone().unwrap_or_else(|| {
             let step = &self.definition.stages[self.stage].id;
             let cause = self.failure.clone().or_else(|| self.group_failure.as_ref()
                 .map(|detail| format!("{}: {}", detail.job, detail.first_line)))
@@ -970,6 +1019,9 @@ pub enum Outcome {
     /// harness; otherwise it fails at once, spending no attempt, and the Retry that follows is free.
     /// `lifts_ms` is that time, where the runner could read it.
     UsageLimit { harness: String, reason: String, #[serde(default, skip_serializing_if = "Option::is_none")] lifts_ms: Option<i64> },
+    /// The step's agent turn ended on a provider outage, and this is its reason (ov-1686). The step waits and runs
+    /// again, spending no attempt.
+    ProviderOutage(String),
     Interrupted, Uncertain,
     /// A fenced recovery check could not establish what happened.
     UncertainBecause(String),

@@ -231,6 +231,7 @@ fn project(state: &State, definition: Option<&Definition>, places: &Places,
         let phase = observed_phase(item);
         let stage = item.definition.stages.get(item.stage);
         let status = status(&phase, stage, style);
+        let status = if item.outage_wait().is_some() { style.label(words::OUTAGE_LABEL) } else { status };
         let status = stage.map_or_else(|| status.clone(), |s| format!("{} · {status}", stage_name(s, style)));
         let failure = item.failure.clone().or_else(|| item.group_failure.as_ref().map(|f| f.first_line.clone()));
         let members: Vec<_> = if item.members.is_empty() {
@@ -302,6 +303,7 @@ impl Projection<'_> {
             .and_then(|text| text.lines().find(|line| !line.trim().is_empty())).map(str::to_owned);
         let status = match (queue.map(|q| q.pool.as_str()), &phase) {
             (Some("agent"), Phase::WaitingSlot) => style.label("Waiting for an agent slot"),
+            _ if item.outage_wait().is_some() => style.label(words::OUTAGE_LABEL),
             _ if item.fold_return_note(state).is_some() => style.label("Waiting to land again after a conflict with main"),
             _ => status(&phase, Some(step), style),
         };
@@ -408,6 +410,7 @@ fn reason(item: &Item, step: &Stage, phase: &Phase, state: &State, position: Opt
         Phase::WaitingReview => if let StageKind::Review(Reviewer::Person(p) | Reviewer::Orchestrator(p)) = &step.kind {
             Some(words::gate_card(GateKind::Review, p, style).text)
         } else { None },
+        Phase::Blocked if item.outage_wait().is_some() => item.failed_reason(),
         Phase::Blocked => {
             let waiting: Vec<_> = item.dependencies.iter().filter(|id| {
                 !state.items.get(*id).is_some_and(|i| i.phase == Phase::Done)
@@ -569,6 +572,22 @@ mod tests {
         let ticket = view.stations.iter().flat_map(|s| &s.tickets).find(|t| t.id == "ov-1").unwrap();
         assert_ne!(ticket.status, "Waiting to Land Again After a Conflict with Main");
         assert!(!ticket.reason.as_deref().unwrap_or("").contains("land again"));
+    }
+
+    #[test]
+    fn a_ticket_waiting_out_an_outage_says_so_and_shows_no_failure() {
+        let mut state = State::empty("w".into(), 1);
+        let definition = Definition::coding();
+        enqueue(&mut state, "ov-1", &definition);
+        let item = state.items.get_mut("ov-1").unwrap();
+        (item.stage, item.phase, item.pending) = (1, Phase::Blocked, None);
+        item.reason = Some("stage-1: Waiting on the provider: it was overloaded.".into());
+        item.outage = Some(farcooler_workflow::Outage { times: 1, since_ms: 1, retry_ms: 60_001 });
+        let view = project(&state, Some(&definition), &Places::default(), &BTreeMap::new(), None, Style::Web);
+        let ticket = &view.stations[1].tickets[0];
+        assert_eq!((ticket.status.as_str(), &ticket.failure), ("Waiting on the Provider", &None));
+        assert!(matches!(ticket.tone, Tone::Waiting));
+        assert_eq!(ticket.summary.as_deref(), Some("stage-1: Waiting on the provider: it was overloaded."));
     }
 
     #[test]

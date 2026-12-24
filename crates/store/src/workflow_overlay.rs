@@ -172,7 +172,7 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
             tickets: item.members.iter().map(|m| &m.item).chain(&item.handed).filter_map(|i| task_of(i)).collect(),
             after_push: sha.is_some(), pushed_sha: sha, since: if item.since_ms > 0 { item.since_ms } else { since(id) },
             reason: item.failed_reason().or_else(|| item.landing_hold().map(str::to_owned))
-                .or_else(|| item.landing_ci.as_ref().and_then(LandingCi::note)), phase: item.phase.clone(), at_limit: item.at_limit(), verb: item.definition.stages.get(item.stage).map(|s| s.kind.clone()),
+                .or_else(|| item.landing_ci.as_ref().and_then(LandingCi::note)), phase: item.phase.clone(), at_limit: item.at_limit() || item.outage_wait().is_some(), verb: item.definition.stages.get(item.stage).map(|s| s.kind.clone()),
         }
     }).collect();
     // A group that landed has left live state; its archive entry keeps what the board draws.

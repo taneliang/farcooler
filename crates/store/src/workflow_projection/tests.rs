@@ -508,3 +508,23 @@ fn an_accepted_review_that_leads_to_an_approval_tells_boards_it_asks_again() {
     told_when_it_stops_again(&b, |item| (Grant::Decision { principal: "owner".into() }, Command::Review { item: b.task.key.clone(),
         run: item.run.clone(), evidence: item.last_evidence.clone().unwrap(), passed: true, reason: None }), Phase::WaitingApproval);
 }
+
+/// ov-1686: a build waiting out a provider's outage is still being built. It asks nobody, and doesn't go back to To Do.
+#[test]
+fn a_run_waiting_on_its_provider_keeps_its_column() {
+    let b = board();
+    enqueue(&b, Definition::coding());
+    pass(&b, 1);
+    let state = b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
+    let item = &state.items[&b.task.key];
+    let effect = item.pending.clone().unwrap();
+    let claim = b.store.workflow_claim_effect(&state.workspace, &effect, "fixture-runtime", state.revision, state.epoch, 1000, 2000).unwrap().unwrap();
+    assert!(b.store.workflow_admit_effect(&claim, 1001).unwrap());
+    let c = Command::Observe { item: b.task.key.clone(), effect: effect.clone(), run: item.run.clone(), fence: item.fence,
+        outcome: Outcome::ProviderOutage(format!("{TURN_FAILED}{PROVIDER_DOWN}.")) };
+    let grant = Grant::Operation { effect, run: item.run.clone(), fence: item.fence };
+    b.store.workflow_apply(&input(&b, "outage", state.revision, grant, c)).unwrap().result.unwrap();
+    let waiting = b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
+    assert!(waiting.items[&b.task.key].outage_wait().is_some());
+    assert_eq!(seen(&b), ("in_progress".into(), Some("building".into())));
+}

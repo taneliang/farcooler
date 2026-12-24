@@ -70,6 +70,8 @@ impl Runtime {
                 let said_ms = if resolving { written().map_or(now_ms, |at| at.min(now_ms)) } else { now_ms };
                 Outcome::UsageLimit { harness: harness.into(), reason: reason.clone(), lifts_ms: crate::provider_limit::lifts_at(until, said_ms) }
             }
+            // The provider went down under the agent, which says nothing of the work: wait and go on (ov-1686).
+            Outcome::SafeFailureBecause(reason) if provider_outage(reason).is_some() => Outcome::ProviderOutage(reason.clone()),
             Outcome::SafeFailure | Outcome::SafeFailureBecause(_) => {
                 let journal = self.journal_path(effect);
                 match journal.file_name().and_then(|name| name.to_str()).filter(|_| journal.is_file()) {

@@ -109,7 +109,7 @@ pub fn retry(workspace: Uuid, raw: &serde_json::Value, landing: Uuid, done: &[St
     let failed: Vec<_> = tickets(group).filter(|t| !done.contains(t))
         .filter_map(|t| Some((t, state.items.get(t)?))).filter(|(_, i)| i.phase == Phase::Failed).collect();
     if failed.is_empty() { return Ok(Retry::Nothing(MOVING)); }
-    let open: Vec<_> = failed.into_iter().filter(|(_, i)| i.retries < MAX_RETRIES).collect();
+    let open: Vec<_> = failed.into_iter().filter(|(_, i)| i.retries < MAX_RETRIES || i.retry_is_free()).collect();
     if open.is_empty() { return Ok(Retry::Nothing(SPENT)); }
     let mutation = page::mutation(&state, &auth)?;
     Ok(Retry::Send(open.into_iter().map(|(id, item)| (id.clone(), Action::Retry {

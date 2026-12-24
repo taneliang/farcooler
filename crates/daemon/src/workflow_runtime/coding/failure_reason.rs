@@ -2,7 +2,7 @@
 //! failed saying only "The operation failed before completing", and the receipt it cited sat in the runner's own
 //! folder where no one could open it, so the orchestrator restarted it blind.
 use super::{Binding, Error, Exec, Result};
-use farcooler_workflow::{EffectKind, StageKind};
+use farcooler_workflow::{EffectKind, StageKind, TURN_FAILED};
 use farcooler_agent_core::event::{EndReason, FailureKind};
 
 /// How many of a process's last printed lines a reason quotes, and how many characters of each.
@@ -63,13 +63,13 @@ pub(in crate::workflow_runtime) fn turn_end(reason: &EndReason) -> Option<String
                 FailureKind::Auth => "the agent isn't signed in, or its key was refused",
                 FailureKind::Quota => "the account is out of credit or over its spending limit",
                 FailureKind::RateLimited => "the provider turned its requests away as too many",
-                FailureKind::Overloaded => "the provider was overloaded or down",
-                FailureKind::Network => "the provider could not be reached",
+                FailureKind::Overloaded => farcooler_workflow::PROVIDER_DOWN,
+                FailureKind::Network => farcooler_workflow::PROVIDER_UNREACHED,
                 FailureKind::Other => "something between the agent and its model failed",
             };
             match clean(detail, 300) {
-                detail if detail.is_empty() => format!("The agent's turn failed: {what}."),
-                detail => format!("The agent's turn failed: {what} ({detail})."),
+                detail if detail.is_empty() => format!("{TURN_FAILED}{what}."),
+                detail => format!("{TURN_FAILED}{what} ({detail})."),
             }
         }
     };

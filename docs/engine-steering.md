@@ -89,6 +89,21 @@ farcooler message <key> "Read the answer note just added to this ticket"
 Steering changes neither workflow progression nor the engine's ownership of
 landing.
 
+## When a provider is down
+
+An agent's turn that ends because its provider was overloaded, returned a 5xx, cut
+its answer short or could not be reached says nothing about the work (ov-1686). The
+step spends no attempt. It waits a minute, then starts again in the same worktree.
+Each outage in a row doubles the wait, up to 15 minutes, for as long as the provider
+is down. The card stays in its column and reads "Waiting on the provider".
+
+`workflow retry` and `workflow model` start a waiting step at once, even with every
+attempt and retry spent. They also restart a run that an earlier engine failed on an
+outage. Real failures before and after an outage still count towards the step's limit.
+
+This is read from Claude's `StopFailure` hook. Codex and Cursor report no failed turn
+through their hooks, so an outage there isn't recognized.
+
 ## When a provider is at its limit
 
 An agent at its provider's usage or rate limit fails its step at once, with the

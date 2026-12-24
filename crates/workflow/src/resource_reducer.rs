@@ -1,11 +1,11 @@
-use super::{dependency_done, enter, launch, owns_resource};
+use super::{dependency_done, enter, launch, owns_resource, run_id};
 use crate::{Effect, Input, Item, Phase, Refusal, StageKind, State};
 
 pub(super) fn advance(next: &mut State, input: &Input, effects: &mut Vec<Effect>) -> Result<(), Refusal> {
     // A held group has no target claim. A marked fix can take it, including
     // when a different group finished its check before CI turned red.
     let landing_holds: Vec<_> = next.items.iter().filter(|(_, i)| matches!(i.phase, Phase::Blocked | Phase::WaitingApproval)
-        && i.group_of.is_some() && i.deciding.is_none() && !i.at_limit())
+        && i.group_of.is_some() && i.deciding.is_none() && !i.at_limit() && i.outage_wait().is_none())
         .map(|(id, i)| (id.clone(), landing_hold(next, i, input).map(str::to_owned))).collect();
     for (id, hold) in landing_holds {
         let group = next.items.get_mut(&id).ok_or(Refusal::Missing)?;
@@ -37,6 +37,11 @@ pub(super) fn advance(next: &mut State, input: &Input, effects: &mut Vec<Effect>
         // A held Push already passed any approval and keeps the gated tree.
         if item.group_of.is_some() && item.definition.stages[item.stage].kind == StageKind::Push && item.wait_since.is_some() {
             launch(&mut item, &id, input, effects)?;
+        } else if item.outage_wait().is_some() {
+            // The step goes on after its provider's outage (ov-1686), with any approval it was started with.
+            item.run = run_id(&item, &id, input);
+            item.reason = None;
+            launch(&mut item, &id, input, effects)?;
         } else {
             enter(&mut item, &id, input, effects)?;
         }
@@ -54,6 +59,7 @@ fn landing_hold<'a>(state: &State, item: &Item, input: &'a Input) -> Option<&'a 
 
 pub(super) fn ready(state: &State, item: &Item, input: &Input) -> bool {
     if item.deciding.is_some() || item.at_limit() { return false; }
+    if item.outage_wait().is_some_and(|outage| !outage.over(input.now_ms)) { return false; }
     if input.busy_resources.contains(&item.resource) || landing_hold(state, item, input).is_some() { return false; }
     item.dependencies.iter().all(|d| dependency_done(state, d))
         && !state.items.values().any(|i| owns_resource(i) && i.resource == item.resource)

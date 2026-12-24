@@ -527,3 +527,20 @@ fn a_schema_two_split_is_presented_with_its_members_and_kept_failure() {
     state.items.get_mut("item").unwrap().members.clear();
     assert_eq!(project(&state, &auth(), STYLE).unwrap().landing_groups[0].members, ["ov-1"]);
 }
+
+/// ov-1686: a build whose provider is down reads as waiting on it, with a retry to start it now, not as failed.
+#[test]
+fn a_build_in_a_provider_outage_says_it_waits_on_the_provider() {
+    let build = finish(&enqueue(Definition::coding()), "provision", true);
+    let item = &build.items["item"];
+    let effect = item.pending.clone().unwrap();
+    let state = apply(&build, Command::Observe { item: "item".into(), effect: effect.clone(), run: item.run.clone(), fence: item.fence,
+        outcome: Outcome::ProviderOutage("The agent's turn failed: the provider was overloaded or down (API Error).".into()) },
+        Grant::Operation { effect, run: item.run.clone(), fence: item.fence });
+    let view = project(&state, &auth(), Style::Web).unwrap();
+    let card = &view.runs[0];
+    assert_eq!((card.phase_label.as_str(), card.reasons[0].label.as_str()), ("Waiting on the Provider", "Waiting on the Provider"));
+    assert!(card.reasons[0].text.contains("starts again by itself after 1 minute"), "{}", card.reasons[0].text);
+    assert!(card.reasons.iter().all(|r| r.kind != Reason::Failed));
+    assert!(card.actions.iter().any(|a| a.kind == ActionKind::Retry));
+}

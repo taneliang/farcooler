@@ -34,6 +34,8 @@ pub enum Reason {
     WorktreeChanged,
     Held,
 }
+/// What a step reads while it waits out its provider's outage (ov-1686).
+pub(crate) const OUTAGE_LABEL: &str = "Waiting on the provider";
 pub(crate) const HELD_NOTE: &str = "Resume the ticket to continue from this step.";
 
 #[typeshare]
@@ -248,6 +250,12 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
                 reason.text = "Waiting for a slot. The runner has not reported a live claim.".into();
             }
         }
+        // Waiting on the provider, not on a dependency and not failed (ov-1686).
+        let outage = item.outage_wait().is_some();
+        if outage && let Some(reason) = reasons.first_mut() {
+            reason.label = style.label(OUTAGE_LABEL);
+            if let Some(why) = item.failed_reason() { reason.text = why; }
+        }
         let mut kinds = Vec::new();
         // Inspection returns the retained evidence identity even when it no longer authorizes action.
         if item.last_evidence.is_some() { kinds.push(ActionKind::InspectLatestEvidence); }
@@ -266,13 +274,14 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
         }
         // Only what the reducer accepts: a follower goes where its lead goes, and a group whose push may be in flight
         // cannot be called back. A failed run is retried, or closed (that is what cancelling it does).
-        if auth.controller && item.phase == Phase::Failed && item.group_of.is_none() && item.retries < MAX_RETRIES
+        if auth.controller && item.group_of.is_none()
+            && (item.phase == Phase::Failed && (item.retries < MAX_RETRIES || item.retry_is_free()) || item.outage_wait().is_some())
         { kinds.push(ActionKind::Retry); }
         if auth.controller && cancellable(item) { kinds.push(ActionKind::Cancel); }
         let primary = [ActionKind::Approve, ActionKind::AcceptReview, ActionKind::Retry,
             ActionKind::InspectUncertainty, ActionKind::InspectLatestEvidence]
             .into_iter().find(|kind| kinds.contains(kind));
-        runs.push(RunCard { label: display::run_label(style), phase_label: display::phase_label(&item.phase, style),
+        runs.push(RunCard { label: display::run_label(style), phase_label: if outage { style.label(OUTAGE_LABEL) } else { display::phase_label(&item.phase, style) },
             item: id.clone(), run: item.run.clone(), definition_pin: item.pin.clone(),
             policy_pin: item.policy_pin.clone(), phase: item.phase.clone(),
             stages: item.definition.stages.iter().map(|s| display::stage_card(s, style)).collect(),
@@ -293,7 +302,8 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
                     id: id.clone(), label: format!("Landing group {}", farcooler_workflow::landing_group_number(id)),
                     step: i.landing_hold().map(str::to_owned).or_else(|| wait.map(|wait| wait.label())).or_else(|| check.map(|check| check.label.clone()))
                         .or_else(|| i.definition.stages.get(i.stage).map(|s| format!("{} · {}",
-                            display::stage_label(&s.kind), display::phase_label(&i.phase, Style::Material))))
+                            display::stage_label(&s.kind), 
+                            if i.outage_wait().is_some() { Style::Material.label(OUTAGE_LABEL) } else { display::phase_label(&i.phase, Style::Material) })))
                         .unwrap_or_else(|| display::phase_label(&i.phase, Style::Material)),
                     since: wait.map_or_else(|| check.map_or(i.since_ms, |check| check.since_ms), |wait| wait.since_ms),
                     members: if i.members.is_empty() { i.handed.clone() } else { i.members.iter().map(|m| m.item.clone()).collect() },

@@ -12,6 +12,8 @@ pub(super) mod limit_resume;
 #[cfg(test)]
 pub(super) mod limit_resume_tests;
 #[cfg(test)]
+pub(super) mod provider_outage_tests;
+#[cfg(test)]
 pub(super) mod recovery_backoff_tests;
 #[cfg(test)]
 pub(super) mod observe_tests;

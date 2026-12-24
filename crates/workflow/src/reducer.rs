@@ -15,7 +15,7 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
         members: Vec::new(), handed: Vec::new(), since_ms: 0, group_of: None, grouped_in: None,
-        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0, rejections: Vec::new(),
+        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, outage: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0, rejections: Vec::new(),
     }
 }
 #[path = "review_round.rs"]
@@ -338,6 +338,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     }
                     // Whatever the answer, the wait's first deadline is spent unless a restart cut it short.
                     let wait_since = item.wait_since.take();
+                    // Any answer but another outage ends a run of them (ov-1686).
+                    let outage = item.outage.take();
                     // A new answer replaces the last attempt's status.
                     item.failure = None;
                     item.reason = None;
@@ -642,9 +644,13 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             if item.run.starts_with("cancel:") || !holds || !valid_rework_reason(reason) { return Err(Refusal::Invalid); }
                             item.failure = Some(reason.clone());
                             item.pending = None;
+                            // The agent never started, so nothing is known of its provider yet.
+                            item.outage = outage;
                             item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
                             enter(&mut item, id, input, &mut effects)?;
                         }
+                        Outcome::ProviderOutage(reason) =>
+                            model_reducer::provider_outage(&mut item, input, reason, outage.as_ref())?,
                         Outcome::LandingHeld => {
                             if item.run.starts_with("cancel:") || item.group_of.is_none() || item.pushed.is_some()
                                 || item.definition.stages[item.stage].kind != StageKind::Push
@@ -665,6 +671,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             }
                             item.pending = None;
                             item.wait_since = wait_since;
+                            item.outage = outage;
                             item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
                             // Keep the run identity and its attempt, including any recorded base and worktree.
                             launch(&mut item, id, input, &mut effects)?;
@@ -790,7 +797,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
                                 members: Vec::new(), handed: Vec::new(), since_ms: 0,
                                 group_of: Some(GroupOf { name: name.clone(), pin }),
-                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0, rejections: Vec::new() });
+                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, outage: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0, rejections: Vec::new() });
                             gid
                         }
                     };
@@ -836,6 +843,11 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 Command::Leave { .. } => {
                     controller(input)?;
                     group_fold::pull(&mut next, id, &mut item, input, &mut effects)?;
+                }
+                // It would start again by itself; a retry starts it now, whatever is spent (ov-1686).
+                Command::Retry { .. } if item.outage_wait().is_some() => {
+                    controller(input)?;
+                    model_reducer::end_outage_wait(&mut item)?;
                 }
                 Command::Retry { .. } | Command::RestartReview { .. } => {
                     controller(input)?;
@@ -924,6 +936,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     item.brief = Some(review_round::sent_back(&mut item, reason));
                     item.failure = None;
                     item.reason = None;
+                    item.outage = None;
                     // It builds anew in the same tree, and queues for its resource like new work.
                     item.stage = to; item.attempt = 1; item.candidate = None; item.pending = None;
                     item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
@@ -946,6 +959,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             }
             if !item.at_limit() { item.limit_stop = None; }
+            if !matches!(item.phase, Phase::Running | Phase::Blocked | Phase::Held) { item.outage = None; }
             review_round::settle(&mut item);
             if item.phase == Phase::Failed || state.items.get(id).is_some_and(|old|
                 item.stage != old.stage || item.iteration != old.iteration) {
@@ -1171,13 +1185,13 @@ fn detach(next: &mut State, id: &str, item: &mut Item) -> Result<(), Refusal> {
     let group = next.items.get_mut(&gid).ok_or(Refusal::Missing)?;
     // A group can wait at a usage limit after it pushed: its tickets' commits are on the target, so none can leave it.
     if group.phase != Phase::Blocked || group.pushed.is_some()
-        || group.at_limit() && group.definition.stages[..group.stage].iter().any(|s| lands(&s.kind)) { return Err(Refusal::Phase); }
+        || (group.at_limit() || group.outage_wait().is_some()) && group.definition.stages[..group.stage].iter().any(|s| lands(&s.kind)) { return Err(Refusal::Phase); }
     let before = group.members.len();
     group.members.retain(|m| m.item != id);
     if group.members.len() == before { return Err(Refusal::Invalid); }
     if group.members.is_empty() { group.phase = Phase::Cancelled; }
-    // One waiting at a usage limit has already folded the ticket's commits, so it starts over without them.
-    else if group.at_limit() { group_fold::restart_group(group)?; }
+    // One waiting at a usage limit or an outage has already folded the ticket's commits, so it starts over without them.
+    else if group.at_limit() || group.outage_wait().is_some() { group_fold::restart_group(group)?; }
     item.grouped_in = None;
     item.phase = Phase::WaitingJoin;
     Ok(())

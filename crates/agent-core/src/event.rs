@@ -317,7 +317,8 @@ fn kind_from_message(message: &str) -> Option<FailureKind> {
         Some(FailureKind::Quota)
     } else if any(&["rate limit", "rate_limit", "too many requests"]) {
         Some(FailureKind::RateLimited)
-    } else if any(&["overloaded", "internal server error", "service unavailable", "bad gateway"]) {
+    } else if any(&["overloaded", "internal server error", "service unavailable", "bad gateway",
+        "api error: 5", "stopped arriving"]) {
         Some(FailureKind::Overloaded)
     } else if any(&["connection refused", "connection error", "network", "timed out",
         "could not resolve", "econnrefused", "econnreset", "enotfound", "stream disconnected"])
@@ -622,6 +623,9 @@ mod tests {
         // Only words, when nothing better was said.
         assert_eq!(k(None, None, "Invalid API key · Please run /login"), FailureKind::Auth);
         assert_eq!(k(None, None, "Credit balance is too low"), FailureKind::Quota);
+        // Claude's words for a 5xx and for an answer cut short (ov-1686).
+        assert_eq!(k(Some("unknown"), None, "API Error: 503 upstream connect error"), FailureKind::Overloaded);
+        assert_eq!(k(Some("unknown"), None, "API Error: The response stopped arriving partway"), FailureKind::Overloaded);
         assert_eq!(k(Some("contextWindowExceeded"), Some(400), "huh"), FailureKind::Other);
     }
 }

@@ -76,7 +76,9 @@ pub(crate) fn place(item: &Item) -> (TaskStatus, Stage) {
             _ => (TaskStatus::Backlog, Stage::Waiting),
         };
     }
-    match item.phase {
+    // Waiting out a provider's outage, a step's work is still under way (ov-1686): the card stays in its column.
+    let phase = if item.outage_wait().is_some() { &Phase::Running } else { &item.phase };
+    match phase {
         Phase::Done => (TaskStatus::Done, Stage::Landed),
         Phase::Cancelled => (TaskStatus::Cancelled, Stage::Dropped),
         // Nothing has started: it waits its turn or its dependencies.
