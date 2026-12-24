@@ -1,25 +1,19 @@
 // Writes the one icon sprite (ov-1741): src/client/icons/sprite.svg, which
-// build.mjs and the browser checks put into index.html once, and the names it
-// holds, src/client/ui/icon-names.ts. A control draws an icon with
-// `<svg><use href="#i-name"/></svg>`, so no row carries an icon's paths.
-// The icons are Lucide's (ISC licence, Copyright (c) Lucide Contributors),
-// from lucide-static; the status glyph's shapes (s-*) are our own.
-// token-lint.mjs fails while either file is out of date.
+// build.mjs and the browser checks put into index.html once. A control draws an
+// icon with `<svg><use href="#i-name"/></svg>`, so no row carries an icon's
+// paths. The names are the one list the app has too, services/native's
+// src/shared/icons.ts (ov-2090); the icons are Lucide's (ISC licence, Copyright
+// (c) Lucide Contributors), from lucide-static; the status glyph's shapes (s-*)
+// are our own. token-lint.mjs fails while the file is out of date.
 //
 //   node scripts/sprite.mjs        (in services/web)
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-export const SPRITE = 'src/client/icons/sprite.svg'
-export const NAMES = 'src/client/ui/icon-names.ts'
+import { ICONS } from '../../native/src/shared/icons.ts'
 
-const ICONS = [
-  'arrow-down-to-line', 'arrow-left', 'arrow-up', 'bell', 'check', 'chevron-down', 'chevrons-up-down', 'command',
-  'ellipsis', 'eye', 'file-text', 'gauge', 'git-merge', 'hammer', 'house', 'inbox', 'kanban', 'keyboard', 'link', 'message-square', 'panel-left',
-  'panel-right', 'paperclip', 'pencil', 'plus', 'rotate-ccw', 'route', 'search', 'server', 'settings-2', 'sparkle', 'square',
-  'square-terminal', 'workflow', 'x',
-]
+export const SPRITE = 'src/client/icons/sprite.svg'
 
 // Each shape is one color, `currentColor`, so the use that draws it picks it.
 const STATUS = {
@@ -34,8 +28,8 @@ const STATUS = {
 }
 
 export function sprite() {
-  const icons = ICONS.map(name => {
-    const body = readFileSync(`node_modules/lucide-static/icons/${name}.svg`, 'utf8')
+  const icons = Object.entries(ICONS).map(([name, { web }]) => {
+    const body = readFileSync(`node_modules/lucide-static/icons/${web}.svg`, 'utf8')
       .match(/<svg[^>]*>([\s\S]*)<\/svg>/)[1].replace(/\s*\n\s*/g, '').replace(/ \/>/g, '/>')
     return `<symbol id="i-${name}" viewBox="0 0 24 24">${body}</symbol>`
   })
@@ -47,13 +41,6 @@ ${[...icons, ...status].join('\n')}
 `
 }
 
-export const names = () => `// Written by scripts/sprite.mjs: the icons in the sprite. Don't edit.
-
-export type IconName =
-${ICONS.map(name => `  | '${name}'`).join('\n')}
-`
-
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   writeFileSync(SPRITE, sprite())
-  writeFileSync(NAMES, names())
 }

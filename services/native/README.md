@@ -51,6 +51,20 @@ Chrome at a phone's, an Android tablet's and an iPad's heights, and holds it to
 120 rows at once. Nor does `test/tab-frame.test.mjs`: it turns the tab bar's frame
 in Chrome, over a stand-in with Android's rules for tabs (ov-2120).
 
+## Icons (ov-2090)
+
+`src/shared/icons.ts` is the one list, for the app and the web client: a name, and
+what SF Symbols, Material Symbols and Lucide each call it. Draw one with
+`src/icons/Icon.tsx`, and give it the style of the text beside it as `like`: its
+size, weight and color follow. A header button is made by `src/screens/header.tsx`
+alone, since iPhone Duo's side bar needs a symbol and a title.
+
+    npm run icons                             after a change to the list: Android's fonts and tab pictures
+    (cd ../web && node scripts/sprite.mjs)    and the web's sprite
+
+`test/icons.test.mjs` fails on a name one set lacks, on a file out of date, and on
+an icon drawn another way.
+
 ## The test build (ov-2044)
 
 The device checks, the core's cost screen and the log the walks wait on talk to

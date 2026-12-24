@@ -46,6 +46,7 @@ import type { RuleTable } from './core/terminal-rules'
 import { boardRead, landingsRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { isOrchestrator, linkPaths } from './links'
+import { loadIcons } from './icons/Icon'
 import { fixtureRunner, type Projected } from './runner'
 import { cancelled, confirmed, launched, left, linked, originOf, START } from './runner/choice'
 import { fixturePages } from './runner/fixture-pages'
@@ -227,8 +228,10 @@ function Starting(): ReactNode {
   useEffect(() => { if (!phone) drop() }, [phone, drop])
   useEffect(() => {
     const start = performance.now()
+    // Without them the words still work.
+    const icons = loadIcons().catch(() => {})
     load(core).then(l => {
-      setLoaded(l)
+      void icons.then(() => setLoaded(l))
       // The first calls' cost, the wasm's load among it, for the report.
       note?.('core: start', { ok: true, loadMs: core.loadMs, firstMs: performance.now() - start, calls: core.costs })
     }, e => {
@@ -360,9 +363,9 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
       <AppLayout.Provider value={layout}>
         <Frame layout={layout} edges={edges} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
           nav={<Nav nav={layout.nav} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={id => { setWanted(null); go(id) }} items={[
-            ...(dock === null ? [{ id: 'orchestrator', label: words.screens.home }] : []),
-            { id: 'Needs', label: words.screens.needs }, { id: 'Board', label: words.screens.board },
-            { id: 'Landings', label: words.screens.landings }, { id: 'Home', label: words.more },
+            ...(dock === null ? [{ id: 'orchestrator', icon: 'home' as const, label: words.screens.home }] : []),
+            { id: 'Needs', icon: 'needs', label: words.screens.needs }, { id: 'Board', icon: 'board', label: words.screens.board },
+            { id: 'Landings', icon: 'landings', label: words.screens.landings }, { id: 'Home', icon: 'more', label: words.more },
           ]} />}
           page={
             <NavigationContainer ref={nav} linking={address || remote?.ask ? connected : linking} theme={theme}

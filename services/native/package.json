@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types --test test/*.test.mjs",
     "core": "node scripts/core-module.mjs",
+    "icons": "node scripts/icons.mjs",
     "fingerprint": "node scripts/fingerprint-check.mjs",
     "release:check": "node scripts/release-apk.mjs",
     "updates:serve": "node local/server.mjs",
@@ -33,9 +34,11 @@
     "expo-application": "~58.1.2",
     "expo-build-properties": "~58.0.12",
     "expo-crypto": "~58.0.9",
+    "expo-font": "~58.0.12",
     "expo-notifications": "~58.1.12",
     "expo-secure-store": "~58.0.4",
     "expo-status-bar": "~58.0.6",
+    "expo-symbols": "~58.0.5",
     "expo-updates": "~58.0.24",
     "expo-web-browser": "~58.1.0",
     "markdown-it": "15.0.3",
@@ -48,9 +51,11 @@
     "react-native-webview": "14.0.1"
   },
   "devDependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
     "@types/markdown-it": "^14.2.0",
     "@types/react": "~19.3.0",
     "@types/react-dom": "~19.2.0",
+    "subset-font": "2.10.0",
     "typescript": "~5.9.0"
   }
 }

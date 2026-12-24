@@ -21,6 +21,7 @@ import { agentIds, agentOf, agentOfTicket, glyphOf, launchOf, needCount } from '
 import { sameItems, useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { SCREEN_ORDER } from './commands'
 import { chord, GO_KEYS } from './keys'
+import { SCREEN_ICONS } from '@farcooler/screens/icons'
 import { useTouch } from '@farcooler/screens/touch'
 import type { SidebarMode } from '@farcooler/glacier-core/select/layout'
 import type { ShellWords } from './words'
@@ -28,8 +29,6 @@ import type { ShellWords } from './words'
 /// An agent's row is a sidebar item's height: --row-h, or --touch-h under a finger (shell.css).
 export const AGENT_ROW_HEIGHT = 28
 export const AGENT_ROW_HEIGHT_TOUCH = 44
-
-const ICONS = Object.freeze({ needs: 'inbox', board: 'kanban', plan: 'route', landings: 'git-merge', home: 'message-square' } as const)
 
 export interface SidebarProps {
   words: ShellWords
@@ -115,7 +114,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
         <Tooltip name={label} keys={keys ? ['G', keys.toUpperCase()].join(' ') : undefined}>
           <SidebarItem
             {...stopProps('screen:' + screen)}
-            icon={ICONS[screen]}
+            icon={SCREEN_ICONS[screen]}
             label={label}
             count={count || undefined}
             collapsed={rail}

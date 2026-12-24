@@ -20,7 +20,7 @@ import '../components/rnw/sheet'
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
-import { Button, Dialog } from '../../ui'
+import { Button, Dialog, IconButton } from '../../ui'
 import { Linking } from '../../ui/states'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { parseRoute, type Route, type Screen } from '../route/route'
@@ -394,9 +394,7 @@ export function Shell(props: ShellProps): ReactNode {
               <span className="g-switch-name">{workspaceName}</span>
             </button>
             <Linking words={props.runner.busy} />
-            <button type="button" className="ui-icon-button" data-ui="icon-button" aria-label={words.search} onClick={() => openPalette('all')}>
-              <svg className="ui-icon" width="20" height="20" aria-hidden focusable="false"><use href="#i-search" /></svg>
-            </button>
+            <IconButton icon="search" label={words.search} onClick={() => openPalette('all')} />
           </header>
         )}
       </>}

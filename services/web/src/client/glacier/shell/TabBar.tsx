@@ -9,12 +9,11 @@ import type { Screen } from '../route/route'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needCount } from '@farcooler/glacier-core/select/agents'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { SCREEN_ICONS, TAB_ICONS } from '@farcooler/screens/icons'
 import { MoreSheet } from './MoreSheet'
 import type { ShellWords } from './words'
 
 export const PHONE_TABS: readonly Screen[] = Object.freeze(['needs', 'board', 'home', 'landings'] as const)
-
-const ICONS = Object.freeze({ needs: 'inbox', board: 'kanban', home: 'message-square', landings: 'git-merge', plan: 'route' } as const)
 
 export function TabBar(props: {
   words: ShellWords
@@ -40,13 +39,13 @@ export function TabBar(props: {
             event.preventDefault()
             props.onGo(screen)
           }}>
-          <Icon of={ICONS[screen]} />
+          <Icon of={SCREEN_ICONS[screen]} />
           <span>{props.words.screens[screen]}</span>
           {screen === 'needs' && needs > 0 && <span className="g-tab-count" title={props.words.count(needs)}>{needs}</span>}
         </a>
       ))}
       <button type="button" className="g-tab" aria-haspopup="dialog" aria-expanded={more} aria-current={props.screen === 'plan' ? 'page' : undefined} onClick={() => setMore(true)}>
-        <Icon of="ellipsis" />
+        <Icon of={TAB_ICONS.more} />
         <span>{props.words.more}</span>
       </button>
       <MoreSheet words={props.words} open={more} onClose={() => setMore(false)} workspace={props.workspace} runner={props.runner}

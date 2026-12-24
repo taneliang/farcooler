@@ -12,6 +12,7 @@ import { needOf, primaryQuestion, refusalOf, sent, type ThreadWords } from '@far
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { offsetOf, placeAt, type Place } from '../pane'
 import { blocks, type Span } from '../prose'
+import { Icon } from '../icons/Icon'
 import type { Theme } from '../shared/theme'
 
 /// What a question's card is told by the thread around it.
@@ -54,7 +55,7 @@ export function MessageBox(props: {
       {props.instead ?? (
         <Pressable onPress={props.onSend} accessibilityRole="button" accessibilityLabel={props.sendLabel} testID={`${props.testID}-send`}
           disabled={off || props.sending} style={[styles.send, off && styles.off]}>
-          {props.sending ? <ActivityIndicator color={theme.onAccent} /> : <Text style={styles.sendMark}>↑</Text>}
+          {props.sending ? <ActivityIndicator color={theme.onAccent} /> : <Icon of="arrow-up" like={styles.sendMark} maxFontSizeMultiplier={1.3} />}
         </Pressable>
       )}
     </View>
@@ -255,7 +256,6 @@ const make = (t: Theme) => StyleSheet.create({
   tool: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 28 },
   toolMark: { width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
   toolText: { flex: 1, color: t.textMuted, fontSize: 14 },
-  chevron: { color: t.textFaint, fontSize: 12 },
   detail: { gap: 6, paddingLeft: 18, paddingTop: 4 },
   detailName: { color: t.textMuted, fontSize: 12, fontWeight: '600' },
   live: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingVertical: 8, minHeight: 44 },
@@ -283,7 +283,7 @@ const make = (t: Theme) => StyleSheet.create({
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
   box: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: 12, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, fontSize: 16, color: t.text, backgroundColor: t.bgCard },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent },
-  sendMark: { color: t.onAccent, fontSize: 20, fontWeight: '700' },
+  sendMark: { color: t.onAccent, fontSize: 18, fontWeight: '600' },
   stop: { backgroundColor: t.text },
-  stopMark: { width: 12, height: 12, borderRadius: 2, backgroundColor: t.bgPanel },
+  stopMark: { color: t.bgPanel, fontSize: 20 },
 })

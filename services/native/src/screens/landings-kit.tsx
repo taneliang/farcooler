@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps, type Rea
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import type { LandingLine } from '@farcooler/glacier-core/select/landings'
+import { Icon } from '../icons/Icon'
 import type { LandingsKit, LandingsListProps } from '../shared/Landings'
 import { useTheme } from '../shared/theme'
 import { useNearEnd } from './board-kit'
@@ -96,7 +97,7 @@ function Menu({ label, entries, onOpenChange, onSelect }: ComponentProps<Landing
   return (
     <>
       <Pressable onPress={() => change(true)} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.more, pressed && { backgroundColor: t.bgPressed }]}>
-        <Text style={[styles.dots, { color: t.textMuted }]}>⋯</Text>
+        <Icon of="ellipsis" like={styles.dots} color={t.textMuted} maxFontSizeMultiplier={1.3} />
       </Pressable>
       <Sheet open={open} onClose={() => change(false)} onGone={gone}>
         {entries.map(entry => entry.separator ? <View key={entry.id} style={[styles.rule, { backgroundColor: t.border }]} /> : (
@@ -154,7 +155,7 @@ const styles = StyleSheet.create({
   buttonText: { fontSize: 15, fontWeight: '500' },
   unseen: { opacity: 0 },
   more: { width: 44, minHeight: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  dots: { fontSize: 20 },
+  dots: { fontSize: 17 },
   around: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   sheet: { width: '100%', maxWidth: 420, flexGrow: 0, borderRadius: 14 },
   inside: { padding: 16, gap: 10 },

@@ -13,8 +13,9 @@
 }
 
 .ui-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-/* Lucide draws on a 24 unit grid with a 2 unit round stroke. */
-.ui-icon { flex: none; width: var(--icon); height: var(--icon); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Lucide draws on a 24 unit grid with a 2 unit round stroke. The size and the line are the text's beside it (ov-2090):
+   a head's button takes its title's size. */
+.ui-icon { flex: none; width: var(--icon-beside); height: var(--icon-beside); fill: none; stroke: currentColor; stroke-width: var(--icon-line); stroke-linecap: round; stroke-linejoin: round; }
 .ui-spinner { flex: none; display: inline-block; width: var(--spinner); height: var(--spinner); border: var(--stroke) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ui-spin var(--dur-spin) linear infinite; }
 @keyframes ui-spin { to { transform: rotate(1turn); } }
 .ui-linking { flex: none; display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); color: var(--text-faint); }
@@ -99,6 +100,7 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 .ui-dialog { position: fixed; z-index: 21; top: 50%; left: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: min(var(--dialog-w), calc(100vw - var(--sp-8))); max-height: calc(100dvh - var(--sp-8)); overflow: auto; border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
 .ui-dialog form { margin: 0; }
 .ui-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-3) var(--sp-2) var(--sp-1) var(--sp-4); }
+.ui-dialog-head > .ui-icon-button { font-size: var(--fs-lg); }
 .ui-dialog-title { margin: 0; min-width: 0; font-size: var(--fs-lg); font-weight: var(--w-strong); letter-spacing: var(--head-tracking); overflow-wrap: anywhere; }
 .ui-dialog-body { display: grid; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4) var(--sp-4); }
 /* Footer controls sit 4px in from the 12px corner: radius 8. */
@@ -116,7 +118,7 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 
 /* Command palette. Items sit 8px inside a 12px corner: radius 4. */
 .ui-palette { position: fixed; z-index: 21; top: var(--palette-top); left: 50%; transform: translateX(-50%); box-sizing: border-box; display: flex; flex-direction: column; width: min(var(--palette-w), calc(100vw - var(--sp-4))); max-height: calc(100dvh - 2 * var(--palette-top)); overflow: hidden; border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
-.ui-palette-search { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--page-head-h); padding: 0 var(--sp-4); border-bottom: var(--hairline) solid var(--border); color: var(--text-faint); }
+.ui-palette-search { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--page-head-h); padding: 0 var(--sp-4); border-bottom: var(--hairline) solid var(--border); color: var(--text-faint); font-size: var(--fs-lg); }
 /* The palette is the focus, so its field draws no ring of its own. */
 .ui-palette-input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: var(--fs-lg); }
 .ui-palette-input:focus-visible { outline: 0; }

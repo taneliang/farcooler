@@ -36,7 +36,7 @@
 .g-switch:hover { background: var(--bg-hover); }
 .g-switch:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
 .g-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.g-switch > .ui-icon { color: var(--text-faint); }
+.g-switch > .ui-icon { color: var(--text-faint); stroke-width: var(--icon-line-strong); }
 .g-sb-group { flex: none; display: grid; gap: var(--sp-0); }
 .g-sb-slot { position: relative; display: block; }
 .g-sidebar[data-mode="rail"] .g-sb-slot { display: flex; justify-content: center; }
@@ -70,6 +70,7 @@
 .g-page { position: relative; }
 .g-page:focus-visible { outline: none; }
 .g-head { box-sizing: border-box; height: var(--page-head-h); padding-block: 0; }
+.g-head .ui-icon-button { font-size: var(--fs-lg); }
 
 /* The pane's four modes. */
 .g-pane { position: relative; box-sizing: border-box; min-width: 0; min-height: 0; border-left: var(--hairline) solid var(--border); background: var(--bg-panel); }
@@ -96,7 +97,7 @@
 /* A phone: the top bar, the panel, a tab bar. The orchestrator is Home. */
 .g-phonetop { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); box-sizing: content-box; height: var(--page-head-h); padding: env(safe-area-inset-top) var(--sp-3) 0 var(--sp-2); }
 .g-phonetop .g-switch { width: auto; height: var(--touch-h); margin: 0; font-size: var(--fs-lg); }
-.g-phonetop .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
+.g-phonetop .ui-icon-button { width: var(--touch-h); height: var(--touch-h); font-size: var(--fs-lg); }
 .g-phonetop > .ui-linking { margin-inline-start: auto; }
 .g-shell[data-viewport="phone"] .g-pane[data-mode="takeover"] .g-pane-body > * { width: 100%; }
 .g-tabbar { position: relative; flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--sp-1) var(--sp-2) env(safe-area-inset-bottom); border-top: var(--hairline) solid var(--border); background: var(--bg-app); }
@@ -104,7 +105,8 @@
 /* A toast sits above the tab bar, so the tabs can be pressed while one shows. The toasts are drawn outside the frame. */
 body:has(.g-tabbar) .ui-toasts { bottom: calc(env(safe-area-inset-bottom) + var(--touch-h) + var(--sp-1) + var(--sp-4)); }
 .g-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-0); min-height: var(--touch-h); border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-sm); text-decoration: none; }
-.g-tab > .ui-icon { color: var(--text-faint); }
+/* Over its word, not beside it: larger than the word asks for. */
+.g-tab > .ui-icon { width: var(--sp-5); height: var(--sp-5); color: var(--text-faint); }
 .g-tab[aria-current="page"] { color: var(--text); }
 .g-tab[aria-current="page"] > .ui-icon { color: var(--text); }
 .g-tab:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
@@ -113,6 +115,7 @@ body:has(.g-tabbar) .ui-toasts { bottom: calc(env(safe-area-inset-bottom) + var(
 /* More: a bottom sheet over the page, the sidebar's rows at touch height. */
 .g-more { position: fixed; z-index: 21; inset: auto 0 0 0; box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100dvh - var(--sp-8)); padding-bottom: env(safe-area-inset-bottom); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); }
 .g-more-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-2) 0 var(--sp-4); }
+.g-more-head > .ui-icon-button { font-size: var(--fs-lg); }
 .g-more-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--w-strong); }
 .g-more-body { display: flex; flex-direction: column; gap: var(--sp-0); min-height: 0; overflow: auto; padding: var(--sp-2); }
 .g-more-body .ui-sidebar-item, .g-more-body .g-agent { height: var(--touch-h); }

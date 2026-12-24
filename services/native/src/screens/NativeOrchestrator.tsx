@@ -36,6 +36,7 @@ import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/selec
 import { draftOf, landingOf, orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { localLine, paneSays } from '../pane'
+import { Icon } from '../icons/Icon'
 import { useTheme } from '../shared/theme'
 import { Glyph, MessageBox, Prose, Question, stylesFor, threadPad, useKeptPlace, type Asking, type Styles } from './thread-parts'
 
@@ -172,7 +173,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
         label={words.composer} sendLabel={words.send} disabled={!says.live} editable={says.live || !terminal} sending={draft.sending} styles={styles} theme={theme}
         instead={says.stopping && (
           <Pressable onPress={() => void stop()} accessibilityRole="button" accessibilityLabel={words.stop} style={[styles.send, styles.stop]}>
-            <View style={styles.stopMark} />
+            <Icon of="square" like={styles.stopMark} maxFontSizeMultiplier={1.3} />
           </Pressable>
         ) || undefined} />
     </KeyboardAvoidingView>
@@ -215,7 +216,7 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
       <View style={styles.tool}>
         <View style={[styles.toolMark, { backgroundColor: row.state === 'run' ? 'transparent' : mark, borderColor: mark }]} />
         <Text style={styles.toolText} numberOfLines={open ? undefined : 1}>{row.text}</Text>
-        {row.detail && <Text style={styles.chevron}>{open ? '▴' : '▾'}</Text>}
+        {row.detail && <Icon of="chevron-down" over={open} like={styles.toolText} color={theme.textFaint} />}
       </View>
     )
     if (!row.detail) return <View style={styles.row}>{line}</View>

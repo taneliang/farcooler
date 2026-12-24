@@ -85,8 +85,8 @@ const frame = page => page.evaluate(() => {
   return { page: at(document.querySelector('[data-testid="g-page"]')), pane: pane && at(pane), sideways: document.documentElement.scrollWidth > innerWidth }
 })
 
-/// Whether any of the navigation's words are cut off.
-const cut = page => page.evaluate(() => [...document.querySelectorAll('[data-testid^="nav-"] *')].some(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight + 1))
+/// Whether any of the navigation's words are cut off, or run out of their item. An icon is no word, and its font's line is taller than its picture.
+const cut = page => page.evaluate(() => [...document.querySelectorAll('[data-testid^="nav-"], [data-testid^="nav-"] *')].filter(n => n.dataset.testid || (!n.childElementCount && !n.closest('[aria-hidden]'))).some(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight + 1))
 /// Where the orchestrator's head ends, and whether the page's ends there too.
 const heads = page => page.evaluate(() => {
   // The nearest line under the title: its own box's, or (the page's header) that of a background beside it.
@@ -181,7 +181,13 @@ const sizes = async colorScheme => {
       const { context, page, errors } = await open(width, height, colorScheme)
       const nav = await boxOf(page.getByTestId('nav-Needs'))
       assert.ok(nav.height >= 44 && nav.width >= 44, `a tab is ${nav.width} x ${nav.height}`)
-      assert.match(await page.getByTestId('nav-Needs').textContent(), /^Needs you\d+$/, 'Needs you says how many wait')
+      assert.match(await page.getByTestId('nav-Needs').getAttribute('aria-label'), /^Needs you, \d+$/, 'Needs you says how many wait')
+      // Each tab has its icon, in the list's own font, 24 px over its name or 18 beside it.
+      const icons = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="nav-"]')].map(tab => {
+        const icon = tab.querySelector('[style*="fc-icons-400"]')
+        return icon && document.fonts.check('24px fc-icons-400', icon.textContent) ? Math.round(icon.getBoundingClientRect().width) : null
+      }))
+      assert.deepEqual(icons, icons.map(() => width >= 1280 ? 18 : 24), 'the tabs\' icons')
       const now = await frame(page)
       assert.equal(now.sideways, false)
       if (dock === null) {

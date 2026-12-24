@@ -3,17 +3,20 @@
 /// 232 px sidebar from 1280 px, by the same rules as the web's (glacier-core's
 /// select/layout.ts). Its items are the
 /// screens that are ported, the orchestrator (as Home) where it isn't docked,
-/// and More, the app's own list. Words alone: an icon set would be a native
-/// module, and this adds none.
+/// and More, the app's own list. Each has its icon (shared/icons.ts, ov-2090):
+/// over its name at the foot and on the rail, with its count at the icon's
+/// corner, and beside its name in the sidebar.
 
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { NAV_WIDTH, type Layout } from '@farcooler/glacier-core/select/layout'
+import { Icon } from '../icons/Icon'
+import { TAB_ICONS, type TabName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
 
-export interface NavItem { id: string; label: string; count?: number }
+export interface NavItem { id: string; icon: TabName; label: string; count?: number }
 
 export function AppNav({ items, current, nav, label, onGo }: {
   items: readonly NavItem[]
@@ -33,12 +36,15 @@ export function AppNav({ items, current, nav, label, onGo }: {
       style={foot ? [styles.foot, edge, { paddingBottom: insets.bottom, paddingLeft: insets.left + 4, paddingRight: insets.right + 4 }] : [styles.side, edge, { width: NAV_WIDTH[full ? 'full' : 'rail'] + insets.left, paddingLeft: insets.left, paddingTop: insets.top + 8, paddingBottom: insets.bottom }]}>
       {items.map(item => {
         const on = item.id === current
+        const icon = <Icon of={TAB_ICONS[item.icon]} like={full ? styles.rowLabel : styles.over} color={on ? t.text : t.textMuted} maxFontSizeMultiplier={1.3} />
+        const count = !!item.count && <Text maxFontSizeMultiplier={1.3} style={[styles.count, full ? { color: t.textMuted } : [styles.badge, { color: t.text, backgroundColor: t.bgCard, borderColor: t.border }]]}>{item.count}</Text>
         return (
           <Pressable key={item.id} testID={`nav-${item.id}`} onPress={() => onGo(item.id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
             accessibilityLabel={item.count ? `${item.label}, ${item.count}` : item.label}
             style={({ pressed }) => [foot ? styles.tab : full ? styles.row : styles.item, (on || pressed) && { backgroundColor: t.bgSelected }]}>
+            {full ? icon : <View>{icon}{count}</View>}
             <Text numberOfLines={full ? 1 : 2} maxFontSizeMultiplier={1.3} style={[full ? styles.rowLabel : styles.label, { color: on ? t.text : t.textMuted }]}>{item.label}</Text>
-            {!!item.count && <Text maxFontSizeMultiplier={1.3} style={[styles.count, { color: t.textMuted }]}>{item.count}</Text>}
+            {full && count}
           </Pressable>
         )
       })}
@@ -54,6 +60,9 @@ const styles = StyleSheet.create({
   row: { minHeight: 44, marginHorizontal: 8, paddingHorizontal: 12, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
   // One weight, lit or not: bold, "Needs you" filled the rail's 64 px edge to edge. Larger text wraps.
   label: { fontSize: 12, textAlign: 'center' },
+  // What an icon over a name goes by: 24 px, as each system's own tab bar has it.
+  over: { fontSize: 20 },
   rowLabel: { flex: 1, fontSize: 15 },
   count: { fontSize: 12, fontVariant: ['tabular-nums'] },
+  badge: { position: 'absolute', top: -4, left: '65%', minWidth: 18, paddingHorizontal: 4, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', textAlign: 'center' },
 })

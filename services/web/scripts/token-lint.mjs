@@ -26,7 +26,7 @@ import { pathToFileURL } from 'node:url'
 
 import { OUT as PAGE_TOKENS_FILE, pageTokens } from './page-tokens.mjs'
 import { OUT as NATIVE_THEME_FILE, themeSource } from './native-theme.mjs'
-import { names, NAMES, sprite, SPRITE } from './sprite.mjs'
+import { sprite, SPRITE } from './sprite.mjs'
 
 const TOKENS = 'src/client/tokens.css'
 /// Set by a library at run time, so no stylesheet defines them.
@@ -251,9 +251,7 @@ export function lintTree() {
   else faults.push(...lintStylesheet('src/pages.ts (STYLE)', style.replace(/\$\{PAGE_TOKENS\}/g, ''), defined))
   faults.push(...lintSource('src/pages.ts', pages.replace(/const STYLE = `[\s\S]*?`/, '')))
   if (read(PAGE_TOKENS_FILE) !== pageTokens(tokens)) faults.push(`${PAGE_TOKENS_FILE} is out of date: run node scripts/page-tokens.mjs`)
-  for (const [file, want] of [[SPRITE, sprite()], [NAMES, names()]]) {
-    if (read(file) !== want) faults.push(`${file} is out of date: run node scripts/sprite.mjs`)
-  }
+  if (read(SPRITE) !== sprite()) faults.push(`${SPRITE} is out of date: run node scripts/sprite.mjs`)
   faults.push(...lintThemeColor('src/client/index.html', read('src/client/index.html'), tokens))
   // The native app's theme (ov-1962) is written from tokens.css; no native
   // source but that file writes a color.

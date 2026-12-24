@@ -91,6 +91,10 @@
 
   /* Marks. */
   --icon: 16px;
+  /* An icon follows the text it is in: 16px beside the body's 13, and a heavier line beside strong words. */
+  --icon-beside: calc(16em / 13);
+  --icon-line: 2;
+  --icon-line-strong: 2.5;
   --glyph: 16px;
   --dot: 8px;
   --spinner: 12px;

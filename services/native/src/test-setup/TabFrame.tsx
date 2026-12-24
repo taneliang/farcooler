@@ -29,11 +29,13 @@ import { needCount } from '@farcooler/glacier-core/select/agents'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { edgesOf } from '@farcooler/glacier-core/select/layout'
 import { age } from '../age'
+import { tabBarIcon } from '../icons/tabs'
 import { AppNav } from '../screens/AppNav'
 import { boardKit } from '../screens/board-kit'
 import { needsKit } from '../screens/needs-kit'
 import { Board } from '../shared/Board'
 import { useLayout } from '../shared/Frame'
+import type { TabName } from '../shared/icons'
 import { Needs } from '../shared/Needs'
 import { useTheme } from '../shared/theme'
 import type { TabFrameProps } from './index'
@@ -43,8 +45,7 @@ type Tabs = { Orchestrator: undefined; Needs: undefined; Board: undefined; Landi
 const Tab = createNativeBottomTabNavigator<Tabs>()
 const Page = createNativeStackNavigator<{ Page: undefined }>()
 
-/// Apple's symbols; Android's bar takes only pictures from the app (ov-2090 has the icons).
-const symbols = { Orchestrator: 'bubble.left.and.bubble.right', Needs: 'bell', Board: 'rectangle.split.3x1', Landings: 'arrow.down.to.line', More: 'ellipsis' } as const
+const ICON = { Orchestrator: 'home', Needs: 'needs', Board: 'board', Landings: 'landings', More: 'more' } as const satisfies Record<keyof Tabs, TabName>
 /// Whether a tab can go while it is the one showing.
 const TABS_CAN_GO = Platform.OS === 'ios'
 const ALL = { top: true, right: true, bottom: true, left: true }
@@ -120,15 +121,15 @@ export function TabFrame({ dock, pane, words, boardWords, workspace, theme }: Ta
     <View style={[styles.row, { backgroundColor: t.bgPanel }]}>
       {side ? (
         <AppNav nav={layout.nav === 'full' ? 'full' : 'rail'} label={words.tabBar} current={selected} onGo={go} items={[
-          { id: 'Needs', label: words.screens.needs, count }, { id: 'Board', label: words.screens.board },
-          { id: 'Landings', label: words.screens.landings }, { id: 'More', label: words.more },
+          { id: 'Needs', icon: ICON.Needs, label: words.screens.needs, count }, { id: 'Board', icon: ICON.Board, label: words.screens.board },
+          { id: 'Landings', icon: ICON.Landings, label: words.screens.landings }, { id: 'More', icon: ICON.More, label: words.more },
         ]} />
       ) : null}
       <View style={styles.fill}>
         <NavigationContainer ref={nav} theme={theme} onStateChange={state => { if (state) setSelected(state.routes[state.index].name) }}>
           <Tab.Navigator initialRouteName={docked ? 'Needs' : 'Orchestrator'} screenListeners={({ route }) => ({ tabPress: () => { open.current = route.name === 'Orchestrator' } })} screenOptions={({ route }) => ({
             headerShown: false, tabBarActiveTintColor: t.accentText, tabBarLabelVisibilityMode: 'labeled',
-            tabBarIcon: { type: 'sfSymbol', name: symbols[route.name] },
+            tabBarIcon: tabBarIcon(ICON[route.name]),
             tabBarStyle: side ? { display: 'none' } : undefined,
           })}>
             {(!docked || side) && <Tab.Screen name="Orchestrator" options={{ title: words.screens.home }}>{() => <Room onRoom={setRoom} />}</Tab.Screen>}

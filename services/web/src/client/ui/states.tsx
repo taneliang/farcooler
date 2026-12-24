@@ -4,11 +4,12 @@
 
 import type { ReactNode } from 'react'
 
-import type { IconName } from './icon-names'
+import type { IconName } from '@farcooler/screens/icons'
 
 export type { IconName }
 
-/// A Lucide icon (ISC) from the one sprite, at the system's size and stroke,
+/// An icon from the list the app has too, drawn from the one sprite as Lucide's
+/// (ISC). Its size and stroke follow the text it is in (components.css). It is
 /// silent to a screen reader: the control around it carries the words.
 export function Icon({ of }: { of: IconName }) {
   // The size attributes hold it at an icon's size where no stylesheet has.

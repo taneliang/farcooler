@@ -6,15 +6,12 @@
 
 import type { PaletteCommand } from '../../ui/palette'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { SCREEN_ICONS } from '@farcooler/screens/icons'
 import type { Screen } from '../route/route'
 import { chord, GO_KEYS } from './keys'
 import type { ShellWords } from './words'
 
 export const SCREEN_ORDER: readonly Screen[] = Object.freeze(['needs', 'board', 'plan', 'landings'] as const)
-
-const GO_ICONS = Object.freeze({
-  home: 'house', needs: 'inbox', board: 'kanban', plan: 'route', landings: 'git-merge',
-} as const)
 
 const goKey = (screen: Screen): string | null => {
   const key = Object.keys(GO_KEYS).find(k => GO_KEYS[k] === screen)
@@ -51,7 +48,7 @@ export function paletteCommands(input: PaletteInput): PaletteCommand[] {
   const { words, mac } = input
   const out: PaletteCommand[] = []
   for (const screen of input.screens) {
-    out.push({ id: `g:${screen}`, label: words.screens[screen], key: goKey(screen), enabled: true, group: words.palette.go, icon: GO_ICONS[screen] })
+    out.push({ id: `g:${screen}`, label: words.screens[screen], key: goKey(screen), enabled: true, group: words.palette.go, icon: SCREEN_ICONS[screen] })
   }
   for (const agent of input.agents) {
     out.push({ id: `a:${agent.id}`, label: agent.label, key: null, enabled: true, group: words.palette.agents, status: agent.glyph })

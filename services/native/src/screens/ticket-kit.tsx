@@ -2,15 +2,19 @@
 /// way for the shared screen (shared/Ticket.tsx). The Activity is an inverted
 /// FlatList, as the orchestrator pane's thread is, and a reply, a question's
 /// card and the message box are the pane's own (thread-parts.tsx). The tabs
-/// are one segmented row, ⋯ is a sheet, and Rename and Close are a dialog.
+/// are one segmented row, ⋯ is in the page's header and opens a sheet, and Rename and Close are a dialog.
 
-import { useCallback, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useNavigation } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useGlacier } from '@farcooler/glacier-core/select/hooks'
+import { Icon } from '../icons/Icon'
 import { useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
+import { headerButton, noHeaderButton } from './header'
 import { useClear } from './room'
 import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, useKeptPlace, type Asking } from './thread-parts'
 
@@ -75,6 +79,11 @@ function Menu({ label, entries, onSelect }: Props<'Menu'>): ReactNode {
   const s = stylesFor(useTheme())
   const { left: fromLeft, right: fromRight, bottom } = useSafeAreaInsets()
   const [open, setOpen] = useState(false)
+  const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>()
+  useLayoutEffect(() => {
+    navigation.setOptions(headerButton({ of: 'ellipsis', title: label, id: 'ticket-more', onPress: () => setOpen(true) }))
+    return () => navigation.setOptions(noHeaderButton)
+  }, [navigation, label])
   const close = (): void => setOpen(false)
   // iOS shows no second sheet or dialog while one is still leaving: what is picked runs once this one has left.
   const picked = useRef<string | null>(null)
@@ -89,21 +98,17 @@ function Menu({ label, entries, onSelect }: Props<'Menu'>): ReactNode {
     if (id !== null) onSelect(id)
   }
   return (
-    <>
-      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={label} testID="ticket-more" style={({ pressed }) => [s.more, pressed && s.pressed]}>
-        <Text style={s.moreText}>⋯</Text>
-      </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={close} onDismiss={left} supportedOrientations={['portrait', 'landscape']}>
-        <Pressable style={s.scrim} onPress={close} accessibilityElementsHidden importantForAccessibility="no" />
-        <View style={[s.sheet, { left: fromLeft, right: fromRight, paddingBottom: Math.max(12, bottom) }]} accessibilityViewIsModal onAccessibilityEscape={close} accessibilityRole="menu">
-          {entries.map(entry => entry.separator ? <View key={entry.id} style={s.rule} /> : (
-            <Pressable key={entry.id} onPress={() => pick(entry.id)} accessibilityRole="menuitem" style={({ pressed }) => [s.entry, pressed && s.pressed]}>
-              <Text style={[s.entryText, entry.danger && s.danger]}>{entry.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </Modal>
-    </>
+    <Modal visible={open} transparent animationType="fade" onRequestClose={close} onDismiss={left} supportedOrientations={['portrait', 'landscape']}>
+      <Pressable style={s.scrim} onPress={close} accessibilityElementsHidden importantForAccessibility="no" />
+      <View style={[s.sheet, { left: fromLeft, right: fromRight, paddingBottom: Math.max(12, bottom) }]} accessibilityViewIsModal onAccessibilityEscape={close} accessibilityRole="menu">
+        {entries.map(entry => entry.separator ? <View key={entry.id} style={s.rule} /> : (
+          <Pressable key={entry.id} onPress={() => pick(entry.id)} accessibilityRole="menuitem" style={({ pressed }) => [s.entry, pressed && s.pressed]}>
+            <Icon of={entry.icon} like={s.entryText} color={entry.danger ? s.danger.color : undefined} />
+            <Text style={[s.entryText, entry.danger && s.danger]}>{entry.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </Modal>
   )
 }
 
@@ -120,7 +125,7 @@ function Dialog({ title, primary, dismiss, close, busy, disabled, field, body, f
           <View style={s.dialogHead}>
             <Text style={s.dialogTitle} accessibilityRole="header">{title}</Text>
             <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={close} style={({ pressed }) => [s.more, pressed && s.pressed]}>
-              <Text style={s.closeText}>✕</Text>
+              <Icon of="x" like={s.closeText} />
             </Pressable>
           </View>
           {field && <View style={s.labeled}>
@@ -179,11 +184,11 @@ function Button({ label, name, primary, ghost, disabled, loading, onPress }: Pro
   )
 }
 
-function Mark({ status, progress }: Props<'Glyph'>): ReactNode {
+function State({ status, progress }: Props<'Glyph'>): ReactNode {
   return <View style={marks.box}><Glyph glyph={status} progress={progress} theme={useTheme()} /></View>
 }
-function Dot(): ReactNode {
-  return <View style={marks.box}><View style={[marks.dot, { backgroundColor: useTheme().textFaint }]} /></View>
+function Mark({ of, like }: Props<'Icon'>): ReactNode {
+  return <View style={marks.column}><Icon of={of} like={like} /></View>
 }
 
 function Loading({ label }: { label: string }): ReactNode {
@@ -191,7 +196,7 @@ function Loading({ label }: { label: string }): ReactNode {
 }
 
 export const ticketKit: TicketKit = {
-  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: Mark, Icon: Dot, Loading,
+  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: State, Icon: Mark, Loading,
   // The navigator draws Back.
   Back: () => null,
   Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief">{children}</ScrollView>,
@@ -199,7 +204,8 @@ export const ticketKit: TicketKit = {
 
 const marks = StyleSheet.create({
   box: { width: 16, height: 21, alignItems: 'center' },
-  dot: { width: 6, height: 6, borderRadius: 3, marginTop: 8 },
+  /// As wide as a glyph's box, so the words after either line up; a larger icon stands out of it evenly.
+  column: { width: 16, alignItems: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 },
 })
@@ -219,17 +225,16 @@ const make = (t: Theme) => StyleSheet.create({
   count: { color: t.textFaint, fontWeight: '400', fontVariant: ['tabular-nums'] },
   pressed: { backgroundColor: t.bgPressed },
   more: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  moreText: { color: t.text, fontSize: 22, lineHeight: 26 },
   scrim: { ...StyleSheet.absoluteFill as object, backgroundColor: t.scrim },
   sheet: { position: 'absolute', bottom: 0, maxWidth: 560, marginHorizontal: 'auto', paddingTop: 12, paddingHorizontal: 8, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: t.bgRaised },
-  entry: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 10 },
-  entryText: { color: t.text, fontSize: 17 },
+  entry: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, borderRadius: 10 },
+  entryText: { flexShrink: 1, color: t.text, fontSize: 17 },
   rule: { height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 16, backgroundColor: t.border },
   over: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   dialog: { width: '100%', maxWidth: 420, padding: 20, gap: 14, borderRadius: 16, backgroundColor: t.bgRaised },
-  // The ✕'s mark ends at the content's edge, inside its 44 px.
+  // The close icon ends at the content's edge, inside its 44 px.
   dialogHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: -8, marginRight: -14 },
-  closeText: { color: t.textMuted, fontSize: 16, lineHeight: 20 },
+  closeText: { color: t.textMuted, fontSize: 17 },
   labeled: { gap: 6 },
   label: { color: t.textMuted, fontSize: 14, lineHeight: 20 },
   dialogTitle: { flex: 1, paddingVertical: 10, lineHeight: 24, color: t.text, fontSize: 18, fontWeight: '600' },

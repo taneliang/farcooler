@@ -40,6 +40,7 @@ import { BRIEF_BESIDE_MIN } from '@farcooler/glacier-core/select/layout'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
+import type { Beside, IconName } from './icons'
 import { look } from './look'
 import { box, lines, words as say } from './plain'
 import { useTheme, type Theme } from './theme'
@@ -83,7 +84,7 @@ export interface ActivityListProps {
 
 export type MenuEntry =
   | { separator: true; id: string }
-  | { separator?: false; id: string; label: string; icon: 'workflow' | 'file-text' | 'link' | 'pencil' | 'x'; danger?: boolean }
+  | { separator?: false; id: string; label: string; icon: IconName; danger?: boolean }
 
 export interface TicketDialogProps {
   title: string
@@ -120,7 +121,8 @@ export interface TicketKit {
   /// A box that scrolls, with a name.
   Scroll: ComponentType<{ className: string; label?: string; children: ReactNode }>
   Glyph: ComponentType<{ status: Glyph; progress?: number; label?: string; tip?: boolean }>
-  Icon: ComponentType<{ of: NonNullable<Entity<'row'>['icon']> | 'message-square' }>
+  /// `like` is the style of the words beside it, which it follows; the web's follows them by its stylesheet.
+  Icon: ComponentType<{ of: IconName; like: Beside }>
   Loading: ComponentType<{ label: string }>
 }
 
@@ -358,7 +360,7 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
       {line}{met !== undefined && say(undefined, { className: 'g-said' }, met ? words.done : words.open)}
     </Text>
     : <View key={key} style={s.item} accessible accessibilityLabel={met === undefined ? line : `${line}, ${met ? words.done : words.open}`}>
-      <Text style={met ? s.met : s.mark}>{met === undefined ? '•' : met ? '✓' : '○'}</Text>
+      {met === undefined ? <Text style={s.mark}>•</Text> : <kit.Icon of={met ? 'check' : 'circle'} like={met ? s.met : s.mark} />}
       <Text style={[s.text, s.fill, met && s.quiet]}>{line}</Text>
     </View>
   return (
@@ -565,7 +567,7 @@ const Row = memo(function Row(props: {
   const open = props.isOpen(row)
   const answer = answerOf(row)
   const parts = [
-    row.state === 'fail' ? <kit.Glyph key="mark" status="fail" /> : <kit.Icon key="mark" of={row.icon ?? 'square-terminal'} />,
+    row.state === 'fail' ? <kit.Glyph key="mark" status="fail" /> : <kit.Icon key="mark" of={row.icon ?? 'square-terminal'} like={s.callMark} />,
     WEB ? createElement('span', { key: 'tool', className: 'g-act-tool', title: row.text }, row.verb && `${row.verb} `, row.verb ? createElement('code', null, row.text) : row.text)
       : <Text key="tool" style={s.tool} numberOfLines={open ? undefined : 1}>{row.verb && `${row.verb} `}<Text style={row.verb ? s.code : undefined}>{row.text}</Text></Text>,
     row.at !== undefined && <Age key="age" at={row.at} age={props.age} s={s} />,
@@ -584,7 +586,7 @@ const Note = memo(function Note(props: { id: string; active: boolean; age(ms: nu
   if (!note) return null
   return box(s.line, { className: 'g-act-line', 'data-kind': 'note', 'data-quiet': note.quiet || undefined, 'data-active': props.active },
     box(s.act, { className: 'g-act' },
-      note.quiet ? box(s.noMark) : note.done ? <kit.Glyph key="mark" status="done" /> : <kit.Icon key="mark" of="message-square" />,
+      note.quiet ? box(s.noMark) : note.done ? <kit.Glyph key="mark" status="done" /> : <kit.Icon key="mark" of="message-square" like={s.mark} />,
       box(s.fill, { className: 'g-act-note' },
         text('p', note.quiet ? s.muted : s.text, undefined, note.text),
         note.by && say(s.time, { className: 'g-act-by' }, note.by)),
@@ -602,7 +604,7 @@ const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme
 /// The native look (the web's is glacier.css), from the same tokens.
 const make = (t: Theme) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
-  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, paddingLeft: 16, paddingRight: 4, paddingTop: 8 },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, paddingHorizontal: 16, paddingTop: 8 },
   title: { flex: 1, color: t.text, fontSize: 18, lineHeight: 24, fontWeight: '600', paddingVertical: 10 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, paddingHorizontal: 16 },
   state: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
@@ -639,6 +641,8 @@ const make = (t: Theme) => StyleSheet.create({
   act: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 32, paddingVertical: 5, borderRadius: 6 },
   pressed: { backgroundColor: t.bgSelected },
   noMark: { width: 16 },
+  // Beside `tool`, fainter.
+  callMark: { color: t.textFaint, fontSize: 14, lineHeight: 21 },
   tool: { flex: 1, color: t.textMuted, fontSize: 14, lineHeight: 21 },
   code: { fontFamily: MONO, fontSize: 13, color: t.text },
   output: { marginLeft: 28, marginBottom: 6, padding: 10, borderRadius: 8, backgroundColor: t.bgCard, color: t.textMuted, fontFamily: MONO, fontSize: 12, lineHeight: 17 },
