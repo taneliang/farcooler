@@ -303,6 +303,7 @@ fn queue_program(terminal: uuid::Uuid) -> Option<std::path::PathBuf> {
 mod tests {
     use super::*;
     use farcooler_protocol::v1::{self as pb, request, result};
+    use crate::watch::answer_wake::tests::tmux_bracketing::{needs_a_fanout, tmux_tells_bracketing};
     use farcooler_tmux::TmuxServer;
     use uuid::Uuid;
 
@@ -341,6 +342,12 @@ mod tests {
         forget_run(on);
         forget_run(off);
         assert_eq!(seen, (Some(true), Some(false)));
+    }
+
+    /// `follow_bracketing` on a real tmux, which below 3.7 needs a built `farcoolerd`.
+    async fn follow_on_tmux(terminal: Uuid, runner: &dyn PaneRunner, on: &Pane) {
+        if !tmux_tells_bracketing() { needs_a_fanout(); }
+        follow_bracketing(terminal, runner, on).await;
     }
 
     struct Scratch(TmuxServer);
@@ -401,7 +408,7 @@ mod tests {
         let (runtime, pane) = crate::watch_view::lookup(workspace, item).unwrap();
         let runner = runtime.panes();
         let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
-        follow_bracketing(pane.terminal_id, &runner, &on).await;
+        follow_on_tmux(pane.terminal_id, &runner, &on).await;
         for mode in ["working", "idle"] {
             let shown = || std::fs::read_to_string(dir.join("log")).unwrap_or_default().matches(&format!("MODE {mode}\n")).count();
             let before = shown();
@@ -425,7 +432,7 @@ mod tests {
         let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
         // As the engine does before its agent starts, for a tmux that can't report bracketed paste; the agent then
         // draws its prompt again, asking for it.
-        follow_bracketing(pane.terminal_id, &runner, &on).await;
+        follow_on_tmux(pane.terminal_id, &runner, &on).await;
         for mode in ["working", "idle"] {
             std::fs::write(dir.path().join("control"), mode).unwrap();
             tokio::time::sleep(Duration::from_millis(200)).await;

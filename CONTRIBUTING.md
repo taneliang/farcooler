@@ -221,6 +221,10 @@ A few things that save time:
   tests can take those numbers and invalidate either fixture. Prefer nextest
   for parallel runs; its exclusive overrides cover both cases. Avoid running
   another PTY test suite alongside either runner.
+- Before a `--lib` run of `farcooler-daemon`, run
+  `cargo build -p farcooler-daemon --bin farcoolerd`: `--lib` doesn't build it,
+  and on a tmux older than 3.7 the `watch::answer_wake` tests follow a pane
+  through it. Without it they fail at once and say so.
 - A test that spawns a daemon needs a short temporary directory on macOS,
   for the same socket-path limit as above: `TMPDIR=/tmp/fc-t cargo test …`.
 

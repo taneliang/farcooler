@@ -16,7 +16,7 @@ use super::*;
 ///
 /// `FARCOOLER_TEST_OLD_TMUX=1` answers false whatever the version, so the
 /// below-3.7 path runs on a new tmux too (the train gate's old-tmux stage).
-pub(super) fn tmux_tells_bracketing() -> bool {
+pub(in crate::watch::answer_wake) fn tmux_tells_bracketing() -> bool {
     static KNOWS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *KNOWS.get_or_init(|| {
         if crate::paste_mode::forced_old_tmux() {
@@ -31,6 +31,19 @@ pub(super) fn tmux_tells_bracketing() -> bool {
         }
         knows
     })
+}
+
+/// Fail now, saying what to build, if there is no `farcoolerd` to follow a
+/// pane with. Below tmux 3.7 the daemon follows a pane through
+/// `farcoolerd --fanout`, which `cargo test --lib` doesn't build. Without it
+/// each test waited out its minute for a record that could never come: 68 s
+/// apiece, hundreds of them, four at a time, which read as a hang (ov-2128).
+pub(in crate::watch::answer_wake) fn needs_a_fanout() {
+    assert!(
+        crate::runtime::fanout_binary().is_some(),
+        "no farcoolerd above the test binary, and this tmux needs one to follow a pane: \
+         run `cargo build -p farcooler-daemon --bin farcoolerd` first"
+    );
 }
 
 /// `tmux 3.4`, `tmux 3.7c`, `tmux next-3.8`: whether that's 3.7 or later.

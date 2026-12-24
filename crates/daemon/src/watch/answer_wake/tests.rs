@@ -18,8 +18,8 @@ use crate::test_support::ScratchDir;
 const STAND_IN: &str = include_str!("stand_in.pl");
 
 #[path = "tmux_bracketing.rs"]
-mod tmux_bracketing;
-use tmux_bracketing::tmux_tells_bracketing;
+pub(super) mod tmux_bracketing;
+use tmux_bracketing::{needs_a_fanout, tmux_tells_bracketing};
 
 struct Board {
     dir: ScratchDir,
@@ -126,9 +126,7 @@ impl Board {
             // leaves its shell's error on a dead pane, which no sample follows.
             let alive = self.svc.inventory_snapshot().claimants(terminal).iter().any(|p| p.proves_life());
             let screen = self.svc.screen(terminal).await.map(|s| s.0).unwrap_or_default();
-            // Following runs `farcoolerd --fanout`, which a `--lib` test run doesn't build (ov-1705).
-            let daemon = crate::test_binary::daemon_binary();
-            panic!("the sample never followed the pane (alive: {alive}, farcoolerd: {daemon:?}): {screen}");
+            panic!("the sample never followed the pane (alive: {alive}): {screen}");
         }
     }
 
@@ -137,6 +135,7 @@ impl Board {
     /// can still be coming up, or a sample can land before the pane is
     /// claimed. Bounded at about a minute; false if it never follows.
     async fn sample_until_followed(&self, terminal: Uuid) -> bool {
+        needs_a_fanout();
         for _ in 0..30 {
             self.watcher.sample().await;
             for _ in 0..100 {
@@ -161,6 +160,7 @@ impl Board {
     /// Whether, within 15 seconds, a live record follows the program now
     /// in `terminal`'s pane.
     async fn followed(&self, terminal: Uuid) -> bool {
+        needs_a_fanout();
         for _ in 0..750 {
             if self.svc.paste_mode_followed(terminal).await {
                 return true;
@@ -183,6 +183,7 @@ impl Board {
     /// the program writes them. Panics if it never does.
     async fn stream_says(&self, terminal: Uuid, known: Option<bool>) {
         if tmux_tells_bracketing() { return; }
+        needs_a_fanout();
         let mut now = None;
         for _ in 0..750 {
             now = self.svc.streamed_bracketed_paste(terminal).await;
