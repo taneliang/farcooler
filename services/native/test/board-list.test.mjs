@@ -69,5 +69,8 @@ test('the list itself, scrolled hard through 600 tickets in Chrome', { skip: !ch
     assert.ok(found.most <= MOST_ROWS, said)
     assert.equal(found.first, FIRST_ROWS, said)
     assert.ok(found.reached >= 600, said)
+    // The heads alone stick, with the tabs over the rows or not, and the one of the group being read is at the top.
+    assert.ok(found.stuck.length && found.stuck.every(cell => cell.startsWith('head:')), said)
+    assert.ok(found.atTop.some(cell => cell.startsWith('head:')), said)
   })
 })

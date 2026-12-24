@@ -8,6 +8,7 @@
 /// without edge to edge); then nothing is left to give up.
 
 import { useHeaderHeight } from '@react-navigation/elements'
+import { useIsFocused } from '@react-navigation/native'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { KeyboardAvoidingView, StyleSheet } from 'react-native'
 
@@ -66,6 +67,8 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   // KeyboardAvoidingView measures itself in its parent, which starts below the header on both systems (on iOS by
   // UnderHeader's margin, header.tsx), so the header's height is never in what it measured.
   const header = useHeaderHeight()
+  // Its tab keeps it while another shows (wiring/tabs.tsx), and a page opened over it too.
+  const hidden = !useIsFocused()
   // Its questions are Needs you's, which may not be on the stack.
   useTopic({ kind: 'needs' })
   const key = useSelector(useMemo(() => state => pageOf(ticket)(state)?.key, [ticket]))
@@ -82,7 +85,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   ) : null, [ticket, narrow, rules, runner, onTab, primary])
   return (
     <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={header} style={[styles.page, { backgroundColor: t.bgPanel }]}>
-      <Ticket kit={ticketKit} ticket={ticket} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+      <Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
         age={age} notTaken={() => props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
         onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />
     </KeyboardAvoidingView>

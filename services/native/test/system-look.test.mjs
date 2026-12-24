@@ -177,7 +177,7 @@ test('a ticket\'s message box sits on the keyboard, with the page in its place u
     if (OS === 'ios') assert.deepEqual([place.type, place.props.edges, place.props.children.props], ['SafeAreaView', { top: true, bottom: true }, { of: true, children: 'page' }])
     else assert.equal(place, 'page')
     const { TicketScreen } = load('src/screens/TicketScreen.tsx', {
-      ...had,
+      ...had, '@react-navigation/native': { useIsFocused: () => true },
       react: { useCallback: fn => fn, useMemo: make => make(), useRef: current => ({ current }), useEffect() {} },
       '@farcooler/glacier-core/select/hooks': { useSelector() {}, useTopic() {} }, '../shared/theme': { useTheme: () => ({}) },
     })

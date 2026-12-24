@@ -47,6 +47,9 @@ const IOS = [
 const [A, B] = ['t-1949', 't-1940']
 const asks = (first, needs, board) => ({ first, asks: true, steps: [{ ticket: A }, { tap: board }, { ticket: B }, { tap: needs }, { tap: board }, { pop: true }, { tap: needs }, { pop: true }] })
 const ASKS = { android: asks(TABLET, 'nav-Needs', 'nav-Board'), ios: asks(DUO, 'bar-NeedsTab', 'bar-BoardTab') }
+/// A ticket kept on the Board's tab, which an agent writes on while More shows.
+const READ = { asks: true, steps: [{ ticket: A }, { tap: 'bar-MoreTab' }, { news: A }, { tap: 'bar-BoardTab' }] }
+const READS = { android: { first: PHONE, ...READ }, ios: { first: IPHONE, ...READ } }
 /// How tall each system's header is there, the clock's strip included, and the docked orchestrator's own under the clock.
 const HEADER = { android: 88, ios: 100 }, HEAD = { android: 64, ios: 44 }
 
@@ -65,7 +68,7 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     return seen.runs
   }
   // Side by side, each in a browser of its own.
-  const [android, ios] = await Promise.all([seenOn('android', [...ANDROID, ASKS.android]), seenOn('ios', [...IOS, ASKS.ios])])
+  const [android, ios] = await Promise.all([seenOn('android', [...ANDROID, READS.android, ASKS.android]), seenOn('ios', [...IOS, READS.ios, ASKS.ios])])
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -98,6 +101,14 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     // iPhone Duo's column is at the right: the pane is at the left, and the tabs reach the column's edge.
     for (const { pane } of runs[3]) assert.deepEqual([pane[0], pane[2]], [0, 280])
   })
+  // What arrives on a ticket's page is read once the page is on show, not while another tab is.
+  for (const [os, run] of [['android', android.at(-2)], ['ios', ios.at(-2)]]) {
+    t.diagnostic(`${os}, read: ${JSON.stringify(run.map(({ tab, read }) => [tab, read]))}`)
+    const opened = `${A} opened`
+    assert.deepEqual(run.map(({ died, tab, read }) => [died, tab, read]), [
+      [null, 'Orchestrator', []], [null, 'BoardTab', [opened]], [null, 'MoreTab', [opened]], [null, 'MoreTab', [opened]], [null, 'BoardTab', [opened, `${A} news`]],
+    ], os)
+  }
   for (const [os, run] of [['android', android.at(-1)], ['ios', ios.at(-1)]]) questions(t, os, run)
 })
 

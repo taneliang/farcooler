@@ -69,6 +69,12 @@ async function measure(heights: number[], rowHeight: number, headHeight: number,
     await filled()
   }
   let reached = 0
+  // Which cells the list holds at its top, part way down.
+  list.scrollTop = end() / 2
+  await settled()
+  const stuck = [...host.querySelectorAll<HTMLElement>('*')].filter(each => getComputedStyle(each).position === 'sticky').map(each => each.textContent)
+  const top = list.getBoundingClientRect().top
+  const atTop = [...host.querySelectorAll<HTMLElement>('[data-testid="row"]')].filter(each => Math.abs(each.getBoundingClientRect().top - top) < 1).map(each => each.textContent)
   for (const height of heights) {
     // Turned part way down, so rows are kept above and below.
     list.scrollTop = end() / 2
@@ -83,7 +89,7 @@ async function measure(heights: number[], rowHeight: number, headHeight: number,
   watch.disconnect()
   root.unmount()
   host.remove()
-  return { heights, rowHeight, first, most, reached }
+  return { heights, rowHeight, first, most, reached, stuck, atTop }
 }
 
 const said = (type: string, data: object): void => (window as unknown as { __native(text: string): void }).__native(JSON.stringify({ type, data }))

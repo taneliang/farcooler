@@ -37,6 +37,7 @@ The five tabs are Home (the orchestrator), Needs you, Board, Landings and More. 
 - **The Board's tabs scroll away with the list on iOS.** A large title shrinks only over a list that starts at the top of the page. The group heads still stop under the header.
 - **A ticket opens on the tab you are on**, or on the Board's from the orchestrator or More. Back returns there.
 - **Two tabs can each have a ticket open.** The docked orchestrator goes by the ticket that is showing: that ticket's question is one line beside it, and any other's is drawn whole.
+- **A ticket kept on another tab isn't read.** What an agent writes on it meanwhile stays unread on every device until its tab shows again.
 - **A link to a page has its tab's first page under it.** Back from a linked ticket is the Board.
 - **A screen that failed stays failed when you come back to its tab**, until Try Again. Before, coming back tried it again by itself.
 - **The ticket's header says "Ticket" until the ticket is read.** It had no words, so a screen reader had nothing to say.
@@ -52,6 +53,8 @@ The five tabs are Home (the orchestrator), Needs you, Board, Landings and More. 
 | `test/tab-frame.test.mjs`: the app's own frame, tabs and places in Chrome, tapped and turned on both systems' rules, with a foldable and iPhone Duo | Passes |
 | The same test, with a ticket open on each of two tabs, each with a question, on the app's own ticket pages | Passes: each question is whole once, and one answer is filled |
 | The same test, with a link opened in the moment the window turns | Passes: the app stays where the link took it |
+| The same test, with an agent writing on a ticket whose tab is hidden | Passes: it is marked read only once the tab is back |
+| `test/board-list.test.mjs`: the app's own list in Chrome, with the tabs over its rows and without | Passes: only the group heads stick |
 | `test/system-bars.test.mjs`: what each system is asked for; every tab and header has a name | Passes |
 | `test/layout.test.mjs`: iPhone Duo's insets, with the column at each side | Passes |
 | `scripts/shell-shots.mjs`, in iOS's look and Android's | All 53 pass in each. With both looks run at once this computer was overloaded and cases timed out, so those were run again a few at a time |

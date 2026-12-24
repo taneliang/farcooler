@@ -14,10 +14,12 @@ import { createRoot } from 'react-dom/client'
 import { ScrollView, Text, TextInput, View } from 'react-native'
 import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 
+import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 import { GlacierContext, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { appLayoutOf, edgesOf, systemEdgesOf, type Insets } from '@farcooler/glacier-core/select/layout'
 import { WORKSPACE } from '../../src/fixture'
 import { readRules } from '../../src/core/terminal-rules'
+import { ticketPages } from '../../src/fixture-ticket'
 import { nativeGlacier } from '../../src/glacier'
 import { fixtureRunner } from '../../src/runner'
 import { fixturePages } from '../../src/runner/fixture-pages'
@@ -32,7 +34,7 @@ import type { TabPages } from '../../src/wiring/tabs'
 
 interface Size { width: number; height: number; insets: Insets }
 /// `link`: a ticket opened before anything the turn put off has run, as a link opens one.
-type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string } | { back: true }
+type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string } | { back: true } | { news: string }
 
 const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
@@ -54,6 +56,9 @@ const asking = JSON.stringify({ changes: { need: { put: ASKS.map((task, i) => ({
   since: i + 1, workspace: WORKSPACE, who: task, text: 'Which way?', counted: true, glyph: 'ask',
   answers: ['Yes', 'No'].map(title => ({ id: title, title, marked: title === 'Yes', press: { how: 'decide', task, body: title } })),
 })) } } })
+
+/// The runner's clock when an agent writes on a ticket that is open (`news`).
+const NEWS = 4_000_000_000_000
 
 /// A page to type in and scroll, by its name.
 const page = (name: keyof Screens): ReactNode => (
@@ -82,10 +87,11 @@ function Once({ children }: { children: ReactNode }): ReactNode {
 }
 
 let turn: (size: Size) => void = nothing
+let runner: ReturnType<typeof fixtureRunner>
 let at: ReturnType<typeof usePlace>
 function Window({ first, asks }: { first: Size; asks: boolean }): ReactNode {
   // One for each run: what is typed is in its store.
-  const [glacier] = useState(() => nativeGlacier(fixtureRunner({ needs: asks ? asking : '{}', board: '{}', landings: '{}' })))
+  const [glacier] = useState(() => nativeGlacier(runner = fixtureRunner({ needs: asks ? asking : '{}', board: '{}', landings: '{}' })))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = setSize
   const layout = appLayoutOf(width, height, insets)
@@ -167,7 +173,7 @@ async function run({ first, steps, asks = false }: { first: Size; steps: Step[];
   const look = (): object => ({
     died, box: box('pane-box'), pane: box('g-pane'), thread: threadBox(), typed: (find('pane-box') as HTMLTextAreaElement | null)?.value ?? null, made, left: back.left,
     tab: ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
-    ...(asks && { asks: drawn() }),
+    ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
     header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility()).map(each => each.textContent),
@@ -187,6 +193,7 @@ async function run({ first, steps, asks = false }: { first: Size; steps: Step[];
     else if ('tap' in step) find(step.tap)?.click()
     else if ('scroll' in step) find(`scroll-${step.scroll}`)!.scrollTop = step.to
     else if ('ticket' in step) at.openTicket({ id: step.ticket })
+    else if ('news' in step) runner.push({ kind: 'ticket', id: step.news }, { page: { put: [{ ...ticketPages(NEWS).find(({ id }) => id === step.news)!.page, v: 2 }] } } as Changes)
     else if ('back' in step) back.heard.at(-1)?.()
     else {
       const field = find(step.into ? `type-${step.into}` : 'pane-box') as HTMLTextAreaElement

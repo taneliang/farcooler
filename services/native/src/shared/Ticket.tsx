@@ -153,6 +153,8 @@ export interface TicketProps {
   /// Back, as a phone's arrow and its name, on the web.
   back?: { label: string; go(): void }
   phone?: boolean
+  /// The page is kept while another is on show (the app's tabs): what arrives meanwhile isn't read until it is back.
+  hidden?: boolean
   age(ms: number): string
   notTaken?(refusal: Refusal): string
   notStopped?(word: string): string
@@ -186,7 +188,7 @@ const text = (tag: string, style: object | undefined, web?: Record<string, unkno
   WEB ? createElement(tag, web, ...children) : createElement(Text, { style, selectable: true }, ...children)
 
 export function Ticket(props: TicketProps): ReactNode {
-  const { ticket, runner = '', words, kit, phone, onTab, agent: chosen } = props
+  const { ticket, runner = '', words, kit, phone, hidden = false, onTab, agent: chosen } = props
   const { actions } = useGlacier()
   const s = stylesFor(useTheme())
   const topic = useMemo(() => ({ kind: 'ticket', id: ticket, ...(runner ? { runner } : {}) }) as const, [ticket, runner])
@@ -206,12 +208,12 @@ export function Ticket(props: TicketProps): ReactNode {
   const files = useSelector(useMemo(() => changedFiles(ticket), [ticket]))
   const wide = useBeside() && !phone
 
-  // Opened: read on every device, as far as the runner's clock had it.
+  // On show: read on every device, as far as the runner's clock had it.
   const seen = page?.seen
   const workspace = page?.workspace
   useEffect(() => {
-    if (seen && workspace) actions.seen(workspace, ticket, seen)
-  }, [actions, seen, workspace, ticket])
+    if (seen && workspace && !hidden) actions.seen(workspace, ticket, seen)
+  }, [actions, seen, workspace, ticket, hidden])
 
   const { onWorktree } = props
   const worktree = page?.worktree ?? null

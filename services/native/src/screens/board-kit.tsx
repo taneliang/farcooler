@@ -53,6 +53,8 @@ function List(props: BoardListProps): ReactNode {
     return at
   }, [lines, headHeight, props.rowHeight, head ? above : 0])
   const layout = useCallback((_: unknown, index: number) => ({ index, offset: tops[index], length: (tops[index + 1] ?? tops[index]) - tops[index] }), [tops])
+  // React Native counts what is over the rows as the list's first cell.
+  const stuck = useMemo(() => head ? heads.map(at => at + 1) : heads as number[], [heads, !head])
   const near = useNearEnd(useCallback(() => tops[lines.length], [tops, lines]), lines, onNearEnd, nextPage)
   // A taller list keeps fewer views of rows, so the rows made at once stay few (list-window.ts).
   const [height, setHeight] = useState(0)
@@ -66,7 +68,7 @@ function List(props: BoardListProps): ReactNode {
   const { scrolled } = near
   useEffect(() => { if (head && scrolled() > 0) list.current?.scrollToOffset({ offset: -covered.current, animated: false }) }, [props.tab])
   return (
-    <FlatList ref={list} testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={heads as number[]}
+    <FlatList ref={list} testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={stuck}
       initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
       ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} contentInsetAdjustmentBehavior="automatic" scrollToOverflowEnabled StickyHeaderComponent={StickyHead} />
   )
