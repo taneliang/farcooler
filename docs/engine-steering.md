@@ -98,7 +98,8 @@ Each outage in a row doubles the wait, up to 15 minutes, for as long as the prov
 is down. The card stays in its column and reads "Waiting on the provider".
 
 `workflow retry` and `workflow model` start a waiting step at once, even with every
-attempt and retry spent. They also restart a run that an earlier engine failed on an
+attempt and retry spent. A step that a person approved keeps its approval through the
+wait, but a different model needs a new one. They also restart a run that an earlier engine failed on an
 outage. Real failures before and after an outage still count towards the step's limit.
 
 This is read from Claude's `StopFailure` hook. Codex and Cursor report no failed turn

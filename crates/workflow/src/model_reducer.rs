@@ -183,7 +183,7 @@ pub(super) fn set_model(item: &mut Item, id: &str, input: &Input, model: &str, s
     if !listed.iter().any(|known| known == model) {
         return Err(Refusal::ModelRefused(format!("That model is not listed for step {step}. Listed: {}.", listed.join(", "))));
     }
-    item.models.insert(step.clone(), model.to_owned());
+    let same = item.models.insert(step.clone(), model.to_owned()).as_deref() == Some(model);
     item.moved.insert(step.clone());
     let here = item.definition.stages[item.stage].id == step;
     if item.phase == Phase::Failed {
@@ -195,8 +195,13 @@ pub(super) fn set_model(item: &mut Item, id: &str, input: &Input, model: &str, s
         else { spend_retry(item)?; }
         requeue(item)?;
     } else if here && item.outage_wait().is_some() {
-        // The new model may be another provider's, which isn't down.
+        // The new model may be another provider's, which isn't down. It also ends any approval, which was for the
+        // agent it named: without its outage the step is entered again, and asks for one if it needs one.
         end_outage_wait(item)?;
+        if !same {
+            item.outage = None;
+            item.reason = None;
+        }
     } else if here && let Some(operation) = item.pending.take() {
         // Never two agents in one tree: the old one is stopped, and its stop's receipt queues the step again.
         item.deciding = None;

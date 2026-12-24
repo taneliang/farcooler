@@ -46,12 +46,17 @@ fn target(adapter: Option<&AdapterConfiguration>) -> Option<[String; 2]> {
         [digest(&(&c.repository, &c.landing_ref)), digest(&c.landing.as_ref().map(|l| (&l.repository, &l.target)))])
 }
 
+/// Whether `item` goes on at `stage` on an approval it was given there: it waits for a slot, runs, or waits out a
+/// provider outage (ov-1686), after which it starts again without asking.
+fn approved(item: &Item, stage: &Stage) -> bool {
+    matches!(stage.progression, Progression::AwaitApproval { .. }) && (item.phase == Phase::Running || item.outage_wait().is_some())
+}
+
 /// Whether `item` is inside its step: something of the old step has run or been decided. `busy` is an operation in
 /// flight. A step that only waits for a slot isn't started: it is asked for again and runs as now published. One a
 /// person approved is, as the approval was for what the step did then.
 fn started(item: &Item, stage: &Stage, busy: bool) -> bool {
-    busy || item.phase == Phase::WaitingReview || item.ci_retry.is_some()
-        || item.phase == Phase::Running && matches!(stage.progression, Progression::AwaitApproval { .. })
+    busy || item.phase == Phase::WaitingReview || item.ci_retry.is_some() || approved(item, stage)
 }
 
 /// Why `item`, on `previous`, can't go on under `current`, in a sentence. `None`: it carries on from where it is.
@@ -81,7 +86,7 @@ pub(in crate::workflow_runtime) fn restart_reason(previous: &Configuration, curr
     // step. Starting over would only drop the round.
     let going_back = !item.rejections.is_empty();
     // An approval also named the agent it was given for.
-    let approved_model_gone = matches!(was.progression, Progression::AwaitApproval { .. }) && item.phase == Phase::Running
+    let approved_model_gone = approved(item, was)
         && item.models.get(&was.id).is_some_and(|model| !new.models.get(&was.id).is_some_and(|list| list.contains(model)));
     if was.kind != next.kind || was.progression != next.progression || approved_model_gone
         || !going_back && started(item, was, busy) && changed(was, next) {

@@ -38,7 +38,8 @@ pub(super) fn advance(next: &mut State, input: &Input, effects: &mut Vec<Effect>
         if item.group_of.is_some() && item.definition.stages[item.stage].kind == StageKind::Push && item.wait_since.is_some() {
             launch(&mut item, &id, input, effects)?;
         } else if item.outage_wait().is_some() {
-            // The step goes on after its provider's outage (ov-1686), with any approval it was started with.
+            // The step goes on after its provider's outage (ov-1686), with any approval it was started with: a new
+            // model ends the wait (`set_model`), and a publication that changes an approved step restarts the run.
             item.run = run_id(&item, &id, input);
             item.reason = None;
             launch(&mut item, &id, input, effects)?;

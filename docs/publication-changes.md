@@ -10,7 +10,8 @@ under the new workflow. The code is `crates/daemon/src/workflow_runtime/wire/pub
 - **A step in flight finishes under the definition it started with.** Nothing is stopped. The run moves to the new
   workflow when the step ends, and its next step runs as now published.
 - **A step that only waits for a slot isn't started**, so it is asked for again and runs as now published. If a
-  person approved it, the approval was for the old step, so a change to its work restarts the run.
+  person approved it, the approval was for the old step, so a change to its work restarts the run. The same holds for
+  a step that waits out a provider outage (ov-1686).
 - **A change to the step a run is inside restarts the run** when that step ends. The engine keeps that on the run
   (`changed_step`), so a runner restart doesn't lose it. If the step fails and is tried again, or sends the run back,
   the run meets the new step anyway and doesn't restart. Publishing the step back as it was cancels the restart.

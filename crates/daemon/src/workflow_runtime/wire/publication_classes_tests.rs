@@ -251,6 +251,59 @@ async fn a_publish_during_a_review_round_keeps_the_findings_and_the_round() {
     }
 }
 
+/// An approval is for the step's work and its agent as they were. It holds while the step waits out a provider outage
+/// (ov-1686), so a publication that changes either starts the run over rather than run what nobody approved.
+#[tokio::test]
+async fn a_change_to_an_approved_step_waiting_out_an_outage_restarts_the_run() {
+    let harness = |c: &mut CodingConfig| match &mut c.harness {
+        CodingHarness::Native { prompt, .. } => prompt.push_str(" Publish."),
+        CodingHarness::Command(h) => h.argv.push("publish".into()),
+    };
+    for (change, approval, restarts) in [("harness", true, true), ("model", true, true), ("limits", true, false),
+        ("harness", false, false), ("model", false, false)] {
+        let row = format!("{change} approval={approval}");
+        let mut board = reviewed_board().await;
+        let models = |list: &[&str]| list.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        board.republish("first", |_| {}, |d| {
+            if approval { d.stages[1].progression = Progression::AwaitApproval { principal: "owner".into() }; }
+            d.models.insert("build".into(), models(&["claude:opus", "claude:sonnet"]));
+        });
+        // What `republish` changes from here on is the workflow the run starts on.
+        let first = board.runtime.store.workflow_configuration(&board.workspace).unwrap().unwrap();
+        (board.pin, board.definition) = (first.pin, first.definition);
+        board.enqueue("ov-1", 1);
+        board.pump_until(|s| s.items["ov-1"].stage == 1).await;
+        if approval {
+            let state = board.state();
+            let item = &state.items["ov-1"];
+            assert_eq!(item.phase, Phase::WaitingApproval, "{row}");
+            let reply = board.runtime.wire_command(&board.workspace, "owner", Action::Approve { mutation: mutation("approve", state.revision, 50),
+                item: "ov-1".into(), run: item.run.clone(), pin: item.pin.clone(), candidate: item.candidate.clone() }).unwrap();
+            assert!(reply.pointer("/receipt/result/Ok").is_some(), "{row}: {reply}");
+        }
+        let build = board.admit("ov-1");
+        let down = format!("{}{} (API Error: overloaded).", farcooler_workflow::TURN_FAILED, farcooler_workflow::PROVIDER_DOWN);
+        assert!(board.runtime.observe(&board.workspace, &build, Outcome::ProviderOutage(down), false, 11).unwrap());
+        let before = board.state().items["ov-1"].clone();
+        assert!(before.outage_wait().is_some(), "{row}");
+        board.republish("change", |c| if change == "harness" { harness(c) }, |d| match change {
+            "model" => { d.models.insert("build".into(), models(&["claude:sonnet"])); }
+            "limits" => d.send_backs = Some(1),
+            _ => {}
+        });
+        assert!(board.adopt(), "{row}");
+        let item = board.state().items["ov-1"].clone();
+        assert_eq!((&item.policy_pin, item.history.len()), (&board.published(), usize::from(restarts)), "{row}");
+        if restarts {
+            let why = item.history[0].reason.as_deref().unwrap();
+            assert!(why.contains("Step build changed while this run was in it."), "{row}: {why}");
+            assert_eq!((item.stage, &item.outage), (0, &None), "{row}");
+        } else {
+            assert_eq!((item.stage, &item.outage), (before.stage, &before.outage), "{row}: it waits on");
+        }
+    }
+}
+
 type Change<'a> = &'a dyn Fn(&mut CodingConfig, &mut Definition);
 
 /// One run at each place, and one change at a time.

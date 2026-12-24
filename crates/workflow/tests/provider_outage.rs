@@ -21,16 +21,18 @@ impl Log {
         Ok(())
     }
     fn control(&mut self, command: Command) -> Result<(), Refusal> { self.run(command, Grant::Controller) }
-    fn started(max_attempts: u8, retries: u8) -> Self {
+    fn started(max_attempts: u8, retries: u8) -> Self { Self::started_with(max_attempts, retries, Progression::Automatic) }
+    fn started_with(max_attempts: u8, retries: u8, build: Progression) -> Self {
         let op = OperationSpec { adapter_version: "coding/v1".into(), arguments: vec![], environment: Default::default() };
         let stage = |id: &str, kind| Stage { id: id.into(), kind, progression: Progression::Automatic, max_attempts,
             operation: op.clone(), routes: Default::default(), limit: 0 };
-        let definition = Definition { machine: None, schema: 1, source: "coding/v1".into(), max_reworks: 0, rework_target: None,
+        let mut definition = Definition { machine: None, schema: 1, source: "coding/v1".into(), max_reworks: 0, rework_target: None,
             groups: Default::default(), fallbacks: Default::default(), send_backs: None, build_folders: None,
             models: BTreeMap::from([("build".into(), vec!["claude:opus".into(), "codex:sol".into()])]),
             script_policies: Default::default(), start_policy: None, policies: Default::default(),
             limits: Some(scheduling::Limits { retries, ..Default::default() }),
             stages: vec![stage("build", StageKind::Build), stage("check", StageKind::Check)] };
+        definition.stages[0].progression = build;
         let mut log = Log { state: State::empty("workspace".into(), 1), effects: Vec::new(), now_ms: 1000 };
         log.control(Command::Enqueue { item: "ov-1".into(), definition, policy_pin: "policy".into(), resource: "res".into(),
             dependencies: BTreeSet::new(), initial_candidate: None }).unwrap();
@@ -117,6 +119,30 @@ fn a_run_an_earlier_engine_failed_on_an_outage_can_be_retried_past_its_limit() {
         log.control(command).unwrap();
         assert_eq!((&log.item().phase, log.item().retries), (&Phase::Running, 1));
     }
+}
+
+/// An approval names the agent it was given for, so it goes on through the wait only with that agent.
+#[test]
+fn an_approved_step_keeps_its_approval_through_the_wait_unless_its_model_changes() {
+    let approve = |log: &mut Log| {
+        assert_eq!((&log.item().phase, log.effects.len()), (&Phase::WaitingApproval, 0));
+        let (run, pin, candidate) = (log.item().run.clone(), log.item().pin.clone(), log.item().candidate.clone());
+        log.run(Command::Approve { item: "ov-1".into(), run, pin, candidate }, Grant::Decision { principal: "owner".into() }).unwrap();
+        assert_eq!((&log.item().phase, log.effects.len()), (&Phase::Running, 1));
+    };
+    let mut log = Log::started_with(1, 0, Progression::AwaitApproval { principal: "owner".into() });
+    approve(&mut log);
+    log.down();
+    log.wait_out();
+    let pick = |model: &str| Command::SetModel { item: "ov-1".into(), model: model.into(), step: None };
+    log.down();
+    log.control(pick("claude:opus")).unwrap();
+    assert_eq!((&log.item().phase, log.effects.len()), (&Phase::Running, 1), "the agent that was approved");
+    log.down();
+    log.control(pick("codex:sol")).unwrap();
+    assert_eq!((&log.item().outage, &log.item().reason, log.item().attempt), (&None, &None, 1));
+    approve(&mut log);
+    assert_eq!(log.effects[0].model.as_deref(), Some("codex:sol"));
 }
 
 #[test]
