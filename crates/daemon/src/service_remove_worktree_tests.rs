@@ -174,6 +174,34 @@ async fn a_removal_git_refuses_keeps_the_worktree_whole_and_works_when_asked_aga
     assert!(!side.exists() && rows().iter().all(|w| w.id != ws.id));
 }
 
+/// A folder this user may not delete from is found before anything is touched, in a worktree made by hand outside Far
+/// Cooler's own folder too: the answer names it, and the worktree and its row stay (ov-2108).
+#[tokio::test]
+async fn a_worktree_with_files_that_cant_be_deleted_is_refused_and_stays_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() { return; }
+    let (dir, svc, repo) = crate::test_support::fixture().await;
+    let (main, side) = (dir.path().join("repo"), dir.path().join("side"));
+    assert!(git::git(&main, &["worktree", "add", "-q", "-b", "feat/side", side.to_str().unwrap()]).await.unwrap().ok);
+    let held = side.join("held");
+    std::fs::create_dir(&held).unwrap();
+    std::fs::write(held.join("file"), "x").unwrap();
+    let mode = |mode| std::fs::set_permissions(&held, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    crate::reconcile::repository(&svc, repo).await.unwrap();
+    let rows = || svc.store.list_worktrees_for_repository(repo).unwrap();
+    let ws = rows().into_iter().find(|w| !w.is_main_checkout).unwrap();
+
+    let refused = svc.remove_worktree(ws.id).await;
+    mode(0o700);
+    assert!(matches!(&refused, Err(DomainError::Refused { said }) if said.contains("side/held")), "{refused:?}");
+    assert!(side.join(".git").exists() && held.join("file").exists());
+    assert!(rows().iter().any(|w| w.id == ws.id), "the row stays");
+
+    svc.remove_worktree(ws.id).await.unwrap();
+    assert!(!side.exists() && rows().iter().all(|w| w.id != ws.id));
+}
+
 /// The main checkout is refused by `ws.is_main_checkout`, a fact read
 /// straight from `git worktree list`, not by comparing paths.
 #[tokio::test]

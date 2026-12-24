@@ -69,7 +69,11 @@ impl Done {
         assert!(self.why().contains(reason), "{:?}", self.why());
         assert!(self.tree.join("web/node_modules/dep/index.js").exists(), "kept whole");
         assert!(self.is_listed().await);
-        assert!(worktree_removal::leftovers(self.tree.parent().unwrap()).unwrap().is_empty());
+        assert!(worktree_removal::leftovers(&self.notes()).unwrap().is_empty());
+    }
+    fn notes(&self) -> PathBuf { removal_notes(self.runtime.host.as_ref().unwrap()).unwrap() }
+    async fn take_out(&self) -> Option<worktree_removal::Left> {
+        worktree_removal::take_out(&self.notes(), self.repository, &self.runtime.repository(), &self.tree, true).await.unwrap()
     }
     async fn is_listed(&self) -> bool {
         crate::git::list_worktrees(&self.runtime.repository()).await.unwrap().iter().any(|listed| Path::new(&listed.path) == self.tree)
@@ -187,10 +191,64 @@ async fn one_an_older_removal_left_without_its_git_file_is_kept_and_named() {
 #[tokio::test]
 async fn a_removal_a_restart_cut_short_is_finished_by_the_next_sweep() {
     let done = done().await;
-    let left = worktree_removal::take_out(&done.runtime.repository(), &done.tree, false).await.unwrap().unwrap();
-    std::fs::remove_file(left.join(".git")).unwrap();
+    let left = done.take_out().await.unwrap();
+    std::fs::remove_file(left.moved.join(".git")).unwrap();
     done.sweep(0).await;
-    assert!(!left.exists() && !done.tree.exists());
+    assert!(!left.moved.exists() && !done.tree.exists());
+}
+
+/// The sweep lists a folder that a person's removal has just renamed. It waits for that removal to let the repository
+/// go, then finds the note gone or the files left to delete, and never puts the folder back.
+#[tokio::test]
+async fn a_sweep_during_a_removal_leaves_nothing_at_the_worktrees_path() {
+    let done = done().await;
+    for folder in 0..40 {
+        let folder = done.tree.join(format!("web/node_modules/dep/{folder}"));
+        std::fs::create_dir(&folder).unwrap();
+        for file in 0..20 { std::fs::write(folder.join(file.to_string()), "x").unwrap(); }
+    }
+    let lock = done.runtime.host.as_ref().unwrap().lock(done.repository);
+    let held = lock.lock_owned().await;
+    let removal = async {
+        let left = done.take_out().await.unwrap();
+        // Still held, as it is while git answers: the sweep has the note by now.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(left.moved.join("web/node_modules/dep/index.js").exists(), "the sweep waits");
+        drop(held);
+        worktree_removal::delete(left).await.unwrap();
+    };
+    let sweep = async {
+        while worktree_removal::leftovers(&done.notes()).unwrap().is_empty() { tokio::time::sleep(Duration::from_millis(1)).await; }
+        done.runtime.finish_removals().await;
+    };
+    tokio::join!(removal, sweep);
+    assert!(!done.tree.exists() && !done.is_listed().await);
+    assert_eq!(std::fs::read_dir(done.tree.parent().unwrap()).unwrap().count(), 0);
+    assert!(worktree_removal::leftovers(&done.notes()).unwrap().is_empty());
+}
+
+/// A delete that fails is tried again by every later sweep, wherever the worktree was.
+#[tokio::test]
+async fn a_failed_delete_is_kept_in_mind_until_it_works() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() { return; }
+    let done = done().await;
+    // One a person made by hand, outside every folder Far Cooler makes worktrees in.
+    let (repo, outside) = (done.runtime.repository(), done._dir.path().canonicalize().unwrap().join("by-hand"));
+    adapters::git(&repo, &["worktree", "add", "-q", "-b", "by-hand", outside.to_str().unwrap()]).await.unwrap();
+    std::fs::create_dir(outside.join("held")).unwrap();
+    std::fs::write(outside.join("held/file"), "x").unwrap();
+    let left = worktree_removal::take_out(&done.notes(), done.repository, &repo, &outside, true).await.unwrap().unwrap();
+    let held = left.moved.join("held");
+    let mode = |mode| std::fs::set_permissions(&held, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    assert!(worktree_removal::delete(left.clone()).await.unwrap_err().contains("partly deleted"));
+    done.sweep(0).await;
+    assert!(held.join("file").exists() && !outside.exists());
+    mode(0o700);
+    done.sweep(0).await;
+    assert!(!left.moved.exists());
+    assert!(worktree_removal::leftovers(&done.notes()).unwrap().is_empty());
 }
 
 #[tokio::test]

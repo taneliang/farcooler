@@ -49,6 +49,9 @@ struct Finished {
 
 type Kept<T> = std::result::Result<T, String>;
 
+/// Where this runner notes the removals it hasn't finished: beside `worktrees/`, where the Service does too.
+fn removal_notes(host: &WorktreeHost) -> Option<PathBuf> { host.dir.parent().map(worktree_removal::notes_dir) }
+
 fn unread(error: impl std::fmt::Display) -> String { format!("it could not be checked: {error}") }
 
 impl Exec {
@@ -97,20 +100,29 @@ impl Exec {
         false
     }
 
-    /// Finish the removals that a restart or an error cut short, in the folders the engine's worktrees are made in.
+    /// Finish the removals that a restart or an error cut short, the engine's and people's, wherever the worktree was.
     async fn finish_removals(&self) {
-        let Some(host) = &self.host else { return };
-        let (own, shared) = (self.root.clone(), host.dir.clone());
-        let found = tokio::task::spawn_blocking(move || {
-            let repositories = std::fs::read_dir(shared).into_iter().flatten().flatten()
-                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).map(|entry| entry.path());
-            std::iter::once(own).chain(repositories)
-                .flat_map(|parent| worktree_removal::leftovers(&parent).unwrap_or_default()).collect::<Vec<_>>()
-        }).await.unwrap_or_default();
+        let Some((host, notes)) = self.host.as_ref().and_then(|host| Some((host, removal_notes(host)?))) else { return };
+        let found = match tokio::task::spawn_blocking(move || worktree_removal::leftovers(&notes)).await {
+            Ok(Ok(found)) => found,
+            Ok(Err(error)) => return tracing::warn!(%error, "could not list the removals that are not finished"),
+            Err(_) => return,
+        };
         for left in found {
-            match worktree_removal::finish(&left).await {
-                Ok(()) => tracing::info!(path = %left.display(), "finished removing a worktree"),
-                Err(why) => tracing::warn!(path = %left.display(), %why, "could not finish removing a worktree"),
+            let path = left.moved.clone();
+            // A removal under way holds this until git has forgotten the worktree. Deleting needs no lock.
+            let settled = match tokio::time::timeout(REPOSITORY_WAIT, host.lock(left.repository_id).lock_owned()).await {
+                Ok(_repository) => worktree_removal::settle(&left).await,
+                Err(_) => Err("its repository is busy".into()),
+            };
+            let done = match settled {
+                Ok(true) => worktree_removal::delete(left).await,
+                Ok(false) => continue,
+                Err(why) => Err(why),
+            };
+            match done {
+                Ok(()) => tracing::info!(path = %path.display(), "finished removing a worktree"),
+                Err(why) => tracing::warn!(path = %path.display(), %why, "could not finish removing a worktree"),
             }
         }
     }
@@ -140,9 +152,9 @@ impl Exec {
         }).await.map_err(|_| Error::Refused("finished worktree lookup failed"))?
     }
 
-    /// Look, then look again once nothing else can take the tree, then take it out of git's list. Returns the folder
+    /// Look, then look again once nothing else can take the tree, then take it out of git's list. Returns what is
     /// left to delete, and its size.
-    async fn remove_finished_tree(&self, tree: &Finished, now_ms: i64) -> Kept<(PathBuf, u64)> {
+    async fn remove_finished_tree(&self, tree: &Finished, now_ms: i64) -> Kept<(worktree_removal::Left, u64)> {
         let _tree = self.tree_lock(&tree.path).try_write_owned().map_err(|_| "a run is using it")?;
         let host = self.host.as_ref().ok_or("this runner has no worktrees of its own")?;
         let board = Uuid::parse_str(&tree.workspace).map_err(unread)?;
@@ -164,7 +176,8 @@ impl Exec {
         if !self.finished_trees(now_ms).await.map_err(unread)?.contains(tree) { return Err("its ticket was reopened".into()); }
         self.look(tree, repository, &git_dir, &host.install_id).await?;
         if identity(&tree.path)? != before { return Err("it changed while it was looked at".into()); }
-        match worktree_removal::take_out(&git_dir, &tree.path, false).await? {
+        let notes = removal_notes(host).ok_or("the runner has nowhere to note its removal")?;
+        match worktree_removal::take_out(&notes, repository, &git_dir, &tree.path, false).await? {
             Some(left) => Ok((left, bytes)),
             None => Err("its folder is gone".into()),
         }
@@ -273,17 +286,7 @@ impl Known {
 
 /// The tree's size and the repositories inside it, or why deleting it would stop partway.
 fn inventory(tree: &Path) -> Kept<(u64, Vec<PathBuf>)> {
-    fn stuck(path: &Path, user: u32) -> std::io::Result<Option<PathBuf>> {
-        let meta = path.symlink_metadata()?;
-        if !meta.is_dir() { return Ok(None); }
-        if meta.uid() != user || meta.mode() & 0o700 != 0o700 { return Ok(Some(path.to_path_buf())); }
-        for entry in std::fs::read_dir(path)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() && let Some(found) = stuck(&entry.path(), user)? { return Ok(Some(found)); }
-        }
-        Ok(None)
-    }
-    if let Some(folder) = stuck(tree, rustix::process::geteuid().as_raw()).map_err(unread)? {
+    if let Some(folder) = worktree_removal::undeletable(tree).map_err(unread)? {
         return Err(format!("the runner can't delete what is in {}", folder.display()));
     }
     let mut nested = Vec::new();

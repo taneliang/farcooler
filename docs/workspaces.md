@@ -73,9 +73,10 @@ or a process in it, or no branch checked out, or if another ticket that used it 
 names each one kept and why. The engine looks again every hour and never forces a removal. A reopened ticket
 starts its day over. Worktrees made by hand or by a person in the app are never touched.
 
-Removing a worktree, by the engine or by hand, first renames its folder to `.farcooler-removing-…` beside it, then
-takes it off git's list, then deletes the files. If the runner stops partway, the engine finishes the deletion
-for folders under its own `worktrees/` within the hour.
+Removing a worktree, by the engine or in the app, first notes it in the runner's `removing/` folder. It then renames
+the worktree's folder to `.farcooler-removing-…` beside it, takes it off git's list and deletes the files. If the
+runner stops partway or a delete fails, the engine tries again within the hour until the files are gone, wherever the
+worktree was. A worktree with a folder the runner may not delete from is refused before anything is changed.
 
 ## What needs you
 
