@@ -15,7 +15,7 @@
 
 import { useHeaderHeight } from '@react-navigation/elements'
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack'
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { Platform, Pressable, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
@@ -46,9 +46,17 @@ export function UnderHeader({ scrolls, children }: { scrolls: boolean; children:
 }
 
 /// What such a screen puts above its scroll view: as tall as it is, and below iOS's header. The scroll view is then
-/// clear of the header too, and iOS insets one only by what covers it, so it isn't inset twice.
+/// clear of the header too, and iOS insets one only by what covers it, so it isn't inset twice. This is: it keeps the
+/// header's height wherever it is, so one under another (`Clear`) keeps none.
 export function BelowHeader({ children }: { children: ReactNode }): ReactNode {
-  return IOS ? <SafeAreaView edges={TOP} style={styles.own}>{children}</SafeAreaView> : children
+  const clear = useContext(ClearOfHeader)
+  return IOS ? <SafeAreaView edges={clear ? NONE : TOP} style={styles.own}>{children}</SafeAreaView> : children
+}
+
+const ClearOfHeader = createContext(false)
+/// A page, and whether something of the app's is above it, below the header (KeyOffer.tsx).
+export function Clear({ of, children }: { of: boolean; children: ReactNode }): ReactNode {
+  return <ClearOfHeader.Provider value={of}>{children}</ClearOfHeader.Provider>
 }
 
 export interface HeaderButton { of: IconName; title: string; id: string; onPress(): void }
@@ -73,4 +81,5 @@ function Drawn({ of, title, id, onPress }: HeaderButton): ReactNode {
 }
 
 const TOP = { top: true }
+const NONE = { top: false }
 const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0 }, button: { alignItems: 'center', justifyContent: 'center' } })

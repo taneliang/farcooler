@@ -66,6 +66,8 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
 - **Screens with their own fixed top stay below the header on iOS:** the Board and the ticket page. Needs you, Landings and Account scroll under it.
 - **Needs you's notes stay below the header on iOS, above the list.** They say that an answer was refused, or that a question was answered elsewhere. While one
   shows, the list starts under it and no longer passes under the header. They don't scroll with the list, so a person part way down still sees them.
+- **The offer to renew a key (ov-2115) stays below the header on iOS too**, above the screen. With one of Needs you's notes under it, the header's height is left once.
+- **The sheet of choices and the files waiting beside a message (ov-2112) take the same values**: each system's text sizes, corners, touch size and margin.
 - **A landing opened from elsewhere is placed by the app's own sums.** React Native's own jump doesn't know iOS's header lies over the list, and left
   a landing near the top behind it. The list now goes back to rest for one of those, and a landing behind the header counts as out of view.
 - **On an Android tablet, the 24 margin is on both sides.** Landings' times and a ticket's title, Terminal and Changes end where the rest does.
@@ -77,7 +79,7 @@ On Android 12 and later the palette comes from the person's wallpaper. Before th
 ## What only a device can show
 
 1. The header's glass on iOS 26, with a list passing under it, and that each list starts just below it. iPhone Duo and iPad too. On Needs you, also with a note showing:
-   the note is just below the header, its button can be pressed, and the list starts right under it. When the note comes or goes, no row is left hidden or gap left open.
+   the note is just below the header, its button can be pressed, and the list starts right under it. When the note comes or goes, no row is left hidden or gap left open. The same with the offer to renew a key, alone and over a note.
 2. The header on iOS 18 or earlier: rows passing under it are blurred and the title stays readable, light and dark. The material shows at the top of a list too.
 3. Landings, opened from the orchestrator's line for a landing, on iOS: one of the first rows is below the header, and one far down is in view.
 4. The keyboard on the ticket page: the message box should sit right on it. A test holds the arithmetic, with the header's height counted on both systems; a phone shows the real heights and the motion.

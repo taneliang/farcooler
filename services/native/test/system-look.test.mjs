@@ -138,7 +138,7 @@ test('the header has no color of ours, and what scrolls goes under iOS\'s', () =
 function load(file, had) {
   const { outputText } = ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } })
   const jsx = (type, props) => ({ type, props })
-  const all = { 'react/jsx-runtime': { jsx, jsxs: jsx }, ...had }
+  const all = { 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' }, react: { createContext: () => ({ Provider: 'Provider' }) }, ...had }
   const module = { exports: {} }
   new Function('require', 'module', 'exports', outputText)(name => all[name] ?? {}, module, module.exports)
   return module.exports
@@ -254,8 +254,36 @@ test('a screen under iOS\'s header draws nothing outside its scroll view, which 
   assert.deepEqual(outside(read('src/test-setup/Device.tsx'), 'Device'), { strays: [], lists: 1 }, 'the test build\'s Device')
   // What a kit's Notes and Question are let by for.
   assert.match(read('src/screens/needs-kit.tsx'), /needsKit: NeedsKit = \{[^}]*Notes: BelowHeader\b/)
-  assert.match(read('src/screens/header.tsx'), /function BelowHeader\(.*\n  return IOS \? <SafeAreaView edges=\{TOP\}/)
   assert.match(read('src/screens/landings-kit.tsx'), /function Question[\s\S]*?return \(\s*<Sheet open/)
+})
+
+test('the offer to renew a key is below iOS\'s header, and what is under it leaves the header\'s height once', () => {
+  const app = read('src/App.tsx')
+  const offers = [...app.match(/OFFERS = new Set<string>\(\[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map(m => m[1])
+  for (const OS of ['ios', 'android']) {
+    // React's context, as far as one element inside another needs it.
+    let clear = false
+    const header = load('src/screens/header.tsx', {
+      'react-native': native(OS, '26.2'), 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
+      react: { createContext: () => ({ Provider: 'Provider' }), useContext: () => clear },
+    })
+    // Above the screen's own scroll view, so in no safe area of UnderHeader's.
+    for (const screen of offers) assert.equal(header.UnderHeader({ scrolls: header.SCROLLS.has(screen), children: 'page' }), 'page', screen)
+    const drawn = due => load('src/screens/KeyOffer.tsx', {
+      'react-native': native(OS, '26.2'), './header': header, '../shared/theme': { space: {} }, '../account/renewal': { offers: () => due },
+      react: { useState: value => [value, () => {}], useEffect() {}, useMemo: make => make() }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({}) },
+    }).KeyOffer({ phone: { held: [] }, children: 'page' }).props.children
+    for (const due of [[], [{ runner: {}, key: {} }]]) {
+      const [offer, page] = drawn(due)
+      // The page's place among its siblings is the same with an offer and without, so it isn't made again.
+      assert.deepEqual([page.type, page.props], [header.Clear, { of: due.length > 0, children: 'page' }])
+      assert.equal(offer?.type ?? null, due.length ? header.BelowHeader : null)
+      clear = header.Clear(page.props).props.value
+      const notes = header.BelowHeader({ children: 'notes' })
+      if (OS === 'ios') assert.deepEqual([notes.type, notes.props.edges], ['SafeAreaView', { top: !due.length }])
+      else assert.equal(notes, 'notes')
+    }
+  }
 })
 
 test('that check sees Needs you\'s notes when they are put above the list with nothing to clear the header', () => {

@@ -386,8 +386,9 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
               <Stack.Navigator screenOptions={HEADER}
                 screenLayout={({ children, route }) => <>
                   <HeadHeight onHeight={setHeadHeight} />
-                  {OFFERS.has(route.name) && <KeyOffer phone={phone} current={at} source={source} onRenew={renewOther} />}
-                  <UnderHeader scrolls={SCROLLS.has(route.name)}>{children}</UnderHeader>
+                  <UnderHeader scrolls={SCROLLS.has(route.name)}>
+                    {OFFERS.has(route.name) ? <KeyOffer phone={phone} current={at} source={source} onRenew={renewOther}>{children}</KeyOffer> : children}
+                  </UnderHeader>
                 </>}>
                 <Stack.Screen name="Home" options={{ title: 'Far Cooler' }}>
                   {props => <Home {...props} screens={words.screens} source={source} />}

@@ -1,5 +1,5 @@
 /// The offer to renew this phone's key in its last two days (ov-2115), above
-/// what a screen shows (App.tsx says which). One at a time, the key nearest
+/// what a screen shows (App.tsx says which), and below its header. One at a time, the key nearest
 /// its end first. Its rules are account/renewal.ts's. The passkey's sheet
 /// comes only after the press. Its button isn't filled: what waits on the owner under it has the filled one.
 
@@ -14,6 +14,7 @@ import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Button } from './Account'
+import { BelowHeader, Clear } from './header'
 
 /// The offer due now, looked at again when a key changes, each minute and when the app comes to the front.
 function useOffer(phone: Phone | null): Offer | null {
@@ -31,21 +32,28 @@ function useOffer(phone: Phone | null): Offer | null {
 
 const noStatus = (): (() => void) => () => {}
 
-export function KeyOffer({ phone, current, source, onRenew }: {
-  phone: Phone | null
+interface Renews {
   /// The runner in use, and its connection: its key is renewed under the screens.
   current: string | null
   source: RunnerSource | null
   /// Connect to another runner, renewing its key.
   onRenew: (runner: string) => void
-}): ReactNode {
-  const t = useTheme()
+}
+
+/// A screen, with the offer above it while one is due. The screen stays as it is as the offer comes and goes.
+export function KeyOffer({ phone, children, ...renews }: Renews & { phone: Phone | null; children: ReactNode }): ReactNode {
   const offer = useOffer(phone)
+  return <>
+    {offer && <BelowHeader><Offered offer={offer} {...renews} /></BelowHeader>}
+    <Clear of={offer !== null}>{children}</Clear>
+  </>
+}
+
+function Offered({ offer: { runner, key, left }, current, source, onRenew }: Renews & { offer: Offer }): ReactNode {
+  const t = useTheme()
   const state = useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.status.state ?? null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
-  if (!offer) return null
-  const { runner, key, left } = offer
   const here = runner.id === current && source?.renew
   const renew = (): void => {
     if (!here) return onRenew(runner.id)
