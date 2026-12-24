@@ -133,6 +133,31 @@ class Soak(unittest.TestCase):
         r = report_of(log, since="2026-12-03T18:15Z")
         self.assertEqual((r["relay_listening"], r["relay_reconnects"]), (1, 0))
 
+    def test_a_relay_reconnect_names_what_closed_the_socket(self):
+        listening = "INFO farcooler_rtc::link: listening for web sessions through the relay"
+        closed = "INFO farcooler_rtc::link: the relay socket closed"
+        log = f"""\
+2026-12-03T18:00:00.0Z  INFO farcoolerd: farcoolerd listening socket=/x.sock
+2026-12-03T18:00:01.0Z  {listening}
+2026-12-03T18:14:59.0Z  {closed} cause=pong-timeout up_ms=898000
+2026-12-03T18:15:20.0Z  {closed} cause=dial-timeout up_ms=0
+2026-12-03T18:15:22.0Z  {listening}
+2026-12-03T18:20:22.0Z  {closed} cause=relay-close up_ms=300000 code=1001
+2026-12-03T18:20:23.0Z  {listening}
+2026-12-03T18:30:00.0Z  {listening}
+2026-12-03T18:40:00.0Z  {closed} cause=http-503 up_ms=0
+"""
+        r = report_of(log, since="2026-12-03T18:15Z")
+        # The close just before the window still explains the first reconnect,
+        # but only closes inside the window are counted.
+        self.assertEqual([[c["cause"] for c in x["after"]] for x in r["relay_reconnect_after"]],
+                         [["pong-timeout", "dial-timeout"], ["relay-close"], []])
+        self.assertEqual(r["relay_close_causes"], {"dial-timeout": 1, "relay-close": 1, "http-503": 1})
+        text = soak.render(r)
+        self.assertIn("relay reconnect at 2026-12-03T18:20:23Z after "
+                      "relay-close code 1001 at 2026-12-03T18:20:22Z (up 300 s)", text)
+        self.assertIn("relay reconnect at 2026-12-03T18:30:00Z after a close with no logged cause", text)
+
     def test_the_window_bounds_what_is_counted(self):
         self.assertEqual(run(since="2026-12-03T18:00Z")["clients"], {})
 

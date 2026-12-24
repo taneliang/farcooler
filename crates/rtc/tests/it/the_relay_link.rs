@@ -130,3 +130,137 @@ async fn a_refusal_is_left_where_the_daemon_can_say_so_until_a_socket_opens() {
     connect_once(&pairing, &door, &mut out_rx, refused).await;
     assert_eq!(refused.load(Ordering::Relaxed), 0, "an open socket left the old refusal standing");
 }
+
+/// What the runner logged, as text.
+#[derive(Clone, Default)]
+struct Sink(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Sink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// How the stand-in relay treats the runner's dial.
+enum Relay {
+    /// Takes the TCP connection and never answers.
+    Mute,
+    Answers(StatusCode),
+    /// Opens the socket, then drops the connection with no close frame.
+    Vanishes,
+    /// Opens the socket, then never sends a frame.
+    Silent,
+    Closes(u16),
+    /// Nothing listens there at all.
+    Gone,
+}
+
+/// Dial `relay` once at the runner's own log level, and return the lines about
+/// the close. The caller's test must run on one thread: the subscriber is the
+/// thread's own, and so is the paused clock that skips the long waits.
+async fn closes_logged(relay: Relay) -> Vec<String> {
+    let sink = Sink::default();
+    let writer = sink.clone();
+    let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).with_max_level(tracing::Level::INFO).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    tracing::callsite::rebuild_interest_cache();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let task = tokio::spawn(async move {
+        if matches!(relay, Relay::Gone) {
+            return;
+        }
+        let (tcp, _) = listener.accept().await.unwrap();
+        // Long enough on the real clock for the runner to be waiting.
+        let settle = Duration::from_millis(200);
+        match relay {
+            Relay::Gone => {}
+            Relay::Mute => {
+                tokio::time::sleep(settle).await;
+                tokio::time::pause();
+                std::future::pending::<()>().await;
+                drop(tcp);
+            }
+            Relay::Answers(status) => {
+                let _ = tokio_tungstenite::accept_hdr_async(tcp, |_: &Request, _resp: Response| {
+                    let mut e = ErrorResponse::new(None);
+                    *e.status_mut() = status;
+                    Err::<Response, ErrorResponse>(e)
+                })
+                .await;
+            }
+            Relay::Vanishes => drop(tokio_tungstenite::accept_async(tcp).await.unwrap()),
+            Relay::Silent => {
+                let _ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                tokio::time::sleep(settle).await;
+                tokio::time::pause();
+                std::future::pending::<()>().await;
+            }
+            Relay::Closes(code) => {
+                use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+                let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                tokio::time::sleep(settle).await;
+                ws.close(Some(CloseFrame { code: code.into(), reason: "said-by-the-relay".into() })).await.unwrap();
+            }
+        }
+    });
+    tokio::task::yield_now().await;
+
+    let echo = common::echo_server().await;
+    let (out_tx, mut out_rx) = tokio::sync::mpsc::channel(16);
+    let door = farcooler_rtc::Door::new(farcooler_rtc::Config::new(echo), common::Enrolled::one(), out_tx);
+    let pairing = Pairing { relay: format!("http://127.0.0.1:{port}"), token: "secret-token".into() };
+    connect_once(&pairing, &door, &mut out_rx, &Default::default()).await;
+    task.abort();
+
+    let log = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+    assert!(!log.contains("secret-token"), "the token reached the log: {log}");
+    assert!(!log.contains("said-by-the-relay"), "the relay's own text reached the log: {log}");
+    log.lines().filter(|l| l.contains("the relay socket closed")).map(str::to_string).collect()
+}
+
+fn up_ms(line: &str) -> u64 {
+    line.split("up_ms=").nth(1).and_then(|r| r.split_whitespace().next()).and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no up_ms: {line}"))
+}
+
+/// ov-1610: the runner's socket came back four times in a day and the log
+/// could not say why. Every close now logs one info line with its cause and
+/// how long the socket was up.
+#[tokio::test]
+async fn each_close_logs_one_line_with_its_cause_and_how_long_it_was_up() {
+    for (relay, cause) in [
+        (Relay::Answers(StatusCode::SERVICE_UNAVAILABLE), "cause=http-503 "),
+        (Relay::Answers(StatusCode::FORBIDDEN), "cause=http-403 "),
+        (Relay::Gone, "cause=dial-error "),
+        (Relay::Vanishes, "cause=read-error "),
+    ] {
+        let lines = closes_logged(relay).await;
+        assert_eq!(lines.len(), 1, "{cause}: {lines:?}");
+        assert!(lines[0].contains(cause) && lines[0].contains("INFO"), "{cause}: {lines:?}");
+        up_ms(&lines[0]);
+    }
+    let lines = closes_logged(Relay::Closes(4000)).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("cause=relay-close ") && lines[0].contains("code=4000"), "{lines:?}");
+    assert!((100..10_000).contains(&up_ms(&lines[0])), "{lines:?}");
+}
+
+#[tokio::test]
+async fn a_relay_that_never_answers_the_dial_logs_a_dial_timeout() {
+    let lines = closes_logged(Relay::Mute).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("cause=dial-timeout up_ms=0"), "{lines:?}");
+}
+
+#[tokio::test]
+async fn a_relay_that_goes_quiet_logs_a_pong_timeout() {
+    let lines = closes_logged(Relay::Silent).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("cause=pong-timeout "), "{lines:?}");
+    assert!(up_ms(&lines[0]) >= 75_000, "{lines:?}");
+}

@@ -24,7 +24,11 @@ restart ends every link without an end line; restarts are counted on their
 own, never as drops. The log before --since is replayed only to learn which
 links were already open, so a link begun before the window still counts. The runner's own socket to the relay is counted apart too:
 a listen that no restart explains is a reconnect, and its time is printed so a
-page's drop can be laid beside it.
+page's drop can be laid beside it. Beside each reconnect stand the closes and
+failed dials logged since the socket was last up, with their cause (dial-timeout,
+dial-error, http-<status>, read-error, write-error, pong-timeout, relay-close,
+runner-stop) and how long the socket had been up (ov-1610). A runner older than
+ov-1610 logs no cause, and its reconnects say so.
 """
 import argparse
 from datetime import datetime, timedelta, timezone
@@ -37,7 +41,7 @@ import sys
 LOG_DIR = Path.home() / "Library/Logs/com.farcooler.FarCoolerCanary"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z\s")
-FIELD = re.compile(r"\b(client|cause|reason|idle_ms|client_idle_ms|status)=(\S+)")
+FIELD = re.compile(r"\b(client|cause|reason|idle_ms|client_idle_ms|status|up_ms|code)=(\S+)")
 GAVE_UP = {"probe-timeout", "silence"}
 ASKED = {"sign-out", "revoked"}
 
@@ -48,6 +52,7 @@ WEB_CONNECTED = "web session connected"
 WEB_REFUSED = "refused a web session"
 RELAY_REFUSED = "the relay refused this runner's token"
 RELAY_LISTENING = "listening for web sessions through the relay"
+RELAY_CLOSED = "the relay socket closed"
 
 
 def parse_time(text):
@@ -71,9 +76,10 @@ def events(lines):
             continue
         for kind, marker in (("began", BEGAN), ("ended", ENDED), ("restart", RESTART),
                              ("web-connected", WEB_CONNECTED), ("web-refused", WEB_REFUSED),
-                             ("relay-refused", RELAY_REFUSED), ("relay-listening", RELAY_LISTENING)):
+                             ("relay-refused", RELAY_REFUSED), ("relay-listening", RELAY_LISTENING),
+                             ("relay-closed", RELAY_CLOSED)):
             if marker in line:
-                fields = dict(FIELD.findall(line)) if kind in ("began", "ended", "relay-refused") else {}
+                fields = dict(FIELD.findall(line)) if kind in ("began", "ended", "relay-refused", "relay-closed") else {}
                 yield parse_time(stamp.group(1)), kind, fields
                 break
 
@@ -85,6 +91,17 @@ def read_logs(directory):
             yield from f
 
 
+def iso(when):
+    return when.isoformat().replace("+00:00", "Z")
+
+
+def relay_close(when, fields):
+    def number(name):
+        return int(fields[name]) if fields.get(name, "").isdigit() else None
+    return {"at": iso(when), "cause": fields.get("cause", "?"),
+            "up_ms": number("up_ms"), "code": number("code")}
+
+
 def report(evts, since, until, reconnect, silent_ms=25000):
     evts = sorted((e for e in evts if e[0] < until), key=lambda e: e[0])
     # The log before the window says which links were open when it began, and
@@ -92,11 +109,14 @@ def report(evts, since, until, reconnect, silent_ms=25000):
     listening = True  # with no restart seen, the runner was already listening
     open_links = {}  # client -> links open now
     replacing = {}   # client -> times of begins made while another link was open
+    closes = []      # relay closes since its socket was last up
     for when, kind, fields in (e for e in evts if e[0] < since):
         if kind == "restart":
-            listening, open_links, replacing = False, {}, {}
+            listening, open_links, replacing, closes = False, {}, {}, []
         elif kind == "relay-listening":
-            listening = True
+            listening, closes = True, []
+        elif kind == "relay-closed":
+            closes.append(relay_close(when, fields))
         elif kind in ("began", "ended"):
             client = short(fields.get("client", "?"))
             n = open_links.get(client, 0)
@@ -108,19 +128,24 @@ def report(evts, since, until, reconnect, silent_ms=25000):
     clients = {}
     counts = {"restarts": 0, "web_connected": 0, "web_refused": 0, "relay_refused": 0,
               "relay_listening": 0, "relay_reconnects": 0}
-    reconnect_at = []
+    reconnects = []
+    relay_closes = []
     drops = []
     for i, (when, kind, fields) in enumerate(evts):
         if kind == "restart":
             # A restart ends every link without an end line.
             counts["restarts"] += 1
-            listening, open_links, replacing = False, {}, {}
+            listening, open_links, replacing, closes = False, {}, {}, []
+            continue
+        if kind == "relay-closed":
+            closes.append(relay_close(when, fields))
+            relay_closes.append(closes[-1])
             continue
         if kind == "relay-listening":
             if listening:
                 counts["relay_reconnects"] += 1
-                reconnect_at.append(when.isoformat().replace("+00:00", "Z"))
-            listening = True
+                reconnects.append({"at": iso(when), "after": closes})
+            listening, closes = True, []
         if kind in ("web-connected", "web-refused", "relay-refused", "relay-listening"):
             counts[kind.replace("-", "_")] += 1
             continue
@@ -150,16 +175,27 @@ def report(evts, since, until, reconnect, silent_ms=25000):
                        for w in replacing.get(client, []))
         if cause in GAVE_UP or (cause not in ASKED and (came_back or replaced)):
             c["drops"] += 1
-            drops.append({"at": when.isoformat().replace("+00:00", "Z"), "client": client,
+            drops.append({"at": iso(when), "client": client,
                           "cause": cause, "idle_ms": idle,
                           "client_idle_ms": fields.get("client_idle_ms"),
                           "came_back": came_back, "replaced": replaced, "silent": silent})
     for name, c in clients.items():
         c["open_at_start"] = open_at_start.get(name, 0)
         c["open_at_end"] = open_links.get(name, 0)
-    return {"since": since.isoformat().replace("+00:00", "Z"),
-            "until": until.isoformat().replace("+00:00", "Z"),
-            "clients": clients, "drops": drops, "relay_reconnect_at": reconnect_at, **counts}
+    relay_causes = {}
+    for c in relay_closes:
+        relay_causes[c["cause"]] = relay_causes.get(c["cause"], 0) + 1
+    return {"since": iso(since), "until": iso(until),
+            "clients": clients, "drops": drops,
+            "relay_reconnect_at": [x["at"] for x in reconnects],
+            "relay_reconnect_after": reconnects,
+            "relay_closes": relay_closes, "relay_close_causes": relay_causes, **counts}
+
+
+def say_close(c):
+    code = "" if c["code"] is None else f" code {c['code']}"
+    up = "?" if c["up_ms"] is None else f"{c['up_ms'] / 1000:g} s"
+    return f"{c['cause']}{code} at {c['at']} (up {up})"
 
 
 def render(r):
@@ -168,8 +204,12 @@ def render(r):
            f"refused {r['web_refused']}; relay refused the runner {r['relay_refused']} times, "
            f"listening began {r['relay_listening']} times, "
            f"{r['relay_reconnects']} without a restart"]
-    if r["relay_reconnect_at"]:
-        out.append("relay reconnects at " + ", ".join(r["relay_reconnect_at"]))
+    if r["relay_closes"]:
+        out.append("relay socket closes and failed dials: " + ", ".join(
+            f"{k} {v}" for k, v in sorted(r["relay_close_causes"].items())))
+    for x in r["relay_reconnect_after"]:
+        after = ", ".join(map(say_close, x["after"])) or "a close with no logged cause"
+        out.append(f"relay reconnect at {x['at']} after {after}")
     if not r["clients"]:
         out.append("no device session began or ended in this window")
     for name, c in sorted(r["clients"].items()):

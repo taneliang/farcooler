@@ -50,4 +50,6 @@ hmac = "0.12"
 sha1 = "0.10"
 crc32fast = "1"
 tempfile = "3"
+# A paused clock, for the relay link's long silences (ov-1610).
+tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true

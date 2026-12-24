@@ -14,10 +14,13 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
+use tokio_tungstenite::tungstenite::handshake::client::Request;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::door::Door;
 use crate::signal::{Inbound, Outbound};
@@ -50,6 +53,8 @@ pub fn socket_url(relay: &str) -> Option<String> {
     matches!(name, "127.0.0.1" | "localhost" | "[::1]").then(|| format!("ws://{rest}/v1/rtc/runner"))
 }
 
+/// How long the relay has to answer a dial.
+const DIAL_FOR: Duration = Duration::from_secs(20);
 /// How often the runner pings an idle socket.
 const PING_EVERY: Duration = Duration::from_secs(30);
 /// No frame at all for this long and the socket is taken for dead.
@@ -70,6 +75,49 @@ pub enum Closed {
     Dropped,
     /// The runner is stopping.
     Stopping,
+}
+
+/// What ended the socket, or kept it from opening, as the log names it
+/// (ov-1610). `scripts/web-link-soak.py` reads these words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cause {
+    /// The relay did not answer the dial in time.
+    DialTimeout,
+    /// The dial failed before any HTTP answer: DNS, TCP or TLS.
+    DialError,
+    /// The relay answered the dial with this status instead of a socket.
+    Http(u16),
+    /// Reading failed, a connection that ended with no close frame included.
+    ReadError,
+    WriteError,
+    /// Nothing heard from the relay for [`SILENT_FOR`], its pongs included.
+    PongTimeout,
+    /// The relay sent a close frame, with this code if it gave one.
+    RelayClose(Option<u16>),
+    /// This runner hung up because it is stopping.
+    RunnerStop,
+}
+
+impl std::fmt::Display for Cause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Cause::Http(status) => return write!(f, "http-{status}"),
+            Cause::DialTimeout => "dial-timeout",
+            Cause::DialError => "dial-error",
+            Cause::ReadError => "read-error",
+            Cause::WriteError => "write-error",
+            Cause::PongTimeout => "pong-timeout",
+            Cause::RelayClose(_) => "relay-close",
+            Cause::RunnerStop => "runner-stop",
+        })
+    }
+}
+
+/// The one line each close gets. It carries nothing from the request or the
+/// relay's own text, so neither the token nor the URL can be in it.
+fn log_closed(cause: Cause, up: Duration) {
+    let code = if let Cause::RelayClose(code) = cause { code } else { None };
+    tracing::info!(%cause, up_ms = up.as_millis() as u64, code, "the relay socket closed");
 }
 
 /// Keep the socket up for as long as the runner runs. `pairing` is asked
@@ -133,35 +181,57 @@ async fn drain_for(out: &mut mpsc::Receiver<Outbound>, wait: Duration, door: &Do
 /// One connection, from dial to close.
 pub async fn connect_once(p: &Pairing, door: &Door, out: &mut mpsc::Receiver<Outbound>, refused: &AtomicU16) -> Closed {
     let Some(url) = socket_url(&p.relay) else {
-        tracing::warn!(relay = %p.relay, "the relay address is not https; no web sessions");
+        // Without its query, which is never logged.
+        let relay = p.relay.split(['?', '#']).next().unwrap_or_default();
+        tracing::warn!(%relay, "the relay address is not https; no web sessions");
         return Closed::Refused(0);
     };
-    let Ok(mut request) = url.as_str().into_client_request() else { return Closed::Dropped };
+    let Ok(mut request) = url.as_str().into_client_request() else {
+        log_closed(Cause::DialError, Duration::ZERO);
+        return Closed::Dropped;
+    };
     let Ok(auth) = HeaderValue::from_str(&format!("Bearer {}", p.token)) else { return Closed::Refused(0) };
     request.headers_mut().insert("authorization", auth);
 
     let dialed = tokio::select! {
-        dialed = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(request)) => dialed,
+        dialed = dial(request) => dialed,
         _ = door.shutting() => return Closed::Stopping,
     };
     let ws = match dialed {
-        Ok(Ok((ws, _))) => ws,
-        Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
-            let status = response.status();
-            if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-                return Closed::Refused(status.as_u16());
-            }
-            tracing::debug!(status = status.as_u16(), "the relay did not open the web session socket");
-            return Closed::Dropped;
+        Ok(ws) => ws,
+        Err(cause) => {
+            log_closed(cause, Duration::ZERO);
+            return match cause {
+                Cause::Http(status @ (401 | 403)) => Closed::Refused(status),
+                _ => Closed::Dropped,
+            };
         }
-        Ok(Err(error)) => {
-            tracing::debug!(%error, "could not reach the relay for web sessions");
-            return Closed::Dropped;
-        }
-        Err(_) => return Closed::Dropped,
     };
     refused.store(0, Ordering::Relaxed);
     tracing::info!("listening for web sessions through the relay");
+    let opened = tokio::time::Instant::now();
+    let cause = serve(ws, door, out).await;
+    log_closed(cause, opened.elapsed());
+    if cause == Cause::RunnerStop { Closed::Stopping } else { Closed::Dropped }
+}
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// Open the socket, or say why it did not open.
+async fn dial(request: Request) -> Result<Socket, Cause> {
+    match tokio::time::timeout(DIAL_FOR, tokio_tungstenite::connect_async(request)).await {
+        Ok(Ok((ws, _))) => Ok(ws),
+        Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => Err(Cause::Http(response.status().as_u16())),
+        Ok(Err(error)) => {
+            tracing::debug!(%error, "could not reach the relay for web sessions");
+            Err(Cause::DialError)
+        }
+        Err(_) => Err(Cause::DialTimeout),
+    }
+}
+
+/// Carry signaling over an open socket until it closes, and say why it did.
+async fn serve(ws: Socket, door: &Door, out: &mut mpsc::Receiver<Outbound>) -> Cause {
     let (mut tx, mut rx) = ws.split();
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING_EVERY, PING_EVERY);
     let mut heard = tokio::time::Instant::now();
@@ -181,7 +251,7 @@ pub async fn connect_once(p: &Pairing, door: &Door, out: &mut mpsc::Receiver<Out
                     }
                 }
                 let _ = tokio::time::timeout(STOP_FLUSH, tx.send(Message::Close(None))).await;
-                return Closed::Stopping;
+                return Cause::RunnerStop;
             }
             frame = rx.next() => match frame {
                 Some(Ok(Message::Text(text))) => {
@@ -190,23 +260,29 @@ pub async fn connect_once(p: &Pairing, door: &Door, out: &mut mpsc::Receiver<Out
                         door.handle(msg).await;
                     }
                 }
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return Closed::Dropped,
+                Some(Ok(Message::Close(frame))) => return Cause::RelayClose(frame.map(|f| f.code.into())),
+                None => return Cause::RelayClose(None),
+                Some(Err(error)) => {
+                    tracing::debug!(%error, "could not read from the relay socket");
+                    return Cause::ReadError;
+                }
                 Some(Ok(_)) => heard = tokio::time::Instant::now(),
             },
             msg = out.recv() => match msg {
                 Some(msg) => {
                     if tx.send(Message::text(msg.to_text())).await.is_err() {
-                        return Closed::Dropped;
+                        return Cause::WriteError;
                     }
                 }
-                None => return Closed::Dropped,
+                // Every door handle is gone, so no session can use the socket.
+                None => return Cause::RunnerStop,
             },
             _ = ping.tick() => {
                 if heard.elapsed() > SILENT_FOR {
-                    return Closed::Dropped;
+                    return Cause::PongTimeout;
                 }
                 if tx.send(Message::text("ping")).await.is_err() {
-                    return Closed::Dropped;
+                    return Cause::WriteError;
                 }
             }
         }
