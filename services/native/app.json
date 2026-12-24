@@ -66,6 +66,7 @@
       ],
       "expo-notifications",
       "./notify-extension",
+      "./gradle-pins",
       "./release-profile"
     ],
     "experiments": {

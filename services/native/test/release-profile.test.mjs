@@ -31,7 +31,7 @@ cpSync(resolve(app, icon), resolve(scratch, 'app', icon))
 async function prebuild(name, change = () => {}, { flag, platform = 'android', certificate = true } = {}) {
   const dir = join(scratch, name)
   mkdirSync(join(dir, 'certs'), { recursive: true })
-  for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'notify-extension.js', 'test-build.js', 'update-certificate.js']) copyFileSync(join(app, file), join(dir, file))
+  for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'notify-extension.js', 'gradle-pins.js', 'gradle-verification.xml', 'test-build.js', 'update-certificate.js']) copyFileSync(join(app, file), join(dir, file))
   cpSync(join(app, 'modules'), join(dir, 'modules'), { recursive: true })
   symlinkSync(join(app, 'node_modules'), join(dir, 'node_modules'))
   if (certificate) writeFileSync(join(dir, 'certs/certificate.pem'), 'not read by prebuild\n')
@@ -72,6 +72,17 @@ test("a test build has the emulator's address and cleartext, and no backup eithe
   assert.match(manifest(), /android:usesCleartextTraffic="true"/)
   assert.match(manifest(), /android:allowBackup="false"/)
   assert.match(manifest(), /EXPO_UPDATE_URL" android:value="http:\/\/10\.0\.2\.2:8787\/api\/manifest"/)
+})
+
+test('Gradle is given its pins, in the real app and in a test build (ov-2146)', async () => {
+  const builds = await Promise.all([prebuild('pins'), prebuild('pins-test', undefined, { flag: '1' })])
+  for (const { code, said, dir } of builds) {
+    assert.equal(code, 0, said)
+    const read = file => readFileSync(join(dir, 'android', file), 'utf8')
+    assert.ok(read('gradle/verification-metadata.xml') === readFileSync(join(app, 'gradle-verification.xml'), 'utf8'))
+    assert.match(read('gradle/wrapper/gradle-wrapper.properties'), /^distributionSha256Sum=[0-9a-f]{64}$/m)
+    assert.match(read('gradle.properties'), /^org\.gradle\.java\.installations\.auto-download=false$/m)
+  }
 })
 
 test('iOS is held to the same, and its test build let off', async () => {

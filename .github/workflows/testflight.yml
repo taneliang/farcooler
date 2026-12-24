@@ -17,7 +17,8 @@
 #
 # The app is built by a job with no secret, because the build runs hundreds of
 # packages' code, and signed by one that runs none of it (as canary.yml's Mac
-# runner, ov-1949). What ships is built from the lockfiles. No job here
+# runner, ov-1949). What ships is built from the lockfiles, Podfile.lock and
+# pods.json among them (ov-2146). No job here
 # uses a cache, not even of npm's downloads: any job on main can write one, and
 # restoring it can write any file on the machine (ov-2149).
 # scripts/ci-secrets-lint.py holds this.
@@ -147,7 +148,10 @@ jobs:
           VERSION: ${{ steps.number.outputs.version }}
         run: |
           test -z "${FC_TEST_BUILD:-}"
-          npx expo prebuild --platform ios --clean
+          npx expo prebuild --platform ios --clean --no-install
+          # The pods of the committed Podfile.lock, and no other; then every pod and
+          # prebuilt archive against the hashes in this repository (ov-2146).
+          node scripts/pods.mjs install
           # What the app claims must be what the sign job will sign it with.
           node scripts/testflight.mjs entitlements | plutil -convert xml1 -o "$RUNNER_TEMP/claims.plist" -- -
           plutil -convert xml1 -o "$RUNNER_TEMP/prebuilt.plist" -- ios/FarCooler/FarCooler.entitlements

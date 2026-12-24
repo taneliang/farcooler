@@ -202,7 +202,7 @@ test('only the canary app pins the temporary certificate; any other build takes 
 test("another certificate is another runtime, so the owner's own build runs nothing the temporary key signed", () => {
   const dir = join(scratch, 'runtime')
   mkdirSync(join(dir, 'certs'), { recursive: true })
-  for (const file of ['app.config.js', 'app.json', 'package.json', 'test-build.js', 'update-certificate.js', 'release-profile.js', 'notify-extension.js']) cpSync(join(app, file), join(dir, file))
+  for (const file of ['app.config.js', 'app.json', 'package.json', 'test-build.js', 'update-certificate.js', 'release-profile.js', 'notify-extension.js', 'gradle-pins.js', 'gradle-verification.xml']) cpSync(join(app, file), join(dir, file))
   cpSync(join(app, 'modules'), join(dir, 'modules'), { recursive: true })
   symlinkSync(join(app, 'node_modules'), join(dir, 'node_modules'))
   const { FC_TEST_BUILD: _, ...env } = process.env

@@ -171,6 +171,42 @@ app's files. `src/dom/lock.ts` holds the rules and says which file applies each.
   scripts/lock-walk.sh <apk> <shots dir>`, on a test build that pins that key's
   certificate. It tries the build's own pages and an update's, and tells both.
 
+## The native code is pinned (ov-2146)
+
+What Xcode and Gradle build into the app is named by hash in this repository, and
+a build with anything else stops. It holds for the real app and a test build alike.
+
+| Pin | What it covers | Who checks it |
+|---|---|---|
+| `Podfile.lock` | every pod's version, source and podspec checksum | `pod install --deployment`, before it downloads a pod, then `scripts/pods.mjs` |
+| `pods.json` | React Native's and Expo's prebuilt archives, and the files of every pod CocoaPods downloads | `scripts/pods.mjs`, before Xcode runs |
+| `gradle-verification.xml` | every plugin and library Gradle downloads | Gradle's dependency verification, on wherever `expo prebuild` has run (`gradle-pins.js`) |
+| `gradle-pins.js` | Gradle itself | Gradle's wrapper |
+
+**When a native package changes,** `npm test` says which pin was left behind. Write
+them again from a clean checkout, and read the diff before committing: each new line
+is code the app will run, and nothing after this asks where it came from.
+
+    # The iPhone's, on a Mac. FC_TEST_BUILD must be unset.
+    npx expo prebuild --platform ios --clean --no-install
+    node scripts/pods.mjs pin
+
+    # Android's, on Linux or a Mac. It adds what is new and drops nothing.
+    npx expo prebuild --platform android --clean --no-install
+    (cd android && GRADLE_USER_HOME=$(mktemp -d) ./gradlew --no-daemon --write-verification-metadata sha256 :app:assembleRelease)
+    cp android/gradle/verification-metadata.xml gradle-verification.xml
+
+- **Run the whole Android build**, not `--dry-run`: some files are asked for only
+  as a task starts. And with an empty Gradle folder, as above: Gradle leaves out
+  some of what it already has.
+- **`aapt2` has a file for each kind of computer,** and Gradle writes only the one
+  it used. The list needs `-linux.jar` and `-osx.jar`: hash the other from
+  `https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/`.
+- **When Expo's template moves to another Gradle,** the prebuild stops. Its hash is
+  at the address in `gradle-pins.js` with `.sha256` added.
+- Not pinned here: Xcode, CocoaPods, the JDK and the Android SDK, which are the
+  computer's own.
+
 ## A release build (ov-2049)
 
 A build made without `FC_TEST_BUILD` is the real app. It sends nothing in
@@ -189,7 +225,8 @@ the prebuild if any of these isn't so.
   that app. The check passes an APK only if every certificate it is signed with
   is listed for its package in `proto/android-apps.json`, and never passes a
   test build. The list is empty today, so it refuses every APK.
-- It needs `$ANDROID_HOME`'s build-tools, and Java.
+- It needs `$ANDROID_HOME`'s build-tools, and Java: JDK 21 to run Gradle and
+  JDK 17 for React Native's plugin, which Gradle may not download itself.
 - **The real app can't open a `farcooler web` address** (`http://127.0.0.1:…`):
   that is cleartext, to a port any app on the phone can hold. Use a test build
   for that until the app reaches runners another way.

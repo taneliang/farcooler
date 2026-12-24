@@ -1,0 +1,27 @@
+{
+  "archives": {
+    "ios/Pods/ReactNativeCore-artifacts/reactnative-core-0.88.2-debug.tar.gz": "2d65edbd5298dfad86b9f47e149dc37560ec655595278b2efee8d9e640b100b7",
+    "ios/Pods/ReactNativeCore-artifacts/reactnative-core-0.88.2-release.tar.gz": "3f12b81f0a93042351c04ca157625da2eb74de0ddf366930f6184e0105ee0b64",
+    "ios/Pods/ReactNativeDependencies-artifacts/reactnative-dependencies-0.88.2-debug.tar.gz": "337deddd16abf2a9698e0c9616710b55d5c096da5a74dfc16ef65ccba30a4d50",
+    "ios/Pods/ReactNativeDependencies-artifacts/reactnative-dependencies-0.88.2-release.tar.gz": "6de86a937f8cc4d5e88bce23b1237541cdaa898f39e0613850d62e5f214467a7",
+    "ios/Pods/hermes-engine-artifacts/hermes-ios-260318099.0.5-debug.tar.gz": "c92c147a668e3349b041f27e457859e80d50512dc0aa4d9241987b4c64675625",
+    "ios/Pods/hermes-engine-artifacts/hermes-ios-260318099.0.5-release.tar.gz": "4e137490ffdf5b145bd629c5cabdfe9aee54573308d7c357bc3300ac78d64507",
+    "node_modules/expo-file-system/prebuilds/output/debug/xcframeworks/ExpoFileSystem.tar.gz": "5bce20b76794f28b88dc832b9f2b701264853759c103453bdabf68c52a4cbf57",
+    "node_modules/expo-file-system/prebuilds/output/release/xcframeworks/ExpoFileSystem.tar.gz": "90eb336d03d905161ce0591b18b3b8f057b567d31c8243ea2b53b97aac344ed2",
+    "node_modules/expo-font/prebuilds/output/debug/xcframeworks/ExpoFont.tar.gz": "fe5e11d143aa7f6892db11d195af850fc950be2825e83a743a8a2196b6f2eae4",
+    "node_modules/expo-font/prebuilds/output/release/xcframeworks/ExpoFont.tar.gz": "7e9b25969b690aa5e576a1590e9adbe656186c7c07f086e0f063b553e5815b82",
+    "node_modules/expo-modules-core/prebuilds/output/debug/xcframeworks/ExpoModulesCore.tar.gz": "6d4159eba3b66128cdaca066ee84847dd045769e6277b4cf682db73c064203b2",
+    "node_modules/expo-modules-core/prebuilds/output/debug/xcframeworks/ExpoModulesWorklets.tar.gz": "35ca0317d4c648f8f6141fd7bc921a3f74f35b5ae86804ad719e90594cedcd73",
+    "node_modules/expo-modules-core/prebuilds/output/headers/xcframeworks/ExpoModulesCoreHeaders.tar.gz": "386f642c147afbfab444341a9c5dd1bd194759cc5250c62f090e5f7322dc86ad",
+    "node_modules/expo-modules-core/prebuilds/output/headers/xcframeworks/ExpoModulesWorkletsHeaders.tar.gz": "d0654cac339a1c504c6f59d0ae043bac02f0ab0ad6fd8e34cb5f4dce0fd74379",
+    "node_modules/expo-modules-core/prebuilds/output/release/xcframeworks/ExpoModulesCore.tar.gz": "31a032719a416e4467abf3e417756cc76bbd9ec487533b74c8aa1ed0d6d1dc51",
+    "node_modules/expo-modules-core/prebuilds/output/release/xcframeworks/ExpoModulesWorklets.tar.gz": "c979509d8eb2b93a68615e3fda350f54adbccac77f9de4c9d2547764d070a1eb",
+    "node_modules/expo-modules-jsi/prebuilds/output/headers/xcframeworks/ExpoModulesJSIHeaders.tar.gz": "dc28dfb17b630848e28243aa8c01b50da12f3c0c7f6242334dbe07500005cf6d"
+  },
+  "pods": {
+    "ReachabilitySwift": "07241b59e2529f36e8f4be8b7a86b1604d9f072aaddc6cf3f0b5c09b0213d32a",
+    "React-Core-prebuilt": "750afc30f1232a7257b200ac7e88bf3195599a33ca72ea645c372e5b400cf4a6",
+    "ReactNativeDependencies": "edc22f7342ad7e16961ee9e474e2a5629e9e907fb18339c3dc0b545ec1e065a6",
+    "hermes-engine": "2a719ec7554d9ae2ca5b903bb878273cdda3ba0b76a5919cdf3f38682588b2bb"
+  }
+}

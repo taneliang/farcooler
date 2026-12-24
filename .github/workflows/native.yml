@@ -212,7 +212,9 @@ jobs:
           npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
             --certificate-output-directory certs --certificate-validity-duration-years 1 \
             --certificate-common-name 'Far Cooler CI (throwaway)'
-          npx expo prebuild --platform ios --clean
+          npx expo prebuild --platform ios --clean --no-install
+          # As TestFlight's build, so a pin left behind is red here first (ov-2146).
+          node scripts/pods.mjs install
           node scripts/lap.mjs prebuild
       - name: Build for the Simulator
         run: |
@@ -465,6 +467,18 @@ jobs:
           fi
           cat "$RUNNER_TEMP/walk/release-check.txt"
           grep -q 'is not listed for dev.farcooler.spike.test' "$RUNNER_TEMP/walk/release-check.txt"
+      # The build above passed by gradle-verification.xml. With the Android plugin's hash changed, Gradle must stop, and for that.
+      - name: A changed pin stops Gradle
+        run: |
+          pins=android/gradle/verification-metadata.xml
+          cp "$pins" "$RUNNER_TEMP/pins.xml"
+          sed -i '/<artifact name="gradle-[0-9.]*\.jar">/,/<\/artifact>/ s/<sha256 value="[0-9a-f]\{8\}/<sha256 value="00000000/' "$pins"
+          ! cmp -s "$RUNNER_TEMP/pins.xml" "$pins" || { echo "no hash was changed" >&2; exit 1; }
+          if android/gradlew -p android help --no-daemon --console plain > "$RUNNER_TEMP/walk/gradle-pin.log" 2>&1; then
+            echo "Gradle took a file whose hash is not the pinned one" >&2; exit 1
+          fi
+          grep -m1 'Dependency verification failed' "$RUNNER_TEMP/walk/gradle-pin.log" || { tail -40 "$RUNNER_TEMP/walk/gradle-pin.log"; exit 1; }
+          cp "$RUNNER_TEMP/pins.xml" "$pins"
       - name: Boot the phone
         id: phone
         run: |
