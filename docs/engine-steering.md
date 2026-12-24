@@ -218,7 +218,8 @@ what the reviewer left, and nothing else. A verdict recorded by then counts.
 Without one the step fails, and its reason names the commands.
 
 "Nothing happening" means no hook from the reviewer, and next to no CPU (under 2%
-of one core) used by what it left. A command that keeps working is left alone up
+of one core) used by what it left, counting its child processes that have already
+exited. A command that keeps working is left alone up
 to the step's time limit, and so is everything while the reviewer's turn is still
 running. A command that only waits, on the network or on another program, uses no
 CPU, so it counts as doing nothing.

@@ -10,35 +10,39 @@ use serde_json::json;
 const MINUTE: Duration = Duration::from_secs(60);
 const COMMAND: &str = "cargo test -p farcooler-daemon --lib";
 
-fn command(pid: i32, cpu: Duration) -> Command { Command { pid, cpu, args: COMMAND.into() } }
+/// One command, which has used `cpu`.
+fn beside(cpu: Duration) -> Beside {
+    Beside { commands: vec![Command { pid: 1, cpu, args: COMMAND.into() }], orphans: Duration::ZERO }
+}
 
 /// A command that has done nothing is given exactly ten minutes from when its reviewer was asked.
 #[test]
 fn a_command_that_does_nothing_is_given_ten_minutes_from_the_ask() {
     let mut left = LeftRunning::default();
     assert!(left.due(MINUTE, Duration::ZERO));
-    assert!(!left.see(MINUTE, Some(&[command(1, MINUTE)])));
+    assert!(!left.see(MINUTE, Some(&beside(MINUTE))));
     let asked = 5 * MINUTE;
     left.was_asked();
     for at in (0..20).map(|n| asked + n * READ_EVERY) {
         assert!(left.due(at, Duration::ZERO));
-        assert!(!left.see(at, Some(&[command(1, MINUTE)])), "stopped {:?} after the ask", at - asked);
+        assert!(!left.see(at, Some(&beside(MINUTE))), "stopped {:?} after the ask", at - asked);
         assert!(!left.due(at + READ_EVERY / 2, Duration::ZERO), "read more often than every 30 seconds");
     }
-    assert!(left.see(asked + NOTHING_FOR, Some(&[command(1, MINUTE)])));
+    assert!(left.see(asked + NOTHING_FOR, Some(&beside(MINUTE))));
 }
 
-/// Work, a word from the agent and a read that failed each start the ten minutes again.
+/// Work, an orphan's included, a word from the agent and a read that failed each start the ten minutes again.
 #[test]
 fn work_a_hook_or_an_unread_process_table_starts_the_time_again() {
-    let still = [command(1, MINUTE)];
-    for what in ["work", "hook", "unread"] {
+    let still = beside(MINUTE);
+    for what in ["work", "orphan", "hook", "unread"] {
         let mut left = LeftRunning::default();
         assert!(!left.see(Duration::ZERO, Some(&still)));
         let (at, end) = (9 * MINUTE, NOTHING_FOR);
         let mut now = still.clone();
         match what {
-            "work" => { now[0].cpu += MINUTE; assert!(!left.see(at, Some(&now))); }
+            "work" => { now.commands[0].cpu += MINUTE; assert!(!left.see(at, Some(&now))); }
+            "orphan" => { now.orphans += MINUTE; assert!(!left.see(at, Some(&now))); }
             "hook" => { assert!(left.due(at, at)); assert!(!left.see(at, Some(&now))); }
             _ => { assert!(!left.see(at, None)); assert!(!left.see(at + READ_EVERY, Some(&now))); }
         }
@@ -51,7 +55,8 @@ fn work_a_hook_or_an_unread_process_table_starts_the_time_again() {
 fn what_an_agent_left_is_everything_under_its_hold_but_itself() {
     let table = "  1  0 9:00.00 /sbin/init\n 10  1 0:01.00 farcoolerd --native-hold s -- sh\n 11 10 1:00.00 claude --model x\n \
         12 11 0:00.50 /bin/bash -c eval 'cargo test'\n 13 12 00:02:00 cargo test\n 14 10 0:00.00 orphan  one\n 20  1 5:00.00 cargo test\n";
-    let mut found = commands_beside(table, 11).unwrap();
+    let (hold, mut found) = commands_beside(table, 11).unwrap();
+    assert_eq!(hold, 10);
     found.sort_by_key(|c| c.pid);
     assert_eq!(found.iter().map(|c| (c.pid, c.cpu.as_millis(), c.args.as_str())).collect::<Vec<_>>(),
         [(12, 500, "/bin/bash -c eval 'cargo test'"), (13, 120_000, "cargo test"), (14, 0, "orphan  one")]);
@@ -59,6 +64,27 @@ fn what_an_agent_left_is_everything_under_its_hold_but_itself() {
     assert_eq!(commands_beside(table, 10), None, "never everything under init");
     let said = reason(&found);
     assert!(said.ends_with("Still running under it: cargo test (PID 13), orphan  one (PID 14)."), "{said}");
+}
+
+/// Work done by children that have exited is counted, for a command and for the hold, on real processes: `ps` gives each
+/// process only its own time, so a loop over short tests looked idle and was stopped.
+#[tokio::test]
+async fn work_done_by_children_that_have_exited_is_counted() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    const WORK: &str = "(i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done)";
+    // The outer shell stands for the hold, `sleep` for the agent and the inner shell for its command. All end with stdin.
+    let script = format!("sleep 60 >/dev/null & echo $!; {WORK}; sh -c '{WORK}; echo done; read end; :'; kill $!");
+    let mut hold = tokio::process::Command::new("sh").args(["-c", &script])
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(hold.stdout.take().unwrap()).lines();
+    let leader: i32 = lines.next_line().await.unwrap().unwrap().parse().unwrap();
+    assert_eq!(lines.next_line().await.unwrap().unwrap(), "done");
+    let found = beside_leader(leader).await.expect("the processes are read");
+    drop(hold.stdin.take());
+    hold.wait().await.unwrap();
+    let [command] = &found.commands[..] else { panic!("{found:?}") };
+    let least = Duration::from_millis(50);
+    assert!(command.cpu >= least && found.orphans >= least, "{found:?}");
 }
 
 /// The reviewer goes to its prompt beside a command, and stays there until `woken`, noting each message typed to it.
@@ -177,16 +203,24 @@ async fn hung_with_a_verdict(only_when_asked: bool) {
     assert_eq!(review.has("asked"), only_when_asked);
 }
 
-/// A command that works for 25 minutes is left to finish, and the verdict its reviewer then gives counts.
+/// A command that works for 25 minutes is left to finish, and the verdict its reviewer then gives counts. Also when
+/// all its work is in children that start and exit between two reads.
 #[tokio::test]
-async fn a_long_command_that_keeps_working_finishes_and_its_reviewer_gives_its_verdict() {
-    let review = review(step(|agent| async move {
+async fn a_long_command_that_keeps_working_finishes_and_its_reviewer_gives_its_verdict() { long_command(false).await; }
+#[tokio::test]
+async fn a_long_command_whose_work_is_all_in_short_lived_children_finishes_too() { long_command(true).await; }
+async fn long_command(in_children: bool) {
+    let review = review(step(move |agent| async move {
         let done = agent.shared("command-done");
         let mut turns = 0;
         waits_beside(&agent, Box::new(move |event, os: &mut Os<'_>| {
             if matches!(event, Event::Timer) {
                 turns += 1;
-                os.works(Duration::from_secs(3));
+                if in_children {
+                    os.spawn("one short test", Box::new(|_, os: &mut Os<'_>| { os.works(Duration::from_secs(3)); os.exit(0); }));
+                } else {
+                    os.works(Duration::from_secs(3));
+                }
                 if turns == 25 * 6 {
                     std::fs::write(&done, "").unwrap();
                     return os.exit(0);

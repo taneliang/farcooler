@@ -567,9 +567,9 @@ impl Exec {
                                 }
                                 // One that can't be asked, such as beside a draft in its box, gets no longer for it.
                                 if (due || left.asked()) && left.due(now, heard) {
-                                    let commands = left_running::commands(runner, &pane).await;
-                                    if left.see(now, commands.as_deref()) {
-                                        let reason = left_running::reason(&commands.unwrap_or_default());
+                                    let beside = left_running::beside(runner, &pane).await;
+                                    if left.see(now, beside.as_ref()) {
+                                        let reason = left_running::reason(&beside.unwrap_or_default().commands);
                                         tracing::warn!(effect = %binding.effect.id, %reason, "a finished review waited on a command that did nothing");
                                         // A verdict recorded meanwhile still decides the step (`save_native_settlement`).
                                         return Ok((false, hooks, Some(reason)));

@@ -379,6 +379,45 @@ pub(crate) fn started_by(pid: i32, ancestor: i32) -> bool {
     }).unwrap_or(false)
 }
 
+/// For [`reaped_time`], which reads every process of one agent at once.
+static REAPED: Lane = Lane::new("reaped-time", 1, Duration::from_secs(2));
+
+/// The CPU time of each of `pids`' children that have exited and been reaped, theirs included, in the order given:
+/// zero for a process that has gone. `None` when they can't be read in time. `ps` leaves this out, so a command whose
+/// work is all in short-lived children looks idle in it (ov-2127).
+pub(crate) async fn reaped_time(pids: Vec<i32>) -> Option<Vec<Duration>> {
+    REAPED.read_async(move || pids.into_iter().map(|pid| read_reaped_time(pid).unwrap_or_default()).collect()).await
+}
+
+#[cfg(target_os = "linux")]
+fn read_reaped_time(pid: i32) -> Option<Duration> {
+    let stat = read_linux_stat(pid)?;
+    // cutime and cstime, fields 16 and 17 of the whole line; the first here is field 3.
+    let ticks = stat.get(13)?.parse::<u64>().ok()? + stat.get(14)?.parse::<u64>().ok()?;
+    // SAFETY: sysconf has no preconditions.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    (hz > 0).then(|| Duration::from_secs_f64(ticks as f64 / hz as f64))
+}
+
+#[cfg(target_os = "macos")]
+// `libc` would have these from the `mach2` crate.
+#[allow(deprecated)]
+fn read_reaped_time(pid: i32) -> Option<Duration> {
+    // SAFETY: a plain C struct of integers, for which all zeroes is valid.
+    let mut info: libc::rusage_info_v1 = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` is the struct that this flavor fills.
+    if unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V1, (&raw mut info).cast()) } != 0 { return None; }
+    // The kernel counts these in Mach time units, which are nanoseconds on Intel only.
+    let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+    // SAFETY: `base` is a valid out pointer.
+    if unsafe { libc::mach_timebase_info(&raw mut base) } != 0 || base.denom == 0 { return None; }
+    let units = u128::from(info.ri_child_user_time) + u128::from(info.ri_child_system_time);
+    u64::try_from(units * u128::from(base.numer) / u128::from(base.denom)).ok().map(Duration::from_nanos)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn read_reaped_time(_pid: i32) -> Option<Duration> { None }
+
 #[cfg(target_os = "linux")]
 fn read_parent(pid: i32) -> Option<i32> { read_linux_stat(pid)?.get(1)?.parse().ok() }
 

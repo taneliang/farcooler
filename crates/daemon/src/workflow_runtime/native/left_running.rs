@@ -10,13 +10,16 @@
 //! - *Is the command doing anything?* Its CPU time, with that of everything else under the agent's hold but the agent
 //!   itself, read every [`READ_EVERY`]. Under 2% of one core, or three seconds in all, is nothing
 //!   ([`crate::engine_stuck::Quiet`]). The agent's own is left out, since its terminal ticks over by itself.
+//!   Children that have exited count, through whoever reaped them: a loop over short tests does all its work in
+//!   processes that no read may ever see. One that a read did see is counted again when it's reaped, so its end can
+//!   start the time again. That happens once for each, and an end is something happening.
 //!
 //! The reviewer is asked once to finish, whatever its command is doing: only it knows whether it still needs that.
 //! Then the step ends once nothing has happened for [`NOTHING_FOR`]: no hook from the agent, and no work by what it
 //! left. Its hold stops what is left, which it does for every agent, and which reaches nothing else.
 use super::*;
 use crate::engine_stuck::{Quiet, cpu_time};
-use crate::pane_runner::{Command, Pane, PaneRunner};
+use crate::pane_runner::{Beside, Command, Pane, PaneRunner};
 
 /// How long nothing may happen after the reviewer was asked to finish.
 pub(in crate::workflow_runtime) const NOTHING_FOR: Duration = Duration::from_secs(10 * 60);
@@ -48,25 +51,33 @@ impl LeftRunning {
 
     /// One read of what it left, at `now`: true once nothing has happened for [`NOTHING_FOR`]. A read that failed
     /// (`None`) starts the time again, as it isn't "nothing".
-    pub(in crate::workflow_runtime) fn see(&mut self, now: Duration, commands: Option<&[Command]>) -> bool {
+    pub(in crate::workflow_runtime) fn see(&mut self, now: Duration, beside: Option<&Beside>) -> bool {
         self.read = Some(now);
-        self.quiet.look(now, 0, commands.map(|all| all.iter().map(|c| (c.pid, c.cpu)).collect()), NOTHING_FOR)
+        // The hold's orphans go under 0, which is no command's pid.
+        let cpu = beside.map(|b| b.commands.iter().map(|c| (c.pid, c.cpu)).chain([(0, b.orphans)]).collect());
+        self.quiet.look(now, 0, cpu, NOTHING_FOR)
     }
 }
 
 /// Everything running under `pane`'s hold but the agent itself.
-pub(in crate::workflow_runtime) async fn commands(runner: &dyn PaneRunner, pane: &Pane) -> Option<Vec<Command>> {
+pub(in crate::workflow_runtime) async fn beside(runner: &dyn PaneRunner, pane: &Pane) -> Option<Beside> {
     #[cfg(test)]
-    if let Some(commands) = runner.commands(pane) { return Some(commands); }
-    let leader = runner.group(pane).await?;
-    let ps = tokio::process::Command::new("ps").args(["-axww", "-o", "pid=,ppid=,time=,args="]).kill_on_drop(true).output();
-    let out = tokio::time::timeout(Duration::from_secs(5), ps).await.ok()?.ok()?;
-    commands_beside(&String::from_utf8_lossy(&out.stdout), leader)
+    if let Some(beside) = runner.beside(pane) { return Some(beside); }
+    beside_leader(runner.group(pane).await?).await
 }
 
-/// From `ps`'s `table`, everything under the parent of `leader`, which is its hold, but `leader`. An orphan of the
-/// agent's has the hold for its parent on Linux.
-fn commands_beside(table: &str, leader: i32) -> Option<Vec<Command>> {
+async fn beside_leader(leader: i32) -> Option<Beside> {
+    let ps = tokio::process::Command::new("ps").args(["-axww", "-o", "pid=,ppid=,time=,args="]).kill_on_drop(true).output();
+    let out = tokio::time::timeout(Duration::from_secs(5), ps).await.ok()?.ok()?;
+    let (hold, mut commands) = commands_beside(&String::from_utf8_lossy(&out.stdout), leader)?;
+    let reaped = crate::process_reads::reaped_time(commands.iter().map(|c| c.pid).chain([hold]).collect()).await?;
+    for (command, reaped) in commands.iter_mut().zip(&reaped) { command.cpu += *reaped; }
+    Some(Beside { commands, orphans: *reaped.last()? })
+}
+
+/// From `ps`'s `table`, the parent of `leader`, which is its hold, and everything under that but `leader`, each with
+/// its own CPU time only. An orphan of the agent's has the hold for its parent on Linux.
+fn commands_beside(table: &str, leader: i32) -> Option<(i32, Vec<Command>)> {
     let rows: Vec<(i32, Command)> = table.lines().filter_map(|line| {
         let mut rest = line;
         let mut word = || {
@@ -87,7 +98,7 @@ fn commands_beside(table: &str, leader: i32) -> Option<Vec<Command>> {
             if command.pid != leader { found.push(command.clone()); }
         }
     }
-    Some(found)
+    Some((hold, found))
 }
 
 /// Why the step ended, for the ticket.

@@ -90,9 +90,17 @@ pub(crate) struct Process {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Command {
     pub(crate) pid: i32,
-    /// The CPU time it has used, without its children's.
+    /// The CPU time it has used, with that of its children that have exited and been reaped.
     pub(crate) cpu: std::time::Duration,
     pub(crate) args: String,
+}
+
+/// Everything under an agent's hold but the agent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Beside {
+    pub(crate) commands: Vec<Command>,
+    /// The CPU time of what the hold itself has reaped: on Linux, orphans of the commands.
+    pub(crate) orphans: std::time::Duration,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,7 +190,7 @@ pub(crate) trait PaneRunner: Send + Sync {
     fn turn_over(&self, _pid: i32) -> Option<bool> { None }
     /// Everything under `pane`'s hold but its agent (`left_running::commands`).
     #[cfg(test)]
-    fn commands(&self, _pane: &Pane) -> Option<Vec<Command>> { None }
+    fn beside(&self, _pane: &Pane) -> Option<Beside> { None }
     /// What `native_hold::record::clear_dead` finds of the hold at `socket`.
     #[cfg(test)]
     fn dead_hold(&self, _socket: &Path) -> Option<std::io::Result<crate::native_hold::record::Dead>> { None }

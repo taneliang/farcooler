@@ -36,7 +36,7 @@ use uuid::Uuid;
 
 use crate::native_hold::Leftover;
 use crate::native_hold::record::Dead;
-use super::{Command, Freeze, Open, Output, Pane, PaneRunner, Process, ProcessState, Unopened};
+use super::{Beside, Command, Freeze, Open, Output, Pane, PaneRunner, Process, ProcessState, Unopened};
 use screen::Screen;
 
 /// What a process is told.
@@ -197,7 +197,7 @@ struct Proc {
     hold: Option<Hold>,
     /// What claude's session registry would say of it: its turn is over.
     turn_over: bool,
-    /// The CPU time it has used.
+    /// The CPU time it has used, with that of the children it has reaped.
     cpu: Duration,
 }
 
@@ -413,6 +413,8 @@ impl World {
         if !self.procs.contains_key(&heir) { heir = 1; }
         for orphan in self.procs.values_mut().filter(|p| p.parent == pid) { orphan.parent = heir; }
         if let Some(parent) = self.procs.get_mut(&proc.parent) {
+            // Reaped at once, and the kernel gives the parent its time.
+            parent.cpu += proc.cpu;
             match &mut parent.hold {
                 Some(hold) if hold.leader == pid => hold.code = Some(match exit { Exit::Code(code) => code, Exit::Signal(s) => 128 + s }),
                 Some(_) => {}
@@ -879,11 +881,12 @@ impl PaneRunner for FakeRunner {
     fn turn_over(&self, pid: i32) -> Option<bool> {
         Some(self.with(|world| world.procs.get(&pid).is_some_and(|p| p.turn_over)))
     }
-    fn commands(&self, pane: &Pane) -> Option<Vec<Command>> {
+    fn beside(&self, pane: &Pane) -> Option<Beside> {
         self.with(|world| {
             let (hold, leader) = world.hold_of(pane).map(|(pid, hold)| (pid, hold.leader))?;
-            Some(world.procs.iter().filter(|&(&pid, _)| pid != leader && world.descends(pid, hold))
-                .map(|(&pid, p)| Command { pid, cpu: p.cpu, args: p.args.clone() }).collect())
+            let commands = world.procs.iter().filter(|&(&pid, _)| pid != leader && world.descends(pid, hold))
+                .map(|(&pid, p)| Command { pid, cpu: p.cpu, args: p.args.clone() }).collect();
+            Some(Beside { commands, orphans: world.procs.get(&hold)?.cpu })
         })
     }
     fn dead_hold(&self, socket: &Path) -> Option<std::io::Result<Dead>> {
