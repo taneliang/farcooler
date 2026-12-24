@@ -14,20 +14,25 @@
 // that is the later sizes': on a slow Mac it is Duo that is wanted. The others' are late
 // too, since a few minutes kept for an iPad are too few to boot it (reports/ov-2137).
 //
+// A Simulator that has just booted for the first time goes on working for minutes, and a Mac
+// at load 364 didn't install the app in 60 s. So the app is installed once the Mac is usable,
+// or once that wait has had its time, and an install that fails is tried once more (ov-2139).
+//
 // FC_SET_STARTED (seconds since 1970): when the set began, if not now.
 // FC_LIMITS ("boot=1,turn=2"): other limits, for test/ios-frame.test.mjs.
 // FC_CLOCK (40): seconds that pass here in each real one, so that test can replay a slow Mac.
 
 import { spawn } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { cpus, freemem, loadavg } from 'node:os'
+import { cpus, loadavg } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
 /// Seconds. The UI test's own are named by their first word, as FrameTests.swift's `step` has them.
 export const LIMITS = {
   find: 30, // simctl's list, and making a device when there is none
   boot: 540, // a first boot took 157 to 519 s (reports/ov-1972)
-  install: 60,
+  settle: 300, // the Mac, after a boot: less when the size's time is short
+  install: 140, // over 60 s at load 364 on 3 cores
   look: 15, // light or dark
   start: 120, // xcodebuild, until the UI test names its first step
   launch: 75, // the app, until it draws
@@ -42,8 +47,16 @@ export const LIMITS = {
   straighten: 10, // one picture, by sips
 }
 
+/// A Mac is usable at this many waiting threads a core or fewer, in the last minute's average. That takes 163 s to
+/// fall from 364 on 3 cores, however idle the Mac is by then, so a lower number would mostly wait for the average.
+export const USABLE_LOAD = 8
+/// And with this much memory free, or free for the asking: `available`, below.
+export const USABLE_MB = 500
+/// Seconds that the wait for a usable Mac leaves for the pictures, which took 160 on stand-ins (reports/ov-2137).
+export const PICTURES_SECONDS = 200
+
 /// Seconds from the set's start by which each size has its pictures. The phone's time has the upload of iPhone Duo's in it.
-export const DONE_BY = { duo: 1080, phone: 1500, 'ipad-mini': 1620, 'ipad-13': 1620 }
+export const DONE_BY = { duo: 1320, phone: 1560, 'ipad-mini': 1620, 'ipad-13': 1620 }
 /// The turning checks come after every size's pictures, in what is left until then.
 export const SET_SECONDS = 1620
 /// The most that one size's turning check takes of it.
@@ -61,6 +74,15 @@ const now = () => born + (Date.now() / 1000 - born) * speed
 const wait = seconds => new Promise(done => setTimeout(done, seconds * 1000))
 const say = words => console.log(`${new Date().toTimeString().slice(0, 8)} ${words}`)
 const text = file => existsSync(file) ? readFileSync(file, 'utf8') : ''
+
+/// MB that a program could have now, of what vm_stat says: free pages, and those of files and caches, which macOS gives
+/// up when asked. Not freemem(), which is the free pages alone: macOS fills those with files, so they are few on an idle Mac too.
+export function available(said) {
+  const page = Number(/page size of (\d+) bytes/.exec(said)?.[1])
+  const pages = ['Pages free', 'Pages purgeable', 'File-backed pages'].map(name => Number(new RegExp(`${name}: +(\\d+)`).exec(said)?.[1]))
+  const bytes = page * pages.reduce((sum, n) => sum + n)
+  return Number.isFinite(bytes) ? Math.round(bytes / 2 ** 20) : undefined
+}
 
 /// A step passed its own limit: it may hang.
 class Stuck extends Error {}
@@ -134,11 +156,54 @@ class Size {
     return text(log)
   }
 
-  /// What went wrong, said; and when something was stopped, the Simulator's state.
-  async caught(error) {
+  /// What went wrong, said; and when something was stopped, the Simulator's state. `again`: it is tried once more, so
+  /// the size hasn't failed yet.
+  async caught(error, again = false) {
     const [words, name] = error instanceof Stuck ? ['STUCK: ', 'stuck'] : error instanceof OutOfTime ? ['OUT OF TIME: ', 'out-of-time'] : ['']
-    this.fail(words + error.message)
+    if (again) say(`${this.size}: ${words}${error.message}; trying once more`)
+    else this.fail(words + error.message)
     if (name) await this.state(words + error.message, `${name}-${this.size}-${++this.stopped}`)
+  }
+
+  /// How busy the Mac is: its load and memory in words, and which of the two are not yet usable. Memory that can't be
+  /// read is not waited for.
+  async mac() {
+    const log = join(this.set.out, `${this.size}-mac.log`), began = now(), cores = cpus().length
+    writeFileSync(log, '')
+    await run('sh', ['-c', 'sysctl -n vm.loadavg; vm_stat'], { log, over: () => now() - began >= this.set.limits.state && 'no answer' }).catch(() => {})
+    const said = text(log), memory = available(said)
+    const load = /^\{ ([\d.]+) ([\d.]+) ([\d.]+) \}/m.exec(said)?.slice(1).map(Number) ?? loadavg()
+    return {
+      words: `load ${load.map(n => n.toFixed(1)).join(' ')} on ${cores} cores, ${memory ?? 'unknown'} MB of memory to be had`,
+      busy: [
+        ...load[0] > USABLE_LOAD * cores ? [`load at ${USABLE_LOAD * cores} or less`] : [],
+        ...memory < USABLE_MB ? [`${USABLE_MB} MB of memory`] : [],
+      ],
+    }
+  }
+
+  /// Waits until the Mac is usable, or for as long as leaves time for `tries` installs at their limit and for the
+  /// pictures. The app is installed after it either way: a busy Mac may still do it.
+  async settle(tries) {
+    const began = now(), { settle, install, state } = this.set.limits
+    const most = Math.max(0, Math.min(settle, this.end - CLOSING - PICTURES_SECONDS - tries * install - (tries - 1) * (state + 5) - began))
+    for (let next = began; ;) {
+      const { words, busy } = await this.mac(), took = Math.round(now() - began)
+      if (!busy.length) {
+        say(`${this.size}: the Mac is usable after ${took} s: ${words}`)
+        break
+      }
+      if (took >= most) {
+        say(`${this.size}: the Mac is STILL BUSY after ${took} s of ${Math.round(most)}, going on: ${words}, not ${busy.join(' and ')}`)
+        break
+      }
+      if (now() >= next) {
+        say(`${this.size}: waiting up to ${Math.round(most - took)} s for ${busy.join(' and ')}: ${words}`)
+        next = now() + 30
+      }
+      await wait(Math.min(5, most - took) / speed)
+    }
+    this.took('settle', began)
   }
 
   async state(why, name) {
@@ -149,11 +214,12 @@ class Size {
       const ended = await run(command, args, { log, over: () => now() - began >= limit && `no answer in ${limit} s` }).then(code => code === 0 ? '' : `exit ${code}`, error => error.message)
       return { said: text(log).trim(), ended }
     }
-    const [listed, jobs, shot, processes] = await Promise.all([
+    const [listed, jobs, shot, processes, mac] = await Promise.all([
       ask('list', 'xcrun', ['simctl', 'list', 'devices', '-j']),
       this.udid ? ask('jobs', 'xcrun', ['simctl', 'spawn', this.udid, 'launchctl', 'list']) : { said: '', ended: 'no Simulator yet' },
       this.udid ? ask('shot', 'xcrun', ['simctl', 'io', this.udid, 'screenshot', `${file}.png`]) : { said: '', ended: 'no Simulator yet' },
       ask('ps', 'ps', ['-Ao', 'pcpu,rss,comm']),
+      this.mac(),
     ])
     let device = listed.ended
     try { device = Object.values(JSON.parse(listed.said).devices).flat().find(d => d.udid === this.udid)?.state ?? 'not listed' } catch {}
@@ -163,7 +229,7 @@ class Size {
       `Simulator: ${device}`,
       `running on it: ${running}`,
       `its screen: ${shot.ended || `${basename(file)}.png`}`,
-      `the Mac: load ${loadavg().map(n => n.toFixed(1)).join(' ')} on ${cpus().length} cores, ${Math.round(freemem() / 2 ** 20)} MB free`,
+      `the Mac: ${mac.words}`,
     ]
     writeFileSync(`${file}.txt`, [`${this.size}: ${why}`, ...lines, 'busiest (% CPU, KB, name):', ...busiest, processes.ended, ''].join('\n'))
     for (const line of lines) say(`${this.size}:   ${line}`)
@@ -193,7 +259,16 @@ class Size {
     }
     // -b boots one that isn't up, and says in the log what the boot is at.
     await this.step('boot', ['simctl', 'bootstatus', this.udid, '-b'])
-    await this.step('install', ['simctl', 'install', this.udid, this.set.app])
+    for (const tries of [2, 1]) {
+      await this.settle(tries)
+      try {
+        await this.step('install', ['simctl', 'install', this.udid, this.set.app])
+        return
+      } catch (error) {
+        if (tries === 1 || error instanceof OutOfTime) throw error
+        await this.caught(error, true)
+      }
+    }
   }
 
   /// Runs tests of FrameTests.swift, each step they name inside its limit. Their log is `<size>-<part>.log`.

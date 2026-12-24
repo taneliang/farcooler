@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { CLOSING, DONE_BY, LIMITS, SET_SECONDS } from '../scripts/ios-shoot.mjs'
+import { CLOSING, DONE_BY, LIMITS, PICTURES_SECONDS, SET_SECONDS } from '../scripts/ios-shoot.mjs'
 import { needsList, orchestratorThread } from '../src/fixture.ts'
 import { blocks } from '../src/prose.ts'
 
@@ -173,10 +173,64 @@ test('a Simulator that has to be made is, inside its own limit, and leaves no fi
 
 /// A Mac this slow, on a clock 60 times as fast: 30 s for xcodebuild to begin and 8 s a launch are assumed, not measured.
 const SLOW = 60
-const slowly = (tests, scratch, boot, sizes) => shoot(tests, scratch, '', sizes, {
+const slowly = (tests, scratch, boot, sizes, env) => shoot(tests, scratch, '', sizes, {
   FC_CLOCK: String(SLOW), FC_BOOT_SECONDS: String(boot / SLOW), FC_START_SECONDS: String(30 / SLOW), FC_LAUNCH_SECONDS: String(8 / SLOW),
   // Not tried here, and a busy computer's half second is 30 s of them. The sizes' times are as they are.
-  FC_LIMITS: Object.keys(LIMITS).map(name => `${name}=900`).join(),
+  // But the wait for a usable Mac has its own, and those it leaves time for.
+  FC_LIMITS: Object.keys(LIMITS).filter(name => !['settle', 'install', 'state'].includes(name)).map(name => `${name}=900`).join(),
+  ...env,
+})
+
+test('the app is installed when the Mac is usable, or when that wait has had its time, and a failed install is tried once more (ov-2139)', async () => {
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-busy-'))
+  try {
+    const tests = join(scratch, 'tests')
+    mkdirSync(join(tests, 'Build/Products'), { recursive: true })
+    writeFileSync(join(tests, 'Build/Products/Frame.xctestrun'), '')
+    const mac = (name, ...looks) => {
+      writeFileSync(join(scratch, name), looks.map(look => `${look}\n`).join(''))
+      return { FC_MAC: join(scratch, name) }
+    }
+    const failsOnce = join(scratch, 'fails-once')
+    writeFileSync(failsOnce, '')
+    const [settles, busy, hangs, fails, slowest] = await Promise.all([
+      shoot(tests, scratch, '', ['duo'], { ...mac('settles', '9364.20 91', '9100.00 4000', '2.00 91', '2.00 4000'), FC_CLOCK: '10', FC_LIMITS: Object.keys(LIMITS).map(name => `${name}=900`).join(), FC_SET_STARTED: String(Date.now() / 1000 + 9000) }),
+      shoot(tests, scratch, '', ['duo'], { ...mac('busy', '9364.20 91'), FC_LIMITS: 'settle=2' }),
+      shoot(tests, scratch, 'install:duo', ['duo', 'phone'], { ...mac('hangs', '9364.20 91'), FC_LIMITS: 'settle=2,install=2' }),
+      shoot(tests, scratch, '', ['duo'], { FC_INSTALL_FAILS: failsOnce, FC_LIMITS: '' }),
+      // The slowest boot, and then a Mac that is never usable.
+      slowly(tests, scratch, LIMITS.boot, ['duo'], mac('slowest', '9364.20 91')),
+    ])
+    const steps = ({ out }) => readFileSync(join(out, 'steps.tsv'), 'utf8').split('\n').map(line => line.split('\t')[1]).filter(name => ['boot', 'settle', 'install', 'look light'].includes(name))
+    const once = ['boot', 'settle', 'install', 'look light']
+
+    // Load and memory are each waited for, alone too.
+    assert.deepEqual([settles.status, settles.taken('duo')], [0, 12], settles.said)
+    assert.match(settles.said, /duo: waiting up to \d+ s for load at \d+ or less and 500 MB of memory: load 9364\.2 168\.4 73\.6 on \d+ cores, 91 MB of memory to be had/)
+    assert.match(settles.said, /duo: the Mac is usable after \d+ s: load 2\.0 .* 4000 MB/)
+    assert.equal(readFileSync(join(scratch, 'settles'), 'utf8'), '2.00 4000\n', 'it looked until the Mac was usable')
+    assert.deepEqual(steps(settles), once)
+
+    // One that is never usable is tried all the same.
+    assert.deepEqual([busy.status, busy.taken('duo')], [0, 12], busy.said)
+    assert.match(busy.said, /duo: the Mac is STILL BUSY after \d+ s of 2, going on: load 9364\.2 .*, not load at \d+ or less and 500 MB of memory/)
+    assert.deepEqual(steps(busy), once)
+
+    assert.equal(hangs.status, 1, hangs.said)
+    assert.deepEqual(hangs.said.match(/duo: STUCK: 'install' passed its limit of 2 s.*/g), ["duo: STUCK: 'install' passed its limit of 2 s; trying once more", "duo: STUCK: 'install' passed its limit of 2 s"], hangs.said)
+    assert.equal(hangs.said.match(/duo: the Mac is STILL BUSY/g).length, 2, 'it waits again before the second')
+    assert.match(readFileSync(join(hangs.out, 'stuck-duo-2.txt'), 'utf8'), /the Mac: load 9364\.2 .* 91 MB/)
+    assert.deepEqual([hangs.taken('duo'), hangs.taken('phone')], [0, 12], hangs.said)
+
+    // The size hasn't failed when the second goes well.
+    assert.deepEqual([fails.status, fails.taken('duo')], [0, 12], fails.said)
+    assert.match(fails.said, /duo: install failed \(1\): Failed to install; trying once more/)
+
+    assert.deepEqual([slowest.status, slowest.taken('duo')], [0, 12], slowest.said)
+    assert.match(slowest.said, /duo: the Mac is STILL BUSY after/)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 })
 
 test('a boot as slow as its limit allows still gets iPhone Duo its 12 pictures, and a size out of time is not called stuck (ov-2137)', async () => {
@@ -215,8 +269,10 @@ test('the set, iPhone Duo first, is planned inside 30 minutes with its uploads (
   // A step's own limit is for when the script can't hold its time, so it comes after.
   const step = Number(/name: iPhone Duo's pictures\n {8}timeout-minutes: (\d+)/.exec(job)[1]) * 60
   assert.ok(step > DONE_BY.duo && step <= DONE_BY.duo + 180, `${step} s`)
-  // All that comes before Duo's pictures, each at its limit, leaves 6 minutes for them.
-  assert.ok(DONE_BY.duo - CLOSING - (2 * LIMITS.find + LIMITS.boot + LIMITS.install + LIMITS.look) >= 360)
+  // The slowest boot and two installs at their limit leave the pictures their time, and the Mac 2 minutes to settle.
+  assert.ok(DONE_BY.duo - CLOSING - (2 * LIMITS.find + LIMITS.boot + 2 * LIMITS.install + LIMITS.state + 5) - PICTURES_SECONDS >= 120)
+  // A boot like run 51572124906's has the whole wait, before each install.
+  assert.ok(DONE_BY.duo - CLOSING - (10 + 103 + 2 * LIMITS.settle + 2 * LIMITS.install + LIMITS.state + 5) >= PICTURES_SECONDS)
 })
 
 test('turning the device: a pane that keeps its place passes, and one that doesn\'t fails', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler' }, t => {

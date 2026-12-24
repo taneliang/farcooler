@@ -46,6 +46,8 @@ logs, in `shell-shots`. Each step has a time limit (`scripts/ios-shoot.mjs`): th
 job's log says `STUCK` and which one passed it, `stuck-*.txt` has the Simulator's
 state, and `steps.tsv` each step's time. `OUT OF TIME` is a size whose time ended,
 not a hang: a slow boot of iPhone Duo's takes the time of the sizes after it. The job can be run again for three days.
+After a boot the log says what it waits for before it installs the app: the Mac's load and
+memory, and `STILL BUSY` when it installs without them (`reports/ov-2139`).
 
 With no Mac, `FC_SWIFTC=swiftc npm test` runs that script and its UI test on
 stand-ins, and shows the turn check failing on a pane that loses its place

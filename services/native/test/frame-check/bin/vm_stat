@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Stands in for a Mac's memory in ios-frame.test.mjs: see sysctl. Few pages are free, as on any Mac.
+read -r _ memory < "${FC_MAC:-/dev/null}" || memory=4000
+cat <<END
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                     640.
+Pages active:                                 90000.
+Pages speculative:                              300.
+Pages purgeable:                                640.
+"Translation faults":                     123456789.
+File-backed pages:                           $((memory * 64 - 1280)).
+Anonymous pages:                              90000.
+END
+if [ -n "${FC_MAC-}" ] && [ "$(wc -l < "$FC_MAC")" -gt 1 ]; then sed 1d "$FC_MAC" > "$FC_MAC.next"; mv "$FC_MAC.next" "$FC_MAC"; fi

@@ -1,5 +1,7 @@
 # ov-2137: iPhone Duo's pictures first, and a stuck Simulator says where
 
+Later: Duo's first run stopped at the install, and `reports/ov-2139` changes the times below.
+
 **No Mac has run this.** It was checked on stand-ins, on Linux. The next
 `shell_shots` run says whether iPhone Duo's pictures arrive.
 
