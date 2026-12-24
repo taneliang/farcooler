@@ -73,10 +73,30 @@ export const apartEnv = () => ({
 const found = path => { try { return realpathSync(path) } catch { return null } }
 const onPath = name => (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => found(join(dir, name))).find(Boolean) ?? null
 
+/// Where the Rust that the checkout's rust-toolchain names is, or null if it names none or it isn't installed.
+/// The commit wrote that file, and rustup would run a program of the commit's for it ("/proc/self/cwd/x"), out here
+/// as the owner. So rustup never sees the checkout: it is asked for a plain version alone, from /, and installs nothing.
+function rustSysroot(checkout, say) {
+  const file = join(checkout, 'rust-toolchain')
+  const stat = path => lstatSync(path, { throwIfNoEntry: false })
+  if (stat(`${file}.toml`)) throw new Error('the commit has a rust-toolchain.toml: a release takes its Rust from a plain version in rust-toolchain alone')
+  const is = stat(file)
+  if (!is) return null
+  // A link or a device would be read out here too.
+  const version = is.isFile() && is.size < 100 ? readFileSync(file, 'utf8').trim() : ''
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("the commit's rust-toolchain is not a plain version, such as 1.100.1")
+  try {
+    return execFileSync('rustc', [`+${version}`, '--print', 'sysroot'], { cwd: '/', env: { ...process.env, RUSTUP_AUTO_INSTALL: '0' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    say(`Rust ${version} isn't installed here by rustup, so the export won't find it`)
+    return null
+  }
+}
+
 /// The mounts that show the build tools under /tools. They are often in the
 /// owner's home, so each is its own few files, never the folder they are in. A
 /// tool that isn't installed is left out: the export says what it can't find.
-function tools(checkout) {
+function tools(checkout, say) {
   const mounts = []
   const show = (from, to) => { if (from && existsSync(from)) mounts.push('--ro-bind', from, to) }
 
@@ -87,9 +107,8 @@ function tools(checkout) {
     show(npm, '/tools/node/lib/node_modules/npm')
     for (const name of ['npm', 'npx']) mounts.push('--symlink', `../lib/node_modules/npm/bin/${name}-cli.js`, `/tools/node/bin/${name}`)
   }
-  // The toolchain itself, which rust-toolchain in the checkout names: rustup stays outside.
-  let rust = null
-  try { rust = execFileSync('rustc', ['--print', 'sysroot'], { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { /* not installed */ }
+  // The toolchain itself: rustup stays outside.
+  const rust = rustSysroot(checkout, say)
   if (rust) for (const dir of ['bin', 'lib', 'libexec']) show(join(rust, dir), `/tools/rust/${dir}`)
   const wasmOpt = onPath('wasm-opt')
   if (wasmOpt) {
@@ -97,7 +116,7 @@ function tools(checkout) {
     show(found(join(dirname(dirname(wasmOpt)), 'lib/libbinaryen.so')), '/tools/binaryen/lib/libbinaryen.so')
   }
   // Homebrew's programs find their libraries by Homebrew's own path.
-  const brews = new Set([node, rust, wasmOpt].map(path => path?.match(/^(.+)\/Cellar\//)?.[1]).filter(Boolean))
+  const brews = new Set([node, wasmOpt].map(path => path?.match(/^(.+)\/Cellar\//)?.[1]).filter(Boolean))
   for (const brew of brews) for (const dir of ['Cellar', 'opt', 'lib']) show(join(brew, dir), join(brew, dir))
   return mounts
 }
@@ -178,7 +197,7 @@ export async function runApart(args, { box, checkout, line, say, signal }) {
     if (signal.aborted) throw new Error('stopped')
     const child = spawn(PYTHON, ['-I', '-c', CLOSE_REST, BWRAP,
       '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session', '--cap-drop', 'ALL', '--info-fd', '3', '--seccomp', '4',
-      ...system(passwd), ...tools(checkout),
+      ...system(passwd), ...tools(checkout, say),
       '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
       '--ro-bind', join(own, 'proxy'), '/apart/proxy', '--ro-bind', join(import.meta.dirname, 'apart-inside.mjs'), '/apart/inside.mjs',
       '--bind', box, WORK, '--chdir', WORK, '--remount-ro', '/',

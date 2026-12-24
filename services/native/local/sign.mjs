@@ -79,12 +79,16 @@ export function checkDate(createdAt, { now = new Date(), last = null } = {}) {
 /// character that could redraw what the owner is about to approve.
 export const plain = text => String(text).replace(/[\p{Cc}\p{Cf}]/gu, '?')
 
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const gitWith = (env, cwd, ...args) => execFileSync('git', args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const git = (cwd, ...args) => gitWith({}, cwd, ...args)
 
 /// `commit` alone, with the tags crates/web's build reads its channel from.
 /// Fetched rather than linked (`git worktree`, `clone --shared`), so git
-/// checks every object against its hash, and no hook or config comes along.
+/// checks every object against its hash, and no hook or config comes along. Nor
+/// does the owner's own config: the commit's .gitattributes could pick a filter
+/// from it, which is a program run out here on the commit's files.
 function checkOut(repo, commit, dir) {
+  const git = (...args) => gitWith({ GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }, ...args)
   mkdirSync(dir)
   git(dir, 'init', '--quiet', '--template=')
   git(dir, 'fetch', '--quiet', '--no-tags', repo, commit, 'refs/tags/*:refs/tags/*')

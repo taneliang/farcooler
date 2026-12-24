@@ -475,6 +475,10 @@ so `sign.mjs` treats it as hostile. `local/apart.mjs` runs it in bubblewrap:
 - **Files:** it writes one throwaway folder. It can read `/usr`, a few files of
   `/etc` and the build tools. Your home, the key and the checkout you run
   `sign.mjs` from aren't there.
+- **Before it starts:** nothing the commit can choose runs outside the sandbox.
+  `rust-toolchain` must be a plain version, such as `1.100.1`, that rustup has
+  installed already: rustup would run a program of the commit's for a path. Your
+  git config's filters don't run on the checkout.
 - **Processes and terminal:** it sees only its own, and has no terminal.
 - **Network:** a proxy that connects to npm's registry and crates.io alone, and not
   your localhost. Other sites share their CDN, so hostile code could still send
