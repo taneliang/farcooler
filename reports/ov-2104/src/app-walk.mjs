@@ -25,13 +25,20 @@
 //
 // Each act is a tap on what is on screen (Playwright refuses a covered or
 // hidden one), typed words, or a step somewhere else: `safari` or `runner`.
+// A wait that a tap starts is timed from the finger's touch, which the page itself
+// notes, and nothing is done between the two: every wait a tap has is watched at
+// once from then, and the one screenshot comes after them. A wait that follows no tap (a landing,
+// a network that came back) is timed from what started it. Each is looked for
+// about every 10 ms, and `already` marks one that was there before it began.
+//
 // OUT gets <size>-<flow>-<nn>-<step>.png and <size>-<part>.json. --only takes a
 // pattern of flow keys, and --part names that run's file, so the slow flows
 // (sleep, sleep-long, day, offline, week) can run beside the rest.
 //
 // Before it: npm ci in services/web and services/native, the wasm module
 // (crates/web/test-module.sh, then services/native/scripts/core-module.mjs),
-// and cargo build of farcooler, farcoolerd and the example web_workday_runner.
+// and cargo build of farcooler, farcoolerd and the example web_workday_runner,
+// with FARCOOLER_CHANNEL=canary and nothing uncommitted (else they stamp local).
 // It needs claude installed; its model is a stand-in, so nothing is paid for.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -184,6 +191,7 @@ async function newPhone() {
     const said = await rtc.fetch(new Request(`http://relay/api/relay/${path}`, { method: 'POST', body: request.postData() ?? '{}', headers: { 'content-type': 'application/json' } }), async () => new Response('{}', { status: 404 }))
     return answer(said.status, await said.json().catch(() => null))
   })
+  await context.addInitScript(() => addEventListener('touchstart', () => { window.walkTouch = Date.now() }, { capture: true, passive: true }))
   const page = await context.newPage()
   page.on('pageerror', e => errors.push(e.message))
   const cdp = await context.newCDPSession(page)
@@ -199,6 +207,16 @@ const text = words => seen(main().getByText(words))
 /// By its whole name: a question's row holds its answers' words too.
 const button = name => seen(main().getByRole('button', { name, exact: true }))
 
+/// Something a tap should bring about: a place on the page, or a question to ask of it.
+const see = (label, what, timeout = 30_000) => ({ label, timeout, there: () => (typeof what === 'function' ? what() : what.isVisible()).catch(() => false) })
+/// When it was there, by this computer's clock, which the page's touch is noted by too.
+const seenAt = async ({ there, timeout }) => {
+  for (const end = Date.now() + timeout; ;) {
+    if (await there()) return Date.now()
+    if (Date.now() > end) throw new Error(`not in ${timeout / 1000} s`)
+    await sleep(10)
+  }
+}
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 44)
 class Flow {
   constructor(name, key) {
@@ -211,23 +229,55 @@ class Flow {
     await page.screenshot({ path: join(out, file) }).catch(() => {})
     return file
   }
+  record(kind, label, ms, error, more = {}) {
+    const step = { n: this.steps.length + 1, kind, label, ms, ok: !error, error: error || undefined, ...more }
+    this.steps.push(step)
+    if (kind === 'wait') this.longestMs = Math.max(this.longestMs, ms)
+    else if (!error) this[{ tap: 'taps', type: 'typed' }[kind] ?? kind]++
+    console.log(`  ${step.n}. ${kind} ${label} (${ms} ms${more.since ? ` since the ${more.since}` : ''}${more.already ? ', already there' : ''})${error ? ` FAILED: ${error}` : ''}`)
+    if (error) this.note('dead-end', `${label}: ${error}`)
+    return step
+  }
   async step(kind, label, run, { shot = true, timeout = 12_000 } = {}) {
     const t = performance.now()
     let error = ''
     try { await Promise.race([run(), sleep(timeout + 1000).then(() => { throw new Error(`not in ${timeout / 1000} s`) })]) } catch (e) { error = String(e.message).split('\n')[0] }
-    const ms = Math.round(performance.now() - t)
-    const step = { n: this.steps.length + 1, kind, label, ms, ok: !error, error: error || undefined }
-    this.steps.push(step)
-    if (kind === 'wait') this.longestMs = Math.max(this.longestMs, ms)
-    else if (!error) this[{ tap: 'taps', type: 'typed' }[kind] ?? kind]++
-    console.log(`  ${step.n}. ${kind} ${label} (${ms} ms)${error ? ` FAILED: ${error}` : ''}`)
+    const step = this.record(kind, label, Math.round(performance.now() - t), error)
     if (shot) { if (kind === 'tap') await sleep(350); step.shot = await this.shot(label) }
-    if (error) this.note('dead-end', `${label}: ${error}`)
     return !error
   }
-  tap(label, loc) { return this.step('tap', label, () => loc.tap({ timeout: 10_000 })) }
+  /// A tap, and what it should bring about, each timed from the touch. `sheet` is what the sign-in sheet asks in between.
+  async tap(label, loc, waits = [], sheet) {
+    const press = () => loc.tap({ timeout: 10_000 })
+    if (!waits.length) return this.step('tap', label, press)
+    const already = await Promise.all(waits.map(w => w.there()))
+    const t = Date.now()
+    let error = ''
+    // Watched while the tap is still being made, so its own last moments aren't missed.
+    const watching = waits.map(w => seenAt(w).then(at => ({ at }), e => ({ at: Date.now(), error: e.message })))
+    try { await press() } catch (e) { error = String(e.message).split('\n')[0] }
+    const tapMs = Date.now() - t
+    const saw = await Promise.all(watching)
+    const touch = await page.evaluate(() => window.walkTouch ?? 0)
+    if (!error && touch < t) error = 'the page felt no touch'
+    this.record('tap', label, tapMs, error)
+    if (sheet) this.record('sheet', sheet, 0, '')
+    let step
+    waits.forEach((w, i) => { step = this.record('wait', w.label, Math.max(0, saw[i].at - touch), saw[i].error, { since: 'tap', already: already[i] || undefined }) })
+    await sleep(350)
+    step.shot = await this.shot(step.label)
+    return !error
+  }
   type(label, loc, words) { return this.step('type', label, () => loc.fill(words, { timeout: 10_000 })) }
-  wait(label, loc, timeout = 30_000) { return this.step('wait', label, () => typeof loc === 'function' ? loc() : loc.waitFor({ timeout }), { timeout }) }
+  /// A wait that no tap started.
+  async wait(label, what, timeout) {
+    const w = see(label, what, timeout)
+    const t = Date.now()
+    const already = await w.there()
+    const saw = already ? { at: Date.now() } : await seenAt(w).then(at => ({ at }), e => ({ at: Date.now(), error: e.message }))
+    const step = this.record('wait', label, saw.at - t, saw.error, { already: already || undefined })
+    step.shot = await this.shot(label)
+  }
   away(kind, label, run = async () => {}) { return this.step(kind, label, run, { shot: false, timeout: 60_000 }) }
   note(kind, words) { this.notes.push({ kind, words, at: this.steps.length }); console.log(`  [${kind}] ${words}`) }
   end() {
@@ -242,18 +292,20 @@ const nav = id => page.getByTestId(`nav-${id}`)
 const offered = async (where = main()) => [...new Set((await where.locator('[role="button"], [role="tab"], [role="menuitem"], a, input, textarea').locator('visible=true').evaluateAll(es => es.map(e => (e.getAttribute('aria-label') || e.innerText || e.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 70)))).filter(Boolean))]
 const words = async (where = main()) => (await where.innerText().catch(() => '')).replace(/\s*\n\s*/g, ' | ').slice(0, 500)
 const badge = async () => Number(/, (\d+)$/.exec(await nav('Needs').getAttribute('aria-label') ?? '')?.[1] ?? 0)
-const go = async (f, id, label) => {
-  if (id === 'orchestrator' && docked) return f.note('observe', 'the orchestrator is beside the page: no tap')
-  await f.tap(label ?? `${id} in the tab bar`, nav(id))
+const go = async (f, id, label, waits = []) => {
+  if (id === 'orchestrator' && docked) {
+    f.note('observe', 'the orchestrator is beside the page: no tap')
+    for (const w of waits) await f.wait(w.label, w.there, w.timeout)
+    return
+  }
+  await f.tap(label ?? `${id} in the tab bar`, nav(id), waits)
 }
 const launch = f => f.step('tap', 'open the app', async () => { await page.goto(`${front}/`); await nav('Needs').waitFor({ timeout: 40_000 }) }, { timeout: 45_000 })
 /// The app's own screens to a runner of the account, from the More list.
 async function toRunner(f, label) {
   await go(f, 'Home', 'More in the tab bar')
-  await f.tap('Account', button(/^Account/))
-  await f.wait(`${label} in the list`, page.getByTestId(`account-runner-${label}`), 15_000)
-  await f.tap(`${label} in the list`, page.getByTestId(`account-runner-${label}`))
-  await f.wait(`${label} connected`, text(/^Connected\. Workspaces/), 45_000)
+  await f.tap('Account', button(/^Account/), [see(`${label} in the list`, page.getByTestId(`account-runner-${label}`), 15_000)])
+  await f.tap(`${label} in the list`, page.getByTestId(`account-runner-${label}`), [see(`${label} connected`, text(/^Connected\. Workspaces/), 45_000)])
   f.note('observe', `it lands on: ${await words()}`)
 }
 const run = async (name, key, work) => {
@@ -307,11 +359,8 @@ try {
     await launch(f)
     f.note('observe', `it opens on: ${await words()}`)
     await f.tap('Account', button(/^Account/))
-    await f.tap('Sign In', page.getByTestId('account-sign-in'))
-    await f.away('sheet', 'sign in on the account’s page in the sheet')
-    await f.wait('signed in', page.getByTestId('account-passkey'))
-    await f.tap('Use Your Passkey', page.getByTestId('account-passkey'))
-    await f.wait('what it says', page.getByTestId('account-said'))
+    await f.tap('Sign In', page.getByTestId('account-sign-in'), [see('signed in', page.getByTestId('account-passkey'))], 'sign in on the account’s page in the sheet')
+    await f.tap('Use Your Passkey', page.getByTestId('account-passkey'), [see('what it says', page.getByTestId('account-said'))])
     f.note('dead-end', `it says: “${await page.getByTestId('account-said').innerText()}” and offers ${JSON.stringify(await offered())}`)
     await page.context().close()
   })
@@ -320,16 +369,11 @@ try {
   await run('Sign in and connect', 'sign-in', async f => {
     await launch(f)
     await f.tap('Account', button(/^Account/))
-    await f.tap('Sign In', page.getByTestId('account-sign-in'))
-    await f.away('sheet', 'sign in on the account’s page in the sheet')
-    await f.wait('signed in', page.getByTestId('account-passkey'))
-    await f.tap('Use Your Passkey', page.getByTestId('account-passkey'))
-    await f.wait('the runners', page.getByTestId('account-runner-studio'))
-    await f.tap('studio', page.getByTestId('account-runner-studio'))
-    await f.wait('connected', text(/^Connected\. Workspaces/), 45_000)
+    await f.tap('Sign In', page.getByTestId('account-sign-in'), [see('signed in', page.getByTestId('account-passkey'))], 'sign in on the account’s page in the sheet')
+    await f.tap('Use Your Passkey', page.getByTestId('account-passkey'), [see('the runners', page.getByTestId('account-runner-studio'))])
+    await f.tap('studio', page.getByTestId('account-runner-studio'), [see('connected', text(/^Connected\. Workspaces/), 45_000)])
     f.note('observe', `it lands on: ${await words()}; actions ${JSON.stringify(await offered())}`)
-    await go(f, 'Needs')
-    await f.wait('what needs me', text(/Run the deployment checks/))
+    await go(f, 'Needs', undefined, [see('what needs me', text(/Run the deployment checks/))])
   })
 
   // ---------------------------------------------------------------- See what needs me and answer it
@@ -340,23 +384,27 @@ try {
     await go(f, 'Needs')
     const item = main().locator('visible=true').getByText('Call them Browsers or Devices?').first()
     await f.tap('open “Call them Browsers or Devices?”', item)
-    await f.tap('answer “Browsers”', button('Browsers'))
-    await f.wait('it to leave the list', () => item.waitFor({ state: 'hidden', timeout: 15_000 }), 15_000)
-    await f.wait('the count to follow', async () => { while (await badge() !== before - 1) await sleep(50) }, 10_000)
+    await f.tap('answer “Browsers”', button('Browsers'), [
+      see('it to leave the list', async () => !await item.isVisible(), 15_000),
+      see('the count to follow', async () => await badge() === before - 1, 10_000),
+    ])
     f.note('observe', `the badge went ${before} to ${await badge()}`)
   })
 
   // ---------------------------------------------------------------- Talk to the orchestrator, and attach a file
   await run('Talk to the orchestrator', 'orchestrator', async f => {
-    await go(f, 'orchestrator', 'Home (the orchestrator) in the tab bar')
     const box = seen(pane().locator('textarea'))
-    await f.wait('its box', box)
+    await go(f, 'orchestrator', 'Home (the orchestrator) in the tab bar', [see('its box', box)])
     f.note('observe', `the pane: ${await words(pane())}`)
     const said = 'What needs me today?'
+    // The stand-in model says "ok" to everything, so a reply is one more of them.
+    const replies = pane().getByText('ok', { exact: true })
+    const had = await replies.count()
     await f.type('a message', box, said)
-    await f.tap('Send', seen(pane().getByRole('button', { name: /^Send/ })))
-    await f.wait('it in the thread', () => page.waitForFunction(said => [...document.querySelectorAll('[data-testid="g-pane"] *')].some(e => e.tagName !== 'TEXTAREA' && !e.children.length && e.textContent === said), said, { timeout: 60_000 }), 60_000)
-    await f.wait('a reply', seen(pane().getByText('ok', { exact: true })), 60_000)
+    await f.tap('Send', seen(pane().getByRole('button', { name: /^Send/ })), [
+      see('it in the thread', () => page.evaluate(said => [...document.querySelectorAll('[data-testid="g-pane"] *')].some(e => e.tagName !== 'TEXTAREA' && !e.children.length && e.textContent === said), said), 60_000),
+      see('a reply', async () => await replies.count() > had, 60_000),
+    ])
     f.note('observe', `its model heard it: ${claude.heard(said)}`)
   })
   await run('Attach a file to a message', 'attach', async f => {
@@ -370,11 +418,9 @@ try {
   await run('Follow a ticket: start an agent', 'follow-start', async f => {
     await go(f, 'Board')
     f.note('observe', `the Board offers ${JSON.stringify((await offered()).slice(0, 20))}`)
-    await f.tap('the ticket', text('Fix flaky reconnect after sleep'))
-    await f.wait('its page', page.getByTestId('ticket-tab-terminal').locator('visible=true').first())
+    await f.tap('the ticket', text('Fix flaky reconnect after sleep'), [see('its page', page.getByTestId('ticket-tab-terminal').locator('visible=true').first())])
     await f.tap('Terminal', seen(page.getByTestId('ticket-tab-terminal')))
-    await f.tap('Start agent', button(/^Start agent/))
-    await f.wait('its running terminal', seen(main().locator('.xterm')), 60_000)
+    await f.tap('Start agent', button(/^Start agent/), [see('its running terminal', seen(main().locator('.xterm')), 60_000)])
     await sleep(3000)
     await f.shot('the terminal, a moment later')
     f.note('observe', `the ticket: ${await words()}`)
@@ -395,7 +441,7 @@ try {
     await f.wait('the landing to appear', text(/Tests/))
     f.note('observe', `the row: ${await words()}`)
     writeFileSync(join(studio.core, 'advance-landing'), '')
-    await f.wait('it to move to CI', text(/CI/))
+    await f.wait('it to move to CI', () => main().getByText('CI', { exact: true }).first().evaluate(e => !!e.previousElementSibling.firstElementChild)) // its mark is half full
     await f.tap('the landing', seen(main().getByRole('button')))
     f.note('observe', `open: ${await words()}`)
   })
@@ -405,23 +451,19 @@ try {
     await go(f, 'Needs')
     f.taps = 0 // from Needs you, as ov-2032 counts
     await f.tap('open its “Ready for review”', text(/Ready for review: Name the landing row/))
-    await f.tap('Review Changes', button(/^Review Changes/))
-    await f.wait('the diff', seen(main().getByText('Verified deployment plan')))
+    await f.tap('Review Changes', button(/^Review Changes/), [see('the diff', seen(main().getByText('Verified deployment plan')))])
     f.note('observe', `the review offers ${JSON.stringify(await offered())} ${JSON.stringify(await main().locator('button').locator('visible=true').allInnerTexts())}`)
-    await f.tap('Approve', button('Approve'))
-    await f.wait('approved', text(/^Approved\./))
+    await f.tap('Approve', button('Approve'), [see('approved', text(/^Approved\./))])
     f.note('observe', await text(/^Approved\./).innerText())
   })
   await run('Review a change: ask for changes', 'review-back', async f => {
     await go(f, 'Needs')
     f.taps = 0
     await f.tap('open its “Ready for review”', text(/Ready for review: Show the branch/))
-    await f.tap('Review Changes', button(/^Review Changes/))
-    await f.wait('the diff', seen(main().getByText('Verified deployment plan')))
+    await f.tap('Review Changes', button(/^Review Changes/), [see('the diff', seen(main().getByText('Verified deployment plan')))])
     await f.tap('Request changes', button('Request changes'))
     await f.type('what should change', seen(main().getByLabel('What should change')), 'Name the phone in the plan.')
-    await f.tap('send it', button(/^(Add to the ticket|Send to the agent)/))
-    await f.wait('what became of it', text(/^(Sent to|Added to) /), 40_000)
+    await f.tap('send it', button(/^(Add to the ticket|Send to the agent)/), [see('what became of it', text(/^(Sent to|Added to) /), 40_000)])
     f.note('observe', await text(/^(Sent to|Added to) /).innerText())
   })
 
@@ -475,8 +517,7 @@ try {
     await f.away('safari', 'Add a New Runner in Safari, and copy its command')
     await f.away('runner', 'run farcooler join at build-box, and compare the codes', () => addInSafari([studio], box))
     await toRunner(f, 'build-box')
-    await go(f, 'Board')
-    await f.wait('its Board', text(/Deployment decision/))
+    await go(f, 'Board', undefined, [see('its Board', text(/Deployment decision/))])
     f.note('observe', `then: ${await words()}`)
   })
   await run('Go back to the first runner', 'switch', async f => { await toRunner(f, 'studio') })
@@ -522,8 +563,7 @@ try {
     await sleep(500)
     await launch(f)
     f.note('observe', `it opens on: ${await words()}`)
-    await go(f, 'Needs')
-    await f.wait('what needs me', text(/Run the deployment checks/), 45_000)
+    await go(f, 'Needs', undefined, [see('what needs me', text(/Run the deployment checks/), 45_000)])
     f.note('observe', `prompts ${prompts - f.from}`)
   })
   await run('Come back with no network', 'offline', async f => {
@@ -562,10 +602,8 @@ try {
     await go(f, 'Home', 'More in the tab bar')
     f.note('observe', `More: ${await words()}`)
     await f.tap('the runner', button(/^studio/))
-    await f.tap('Connect', page.getByTestId('runner-again'))
-    await f.wait('connected', text(/^Connected\. Workspaces/), 45_000)
-    await go(f, 'Needs')
-    await f.wait('what needs me', text(/Run the deployment checks/))
+    await f.tap('Connect', page.getByTestId('runner-again'), [see('connected', text(/^Connected\. Workspaces/), 45_000)])
+    await go(f, 'Needs', undefined, [see('what needs me', text(/Run the deployment checks/))])
   })
   console.log(`\npage errors: ${errors.length}${errors.length ? ` ${[...new Set(errors)].slice(0, 5).join(' / ')}` : ''}`)
 } catch (e) {

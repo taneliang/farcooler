@@ -21,21 +21,23 @@ both back from then on, for one prompt, so there is nothing to do beforehand. (R
 ## Taps, waits and dead ends
 
 Each figure is the same at iPhone Duo folded, open and 390 px, unless it says otherwise. "Prompts" are passkey prompts.
-Waits are to a runner on the same computer, so they show the app's own delay, not a mobile network's.
+Waits are to a runner on the same computer, so they leave out a mobile network's delay. In the App column, a wait after a tap runs from
+the finger's touch to the result on screen. **The web's waits after a tap are lower bounds,** so don't compare the two to the tenth of a second
+([why](#how-the-waits-compare-with-ov-1923s)).
 
 | Flow | App | Web, ov-1923 (Dec 17) | Web since |
 |---|---|---|---|
 | 1. Sign in and connect, up to Needs you | 6 taps, the sign-in sheet, 2 prompts. **Dead end** if no browser has saved the runners: it sends you to Safari | laptop 7 taps, 3 prompts, 2.3 s; tablet 3 taps, 2 prompts | laptop 6 and 2, tablet 2 and 1 (ov-2036) |
 | 2. Add a runner | 6 taps, 1 prompt, **1 step in Safari**, 1 at the runner. **Dead end:** the app has no Add a Runner | phone 6 taps, 2 off-device steps, 1 prompt, 1 dead end | laptop 4 taps, 1 prompt (ov-2036) |
 | 3. Add a browser | **Dead end:** the app can't let another device in, or list devices | phone 10 taps, 2 off-device steps, 3 prompts; laptop 5 taps, 1 prompt | phone 8 taps; Devices is 1 tap from Settings (ov-2037) |
-| 4. Talk to the orchestrator | 2 taps (open: 1, it is beside the page); 0.8 to 1.3 s until the message shows | phone 3 taps, 3 dead ends; laptop 4 and 2; tablet 4 and 3 | no extra tap after Send (ov-2034) |
-| 5a. Start an agent, from the Board | 4 taps; its terminal in under 0.1 s | laptop 11 taps, 1 dead end, 3 confusions | 2 taps from the open ticket (ov-2033), as in the app |
+| 4. Talk to the orchestrator | 2 taps (open: 1, it is beside the page); 1.8 to 2.2 s from Send until the message shows | phone 3 taps, 3 dead ends; laptop 4 and 2; tablet 4 and 3 | no extra tap after Send (ov-2034) |
+| 5a. Start an agent, from the Board | 4 taps; its terminal opens 0.2 to 0.5 s after Start agent | laptop 11 taps, 1 dead end, 3 confusions | 2 taps from the open ticket (ov-2033), as in the app |
 | 5b. Read a ticket's progress | 5 taps for all tabs | tablet 5 taps, 2 dead ends, 1 confusion | |
-| 5c. Watch it land | 1 tap, 0.8 s | phone 2 taps, 0.8 s | |
+| 5c. Watch it land | 1 tap, 0.3 s from the runner opening it | phone 2 taps, 0.8 s (checked up to 0.5 s apart) | |
 | 6. Review a change, from Needs you | 2 taps to the diff, 1 more to approve. Asking for changes: 4 taps and a line of text | 8 to 9 taps, 2 dead ends on each device | 2 taps to the diff, 1 to approve (ov-2032) |
-| 7. See what needs me and answer it | 3 taps, under 0.1 s; the badge follows | 3 taps, under 0.1 s; the Board's count disagreed | the counts agree (ov-2039) |
-| 8. Come back after sleep | No tap, but **9 s** after a 20 s loss and **18 to 19 s** after 75 s. **Dead end meanwhile:** nothing says the list is old | 1 tap, 0.3 s | |
-| 9. Come back after a day away | 2 taps, no prompt. It opens on a menu, not on what's waiting | 1 tap, under 1 s; dead ends on phone and laptop | |
+| 7. See what needs me and answer it | 3 taps; the answer leaves the list and the badge follows within 0.1 s | 3 taps, under 0.1 s (lower bound); the Board's count disagreed | the counts agree (ov-2039) |
+| 8. Come back after sleep | No tap, but **9 s** after a 20 s loss and **16 s** after 75 s. **Dead end meanwhile:** nothing says the list is old | 1 tap, 0.3 s | |
+| 9. Come back after a day away | 2 taps, no prompt. It opens on a menu, not on what's waiting | 1 tap, under 1 s (lower bound); dead ends on phone and laptop | |
 
 | Asked for by this ticket | App | Web |
 |---|---|---|
@@ -53,7 +55,7 @@ walk the web again. The Web column of the second table is ov-1899's report and t
 for the runner. Connect to use your passkey." That part is clear. The other tabs never say it:
 [Needs you](shots/folded-week-02-needs-you-after-8-s.png) reads "Reading what is waiting…" for as long as you look, and
 [the Board and orchestrator](shots/open-week-03-the-board-after-3-s.png) spin too. The Needs you badge is gone, so the
-app looks as if nothing is waiting. [Connect](shots/folded-week-06-the-runner.png) then works at once.
+app looks as if nothing is waiting. [Connect](shots/folded-week-06-the-runner.png) then works: connected 0.2 to 0.3 s after the tap, with a stand-in for the passkey sheet.
 
 **Sleep and lost connections.** The app reconnects by itself, but it waits longer after each failure: 1, 2, 4, up to 30
 seconds (`runner/link.ts`). Coming back to the app doesn't cut that wait short, so waking it can take up to 30 s. While it
@@ -86,6 +88,21 @@ Until ticket 1 lands, the Needs you that a tap opens is the endless spinner abov
 connected the app offers no way to renew one. Connect, once the key has ended, makes a new one.
 
 **Also missing, with a ticket already:** the Plan (ov-2074).
+
+### How the waits compare with ov-1923's
+
+- **This walk** times a wait from the touch, as the page itself notes it, and looks for the result about every 10 ms. Nothing else happens in between.
+  An earlier version of this report started the clock only after a 350 ms pause and a screenshot, so its waits after a tap were too short.
+  These figures replace them.
+- **ov-1923's walk** also starts its clock late. After a tap it takes a screenshot and reads the page before a wait begins, and it doesn't record how long
+  that took. It has no 350 ms pause, but each touch is followed by 150 ms that count as the tap's time, not the wait's. So its waits after a tap are
+  shorter than what the owner sees. This affects its "under 0.1 s" (flow 7) and "under 1 s" (flow 9).
+- **Checked less often:** ov-1923 looked for most results at growing gaps, up to 0.5 s apart, so its longer waits can also read up to 0.5 s too long. That is why
+  the web's landing says 0.8 s, as this report did before. The app's 0.3 s doesn't show that the app is faster.
+- **Not affected by the late start:** ov-1923's 0.3 s after sleep, 2.3 s at sign-in and 0.8 s for the landing. None of them starts after a tap's screenshot.
+- **What still holds:** the taps, prompts and dead ends, and the app's 9 s and 16 s after sleep, which are far longer than either error.
+- **How steady they are:** the table has one full run at each size, on a computer busy with other work. In eight more runs of some of these flows the message took 0.4 to
+  3.9 s, the terminal 0.2 to 1.7 s, and the answer up to 0.11 s. Read them as rough sizes, not limits.
 
 ## What must work before a day without Safari, in order
 
@@ -174,6 +191,7 @@ changing the live Board, so none of them is filed yet.
   Navigation's native link handling replaced its web one.
 - **Sleep** was the relay failing and the connection cut for 20 s and 75 s. **Seven days** was the key's end moved into the past on
   the phone and its line removed on the runner.
-- **A tap** had to land on something visible and uncovered. Every step succeeded in the final run at each size, with no page errors.
+- **A tap** had to land on something visible and uncovered. Every step succeeded in the final run at each size, with no page errors. The screenshots are from the run before it, which had the same steps.
 - Not covered: long threads, many tickets, a landing that fails, and a ticket's ⋯ menu.
-- `flows.json` has every step, time and note. `src/app-walk.mjs` says how to run it again.
+- `flows.json` has every step, time and note. `since: tap` marks a wait timed from the touch, and `already` one whose result was there before it began.
+  Don't use its "a reply" times: the orchestrator may still have been answering something earlier. `src/app-walk.mjs` says how to run it again.

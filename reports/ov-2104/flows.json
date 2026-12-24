@@ -8,21 +8,21 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 1857,
+    "ms": 567,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 91,
+    "ms": 87,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Sign In",
-    "ms": 50,
+    "ms": 77,
     "ok": true
    },
    {
@@ -36,22 +36,24 @@
     "n": 5,
     "kind": "wait",
     "label": "signed in",
-    "ms": 30,
-    "ok": true
+    "ms": 31,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Use Your Passkey",
-    "ms": 75,
+    "ms": 39,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "what it says",
-    "ms": 4,
-    "ok": true
+    "ms": 20,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -72,7 +74,7 @@
   "runner": 0,
   "sheet": 1,
   "prompts": 0,
-  "longestMs": 30
+  "longestMs": 31
  },
  {
   "size": "390",
@@ -83,21 +85,21 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 907,
+    "ms": 381,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 100,
+    "ms": 37,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Sign In",
-    "ms": 55,
+    "ms": 38,
     "ok": true
    },
    {
@@ -111,50 +113,54 @@
     "n": 5,
     "kind": "wait",
     "label": "signed in",
-    "ms": 3,
-    "ok": true
+    "ms": 26,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Use Your Passkey",
-    "ms": 72,
+    "ms": 41,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "the runners",
-    "ms": 6,
-    "ok": true
+    "ms": 30,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "studio",
-    "ms": 91,
+    "ms": 50,
     "ok": true
    },
    {
     "n": 9,
     "kind": "wait",
     "label": "connected",
-    "ms": 17,
-    "ok": true
+    "ms": 235,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 10,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 139,
+    "ms": 77,
     "ok": true
    },
    {
     "n": 11,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 14,
-    "ok": true
+    "ms": 37,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -170,7 +176,7 @@
   "runner": 0,
   "sheet": 1,
   "prompts": 2,
-  "longestMs": 17
+  "longestMs": 235
  },
  {
   "size": "390",
@@ -181,43 +187,45 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 87,
+    "ms": 59,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 74,
+    "ms": 44,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "open “Call them Browsers or Devices?”",
-    "ms": 56,
+    "ms": 33,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "answer “Browsers”",
-    "ms": 68,
+    "ms": 62,
     "ok": true
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "it to leave the list",
-    "ms": 5,
-    "ok": true
+    "ms": 8,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "the count to follow",
-    "ms": 2,
-    "ok": true
+    "ms": 8,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -233,7 +241,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 5
+  "longestMs": 8
  },
  {
   "size": "390",
@@ -244,43 +252,46 @@
     "n": 1,
     "kind": "tap",
     "label": "Home (the orchestrator) in the tab bar",
-    "ms": 195,
+    "ms": 50,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "its box",
-    "ms": 5,
-    "ok": true
+    "ms": 23,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 3,
     "kind": "type",
     "label": "a message",
-    "ms": 14,
+    "ms": 9,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "Send",
-    "ms": 70,
+    "ms": 55,
     "ok": true
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "it in the thread",
-    "ms": 818,
-    "ok": true
+    "ms": 1771,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "a reply",
-    "ms": 4,
-    "ok": true
+    "ms": 178,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -301,7 +312,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 818
+  "longestMs": 1771
  },
  {
   "size": "390",
@@ -312,7 +323,7 @@
     "n": 1,
     "kind": "tap",
     "label": "Home (the orchestrator) in the tab bar",
-    "ms": 39,
+    "ms": 48,
     "ok": true
    }
   ],
@@ -340,49 +351,51 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 137,
+    "ms": 55,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "the ticket",
-    "ms": 105,
+    "ms": 38,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "its page",
-    "ms": 3,
-    "ok": true
+    "ms": 47,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 78,
+    "ms": 57,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Start agent",
-    "ms": 71,
+    "ms": 38,
     "ok": true
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "its running terminal",
-    "ms": 12,
-    "ok": true
+    "ms": 188,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "Activity",
-    "ms": 84,
+    "ms": 46,
     "ok": true
    },
    {
@@ -421,7 +434,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 12
+  "longestMs": 188
  },
  {
   "size": "390",
@@ -432,35 +445,35 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 42,
+    "ms": 39,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "the ticket in review",
-    "ms": 31,
+    "ms": 37,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "brief",
-    "ms": 52,
+    "ms": 53,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "changes",
-    "ms": 54,
+    "ms": 45,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "activity",
-    "ms": 45,
+    "ms": 33,
     "ok": true
    }
   ],
@@ -482,28 +495,28 @@
     "n": 1,
     "kind": "tap",
     "label": "Landings in the tab bar",
-    "ms": 50,
+    "ms": 52,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "the landing to appear",
-    "ms": 784,
+    "ms": 324,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "it to move to CI",
-    "ms": 4,
+    "ms": 336,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "the landing",
-    "ms": 41,
+    "ms": 42,
     "ok": true
    }
   ],
@@ -525,7 +538,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 784
+  "longestMs": 336
  },
  {
   "size": "390",
@@ -536,43 +549,45 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 40,
+    "ms": 45,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open its “Ready for review”",
-    "ms": 71,
+    "ms": 28,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Review Changes",
-    "ms": 69,
+    "ms": 38,
     "ok": true
    },
    {
     "n": 4,
     "kind": "wait",
     "label": "the diff",
-    "ms": 5,
-    "ok": true
+    "ms": 205,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Approve",
-    "ms": 42,
+    "ms": 53,
     "ok": true
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "approved",
-    "ms": 4,
-    "ok": true
+    "ms": 230,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -593,7 +608,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 5
+  "longestMs": 230
  },
  {
   "size": "390",
@@ -604,57 +619,59 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 72,
+    "ms": 37,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open its “Ready for review”",
-    "ms": 66,
+    "ms": 38,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Review Changes",
-    "ms": 116,
+    "ms": 32,
     "ok": true
    },
    {
     "n": 4,
     "kind": "wait",
     "label": "the diff",
-    "ms": 87,
-    "ok": true
+    "ms": 258,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Request changes",
-    "ms": 32,
+    "ms": 37,
     "ok": true
    },
    {
     "n": 6,
     "kind": "type",
     "label": "what should change",
-    "ms": 11,
+    "ms": 4,
     "ok": true
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "send it",
-    "ms": 67,
+    "ms": 49,
     "ok": true
    },
    {
     "n": 8,
     "kind": "wait",
     "label": "what became of it",
-    "ms": 97,
-    "ok": true
+    "ms": 248,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -670,7 +687,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 97
+  "longestMs": 258
  },
  {
   "size": "390",
@@ -681,91 +698,91 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 58,
+    "ms": 49,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open the other workspace’s question",
-    "ms": 67,
+    "ms": 37,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "answer “MIT”",
-    "ms": 36,
+    "ms": 76,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "open the other question",
-    "ms": 35,
+    "ms": 34,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "its ticket",
-    "ms": 99,
+    "ms": 36,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 40,
+    "ms": 54,
     "ok": true
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "Start agent, though one is running",
-    "ms": 52,
+    "ms": 46,
     "ok": true
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 38,
+    "ms": 45,
     "ok": true
    },
    {
     "n": 9,
     "kind": "tap",
     "label": "the first workspace’s busy ticket, to compare",
-    "ms": 65,
+    "ms": 74,
     "ok": true
    },
    {
     "n": 10,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 125,
+    "ms": 106,
     "ok": true
    },
    {
     "n": 11,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 39,
+    "ms": 54,
     "ok": true
    },
    {
     "n": 12,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 87,
+    "ms": 36,
     "ok": true
    },
    {
     "n": 13,
     "kind": "tap",
     "label": "the runner",
-    "ms": 64,
+    "ms": 61,
     "ok": true
    }
   ],
@@ -828,14 +845,14 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 36,
+    "ms": 35,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 59,
+    "ms": 50,
     "ok": true
    },
    {
@@ -849,57 +866,60 @@
     "n": 4,
     "kind": "runner",
     "label": "run farcooler join at build-box, and compare the codes",
-    "ms": 39,
+    "ms": 20,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 51,
+    "ms": 36,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Account",
-    "ms": 78,
+    "ms": 37,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "build-box in the list",
-    "ms": 3,
-    "ok": true
+    "ms": 34,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "build-box in the list",
-    "ms": 65,
+    "ms": 47,
     "ok": true
    },
    {
     "n": 9,
     "kind": "wait",
     "label": "build-box connected",
-    "ms": 2,
-    "ok": true
+    "ms": 172,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 10,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 42,
+    "ms": 41,
     "ok": true
    },
    {
     "n": 11,
     "kind": "wait",
     "label": "its Board",
-    "ms": 5,
-    "ok": true
+    "ms": 22,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -925,7 +945,7 @@
   "runner": 1,
   "sheet": 0,
   "prompts": 1,
-  "longestMs": 5
+  "longestMs": 172
  },
  {
   "size": "390",
@@ -936,36 +956,38 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 45,
+    "ms": 43,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 47,
+    "ms": 33,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "studio in the list",
-    "ms": 3,
-    "ok": true
+    "ms": 7,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "studio in the list",
-    "ms": 41,
+    "ms": 49,
     "ok": true
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "studio connected",
-    "ms": 3,
-    "ok": true
+    "ms": 188,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -981,7 +1003,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 3
+  "longestMs": 188
  },
  {
   "size": "390",
@@ -992,14 +1014,14 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 33,
+    "ms": 42,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 65,
+    "ms": 29,
     "ok": true
    }
   ],
@@ -1027,14 +1049,14 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 93,
+    "ms": 64,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "connected and the new question listed, with no tap",
-    "ms": 9466,
+    "ms": 9532,
     "ok": true
    }
   ],
@@ -1061,7 +1083,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 9466
+  "longestMs": 9532
  },
  {
   "size": "390",
@@ -1072,14 +1094,14 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 55,
+    "ms": 59,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "connected and the new question listed, with no tap",
-    "ms": 18573,
+    "ms": 15975,
     "ok": true
    }
   ],
@@ -1091,7 +1113,7 @@
    },
    {
     "kind": "observe",
-    "words": "the badge went 8 to 9; page: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Blocked: Hasn’t started: nothing happened in the minute after it opened. | now | Run the deployment checks? | 2m | Call them Browsers or Devices? · owner decides: Browsers or Devices | 2m | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | 2m | Ship it, sleep? · owner decides: Ship or Wait | 2m ",
+    "words": "the badge went 8 to 9; page: Needs you | That answer didn’t reach the runner. The item is back. | Run the deployment checks? | Blocked: Hasn’t started: nothing happened in the minute after it opened. | 2m | Run the deployment checks? | 2m | Call them Browsers or Devices? · owner decides: Browsers or Devices | 2m | Decision on wo-6 · Pick the words for the runner sheet | Browsers | Devices | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | 2m | Ship it, sleep? · owner decides: Ship or Wait | 2m |",
     "at": 2
    }
   ],
@@ -1101,7 +1123,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 18573
+  "longestMs": 15975
  },
  {
   "size": "390",
@@ -1112,22 +1134,23 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 999,
+    "ms": 373,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 44,
+    "ms": 34,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 4,
-    "ok": true
+    "ms": 13,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -1148,7 +1171,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 4
+  "longestMs": 13
  },
  {
   "size": "390",
@@ -1159,21 +1182,21 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 315,
+    "ms": 178,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 44,
+    "ms": 28,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "the list, once the network is back",
-    "ms": 7368,
+    "ms": 7485,
     "ok": true
    }
   ],
@@ -1195,7 +1218,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 7368
+  "longestMs": 7485
  },
  {
   "size": "390",
@@ -1206,71 +1229,73 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 312,
+    "ms": 639,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 30,
+    "ms": 93,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 48,
+    "ms": 58,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "Home (the orchestrator) in the tab bar",
-    "ms": 166,
+    "ms": 99,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 62,
+    "ms": 78,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "the runner",
-    "ms": 73,
+    "ms": 57,
     "ok": true
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "Connect",
-    "ms": 39,
+    "ms": 61,
     "ok": true
    },
    {
     "n": 8,
     "kind": "wait",
     "label": "connected",
-    "ms": 3,
-    "ok": true
+    "ms": 242,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 9,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 53,
+    "ms": 63,
     "ok": true
    },
    {
     "n": 10,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 4,
-    "ok": true
+    "ms": 22,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -1306,7 +1331,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 1,
-  "longestMs": 4
+  "longestMs": 242
  },
  {
   "size": "folded",
@@ -1317,21 +1342,21 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 1572,
+    "ms": 429,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 137,
+    "ms": 71,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Sign In",
-    "ms": 129,
+    "ms": 44,
     "ok": true
    },
    {
@@ -1345,22 +1370,24 @@
     "n": 5,
     "kind": "wait",
     "label": "signed in",
-    "ms": 4,
-    "ok": true
+    "ms": 25,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Use Your Passkey",
-    "ms": 39,
+    "ms": 40,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "what it says",
-    "ms": 14,
-    "ok": true
+    "ms": 33,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -1381,7 +1408,7 @@
   "runner": 0,
   "sheet": 1,
   "prompts": 0,
-  "longestMs": 14
+  "longestMs": 33
  },
  {
   "size": "folded",
@@ -1392,21 +1419,21 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 1054,
+    "ms": 368,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 109,
+    "ms": 85,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Sign In",
-    "ms": 61,
+    "ms": 82,
     "ok": true
    },
    {
@@ -1420,50 +1447,54 @@
     "n": 5,
     "kind": "wait",
     "label": "signed in",
-    "ms": 4,
-    "ok": true
+    "ms": 88,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Use Your Passkey",
-    "ms": 63,
+    "ms": 65,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "the runners",
-    "ms": 4,
-    "ok": true
+    "ms": 53,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "studio",
-    "ms": 77,
+    "ms": 119,
     "ok": true
    },
    {
     "n": 9,
     "kind": "wait",
     "label": "connected",
-    "ms": 7,
-    "ok": true
+    "ms": 457,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 10,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 78,
+    "ms": 75,
     "ok": true
    },
    {
     "n": 11,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 8,
-    "ok": true
+    "ms": 44,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -1479,7 +1510,7 @@
   "runner": 0,
   "sheet": 1,
   "prompts": 2,
-  "longestMs": 8
+  "longestMs": 457
  },
  {
   "size": "folded",
@@ -1490,43 +1521,45 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 77,
+    "ms": 87,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 94,
+    "ms": 97,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "open “Call them Browsers or Devices?”",
-    "ms": 59,
+    "ms": 62,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "answer “Browsers”",
-    "ms": 69,
+    "ms": 62,
     "ok": true
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "it to leave the list",
-    "ms": 5,
-    "ok": true
+    "ms": 11,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "the count to follow",
     "ms": 11,
-    "ok": true
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -1553,43 +1586,46 @@
     "n": 1,
     "kind": "tap",
     "label": "Home (the orchestrator) in the tab bar",
-    "ms": 117,
+    "ms": 147,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "its box",
-    "ms": 6,
-    "ok": true
+    "ms": 104,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 3,
     "kind": "type",
     "label": "a message",
-    "ms": 36,
+    "ms": 22,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "Send",
-    "ms": 61,
+    "ms": 71,
     "ok": true
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "it in the thread",
-    "ms": 938,
-    "ok": true
+    "ms": 1983,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "a reply",
-    "ms": 3,
-    "ok": true
+    "ms": 2014,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -1610,7 +1646,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 938
+  "longestMs": 2014
  },
  {
   "size": "folded",
@@ -1621,7 +1657,7 @@
     "n": 1,
     "kind": "tap",
     "label": "Home (the orchestrator) in the tab bar",
-    "ms": 53,
+    "ms": 68,
     "ok": true
    }
   ],
@@ -1649,56 +1685,58 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 85,
+    "ms": 73,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "the ticket",
-    "ms": 106,
+    "ms": 48,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "its page",
-    "ms": 4,
-    "ok": true
+    "ms": 56,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 49,
+    "ms": 54,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Start agent",
-    "ms": 76,
+    "ms": 40,
     "ok": true
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "its running terminal",
-    "ms": 8,
-    "ok": true
+    "ms": 232,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "Activity",
-    "ms": 54,
+    "ms": 59,
     "ok": true
    },
    {
     "n": 8,
     "kind": "type",
     "label": "a message to its agent",
-    "ms": 8,
+    "ms": 35,
     "ok": true
    }
   ],
@@ -1730,7 +1768,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 8
+  "longestMs": 232
  },
  {
   "size": "folded",
@@ -1741,35 +1779,35 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 70,
+    "ms": 159,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "the ticket in review",
-    "ms": 36,
+    "ms": 74,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "brief",
-    "ms": 53,
+    "ms": 58,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "changes",
-    "ms": 52,
+    "ms": 59,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "activity",
-    "ms": 38,
+    "ms": 55,
     "ok": true
    }
   ],
@@ -1791,28 +1829,28 @@
     "n": 1,
     "kind": "tap",
     "label": "Landings in the tab bar",
-    "ms": 49,
+    "ms": 54,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "the landing to appear",
-    "ms": 782,
+    "ms": 318,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "it to move to CI",
-    "ms": 2,
+    "ms": 350,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "the landing",
-    "ms": 37,
+    "ms": 42,
     "ok": true
    }
   ],
@@ -1834,7 +1872,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 782
+  "longestMs": 350
  },
  {
   "size": "folded",
@@ -1845,43 +1883,45 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 60,
+    "ms": 47,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open its “Ready for review”",
-    "ms": 34,
+    "ms": 52,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Review Changes",
-    "ms": 64,
+    "ms": 69,
     "ok": true
    },
    {
     "n": 4,
     "kind": "wait",
     "label": "the diff",
-    "ms": 5,
-    "ok": true
+    "ms": 351,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Approve",
-    "ms": 67,
+    "ms": 61,
     "ok": true
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "approved",
-    "ms": 6,
-    "ok": true
+    "ms": 235,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -1902,7 +1942,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 6
+  "longestMs": 351
  },
  {
   "size": "folded",
@@ -1913,57 +1953,59 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 60,
+    "ms": 40,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open its “Ready for review”",
-    "ms": 39,
+    "ms": 33,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Review Changes",
-    "ms": 62,
+    "ms": 34,
     "ok": true
    },
    {
     "n": 4,
     "kind": "wait",
     "label": "the diff",
-    "ms": 189,
-    "ok": true
+    "ms": 286,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Request changes",
-    "ms": 68,
+    "ms": 35,
     "ok": true
    },
    {
     "n": 6,
     "kind": "type",
     "label": "what should change",
-    "ms": 8,
+    "ms": 5,
     "ok": true
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "send it",
-    "ms": 62,
+    "ms": 39,
     "ok": true
    },
    {
     "n": 8,
     "kind": "wait",
     "label": "what became of it",
-    "ms": 189,
-    "ok": true
+    "ms": 222,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -1979,7 +2021,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 189
+  "longestMs": 286
  },
  {
   "size": "folded",
@@ -1990,98 +2032,98 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 137,
+    "ms": 41,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open the other workspace’s question",
-    "ms": 44,
+    "ms": 38,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "answer “MIT”",
-    "ms": 57,
+    "ms": 37,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "open the other question",
-    "ms": 43,
+    "ms": 35,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "its ticket",
-    "ms": 56,
+    "ms": 34,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 33,
+    "ms": 31,
     "ok": true
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "Start agent, though one is running",
-    "ms": 34,
+    "ms": 43,
     "ok": true
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 58,
+    "ms": 127,
     "ok": true
    },
    {
     "n": 9,
     "kind": "tap",
     "label": "the first workspace’s busy ticket, to compare",
-    "ms": 55,
+    "ms": 102,
     "ok": true
    },
    {
     "n": 10,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 98,
+    "ms": 124,
     "ok": true
    },
    {
     "n": 11,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 45,
+    "ms": 168,
     "ok": true
    },
    {
     "n": 12,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 44,
+    "ms": 83,
     "ok": true
    },
    {
     "n": 13,
     "kind": "tap",
     "label": "the runner",
-    "ms": 85,
+    "ms": 120,
     "ok": true
    }
   ],
   "notes": [
    {
     "kind": "observe",
-    "words": "Needs you: Needs you | The item you had open is no longer waiting. Choose another to open it. | Run the deployment checks? | now | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now",
+    "words": "Needs you: Needs you | Run the deployment checks? | now | Decision on wo-1 · Deployment decision | Run checks | Hold | Reply… | MIT or Apache for the side project? · owner decides: MIT or Apache | now | Keep the badges in the readme? · owner decides: Keep or Drop | now | Ready for review: Prepare the deployment | +1 −0 | now",
     "at": 1
    },
    {
@@ -2137,14 +2179,14 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 44,
+    "ms": 48,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 58,
+    "ms": 110,
     "ok": true
    },
    {
@@ -2158,57 +2200,60 @@
     "n": 4,
     "kind": "runner",
     "label": "run farcooler join at build-box, and compare the codes",
-    "ms": 38,
+    "ms": 104,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 81,
+    "ms": 156,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Account",
-    "ms": 58,
+    "ms": 88,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "build-box in the list",
-    "ms": 3,
-    "ok": true
+    "ms": 75,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "build-box in the list",
-    "ms": 56,
+    "ms": 114,
     "ok": true
    },
    {
     "n": 9,
     "kind": "wait",
     "label": "build-box connected",
-    "ms": 3,
-    "ok": true
+    "ms": 667,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 10,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 72,
+    "ms": 66,
     "ok": true
    },
    {
     "n": 11,
     "kind": "wait",
     "label": "its Board",
-    "ms": 2,
-    "ok": true
+    "ms": 33,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -2234,7 +2279,7 @@
   "runner": 1,
   "sheet": 0,
   "prompts": 1,
-  "longestMs": 3
+  "longestMs": 667
  },
  {
   "size": "folded",
@@ -2245,36 +2290,38 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 39,
+    "ms": 82,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 48,
+    "ms": 99,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "studio in the list",
-    "ms": 2,
-    "ok": true
+    "ms": 40,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "studio in the list",
-    "ms": 55,
+    "ms": 83,
     "ok": true
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "studio connected",
-    "ms": 4,
-    "ok": true
+    "ms": 379,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -2290,7 +2337,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 4
+  "longestMs": 379
  },
  {
   "size": "folded",
@@ -2301,14 +2348,14 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 33,
+    "ms": 69,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 40,
+    "ms": 91,
     "ok": true
    }
   ],
@@ -2336,14 +2383,14 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 77,
+    "ms": 53,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "connected and the new question listed, with no tap",
-    "ms": 9387,
+    "ms": 9448,
     "ok": true
    }
   ],
@@ -2370,7 +2417,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 9387
+  "longestMs": 9448
  },
  {
   "size": "folded",
@@ -2388,7 +2435,7 @@
     "n": 2,
     "kind": "wait",
     "label": "connected and the new question listed, with no tap",
-    "ms": 17618,
+    "ms": 16257,
     "ok": true
    }
   ],
@@ -2410,7 +2457,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 17618
+  "longestMs": 16257
  },
  {
   "size": "folded",
@@ -2421,22 +2468,23 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 1838,
+    "ms": 458,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 43,
+    "ms": 178,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 6,
-    "ok": true
+    "ms": 72,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -2457,7 +2505,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 6
+  "longestMs": 72
  },
  {
   "size": "folded",
@@ -2468,21 +2516,21 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 361,
+    "ms": 651,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 45,
+    "ms": 91,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "the list, once the network is back",
-    "ms": 7404,
+    "ms": 6835,
     "ok": true
    }
   ],
@@ -2504,7 +2552,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 7404
+  "longestMs": 6835
  },
  {
   "size": "folded",
@@ -2515,71 +2563,73 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 295,
+    "ms": 457,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 44,
+    "ms": 78,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 50,
+    "ms": 63,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "Home (the orchestrator) in the tab bar",
-    "ms": 170,
+    "ms": 76,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 75,
+    "ms": 63,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "the runner",
-    "ms": 60,
+    "ms": 82,
     "ok": true
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "Connect",
-    "ms": 39,
+    "ms": 88,
     "ok": true
    },
    {
     "n": 8,
     "kind": "wait",
     "label": "connected",
-    "ms": 3,
-    "ok": true
+    "ms": 347,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 9,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 55,
+    "ms": 95,
     "ok": true
    },
    {
     "n": 10,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 2,
-    "ok": true
+    "ms": 46,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -2615,7 +2665,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 1,
-  "longestMs": 3
+  "longestMs": 347
  },
  {
   "size": "open",
@@ -2626,21 +2676,21 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 997,
+    "ms": 710,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 213,
+    "ms": 65,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Sign In",
-    "ms": 105,
+    "ms": 54,
     "ok": true
    },
    {
@@ -2654,22 +2704,24 @@
     "n": 5,
     "kind": "wait",
     "label": "signed in",
-    "ms": 10,
-    "ok": true
+    "ms": 31,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Use Your Passkey",
-    "ms": 56,
+    "ms": 69,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "what it says",
-    "ms": 4,
-    "ok": true
+    "ms": 32,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -2690,7 +2742,7 @@
   "runner": 0,
   "sheet": 1,
   "prompts": 0,
-  "longestMs": 10
+  "longestMs": 32
  },
  {
   "size": "open",
@@ -2701,14 +2753,14 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 675,
+    "ms": 481,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 96,
+    "ms": 67,
     "ok": true
    },
    {
@@ -2729,50 +2781,54 @@
     "n": 5,
     "kind": "wait",
     "label": "signed in",
-    "ms": 12,
-    "ok": true
+    "ms": 32,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Use Your Passkey",
-    "ms": 87,
+    "ms": 61,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "the runners",
-    "ms": 7,
-    "ok": true
+    "ms": 32,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "studio",
-    "ms": 90,
+    "ms": 78,
     "ok": true
    },
    {
     "n": 9,
     "kind": "wait",
     "label": "connected",
-    "ms": 10,
-    "ok": true
+    "ms": 263,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 10,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 72,
+    "ms": 83,
     "ok": true
    },
    {
     "n": 11,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 6,
-    "ok": true
+    "ms": 27,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -2788,7 +2844,7 @@
   "runner": 0,
   "sheet": 1,
   "prompts": 2,
-  "longestMs": 12
+  "longestMs": 263
  },
  {
   "size": "open",
@@ -2799,43 +2855,45 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 153,
+    "ms": 84,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 53,
+    "ms": 72,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "open “Call them Browsers or Devices?”",
-    "ms": 50,
+    "ms": 46,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "answer “Browsers”",
-    "ms": 68,
+    "ms": 53,
     "ok": true
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "it to leave the list",
-    "ms": 7,
-    "ok": true
+    "ms": 14,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "the count to follow",
-    "ms": 3,
-    "ok": true
+    "ms": 15,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -2851,7 +2909,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 7
+  "longestMs": 15
  },
  {
   "size": "open",
@@ -2862,36 +2920,39 @@
     "n": 1,
     "kind": "wait",
     "label": "its box",
-    "ms": 3,
-    "ok": true
+    "ms": 2,
+    "ok": true,
+    "already": true
    },
    {
     "n": 2,
     "kind": "type",
     "label": "a message",
-    "ms": 46,
+    "ms": 18,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Send",
-    "ms": 55,
+    "ms": 42,
     "ok": true
    },
    {
     "n": 4,
     "kind": "wait",
     "label": "it in the thread",
-    "ms": 1322,
-    "ok": true
+    "ms": 2214,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "a reply",
-    "ms": 12,
-    "ok": true
+    "ms": 2214,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -2902,7 +2963,7 @@
    },
    {
     "kind": "observe",
-    "words": "the pane: Orchestrator | wo-1 asks: Run the deployment checks? | Open on Needs you | claude is working | claude | ok | Decision on wo-6 (“Pick the words for the runner sheet”): Browsers. Continue. | ok | <command-message>farcooler:manager</command-message> | <command-name>/farcooler:manager</command-name> | ↑",
+    "words": "the pane: Orchestrator | wo-1 asks: Run the deployment checks? | Open on Needs you | claude is working | claude | ok | Decision on wo-6 (“Pick the words for the runner sheet”): Browsers. Continue. | ok | Message from Far Cooler | ok | <command-message>farcooler:manager</command-message> | <command-name>/farcooler:manager</command-name> | ↑",
     "at": 1
    },
    {
@@ -2917,7 +2978,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 1322
+  "longestMs": 2214
  },
  {
   "size": "open",
@@ -2953,56 +3014,58 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 56,
+    "ms": 99,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "the ticket",
-    "ms": 102,
+    "ms": 88,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "its page",
-    "ms": 8,
-    "ok": true
+    "ms": 73,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 78,
+    "ms": 84,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Start agent",
-    "ms": 53,
+    "ms": 89,
     "ok": true
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "its running terminal",
-    "ms": 4,
-    "ok": true
+    "ms": 502,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "Activity",
-    "ms": 77,
+    "ms": 117,
     "ok": true
    },
    {
     "n": 8,
     "kind": "type",
     "label": "a message to its agent",
-    "ms": 6,
+    "ms": 19,
     "ok": true
    }
   ],
@@ -3034,7 +3097,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 8
+  "longestMs": 502
  },
  {
   "size": "open",
@@ -3045,35 +3108,35 @@
     "n": 1,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 35,
+    "ms": 72,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "the ticket in review",
-    "ms": 97,
+    "ms": 60,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "brief",
-    "ms": 56,
+    "ms": 45,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "changes",
-    "ms": 59,
+    "ms": 51,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "activity",
-    "ms": 46,
+    "ms": 51,
     "ok": true
    }
   ],
@@ -3095,28 +3158,28 @@
     "n": 1,
     "kind": "tap",
     "label": "Landings in the tab bar",
-    "ms": 49,
+    "ms": 57,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "the landing to appear",
-    "ms": 784,
+    "ms": 303,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "it to move to CI",
-    "ms": 4,
+    "ms": 334,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "the landing",
-    "ms": 48,
+    "ms": 58,
     "ok": true
    }
   ],
@@ -3138,7 +3201,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 784
+  "longestMs": 334
  },
  {
   "size": "open",
@@ -3149,43 +3212,45 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 60,
+    "ms": 52,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open its “Ready for review”",
-    "ms": 54,
+    "ms": 45,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Review Changes",
-    "ms": 41,
+    "ms": 60,
     "ok": true
    },
    {
     "n": 4,
     "kind": "wait",
     "label": "the diff",
-    "ms": 8,
-    "ok": true
+    "ms": 243,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Approve",
-    "ms": 58,
+    "ms": 40,
     "ok": true
    },
    {
     "n": 6,
     "kind": "wait",
     "label": "approved",
-    "ms": 10,
-    "ok": true
+    "ms": 346,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -3206,7 +3271,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 10
+  "longestMs": 346
  },
  {
   "size": "open",
@@ -3217,35 +3282,36 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 50,
+    "ms": 61,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open its “Ready for review”",
-    "ms": 51,
+    "ms": 62,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Review Changes",
-    "ms": 104,
+    "ms": 53,
     "ok": true
    },
    {
     "n": 4,
     "kind": "wait",
     "label": "the diff",
-    "ms": 184,
-    "ok": true
+    "ms": 411,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "Request changes",
-    "ms": 53,
+    "ms": 49,
     "ok": true
    },
    {
@@ -3259,15 +3325,16 @@
     "n": 7,
     "kind": "tap",
     "label": "send it",
-    "ms": 40,
+    "ms": 53,
     "ok": true
    },
    {
     "n": 8,
     "kind": "wait",
     "label": "what became of it",
-    "ms": 9,
-    "ok": true
+    "ms": 273,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -3283,7 +3350,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 184
+  "longestMs": 411
  },
  {
   "size": "open",
@@ -3294,56 +3361,56 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 62,
+    "ms": 68,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "open the other workspace’s question",
-    "ms": 55,
+    "ms": 46,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "answer “MIT”",
-    "ms": 62,
+    "ms": 58,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "open the other question",
-    "ms": 51,
+    "ms": 53,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "its ticket",
-    "ms": 57,
+    "ms": 54,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 34,
+    "ms": 45,
     "ok": true
    },
    {
     "n": 7,
     "kind": "tap",
     "label": "Start agent, though one is running",
-    "ms": 43,
+    "ms": 39,
     "ok": true
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 63,
+    "ms": 58,
     "ok": true
    },
    {
@@ -3357,28 +3424,28 @@
     "n": 10,
     "kind": "tap",
     "label": "Terminal",
-    "ms": 73,
+    "ms": 87,
     "ok": true
    },
    {
     "n": 11,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 70,
+    "ms": 45,
     "ok": true
    },
    {
     "n": 12,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 43,
+    "ms": 51,
     "ok": true
    },
    {
     "n": 13,
     "kind": "tap",
     "label": "the runner",
-    "ms": 60,
+    "ms": 56,
     "ok": true
    }
   ],
@@ -3441,14 +3508,14 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 45,
+    "ms": 93,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 102,
+    "ms": 131,
     "ok": true
    },
    {
@@ -3462,57 +3529,60 @@
     "n": 4,
     "kind": "runner",
     "label": "run farcooler join at build-box, and compare the codes",
-    "ms": 21,
+    "ms": 106,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 36,
+    "ms": 75,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Account",
-    "ms": 62,
+    "ms": 85,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "build-box in the list",
-    "ms": 5,
-    "ok": true
+    "ms": 57,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "build-box in the list",
-    "ms": 69,
+    "ms": 91,
     "ok": true
    },
    {
     "n": 9,
     "kind": "wait",
     "label": "build-box connected",
-    "ms": 10,
-    "ok": true
+    "ms": 483,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 10,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 53,
+    "ms": 209,
     "ok": true
    },
    {
     "n": 11,
     "kind": "wait",
     "label": "its Board",
-    "ms": 5,
-    "ok": true
+    "ms": 177,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -3538,7 +3608,7 @@
   "runner": 1,
   "sheet": 0,
   "prompts": 1,
-  "longestMs": 10
+  "longestMs": 483
  },
  {
   "size": "open",
@@ -3549,36 +3619,38 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 45,
+    "ms": 100,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 55,
+    "ms": 46,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "studio in the list",
-    "ms": 3,
-    "ok": true
+    "ms": 11,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "studio in the list",
-    "ms": 48,
+    "ms": 244,
     "ok": true
    },
    {
     "n": 5,
     "kind": "wait",
     "label": "studio connected",
-    "ms": 3,
-    "ok": true
+    "ms": 945,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -3594,7 +3666,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 3
+  "longestMs": 945
  },
  {
   "size": "open",
@@ -3605,14 +3677,14 @@
     "n": 1,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 47,
+    "ms": 101,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Account",
-    "ms": 59,
+    "ms": 114,
     "ok": true
    }
   ],
@@ -3640,14 +3712,14 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 47,
+    "ms": 46,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "connected and the new question listed, with no tap",
-    "ms": 9379,
+    "ms": 9314,
     "ok": true
    }
   ],
@@ -3674,7 +3746,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 9379
+  "longestMs": 9314
  },
  {
   "size": "open",
@@ -3685,14 +3757,14 @@
     "n": 1,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 56,
+    "ms": 53,
     "ok": true
    },
    {
     "n": 2,
     "kind": "wait",
     "label": "connected and the new question listed, with no tap",
-    "ms": 18699,
+    "ms": 16332,
     "ok": true
    }
   ],
@@ -3714,7 +3786,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 18699
+  "longestMs": 16332
  },
  {
   "size": "open",
@@ -3725,22 +3797,23 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 575,
+    "ms": 918,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 53,
+    "ms": 163,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 5,
-    "ok": true
+    "ms": 98,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -3761,7 +3834,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 5
+  "longestMs": 98
  },
  {
   "size": "open",
@@ -3772,21 +3845,21 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 258,
+    "ms": 466,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 59,
+    "ms": 84,
     "ok": true
    },
    {
     "n": 3,
     "kind": "wait",
     "label": "the list, once the network is back",
-    "ms": 7395,
+    "ms": 6949,
     "ok": true
    }
   ],
@@ -3808,7 +3881,7 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 0,
-  "longestMs": 7395
+  "longestMs": 6949
  },
  {
   "size": "open",
@@ -3819,64 +3892,66 @@
     "n": 1,
     "kind": "tap",
     "label": "open the app",
-    "ms": 340,
+    "ms": 362,
     "ok": true
    },
    {
     "n": 2,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 52,
+    "ms": 64,
     "ok": true
    },
    {
     "n": 3,
     "kind": "tap",
     "label": "Board in the tab bar",
-    "ms": 61,
+    "ms": 80,
     "ok": true
    },
    {
     "n": 4,
     "kind": "tap",
     "label": "More in the tab bar",
-    "ms": 63,
+    "ms": 54,
     "ok": true
    },
    {
     "n": 5,
     "kind": "tap",
     "label": "the runner",
-    "ms": 65,
+    "ms": 73,
     "ok": true
    },
    {
     "n": 6,
     "kind": "tap",
     "label": "Connect",
-    "ms": 44,
+    "ms": 59,
     "ok": true
    },
    {
     "n": 7,
     "kind": "wait",
     "label": "connected",
-    "ms": 5,
-    "ok": true
+    "ms": 162,
+    "ok": true,
+    "since": "tap"
    },
    {
     "n": 8,
     "kind": "tap",
     "label": "Needs in the tab bar",
-    "ms": 60,
+    "ms": 92,
     "ok": true
    },
    {
     "n": 9,
     "kind": "wait",
     "label": "what needs me",
-    "ms": 4,
-    "ok": true
+    "ms": 40,
+    "ok": true,
+    "since": "tap"
    }
   ],
   "notes": [
@@ -3912,6 +3987,6 @@
   "runner": 0,
   "sheet": 0,
   "prompts": 1,
-  "longestMs": 5
+  "longestMs": 162
  }
 ]
