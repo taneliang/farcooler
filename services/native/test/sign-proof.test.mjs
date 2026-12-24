@@ -71,7 +71,7 @@ test('writes to its own folder and nowhere else', { skip }, async () => {
 test('an export that fails or is stopped leaves nothing either', { skip }, async () => {
   // A file it keeps writing: it stands still once nothing is alive.
   const beats = `
-    import { spawn, spawnSync } from 'node:child_process'
+    import { spawn } from 'node:child_process'
     import { existsSync } from 'node:fs'
     spawn(process.execPath, ['-e', 'setInterval(() => require("fs").appendFileSync("/work/beat", "."), 5)'], { detached: true, stdio: 'ignore' }).unref()
     while (!existsSync('/work/beat')) await new Promise(done => setTimeout(done, 10))
@@ -149,4 +149,20 @@ ctypes.CDLL(None).syscall(93 if os.uname().machine == 'aarch64' else 60, 0)`], {
   } finally { child.kill('SIGKILL') }
   await ended
   assert.equal(started(child.pid), null)
+})
+
+test('cannot hold the signer up with its output left on the proxy', { skip, timeout: 20_000 }, async () => {
+  const { failed } = await inside(`
+    import { spawnSync } from 'node:child_process'
+    spawnSync('python3', ['-c', ${JSON.stringify(`
+import array, socket
+s = socket.socket(socket.AF_UNIX)
+s.connect('/apart/proxy')
+s.sendall(b'CONNECT example.com:443 HTTP/1.1\\r\\n\\r\\n')
+s.recv(100)
+s.setblocking(False)
+try:
+    while True: s.sendmsg([b'x' * 1000], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [1, 2]))])
+except OSError: pass`)}], { stdio: 'inherit' })`)
+  assert.equal(failed, null)
 })

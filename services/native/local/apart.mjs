@@ -205,7 +205,9 @@ export async function runApart(args, { box, checkout, line, say, signal }) {
       signal.removeEventListener('abort', stop)
       if (first) await endAll(first.pid, first.born)
     }
-    // No one is left to write, so this ends, and no line comes after the owner is asked.
+    // No one is left to write, so this ends, and no line comes after the owner is asked. The proxy goes first: the
+    // export could have left copies of its output's descriptors unread on that socket, which would hold the pipes open.
+    closeProxy()
     await printed
     if (signal.aborted) throw new Error('stopped')
     if (code !== 0) throw new Error(`the export failed (${code})`)
