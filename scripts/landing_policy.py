@@ -53,6 +53,7 @@ SCRIPT_USERS = {
     '.github/workflows/site.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/test-proof.yml': {'wire'},  # Wire lints workflow syntax; the proof runs only in Actions on proof/** pushes and dispatches, never in a landing.
     '.github/workflows/testflight.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2067), never a landing.
+    '.github/workflows/updates.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2106), never a landing.
     '.github/workflows/web.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/actionlint.sh': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
     'scripts/actionlint/queue.patch': {'wire'},  # workflow_checks adds actionlint to wire for workflow edits; actionlint.sh builds with queue.patch.
