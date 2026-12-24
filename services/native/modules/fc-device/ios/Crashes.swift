@@ -27,13 +27,21 @@ final class Crashes: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
 
   func didReceive(_ payloads: [MXDiagnosticPayload]) {
     let own = Bundle.main.executableURL?.lastPathComponent ?? ""
-    let read = payloads.flatMap { $0.crashDiagnostics ?? [] }.compactMap { CrashSignature.read(diagnostic: $0.jsonRepresentation(), ownBinary: own) }
+    let read = payloads.flatMap { $0.crashDiagnostics ?? [] }.compactMap {
+      CrashSignature.read(diagnostic: $0.jsonRepresentation(), exceptionName: Self.exceptionName($0), ownBinary: own)
+    }
     guard !read.isEmpty else { return }
     lock.lock()
     save(Array((all() + read).suffix(Self.limit)))
     let heard = self.heard
     lock.unlock()
     heard()
+  }
+
+  /// The Objective-C exception's name and nothing else of it. iOS 16's MetricKit has none.
+  private static func exceptionName(_ crash: MXCrashDiagnostic) -> String? {
+    guard #available(iOS 17.0, macOS 14.0, *) else { return nil }
+    return crash.exceptionReason?.exceptionName
   }
 
   /// Every one kept, oldest first, as JSON.

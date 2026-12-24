@@ -65,6 +65,10 @@ window keeps one filled button: [wide](shots/board-1280-light.png).
 - The Swift reader ran under Swift 6.0.3 on Linux against a made-up MetricKit
   crash with a marker in every private field; none got through. The MetricKit
   subscriber was only type-checked, against stand-in declarations.
+- An Objective-C exception's name comes from MetricKit's own property
+  (`exceptionReason.exceptionName`, iOS 17 and later), not from the crash's JSON.
+  Apple doesn't document the JSON's keys: a real one is reported to use
+  `objectiveCexceptionReason`, which an earlier version of this read wrongly.
 - `scripts/failed-screen-shots.mjs` breaks the Board, the orchestrator and the
   app in Chromium, in light and dark, and checks that a window beside the docked
   orchestrator has one filled button at 768, 1024 and 1280 px.
@@ -78,7 +82,8 @@ over-the-air update. Then:
 
 1. Make the app crash, open it again and connect. iOS may take a day to report a
    crash. Account should list it as sent, with its ticket.
-2. Check that a JavaScript error shows real offsets in its ticket, not `0`.
+2. Crash it with an Objective-C exception and check that the ticket names it.
+3. Check that a JavaScript error shows real offsets in its ticket, not `0`.
 
 ## The second ticket, drafted
 

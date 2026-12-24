@@ -175,7 +175,7 @@
     "pid": 4242,
     "lowPowerModeEnabled": false,
     "isTestFlightApp": false,
-    "exceptionReason": {
+    "objectiveCexceptionReason": {
       "composedMessage": "SENTINEL-COMPOSED-MESSAGE: what the user typed",
       "formatString": "SENTINEL-FORMAT %@",
       "arguments": [

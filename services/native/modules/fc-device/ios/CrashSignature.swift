@@ -8,7 +8,9 @@ import Foundation
 /// the exception's composed message and its format arguments, which can hold
 /// anything the app was handling, every thread's call tree, the termination
 /// reason, memory region details, the device and region. This reads a short
-/// list of fields by name and nothing else:
+/// list of fields by name and nothing else, and is handed the exception's name
+/// apart, from MetricKit's own property (Crashes.swift): Apple doesn't document
+/// the JSON's keys, and that object's differ from the property's.
 ///
 /// - the Mach exception type and code, and the signal;
 /// - an Objective-C exception's class name (`NSInvalidArgumentException`),
@@ -58,8 +60,9 @@ struct CrashSignature: Codable, Equatable {
   static let deepest = 128
 
   /// The signature in one diagnostic's JSON, or nil when it has no call stack
-  /// to sign. `ownBinary` is the app's executable's file name.
-  static func read(diagnostic json: Data, ownBinary: String) -> CrashSignature? {
+  /// to sign. `exceptionName` is the Objective-C exception's name as MetricKit
+  /// gives it, if one ended the app. `ownBinary` is the app's executable's file name.
+  static func read(diagnostic json: Data, exceptionName: String?, ownBinary: String) -> CrashSignature? {
     guard let root = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else { return nil }
     let meta = root["diagnosticMetaData"] as? [String: Any] ?? [:]
     let tree = root["callStackTree"] as? [String: Any] ?? [:]
@@ -80,12 +83,11 @@ struct CrashSignature: Codable, Equatable {
     var frames = Array(walked.prefix(topFrames))
     if !frames.contains(where: \.own), let own = walked.first(where: \.own) { frames.append(own) }
 
-    let reason = meta["exceptionReason"] as? [String: Any]
     return CrashSignature(
       exceptionType: number(meta["exceptionType"]).map { Int($0) },
       exceptionCode: number(meta["exceptionCode"]),
       signal: number(meta["signal"]).map { Int($0) },
-      exceptionName: className(reason?["exceptionName"] as? String),
+      exceptionName: className(exceptionName),
       frames: frames,
       appVersion: clipped(meta["appVersion"] as? String ?? "", 64),
       appBuild: clipped(meta["appBuildVersion"] as? String ?? "", 64),

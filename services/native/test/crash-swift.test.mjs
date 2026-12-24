@@ -24,17 +24,18 @@ test('MetricKit\'s crash is read down to its signature, and nothing else of it i
   try {
     const check = join(scratch, 'check')
     execFileSync(swiftc, ['-o', check, join(app, 'modules/fc-device/ios/CrashSignature.swift'), join(app, 'test/crash-check/main.swift')], { stdio: 'inherit' })
-    const read = diagnostic => JSON.parse(execFileSync(check, { input: JSON.stringify(diagnostic), encoding: 'utf8' }))
+    const read = (diagnostic, ...name) => JSON.parse(execFileSync(check, name, { input: JSON.stringify(diagnostic), encoding: 'utf8' }))
 
     const crash = fixture('metrickit-crash.json')
     const signature = fixture('signature.json')
     for (const frame of signature.frames) delete frame.symbol
-    const kept = read(crash)
+    const kept = read(crash, crash.diagnosticMetaData.objectiveCexceptionReason.exceptionName)
     assert.deepEqual(kept, signature)
     assert.doesNotMatch(JSON.stringify(kept), /SENTINEL/)
     assert.deepEqual(crashReport(kept), signature, 'the app\'s JavaScript takes it whole')
 
-    const named = exceptionName => read({ ...crash, diagnosticMetaData: { ...crash.diagnosticMetaData, exceptionReason: { exceptionName } } }).exception_name
+    const named = name => read(crash, name).exception_name
+    assert.equal(read(crash).exception_name, '', 'a crash with no exception')
     assert.equal(named('NSRangeException: SENTINEL'), '', 'a message for a name')
     assert.equal(named('RCTFatalException: Unhandled JS Exception: SENTINEL'), 'RCTFatalException', 'React Native puts the error\'s message in the name')
     assert.equal(read({}), null)
