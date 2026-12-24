@@ -318,13 +318,26 @@ fn the_runners_answer_is_read_and_said_in_words() {
     assert_eq!(kept_answer("bash: farcooler: command not found"), None);
 }
 
+/// The shells to run a command sent over ssh through, as a host's login shell would: `sh`, and fish where it's
+/// installed (CI installs it).
+fn login_shells() -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let fish = std::env::split_paths(&path).map(|dir| dir.join("fish")).find(|fish| fish.is_file());
+    if fish.is_none() { eprintln!("fish isn't installed, so only sh was tried"); }
+    std::iter::once(PathBuf::from("/bin/sh")).chain(fish).collect()
+}
+
 /// ov-1701: an install starts the service, so a host whose runner is retired or being moved onto is refused.
 #[test]
 fn an_install_finds_a_retired_or_moving_runner() {
+    for shell in login_shells() { finds_a_retired_or_moving_runner(&shell); }
+}
+
+fn finds_a_retired_or_moving_runner(shell: &Path) {
     use farcooler_daemon_contracts::{paths, start_hold::StartHold};
     let home = tempfile::tempdir().unwrap();
     let ask = |data: Option<&Path>| {
-        let mut sh = std::process::Command::new("/bin/sh");
+        let mut sh = std::process::Command::new(shell);
         sh.args(["-c", &hold_probe()]).env("HOME", home.path()).env_remove("XDG_DATA_HOME");
         if let Some(data) = data { sh.env("XDG_DATA_HOME", data); }
         let out = sh.output().unwrap();
@@ -350,6 +363,10 @@ fn an_install_finds_a_retired_or_moving_runner() {
 /// disabled job, so an install turns it on first.
 #[test]
 fn an_install_on_a_mac_turns_a_retired_runners_job_back_on_before_loading_it() {
+    for shell in login_shells() { turns_a_retired_runners_job_back_on(&shell); }
+}
+
+fn turns_a_retired_runners_job_back_on(shell: &Path) {
     use std::os::unix::fs::PermissionsExt as _;
     // A launchctl that has com.test turned off, and has only the domains named in $DOMAINS.
     let dir = tempfile::tempdir().unwrap();
@@ -364,7 +381,7 @@ esac
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let load = |domains: &str| {
         let _ = std::fs::remove_file(dir.path().join("on"));
-        let out = std::process::Command::new("/bin/sh").args(["-c", &launchd_load("com.test")]).env("HOME", dir.path())
+        let out = std::process::Command::new(shell).args(["-c", &launchd_load("com.test")]).env("HOME", dir.path())
             .env("DOMAINS", domains).env("PATH", format!("{}:/usr/bin:/bin", dir.path().display())).output().unwrap();
         assert!(out.status.success(), "{out:?}");
         (String::from_utf8(out.stdout).unwrap(), dir.path().join("on").exists())

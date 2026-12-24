@@ -305,11 +305,19 @@ pub async fn install(target: &str, from: Option<&Path>) -> Fallible {
 fn hold_probe() -> String {
     let app = farcooler_daemon_contracts::paths::app_name(farcooler_protocol::CHANNEL);
     let marks = [StartHold::Retired, StartHold::Moving].map(StartHold::file).join(" ");
-    format!(
+    in_sh(&format!(
         "for d in \"${{XDG_DATA_HOME:-$HOME/.local/share}}/{}\" \"$HOME/Library/Application Support/com.farcooler.{app}\"; do \
          for m in {marks}; do if [ -e \"$d/$m\" ]; then echo \"$m\"; fi; done; done",
         app.to_lowercase()
-    )
+    ))
+}
+
+/// `script`, run by `/bin/sh` on the host. ssh hands a command to the account's login shell, and fish can't read
+/// `for … do`, `if … then` or `x=…`. Between single quotes every shell reads the script as it stands, as long as it
+/// holds neither a single quote nor a backslash, which fish and POSIX shells read differently there.
+fn in_sh(script: &str) -> String {
+    assert!(!script.contains(['\'', '\\']), "no quoting that every shell reads the same: {script}");
+    format!("/bin/sh -c '{script}'")
 }
 
 fn hold_in(said: &str) -> Option<StartHold> {
@@ -522,12 +530,12 @@ async fn register_service(target: &str, wanted: Persistence) -> Result<Persisten
 /// that after the retired runner's data and mark are deleted: a job still off is refused now and at every login
 /// (ov-1701). Either domain is enough to turn it on, since the login session's may not exist.
 fn launchd_load(label: &str) -> String {
-    format!(
+    in_sh(&format!(
         "u=$(id -u); launchctl enable gui/$u/{label} 2>&1; on=$?; \
          if launchctl enable user/$u/{label} 2>&1 || [ $on -eq 0 ]; then \
          launchctl bootstrap gui/$u ~/Library/LaunchAgents/{label}.plist 2>&1 || echo FARCOOLER_BOOTSTRAP_FAILED; \
          else echo FARCOOLER_ENABLE_FAILED; fi"
-    )
+    ))
 }
 
 /// Where the Linux `farcooler`/`farcoolerd` this executable would upload live.
