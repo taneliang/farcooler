@@ -9,7 +9,7 @@
 
 import { useHeaderHeight } from '@react-navigation/elements'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { KeyboardAvoidingView, StyleSheet } from 'react-native'
+import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -64,7 +64,9 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   latest.current = props
   const onTab = useCallback((tab: string | null, agent?: string) => latest.current.onTab(tab, agent), [])
   const t = useTheme()
-  const offset = useHeaderHeight()
+  // On iOS the page starts under the header (header.tsx), so where it is on the screen counts the header already.
+  const header = useHeaderHeight()
+  const offset = Platform.OS === 'ios' ? 0 : header
   // Its questions are Needs you's, which may not be on the stack, and its agent the pane's list's, which a phone hides.
   useTopic({ kind: 'needs' })
   useTopic({ kind: 'agents', workspace: props.workspace })

@@ -4,11 +4,12 @@
 /// it, so the list has no keyboard row.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { FlatList, Pressable, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { BoardLine } from '@farcooler/glacier-core/select/board'
 import type { BoardKit, BoardListProps } from '../shared/Board'
-import { useTheme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, useTheme } from '../shared/theme'
 import { FIRST_ROWS, viewsFor } from './list-window'
 import { Glyph, Loading } from './needs-kit'
 
@@ -55,13 +56,13 @@ function List(props: BoardListProps): ReactNode {
 function Tabs({ label, items, value, onChange }: ComponentProps<BoardKit['Tabs']>): ReactNode {
   const t = useTheme()
   return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.tabs, { backgroundColor: t.bgCard }]}>
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.tabs, { borderRadius: t.radius.control, backgroundColor: t.fill }]}>
       {items.map(item => {
         const on = item.id === value
         return (
           <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => onChange(item.id)} accessibilityRole="tab" aria-selected={on}
-            hitSlop={{ top: 6, bottom: 6 }} style={({ pressed }) => [styles.tab, (on || pressed) && { backgroundColor: t.bgSelected }]}>
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={[styles.tabText, { color: on ? t.text : t.textMuted }]}>{item.label}</Text>
+            hitSlop={{ top: 6, bottom: 6 }} style={({ pressed }) => [styles.tab, { borderRadius: t.radius.control }, (on || pressed) && { backgroundColor: on ? t.segment : t.bgPressed }]}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={[t.type.detail, { color: on ? t.text : t.textMuted }]}>{item.label}</Text>
           </Pressable>
         )
       })}
@@ -78,7 +79,6 @@ export const boardKit: BoardKit = {
 const styles = StyleSheet.create({
   list: { flex: 1 },
   over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1 },
-  tabs: { flexDirection: 'row', gap: 2, padding: 2, borderRadius: 10 },
-  tab: { flex: 1, minHeight: 36, paddingHorizontal: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  tabText: { fontSize: 14, fontWeight: '500' },
+  tabs: { flexDirection: 'row', gap: space['0'], padding: space['0'] },
+  tab: { flex: 1, minHeight: 36, paddingHorizontal: space['2'], alignItems: 'center', justifyContent: 'center' },
 })

@@ -1,0 +1,33 @@
+{
+  "//": "What the system's own colors come to, for what runs with no phone: test/system-look.test.mjs, and the web export's screenshots (theme.web.ts). A phone never reads this: the app asks the system by name. ios: UIKit's as published for iOS 26, in light and dark, and the grounds that change with Increase Contrast; the light neutrals are checked against React Native's copy. No published list was found for what the fills become with Increase Contrast. android: Material 3's baseline palette, which a phone before Android 12 has.",
+  "ios": {
+    "light": {
+      "systemGroupedBackground": "#F2F2F7", "secondarySystemBackground": "#F2F2F7", "secondarySystemGroupedBackground": "#FFFFFF", "tertiarySystemBackground": "#FFFFFF",
+      "systemFill": "#78788033", "secondarySystemFill": "#78788028", "tertiarySystemFill": "#7676801E",
+      "label": "#000000", "secondaryLabel": "#3C3C4399", "placeholderText": "#3C3C434C", "separator": "#3C3C4349", "opaqueSeparator": "#C6C6C8", "systemGray": "#8E8E93",
+      "systemRed": "#FF383C", "systemOrange": "#FF8D28", "systemGreen": "#34C759"
+    },
+    "dark": {
+      "systemGroupedBackground": "#000000", "secondarySystemBackground": "#1C1C1E", "secondarySystemGroupedBackground": "#1C1C1E", "tertiarySystemBackground": "#2C2C2E",
+      "systemFill": "#7878805C", "secondarySystemFill": "#78788052", "tertiarySystemFill": "#7676803D",
+      "label": "#FFFFFF", "secondaryLabel": "#EBEBF599", "placeholderText": "#EBEBF54C", "separator": "#54545899", "opaqueSeparator": "#38383A", "systemGray": "#8E8E93",
+      "systemRed": "#FF4245", "systemOrange": "#FF9230", "systemGreen": "#30D158"
+    },
+    "lightContrast": {
+      "systemGroupedBackground": "#EBEBF0", "secondarySystemBackground": "#EBEBF0", "secondarySystemGroupedBackground": "#FFFFFF", "tertiarySystemBackground": "#FFFFFF"
+    },
+    "darkContrast": {
+      "systemGroupedBackground": "#000000", "secondarySystemBackground": "#242426", "secondarySystemGroupedBackground": "#242426", "tertiarySystemBackground": "#363638"
+    }
+  },
+  "android": {
+    "light": {
+      "surface": "#FEF7FFFF", "surfaceContainer": "#F3EDF7FF", "surfaceContainerHigh": "#ECE6F0FF", "surfaceContainerHighest": "#E6E0E9FF", "secondaryContainer": "#E8DEF8FF",
+      "outlineVariant": "#CAC4D0FF", "outline": "#79747EFF", "onSurface": "#1D1B20FF", "onSurfaceVariant": "#49454FFF", "error": "#B3261EFF", "scrim": "#000000FF"
+    },
+    "dark": {
+      "surface": "#141218FF", "surfaceContainer": "#211F26FF", "surfaceContainerHigh": "#2B2930FF", "surfaceContainerHighest": "#36343BFF", "secondaryContainer": "#4A4458FF",
+      "outlineVariant": "#49454FFF", "outline": "#938F99FF", "onSurface": "#E6E0E9FF", "onSurfaceVariant": "#CAC4D0FF", "error": "#F2B8B5FF", "scrim": "#000000FF"
+    }
+  }
+}

@@ -2,12 +2,13 @@
 /// files come from (attaching.tsx, ov-2112). What opens it is the caller's.
 
 import { useRef, type ReactNode } from 'react'
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Icon } from '../icons/Icon'
 import type { IconName } from '../shared/icons'
-import { useTheme, type Theme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, useTheme, type Theme } from '../shared/theme'
 
 export type SheetEntry = { separator: true; id: string } | { separator?: false; id: string; label: string; icon?: IconName; danger?: boolean }
 
@@ -50,9 +51,9 @@ const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme
 const make = (t: Theme) => StyleSheet.create({
   pressed: { backgroundColor: t.bgPressed },
   scrim: { ...StyleSheet.absoluteFill as object, backgroundColor: t.scrim },
-  sheet: { position: 'absolute', bottom: 0, maxWidth: 560, marginHorizontal: 'auto', paddingTop: 12, paddingHorizontal: 8, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: t.bgRaised },
-  entry: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, borderRadius: 10 },
-  entryText: { flexShrink: 1, color: t.text, fontSize: 17 },
+  sheet: { position: 'absolute', bottom: 0, maxWidth: 560, marginHorizontal: 'auto', paddingTop: space['3'], paddingHorizontal: space['2'], borderTopLeftRadius: t.radius.sheet, borderTopRightRadius: t.radius.sheet, backgroundColor: t.bgRaised },
+  entry: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'], borderRadius: t.radius.control },
+  entryText: { ...t.type.body, flexShrink: 1, color: t.text },
   danger: { color: t.dangerText },
-  rule: { height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 16, backgroundColor: t.border },
+  rule: { height: StyleSheet.hairlineWidth, marginVertical: space['1'], marginHorizontal: space['4'], backgroundColor: t.border },
 })

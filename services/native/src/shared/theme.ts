@@ -1,110 +1,79 @@
-// Written by scripts/native-theme.mjs (services/web) from
-// services/web/src/client/tokens.css. Don't edit: change tokens.css and run
-// node scripts/native-theme.mjs in services/web. token-lint and the native workflow fail on a stale one.
+/// The look of the shared screens in the app (ov-1962, ov-2089): each system's
+/// own neutrals, type, corners and edge, with our accent, amber, green, diffs
+/// and spacing (tokens.ts, written from the web's tokens.css).
+///
+///   theme.ios.ts       UIKit's colors and text styles
+///   theme.android.ts   Material 3's: the wallpaper's palette, and its type scale
+///   theme.web.ts       the app's web export, for screenshots with no phone
+///   theme.ts           this one, the web client's
+///
+/// The web client draws these screens by its own stylesheets (look.ts), so
+/// here every value is the token itself or nothing: tokens.css keeps the web.
 
-import { useColorScheme } from 'react-native'
+import type { ColorValue } from 'react-native'
 
-const light = {
-  bgApp: '#EDEFF2',
-  bgPanel: '#FFFFFF',
-  bgRaised: '#FFFFFF',
-  bgCard: '#F4F5F7',
-  bgHover: 'rgba(16, 24, 36, 0.045)',
-  bgSelected: 'rgba(16, 24, 36, 0.07)',
-  bgPressed: 'rgba(16, 24, 36, 0.1)',
-  border: '#E5E7EB',
-  borderStrong: '#D3D7DC',
-  controlEdge: '#818893',
-  text: '#15181C',
-  textMuted: '#545B65',
-  textFaint: '#5A616B',
-  accent: '#0E7480',
-  accentHover: '#0A5F69',
-  accentPressed: '#084E56',
-  accentText: '#0B6A75',
-  accentSoft: 'rgba(14, 116, 128, 0.16)',
-  onAccent: '#FFFFFF',
-  ok: '#23895A',
-  okText: '#18703F',
-  okSoft: 'rgba(35, 137, 90, 0.12)',
-  warn: '#C47D12',
-  danger: '#C93A2F',
-  dangerText: '#B02F25',
-  dangerSoft: 'rgba(201, 58, 47, 0.1)',
-  onStatus: '#FFFFFF',
-  focus: '#0E7480',
-  scrim: 'rgba(15, 20, 30, 0.24)',
-  terminal: '#151b1c',
-  terminalText: '#e1e9e3',
-  terminalPositive: '#98dfb0',
-  qrLight: '#FFFFFF',
-  mediaBg: '#000000',
-}
-const dark: typeof light = {
-  bgApp: '#0E1012',
-  bgPanel: '#16181B',
-  bgRaised: '#1F2226',
-  bgCard: '#1D2024',
-  bgHover: 'rgba(230, 236, 245, 0.05)',
-  bgSelected: 'rgba(230, 236, 245, 0.08)',
-  bgPressed: 'rgba(230, 236, 245, 0.11)',
-  border: '#24272B',
-  borderStrong: '#30343A',
-  controlEdge: '#646C78',
-  text: '#E5E7EA',
-  textMuted: '#A2A8B0',
-  textFaint: '#8F959E',
-  accent: '#3DB0B9',
-  accentHover: '#5AC2CA',
-  accentPressed: '#78D0D7',
-  accentText: '#5AC2CA',
-  accentSoft: 'rgba(61, 176, 185, 0.24)',
-  onAccent: '#04282B',
-  ok: '#3DBE7C',
-  okText: '#62D497',
-  okSoft: 'rgba(61, 190, 124, 0.14)',
-  warn: '#E0A23F',
-  danger: '#EE7A6D',
-  dangerText: '#F49286',
-  dangerSoft: 'rgba(238, 122, 109, 0.14)',
-  onStatus: '#0E1012',
-  focus: '#5AC2CA',
-  scrim: 'rgba(0, 0, 0, 0.5)',
-  terminal: '#151b1c',
-  terminalText: '#e1e9e3',
-  terminalPositive: '#98dfb0',
-  qrLight: '#FFFFFF',
-  mediaBg: '#000000',
+import type { Neutral } from './system-colors'
+import { space } from './tokens'
+
+export { space } from './tokens'
+
+/// A text style: a part of a `StyleSheet` entry, with the size, the line and the weight.
+export interface Type { fontSize: number; lineHeight: number; fontWeight?: '400' | '500' | '600' | '700'; fontFamily?: string }
+
+export interface Theme extends Record<Neutral, ColorValue> {
+  accent: ColorValue
+  accentPressed: ColorValue
+  /// The accent as words, and as a chosen thing's soft fill.
+  accentText: ColorValue
+  accentSoft: ColorValue
+  onAccent: ColorValue
+  /// Asks, and is done; `okText` is the second as a mark among words.
+  warn: ColorValue
+  ok: ColorValue
+  okText: ColorValue
+  diffAdd: ColorValue
+  diffDel: ColorValue
+  scrim: ColorValue
+  type: {
+    /// A page's own title; the words in a header bar; a section's or card's.
+    title: Type
+    bar: Type
+    heading: Type
+    /// What is read and a row's title; the words beside or under it; a time, an id, a count.
+    body: Type
+    detail: Type
+    meta: Type
+    /// The head over a group of rows, a tab's name, and a button's.
+    group: Type
+    small: Type
+    button: Type
+    mono: Type
+    monoSmall: Type
+  }
+  radius: {
+    /// A button, whose ends are round; a card or group; a sheet or dialog.
+    control: number
+    group: number
+    sheet: number
+    /// A text field, the message box, a person's words, and code.
+    field: number
+    box: number
+    bubble: number
+    code: number
+  }
+  /// The least a finger is given, and how far a page's content is from its sides.
+  touch: number
+  edge: number
 }
 
-export type Theme = typeof light
-export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light)
-
-/// Spacing, radius and type sizes, in density-independent pixels.
-export const space = {
-  '0': 2,
-  '1': 4,
-  '2': 8,
-  '3': 12,
-  '4': 16,
-  '5': 20,
-  '6': 24,
-  '8': 32,
-  '10': 40,
-  '12': 48,
-} as const
-export const radius = {
-  sm: 4,
-  md: 6,
-  lg: 8,
-  xl: 12,
-  pill: 999,
-} as const
-export const fontSize = {
-  sm: 12,
-  body: 13,
-  lg: 15,
-  xl: 20,
-  mono: 12,
-  code: 20,
-} as const
+const none = ''
+const plain: Type = { fontSize: 0, lineHeight: 0 }
+const web: Theme = {
+  bgPanel: none, bgRaised: none, bgCard: none, fill: none, segment: none, bgSelected: none, bgPressed: none, border: none, borderStrong: none, controlEdge: none,
+  text: none, textMuted: none, textFaint: none, placeholder: none, danger: none, dangerText: none,
+  accent: none, accentPressed: none, accentText: none, accentSoft: none, onAccent: none, warn: none, ok: none, okText: none, diffAdd: none, diffDel: none, scrim: none,
+  type: { title: plain, bar: plain, heading: plain, body: plain, detail: plain, meta: plain, group: plain, small: plain, button: plain, mono: plain, monoSmall: plain },
+  radius: { control: 0, group: 0, sheet: 0, field: 0, box: 0, bubble: 0, code: 0 },
+  touch: 0, edge: space['4'],
+}
+export const useTheme = (): Theme => web

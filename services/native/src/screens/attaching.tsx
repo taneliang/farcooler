@@ -4,14 +4,15 @@
 /// (sync/attach.ts), so the limits and their words are the web's.
 
 import { useState, type ReactNode } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 
 import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
 import { useGlacier } from '@farcooler/glacier-core/select/hooks'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { MOST } from '@farcooler/glacier-core/sync/attach'
 import { Icon } from '../icons/Icon'
-import { useTheme, type Theme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, useTheme, type Theme } from '../shared/theme'
 import { pickFiles, pickPhotos, type Picked } from './pick'
 import { Sheet } from './sheet'
 
@@ -68,11 +69,11 @@ const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme
 
 const make = (t: Theme) => StyleSheet.create({
   // Three rows and a part of a fourth, so more is seen to be there.
-  list: { flexGrow: 0, flexShrink: 0, maxHeight: 170 },
-  files: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 12, paddingTop: 10 },
-  file: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: 44, paddingLeft: 12, borderRadius: 10, backgroundColor: t.bgCard },
-  name: { flexShrink: 1, color: t.text, fontSize: 14 },
-  button: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  list: { flexGrow: 0, flexShrink: 0, maxHeight: 3.25 * t.touch + 4 * space['2'] },
+  files: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingHorizontal: t.edge, paddingTop: space['2'] },
+  file: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: t.touch, paddingLeft: space['3'], borderRadius: t.radius.code, backgroundColor: t.bgCard },
+  name: { ...t.type.detail, flexShrink: 1, color: t.text },
+  button: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, alignItems: 'center', justifyContent: 'center' },
   plus: { color: t.text, fontSize: 20 },
   off: { opacity: 0.45 },
   pressed: { backgroundColor: t.bgPressed },

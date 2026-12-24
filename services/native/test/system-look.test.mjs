@@ -1,0 +1,150 @@
+// The app's look is each system's own (ov-2089). Our accent is ours, so this
+// holds it to every one of their grounds: iOS's as published
+// (src/shared/system-values.json), and Material's at the tones its palette is
+// made of, so whatever the wallpaper is. With it: that the shared tokens bring
+// the app no neutral, that its header has no color of ours, and that iOS's text
+// has a style of iOS's at every size. What a phone draws is for a phone to show
+// (reports/ov-2089).
+
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+
+import { ANDROID, contrast, GROUNDS, IOS, IOS_STATES, moreContrast } from '../src/shared/system-colors.ts'
+import { apple } from '../src/shared/theme-apple.ts'
+import { material } from '../src/shared/theme-material.ts'
+import * as tokens from '../src/shared/tokens.ts'
+
+const app = resolve(import.meta.dirname, '..')
+const read = file => readFileSync(join(app, file), 'utf8')
+const values = JSON.parse(read('src/shared/system-values.json'))
+
+const hex = parts => `#${parts.map(c => Math.round(c).toString(16).padStart(2, '0')).join('')}`
+const parts = color => color.startsWith('#')
+  ? [1, 3, 5, 7].map(at => parseInt(color.slice(at, at + 2) || 'ff', 16)).map((c, i) => i === 3 ? c / 255 : c)
+  : color.match(/[\d.]+/g).map(Number)
+/// `color` as it looks over an opaque one.
+const over = (color, under) => {
+  const [r, g, b, a = 1] = parts(color), below = parts(under)
+  return hex([r, g, b].map((c, i) => c * a + below[i] * (1 - a)))
+}
+/// The gray of a Material tone (CIE L*): a tone's contrast is the same in every hue.
+const tone = t => {
+  const y = t > 8 ? ((t + 16) / 116) ** 3 : t / 903.3
+  return hex(Array(3).fill(255 * (y <= 0.0031308 ? 12.92 * y : 1.055 * y ** (1 / 2.4) - 0.055)))
+}
+
+/// The accent as words and under its own soft fill, a filled button's words and the button itself, on one ground.
+function holds(where, ground, { accent, accentText, accentSoft, onAccent, accentPressed }, text = 4.5) {
+  const at = (what, color, on, least) => {
+    const got = contrast(color, on)
+    assert.ok(got >= least, `${what} on ${where}: ${got.toFixed(2)}:1, under ${least}:1`)
+    return got
+  }
+  return {
+    words: at('accent words', accentText, ground, text),
+    soft: at('accent words over the soft fill', accentText, over(accentSoft, ground), 3),
+    fill: at('an accent fill', accent, ground, 3),
+    button: Math.min(at('a button\'s words', onAccent, accent, 4.5), at('a pressed button\'s words', onAccent, accentPressed, 4.5)),
+  }
+}
+const strong = ours => ({ ...ours, accent: ours.accentPressed, accentText: ours.accentPressed })
+const least = {}
+const keep = (name, got) => { for (const [k, v] of Object.entries(got)) (least[name] ??= {})[k] = Math.min(least[name][k] ?? 99, v) }
+
+for (const scheme of ['light', 'dark']) {
+  test(`our accent reads on every iOS ground, ${scheme}`, () => {
+    for (const more of [false, true]) {
+      const system = { ...values.ios[scheme], ...(more ? values.ios[`${scheme}Contrast`] : {}) }
+      const ours = more ? strong(tokens[scheme]) : tokens[scheme]
+      const opaque = ['bgPanel', 'bgRaised', 'bgCard']
+      for (const part of GROUNDS) {
+        const color = system[IOS[part]]
+        assert.ok(color, `${IOS[part]} has no value for ${scheme}`)
+        // A fill is see-through: it is held on each ground it is drawn on.
+        for (const under of opaque.includes(part) ? [null] : opaque) {
+          const ground = under ? over(color, system[IOS[under]]) : color
+          // More contrast is 7:1 on a page, a sheet or a card, and still 4.5:1 on a fill over one.
+          keep(`iOS ${scheme}${more ? ', increased contrast' : ''}`, holds(`${part}${under ? ` over ${under}` : ''}, ${scheme}${more ? ', increased contrast' : ''}`, ground, ours, more && !under ? 7 : 4.5))
+        }
+      }
+    }
+  })
+
+  test(`our accent reads on every Android ground, whatever the wallpaper, ${scheme}`, () => {
+    // The tones Material makes each ground of, in light and dark.
+    const tones = {
+      surface: [98, 6], surfaceContainer: [94, 12], surfaceContainerHigh: [92, 17], surfaceContainerHighest: [90, 22],
+    }
+    for (const part of GROUNDS) {
+      const t = tones[ANDROID[part]]
+      assert.ok(t, `${ANDROID[part]}: its tone isn't known here`)
+      const ground = tone(t[scheme === 'light' ? 0 : 1])
+      keep(`Android ${scheme}`, holds(`${ANDROID[part]}, ${scheme}`, ground, tokens[scheme]))
+      keep(`Android ${scheme}, increased contrast`, holds(`${ANDROID[part]}, ${scheme}, increased contrast`, ground, strong(tokens[scheme]), t[0] === 90 ? 4.5 : 7))
+      // The baseline palette, which a phone before Android 12 has, is at those tones.
+      assert.ok(Math.abs(contrast(values.android[scheme][ANDROID[part]], '#000000') / contrast(ground, '#000000') - 1) < 0.04, `${ANDROID[part]} in ${scheme} isn't at its tone`)
+    }
+  })
+
+  test(`Material's own contrast setting is seen in its palette, ${scheme}`, () => {
+    const dark = scheme === 'dark'
+    // onSurfaceVariant's tone at the standard step, by Material's rule; and the least the next step gives.
+    const surface = tone(dark ? 6 : 98)
+    assert.equal(moreContrast({ surface, onSurfaceVariant: tone(dark ? 80 : 30) }, dark), false)
+    assert.equal(moreContrast(values.android[scheme], dark), false)
+    assert.equal(moreContrast({ surface, onSurfaceVariant: tone(dark ? 90 : 20) }, dark), true)
+    const plain = material(values.android[scheme], dark, false, false)
+    const asked = material(values.android[scheme], dark, true, false)
+    assert.equal(plain.accentText, tokens[scheme].accentText)
+    assert.equal(asked.accentText, tokens[scheme].accentPressed)
+    assert.equal(asked.accent, tokens[scheme].accentPressed)
+  })
+}
+
+test('the least each comes to, for the report', t => {
+  for (const [name, got] of Object.entries(least)) t.diagnostic(`${name}: ${Object.entries(got).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ')}`)
+})
+
+test('the light neutrals are UIKit\'s, by React Native\'s copy of them', () => {
+  const copy = read('node_modules/react-native/ReactCommon/react/renderer/graphics/platform/ios/react/renderer/graphics/RCTPlatformColorUtils.mm')
+  // systemGray and the hues are left out: iOS 26 has newer ones than the copy.
+  for (const name of new Set(Object.values(IOS).filter(n => n !== 'systemRed' && n !== 'systemGray'))) {
+    const at = copy.match(new RegExp(`@"${name}"[^}]*?0x([0-9A-Fa-f]{8})`))
+    assert.ok(at, `React Native has no ${name}`)
+    const want = values.ios.light[name].slice(1).padEnd(8, 'F')
+    assert.equal(`${at[1].slice(2)}${at[1].slice(0, 2)}`.toUpperCase(), want.toUpperCase(), name)
+  }
+  for (const name of [...Object.values(IOS), ...Object.values(IOS_STATES)]) for (const scheme of ['light', 'dark']) assert.ok(values.ios[scheme][name], `${name} in ${scheme}`)
+})
+
+test('the shared tokens bring the app our accent, amber, green, diffs and spacing, and nothing else', () => {
+  assert.deepEqual(Object.keys(tokens).sort(), ['dark', 'light', 'space'])
+  const ours = ['accent', 'accentPressed', 'accentSoft', 'accentText', 'amber', 'diffAdd', 'diffDel', 'green', 'greenText', 'onAccent']
+  assert.deepEqual(Object.keys(tokens.light).sort(), ours)
+  assert.deepEqual(Object.keys(tokens.dark).sort(), ours)
+})
+
+test('the header has no color of ours, and what scrolls goes under iOS\'s', () => {
+  const header = read('src/screens/header.tsx')
+  assert.match(header, /IOS \? \{ headerTransparent: true \}/)
+  const all = `${header}${read('src/App.tsx')}`
+  for (const set of ['headerStyle', 'headerTintColor', 'headerTitleStyle', 'headerBlurEffect']) assert.ok(!all.includes(set), `the header's ${set} is the system's`)
+  // A screen that goes under it is inset by it: each scroll view in those says so.
+  for (const file of ['src/App.tsx', 'src/screens/needs-kit.tsx', 'src/screens/landings-kit.tsx', 'src/screens/Account.tsx', 'src/screens/Updates.tsx', 'src/test-setup/Device.tsx']) {
+    assert.match(read(file), /contentInsetAdjustmentBehavior="automatic"/, file)
+  }
+})
+
+test('every size on iOS is a text style of iOS\'s, and the screens draw with the Text that says so', () => {
+  const ramp = new Set([...read('src/shared/text.ios.tsx').matchAll(/(\d+): '/g)].map(m => Number(m[1])))
+  for (const [name, type] of Object.entries(apple(true, 'x').type)) assert.ok(ramp.has(type.fontSize), `${name}: iOS has no style of ${type.fontSize}`)
+  for (const dir of ['src/shared', 'src/screens']) {
+    for (const file of readdirSync(join(app, dir)).filter(f => /\.tsx?$/.test(f) && !f.startsWith('text.'))) {
+      const from = read(join(dir, file)).match(/import \{([^}]*)\} from 'react-native'/)?.[1] ?? ''
+      assert.ok(!from.split(',').some(name => name.trim() === 'Text'), `${dir}/${file} draws with React Native's own Text`)
+      assert.ok(!/allowFontScaling=\{false\}/.test(read(join(dir, file))), `${dir}/${file} holds its text still`)
+    }
+  }
+})

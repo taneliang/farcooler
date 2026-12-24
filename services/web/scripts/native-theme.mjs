@@ -1,22 +1,27 @@
-// Writes services/native/src/shared/theme.ts: tokens.css's colors (light and dark) and
-// its spacing, radius and type sizes, for the native screens (ov-1962), so a
-// native screen and the web screen can't drift. token-lint.mjs and the native
-// workflow fail while the file is out of date.
+// Writes services/native/src/shared/tokens.ts: the part of tokens.css the app
+// takes (ov-1962, ov-2089). That is our accent, our amber and green, a diff's
+// two colors, light and dark, and the spacing. Every other color, the type and
+// the corners are each system's own (services/native/src/shared/theme.*.ts), so
+// nothing else is written. token-lint.mjs and the native workflow fail while
+// the file is out of date.
 //
 //   node scripts/native-theme.mjs [--check]        (in services/web)
 //
-// A color is a hex or `rgb(r g b / a)`; shadows, fonts, motion and widths stay
-// web's. Dark is light with the dark block laid over it, as the web does.
+// A color is a hex or `rgb(r g b / a)`.
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const TOKENS = 'src/client/tokens.css'
-export const OUT = '../native/src/shared/theme.ts'
+export const OUT = '../native/src/shared/tokens.ts'
+/// The colors the app takes, by the name it has for each.
+export const TAKEN = {
+  accent: '--accent', accentPressed: '--accent-pressed', accentText: '--accent-text', accentSoft: '--accent-soft', onAccent: '--on-accent',
+  amber: '--warn', green: '--ok', greenText: '--ok-text',
+  diffAdd: '--ok-text', diffDel: '--danger-text',
+}
 // Run from any folder: both paths are services/web's and its neighbor's.
 const here = path => fileURLToPath(new URL(`../${path}`, import.meta.url))
-
-const camel = name => name.replace(/^--/, '').replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase())
 
 const blocks = css => {
   const bare = css.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -41,39 +46,29 @@ export function themeSource(css) {
   const dark = all.find(b => b.selector === ':root[data-theme="dark"]')
   const plain = all.find(b => b.selector === ':root' && b.vars.has('--sp-1'))
   if (!light || !dark || !plain) throw new Error(`${TOKENS}: needs its :root blocks and [data-theme="dark"]`)
-  const colors = vars => new Map([...vars].map(([n, v]) => [n, color(v)]).filter(([, v]) => v))
-  const lightColors = colors(light.vars)
-  const darkColors = new Map([...lightColors, ...colors(dark.vars)])
-  const entries = map => [...map].map(([n, v]) => `  ${camel(n)}: '${v}',`).join('\n')
-  const numbers = prefix => [...plain.vars]
-    .filter(([n, v]) => n.startsWith(prefix) && /^\d+(\.\d+)?px$/.test(v))
-    .map(([n, v]) => `  ${camel(n.slice(prefix.length))}: ${parseFloat(v)},`).join('\n')
-  const key = text => text.replace(/^ {2}(\d\w*):/gm, "  '$1':")
+  const colors = vars => Object.entries(TAKEN).map(([name, token]) => {
+    const value = color(vars.get(token) ?? light.vars.get(token) ?? '')
+    if (!value) throw new Error(`${TOKENS}: ${token} is not a plain color, and the app takes it`)
+    return `  ${name}: '${value}',`
+  }).join('\n')
+  const space = [...plain.vars]
+    .filter(([n, v]) => n.startsWith('--sp-') && /^\d+(\.\d+)?px$/.test(v))
+    .map(([n, v]) => `  '${n.slice('--sp-'.length)}': ${parseFloat(v)},`).join('\n')
   return `// Written by scripts/native-theme.mjs (services/web) from
 // services/web/src/client/tokens.css. Don't edit: change tokens.css and run
 // node scripts/native-theme.mjs in services/web. token-lint and the native workflow fail on a stale one.
 
-import { useColorScheme } from 'react-native'
-
-const light = {
-${entries(lightColors)}
+/// What the app takes of the web's colors. The rest are the system's (theme.ios.ts, theme.android.ts).
+export const light = {
+${colors(light.vars)}
 }
-const dark: typeof light = {
-${entries(darkColors)}
+export const dark: typeof light = {
+${colors(dark.vars)}
 }
 
-export type Theme = typeof light
-export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light)
-
-/// Spacing, radius and type sizes, in density-independent pixels.
+/// Spacing, on a 4 px grid, in density-independent pixels.
 export const space = {
-${key(numbers('--sp-'))}
-} as const
-export const radius = {
-${key(numbers('--r-'))}
-} as const
-export const fontSize = {
-${key(numbers('--fs-'))}
+${space}
 } as const
 `
 }

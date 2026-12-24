@@ -11,7 +11,7 @@ export interface IconProps {
   of: IconName
   /// The style of the text beside it: its size, weight and color are the icon's, and its line height is the icon's box, so
   /// the two sit level.
-  like: Omit<Beside, 'color'> & { color?: ColorValue }
+  like: Beside
   /// Another color than the text's.
   color?: ColorValue
   /// The text's own `maxFontSizeMultiplier`: they grow together and stop together.

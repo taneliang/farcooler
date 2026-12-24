@@ -12,6 +12,8 @@
 /// `node scripts/sprite.mjs` in services/web. The core sends some of these
 /// names itself (a tool line's, a plan row's).
 
+import type { ColorValue } from 'react-native'
+
 export interface Sources { readonly web: string; readonly ios: string; readonly android: string }
 
 export const ICONS = {
@@ -61,7 +63,7 @@ export const ICONS = {
 export type IconName = keyof typeof ICONS
 
 /// The style of the text beside an icon, which the icon follows.
-export interface Beside { fontSize?: number; fontWeight?: string | number; lineHeight?: number; color?: string }
+export interface Beside { fontSize?: number; fontWeight?: string | number; lineHeight?: number; color?: ColorValue }
 
 /// Each screen's icon, in the navigation and everything else that names it. `home` is the orchestrator.
 export const SCREEN_ICONS = {

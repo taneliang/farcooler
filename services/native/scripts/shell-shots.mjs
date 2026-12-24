@@ -27,10 +27,11 @@
 //   place, asks before a repair, and is where the thread's landing line leads.
 //
 //   npx expo export --platform web --output-dir DIR
-//   node scripts/shell-shots.mjs DIR --out SHOTS [--only REGEX]
+//   node scripts/shell-shots.mjs DIR --out SHOTS [--only REGEX] [--look android]
 //
-// Not a device: the layout is react-native-web's flexbox and the text is
-// Chromium's. On a Simulator: scripts/ios-shell-shots.sh.
+// Not a device: the layout is react-native-web's flexbox, the text is
+// Chromium's, and the look is iOS's or, with --look android, Material's as
+// each is published (src/shared/theme.web.ts). On a Simulator: scripts/ios-shell-shots.sh.
 
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -43,7 +44,11 @@ const { chromium } = createRequire(new URL('../../web/package.json', import.meta
 const dir = resolve(process.argv[2])
 const out = resolve(process.argv[process.argv.indexOf('--out') + 1])
 const only = new RegExp(process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '')
+const look = process.argv.includes('--look') ? process.argv[process.argv.indexOf('--look') + 1] : 'ios'
 mkdirSync(out, { recursive: true })
+/// What the look says of itself: a chosen row's fill, a page's side, and a line of what is read.
+const values = JSON.parse(readFileSync(new URL('../src/shared/system-values.json', import.meta.url), 'utf8'))[look]
+const rgba = hex => { const [r, g, b, a] = [1, 3, 5, 7].map(at => parseInt(hex.slice(at, at + 2) || 'ff', 16)); return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${Math.round(a / 255 * 1000) / 1000})` }
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm', '.ttf': 'font/ttf' }
 const server = createServer((req, res) => {
@@ -61,6 +66,7 @@ const failures = []
 async function open(width, height, colorScheme = 'light', at = 'needs', before) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
   const page = await context.newPage()
+  await page.addInitScript(look => localStorage.setItem('fc.look', look), look)
   await before?.(page)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -87,19 +93,16 @@ const frame = page => page.evaluate(() => {
 
 /// Whether any of the navigation's words are cut off, or run out of their item. An icon is no word, and its font's line is taller than its picture.
 const cut = page => page.evaluate(() => [...document.querySelectorAll('[data-testid^="nav-"], [data-testid^="nav-"] *')].filter(n => n.dataset.testid || (!n.childElementCount && !n.closest('[aria-hidden]'))).some(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight + 1))
-/// Where the orchestrator's head ends, and whether the page's ends there too.
+/// The middle of the orchestrator's title, and whether the page's is level with it: neither head has a line of its own (ov-2089).
 const heads = page => page.evaluate(() => {
-  // The nearest line under the title: its own box's, or (the page's header) that of a background beside it.
-  const end = (box, title) => {
+  const middle = (box, title) => {
     const words = [...document.querySelectorAll(`[data-testid="${box}"] [role="heading"], [data-testid="${box}"] h1`)].find(n => n.textContent === title)
-    for (let n = words; n; n = n.parentElement) {
-      const lined = [n, ...n.querySelectorAll('*')].find(m => parseFloat(getComputedStyle(m).borderBottomWidth) > 0)
-      if (lined) return Math.round(lined.getBoundingClientRect().bottom)
-    }
-    return null
+    const at = words?.getBoundingClientRect()
+    return at ? at.top + at.height / 2 : null
   }
-  const bottom = end('g-pane', 'Orchestrator')
-  return { bottom, level: bottom !== null && end('g-page', 'Needs you') === bottom }
+  const pane = middle('g-pane', 'Orchestrator')
+  const own = middle('g-page', 'Needs you')
+  return { middle: pane && Math.round(pane), level: pane !== null && own !== null && Math.abs(pane - own) <= 1 }
 })
 
 /// Where each landing's glyph, words and menu start, and what is under an opened one's line: the gate card's fill is inset,
@@ -133,7 +136,8 @@ const fills = (list, all) => list.evaluate((node, all) => all.map(words => {
   while (n && getComputedStyle(n).backgroundColor === 'rgba(0, 0, 0, 0)') n = n.parentElement
   return n && getComputedStyle(n).backgroundColor
 }), all)
-const SELECTED = { light: 'rgba(16, 24, 36, 0.07)', dark: 'rgba(230, 236, 245, 0.08)' }
+const channels = color => color.match(/[\d.]+/g).map(Number)
+const SELECTED = scheme => channels(rgba(values[scheme][look === 'android' ? 'surfaceContainerHigh' : 'secondarySystemFill']))
 
 /// Landings from its tab, as the size draws it: the words of each kind of landing, none past the page's edge.
 const landings = async (page, width, colorScheme) => {
@@ -167,7 +171,7 @@ const landings = async (page, width, colorScheme) => {
   assert.equal(await columns(list, width), 4, 'a commit and its button under each of the two')
   // An opened row has the selected fill; the gate's card, opened too, is the one card.
   const [row1, gate] = await fills(list, [REASON, 'Rebase'])
-  assert.equal(row1, SELECTED[colorScheme])
+  assert.ok(channels(row1).every((c, i) => Math.abs(c - SELECTED(colorScheme)[i]) < 0.01), `an opened row's fill: ${row1}`)
   assert.notEqual(gate, row1, 'an opened row looks like the gate card')
   await page.screenshot({ path: join(out, `native-${width}-landings-opened-${colorScheme}.png`) })
 }
@@ -211,7 +215,7 @@ const sizes = async colorScheme => {
         if (side === 0) assert.ok(nav.y > height - 80, `the tabs are at the foot: ${JSON.stringify(nav)}`)
         else assert.ok(side === 232 ? nav.width > 200 && nav.height === 44 : nav.width < 72, `Needs you's item: ${JSON.stringify(nav)}`)
         assert.equal(await cut(page), false, "the navigation's words are cut off")
-        assert.deepEqual(await heads(page), { bottom: 64, level: true }, "the page's head and the orchestrator's end at one line")
+        assert.deepEqual(await heads(page), { middle: 32, level: true }, "the page's title and the orchestrator's are level")
         await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
         await page.getByTestId('nav-Board').tap()
         await page.waitForTimeout(400)
@@ -313,7 +317,7 @@ const ticketPages = async colorScheme => {
       assert.equal((await boxOf(ticket.getByText('Intent'))).x, edge)
       // A met criterion and an empty section are quieter, and no smaller.
       for (const line of ['A reload keeps the tab', 'A link to a tab still wins', 'Nothing.']) {
-        assert.deepEqual(await ticket.getByText(line, { exact: true }).evaluate(n => [getComputedStyle(n).fontSize, getComputedStyle(n).lineHeight]), ['15px', '21px'], line)
+        assert.deepEqual(await ticket.getByText(line, { exact: true }).evaluate(n => [getComputedStyle(n).fontSize, getComputedStyle(n).lineHeight]), look === 'android' ? ['16px', '24px'] : ['17px', '22px'], line)
       }
       await whole()
       await shot('brief')

@@ -26,7 +26,7 @@ import { useHeaderHeight } from '@react-navigation/elements'
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, useColorScheme, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
@@ -60,6 +60,7 @@ import { Watch } from './notices/Watch'
 import { Account, Button, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
+import { HEADER, SCROLLS, UnderHeader } from './screens/header'
 import { boardKit } from './screens/board-kit'
 import { Connected, Connection, useStatus } from './screens/Connection'
 import { KeyOffer } from './screens/KeyOffer'
@@ -72,7 +73,8 @@ import { Board, type BoardWords } from './shared/Board'
 import { AppLayout, Frame } from './shared/Frame'
 import { Landings, type LandingsWords } from './shared/Landings'
 import { Needs } from './shared/Needs'
-import { useTheme } from './shared/theme'
+import { Text } from './shared/text'
+import { space, useTheme } from './shared/theme'
 import { NativeOrchestrator } from './screens/NativeOrchestrator'
 import { testSetup } from './test-setup'
 
@@ -120,13 +122,13 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
   const status = useStatus(source)
   const link = (to: Exclude<keyof Screens, 'Ticket' | 'Home'>, title: string, about: string) => (
     <Pressable key={to} onPress={() => navigation.navigate(to as never)} accessibilityRole="button"
-      style={({ pressed }) => [styles.link, { backgroundColor: pressed ? t.bgSelected : t.bgCard }]}>
-      <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>{title}</Text>
-      <Text style={{ color: t.textMuted }}>{about}</Text>
+      style={({ pressed }) => [styles.link, { borderRadius: t.radius.group, backgroundColor: pressed ? t.bgPressed : t.bgCard }]}>
+      <Text style={[t.type.heading, { color: t.text }]}>{title}</Text>
+      <Text style={[t.type.detail, { color: t.textMuted }]}>{about}</Text>
     </Pressable>
   )
   return (
-    <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home} contentInsetAdjustmentBehavior="automatic">
+    <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={[styles.home, { paddingHorizontal: t.edge }]} contentInsetAdjustmentBehavior="automatic">
       {link('Needs', screens.needs, 'The one screen: React Native here, react-native-web on the web')}
       {link('Board', screens.board, 'The one screen, as Needs you is')}
       {link('Landings', screens.landings, 'The one screen, as Needs you is')}
@@ -144,9 +146,9 @@ function Runner({ source }: { source: RunnerSource | null }): ReactNode {
   const status = useStatus(source)
   const said = saysStatus(status, SCHEME)
   return (
-    <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home}>
-      {source && <Text style={{ color: t.textMuted }}>{originOf(source.address) ?? source.address}</Text>}
-      <Text style={{ color: t.text, fontSize: 17 }} accessibilityLiveRegion="polite">{said}</Text>
+    <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={[styles.home, { paddingHorizontal: t.edge }]} contentInsetAdjustmentBehavior="automatic">
+      {source && <Text style={[t.type.detail, { color: t.textMuted }]}>{originOf(source.address) ?? source.address}</Text>}
+      <Text style={[t.type.body, { color: t.text }]} accessibilityLiveRegion="polite">{said}</Text>
       {source?.again && waitsForPress(status) && <Button id="runner-again" title="Connect" onPress={source.again} filled />}
     </ScrollView>
   )
@@ -241,7 +243,7 @@ function Starting(): ReactNode {
       note?.('core: start', { ok: false, text: String(e) })
     })
   }, [core])
-  if (typeof loaded === 'string') return <View style={[styles.center, { backgroundColor: t.bgPanel }]}><Text style={{ color: t.dangerText }}>{loaded}</Text></View>
+  if (typeof loaded === 'string') return <View style={[styles.center, { backgroundColor: t.bgPanel }]}><Text style={[t.type.body, { color: t.dangerText }]}>{loaded}</Text></View>
   if (loaded && address !== undefined) {
     return (
       <>
@@ -294,10 +296,12 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
   useEffect(() => source ? testSetup?.watchThread(glacier, workspace) : undefined, [glacier, source, workspace])
   const dark = useColorScheme() === 'dark'
   const t = useTheme()
-  // The page's header by the tokens, like the pane's head beside it.
+  // The navigator says a color is a string; it hands each on to the system, whose own are objects. `card` is under
+  // Android's header only: iOS's has the system's material (screens/header.tsx).
   const theme = useMemo(() => {
     const base = dark ? DarkTheme : DefaultTheme
-    return { ...base, colors: { ...base.colors, primary: t.accentText, background: t.bgPanel, card: t.bgPanel, text: t.text, border: t.border } }
+    const colors = { primary: t.accentText, background: t.bgPanel, card: t.bgPanel, text: t.text, border: t.border } as unknown as typeof base.colors
+    return { ...base, colors: { ...base.colors, ...colors } }
   }, [dark, t])
   const [headHeight, setHeadHeight] = useState(0)
   // From 744 px, and on iPhone Duo's inner display, the pane is docked beside the page; elsewhere it is full screen while `open`.
@@ -379,11 +383,11 @@ function Main({ loaded, address, remote, phone, onRunner, onSignOut, tapped, onA
           page={
             <NavigationContainer ref={nav} linking={address || remote?.ask ? connected : linking} theme={theme}
               onReady={() => { setPage(nav.getCurrentRoute()?.name); setReady(true) }} onStateChange={moved}>
-              <Stack.Navigator screenOptions={{ headerTitleStyle: styles.title }}
+              <Stack.Navigator screenOptions={HEADER}
                 screenLayout={({ children, route }) => <>
                   <HeadHeight onHeight={setHeadHeight} />
                   {OFFERS.has(route.name) && <KeyOffer phone={phone} current={at} source={source} onRenew={renewOther} />}
-                  {children}
+                  <UnderHeader scrolls={SCROLLS.has(route.name)}>{children}</UnderHeader>
                 </>}>
                 <Stack.Screen name="Home" options={{ title: 'Far Cooler' }}>
                   {props => <Home {...props} screens={words.screens} source={source} />}
@@ -463,8 +467,8 @@ function Pane({ title, headHeight, foot, left, right, children }: { title: strin
   const insets = useSafeAreaInsets()
   return (
     <View style={[styles.pane, { backgroundColor: t.bgPanel, paddingLeft: left, paddingRight: right, paddingBottom: foot ? 0 : insets.bottom }]}>
-      <View style={[styles.paneHead, { height: headHeight || insets.top + 56, paddingTop: insets.top, borderBottomColor: t.border }]}>
-        <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{title}</Text>
+      <View style={[styles.paneHead, { height: headHeight || insets.top + 56, paddingTop: insets.top, paddingHorizontal: t.edge }]}>
+        <Text style={[t.type.bar, { color: t.text }]} accessibilityRole="header">{title}</Text>
       </View>
       {children}
     </View>
@@ -485,10 +489,9 @@ function useOrchestratorLink(launch: boolean): [boolean, (open: boolean) => void
 }
 
 const styles = StyleSheet.create({
-  home: { padding: 16, gap: 12 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  link: { borderRadius: 14, padding: 16, gap: 4 },
+  home: { paddingVertical: space['4'], gap: space['3'] },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
+  link: { padding: space['4'], gap: space['1'] },
   pane: { flex: 1 },
-  paneHead: { justifyContent: 'center', paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth },
-  title: { fontSize: 17, fontWeight: '600' },
+  paneHead: { justifyContent: 'center' },
 })

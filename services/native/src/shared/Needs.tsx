@@ -32,12 +32,12 @@
 /// list (the web's VirtualList, with its keyboard and `listbox`; a FlatList
 /// natively), the status glyph and the loading rows, and the look. On the web
 /// each element carries the classes glacier.css and components.css draw, so
-/// the page looks as the rest of Glacier does; natively it takes the theme
-/// written from the same tokens (theme.ts). It reads the store through
+/// the page looks as the rest of Glacier does; natively it takes the
+/// system's own look (theme.ts). It reads the store through
 /// selectors; it holds no timer and no connection.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, TextInput, View, type Text as PlainText } from 'react-native'
 
 import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -45,7 +45,8 @@ import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, typ
 import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { look, type Web } from './look'
-import { useTheme, type Theme } from './theme'
+import { Text } from './text'
+import { space, useTheme, type Theme } from './theme'
 import { WEB } from './web'
 
 const LIST = 'needs'
@@ -154,7 +155,7 @@ export function Needs(props: NeedsProps): ReactNode {
   const list = useRef<NeedsListHandle | null>(null)
   // The open item's reply field, while one is written.
   const field = useRef<ComponentRef<typeof TextInput> | null>(null)
-  const goneNote = useRef<ComponentRef<typeof Text> | null>(null)
+  const goneNote = useRef<ComponentRef<typeof PlainText> | null>(null)
   const body = useRef<ComponentRef<typeof View> | null>(null)
 
   // When the open item last changed, on the events' own clock.
@@ -490,7 +491,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
                 if (event.key === 'Escape') { event.preventDefault(); props.onCancelReply() }
                 else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
               },
-            } as object : { placeholderTextColor: theme.textFaint })} />
+            } as object : { placeholderTextColor: theme.placeholder })} />
           <View {...look(s.answers, { c: 'g-need-answers' })}>
             <Action variant="primary" label={words.send} disabled={!text.trim()} s={s} onPress={send} />
             <Action variant="ghost" label={words.cancel} s={s} onPress={props.onCancelReply} />
@@ -534,38 +535,39 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
-/// The native look (the web's is glacier.css), from the same tokens.
+/// The native look, by the system's own (theme.ts); the web's is glacier.css.
 const make = (t: Theme) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  muted: { color: t.textMuted, fontSize: 15 },
-  note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, backgroundColor: t.bgCard, paddingHorizontal: 16, paddingVertical: 8 },
-  noteText: { flexShrink: 1, color: t.text, fontSize: 14 },
-  head: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 6 },
-  headText: { color: t.textMuted, fontSize: 13, fontWeight: '600' },
-  headCount: { color: t.textFaint, fontSize: 13 },
-  line: { minHeight: 48, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
+  muted: { ...t.type.body, color: t.textMuted },
+  note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, paddingHorizontal: t.edge, paddingVertical: space['2'] },
+  noteText: { ...t.type.detail, flexShrink: 1, color: t.text },
+  head: { flexDirection: 'row', gap: space['2'], paddingHorizontal: t.edge, paddingTop: space['5'], paddingBottom: space['2'] },
+  headText: { ...t.type.group, color: t.textMuted },
+  headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint },
+  line: { minHeight: 48, paddingVertical: space['2'], flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: t.edge },
   pending: { opacity: 0.6 },
-  pressed: { backgroundColor: t.bgSelected },
-  title: { flex: 1, color: t.text, fontSize: 16 },
-  meta: { color: t.textMuted, fontSize: 13 },
-  age: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
-  card: { backgroundColor: t.bgCard, paddingBottom: 14 },
-  open: { gap: 10, paddingLeft: 38, paddingRight: 16 },
-  about: { color: t.textMuted, fontSize: 14 },
-  ref: { color: t.textMuted, textDecorationLine: 'underline' },
-  text: { color: t.text, fontSize: 15, lineHeight: 21 },
-  reply: { gap: 8 },
-  field: { minHeight: 96, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, fontSize: 16, textAlignVertical: 'top', color: t.text, borderColor: t.controlEdge, backgroundColor: t.bgPanel },
-  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4 },
-  button: { height: 44, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  pressed: { backgroundColor: t.bgPressed },
+  title: { ...t.type.body, flex: 1, color: t.text },
+  meta: { ...t.type.meta, color: t.textMuted },
+  age: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
+  card: { backgroundColor: t.bgCard, paddingBottom: space['4'] },
+  // Under the title, past the glyph and its gap.
+  open: { gap: space['3'], paddingLeft: t.edge + 22, paddingRight: t.edge },
+  about: { ...t.type.detail, color: t.textMuted },
+  ref: { color: t.accentText, textDecorationLine: 'underline' },
+  text: { ...t.type.body, color: t.text },
+  reply: { gap: space['2'] },
+  field: { minHeight: 96, borderWidth: StyleSheet.hairlineWidth, borderRadius: t.radius.field, padding: space['3'], fontSize: t.type.body.fontSize, textAlignVertical: 'top', color: t.text, borderColor: t.controlEdge, backgroundColor: t.fill },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'] },
+  button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
   buttonPressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
   primary: { backgroundColor: t.accent },
-  secondary: { backgroundColor: t.bgSelected },
-  ghost: { backgroundColor: t.bgPanel },
-  buttonText: { color: t.text, fontSize: 15, fontWeight: '500' },
+  secondary: { backgroundColor: t.fill },
+  ghost: { backgroundColor: 'transparent' },
+  buttonText: { ...t.type.button, color: t.text },
   primaryText: { color: t.onAccent },
   destructiveText: { color: t.dangerText },
 })

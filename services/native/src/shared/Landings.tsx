@@ -23,7 +23,7 @@
 /// Every word is the core's (R-112).
 
 import { createElement, Fragment, memo, useCallback, useMemo, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from 'react'
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 
 import type { Entity, Repair } from '@farcooler/glacier-core/protocol/messages'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
@@ -34,7 +34,8 @@ import type { BoardListProps } from './Board'
 import { useLayout } from './Frame'
 import { look } from './look'
 import { box, words as say } from './plain'
-import { useTheme, type Theme } from './theme'
+import { Text } from './text'
+import { space, useTheme, type Theme } from './theme'
 import { useTouch } from './touch'
 import { WEB } from './web'
 
@@ -322,49 +323,53 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
-const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
+/// A row's columns: its glyph, its id where it shows, its title, 12 px between them.
+const TITLE = 22
+const PAST_ID = 94
+/// How far in from the page's sides the gate card is.
+const INSET = 8
 
-/// The native look (the web's is glacier.css), from the same tokens.
+/// The native look, by the system's own (theme.ts); the web's is glacier.css.
 const make = (t: Theme) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
-  center: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  muted: { color: t.textMuted, fontSize: 15, textAlign: 'center' },
-  head: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 6 },
-  headText: { color: t.textMuted, fontSize: 13, fontWeight: '600' },
-  headCount: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  center: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
+  muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
+  head: { flexDirection: 'row', gap: space['2'], paddingHorizontal: t.edge, paddingTop: space['5'], paddingBottom: space['2'] },
+  headText: { ...t.type.group, color: t.textMuted },
+  headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // The selected fill, not the card's: the gate is the page's one card (ov-1751).
-  opened: { backgroundColor: t.bgSelected, paddingBottom: 8 },
+  opened: { backgroundColor: t.bgSelected, paddingBottom: space['2'] },
   quiet: { color: t.textMuted },
-  gate: { backgroundColor: t.bgCard, borderRadius: 14, marginHorizontal: 8, marginVertical: 4, paddingBottom: 12, overflow: 'hidden' },
-  gateOpened: { paddingBottom: 8 },
-  top: { flexDirection: 'row', alignItems: 'center', paddingRight: 8 },
-  line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
-  pressed: { backgroundColor: t.bgSelected },
+  gate: { backgroundColor: t.bgCard, borderRadius: t.radius.group, marginHorizontal: INSET, marginVertical: space['1'], paddingBottom: space['4'], overflow: 'hidden' },
+  gateOpened: { paddingBottom: space['2'] },
+  top: { flexDirection: 'row', alignItems: 'center', paddingRight: space['2'] },
+  line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: t.edge, paddingRight: space['2'], paddingVertical: space['2'] },
+  pressed: { backgroundColor: t.bgPressed },
   // Only the title and the reason give way to a line's width.
-  id: { flexShrink: 0, width: 60, color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
-  title: { flex: 1, color: t.text, fontSize: 16 },
-  // A long reason is cut before the title is, off a phone: glacier.css's floor (ov-2018).
-  titleFloor: { minWidth: '47%' },
-  meta: { flexShrink: 0, color: t.textFaint, fontSize: 13 },
-  note: { flexShrink: 1, maxWidth: '50%', color: t.textMuted, fontSize: 13 },
-  time: { flexShrink: 0, color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  id: { ...t.type.meta, flexShrink: 0, width: 60, color: t.textFaint, fontVariant: ['tabular-nums'] },
+  title: { ...t.type.body, flex: 1, color: t.text },
+  // A long reason is cut before the title is, off a phone (ov-2018): more than glacier.css's 47%, as the systems' text is larger.
+  titleFloor: { minWidth: '52%' },
+  meta: { ...t.type.meta, flexShrink: 0, color: t.textFaint },
+  note: { ...t.type.meta, flexShrink: 1, maxWidth: '50%', color: t.textMuted },
+  time: { ...t.type.meta, flexShrink: 0, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // What is under a row's line starts where its title does.
-  under: { paddingLeft: 110, paddingRight: 16 },
-  underNarrow: { paddingLeft: 38, paddingRight: 16 },
-  // Only the gate card's fill is inset: what it holds takes the card's 8 px margin back, to stay in the rows' columns.
+  under: { paddingLeft: t.edge + PAST_ID, paddingRight: t.edge },
+  underNarrow: { paddingLeft: t.edge + TITLE, paddingRight: t.edge },
+  // Only the gate card's fill is inset: what it holds takes the card's margin back, to stay in the rows' columns.
   gateTop: { paddingRight: 0 },
-  gateLine: { paddingLeft: 8 },
-  gateUnder: { paddingLeft: 102, paddingRight: 8 },
-  gateUnderNarrow: { paddingLeft: 30, paddingRight: 8 },
-  steps: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4 },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stepText: { color: t.textFaint, fontSize: 13 },
+  gateLine: { paddingLeft: t.edge - INSET },
+  gateUnder: { paddingLeft: t.edge + PAST_ID - INSET, paddingRight: t.edge - INSET },
+  gateUnderNarrow: { paddingLeft: t.edge + TITLE - INSET, paddingRight: t.edge - INSET },
+  steps: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space['4'], rowGap: space['1'] },
+  step: { flexDirection: 'row', alignItems: 'center', gap: space['2'] },
+  stepText: { ...t.type.meta, color: t.textFaint },
   now: { color: t.text },
-  said: { color: t.textMuted, fontSize: 14, lineHeight: 20, paddingVertical: 4 },
+  said: { ...t.type.detail, color: t.textMuted, paddingVertical: space['1'] },
   failed: { color: t.dangerText },
-  commit: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  sha: { color: t.textMuted, fontFamily: MONO, fontSize: 13 },
-  commitTitle: { flex: 1, color: t.textMuted, fontSize: 15 },
-  acts: { flexDirection: 'row', gap: 8, paddingTop: 4 },
+  commit: { flexDirection: 'row', alignItems: 'center', gap: space['3'] },
+  sha: { ...t.type.mono, color: t.textMuted },
+  commitTitle: { ...t.type.detail, flex: 1, color: t.textMuted },
+  acts: { flexDirection: 'row', gap: space['2'], paddingTop: space['1'] },
 })

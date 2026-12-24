@@ -6,10 +6,11 @@
 /// loading is the spinner. The Board's and Landings' kits draw with both too.
 
 import { useImperativeHandle, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native'
 
 import type { NeedsKit, NeedsListProps } from '../shared/Needs'
-import { useTheme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
 
 const none = (): void => {}
@@ -28,7 +29,7 @@ export function Glyph({ status, progress }: { status: string; progress?: number 
   const filled = status === 'ask' ? t.warn : status === 'done' ? t.ok : status === 'fail' ? t.danger : null
   const far = filled === null && progress !== undefined
   return (
-    <View style={[styles.glyph, { borderColor: filled ?? (far ? t.textMuted : t.textFaint), backgroundColor: filled ?? t.bgPanel }]}>
+    <View style={[styles.glyph, { borderColor: filled ?? (far ? t.textMuted : t.textFaint), backgroundColor: filled ?? 'transparent' }]}>
       {far && <View style={{ height: `${Math.round(progress * 100)}%`, backgroundColor: t.textMuted }} />}
     </View>
   )
@@ -38,12 +39,12 @@ export function Glyph({ status, progress }: { status: string; progress?: number 
 export function Loading({ label }: { label: string }): ReactNode {
   const t = useTheme()
   if (!useSpins()) return null
-  return <View style={styles.center}><ActivityIndicator /><Text style={{ color: t.textMuted, fontSize: 15 }}>{label}</Text></View>
+  return <View style={styles.center}><ActivityIndicator /><Text style={[t.type.detail, { color: t.textMuted }]}>{label}</Text></View>
 }
 
 export const needsKit: NeedsKit = { List, Glyph, Loading }
 
 const styles = StyleSheet.create({
   glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
 })

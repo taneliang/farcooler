@@ -8,11 +8,12 @@
 /// `as` names another tag for the web, where the element means something
 /// there (a list, a paragraph); natively a paragraph (`p`) is a Text that wraps.
 ///
-/// Called, not mounted: an element more, and no component more.
+/// Called, not mounted: an element more, and no component more. (On iOS a Text is one more itself: text.ios.tsx.)
 
 import { createElement, type HTMLAttributes, type ReactElement, type ReactNode } from 'react'
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
 
+import { Text } from './text'
 import { WEB } from './web'
 
 type Web = HTMLAttributes<HTMLElement> & { as?: 'ol' | 'li' | 'p' | 'code'; [data: `data-${string}`]: string | boolean | undefined }

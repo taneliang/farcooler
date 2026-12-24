@@ -69,7 +69,7 @@ jobs:
           cache-dependency-path: services/native/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit -p .
-      - name: theme.ts matches tokens.css
+      - name: tokens.ts matches tokens.css
         run: node ../web/scripts/native-theme.mjs --check
       - run: npm test
       # The host of the app's signed updates (ov-2106), which is built on services/native/local.

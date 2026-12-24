@@ -1,16 +1,37 @@
-/// A button in a page's header (ov-2090), and the one way to make one. It
-/// always has a symbol and a title: iPhone Duo keeps the system's bars at the
-/// side, where a button of words alone can't go. iOS draws it as its own bar
-/// item; elsewhere the title is its name to a screen reader. Back is the
-/// system's own, with its chevron and the title of the page before.
+/// The page's header, by each system (ov-2089), and the one way to put a
+/// button in it (ov-2090).
+///
+/// iOS's has no fill of ours, so it is the system's own material: Liquid Glass
+/// on iOS 26, with what scrolls passing under it. Android's is Material's top
+/// bar, the page's own surface. The title is the system's in size, weight and
+/// color on both, and Back is the system's own, with its chevron and the title
+/// of the page before.
+///
+/// A button always has a symbol and a title: iPhone Duo keeps the system's
+/// bars at the side, where a button of words alone can't go. iOS draws it as
+/// its own bar item; elsewhere the title is its name to a screen reader.
 
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet } from 'react-native'
+import { Platform, Pressable, StyleSheet } from 'react-native'
+import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { Icon } from '../icons/Icon'
 import { ICONS, type IconName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
+
+const IOS = Platform.OS === 'ios'
+
+export const HEADER: NativeStackNavigationOptions = IOS ? { headerTransparent: true } : { headerShadowVisible: false }
+
+/// The screens that are one scroll view, which iOS insets by the header itself (`contentInsetAdjustmentBehavior`).
+export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Landings', 'Runner', 'Account', 'Device'])
+
+/// A page in its place under the header: whole for one that scrolls under it, else below it. Android's header is
+/// above the page, never over it.
+export function UnderHeader({ scrolls, children }: { scrolls: boolean; children: ReactNode }): ReactNode {
+  return IOS && !scrolls ? <SafeAreaView edges={TOP} style={styles.fill}>{children}</SafeAreaView> : children
+}
 
 export interface HeaderButton { of: IconName; title: string; id: string; onPress(): void }
 
@@ -27,10 +48,11 @@ function Drawn({ of, title, id, onPress }: HeaderButton): ReactNode {
   const t = useTheme()
   return (
     <Pressable onPress={onPress} testID={id} accessibilityRole="button" accessibilityLabel={title}
-      style={({ pressed }) => [styles.button, pressed && { backgroundColor: t.bgPressed }]}>
+      style={({ pressed }) => [styles.button, { width: t.touch, height: t.touch, borderRadius: t.touch / 2 }, pressed && { backgroundColor: t.bgPressed }]}>
       <Icon of={of} like={{ fontSize: 20, color: t.text }} maxFontSizeMultiplier={1.3} />
     </Pressable>
   )
 }
 
-const styles = StyleSheet.create({ button: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' } })
+const TOP = { top: true }
+const styles = StyleSheet.create({ fill: { flex: 1 }, button: { alignItems: 'center', justifyContent: 'center' } })

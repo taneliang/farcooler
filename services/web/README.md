@@ -17,7 +17,9 @@ one stylesheet, both served from `/a/` under the strict CSP.
   elevation, motion and size. Nothing else writes a value:
   `scripts/token-lint.mjs` (`npm run lint:tokens`, part of `npm test`) fails on
   one. The Worker's own pages take the tokens through `src/page-tokens.ts`
-  (`node scripts/page-tokens.mjs` after a token change).
+  (`node scripts/page-tokens.mjs` after a token change). The app takes only the
+  accent, amber, green, a diff's colors and spacing, through
+  `node scripts/native-theme.mjs`.
 - **Components.** `src/client/ui/` and `components.css`. Icons come from one
   sprite (`node scripts/sprite.mjs` writes it from lucide-static).
   `test/browser/gallery-part.mjs` draws every component with its states.

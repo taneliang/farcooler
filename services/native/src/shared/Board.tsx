@@ -27,7 +27,7 @@
 /// the group entities, the rest in `words`.
 
 import { memo, useCallback, useMemo, type ComponentType, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '@farcooler/glacier-core/select/board'
@@ -36,7 +36,8 @@ import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier
 import { rowHeight } from '@farcooler/glacier-core/select/layout'
 import { look } from './look'
 import { box, words as say } from './plain'
-import { useTheme, type Theme } from './theme'
+import { Text } from './text'
+import { space, useTheme, type Theme } from './theme'
 import { useTouch } from './touch'
 import { WEB } from './web'
 
@@ -102,7 +103,8 @@ const isHead = (line: string): boolean => line.startsWith('head:')
 export function Board(props: BoardProps): ReactNode {
   const { workspace, words, kit } = props
   const { actions, sync } = useGlacier()
-  const s = stylesFor(useTheme())
+  const theme = useTheme()
+  const s = stylesFor(theme)
   const touch = useTouch()
   useTopic({ kind: 'board', workspace })
   // Which questions still wait: an answered one's ticket leaves Needs you (ov-2039). The web's frame has it open already.
@@ -120,7 +122,7 @@ export function Board(props: BoardProps): ReactNode {
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   const topicKey = paged ? `board:${workspace}:${tab}` : `board:${workspace}`
   const narrow = !!props.narrow
-  const heights = useHeights(rowHeight(narrow, touch))
+  const heights = useHeights(rowHeight(narrow, touch), theme)
   const row = useCallback(
     (i: number, isActive: boolean) => {
       const line = lines[i]
@@ -176,14 +178,12 @@ export function Board(props: BoardProps): ReactNode {
 }
 
 /// The rows' heights: the tokens' on the web; natively a line of the person's own text size, and its padding, when that is more.
-const useWebHeights = (row: number): { row: number; head: number } => ({ row, head: row })
-const useNativeHeights = (row: number): { row: number; head: number } => {
+const useWebHeights = (row: number, _theme: Theme): { row: number; head: number } => ({ row, head: row })
+const useNativeHeights = (row: number, { type }: Theme): { row: number; head: number } => {
   const { fontScale } = useWindowDimensions()
-  return { row: Math.max(row, Math.ceil(LINE * fontScale) + 16), head: Math.max(40, Math.ceil(HEAD_LINE * fontScale) + 18) }
+  return { row: Math.max(row, Math.ceil(type.body.lineHeight * fontScale) + 16), head: Math.max(40, Math.ceil(type.group.lineHeight * fontScale) + 18) }
 }
 const useHeights = WEB ? useWebHeights : useNativeHeights
-const LINE = 22
-const HEAD_LINE = 18
 
 /// The list's box, busy until the tab's topic is live, with the loading rows
 /// or the empty note over the list while it has no rows: the list is always
@@ -252,23 +252,23 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
-/// The native look (the web's is glacier.css), from the same tokens.
+/// The native look, by the system's own (theme.ts); the web's is glacier.css.
 const make = (t: Theme) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
-  top: { paddingHorizontal: 16, paddingVertical: 8 },
-  said: { paddingHorizontal: 16, paddingBottom: 8, color: t.textMuted, fontSize: 14 },
+  top: { paddingHorizontal: t.edge, paddingVertical: space['2'] },
+  said: { ...t.type.detail, paddingHorizontal: t.edge, paddingBottom: space['2'], color: t.textMuted },
   body: { flex: 1 },
-  center: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  muted: { color: t.textMuted, fontSize: 15, textAlign: 'center' },
+  center: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
+  muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
   // Opaque: the rows pass under the head at the top.
-  head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 16, paddingBottom: 6, backgroundColor: t.bgPanel },
-  headText: { color: t.textMuted, fontSize: 13, lineHeight: HEAD_LINE, fontWeight: '600' },
-  headCount: { color: t.textFaint, fontSize: 13, lineHeight: HEAD_LINE, fontVariant: ['tabular-nums'] },
-  line: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'], backgroundColor: t.bgPanel },
+  headText: { ...t.type.group, color: t.textMuted },
+  headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
+  line: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: t.edge },
   pending: { opacity: 0.6 },
-  pressed: { backgroundColor: t.bgSelected },
+  pressed: { backgroundColor: t.bgPressed },
   noGlyph: { width: 10 },
-  id: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
-  title: { flex: 1, color: t.text, fontSize: 16, lineHeight: LINE },
-  age: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  id: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
+  title: { ...t.type.body, flex: 1, color: t.text },
+  age: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
 })

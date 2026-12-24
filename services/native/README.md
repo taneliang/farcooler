@@ -22,8 +22,18 @@ has. Sizes come from the window (`src/screens/room.ts`), never the screen. The
 system can keep a column at one side alone: it is taken off the width first, and
 each box leaves only its own side's inset (`appLayoutOf`, `edgesOf`).
 
+The look is each system's own (ov-2089; [the report](../../reports/ov-2089/README.md)).
+`src/shared/theme.ios.ts` names UIKit's colors and `theme.android.ts` Material's
+roles; both take our accent, amber, green, diffs and spacing from `tokens.ts`,
+which `node scripts/native-theme.mjs` (in `services/web`) writes from
+`tokens.css`. Which system color draws what is `system-colors.ts`. Draw words
+with `src/shared/text`, not React Native's `Text`, and in a size of `theme.type`,
+so iOS grows them by its own styles. `test/system-look.test.mjs` holds the accent
+to every ground.
+
     npx expo export --platform web --output-dir DIR
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
+    node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
     npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
     scripts/ios-shell-shots.sh build TESTS                               on Simulators (a Mac): first its UI test, scripts/ios-frame
     scripts/ios-shell-shots.sh shoot <test build's .app> TESTS SHOTS     upright and on their sides, and turning the device

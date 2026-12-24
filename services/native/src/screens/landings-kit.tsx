@@ -5,12 +5,13 @@
 /// named by `activeKey` is only brought into view.
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 
 import type { LandingLine } from '@farcooler/glacier-core/select/landings'
 import { Icon } from '../icons/Icon'
 import type { LandingsKit, LandingsListProps } from '../shared/Landings'
-import { useTheme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, useTheme, type Theme } from '../shared/theme'
 import { useNearEnd } from './board-kit'
 import { Glyph, Loading } from './needs-kit'
 import { useClear } from './room'
@@ -40,7 +41,7 @@ function List(props: LandingsListProps): ReactNode {
   }, [activeKey, shown])
   const renderItem = useCallback(({ index }: { index: number }) => <>{row(index, false)}</>, [row])
   return (
-    <FlatList ref={list} testID="landings-list" style={styles.list} data={lines} keyExtractor={line => line} renderItem={renderItem}
+    <FlatList ref={list} testID="landings-list" style={fixed.list} data={lines} keyExtractor={line => line} renderItem={renderItem} contentInsetAdjustmentBehavior="automatic"
       initialNumToRender={20} windowSize={7} scrollEventThrottle={100} accessibilityLabel={props.label} onViewableItemsChanged={seen}
       onContentSizeChange={(_, height) => { total.current = height; near.look() }} onLayout={near.onLayout} onScroll={near.onScroll}
       onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -53,9 +54,10 @@ function List(props: LandingsListProps): ReactNode {
 
 function Button({ label, retry, hint, busy, onPress }: ComponentProps<LandingsKit['Button']>): ReactNode {
   const t = useTheme()
+  const styles = stylesFor(t)
   return (
     <Pressable onPress={onPress} disabled={busy} accessibilityRole="button" accessibilityHint={hint} aria-busy={busy}
-      style={({ pressed }) => [styles.button, !retry && { backgroundColor: t.bgSelected }, pressed && { backgroundColor: t.bgPressed }]}>
+      style={({ pressed }) => [styles.button, !retry && { backgroundColor: t.fill }, pressed && { backgroundColor: t.bgPressed }]}>
       {/* The words keep their room while the spinner stands for them. */}
       <Text style={[styles.buttonText, { color: t.text }, busy && styles.unseen]}>{label}</Text>
       {busy && <ActivityIndicator size="small" style={styles.over} />}
@@ -66,6 +68,7 @@ function Button({ label, retry, hint, busy, onPress }: ComponentProps<LandingsKi
 /// A box over the page: pressing outside it, or Android's Back, closes it. It stands clear of the keyboard.
 function Sheet({ open, onClose, onGone, children }: { open: boolean; onClose(): void; onGone?(): void; children: ReactNode }): ReactNode {
   const t = useTheme()
+  const styles = stylesFor(t)
   const clear = useClear(24)
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} onDismiss={onGone} statusBarTranslucent
@@ -80,6 +83,7 @@ function Sheet({ open, onClose, onGone, children }: { open: boolean; onClose(): 
 
 function Menu({ label, entries, onOpenChange, onSelect }: ComponentProps<LandingsKit['Menu']>): ReactNode {
   const t = useTheme()
+  const styles = stylesFor(t)
   const [open, setOpen] = useState(false)
   // iOS shows no second sheet while the first is leaving, so there the choice waits until it has.
   const chosen = useRef<string | null>(null)
@@ -115,6 +119,7 @@ function Menu({ label, entries, onOpenChange, onSelect }: ComponentProps<Landing
 function Question(props: ComponentProps<LandingsKit['Question']>): ReactNode {
   const { title, landing, field, disabled, destructive } = props
   const t = useTheme()
+  const styles = stylesFor(t)
   return (
     <Sheet open onClose={props.onClose}>
       <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{title}</Text>
@@ -124,16 +129,16 @@ function Question(props: ComponentProps<LandingsKit['Question']>): ReactNode {
         <>
           <Text style={[styles.text, { color: t.textMuted }]}>{field}</Text>
           <TextInput multiline value={props.value} onChangeText={props.onChange} accessibilityLabel={field}
-            style={[styles.field, { color: t.text, borderColor: t.controlEdge, backgroundColor: t.bgPanel }]} />
+            style={[styles.field, { color: t.text, borderColor: t.controlEdge, backgroundColor: t.fill }]} />
         </>
       )}
       <View style={styles.answers}>
-        <Pressable onPress={props.onClose} accessibilityRole="button" style={({ pressed }) => [styles.button, { backgroundColor: pressed ? t.bgPressed : t.bgSelected }]}>
+        <Pressable onPress={props.onClose} accessibilityRole="button" style={({ pressed }) => [styles.button, { backgroundColor: pressed ? t.bgPressed : t.fill }]}>
           <Text style={[styles.buttonText, { color: t.text }]}>{props.keep}</Text>
         </Pressable>
         {/* One that ends something isn't the filled button a hand goes to. */}
         <Pressable onPress={props.onSubmit} disabled={disabled} accessibilityRole="button"
-          style={({ pressed }) => [styles.button, { backgroundColor: destructive ? t.dangerSoft : t.accent, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}>
+          style={({ pressed }) => [styles.button, { backgroundColor: destructive ? t.fill : t.accent, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}>
           <Text style={[styles.buttonText, { color: destructive ? t.dangerText : t.onAccent }]}>{title}</Text>
         </Pressable>
       </View>
@@ -144,26 +149,34 @@ function Question(props: ComponentProps<LandingsKit['Question']>): ReactNode {
 export const landingsKit: LandingsKit = {
   List, Glyph, Button, Menu, Question,
   // Over the list, as the empty note is.
-  Loading: ({ label }) => <View style={[styles.over, styles.front]}><Loading label={label} /></View>,
+  Loading: ({ label }) => <View style={[fixed.over, fixed.front]}><Loading label={label} /></View>,
 }
 
-const styles = StyleSheet.create({
+const fixed = StyleSheet.create({
   list: { flex: 1 },
   over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   front: { zIndex: 1 },
-  button: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { fontSize: 15, fontWeight: '500' },
+})
+
+type Styles = ReturnType<typeof make>
+const cache = new WeakMap<Theme, Styles>()
+const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
+
+const make = (t: Theme) => StyleSheet.create({
+  over: fixed.over,
+  button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
+  buttonText: t.type.button,
   unseen: { opacity: 0 },
-  more: { width: 44, minHeight: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  more: { width: t.touch, minHeight: t.touch, borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
   dots: { fontSize: 17 },
   around: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  sheet: { width: '100%', maxWidth: 420, flexGrow: 0, borderRadius: 14 },
-  inside: { padding: 16, gap: 10 },
-  entry: { minHeight: 48, paddingHorizontal: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  entryText: { flexShrink: 1, fontSize: 16 },
+  sheet: { width: '100%', maxWidth: 420, flexGrow: 0, borderRadius: t.radius.sheet },
+  inside: { padding: space['5'], gap: space['3'] },
+  entry: { minHeight: 48, paddingHorizontal: space['3'], borderRadius: t.radius.control, flexDirection: 'row', alignItems: 'center', gap: space['3'] },
+  entryText: { ...t.type.body, flexShrink: 1 },
   rule: { height: StyleSheet.hairlineWidth },
-  title: { fontSize: 18, fontWeight: '600' },
-  text: { fontSize: 15, lineHeight: 21 },
-  field: { minHeight: 88, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, fontSize: 16, textAlignVertical: 'top' },
-  answers: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, paddingTop: 4 },
+  title: t.type.title,
+  text: t.type.detail,
+  field: { minHeight: 88, borderWidth: StyleSheet.hairlineWidth, borderRadius: t.radius.field, padding: space['3'], fontSize: t.type.body.fontSize, textAlignVertical: 'top' },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space['2'], paddingTop: space['1'] },
 })

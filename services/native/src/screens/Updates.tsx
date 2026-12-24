@@ -4,9 +4,10 @@
 import * as SecureStore from 'expo-secure-store'
 import * as Updates from 'expo-updates'
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
-import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, View } from 'react-native'
 
-import { useTheme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, useTheme } from '../shared/theme'
 import { CheckLog, saysUpdates } from '../updates'
 
 /// No secret, only times: kept with what the app keeps already, so this needs
@@ -32,9 +33,9 @@ export function UpdateStatus(): ReactNode {
   const said = saysUpdates({ enabled: Updates.isEnabled, embedded: Updates.isEmbeddedLaunch, createdAt: Updates.createdAt }, checks)
   return (
     <View style={styles.lines}>
-      <Text testID="update-running" style={[styles.text, { color: t.text }]}>{said.running}</Text>
-      <Text testID="update-checked" style={{ color: t.textMuted }}>{said.checked}</Text>
-      {said.warning !== null && <Text testID="update-warning" accessibilityRole="alert" style={[styles.text, { color: t.dangerText }]}>{said.warning}</Text>}
+      <Text testID="update-running" style={[t.type.body, { color: t.text }]}>{said.running}</Text>
+      <Text testID="update-checked" style={[t.type.detail, { color: t.textMuted }]}>{said.checked}</Text>
+      {said.warning !== null && <Text testID="update-warning" accessibilityRole="alert" style={[t.type.body, { color: t.dangerText }]}>{said.warning}</Text>}
     </View>
   )
 }
@@ -43,14 +44,13 @@ export function UpdateStatus(): ReactNode {
 export function ThisDevice(): ReactNode {
   const t = useTheme()
   return (
-    <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.page} contentInsetAdjustmentBehavior="automatic">
+    <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={[styles.page, { paddingHorizontal: t.edge }]} contentInsetAdjustmentBehavior="automatic">
       <UpdateStatus />
     </ScrollView>
   )
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16 },
-  lines: { gap: 8 },
-  text: { fontSize: 17, lineHeight: 23 },
+  page: { paddingVertical: space['4'] },
+  lines: { gap: space['2'] },
 })

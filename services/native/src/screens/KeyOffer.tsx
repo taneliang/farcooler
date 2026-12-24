@@ -4,13 +4,14 @@
 /// comes only after the press. Its button isn't filled: what waits on the owner under it has the filled one.
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { AppState, StyleSheet, Text, View } from 'react-native'
+import { AppState, StyleSheet, View } from 'react-native'
 
 import { useGlacier } from '@farcooler/glacier-core/select/hooks'
 import type { Phone } from '../account/phone'
 import { type Offer, offers } from '../account/renewal'
 import { saysNotRenewed, saysOffer } from '../account/words'
 import type { RunnerSource } from '../runner/source'
+import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Button } from './Account'
 
@@ -53,15 +54,14 @@ export function KeyOffer({ phone, current, source, onRenew }: {
     here().catch(e => setSaid(saysNotRenewed((e as Error).message))).finally(() => setBusy(false))
   }
   return (
-    <View testID="key-offer" style={[styles.offer, { backgroundColor: t.bgPanel, borderBottomColor: t.border }]}>
-      <Text style={[styles.text, { color: t.text }]}>{saysOffer(runner.label, left, key.notices === true)}</Text>
-      {said !== null && <Text testID="key-offer-said" style={[styles.text, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
+    <View testID="key-offer" style={[styles.offer, { paddingHorizontal: t.edge, backgroundColor: t.bgPanel, borderBottomColor: t.border }]}>
+      <Text style={[t.type.detail, { color: t.text }]}>{saysOffer(runner.label, left, key.notices === true)}</Text>
+      {said !== null && <Text testID="key-offer-said" style={[t.type.detail, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
       <Button id="key-renew" title={busy ? 'Renewing…' : 'Renew'} onPress={renew} disabled={busy || (!!here && state === 'dialing')} />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  offer: { padding: space['4'], gap: space['3'], borderBottomWidth: StyleSheet.hairlineWidth },
-  text: { fontSize: 15, lineHeight: 20 },
+  offer: { paddingVertical: space['4'], gap: space['3'], borderBottomWidth: StyleSheet.hairlineWidth },
 })

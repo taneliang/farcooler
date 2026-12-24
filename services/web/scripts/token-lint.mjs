@@ -25,7 +25,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { OUT as PAGE_TOKENS_FILE, pageTokens } from './page-tokens.mjs'
-import { OUT as NATIVE_THEME_FILE, themeSource } from './native-theme.mjs'
+import { OUT as NATIVE_TOKENS_FILE, themeSource } from './native-theme.mjs'
 import { sprite, SPRITE } from './sprite.mjs'
 
 const TOKENS = 'src/client/tokens.css'
@@ -219,7 +219,7 @@ export function lintNativeColors(file, text) {
   text.split('\n').forEach((raw, i) => {
     if (/token-lint: allow \S/.test(raw) || /^\s*\/\//.test(raw)) return
     const color = raw.match(/(['"`])(#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4}))\1/i) ?? raw.match(/(['"`])((?:rgba?|hsla?|oklch|oklab)\([^'"`]*)\1/i)
-    if (color) faults.push(`${file}:${i + 1}: writes the color ${color[2]}; read it from theme.ts`)
+    if (color) faults.push(`${file}:${i + 1}: writes the color ${color[2]}; read it from the theme`)
   })
   return faults
 }
@@ -253,11 +253,11 @@ export function lintTree() {
   if (read(PAGE_TOKENS_FILE) !== pageTokens(tokens)) faults.push(`${PAGE_TOKENS_FILE} is out of date: run node scripts/page-tokens.mjs`)
   if (read(SPRITE) !== sprite()) faults.push(`${SPRITE} is out of date: run node scripts/sprite.mjs`)
   faults.push(...lintThemeColor('src/client/index.html', read('src/client/index.html'), tokens))
-  // The native app's theme (ov-1962) is written from tokens.css; no native
-  // source but that file writes a color.
-  if (read(NATIVE_THEME_FILE) !== themeSource(tokens)) faults.push(`${NATIVE_THEME_FILE} is out of date: run node scripts/native-theme.mjs`)
+  // The native app's tokens (ov-1962) are written from tokens.css; no native
+  // source but that file writes a color. The system's own are asked of it by name (ov-2089).
+  if (read(NATIVE_TOKENS_FILE) !== themeSource(tokens)) faults.push(`${NATIVE_TOKENS_FILE} is out of date: run node scripts/native-theme.mjs`)
   const nativeSrc = '../native/src'
-  for (const source of walk(nativeSrc).filter(f => /\.(ts|tsx)$/.test(f) && f !== NATIVE_THEME_FILE)) faults.push(...lintNativeColors(source, read(source)))
+  for (const source of walk(nativeSrc).filter(f => /\.(ts|tsx)$/.test(f) && f !== NATIVE_TOKENS_FILE)) faults.push(...lintNativeColors(source, read(source)))
   return faults
 }
 

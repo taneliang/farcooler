@@ -29,7 +29,7 @@
 /// and the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
 
 import { memo, useCallback, useMemo, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, type TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
@@ -40,6 +40,7 @@ import { draftOf, landingOf, orchestratorTerminal, sameThread, threadView } from
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
+import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSpins } from './Connection'
 import { Glyph, MessageBox, Prose, Question, stylesFor, threadPad, useKeptPlace, type Asking, type Styles } from './thread-parts'

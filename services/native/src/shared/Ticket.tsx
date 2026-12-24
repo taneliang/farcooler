@@ -28,7 +28,7 @@
 /// Every word is the core's: the entities' own, and `words`.
 
 import { createElement, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode } from 'react'
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 
 import type { Entity, Press, Topic } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, agentOfTicket, glyphOf, launchOf } from '@farcooler/glacier-core/select/agents'
@@ -44,10 +44,9 @@ import type { Refusal } from '@farcooler/glacier-core/store/store'
 import type { Beside, IconName } from './icons'
 import { look } from './look'
 import { box, lines, words as say } from './plain'
-import { useTheme, type Theme } from './theme'
+import { Text } from './text'
+import { space, useTheme, type Theme } from './theme'
 import { WEB } from './web'
-
-export const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
 
 type Page = Entity<'page'>
 type Agent = Entity<'agent'>
@@ -609,49 +608,54 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
-/// The native look (the web's is glacier.css), from the same tokens.
-const make = (t: Theme) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: t.bgPanel },
-  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, paddingHorizontal: 16, paddingTop: 8 },
-  title: { flex: 1, color: t.text, fontSize: 18, lineHeight: 24, fontWeight: '600', paddingVertical: 10 },
-  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, paddingHorizontal: 16 },
-  state: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-  stateText: { flexShrink: 1, minWidth: 0, color: t.text, fontSize: 15, lineHeight: 21 },
-  // As tall as the state beside it, so their words sit level.
-  metaText: { flexShrink: 1, minWidth: 0, color: t.textMuted, fontSize: 14, lineHeight: 21 },
-  tabs: { paddingHorizontal: 12, paddingVertical: 10 },
-  body: { flex: 1, minHeight: 0 },
-  fill: { flex: 1, minWidth: 0 },
-  empty: { padding: 24, alignItems: 'center' },
-  text: { color: t.text, fontSize: 15, lineHeight: 21 },
-  /// Over `text`, for a line said quietly at the size of those beside it.
-  quiet: { color: t.textMuted },
-  muted: { color: t.textMuted, fontSize: 14, lineHeight: 20 },
-  time: { color: t.textFaint, fontSize: 13, lineHeight: 21, fontVariant: ['tabular-nums'] },
-  failed: { color: t.dangerText, fontSize: 14, lineHeight: 20 },
-  /// Under the state line, on its edge.
-  notStopped: { paddingHorizontal: 16, paddingTop: 6 },
-  section: { gap: 6, paddingBottom: 18 },
-  sectionHead: { color: t.text, fontSize: 15, fontWeight: '600' },
-  items: { gap: 6 },
-  item: { flexDirection: 'row', gap: 10 },
-  mark: { width: 16, color: t.textFaint, fontSize: 15, lineHeight: 21, textAlign: 'center' },
-  met: { width: 16, color: t.okText, fontSize: 15, lineHeight: 21, textAlign: 'center' },
-  seat: { margin: 12, padding: 14, gap: 8, borderRadius: 12, backgroundColor: t.bgCard },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  notSent: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 6 },
-  doing: { color: t.textFaint, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 },
-  // The words line up with a call's, past its mark.
-  said: { paddingLeft: 44, paddingRight: 16, paddingVertical: 8, gap: 4 },
-  turnLine: { alignItems: 'flex-end', paddingHorizontal: 16, paddingVertical: 8, gap: 2 },
-  turn: { maxWidth: '88%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: t.bgSelected },
-  line: { paddingHorizontal: 16, gap: 4 },
-  act: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 32, paddingVertical: 5, borderRadius: 6 },
-  pressed: { backgroundColor: t.bgSelected },
-  noMark: { width: 16 },
-  // Beside `tool`, fainter.
-  callMark: { color: t.textFaint, fontSize: 14, lineHeight: 21 },
-  tool: { flex: 1, color: t.textMuted, fontSize: 14, lineHeight: 21 },
-  code: { fontFamily: MONO, fontSize: 13, color: t.text },
-  output: { marginLeft: 28, marginBottom: 6, padding: 10, borderRadius: 8, backgroundColor: t.bgCard, color: t.textMuted, fontFamily: MONO, fontSize: 12, lineHeight: 17 },
-})
+/// The native look, by the system's own (theme.ts); the web's is glacier.css.
+const make = (t: Theme) => {
+  // A quieter size beside what is read, on its line.
+  const beside = { lineHeight: t.type.body.lineHeight }
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: t.bgPanel },
+    top: { flexDirection: 'row', alignItems: 'flex-start', gap: space['1'], paddingHorizontal: t.edge, paddingTop: space['2'] },
+    // Its first line is level with a button beside it.
+    title: { ...t.type.title, flex: 1, color: t.text, paddingVertical: Math.floor((t.touch - t.type.title.lineHeight) / 2) },
+    meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space['3'], rowGap: space['1'], paddingHorizontal: t.edge },
+    state: { flexDirection: 'row', alignItems: 'center', gap: space['2'], flexShrink: 1 },
+    stateText: { ...t.type.body, flexShrink: 1, minWidth: 0, color: t.text },
+    // As tall as the state beside it, so their words sit level.
+    metaText: { ...t.type.detail, ...beside, flexShrink: 1, minWidth: 0, color: t.textMuted },
+    tabs: { paddingHorizontal: t.edge, paddingVertical: space['3'] },
+    body: { flex: 1, minHeight: 0 },
+    fill: { flex: 1, minWidth: 0 },
+    empty: { padding: space['6'], alignItems: 'center' },
+    text: { ...t.type.body, color: t.text },
+    /// Over `text`, for a line said quietly at the size of those beside it.
+    quiet: { color: t.textMuted },
+    muted: { ...t.type.detail, color: t.textMuted },
+    time: { ...t.type.meta, ...beside, color: t.textFaint, fontVariant: ['tabular-nums'] },
+    failed: { ...t.type.detail, color: t.dangerText },
+    /// Under the state line, on its edge.
+    notStopped: { paddingHorizontal: t.edge, paddingTop: space['2'] },
+    section: { gap: space['2'], paddingBottom: space['5'] },
+    sectionHead: { ...t.type.heading, color: t.text },
+    items: { gap: space['2'] },
+    item: { flexDirection: 'row', gap: space['3'] },
+    mark: { ...t.type.body, width: 16, color: t.textFaint, textAlign: 'center' },
+    met: { ...t.type.body, width: 16, color: t.okText, textAlign: 'center' },
+    seat: { marginHorizontal: t.edge, marginVertical: space['3'], padding: space['4'], gap: space['2'], borderRadius: t.radius.group, backgroundColor: t.bgCard },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space['2'] },
+    notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'] },
+    doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingVertical: space['2'] },
+    // The words line up with a call's, past its mark.
+    said: { paddingLeft: t.edge + 28, paddingRight: t.edge, paddingVertical: space['2'], gap: space['1'] },
+    turnLine: { alignItems: 'flex-end', paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['0'] },
+    turn: { maxWidth: '88%', borderRadius: t.radius.bubble, paddingHorizontal: space['3'], paddingVertical: space['2'], backgroundColor: t.bgCard },
+    line: { paddingHorizontal: t.edge, gap: space['1'] },
+    act: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], minHeight: 32, paddingVertical: space['1'], borderRadius: t.radius.code },
+    pressed: { backgroundColor: t.bgPressed },
+    noMark: { width: 16 },
+    // Beside `tool`, fainter.
+    callMark: { ...t.type.detail, ...beside, color: t.textFaint },
+    tool: { ...t.type.detail, ...beside, flex: 1, color: t.textMuted },
+    code: { fontFamily: t.type.mono.fontFamily, fontSize: t.type.mono.fontSize, color: t.text },
+    output: { ...t.type.monoSmall, marginLeft: 28, marginBottom: space['2'], padding: space['3'], borderRadius: t.radius.code, backgroundColor: t.fill, color: t.textMuted },
+  })
+}

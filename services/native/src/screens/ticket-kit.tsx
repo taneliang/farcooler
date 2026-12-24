@@ -7,10 +7,11 @@
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
-import { useTheme, type Theme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { headerButton, noHeaderButton } from './header'
 import { useSpins } from './Connection'
@@ -102,7 +103,7 @@ function Dialog({ title, primary, dismiss, close, busy, disabled, field, body, f
             {/* The field says it itself to a screen reader. */}
             <Text style={s.label} accessibilityElementsHidden importantForAccessibility="no" aria-hidden>{field.label}</Text>
             <TextInput style={s.field} value={field.value} onChangeText={field.onChange} accessibilityLabel={field.label} autoFocus selectTextOnFocus
-            returnKeyType="done" onSubmitEditing={() => { if (!off) onSubmit() }} placeholderTextColor={theme.textFaint} />
+            returnKeyType="done" onSubmitEditing={() => { if (!off) onSubmit() }} placeholderTextColor={theme.placeholder} />
           </View>}
           {body && <Text style={s.text}>{body}</Text>}
           {failed && <Text style={s.danger} accessibilityRole="alert">{failed}</Text>}
@@ -133,7 +134,7 @@ function Picker({ label, items, value, disabled, onChange }: Props<'Picker'>): R
           return (
             <Pressable key={item.id} onPress={() => onChange(item.id)} disabled={off} accessibilityRole="radio" aria-checked={on} aria-disabled={off}
               style={[s.choice, on && s.choiceOn, off && s.off]}>
-              <Text style={s.buttonText}>{item.label}</Text>
+              <Text style={s.choiceText}>{item.label}</Text>
             </Pressable>
           )
         })}
@@ -155,7 +156,8 @@ function Button({ label, name, primary, ghost, disabled, loading, onPress }: Pro
 }
 
 function State({ status, progress }: Props<'Glyph'>): ReactNode {
-  return <View style={marks.box}><Glyph glyph={status} progress={progress} theme={useTheme()} /></View>
+  const theme = useTheme()
+  return <View style={[marks.box, { height: theme.type.body.lineHeight }]}><Glyph glyph={status} progress={progress} theme={theme} /></View>
 }
 function Mark({ of, like }: Props<'Icon'>): ReactNode {
   return <View style={marks.column}><Icon of={of} like={like} /></View>
@@ -169,15 +171,15 @@ export const ticketKit: TicketKit = {
   List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: State, Icon: Mark, Loading,
   // The navigator draws Back.
   Back: () => null,
-  Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief">{children}</ScrollView>,
+  Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={[marks.page, { paddingHorizontal: useTheme().edge }]} testID="ticket-brief">{children}</ScrollView>,
 }
 
 const marks = StyleSheet.create({
-  box: { width: 16, height: 21, alignItems: 'center' },
+  box: { width: 16, alignItems: 'center' },
   /// As wide as a glyph's box, so the words after either line up; a larger icon stands out of it evenly.
   column: { width: 16, alignItems: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  page: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 },
+  page: { paddingTop: space['2'], paddingBottom: space['6'] },
 })
 
 type Styles = ReturnType<typeof make>
@@ -185,39 +187,40 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 const make = (t: Theme) => StyleSheet.create({
-  tabs: { flexDirection: 'row', borderRadius: 10, padding: 2, backgroundColor: t.bgCard },
+  tabs: { flexDirection: 'row', borderRadius: t.radius.control, padding: space['0'], backgroundColor: t.fill },
   // As wide as its words need, so four fit a page beside the docked orchestrator.
-  tab: { flexGrow: 1, minHeight: 44, paddingHorizontal: 4, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  tabOn: { backgroundColor: t.bgSelected },
-  tabText: { color: t.textMuted, fontSize: 14 },
+  tab: { flexGrow: 1, minHeight: 44, paddingHorizontal: space['1'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
+  tabOn: { backgroundColor: t.segment },
+  tabText: { ...t.type.detail, color: t.textMuted },
   // The same weight, so the tabs hold still as one is picked.
   tabTextOn: { color: t.text },
   count: { color: t.textFaint, fontWeight: '400', fontVariant: ['tabular-nums'] },
   pressed: { backgroundColor: t.bgPressed },
-  more: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  more: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, alignItems: 'center', justifyContent: 'center' },
   scrim: { ...StyleSheet.absoluteFill as object, backgroundColor: t.scrim },
   over: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  dialog: { width: '100%', maxWidth: 420, padding: 20, gap: 14, borderRadius: 16, backgroundColor: t.bgRaised },
-  // The close icon ends at the content's edge, inside its 44 px.
-  dialogHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: -8, marginRight: -14 },
+  dialog: { width: '100%', maxWidth: 420, padding: space['5'], gap: space['4'], borderRadius: t.radius.sheet, backgroundColor: t.bgRaised },
+  // The close icon ends at the content's edge, inside its box.
+  dialogHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['2'], marginTop: -space['2'], marginRight: -(t.touch / 2 - 8) },
   closeText: { color: t.textMuted, fontSize: 17 },
-  labeled: { gap: 6 },
-  label: { color: t.textMuted, fontSize: 14, lineHeight: 20 },
-  dialogTitle: { flex: 1, paddingVertical: 10, lineHeight: 24, color: t.text, fontSize: 18, fontWeight: '600' },
-  dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
-  field: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, fontSize: 16, color: t.text, backgroundColor: t.bgCard, borderWidth: StyleSheet.hairlineWidth, borderColor: t.controlEdge },
-  text: { color: t.text, fontSize: 15, lineHeight: 21 },
+  labeled: { gap: space['2'] },
+  label: { ...t.type.detail, color: t.textMuted },
+  dialogTitle: { ...t.type.title, flex: 1, paddingVertical: Math.floor((t.touch - t.type.title.lineHeight) / 2), color: t.text },
+  dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space['2'] },
+  field: { minHeight: t.touch, borderRadius: t.radius.field, paddingHorizontal: space['3'], fontSize: t.type.body.fontSize, color: t.text, backgroundColor: t.fill, borderWidth: StyleSheet.hairlineWidth, borderColor: t.controlEdge },
+  text: { ...t.type.body, color: t.text },
   danger: { color: t.dangerText },
   // As wide as its card: the choices wrap in it, and what comes after is on a row below, 12 px down with the card's gap.
-  picker: { width: '100%', gap: 6, marginBottom: 4 },
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { minHeight: 44, paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center', borderWidth: 1, borderColor: t.borderStrong },
+  picker: { width: '100%', gap: space['2'], marginBottom: space['1'] },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'] },
+  choice: { minHeight: t.touch, paddingHorizontal: space['4'], borderRadius: t.radius.control, justifyContent: 'center', borderWidth: 1, borderColor: t.borderStrong },
   choiceOn: { borderColor: t.accent, backgroundColor: t.accentSoft },
-  button: { minHeight: 44, paddingHorizontal: 14, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  secondary: { backgroundColor: t.bgPanel, borderWidth: StyleSheet.hairlineWidth, borderColor: t.borderStrong },
+  choiceText: { ...t.type.detail, color: t.text },
+  button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
+  secondary: { backgroundColor: t.fill },
   primary: { minWidth: 96, backgroundColor: t.accent },
   primaryPressed: { backgroundColor: t.accentPressed },
   primaryText: { color: t.onAccent },
-  buttonText: { color: t.text, fontSize: 15, fontWeight: '500' },
+  buttonText: { ...t.type.button, color: t.text },
   off: { opacity: 0.45 },
 })

@@ -4,7 +4,7 @@
 /// message box, and how a list keeps its place as the window turns.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { ActivityIndicator, FlatList, Linking, Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { Entity, NeedAnswer, Press } from '@farcooler/glacier-core/protocol/messages'
 import type { Compose } from '@farcooler/glacier-core/select/compose'
@@ -14,7 +14,8 @@ import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { offsetOf, placeAt, type Place } from '../pane'
 import { blocks, type Span } from '../prose'
 import { Icon } from '../icons/Icon'
-import type { Theme } from '../shared/theme'
+import { Text } from '../shared/text'
+import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
 
 /// What a question's card is told by the thread around it.
@@ -59,7 +60,7 @@ export function MessageBox(props: {
       <View style={styles.composer}>
         {words && props.attach && <AttachButton draftKey={draftKey} words={words} disabled={props.editable === false} testID={`${props.testID}-attach`} />}
         <TextInput ref={box} testID={`${props.testID}-box`} style={styles.box} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
-          placeholder={label} placeholderTextColor={theme.textFaint} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
+          placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
         {props.instead ?? (
           <Pressable onPress={submit} accessibilityRole="button" accessibilityLabel={props.sendLabel} testID={`${props.testID}-send`}
             disabled={off || draft.sending} style={[styles.send, off && styles.off]}>
@@ -202,7 +203,7 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
             <Pressable key={option.id} onPress={() => void answer(option)} disabled={answering !== null} accessibilityRole="button"
               style={({ pressed }) => [styles.button, filled ? styles.primary : styles.secondary, pressed && styles.buttonPressed, answering !== null && answering !== option.id && styles.off]}>
               {answering === option.id ? <ActivityIndicator color={filled ? shared.theme.onAccent : shared.theme.text} />
-                : <Text style={[styles.buttonText, filled && styles.primaryText, option.destructive && styles.dangerText]}>{option.title}</Text>}
+                : <Text style={[styles.buttonText, filled && styles.primaryText, option.destructive && styles.endsText]}>{option.title}</Text>}
             </Pressable>
           )
         })}
@@ -219,14 +220,14 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
 export function Glyph({ glyph, progress, theme }: { glyph: Entity<'agent'>['glyph']; progress?: number; theme: Theme }): ReactNode {
   const color = glyph === 'ask' ? theme.warn : glyph === 'fail' ? theme.danger : glyph === 'done' ? theme.ok : glyph === 'run' ? theme.accent : theme.textFaint
   return (
-    <View style={[glyphStyle.ring, { borderColor: color, backgroundColor: glyph === 'run' || glyph === 'todo' ? 'transparent' : color }]}>
+    <View style={[glyphStyle.ring, { marginTop: (theme.type.body.lineHeight - 12) / 2, borderColor: color, backgroundColor: glyph === 'run' || glyph === 'todo' ? 'transparent' : color }]}>
       {glyph === 'run' && progress !== undefined && <View style={[glyphStyle.fill, { backgroundColor: color, height: `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%` }]} />}
     </View>
   )
 }
 
 const glyphStyle = StyleSheet.create({
-  ring: { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end', marginTop: 4 },
+  ring: { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
   fill: { width: '100%' },
 })
 
@@ -234,64 +235,65 @@ export type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 export const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
-const mono = Platform.select({ ios: 'Menlo', default: 'monospace' })
 const make = (t: Theme) => StyleSheet.create({
   pane: { flex: 1, backgroundColor: t.bgPanel },
-  local: { color: t.text, fontSize: 13, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: t.bgCard },
+  local: { ...t.type.meta, color: t.text, paddingHorizontal: t.edge, paddingVertical: space['2'], backgroundColor: t.bgCard },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
-  row: { paddingHorizontal: 16, paddingVertical: 6, gap: 4 },
-  text: { color: t.text, fontSize: 15, lineHeight: 21 },
-  muted: { color: t.textMuted, fontSize: 13 },
-  notice: { color: t.textMuted, fontSize: 14, fontStyle: 'italic' },
-  note: { color: t.textFaint, fontSize: 12, alignSelf: 'flex-end' },
-  time: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  row: { paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['1'] },
+  text: { ...t.type.body, color: t.text },
+  muted: { ...t.type.meta, color: t.textMuted },
+  notice: { ...t.type.detail, color: t.textMuted, fontStyle: 'italic' },
+  note: { ...t.type.small, color: t.textFaint, alignSelf: 'flex-end' },
+  time: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // Level with a line of `text` beside it.
-  beside: { lineHeight: 21 },
-  turnRow: { paddingHorizontal: 16, paddingVertical: 6, alignItems: 'flex-end', gap: 2 },
-  turn: { backgroundColor: t.bgCard, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '88%' },
-  turnText: { color: t.text, fontSize: 15, lineHeight: 21 },
-  prose: { gap: 8 },
-  item: { flexDirection: 'row', gap: 8, paddingLeft: 4 },
-  quote: { color: t.textMuted, borderLeftWidth: 3, borderLeftColor: t.borderStrong, paddingLeft: 10 },
-  code: { fontFamily: mono, fontSize: 13, backgroundColor: t.bgCard },
+  beside: { lineHeight: t.type.body.lineHeight },
+  turnRow: { paddingHorizontal: t.edge, paddingVertical: space['2'], alignItems: 'flex-end', gap: space['0'] },
+  turn: { backgroundColor: t.bgCard, borderRadius: t.radius.bubble, paddingHorizontal: space['3'], paddingVertical: space['2'], maxWidth: '88%' },
+  turnText: { ...t.type.body, color: t.text },
+  prose: { gap: space['2'] },
+  item: { flexDirection: 'row', gap: space['2'], paddingLeft: space['1'] },
+  quote: { color: t.textMuted, borderLeftWidth: 3, borderLeftColor: t.borderStrong, paddingLeft: space['3'] },
+  code: { fontFamily: t.type.mono.fontFamily, fontSize: t.type.mono.fontSize, backgroundColor: t.fill },
   strong: { fontWeight: '600' },
   em: { fontStyle: 'italic' },
   link: { color: t.accentText, textDecorationLine: 'underline' },
-  pre: { fontFamily: mono, fontSize: 12, lineHeight: 17, color: t.text, backgroundColor: t.bgCard, borderRadius: 8, padding: 10 },
-  add: { color: t.okText },
-  del: { color: t.dangerText },
-  file: { color: t.textMuted, fontSize: 13 },
-  tool: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 28 },
+  pre: { ...t.type.monoSmall, color: t.text, backgroundColor: t.fill, borderRadius: t.radius.code, padding: space['3'] },
+  add: { color: t.diffAdd },
+  del: { color: t.diffDel },
+  file: { ...t.type.meta, color: t.textMuted },
+  tool: { flexDirection: 'row', alignItems: 'center', gap: space['3'], minHeight: 28 },
   toolMark: { width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
-  toolText: { flex: 1, color: t.textMuted, fontSize: 14 },
-  detail: { gap: 6, paddingLeft: 18, paddingTop: 4 },
-  detailName: { color: t.textMuted, fontSize: 12, fontWeight: '600' },
-  live: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 16, paddingVertical: 8, minHeight: 44 },
-  pressed: { backgroundColor: t.bgSelected },
-  card: { marginHorizontal: 12, marginVertical: 6, padding: 14, gap: 8, borderRadius: 12, backgroundColor: t.bgCard },
-  cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4 },
-  button: { minHeight: 44, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  toolText: { ...t.type.detail, flex: 1, color: t.textMuted },
+  detail: { gap: space['2'], paddingLeft: space['5'], paddingTop: space['1'] },
+  detailName: { ...t.type.small, color: t.textMuted, fontWeight: '600' },
+  live: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], paddingHorizontal: t.edge, paddingVertical: space['2'], minHeight: t.touch },
+  pressed: { backgroundColor: t.bgPressed },
+  card: { marginHorizontal: t.edge, marginVertical: space['2'], padding: space['4'], gap: space['2'], borderRadius: t.radius.group, backgroundColor: t.bgCard },
+  cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'] },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'] },
+  button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
   buttonPressed: { opacity: 0.7 },
   primary: { backgroundColor: t.accent },
-  secondary: { backgroundColor: t.bgPanel, borderWidth: StyleSheet.hairlineWidth, borderColor: t.borderStrong },
+  secondary: { backgroundColor: t.fill },
   ghost: { backgroundColor: 'transparent' },
-  buttonText: { color: t.text, fontSize: 15, fontWeight: '500' },
+  buttonText: { ...t.type.button, color: t.text },
   primaryText: { color: t.onAccent },
-  dangerText: { color: t.dangerText, fontSize: 14 },
+  dangerText: { ...t.type.detail, color: t.dangerText },
+  // Over `buttonText`, at its size.
+  endsText: { color: t.dangerText },
   off: { opacity: 0.45 },
-  first: { flex: 1, justifyContent: 'center', padding: 24, gap: 12 },
-  firstText: { color: t.text, fontSize: 16, lineHeight: 23 },
-  ask: { borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: t.bgCard },
-  askText: { color: t.text, fontSize: 15 },
-  seat: { padding: 16, gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
-  doing: { color: t.textFaint, fontSize: 13, paddingHorizontal: 16, paddingBottom: 6 },
-  notSent: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 6 },
-  notSentText: { flex: 1, color: t.dangerText, fontSize: 14 },
+  first: { flex: 1, justifyContent: 'center', padding: space['6'], gap: space['3'] },
+  firstText: { ...t.type.body, color: t.text },
+  ask: { borderRadius: t.radius.group, paddingHorizontal: space['4'], paddingVertical: space['3'], backgroundColor: t.bgCard },
+  askText: { ...t.type.body, color: t.text },
+  seat: { paddingHorizontal: t.edge, paddingVertical: space['4'], gap: space['2'], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+  doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingBottom: space['2'] },
+  notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
+  notSentText: { ...t.type.detail, flex: 1, color: t.dangerText },
   composing: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
-  box: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: 12, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, fontSize: 16, color: t.text, backgroundColor: t.bgCard },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: space['3'], paddingVertical: space['2'] },
+  box: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: t.radius.box, paddingHorizontal: space['4'], paddingTop: 10, paddingBottom: 10, fontSize: t.type.body.fontSize, color: t.text, backgroundColor: t.bgCard },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent },
   sendMark: { color: t.onAccent, fontSize: 18, fontWeight: '600' },
   stop: { backgroundColor: t.text },
