@@ -393,38 +393,59 @@ impl Exec {
     }
     /// `stage_candidate` for a pull request's branch, which goes to `remote` and is to be merged into its `base`.
     ///
-    /// Git takes nothing from a shallow clone whose history stops at a commit this repository doesn't hold: it says so,
-    /// makes no ref, and exits 0. So the base is fetched from the remote first, which brings that commit with the history
-    /// behind it. `--update-shallow` would take it too, and leave this repository shallow, where `builds_on` reads
-    /// ancestry. The error is the sentence for the ticket.
+    /// Git copies nothing from a clone that lacks objects this repository doesn't hold either. From a shallow clone it
+    /// says so, makes no ref, and exits 0; from a partial one (`--filter=blob:none`) it fails, as a repository serving
+    /// a fetch never downloads what it lacks. The remote has what such a clone left out, so the base is fetched from
+    /// there first, and where that isn't enough every branch: a ticket may build on another. `--update-shallow` would
+    /// take a shallow clone's commit too, and leave this repository shallow, where `builds_on` reads ancestry. The
+    /// error is the sentence for the ticket.
     pub(in crate::workflow_runtime) async fn stage_for_branch(&self, binding: &Binding, candidate: &str, remote: &str, base: &str,
         cancel: tokio::sync::watch::Receiver<bool>) -> std::result::Result<(), String>
     {
         let Err(error) = self.stage_candidate(binding, candidate).await else { return Ok(()) };
         let failed = |why: String| format!("The ticket's commit couldn’t be copied for its push, so nothing was sent. {why}");
-        let shallow = adapters::git(&self.repository(), &["rev-parse", "--is-shallow-repository"]).await.is_ok_and(|said| said == "true");
-        if !shallow { return Err(failed(format!("The runner said: {error}."))); }
+        let Some((clone, whole)) = self.left_out().await else { return Err(failed(format!("The runner said: {error}."))) };
         let log = self.root.join("receipts").join(format!("{}.branch-base.output", digest(&binding.effect)));
-        let fetched = self.fetch_branch(remote, base, &log, cancel).await;
-        // Whatever became of the fetch: another ticket's may have brought the same history.
-        if self.stage_candidate(binding, candidate).await.is_ok() { return Ok(()); }
+        let kept = format!("refs/farcooler/base/{}", &digest(&(remote, base))[4..20]);
+        let every = format!("refs/farcooler/branches/{}", &digest(&remote)[4..20]);
+        let mut fetched = Ok(None);
+        for refspec in [format!("+refs/heads/{base}:{kept}"), format!("+refs/heads/*:{every}/*")] {
+            fetched = self.fetch_branches(remote, refspec, &log, cancel.clone()).await;
+            // Whatever became of the fetch: another ticket's may have brought the same history.
+            if self.stage_candidate(binding, candidate).await.is_ok() { return Ok(()); }
+            // Out of time, or stopped.
+            if fetched.is_err() { break; }
+        }
         Err(failed(match fetched {
-            Ok(Some(0)) => format!("This repository is a shallow clone, and the commit its history stops at isn’t on the remote’s {base}. \
-                Run “git fetch --unshallow” in it, then try again."),
-            Ok(_) => format!("This repository is a shallow clone, and the history it leaves out couldn’t be fetched from {base}: {}",
+            Ok(Some(0)) => format!("This repository is {clone}, and history it leaves out isn’t on any branch of the remote. \
+                Run “{whole}” in it, then try again."),
+            Ok(_) => format!("This repository is {clone}, and the history it leaves out couldn’t be fetched: {}",
                 said(&self.bytes(&log).unwrap_or_default())),
-            Err(error) => format!("This repository is a shallow clone, and the history it leaves out couldn’t be fetched from {base}: {error}"),
+            Err(error) => format!("This repository is {clone}, and the history it leaves out couldn’t be fetched: {error}"),
         }))
     }
-    /// Fetch the pull request remote's `branch` into the private landing repository, as its pushes are sent from there.
-    async fn fetch_branch(&self, remote: &str, branch: &str, log: &Path, cancel: tokio::sync::watch::Receiver<bool>) -> Result<Option<i32>> {
+    /// What kind of clone the shared repository is if it leaves objects out, and the command that brings them. Read from
+    /// config an agent can write, so it decides only whether to fetch, and what to say.
+    async fn left_out(&self) -> Option<(&'static str, &'static str)> {
+        let repo = self.repository();
+        let shallow = adapters::git(&repo, &["rev-parse", "--is-shallow-repository"]).await.is_ok_and(|said| said == "true");
+        let partial = adapters::git(&repo, &["config", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"]).await.is_ok();
+        match (shallow, partial) {
+            (true, false) => Some(("a shallow clone", "git fetch --unshallow")),
+            (false, true) => Some(("a partial clone", "git fetch --refetch --no-filter")),
+            (true, true) => Some(("a shallow, partial clone", "git fetch --unshallow --refetch --no-filter")),
+            (false, false) => None,
+        }
+    }
+    /// Fetch branches of the pull request remote into the private landing repository, as its pushes are sent from there.
+    async fn fetch_branches(&self, remote: &str, refspec: String, log: &Path, cancel: tokio::sync::watch::Receiver<bool>) -> Result<Option<i32>> {
         let (private, program, environment) = self.branch_environment(remote).await?;
-        let kept = format!("refs/farcooler/base/{}", &digest(&(remote, branch))[4..20]);
-        let argv = vec![program, "fetch".into(), "--quiet".into(), "--no-tags".into(), "--no-recurse-submodules".into(),
-            "--no-write-fetch-head".into(), remote.into(), format!("+refs/heads/{branch}:{kept}")];
+        // Pruned, or a branch `a/b` made after `a` was deleted couldn't be kept. Only refs the refspec names are.
+        let argv = vec![program, "fetch".into(), "--quiet".into(), "--prune".into(), "--no-tags".into(), "--no-recurse-submodules".into(),
+            "--no-write-fetch-head".into(), remote.into(), refspec];
         let _ = std::fs::remove_file(log);
         durable(log, b"")?;
-        // All of the base's history, the first time: as long as Provision's first download may take.
+        // All of the history, the first time: as long as Provision's first download may take.
         Ok(crate::effect_runner::configured(&private, &argv, &environment, log, SEED_WAIT, cancel).await?)
     }
     /// The fetch runs in the private repository, whose config is the engine's; the shared one only serves objects,

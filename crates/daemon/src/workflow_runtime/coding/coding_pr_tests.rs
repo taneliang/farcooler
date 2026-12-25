@@ -764,62 +764,104 @@ async fn a_proxy_in_the_shared_config_is_shown_no_login() {
     assert!(ask(&repo, &shared).contains("login Basic "), "the proxy proves nothing if it is never shown a login");
 }
 
-/// Make the shared repository a shallow clone whose history stops at a second commit, which its landing ref is at. The
-/// remote has it with the history behind it, or, for `known` false, a main of its own that shares none.
-async fn shallow(runtime: &Runtime, f: &Gh, known: bool) -> (String, String) {
+/// What a clone leaves out of its history.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lacks { Commits, Blobs }
+/// Which branch of the pull request remote has the commit a ticket starts from. Where it isn't main, main shares no history with it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum On { Main, Another, None }
+
+/// Make the shared repository a clone whose landing ref is at a second commit, and that `lacks` part of the first: the
+/// commit itself, as after `--depth=1`, or the file the second one changed, as after `--filter=blob:none`.
+async fn incomplete(runtime: &Runtime, f: &Gh, lacks: Lacks, on: On) -> (String, String) {
     let repo = runtime.repository();
+    let run = |args: &[&str]| std::process::Command::new("/usr/bin/git").current_dir(&repo)
+        .args(["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "gc.auto=0", "-c", "maintenance.auto=false"])
+        .args(args).output().unwrap();
     let git = |args: &[&str]| {
-        let output = std::process::Command::new("/usr/bin/git").current_dir(&repo).args(["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@localhost"])
-            .args(args).output().unwrap();
+        let output = run(args);
         assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
         String::from_utf8(output.stdout).unwrap().trim().to_string()
     };
+    std::fs::write(repo.join("history.txt"), "first").unwrap();
+    git(&["add", "history.txt"]);
+    git(&["commit", "--quiet", "-m", "first"]);
     let first = git(&["rev-parse", "HEAD"]);
-    git(&["commit", "--quiet", "--allow-empty", "-m", "second"]);
+    std::fs::write(repo.join("history.txt"), "second").unwrap();
+    git(&["commit", "--quiet", "-am", "second"]);
     let second = git(&["rev-parse", "HEAD"]);
     git(&["update-ref", runtime.landing_ref(), &second]);
     let landing = runtime.coding.as_ref().unwrap().landing.clone().unwrap().repository;
     git(&["push", "--quiet", landing.to_str().unwrap(), "HEAD:refs/heads/main"]);
-    let sent = if known { second.clone() } else { git(&["commit-tree", "-m", "another start", "HEAD^{tree}"]) };
+    let sent = if on == On::Main { second.clone() } else { git(&["commit-tree", "-m", "another start", "HEAD^{tree}"]) };
     git(&["push", "--quiet", "--force", f.remote.to_str().unwrap(), &format!("{sent}:refs/heads/main")]);
-    std::fs::write(repo.join(".git/shallow"), format!("{second}\n")).unwrap();
-    std::fs::remove_file(repo.join(".git/objects").join(&first[..2]).join(&first[2..])).unwrap();
-    assert_eq!(git(&["rev-parse", "--is-shallow-repository"]), "true");
-    assert_eq!(git(&["rev-list", "--count", "HEAD"]), "1");
+    if on == On::Another { git(&["push", "--quiet", f.remote.to_str().unwrap(), &format!("{second}:refs/heads/release")]); }
+    let object = |id: &str| repo.join(".git/objects").join(&id[..2]).join(&id[2..]);
+    match lacks {
+        Lacks::Commits => {
+            std::fs::write(repo.join(".git/shallow"), format!("{second}\n")).unwrap();
+            std::fs::remove_file(object(&first)).unwrap();
+            assert_eq!(git(&["rev-parse", "--is-shallow-repository"]), "true");
+            assert_eq!(git(&["rev-list", "--count", "HEAD"]), "1");
+        }
+        Lacks::Blobs => {
+            let blob = git(&["rev-parse", &format!("{first}:history.txt")]);
+            // As a clone has it: what it holds is in a pack marked as the remote's, which is why the rest may be missing.
+            let source = tempfile::tempdir().unwrap();
+            let whole = source.path().join("whole.git");
+            git(&["clone", "--quiet", "--bare", repo.to_str().unwrap(), whole.to_str().unwrap()]);
+            for key in ["uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"] {
+                git(&["-C", whole.to_str().unwrap(), "config", key, "true"]);
+            }
+            git(&["remote", "add", "partial", &format!("file://{}", whole.display())]);
+            git(&["fetch", "--quiet", "--refetch", "--filter=blob:none", "partial"]);
+            std::fs::remove_file(object(&blob)).unwrap();
+            assert_eq!(git(&["config", "remote.partial.promisor"]), "true");
+            assert!(git(&["rev-list", "--objects", "--missing=print", "HEAD"]).contains(&format!("?{blob}")));
+        }
+    }
     (first, second)
 }
 
-/// The history a shallow clone leaves out comes from the remote, and the private repository doesn't become shallow.
+/// What a shallow or a partial clone leaves out comes from the remote, whichever branch has it, and the private repository is whole.
 #[tokio::test]
-async fn a_shallow_clone_still_gets_its_pull_request() {
-    let (_dir, mut runtime, f) = hub("pass", "merge").await;
-    let (first, second) = shallow(&runtime, &f, true).await;
-    let definition = per_ticket_pull_request(&runtime, false, 5000);
-    enqueue_item(&mut runtime, "w", "one", definition);
-    until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
-    assert_eq!(prs(&f).len(), 1);
-    let private = runtime.landing_repository().await.unwrap();
-    assert_eq!(adapters::git(&private, &["rev-parse", "--is-shallow-repository"]).await.unwrap(), "false");
-    let pushed = adapters::git(&f.remote, &["rev-parse", &format!("refs/heads/{}", head_of("one"))]).await.unwrap();
-    // Ancestry is read there, beyond where the clone stops too.
-    assert!(runtime.builds_on(&second, &pushed).await.unwrap() && runtime.builds_on(&first, &pushed).await.unwrap());
+async fn a_shallow_or_partial_clone_still_gets_its_pull_request() {
+    for (lacks, on) in [(Lacks::Commits, On::Main), (Lacks::Commits, On::Another), (Lacks::Blobs, On::Main), (Lacks::Blobs, On::Another)] {
+        let (_dir, mut runtime, f) = hub("pass", "merge").await;
+        let (first, second) = incomplete(&runtime, &f, lacks, on).await;
+        let definition = per_ticket_pull_request(&runtime, false, 5000);
+        enqueue_item(&mut runtime, "w", "one", definition);
+        let state = until(&mut runtime, |s| s.items.get("one").is_some_and(|i| matches!(i.phase, Phase::Done | Phase::Failed | Phase::Uncertain))).await;
+        assert_eq!(state.items["one"].phase, Phase::Done, "{lacks:?} {on:?}: {:?}", state.items["one"]);
+        assert_eq!(prs(&f).len(), 1);
+        let private = runtime.landing_repository().await.unwrap();
+        assert_eq!(adapters::git(&private, &["rev-parse", "--is-shallow-repository"]).await.unwrap(), "false");
+        let pushed = adapters::git(&f.remote, &["rev-parse", &format!("refs/heads/{}", head_of("one"))]).await.unwrap();
+        // Ancestry is read there, beyond where the clone stops too, and nothing is missing.
+        assert!(runtime.builds_on(&second, &pushed).await.unwrap() && runtime.builds_on(&first, &pushed).await.unwrap());
+        adapters::git(&private, &["rev-list", "--objects", "--quiet", &pushed]).await.unwrap();
+    }
 }
 
 /// Where the remote can't give that history, nothing was sent: the step fails with the reason, and is no unknown outcome.
 #[tokio::test]
 async fn a_branch_that_cannot_be_copied_for_its_push_fails_with_the_reason() {
-    for gone in [false, true] {
+    for (lacks, broken) in [(Lacks::Commits, false), (Lacks::Commits, true), (Lacks::Blobs, false), (Lacks::Blobs, true)] {
         let (_dir, mut runtime, f) = hub("pass", "merge").await;
-        shallow(&runtime, &f, false).await;
-        if gone { adapters::git(&f.remote, &["update-ref", "-d", "refs/heads/main"]).await.unwrap(); }
+        incomplete(&runtime, &f, lacks, On::None).await;
+        if broken {
+            let tree = adapters::git(&f.remote, &["rev-parse", "refs/heads/main^{tree}"]).await.unwrap();
+            std::fs::remove_file(f.remote.join("objects").join(&tree[..2]).join(&tree[2..])).unwrap();
+        }
         let definition = per_ticket_pull_request(&runtime, false, 5000);
         enqueue_item(&mut runtime, "w", "one", definition);
         let state = until(&mut runtime, |s| s.items.get("one").is_some_and(|i| matches!(i.phase, Phase::Failed | Phase::Uncertain))).await;
         let item = &state.items["one"];
         assert_eq!(item.phase, Phase::Failed, "{item:?}");
         let why = item.reason.clone().unwrap_or_default();
-        let says = if gone { "couldn’t be fetched from main" } else { "isn’t on the remote’s main" };
-        assert!(why.contains("nothing was sent") && why.contains("shallow clone") && why.contains(says), "{why}");
+        let clone = if lacks == Lacks::Commits { "a shallow clone" } else { "a partial clone" };
+        let says = if broken { "couldn’t be fetched" } else { "isn’t on any branch of the remote" };
+        assert!(why.contains("nothing was sent") && why.contains(clone) && why.contains(says), "{why}");
         assert_eq!(count(&f, "create"), 0);
         assert!(adapters::git(&f.remote, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", head_of("one"))]).await.is_err());
     }
