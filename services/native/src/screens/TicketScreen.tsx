@@ -8,7 +8,6 @@
 /// without edge to edge); then nothing is left to give up.
 
 import { useHeaderHeight } from '@react-navigation/elements'
-import { useIsFocused } from '@react-navigation/native'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { KeyboardAvoidingView, StyleSheet } from 'react-native'
 
@@ -24,6 +23,7 @@ import { ChangesPage, TerminalPage } from '../dom/pages'
 import { CHANGES_CALLS, pagePort, TERMINAL_CALLS, type PageRunner, type Said } from '../runner/pages'
 import { Ticket, type MenuAction } from '../shared/Ticket'
 import { useTheme } from '../shared/theme'
+import { useOnShow } from './on-show'
 import { ticketKit } from './ticket-kit'
 
 export interface TicketScreenProps {
@@ -67,8 +67,8 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   // KeyboardAvoidingView measures itself in its parent, which starts below the header on both systems (on iOS by
   // UnderHeader's margin, header.tsx), so the header's height is never in what it measured.
   const header = useHeaderHeight()
-  // Its tab keeps it while another shows (wiring/tabs.tsx), and a page opened over it too.
-  const hidden = !useIsFocused()
+  // Its tab keeps it while another shows (wiring/tabs.tsx), and a page opened over it too. A sheet of its own hides nothing.
+  const hidden = !useOnShow()
   // Its questions are Needs you's, which may not be on the stack.
   useTopic({ kind: 'needs' })
   const key = useSelector(useMemo(() => state => pageOf(ticket)(state)?.key, [ticket]))

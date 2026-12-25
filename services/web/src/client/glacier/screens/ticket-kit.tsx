@@ -54,7 +54,8 @@ function Asked({ id, active, asks }: ComponentProps<TicketKit['Question']>): Rea
   return <Question id={id} active={active} shared={shared} />
 }
 
-function Asking({ field, body, failed, ...props }: TicketDialogProps): ReactNode {
+/// `destructive` is the app's: every primary here is drawn alike.
+function Asking({ field, body, failed, destructive: _, ...props }: TicketDialogProps): ReactNode {
   return (
     <Dialog open {...props}>
       {field

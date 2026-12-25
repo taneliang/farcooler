@@ -18,6 +18,7 @@ import { readRules } from '../../src/core/terminal-rules'
 import { nativeGlacier } from '../../src/glacier'
 import { fixturePages } from '../../src/runner/fixture-pages'
 import { needsKit } from '../../src/screens/needs-kit'
+import { SHEET_OPTIONS, SheetScreen } from '../../src/screens/sheet'
 import { TicketScreen } from '../../src/screens/TicketScreen'
 import { Needs } from '../../src/shared/Needs'
 
@@ -94,10 +95,10 @@ const watched = { ...pages, ask: ((call, body) => {
   return pages.ask(call, body)
 }) as typeof pages.ask }
 
-type Screens = { Needs: undefined; Ticket: { id: string; tab?: string; agent?: string } }
+type Screens = { Needs: undefined; Ticket: { id: string; tab?: string; agent?: string }; Sheet: { page: string } }
 const Stack = createNativeStackNavigator<Screens>()
 
-/// The app's two screens as App.tsx joins them, on the first workspace, whose agents the docked orchestrator reads.
+/// The app's two screens as App.tsx joins them, and the sheet over them, on the first workspace, whose agents the docked orchestrator reads.
 function App(): ReactNode {
   useTopic({ kind: 'agents', workspace: MAIN })
   return (
@@ -110,6 +111,9 @@ function App(): ReactNode {
           {({ navigation, route: { params } }) => <TicketScreen ticket={params.id} tab={params.tab ?? null} agent={params.agent ?? null}
             onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })} words={words} thread={thread} rules={rules}
             runner={watched} runnerName="the runner" narrow notTaken="" onKey={nothing} onReply={nothing} onAsks={nothing} onPrimary={nothing} />}
+        </Stack.Screen>
+        <Stack.Screen name="Sheet" options={SHEET_OPTIONS}>
+          {({ navigation, route }) => <SheetScreen page={route.params.page} sheet={route.key} onEmpty={() => navigation.goBack()} />}
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
@@ -158,7 +162,7 @@ async function opened(id: string, prepare: (runner: Runner) => void, run: (at: {
     await pause(100)
     await run({ runner, press, says, seen: () => ({
       none: says('NO AGENT'), unread: says('AGENTS NOT READ'), start: button('Start agent'), unsent: says('NOT SENT: NO CONNECTION'), attached: [...attached],
-      doing: says(`Building ${id}`), bar: says(`tmux · ${id} ·`), codex: find('Codex')?.getAttribute('aria-checked') ?? null,
+      doing: says(`Building ${id}`), bar: says(`tmux · ${id} ·`), agent: document.querySelector('[data-testid="ticket-agent"]')?.getAttribute('aria-label') ?? null,
     }) })
   } finally {
     root.unmount()
@@ -196,7 +200,10 @@ async function all(): Promise<object> {
   await opened('sd-2', nothing, async at => {
     await until('the offer', () => at.says('Start agent'))
     out.offered = at.seen()
-    at.press('Codex')
+    at.press('Agent, Claude Code')
+    await until('the agents to pick', () => document.querySelector('[data-testid="choice-codex"]'))
+    document.querySelector<HTMLElement>('[data-testid="choice-codex"]')!.click()
+    await pause(100)
     // The transport's word when there is no connection (glacier-core's push.ts).
     at.runner.onWrite = async () => { throw new Error('closed') }
     at.press('Start agent')

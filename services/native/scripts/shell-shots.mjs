@@ -15,8 +15,8 @@
 //   the docked orchestrator, with one filled button in the window; every tab's
 //   content starts and ends where the title does, at the page's margin:
 //   16 px, or 24 on Material's tablets; Rename and Close
-//   each show a Cancel and a ✕, which change nothing; with no agent on it, the
-//   agents to pick are in rows of their own over Start agent, which is filled;
+//   each show a Cancel, which changes nothing; with no agent on it, the agent
+//   to start is over Start agent, which is filled;
 //   its Brief's lines are one size, and a long branch wraps, whole; a Stop the
 //   runner doesn't take says so on the title's edge, in Stop's own words;
 // - iPhone Duo (ov-2098), with the system's column on one side: folded, open
@@ -344,19 +344,18 @@ const ticketPages = async colorScheme => {
       assert.equal(plus.y + plus.height / 2, sends.y + sends.height / 2, 'Attach is level with Send')
       assert.equal(await box.getAttribute('placeholder'), 'Message ov-1951’s agent')
       await box.fill('Read the address first')
-      // Rename and Close: named, labeled, and two marked ways out that change nothing.
-      for (const [entry, name, out] of [[/Rename/, 'Rename Terminal', 'Cancel'], [/Close/, 'Close Terminal', 'Close']]) {
+      // Rename and Close: named, labeled, and a way out that changes nothing. The web's stand-in for a system sheet or alert.
+      for (const [entry, name, field] of [[/Rename/, 'Rename Terminal', 1], [/Close/, 'Close Terminal', 0]]) {
         await page.getByTestId('ticket-more').tap()
         await page.getByRole('menuitem', { name: entry }).tap()
         await page.getByRole('heading', { name }).waitFor()
         await page.waitForTimeout(400)
-        assert.equal(await page.getByText('Name', { exact: true }).count(), out === 'Cancel' ? 1 : 0, "the field's label")
-        for (const way of ['Cancel', 'Close']) {
-          const { width: w, height: h } = await boxOf(page.getByRole('button', { name: way, exact: true }))
-          assert.ok(w >= 44 && h >= 44, `${way} is ${w} x ${h}`)
-        }
-        await shot(out === 'Cancel' ? 'rename' : 'close')
-        await page.getByRole('button', { name: out, exact: true }).tap()
+        assert.equal(await page.getByText('Name', { exact: true }).count(), field, "the field's label")
+        const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+        const { width: w, height: h } = await boxOf(cancel)
+        assert.ok(w >= 44 && h >= 44, `Cancel is ${w} x ${h}`)
+        await shot(field ? 'rename' : 'close')
+        await cancel.tap()
         await page.getByRole('heading', { name }).waitFor({ state: 'detached' })
       }
       await ticket.getByText('Claude · Opus').first().waitFor()
@@ -473,7 +472,7 @@ const notStopped = async colorScheme => {
   }
 }
 
-/// The Terminal tab of a ticket with no agent, at each size: the choices in rows of their own under their label, then Start
+/// The Terminal tab of a ticket with no agent, at each size: the one to start under its label, then Start
 /// agent, the window's one filled button, the docked orchestrator's question beside it included.
 const starting = async colorScheme => {
   for (const [width, height, , dock] of SIZES.map(size => size[0] === 744 ? [768, 1024, ...size.slice(2)] : size)) {
@@ -483,12 +482,11 @@ const starting = async colorScheme => {
       await start.waitFor()
       await page.waitForTimeout(300)
       const label = await boxOf(page.getByTestId('g-page').getByText('Agent', { exact: true }))
-      const choices = await Promise.all((await page.getByRole('radio').all()).map(boxOf))
+      const choice = await boxOf(page.getByRole('button', { name: 'Agent, Claude Code' }))
       const button = await boxOf(start)
-      assert.equal(choices.length, 3)
-      assert.ok(choices.every(each => each.y >= label.y + label.height), 'the choices are under their label')
-      assert.ok(button.y >= Math.max(...choices.map(each => each.y + each.height)) + 12, `Start agent is on a row below: ${JSON.stringify({ button, choices })}`)
-      assert.deepEqual([label.x, button.x], [choices[0].x, choices[0].x], 'they share an edge')
+      assert.ok(choice.y >= label.y + label.height && choice.height >= 44, 'the choice is under its label')
+      assert.ok(button.y >= choice.y + choice.height + 12, `Start agent is on a row below: ${JSON.stringify({ button, choice })}`)
+      assert.deepEqual([label.x, button.x], [choice.x, choice.x], 'they share an edge')
       assert.deepEqual(await filledIn(page), ['Start agent'], 'the one filled button in the window')
       await page.screenshot({ path: join(out, `native-${width}-ticket-start-${colorScheme}.png`) })
       // Off that tab, the docked question has it back; on a phone the ticket's own is where it is.
@@ -504,11 +502,14 @@ const starting = async colorScheme => {
 const noAgent = () => test('a ticket with no agent takes a note and offers to start one; a link opens a tab', async () => {
   const { context, page, errors } = await open(390, 844, 'light', 'ticket/t-1949?tab=terminal')
   await page.getByText('Start agent').waitFor()
+  await page.getByRole('button', { name: 'Agent, Claude Code' }).tap()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(out, 'native-390-ticket-agents-light.png') })
   assert.equal(await page.getByRole('radio', { name: 'Cursor' }).isDisabled(), true)
   assert.equal(await page.getByRole('radio', { name: 'Claude Code' }).getAttribute('aria-checked'), 'true')
-  // The last choice, the one that ran past the card.
-  const [last, chosen] = await Promise.all(['Cursor', 'Claude Code'].map(name => boxOf(page.getByRole('radio', { name }))))
-  assert.ok(last.x + last.width <= 390 - chosen.x + 1, `the choices stay in their card: ${JSON.stringify(last)}`)
+  await page.getByRole('radio', { name: 'Codex' }).tap()
+  await page.getByRole('button', { name: 'Agent, Codex' }).waitFor()
+  await page.getByRole('radio').first().waitFor({ state: 'detached' })
   await page.getByTestId('ticket-tab-activity').tap()
   assert.equal(await page.getByTestId('ticket-box').getAttribute('placeholder'), 'Add a note to ov-1949')
   // A question's reply is written on Needs you, in its field.
@@ -709,6 +710,12 @@ const repairs = () => test('Landings: Retry and a repair say what came of them, 
   await send.waitFor()
   assert.ok(await send.isDisabled(), 'it needs the reason')
   await page.getByLabel('Why It Is Over').fill('Landed by hand')
+  // Closed and asked again, the reason is still there.
+  await page.mouse.click(5, 5)
+  await send.waitFor({ state: 'detached' })
+  await more.nth(3).tap()
+  await page.getByRole('menuitem', { name: 'Close Landing' }).tap()
+  assert.equal(await page.getByLabel('Why It Is Over').inputValue(), 'Landed by hand')
   await page.waitForTimeout(400)
   await page.screenshot({ path: join(out, 'native-390-landings-question-light.png') })
   await send.tap()

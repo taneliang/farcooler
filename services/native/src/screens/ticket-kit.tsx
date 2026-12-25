@@ -2,22 +2,25 @@
 /// way for the shared screen (shared/Ticket.tsx). The Activity is an inverted
 /// list, as the orchestrator pane's thread is, and a reply, a question's
 /// card and the message box are the pane's own (thread-parts.tsx). The tabs
-/// are one segmented row, ⋯ is in the page's header and opens a sheet, and Rename and Close are a dialog.
+/// are the system's segments, ⋯ is a menu in the page's header, Rename is a sheet and Close an alert (ov-2109).
 
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
-import { headerButton, noHeaderButton } from './header'
+import { Ask } from './ask'
 import { useSpins } from './Connection'
+import { Form } from './form'
+import { headerMenu, noHeaderButton } from './header'
 import { KeptList } from './kept-list'
+import { Menu as SystemMenu } from './menu'
 import { useOnShow } from './on-show'
-import { useClear } from './room'
+import { Segments } from './segments'
 import { Sheet } from './sheet'
 import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
 
@@ -55,90 +58,41 @@ function Composer({ compose, label, sendLabel, files, attach }: Props<'Composer'
   return <MessageBox compose={compose} label={label} sendLabel={sendLabel} files={files} attach={attach} testID="ticket" styles={partsFor(theme)} theme={theme} />
 }
 
-function Tabs({ label, items, value, onChange }: Props<'Tabs'>): ReactNode {
-  const s = stylesFor(useTheme())
-  return (
-    <View style={s.tabs} accessibilityRole="tablist" accessibilityLabel={label}>
-      {items.map(item => {
-        const on = item.id === value
-        return (
-          <Pressable key={item.id} testID={`ticket-tab-${item.id}`} onPress={() => onChange(item.id)} accessibilityRole="tab" aria-selected={on}
-            style={({ pressed }) => [s.tab, on && s.tabOn, pressed && !on && s.pressed]}>
-            <Text style={[s.tabText, on && s.tabTextOn]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{item.label}{item.count ? <Text style={s.count}> {item.count}</Text> : null}</Text>
-          </Pressable>
-        )
-      })}
-    </View>
-  )
-}
+const Tabs = (props: Props<'Tabs'>): ReactNode => <Segments {...props} id="ticket-tab" />
 
+/// ⋯ is in the page's header: the header's own menu on iOS, and elsewhere a button there with the system's under it.
 function Menu({ label, entries, onSelect }: Props<'Menu'>): ReactNode {
-  const [open, setOpen] = useState(false)
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>()
+  const now = useRef({ entries, onSelect })
+  now.current = { entries, onSelect }
+  // The page hands in new entries with every draw, and the header is asked for again only when they say something else.
+  const said = JSON.stringify(entries)
   useLayoutEffect(() => {
-    navigation.setOptions(headerButton({ of: 'ellipsis', title: label, id: 'ticket-more', onPress: () => setOpen(true) }))
+    navigation.setOptions(headerMenu({ of: 'ellipsis', title: label, id: 'ticket-more', entries: now.current.entries, onSelect: id => now.current.onSelect(id) }))
     return () => navigation.setOptions(noHeaderButton)
-  }, [navigation, label])
-  return <Sheet open={open} onClose={() => setOpen(false)} entries={entries} onSelect={onSelect} />
+  }, [navigation, label, said])
+  return null
 }
 
-function Dialog({ title, primary, dismiss, close, busy, disabled, field, body, failed, onClose, onSubmit }: TicketDialogProps): ReactNode {
-  const theme = useTheme()
-  const s = stylesFor(theme)
-  const off = disabled || busy
-  const clear = useClear(24)
-  const shows = useOnShow()
-  return (
-    <Modal visible={shows} transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
-      <KeyboardAvoidingView behavior="padding" style={[s.over, clear]}>
-        <Pressable style={s.scrim} onPress={onClose} accessibilityElementsHidden importantForAccessibility="no" />
-        <View style={s.dialog} accessibilityViewIsModal onAccessibilityEscape={onClose}>
-          <View style={s.dialogHead}>
-            <Text style={s.dialogTitle} accessibilityRole="header">{title}</Text>
-            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={close} style={({ pressed }) => [s.more, pressed && s.pressed]}>
-              <Icon of="x" like={s.closeText} />
-            </Pressable>
-          </View>
-          {field && <View style={s.labeled}>
-            {/* The field says it itself to a screen reader. */}
-            <Text style={s.label} accessibilityElementsHidden importantForAccessibility="no" aria-hidden>{field.label}</Text>
-            <TextInput style={s.field} value={field.value} onChangeText={field.onChange} accessibilityLabel={field.label} autoFocus selectTextOnFocus
-            returnKeyType="done" onSubmitEditing={() => { if (!off) onSubmit() }} placeholderTextColor={theme.placeholder} />
-          </View>}
-          {body && <Text style={s.text}>{body}</Text>}
-          {failed && <Text style={s.danger} accessibilityRole="alert">{failed}</Text>}
-          <View style={s.dialogActions}>
-            <Pressable onPress={onClose} accessibilityRole="button" style={({ pressed }) => [s.button, pressed && s.pressed]}>
-              <Text style={s.buttonText}>{dismiss}</Text>
-            </Pressable>
-            <Pressable onPress={onSubmit} disabled={off} accessibilityRole="button" aria-disabled={off} aria-busy={busy} style={[s.button, s.primary, off && s.off]}>
-              {busy ? <ActivityIndicator color={theme.onAccent} /> : <Text style={[s.buttonText, s.primaryText]}>{primary}</Text>}
-            </Pressable>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  )
+/// A name is typed in a sheet. What only needs a yes is an alert.
+function Dialog({ title, primary, dismiss, busy, disabled, destructive, field, body, failed, onClose, onSubmit }: TicketDialogProps): ReactNode {
+  const ask = { id: 'ticket-ask', title, primary, dismiss, busy, disabled, destructive, text: body, failed, onClose, onSubmit }
+  return field ? <Sheet open onClose={onClose}><Form {...ask} field={field} /></Sheet> : <Ask {...ask} />
 }
 
+/// A menu, as an agent that can't start is one of the choices, and iOS's segments can't be turned off one by one.
 function Picker({ label, items, value, disabled, onChange }: Props<'Picker'>): ReactNode {
   const s = stylesFor(useTheme())
+  const chosen = items.find(item => item.id === value)?.label ?? ''
   return (
     <View style={s.picker}>
-      {/* The group says it itself to a screen reader. */}
+      {/* The button says it itself to a screen reader. */}
       <Text style={s.label} accessibilityElementsHidden importantForAccessibility="no" aria-hidden>{label}</Text>
-      <View style={s.choices} accessibilityRole="radiogroup" accessibilityLabel={label}>
-        {items.map(item => {
-          const on = item.id === value
-          const off = disabled || !!item.unavailable
-          return (
-            <Pressable key={item.id} onPress={() => onChange(item.id)} disabled={off} accessibilityRole="radio" aria-checked={on} aria-disabled={off}
-              style={[s.choice, on && s.choiceOn, off && s.off]}>
-              <Text style={s.choiceText}>{item.label}</Text>
-            </Pressable>
-          )
-        })}
-      </View>
+      <SystemMenu name={`${label}, ${chosen}`} title={label} id="ticket-agent" disabled={disabled} onSelect={onChange} style={s.choice}
+        entries={items.map(item => ({ id: item.id, label: item.label, on: item.id === value, disabled: item.unavailable }))}>
+        <Text style={s.choiceText}>{chosen}</Text>
+        <Icon of="chevrons-up-down" like={s.choiceText} />
+      </SystemMenu>
     </View>
   )
 }
@@ -187,35 +141,12 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 const make = (t: Theme) => StyleSheet.create({
-  tabs: { flexDirection: 'row', borderRadius: t.radius.control, padding: space['0'], backgroundColor: t.fill },
-  // As wide as its words need, so four fit a page beside the docked orchestrator.
-  tab: { flexGrow: 1, minHeight: 44, paddingHorizontal: space['1'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
-  tabOn: { backgroundColor: t.segment },
-  tabText: { ...t.type.detail, color: t.textMuted },
-  // The same weight, so the tabs hold still as one is picked.
-  tabTextOn: { color: t.text },
-  count: { color: t.textFaint, fontWeight: '400', fontVariant: ['tabular-nums'] },
   pressed: { backgroundColor: t.bgPressed },
-  more: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, alignItems: 'center', justifyContent: 'center' },
-  scrim: { ...StyleSheet.absoluteFill as object, backgroundColor: t.scrim },
-  over: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  dialog: { width: '100%', maxWidth: 420, padding: space['5'], gap: space['4'], borderRadius: t.radius.sheet, backgroundColor: t.bgRaised },
-  // The close icon ends at the content's edge, inside its box.
-  dialogHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['2'], marginTop: -space['2'], marginRight: -(t.touch / 2 - 8) },
-  closeText: { color: t.textMuted, fontSize: 17 },
-  labeled: { gap: space['2'] },
   label: { ...t.type.detail, color: t.textMuted },
-  dialogTitle: { ...t.type.title, flex: 1, paddingVertical: Math.floor((t.touch - t.type.title.lineHeight) / 2), color: t.text },
-  dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space['2'] },
-  field: { minHeight: t.touch, borderRadius: t.radius.field, paddingHorizontal: space['3'], fontSize: t.type.body.fontSize, color: t.text, backgroundColor: t.fill, borderWidth: StyleSheet.hairlineWidth, borderColor: t.controlEdge },
-  text: { ...t.type.body, color: t.text },
-  danger: { color: t.dangerText },
-  // As wide as its card: the choices wrap in it, and what comes after is on a row below, 12 px down with the card's gap.
+  // As wide as its card: what comes after is on a row below, 12 px down with the card's gap.
   picker: { width: '100%', gap: space['2'], marginBottom: space['1'] },
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'] },
-  choice: { minHeight: t.touch, paddingHorizontal: space['4'], borderRadius: t.radius.control, justifyContent: 'center', borderWidth: 1, borderColor: t.borderStrong },
-  choiceOn: { borderColor: t.accent, backgroundColor: t.accentSoft },
-  choiceText: { ...t.type.detail, color: t.text },
+  choice: { alignSelf: 'flex-start', minHeight: t.touch, maxWidth: '100%', paddingHorizontal: space['4'], borderRadius: t.radius.control, flexDirection: 'row', alignItems: 'center', gap: space['2'], backgroundColor: t.fill },
+  choiceText: { ...t.type.button, flexShrink: 1, color: t.text },
   button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
   secondary: { backgroundColor: t.fill },
   primary: { minWidth: 96, backgroundColor: t.accent },

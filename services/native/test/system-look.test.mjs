@@ -177,7 +177,7 @@ test('a ticket\'s message box sits on the keyboard, with the page in its place u
     if (OS === 'ios') assert.deepEqual([place.type, place.props.edges, place.props.children.props], ['SafeAreaView', { top: true, bottom: true }, { of: true, children: 'page' }])
     else assert.equal(place, 'page')
     const { TicketScreen } = load('src/screens/TicketScreen.tsx', {
-      ...had, '@react-navigation/native': { useIsFocused: () => true },
+      ...had, './on-show': { useOnShow: () => true },
       react: { useCallback: fn => fn, useMemo: make => make(), useRef: current => ({ current }), useEffect() {} },
       '@farcooler/glacier-core/select/hooks': { useSelector() {}, useTopic() {} }, '../shared/theme': { useTheme: () => ({}) },
     })
@@ -255,7 +255,7 @@ test('a screen under iOS\'s header draws nothing outside its scroll view, which 
   // What a kit's Notes and Question, and the Board's tabs, are let by for.
   assert.match(read('src/screens/board-kit.tsx'), /headScrolls: Platform\.OS === 'ios'/)
   assert.match(read('src/screens/needs-kit.tsx'), /needsKit: NeedsKit = \{[^}]*Notes: BelowHeader\b/)
-  assert.match(read('src/screens/landings-kit.tsx'), /function Question[\s\S]*?return \(\s*<Sheet open/)
+  assert.match(read('src/screens/landings-kit.tsx'), /function Question[\s\S]*?return field === null \? <Ask [^>]*> : <Sheet open/)
 })
 
 test('the offer to renew a key is below iOS\'s header, and what is under it leaves the header\'s height once', () => {

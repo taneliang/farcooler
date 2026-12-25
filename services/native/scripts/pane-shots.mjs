@@ -148,18 +148,18 @@ try {
   }
   const link = async () => {
     await page.send('Page.navigate', { url: `${front}/needs?at=${encodeURIComponent(launch)}` })
-    return until(async () => (await drawn('ask-runner-address')) !== null)
+    return until(async () => (await drawn('ask-runner-about')) !== null)
   }
-  check('the link asks, naming the address and not its token', await link() && await drawn('ask-runner-address') === front)
+  check('the link asks, naming the address and not its token', await link() && await drawn('ask-runner-about') === front)
   await sleep(500)
   await shot('744-ask.png')
   check('nothing is sent while it asks', sessions === 0, `${sessions}`)
-  await press('ask-runner-cancel')
-  check('Cancel takes the question away', await until(async () => (await drawn('ask-runner-address')) === null, 5000))
+  await press('ask-runner-dismiss')
+  check('Cancel takes the question away', await until(async () => (await drawn('ask-runner-about')) === null, 5000))
   await sleep(1000)
   check('Cancel sends nothing, and the pane is on no local runner', sessions === 0 && await drawn('pane-local') === null, `${sessions}`)
   await link()
-  await press('ask-runner-connect')
+  await press('ask-runner-primary')
   // Live: the pane's box is drawn and the runner's Needs you item is on the page.
   const end = Date.now() + 60_000
   while (Date.now() < end && !(await page.evaluate(`document.body.innerText.includes('Run the deployment checks?') && !!document.querySelector('textarea')`))) await sleep(250)
@@ -172,7 +172,8 @@ try {
   await page.evaluate(`document.querySelector('textarea').focus()`)
   await page.send('Input.insertText', { text: said })
   await sleep(300)
-  await page.evaluate(`(() => { const b = document.querySelector('textarea').parentElement.querySelector('[role="button"]'); b && b.click() })()`)
+  // Attach is the row's first button, and Send its last.
+  await page.evaluate(`[...document.querySelector('textarea').parentElement.querySelectorAll('[role="button"]')].at(-1)?.click()`)
   // The workday core's orchestrator is its stub (a sleep, not claude), so the runner's gate refuses the message
   // (runner-walk.mjs says why): the pane says so in the core's words, and the words stay in the box for Retry.
   const answered = `(() => {
@@ -200,10 +201,10 @@ try {
   // On the phone the pane is full screen, from its tab.
   await page.evaluate(`document.querySelector('[data-testid="nav-orchestrator"]').click()`)
   await sleep(800)
-  const phonePane = await page.evaluate(`(() => { const t = document.querySelector('textarea'); return t && t.offsetParent ? { width: Math.round(t.getBoundingClientRect().width), kept: t.value } : null })()`)
+  const phonePane = await page.evaluate(`(() => { const t = document.querySelector('textarea'); return t && t.offsetParent ? { width: Math.round(document.querySelector('[data-testid="g-pane"]').getBoundingClientRect().width), kept: t.value } : null })()`)
   await shot('390-phone-orchestrator.png')
   report.shots.push({ name: '390-phone-orchestrator.png', width: 390, height: 844, pane: phonePane })
-  check('390 x 844: the pane is full screen, the whole width, with the same box', !!phonePane && phonePane.width > 300 && phonePane.kept === said, JSON.stringify(phonePane))
+  check('390 x 844: the pane is full screen, the whole width, with the same box', !!phonePane && phonePane.width === 390 && phonePane.kept === said, JSON.stringify(phonePane))
   await page.evaluate(`document.querySelector('[data-testid="nav-Needs"]').click()`)
   await sleep(500)
   // Back upright: the pane is still there, and its thread with it (nothing was reloaded).

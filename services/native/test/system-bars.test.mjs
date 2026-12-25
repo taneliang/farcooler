@@ -148,6 +148,7 @@ test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/c
   for (const file of readdirSync(join(app, 'src/wiring/screens'))) {
     const made = load(`src/wiring/screens/${file}`, {
       '../stack': { Stack: stack('Stack') }, react: { useState() {}, useMemo() {} },
+      '../../screens/sheet': { SHEET_OPTIONS: { title: '', headerShown: false } }, '../tab-names': { SHEET: 'Sheet' }, // It has no header.
       '../../test-setup': { testSetup: { screens: [{ name: 'Core', title: 'The core' }] } },
     })
     const make = Object.entries(made).find(([name]) => /Screens?$/.test(name))[1]
@@ -155,8 +156,8 @@ test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/c
   }
   assert.deepEqual(titles, {
     Account: 'Account', Board: words.screens.board, Core: 'The core', Home: words.more, Landings: words.screens.landings, Needs: words.needs.title, Runner: 'The runner',
-    // The ticket's own, once it has been read.
-    Ticket: 'Ticket',
+    // The ticket's own, once it has been read. A sheet has no header: its own first line says what it is.
+    Ticket: 'Ticket', Sheet: '',
   })
   assert.match(read('src/App.tsx'), /name="Device" component=\{ThisDevice\} options=\{\{ title: 'This device' \}\}/)
   // And the orchestrator's: the system's on its tab, and ours where it is docked, which says it is a header.

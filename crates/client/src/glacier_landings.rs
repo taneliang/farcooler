@@ -142,6 +142,7 @@ pub fn words() -> Value {
         "unread": "Couldn’t check. Try again",
         "openChanges": "Open changes",
         "keep": "Don’t do it",
+        "cancel": "Cancel",
         "unconfirmed": "The action wasn’t confirmed. Check the landing before trying again.",
     })
 }

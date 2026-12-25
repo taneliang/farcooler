@@ -8,6 +8,7 @@ import { addressPaths, isOrchestrator, linkPaths } from '../links'
 import { addressOf } from '../runner/source'
 import { testSetup } from '../test-setup'
 import type { Tabs } from './place'
+import { withoutSheets } from './tab-names'
 
 export const SCHEME = testSetup?.scheme ?? 'farcooler-spike'
 
@@ -25,7 +26,7 @@ export const linking: LinkingOptions<Tabs> = {
     if (state) named = true
     return state
   },
-  getPathFromState: state => getPathFromState(state, { screens: addressPaths(testSetup?.screens ?? []) } as never),
+  getPathFromState: state => getPathFromState(withoutSheets(state as never) as never, { screens: addressPaths(testSetup?.screens ?? []) } as never),
   // A runner's link moves nothing by itself, the screen on show included (ov-2045).
   filter: url => addressOf(url) === null,
   ...(opened ? { getInitialURL: () => opened } : {}),

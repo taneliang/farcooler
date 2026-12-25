@@ -65,6 +65,7 @@ import { homeScreen } from './wiring/screens/home'
 import { landingsScreen } from './wiring/screens/landings'
 import { needsScreen, useNeedsClock } from './wiring/screens/needs'
 import { runnerScreen } from './wiring/screens/runner'
+import { sheetScreen } from './wiring/screens/sheet'
 import { ticketScreen } from './wiring/screens/ticket'
 import { Shell, type PageLayout } from './wiring/shell'
 import { Stack, type Screens, type Started, type Wired } from './wiring/stack'
@@ -137,9 +138,9 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
     </UnderHeader></InSides>
   </>
   const tabPages: TabPages = {
-    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}</>,
-    BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}</>,
-    LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}</>,
+    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
+    BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}{sheetScreen(app)}</>,
+    LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
     MoreTab: <>
       {homeScreen(app)}
       {runnerScreen(app)}

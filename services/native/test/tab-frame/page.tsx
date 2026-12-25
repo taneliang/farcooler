@@ -31,6 +31,7 @@ import { useQuestion } from '../../src/wiring/question'
 import { boardScreen, useBoardTab } from '../../src/wiring/screens/board'
 import { landingsScreen } from '../../src/wiring/screens/landings'
 import { needsScreen, useNeedsClock } from '../../src/wiring/screens/needs'
+import { sheetScreen } from '../../src/wiring/screens/sheet'
 import { ticketScreen } from '../../src/wiring/screens/ticket'
 import { useTheme } from '../../src/shared/theme'
 import { Shell } from '../../src/wiring/shell'
@@ -141,13 +142,15 @@ function Window({ first, asks, places }: { first: Size; asks: boolean; places: b
   const theme = useTheme()
   const question = useQuestion(loaded.words, layout.dock, place)
   const app = { loaded, address: null, connection: { source: null }, pages: embedded.pages, workspace: WORKSPACE, frame, place, question, clock, boardTab, opening: { onOpenTicket: nothing, onOpenLanding: nothing, replyTo: nothing, ticketOn: () => null } } as unknown as Wired
+  // Each tab's ticket page, and the sheet over it, as App.tsx has them.
+  const asked = <>{ticketScreen(app)}{sheetScreen(app)}</>
   return (
     <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width, height }}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}><AppLayout.Provider value={layout}>
       {asks && <Asked />}
       <View testID="window" style={{ position: 'absolute', top: 0, left: 0, width, height }}>
         <Shell frame={frame} place={place} words={words} colors={DefaultTheme} pages={places ? {
-          ...pagesWith(page('Ticket')), NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}</>, BoardTab: <>{boardScreen(app, theme)}{ticketScreen(app)}</>, LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}</>,
-        } : pagesWith(asks ? ticketScreen(app) : page('Ticket'))} space={null} onLeave={nothing}>
+          ...pagesWith(page('Ticket')), NeedsTab: <>{needsScreen(app)}{asked}</>, BoardTab: <>{boardScreen(app, theme)}{asked}</>, LandingsTab: <>{landingsScreen(app)}{asked}</>,
+        } : pagesWith(asks ? asked : page('Ticket'))} space={null} onLeave={nothing}>
           <Once>{conversationOf(app)}</Once>
         </Shell>
       </View>
@@ -226,7 +229,7 @@ async function run({ first, steps, asks = false, places = false }: { first: Size
     died, box: box('pane-box'), pane: box('g-pane'), thread: threadBox(), typed: (find('pane-box') as HTMLTextAreaElement | null)?.value ?? null, made, left: back.left,
     tab: ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
-    terminal: { ...embedded.terminal }, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map(each => each.querySelector('input') ? 'dialog' : 'menu'),
+    terminal: { ...embedded.terminal }, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
     ...(places && { lists: lists() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
@@ -257,7 +260,7 @@ async function run({ first, steps, asks = false, places = false }: { first: Size
     else if ('news' in step) runner.push({ kind: 'ticket', id: step.news }, { page: { put: [{ ...ticketPages(NEWS).find(({ id }) => id === step.news)!.page, v: 2 }] } } as Changes)
     else if ('back' in step) back.heard.at(-1)?.()
     else {
-      const field = find(step.into ? `type-${step.into}` : 'pane-box') as HTMLTextAreaElement
+      const field = (step.into === 'sheet' ? host.querySelector('[role="dialog"] input') : find(step.into ? `type-${step.into}` : 'pane-box')) as HTMLTextAreaElement
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, step.type)
       field.dispatchEvent(new Event('input', { bubbles: true }))
     }

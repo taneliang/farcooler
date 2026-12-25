@@ -99,6 +99,8 @@ export interface TicketDialogProps {
   close: string
   busy: boolean
   disabled: boolean
+  /// The primary ends something: the app's alert says so in red.
+  destructive: boolean
   /// One field, or a sentence; `failed` is why the last try didn't do it.
   field?: { label: string; value: string; onChange(value: string): void }
   body?: string
@@ -243,6 +245,8 @@ export function Ticket(props: TicketProps): ReactNode {
     if (words) setNotStopped({ terminal, words })
   }
   const [dialog, setDialog] = useState<{ what: 'rename' | 'close'; agent: Agent } | null>(null)
+  /// The names typed and not saved, by the terminal: closing Rename loses nothing.
+  const [typed] = useState(() => new Map<string, string>())
   const [copied, setCopied] = useState(0)
 
   if (page?.missing) {
@@ -309,7 +313,7 @@ export function Ticket(props: TicketProps): ReactNode {
               : page.start ? <StartAgent ticket={ticket} start={page.start} picked={picked} pick={pick} words={words} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.none} s={s} />)}
           {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
         </View>
-        {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} words={words} kit={kit} onClose={() => setDialog(null)} />}
+        {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} typed={typed} words={words} kit={kit} onClose={() => setDialog(null)} />}
       </>}
     </View>
   )
@@ -468,10 +472,10 @@ function TicketComposer(props: { ticket: string; runner: string; page: Page; age
   </>
 }
 
-export function TerminalDialog(props: { what: 'rename' | 'close'; agent: Agent; words: TicketWords; kit: Pick<TicketKit, 'Dialog'>; onClose(): void }): ReactNode {
-  const { what, agent, words, kit, onClose } = props
+export function TerminalDialog(props: { what: 'rename' | 'close'; agent: Agent; typed?: Map<string, string>; words: TicketWords; kit: Pick<TicketKit, 'Dialog'>; onClose(): void }): ReactNode {
+  const { what, agent, typed, words, kit, onClose } = props
   const { actions } = useGlacier()
-  const [name, setName] = useState(agent.label)
+  const [name, setName] = useState(typed?.get(agent.terminal) ?? agent.label)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const there = useRef(true)
@@ -480,14 +484,15 @@ export function TerminalDialog(props: { what: 'rename' | 'close'; agent: Agent; 
     setBusy(true)
     setFailed(null)
     const why = await actions.terminal(what === 'rename' ? { action: 'rename', terminal: agent.terminal, name: name.trim() } : { action: 'close', terminal: agent.terminal })
+    if (why === null && what === 'rename') typed?.delete(agent.terminal)
     if (!there.current) return
     setBusy(false)
     if (why === null) onClose()
     else setFailed(why)
   }
   return (
-    <kit.Dialog title={words[what].title} primary={words[what].save} dismiss={words.dialog.cancel} close={words.dialog.dismiss} busy={busy} disabled={what === 'rename' && !name.trim()} failed={failed} onClose={onClose} onSubmit={() => void submit()}
-      {...(what === 'rename' ? { field: { label: words.rename.field, value: name, onChange: setName } } : { body: words.close.body })} />
+    <kit.Dialog title={words[what].title} primary={words[what].save} dismiss={words.dialog.cancel} close={words.dialog.dismiss} busy={busy} disabled={what === 'rename' && !name.trim()} destructive={what === 'close'} failed={failed} onClose={onClose} onSubmit={() => void submit()}
+      {...(what === 'rename' ? { field: { label: words.rename.field, value: name, onChange: value => { typed?.set(agent.terminal, value); setName(value) } } } : { body: words.close.body })} />
   )
 }
 

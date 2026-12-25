@@ -14,8 +14,8 @@ const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
 /// What scrolls and is no list of rows: a page of settings, a sheet or dialog, a row of attached files.
 const SCROLLS = [
-  'src/screens/Account.tsx', 'src/screens/AskRunner.tsx', 'src/screens/Home.tsx', 'src/screens/Runner.tsx', 'src/screens/Updates.tsx',
-  'src/screens/attaching.tsx', 'src/screens/landings-kit.tsx', 'src/screens/ticket-kit.tsx',
+  'src/screens/Account.tsx', 'src/screens/Home.tsx', 'src/screens/Runner.tsx', 'src/screens/Updates.tsx',
+  'src/screens/attaching.tsx', 'src/screens/sheet-box.tsx', 'src/screens/sheet-page.tsx', 'src/screens/ticket-kit.tsx',
 ]
 /// The test build's own, which no one else has: a list timed beside ours, and its checks.
 const ours = file => !file.startsWith('src/test-setup/')

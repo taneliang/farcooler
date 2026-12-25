@@ -32,6 +32,8 @@ export type Screens = {
   RowsNative: { run?: string }
   Runner: undefined
   Account: undefined
+  /// A page's sheet, over it (screens/sheet.tsx): the page's own route, by its key.
+  Sheet: { page: string }
 }
 export const Stack = createNativeStackNavigator<Screens>()
 

@@ -35,11 +35,11 @@ test('a ticket in another workspace shows its agent, and offers to start one onl
   has('left', { unread: false, none: false, start: null, attached: ['term-left'], doing: true, bar: true })
 
   has('offered', { unread: false, none: true, start: 'on', unsent: false })
-  has('unsent', { unsent: true, start: 'on', codex: 'true' })
+  has('unsent', { unsent: true, start: 'on', agent: 'Agent, Codex' })
   has('refused', { unsent: false, start: 'on' })
   assert.deepEqual(runs.refused.asked, { action: 'startAgent', ticket: 'sd-2', agent: 'codex' })
   has('again', { unread: true, none: false, start: null })
-  has('back', { unread: false, none: true, start: 'on', codex: 'true' })
+  has('back', { unread: false, none: true, start: 'on', agent: 'Agent, Codex' })
   has('off', { none: true, start: 'off' })
   has('started', { none: false, start: null, attached: ['term-new'], doing: true })
 })

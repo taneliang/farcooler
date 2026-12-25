@@ -8,7 +8,7 @@
 /// title shrinks over it (ov-2091): the tabs are its first row, and the group
 /// heads stick below the header (sticky.ios.tsx).
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { BoardKit, BoardListProps } from '../shared/Board'
@@ -80,8 +80,10 @@ function List(props: BoardListProps): ReactNode {
   )
 }
 
+const Tabs = (props: ComponentProps<BoardKit['Tabs']>): ReactNode => <Segments {...props} id="tab" />
+
 export const boardKit: BoardKit = {
-  List, Tabs: Segments, Glyph,
+  List, Tabs, Glyph,
   EmptyMark: () => <EmptyMark of={SCREEN_ICONS.board} />,
   headScrolls: Platform.OS === 'ios',
   // Over the list, as the empty note is. The tabs under it can still be pressed.

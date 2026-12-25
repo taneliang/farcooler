@@ -31,15 +31,28 @@ export const tabsFor = (docked: boolean, canGo: boolean): TabId[] => docked && c
 
 interface State { index?: number; routes: readonly { key?: string; name: string; state?: State; params?: object }[] }
 
-/// The tab showing, the page on it, whether that is the tab's first, and its route's key: two tabs can each have a
-/// ticket open. A page not drawn yet has no key.
+/// The route a page's sheet is on, over it (screens/sheet.tsx). It is no page: where the app is, is the page under it.
+export const SHEET = 'Sheet'
+export const shownRoute = (state: State | undefined): State['routes'][number] | undefined =>
+  state?.routes.slice(0, (state.index ?? state.routes.length - 1) + 1).filter(route => route.name !== SHEET).at(-1)
+
+/// The tab showing, the page on it, whether that is the tab's first with no sheet over it, and its route's key: two tabs
+/// can each have a ticket open. A page not drawn yet has no key.
 export function placeOf(state: State | undefined): { tab: TabId; page: string; root: boolean; key?: string; params?: object } | null {
   const route = state?.routes[state.index ?? state.routes.length - 1]
   if (!route) return null
   const tab = route.name as TabId
   if (tab === 'Orchestrator') return { tab, page: tab, root: true }
   // A tab not drawn yet has no stack, only what it was asked for.
-  const inside = route.state?.routes[route.state.index ?? route.state.routes.length - 1]
+  const inside = shownRoute(route.state)
+  const sheet = inside !== route.state?.routes[route.state.index ?? route.state.routes.length - 1]
   const page = inside?.name ?? (route.params as { screen?: string } | undefined)?.screen ?? ROOTS[tab]
-  return { tab, page, root: page === ROOTS[tab], key: inside?.key, params: inside?.params }
+  return { tab, page, root: page === ROOTS[tab] && !sheet, key: inside?.key, params: inside?.params }
+}
+
+/// The same state with no sheets in it, for its address: a sheet has none.
+export function withoutSheets(state: State): State {
+  const routes = state.routes.map(route => route.state ? { ...route, state: withoutSheets(route.state) } : route)
+  const kept = routes.filter(route => route.name !== SHEET)
+  return kept.length === routes.length ? { ...state, routes } : { ...state, routes: kept, index: kept.indexOf(shownRoute({ ...state, routes })!) }
 }

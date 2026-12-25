@@ -55,6 +55,8 @@ export interface LandingsWords {
   openChanges: string
   /// The way out of a repair's question, and what is said when the runner never answered one.
   keep: string
+  /// The way out of the ⋯ menu, where it is a sheet.
+  cancel: string
   unconfirmed: string
 }
 
@@ -76,7 +78,7 @@ export interface LandingsKit {
   Loading: ComponentType<{ label: string }>
   /// A row's button: `retry` is the quiet one beside its line.
   Button: ComponentType<{ label: string; retry?: boolean; hint?: string; busy?: boolean; stop: 0 | -1; onPress(): void }>
-  Menu: ComponentType<{ label: string; stop: 0 | -1; entries: RepairEntry[]; onOpenChange(open: boolean): void; onSelect(id: string): void }>
+  Menu: ComponentType<{ label: string; cancel: string; stop: 0 | -1; entries: RepairEntry[]; onOpenChange(open: boolean): void; onSelect(id: string): void }>
   /// A repair's question: the landing's key and title, what the repair does, and the field for its reason where it asks for one.
   Question: ComponentType<{
     title: string; landing: Landing; text: string; field: string | null; value: string; onChange(value: string): void
@@ -130,6 +132,8 @@ export function Landings(props: LandingsProps): ReactNode {
   const activeKey = useSelector(state => state.ui.active.landings ?? null)
   const next = useSelector(state => (state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
   const [asked, setAsked] = useState<{ landing: Landing; repair: Repair } | null>(null)
+  /// The reasons typed and not sent, by the question: closing one loses nothing.
+  const [typed] = useState(() => new Map<string, string>())
   const toggle = useCallback((id: string) => {
     actions.activate('landings', `landing:${id}`)
     actions.open(id, !openedOf(id)(store.read()))
@@ -170,7 +174,7 @@ export function Landings(props: LandingsProps): ReactNode {
           />
         </Minutes>
       </Body>
-      {asked && <RepairQuestion key={`${asked.landing.id} ${asked.repair.label}`} workspace={workspace} {...asked} words={words} kit={kit} onClose={() => setAsked(null)} />}
+      {asked && <RepairQuestion key={`${asked.landing.id} ${asked.repair.label}`} workspace={workspace} {...asked} typed={typed} words={words} kit={kit} onClose={() => setAsked(null)} />}
     </View>
   )
 }
@@ -299,7 +303,7 @@ function Repairs({ landing, stop, shared }: { landing: Landing; stop: 0 | -1; sh
           ...(offer.destructive && i > 0 && !offers[i - 1].destructive ? [{ separator: true as const, id: 'destructive' }] : []),
           { id: String(i), label: offer.label, danger: offer.destructive },
         ])
-  return <kit.Menu label={words.menu} stop={stop} entries={entries}
+  return <kit.Menu label={words.menu} cancel={words.cancel} stop={stop} entries={entries}
     onOpenChange={open => {
       setOffers('looking')
       if (open) void actions.repairs({ workspace: landing.workspace, landing: landing.id }, landing.glyph === 'fail').then(setOffers)
@@ -312,18 +316,20 @@ function Repairs({ landing, stop, shared }: { landing: Landing; stop: 0 | -1; sh
 }
 
 /// What a repair does, before it is sent, and the reason it records where it asks for one.
-export function RepairQuestion({ workspace, landing, repair, words, kit, onClose }: {
-  workspace: string; landing: Landing; repair: Repair; words: LandingsWords; kit: LandingsKit; onClose(): void
+export function RepairQuestion({ workspace, landing, repair, typed, words, kit, onClose }: {
+  workspace: string; landing: Landing; repair: Repair; typed?: Map<string, string>; words: LandingsWords; kit: LandingsKit; onClose(): void
 }): ReactNode {
   const { actions } = useGlacier()
-  const [reason, setReason] = useState('')
+  const key = `${landing.id} ${repair.label}`
+  const [reason, setReason] = useState(typed?.get(key) ?? '')
   const asks = repair.reasonLabel !== null
   return (
-    <kit.Question title={repair.label} landing={landing} text={repair.confirm} field={repair.reasonLabel} value={reason} onChange={setReason}
+    <kit.Question title={repair.label} landing={landing} text={repair.confirm} field={repair.reasonLabel} value={reason} onChange={value => { typed?.set(key, value); setReason(value) }}
       keep={words.keep} destructive={repair.destructive} disabled={asks && !reason.trim()} onClose={onClose}
       onSubmit={() => {
         // What came of it is said on the landing's row.
         void actions.repair({ workspace, landing: landing.id }, repair, words.unconfirmed, asks ? reason.trim() : undefined)
+        typed?.delete(key)
         onClose()
       }} />
   )

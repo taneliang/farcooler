@@ -3,7 +3,7 @@
 /// What waits is the store's draft, and which files may is glacier-core's
 /// (sync/attach.ts), so the limits and their words are the web's.
 
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 
 import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
@@ -13,13 +13,12 @@ import { MOST } from '@farcooler/glacier-core/sync/attach'
 import { Icon } from '../icons/Icon'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
+import { Menu } from './menu'
 import { pickFiles, pickPhotos, type Picked } from './pick'
-import { Sheet } from './sheet'
 
 export function AttachButton({ draftKey, words, disabled, testID }: { draftKey: string; words: ThreadWords; disabled?: boolean; testID: string }): ReactNode {
   const { actions } = useGlacier()
   const s = stylesFor(useTheme())
-  const [open, setOpen] = useState(false)
   const attach = async (from: string): Promise<void> => {
     let picked: Picked[] = []
     try {
@@ -33,14 +32,10 @@ export function AttachButton({ draftKey, words, disabled, testID }: { draftKey: 
     }
   }
   return (
-    <>
-      <Pressable onPress={() => setOpen(true)} disabled={disabled} accessibilityRole="button" accessibilityLabel={words.attach} testID={testID}
-        style={({ pressed }) => [s.button, s.attach, pressed && s.pressed, disabled && s.off]}>
-        <Icon of="plus" like={s.plus} maxFontSizeMultiplier={1.3} />
-      </Pressable>
-      <Sheet open={open} onClose={() => setOpen(false)} onSelect={from => void attach(from)}
-        entries={[{ id: 'photos', label: words.attachFrom.photos }, { id: 'files', label: words.attachFrom.files }]} />
-    </>
+    <Menu name={words.attach} id={testID} disabled={disabled} onSelect={from => void attach(from)} style={[s.button, s.attach]}
+      entries={[{ id: 'photos', label: words.attachFrom.photos }, { id: 'files', label: words.attachFrom.files }]}>
+      <Icon of="plus" like={s.plus} maxFontSizeMultiplier={1.3} />
+    </Menu>
   )
 }
 
@@ -77,7 +72,6 @@ const make = (t: Theme) => StyleSheet.create({
   // Its mark, 16 wide, starts at the page's margin and is level with Send's, 44 tall (thread-parts.tsx).
   attach: { marginLeft: -(t.touch / 2 - 8), marginBottom: (44 - t.touch) / 2 },
   plus: { color: t.text, fontSize: 20 },
-  off: { opacity: 0.45 },
   pressed: { backgroundColor: t.bgPressed },
   mark: { color: t.textMuted, fontSize: 14 },
 })

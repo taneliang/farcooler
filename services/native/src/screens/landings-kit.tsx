@@ -1,24 +1,26 @@
 /// Landings' kit in the app (ov-2073): what Android and iOS draw their own way
 /// for the shared screen (shared/Landings.tsx). The list is kept-list.tsx's, of rows
-/// as tall as what they hold; a row's ⋯ menu and a repair's question are sheets
-/// over the page. A touch drives it, so the list has no keyboard row: the row
+/// as tall as what they hold; a row's ⋯ is a menu, and a repair's question a
+/// sheet or an alert, all the system's (ov-2109). A touch drives it, so the list has no keyboard row: the row
 /// named by `activeKey` is only brought into view.
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { LandingLine } from '@farcooler/glacier-core/select/landings'
 import { Icon } from '../icons/Icon'
 import type { LandingsKit, LandingsListProps } from '../shared/Landings'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
+import { Ask } from './ask'
 import { useNearEnd } from './board-kit'
+import { Form } from './form'
 import { useCovered } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { inView, offsetFor, type Place } from './list-window'
+import { Menu as SystemMenu } from './menu'
 import { Glyph, Loading } from './needs-kit'
-import { useOnShow } from './on-show'
-import { useClear } from './room'
+import { Sheet } from './sheet'
 
 /// How many times a jump is tried: each try draws the rows around where it landed, and one not drawn before is found there.
 const TRIES = 5
@@ -93,86 +95,21 @@ function Button({ label, retry, hint, busy, onPress }: ComponentProps<LandingsKi
   )
 }
 
-/// A box over the page: pressing outside it, or Android's Back, closes it. It stands clear of the keyboard.
-export function Sheet({ open, onClose, onGone, children }: { open: boolean; onClose(): void; onGone?(): void; children: ReactNode }): ReactNode {
+/// A landing's repairs are asked of the runner as its ⋯ opens.
+function Menu({ label, cancel, entries, onOpenChange, onSelect }: ComponentProps<LandingsKit['Menu']>): ReactNode {
   const t = useTheme()
   const styles = stylesFor(t)
-  const clear = useClear(24)
-  const shows = useOnShow()
   return (
-    <Modal visible={open && shows} transparent animationType="fade" onRequestClose={onClose} onDismiss={onGone} statusBarTranslucent
-      supportedOrientations={['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right']}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.around, clear]}>
-        <Pressable onPress={onClose} accessible={false} style={[styles.over, { backgroundColor: t.scrim }]} />
-        <ScrollView style={[styles.sheet, { backgroundColor: t.bgRaised }]} contentContainerStyle={styles.inside} keyboardShouldPersistTaps="handled">{children}</ScrollView>
-      </KeyboardAvoidingView>
-    </Modal>
+    <SystemMenu name={label} cancel={cancel} entries={entries} onOpenChange={onOpenChange} onSelect={onSelect} style={styles.more}>
+      <Icon of="ellipsis" like={styles.dots} color={t.textMuted} maxFontSizeMultiplier={1.3} />
+    </SystemMenu>
   )
 }
 
-function Menu({ label, entries, onOpenChange, onSelect }: ComponentProps<LandingsKit['Menu']>): ReactNode {
-  const t = useTheme()
-  const styles = stylesFor(t)
-  const [open, setOpen] = useState(false)
-  // iOS shows no second sheet while the first is leaving, so there the choice waits until it has.
-  const chosen = useRef<string | null>(null)
-  const change = (to: boolean): void => { setOpen(to); onOpenChange(to) }
-  const gone = (): void => {
-    const id = chosen.current
-    chosen.current = null
-    if (id !== null) { onSelect(id); onOpenChange(false) }
-  }
-  const choose = (id: string): void => {
-    chosen.current = id
-    setOpen(false)
-    if (Platform.OS !== 'ios') gone()
-  }
-  return (
-    <>
-      <Pressable onPress={() => change(true)} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.more, pressed && { backgroundColor: t.bgPressed }]}>
-        <Icon of="ellipsis" like={styles.dots} color={t.textMuted} maxFontSizeMultiplier={1.3} />
-      </Pressable>
-      <Sheet open={open} onClose={() => change(false)} onGone={gone}>
-        {entries.map(entry => entry.separator ? <View key={entry.id} style={[styles.rule, { backgroundColor: t.border }]} /> : (
-          <Pressable key={entry.id} onPress={() => choose(entry.id)} disabled={entry.disabled || entry.loading} accessibilityRole="menuitem" aria-busy={entry.loading}
-            style={({ pressed }) => [styles.entry, pressed && { backgroundColor: t.bgPressed }]}>
-            {entry.loading && <ActivityIndicator size="small" />}
-            <Text style={[styles.entryText, { color: entry.danger ? t.dangerText : entry.disabled || entry.loading ? t.textMuted : t.text }]}>{entry.label}</Text>
-          </Pressable>
-        ))}
-      </Sheet>
-    </>
-  )
-}
-
-function Question(props: ComponentProps<LandingsKit['Question']>): ReactNode {
-  const { title, landing, field, disabled, destructive } = props
-  const t = useTheme()
-  const styles = stylesFor(t)
-  return (
-    <Sheet open onClose={props.onClose}>
-      <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{title}</Text>
-      <Text style={[styles.text, { color: t.text }]}><Text style={{ color: t.textMuted }}>{landing.key}</Text> {landing.title}</Text>
-      <Text style={[styles.text, { color: t.textMuted }]}>{props.text}</Text>
-      {field !== null && (
-        <>
-          <Text style={[styles.text, { color: t.textMuted }]}>{field}</Text>
-          <TextInput multiline value={props.value} onChangeText={props.onChange} accessibilityLabel={field}
-            style={[styles.field, { color: t.text, borderColor: t.controlEdge, backgroundColor: t.fill }]} />
-        </>
-      )}
-      <View style={styles.answers}>
-        <Pressable onPress={props.onClose} accessibilityRole="button" style={({ pressed }) => [styles.button, { backgroundColor: pressed ? t.bgPressed : t.fill }]}>
-          <Text style={[styles.buttonText, { color: t.text }]}>{props.keep}</Text>
-        </Pressable>
-        {/* One that ends something isn't the filled button a hand goes to. */}
-        <Pressable onPress={props.onSubmit} disabled={disabled} accessibilityRole="button"
-          style={({ pressed }) => [styles.button, { backgroundColor: destructive ? t.fill : t.accent, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 }]}>
-          <Text style={[styles.buttonText, { color: destructive ? t.dangerText : t.onAccent }]}>{title}</Text>
-        </Pressable>
-      </View>
-    </Sheet>
-  )
+/// A reason is typed in a sheet. What only needs a yes is an alert.
+function Question({ title, landing, field, value, onChange, keep, text, ...ask }: ComponentProps<LandingsKit['Question']>): ReactNode {
+  const question = { ...ask, id: 'landing-ask', title, primary: title, dismiss: keep, about: `${landing.key} ${landing.title}`, text }
+  return field === null ? <Ask {...question} /> : <Sheet open onClose={ask.onClose}><Form {...question} field={{ label: field, value, onChange, long: true }} /></Sheet>
 }
 
 export const landingsKit: LandingsKit = {
@@ -198,14 +135,4 @@ const make = (t: Theme) => StyleSheet.create({
   unseen: { opacity: 0 },
   more: { width: t.touch, minHeight: t.touch, borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
   dots: { fontSize: 17 },
-  around: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  sheet: { width: '100%', maxWidth: 420, flexGrow: 0, borderRadius: t.radius.sheet },
-  inside: { padding: space['5'], gap: space['3'] },
-  entry: { minHeight: 48, paddingHorizontal: space['3'], borderRadius: t.radius.control, flexDirection: 'row', alignItems: 'center', gap: space['3'] },
-  entryText: { ...t.type.body, flexShrink: 1 },
-  rule: { height: StyleSheet.hairlineWidth },
-  title: t.type.title,
-  text: t.type.detail,
-  field: { minHeight: 88, borderWidth: StyleSheet.hairlineWidth, borderRadius: t.radius.field, padding: space['3'], fontSize: t.type.body.fontSize, textAlignVertical: 'top' },
-  answers: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space['2'], paddingTop: space['1'] },
 })

@@ -56,9 +56,13 @@ const READS = { android: { first: PHONE, ...READ }, ios: { first: IPHONE, ...REA
 const WORKED = 't-1951'
 const TERMINAL = { asks: true, steps: [{ ticket: WORKED, on: 'terminal' }, { tap: 'bar-MoreTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' }, { ticket: WORKED, on: 'terminal' }, { pop: true }, { tap: 'bar-BoardTab' }] }
 const TERMINALS = { android: { first: PHONE, ...TERMINAL }, ios: { first: IPHONE, ...TERMINAL } }
-/// Its ⋯ menu, then Rename, and a notification tapped meanwhile that opens Needs you.
-const RENAME = { asks: true, steps: [{ ticket: WORKED }, { tap: 'ticket-more' }, { pick: 'Rename' }, { go: 'Needs' }, { tap: 'bar-BoardTab' }] }
-const RENAMES = { android: { first: PHONE, ...RENAME }, ios: { first: IPHONE, ...RENAME } }
+/// Its ⋯ menu, then Rename with a name typed, and a notification tapped meanwhile that opens Needs you. Back there, the
+/// device turned and turned back, the sheet closed, and Rename again; then Close.
+const rename = (first, turned) => ({ first, asks: true, steps: [
+  { ticket: WORKED }, { tap: 'ticket-more' }, { pick: 'Rename' }, { type: 'a new name', into: 'sheet' }, { go: 'Needs' }, { tap: 'bar-BoardTab' }, { turn: turned }, { turn: first },
+  { tap: 'ticket-ask-dismiss' }, { tap: 'ticket-more' }, { pick: 'Rename' }, { tap: 'ticket-ask-dismiss' }, { tap: 'ticket-more' }, { pick: 'Close' }, { tap: 'ticket-ask-dismiss' },
+] })
+const RENAMES = { android: rename(PHONE, PHONE_TURNED), ios: rename(IPHONE, IPHONE_TURNED) }
 /// The app's own pages, each scrolled, left for another tab while agents write, and come back to (ov-2168).
 const PLACES = { places: true, steps: [
   { list: 'thread', to: 1500 }, { tap: 'bar-NeedsTab' }, { tap: 'bar-Orchestrator' }, { tap: 'bar-NeedsTab' },
@@ -84,7 +88,7 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   let pages = 0
   const seenOn = async (os, runs) => {
     const page = join(built, `${os}-${++pages}.html`)
-    writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify({ os, runs }))}</title><body><script src="page.js"></script>`)
+    writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>${encodeURIComponent(JSON.stringify({ os, runs }))}</title><body><script src="page.js"></script>`)
     const seen = await openPage(page, { until: heard => heard.find(({ type }) => type === 'ran' || type === 'failed'), seconds: 120 })
     assert.ok(seen.runs, seen.why)
     return seen.runs
@@ -136,11 +140,14 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
       [null, 'NeedsTab', free(2)], [null, 'NeedsTab', held(3)], [null, 'NeedsTab', free(3)], [null, 'BoardTab', held(4)],
     ], os)
   }
-  // A page's sheet is over its own tab alone, and is as it was left once that is back.
+  // A page's sheet is over its own tab alone, and is as it was left once that is back. What is typed in it outlives
+  // that, a turn and the sheet itself.
   for (const [os, run] of [['android', android.at(-4)], ['ios', ios.at(-4)]]) {
+    const typed = 'field: a new name'
     t.diagnostic(`${os}, sheets: ${JSON.stringify(run.map(({ tab, sheets }) => [tab, sheets]))}`)
     assert.deepEqual(run.map(({ died, tab, sheets }) => [died, tab, ...sheets]), [
-      [null, 'Orchestrator'], [null, 'BoardTab'], [null, 'BoardTab', 'menu'], [null, 'BoardTab', 'dialog'], [null, 'NeedsTab'], [null, 'BoardTab', 'dialog'],
+      [null, 'Orchestrator'], [null, 'BoardTab'], [null, 'BoardTab', 'menu'], [null, 'BoardTab', 'field: Claude · Opus'], [null, 'BoardTab', typed], [null, 'NeedsTab'], [null, 'BoardTab', typed], [null, 'BoardTab', typed], [null, 'BoardTab', typed],
+      [null, 'BoardTab'], [null, 'BoardTab', 'menu'], [null, 'BoardTab', typed], [null, 'BoardTab'], [null, 'BoardTab', 'menu'], [null, 'BoardTab', 'question'], [null, 'BoardTab'],
     ], os)
   }
   // What arrives on a ticket's page is read once the page is on show, not while another tab is.

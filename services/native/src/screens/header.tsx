@@ -14,14 +14,15 @@
 /// its own bar item; elsewhere the title is its name to a screen reader.
 
 import { HeaderHeightContext } from '@react-navigation/elements'
-import type { NativeStackNavigationOptions } from '@react-navigation/native-stack'
+import type { NativeStackHeaderItem, NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { createContext, useContext, type ReactNode } from 'react'
-import { Platform, Pressable, StyleSheet } from 'react-native'
+import { Platform, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { Icon } from '../icons/Icon'
 import { ICONS, type IconName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
+import { Menu, type Choice, type MenuProps } from './menu'
 
 const IOS = Platform.OS === 'ios'
 const GLASS = IOS && parseInt(String(Platform.Version), 10) >= 26
@@ -76,24 +77,38 @@ export function Clear({ of, children }: { of: boolean; children: ReactNode }): R
   return <ClearOfHeader.Provider value={of}>{children}</ClearOfHeader.Provider>
 }
 
-export interface HeaderButton { of: IconName; title: string; id: string; onPress(): void }
+interface HeaderMenu extends Pick<MenuProps, 'entries' | 'onSelect'> { of: IconName; title: string; id: string }
 
-export const headerButton = (button: HeaderButton): NativeStackNavigationOptions => ({
-  headerRight: () => <Drawn {...button} />,
+/// A header button that opens a menu: the header's own on iOS, whose items the system draws. Android's header has none, so
+/// there it is Material's, under a button in the header.
+export const headerMenu = ({ of, title, id, entries, onSelect }: HeaderMenu): NativeStackNavigationOptions => ({
+  headerRight: () => <DrawnMenu of={of} title={title} id={id} entries={entries} onSelect={onSelect} />,
   unstable_headerRightItems: () => [{
-    type: 'button', label: button.title, accessibilityLabel: button.title, identifier: button.id,
-    icon: { type: 'sfSymbol', name: ICONS[button.of].ios }, onPress: button.onPress,
+    type: 'menu', label: title, accessibilityLabel: title, identifier: id, icon: { type: 'sfSymbol', name: ICONS[of].ios }, menu: { items: menuItems(entries, onSelect) },
   }],
 })
+type MenuItems = Extract<NativeStackHeaderItem, { type: 'menu' }>['menu']['items']
+/// iOS parts a menu by its sections: what follows a separator is one.
+function menuItems(entries: readonly Choice[], onSelect: (id: string) => void): MenuItems {
+  const items: MenuItems = []
+  let into = items
+  for (const entry of entries) {
+    if (entry.separator) items.push({ type: 'submenu', label: '', inline: true, items: into = [] })
+    else into.push({
+      type: 'action', label: entry.label, icon: entry.icon && { type: 'sfSymbol', name: ICONS[entry.icon].ios }, destructive: entry.danger, disabled: entry.disabled || entry.loading,
+      state: entry.on === undefined ? undefined : entry.on ? 'on' : 'off', onPress: () => onSelect(entry.id),
+    })
+  }
+  return items
+}
 export const noHeaderButton: NativeStackNavigationOptions = { headerRight: undefined, unstable_headerRightItems: undefined }
 
-function Drawn({ of, title, id, onPress }: HeaderButton): ReactNode {
+function DrawnMenu({ of, title, id, entries, onSelect }: HeaderMenu): ReactNode {
   const t = useTheme()
   return (
-    <Pressable onPress={onPress} testID={id} accessibilityRole="button" accessibilityLabel={title}
-      style={({ pressed }) => [styles.button, { width: t.touch, height: t.touch, borderRadius: t.touch / 2 }, pressed && { backgroundColor: t.bgPressed }]}>
+    <Menu name={title} id={id} entries={entries} onSelect={onSelect} style={[styles.button, { width: t.touch, height: t.touch, borderRadius: t.touch / 2 }]}>
       <Icon of={of} like={{ fontSize: 20, color: t.text }} maxFontSizeMultiplier={1.3} />
-    </Pressable>
+    </Menu>
   )
 }
 

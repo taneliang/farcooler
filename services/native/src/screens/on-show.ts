@@ -1,16 +1,36 @@
 /// Whether the page this is drawn on is the one showing. Its tab keeps it while another shows (wiring/tabs.tsx), and a
-/// system sheet of its would stay over that one, so each sheet asks. The orchestrator's pane is on no page, and shows
-/// whenever it is drawn.
+/// menu, a sheet or a question of its would stay over that one, so each asks. A system sheet is a route of its own over
+/// the page (sheet.tsx), and the page still shows under it: its terminal, and what is read there, go on. The
+/// orchestrator's pane is on no page, and shows whenever it is drawn.
 
-import { NavigationContext } from '@react-navigation/native'
+import { NavigationContext, NavigationRouteContext } from '@react-navigation/native'
 import { useCallback, useContext, useSyncExternalStore } from 'react'
 
+import { shownRoute } from '../wiring/tab-names'
+
+export interface Page {
+  addListener(event: string, listener: () => void): () => void
+  getState(): { index?: number; routes: readonly { key?: string; name: string; params?: object }[] } | undefined
+  getParent(): Page | undefined
+  isFocused(): boolean
+}
+
+/// Calls `changed` with each move that can show the page or hide it.
+export function onMoves(page: Page, changed: () => void): () => void {
+  const tab = page.getParent()
+  const stops = [page.addListener('state', changed), page.addListener('focus', changed), page.addListener('blur', changed)]
+  if (tab) stops.push(tab.addListener('focus', changed), tab.addListener('blur', changed))
+  return () => { for (const stop of stops) stop() }
+}
+
+/// Whether the page with this route's key is on top of its tab, a sheet of its aside, and its tab is the one chosen.
+export const isShowing = (page: Page, key: string): boolean =>
+  shownRoute(page.getState())?.key === key && (page.getParent()?.isFocused() ?? true)
+
 export function useOnShow(): boolean {
-  const page = useContext(NavigationContext)
-  const on = useCallback((changed: () => void) => {
-    const stops = page ? [page.addListener('focus', changed), page.addListener('blur', changed)] : []
-    return () => { for (const stop of stops) stop() }
-  }, [page])
-  const shows = (): boolean => page?.isFocused() ?? true
+  const page = useContext(NavigationContext) as Page | undefined
+  const key = useContext(NavigationRouteContext)?.key
+  const on = useCallback((changed: () => void) => page ? onMoves(page, changed) : () => {}, [page])
+  const shows = (): boolean => !page || key === undefined || isShowing(page, key)
   return useSyncExternalStore(on, shows, shows)
 }
