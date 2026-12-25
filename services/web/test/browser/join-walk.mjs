@@ -109,11 +109,18 @@ function joining(stub) {
     return joinCode
   }
 
-  /// What the terminal says of a runner the account lists, before its question (ov-2040); '' for one it doesn't.
-  const listedLine = said => /^Already in your account: .*$/m.exec(said.split('Type yes to continue')[0])?.[0] ?? ''
+  /// What the terminal says before its question (ov-2147): the account by its ID and the relay's host, as the stub isn't
+  /// Far Cooler's own relay, then a runner the account lists already, as that relay's word (ov-2040), or no such line.
   const agrees = (said, label, listed) => {
-    const want = listed ? `Already in your account: ${label}. This doesn't add it again; it only lets your browser in.` : ''
-    assert(listedLine(said) === want, `before its question the terminal says “${listedLine(said)}”, not “${want}”: ${said.slice(0, 400)}`)
+    const asked = said.split('Type yes to continue')[0].split('\n')
+    const says = (start, want) => {
+      const line = asked.find(l => l.startsWith(start)) ?? ''
+      assert(line === want, `before its question the terminal says “${line}”, not “${want}”: ${said.slice(0, 600)}`)
+    }
+    says('The account:', 'The account: ID acct-test')
+    says('The relay:', `The relay: ${new URL(stub.relay).host}, which isn't Far Cooler's own. Go on only if you or your team runs it.`)
+    says('Already ', listed ? `Already listed there, that relay says: ${label}` : '')
+    assert(!said.includes('Type yes to replace it'), `a pairing with the same account isn't one to replace: ${said.slice(0, 900)}`)
   }
 
   /// The door on `page`: its command, run in the runner's terminal, then the
