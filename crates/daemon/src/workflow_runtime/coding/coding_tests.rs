@@ -54,6 +54,12 @@ async fn configured_as(review: bool, mode: &str, process: bool) -> (tempfile::Te
     if process { std::fs::write(dir.path().join("adapter.py"), ADAPTER_PY).unwrap(); }
     else { super::scripted_adapter::Adapter::install(dir.path()); }
     let mut config = coding_config(dir.path(), &repo, base, mode, review, &argv);
+    if process {
+        // A real process, in a real view, can take more than the fixture's 5 seconds on a busy machine (ov-2140).
+        if let CodingHarness::Command(build) = &mut config.harness { build.timeout_ms = 30_000; }
+        for check in &mut config.checks { check.timeout_ms = 30_000; }
+        if let Some(reviewer) = &mut config.reviewer { reviewer.command.timeout_ms = 30_000; }
+    }
     if let CodingHarness::Command(build) = &mut config.harness {
         if mode == "build-timeout" { build.timeout_ms = 150; }
         if mode == "sweep-barrier" { build.timeout_ms = 30_000; }

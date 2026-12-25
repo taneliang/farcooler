@@ -517,7 +517,8 @@ async fn until_step(runtime: &mut Runtime, stage: &StageKind) -> i64 {
         if next == Some(EffectKind::Execute(stage.clone())) { return time; }
         runtime.pump(time).await.unwrap();
     }
-    panic!("{stage:?} never came");
+    let state = runtime.state("w").unwrap().unwrap();
+    panic!("{stage:?} never came: {:?}", state.items.values().map(|item| (&item.phase, item.failed_reason())).collect::<Vec<_>>());
 }
 
 /// A view that fails after the step's process was started has run nothing of the step either. That is said, and is never

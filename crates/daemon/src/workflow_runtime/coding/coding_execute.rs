@@ -624,8 +624,9 @@ impl Exec {
         if let Some(looking) = looking { looking.abort(); let _ = looking.await; }
         if self.unstarted_path(binding).try_exists()? { return Ok(None); }
         // The view is made in the process that was started, so it can fail there too: before the step's command, which then
-        // judged nothing. Its exit code is no answer about the candidate (ov-2140).
-        if let Ok(ended) = &exit && !ended.cancelled && ended.code != Some(0)
+        // judged nothing. Its exit code is no answer about the candidate (ov-2140). One that ran out of its time
+        // says that instead.
+        if let Ok(ended) = &exit && !timed_out && !ended.cancelled && ended.code != Some(0)
             && let Some(unstarted) = view.as_ref().and_then(|view| view.unstarted()) {
             let why = match unstarted {
                 Unstarted::NoCommand(why) => format!("The step didn't start, because its command couldn't be run: {}.", why.trim_end_matches('.')),

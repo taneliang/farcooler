@@ -1,5 +1,5 @@
 //! Daemon composition: git worktree transactions, domain services, lifecycle.
-#[cfg(test)]
+#[cfg(any(test, debug_assertions))]
 #[path = "../../../test/daemon_binary.rs"]
 mod test_binary;
 

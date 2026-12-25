@@ -101,11 +101,12 @@ const FANOUT_START: std::time::Duration = std::time::Duration::from_secs(10);
 /// socket it then bound would be one this daemon never looks at.
 ///
 /// Unit tests use the shared Cargo binary lookup: the depth below the
-/// profile directory changed in Rust 1.100 (ov-1125).
+/// profile directory changed in Rust 1.100 (ov-1125). So does a debug build, as an integration test's own program is the
+/// daemon there, and its steps' views start from this binary (ov-2140).
 pub fn fanout_binary() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let found = fanout_binary_beside(&exe);
-    #[cfg(test)]
+    #[cfg(any(test, debug_assertions))]
     let found = found.or_else(crate::test_binary::daemon_binary);
     found
 }
