@@ -607,7 +607,8 @@ impl Exec {
                     if let Some(probe) = &probe { probe.walking.store(false, std::sync::atomic::Ordering::Relaxed); }
                     let bytes = bytes.map_err(|e| e.to_string())?;
 
-                    std::fs::remove_dir_all(&path).map(|()| bytes)
+                    // A process a step left can still change the way to it.
+                    crate::beneath::remove_folder(&path).map(|()| bytes)
                 }
             };
             released.map_err(|e| format!("{OUTPUT_INTERRUPTED}: {e}"))

@@ -92,7 +92,8 @@ impl ArtifactPlan {
             } else {
                 None
             };
-            fs::remove_file(&path)?;
+            // Through no link: a process a step left can still change the way to it.
+            crate::beneath::Folder::at(parent)?.remove_file(path.file_name().expect("artifact has a name"))?;
             if let Some(file) = shared {
                 let after = file.metadata()?;
                 if after.nlink() != current.nlink() - 1 || after.len() != current.len()
@@ -108,8 +109,8 @@ impl ArtifactPlan {
         }
         // Only remove empty ancestors of artifacts we actually released, deepest first.
         for dir in directories.into_iter().rev() {
-            if dir.canonicalize().ok().as_deref() == Some(dir.as_path()) {
-                let _ = fs::remove_dir(dir);
+            if let Ok((parent, name)) = crate::beneath::split(&dir) && let Ok(parent) = crate::beneath::Folder::at(parent) {
+                let _ = parent.remove_empty(name);
             }
         }
         Ok(bytes)

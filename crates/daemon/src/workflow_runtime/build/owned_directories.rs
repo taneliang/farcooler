@@ -192,7 +192,7 @@ impl Exec {
                     return Err(std::io::Error::other("engine output path has changed"));
                 }
                 let bytes = output_bytes(&path, directory.device)?;
-                std::fs::remove_dir_all(&path).map_err(|error|
+                crate::beneath::remove_folder(&path).map_err(|error|
                     std::io::Error::other(format!("{DIRECTORY_INTERRUPTED} ({error})")))?;
                 Ok(bytes)
             }).await.map_err(std::io::Error::other)?

@@ -21,7 +21,10 @@
 //! in use may reach that before the step is stopped. A running build counts from its measured size. It is checked and
 //! set aside in one step (`reserve_build`), since builds dispatched together each run on their own task.
 use super::{Binding, Exec, digest, durable};
+use crate::beneath::Folder;
+use rustix::fs::{FileType, OFlags};
 use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -122,15 +125,15 @@ pub(in crate::workflow_runtime) fn stopped_in_use_reason(size: u64, cap: u64, us
 /// What a step's build folder holds, in allocated bytes; `None` when it can't be read.
 fn measure(dir: &Path) -> Option<u64> { super::disk_usage::total_bytes([dir.to_path_buf()]) }
 
-/// The `incremental` folders of every profile in `target`: `target/debug/incremental`, and
-/// `target/<triple>/debug/incremental` for a cross build.
-fn incremental_folders(target: &Path) -> Vec<PathBuf> {
+/// Every folder in `target` that may be a profile's, by its path there: `debug`, and `<triple>/debug` for a cross build.
+/// One that `is_profile` says is, isn't looked into further.
+fn profiles(target: &Folder, is_profile: impl Fn(&Folder) -> bool) -> Vec<(PathBuf, Folder)> {
     let mut found = Vec::new();
-    let Ok(children) = std::fs::read_dir(target) else { return found };
-    for child in children.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !p.is_symlink()) {
-        if child.join("incremental").is_dir() { found.push(child.join("incremental")); continue; }
-        if let Ok(grandchildren) = std::fs::read_dir(&child) {
-            found.extend(grandchildren.flatten().map(|e| e.path().join("incremental")).filter(|p| p.is_dir() && !p.is_symlink()));
+    for name in target.names().unwrap_or_default() {
+        let Ok(child) = target.folder(&name) else { continue };
+        if is_profile(&child) { found.push((name.into(), child)); continue; }
+        for inner in child.names().unwrap_or_default() {
+            if let Ok(folder) = child.folder(&inner) && is_profile(&folder) { found.push((Path::new(&name).join(&inner), folder)); }
         }
     }
     found
@@ -138,72 +141,66 @@ fn incremental_folders(target: &Path) -> Vec<PathBuf> {
 
 /// Remove every finished incremental session in `target`, leaving the `-working` ones running compilers are using.
 /// A compiler that starts next begins a fresh session in their place.
-fn trim_incremental(target: &Path) {
-    for incremental in incremental_folders(target) {
-        let Ok(crates) = std::fs::read_dir(&incremental) else { continue };
-        for krate in crates.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !p.is_symlink()) {
-            let Ok(sessions) = std::fs::read_dir(&krate) else { continue };
-            for session in sessions.flatten() {
-                let name = session.file_name().to_string_lossy().into_owned();
-                let path = session.path();
-                if name.starts_with("s-") && !name.ends_with("-working") && path.is_dir() && !path.is_symlink() {
-                    let _ = std::fs::remove_dir_all(&path);
-                }
+fn trim_incremental(target: &Folder) {
+    let incremental = OsStr::new("incremental");
+    for (_, profile) in profiles(target, |folder| folder.is_folder(incremental)) {
+        let Ok(crates) = profile.folder(incremental) else { continue };
+        for krate in crates.names().unwrap_or_default() {
+            let Ok(sessions) = crates.folder(&krate) else { continue };
+            for session in sessions.names().unwrap_or_default() {
+                let name = session.to_string_lossy();
+                if name.starts_with("s-") && !name.ends_with("-working") && sessions.is_folder(&session) { let _ = sessions.remove(&session); }
             }
         }
     }
 }
 
-/// Every profile's cargo locks in `target`: `.cargo-lock`, and the `.cargo-build-lock` and `.cargo-artifact-lock`
-/// newer cargo keeps beside it.
-fn cargo_locks(target: &Path) -> Vec<PathBuf> {
-    let in_profile = |profile: &Path| -> Vec<PathBuf> {
-        std::fs::read_dir(profile).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| {
-            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            name.starts_with(".cargo-") && name.ends_with("lock") && p.is_file()
+/// Every profile's cargo locks in `target`, by their paths there: `.cargo-lock`, and the `.cargo-build-lock` and
+/// `.cargo-artifact-lock` newer cargo keeps beside it. Each is with its file, where that opens.
+fn cargo_locks(target: &Folder) -> Vec<(PathBuf, Option<std::fs::File>)> {
+    let in_profile = |profile: &Folder| -> Vec<OsString> {
+        profile.names().unwrap_or_default().into_iter().filter(|name| {
+            let text = name.to_string_lossy();
+            text.starts_with(".cargo-") && text.ends_with("lock") && profile.kind(name).is_ok_and(|kind| kind == FileType::RegularFile)
         }).collect()
     };
-    let mut locks = Vec::new();
-    let Ok(children) = std::fs::read_dir(target) else { return locks };
-    for child in children.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !p.is_symlink()) {
-        let found = in_profile(&child);
-        if !found.is_empty() { locks.extend(found); continue; }
-        if let Ok(grandchildren) = std::fs::read_dir(&child) {
-            locks.extend(grandchildren.flatten().flat_map(|e| in_profile(&e.path())));
-        }
-    }
-    locks
+    profiles(target, |folder| !in_profile(folder).is_empty()).into_iter().flat_map(|(path, profile)| {
+        in_profile(&profile).into_iter().map(|name| (path.join(&name), profile.file(&name, OFlags::RDWR, 0).ok())).collect::<Vec<_>>()
+    }).collect()
 }
 
 /// What an attempt to clear a target did. Only `Done` removed anything.
 enum Clear { Done, CargoBuilding, InUse(String) }
 
-/// Clear `dir`'s target if nothing is using it: every profile's lock is taken, and held while the processes are looked
-/// at and while everything but the locks is removed, so no cargo starts in a half-cleared folder.
-fn clear_if_idle(dir: &Path) -> Clear {
+/// Clear `target`, that of the build folder `dir`, if nothing is using it: every profile's lock is taken, and held while
+/// the processes are looked at and while everything but the locks is removed, so no cargo starts in a half-cleared folder.
+fn clear_if_idle(dir: &Path, target: &Folder) -> Clear {
     use rustix::fs::{FlockOperation, flock};
-    let target = &dir.join("target");
-    let locks = cargo_locks(target);
-    let mut held = Vec::new();
-    for lock in &locks {
-        let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(lock) else { continue };
+    let (mut keep, mut held) = (Vec::new(), Vec::new());
+    for (path, file) in cargo_locks(target) {
+        keep.push(path);
+        let Some(file) = file else { continue };
         if flock(&file, FlockOperation::NonBlockingLockExclusive).is_err() { return Clear::CargoBuilding; }
         held.push(file);
     }
     if let Some(user) = crate::proc_table::build_output_user(dir) { return Clear::InUse(user); }
-    clear_keeping(target, &locks);
+    clear_keeping(target, Path::new(""), &keep);
     drop(held);
     Clear::Done
 }
 
-fn clear_keeping(dir: &Path, keep: &[PathBuf]) {
-    let Ok(children) = std::fs::read_dir(dir) else { return };
-    for path in children.flatten().map(|e| e.path()) {
+/// Remove what is in `folder`, which is at `at` in the target, but the files `keep` names by their paths there.
+fn clear_keeping(folder: &Folder, at: &Path, keep: &[PathBuf]) {
+    for name in folder.names().unwrap_or_default() {
+        let path = at.join(&name);
         if keep.contains(&path) { continue; }
-        let is_dir = path.symlink_metadata().is_ok_and(|m| m.is_dir());
-        if is_dir && keep.iter().any(|k| k.starts_with(&path)) { clear_keeping(&path, keep); }
-        else if is_dir { let _ = std::fs::remove_dir_all(&path); }
-        else { let _ = std::fs::remove_file(&path); }
+        if keep.iter().any(|kept| kept.starts_with(&path)) {
+            if let Ok(inner) = folder.folder(&name) { clear_keeping(&inner, &path, keep); }
+            continue;
+        }
+        #[cfg(test)]
+        tests::BEFORE_REMOVAL.with_borrow_mut(|before| if let Some(before) = before { before(&path) });
+        let _ = folder.remove(&name);
     }
 }
 
@@ -231,14 +228,16 @@ pub(in crate::workflow_runtime) enum Look {
 pub(in crate::workflow_runtime) fn look(dir: &Path, cap: u64) -> Option<Look> {
     let size = measure(dir)?;
     if size.saturating_mul(TRIM_AT.1) <= cap.saturating_mul(TRIM_AT.0) { return Some(Look::Fine(size)); }
-    let target = dir.join("target");
-    trim_incremental(&target);
+    // Opened once: the step is still running, and can put a link in the target's place, or in that of a folder in it, at
+    // any moment. What is trimmed and cleared is this one, through no link.
+    let target = Folder::at(&dir.join("target")).ok();
+    if let Some(target) = &target { trim_incremental(target); }
     let trimmed = measure(dir)?;
     if trimmed <= cap { return Some(if trimmed < size { Look::Trimmed(size, trimmed) } else { Look::Fine(trimmed) }); }
     // Clearing the target can't bring back what is outside it: stop, and leave the target the build still needs.
-    let outside = |total: u64| total.saturating_sub(measure(&target).unwrap_or(0));
+    let outside = |total: u64| total.saturating_sub(measure(&dir.join("target")).unwrap_or(0));
     if outside(trimmed) > cap { return Some(Look::OverOutside(trimmed, outside(trimmed))); }
-    match clear_if_idle(dir) {
+    match target.as_ref().map_or(Clear::Done, |target| clear_if_idle(dir, target)) {
         Clear::Done => {}
         Clear::CargoBuilding => return Some(Look::Over(trimmed)),
         Clear::InUse(user) if trimmed.saturating_mul(WAIT_TO.1) <= cap.saturating_mul(WAIT_TO.0) =>

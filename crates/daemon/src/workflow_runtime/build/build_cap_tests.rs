@@ -10,6 +10,12 @@ use farcooler_workflow::Phase;
 
 const MB: u64 = 1024 * 1024;
 
+thread_local! {
+    /// Called with each path in the target just before it is removed: what a step does at that moment.
+    #[allow(clippy::type_complexity)]
+    pub(super) static BEFORE_REMOVAL: std::cell::RefCell<Option<Box<dyn FnMut(&Path)>>> = const { std::cell::RefCell::new(None) };
+}
+
 fn write(path: &Path, bytes: u64) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, vec![b'x'; bytes as usize]).unwrap();
@@ -30,7 +36,7 @@ fn target(dir: &Path, session: u64, output: u64) -> PathBuf {
 fn a_folder_under_its_trim_line_is_left_alone() {
     let dir = tempfile::tempdir().unwrap();
     let target = target(dir.path(), MB, MB);
-    assert!(matches!(look(dir.path(), 100 * MB), Some(Look::Fine(_))));
+    assert!(matches!(look(&dir.path().canonicalize().unwrap(), 100 * MB), Some(Look::Fine(_))));
     assert!(target.join("debug/incremental/serde-1a/s-h1-abc-def").exists());
 }
 
@@ -39,7 +45,7 @@ fn a_folder_under_its_trim_line_is_left_alone() {
 fn near_the_cap_finished_incremental_sessions_go_and_the_build_carries_on() {
     let dir = tempfile::tempdir().unwrap();
     let target = target(dir.path(), 6 * MB, MB);
-    let Some(Look::Trimmed(from, to)) = look(dir.path(), 9 * MB) else { panic!("trimmed") };
+    let Some(Look::Trimmed(from, to)) = look(&dir.path().canonicalize().unwrap(), 9 * MB) else { panic!("trimmed") };
     assert!(from >= 8 * MB && to < 3 * MB, "{from} {to}");
     assert!(!target.join("debug/incremental/serde-1a/s-h1-abc-def").exists());
     assert!(target.join("debug/incremental/serde-1a/s-h2-xyz-working/query-cache.bin").exists());
@@ -51,10 +57,71 @@ fn near_the_cap_finished_incremental_sessions_go_and_the_build_carries_on() {
 fn over_the_cap_with_cargo_idle_the_target_is_cleared() {
     let dir = tempfile::tempdir().unwrap();
     let target = target(dir.path(), MB, 8 * MB);
-    let Some(Look::Cleared(from, to)) = look(dir.path(), 4 * MB) else { panic!("cleared") };
+    let Some(Look::Cleared(from, to)) = look(&dir.path().canonicalize().unwrap(), 4 * MB) else { panic!("cleared") };
     assert!(from > 8 * MB && to < MB, "{from} {to}");
     assert!(!target.join("debug/deps").exists());
     assert!(target.join("debug/.cargo-lock").is_file() && target.join("debug/.cargo-build-lock").is_file());
+}
+
+/// The step is running while its target is cleared, and owns every folder in it. One it swaps for a link after the look
+/// at it leads the runner, which sees the owner's whole home, to nothing: only what was in the target goes (ov-2140).
+#[test]
+fn a_folder_swapped_for_a_link_while_the_target_is_cleared_leads_nowhere() {
+    use std::os::unix::fs::symlink;
+    for swapped in ["target", "target/debug"] {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let (build, owners) = (base.join("build"), base.join("owners"));
+        target(&build, MB, 8 * MB);
+        // What the owner has, under the names the runner is about to remove.
+        for kept in ["debug/deps/login", "deps/login", "debug/incremental/login", "incremental/login"] { write(&owners.join(kept), 1); }
+        let (from, aside, to) = (build.join(swapped), base.join("aside"), owners.clone());
+        let mut done = false;
+        BEFORE_REMOVAL.set(Some(Box::new(move |path| {
+            assert!(path.starts_with("debug"), "{path:?}");
+            if !std::mem::replace(&mut done, true) {
+                std::fs::rename(&from, &aside).unwrap();
+                symlink(&to, &from).unwrap();
+            }
+        })));
+        let looked = look(&build, 4 * MB);
+        BEFORE_REMOVAL.set(None);
+        assert!(build.join(swapped).is_symlink(), "the folder was swapped: {looked:?}");
+        for kept in ["debug/deps/login", "deps/login", "debug/incremental/login", "incremental/login"] {
+            assert!(owners.join(kept).exists(), "{kept} was removed through a link at {swapped}");
+        }
+    }
+}
+
+/// Links that are there from the start: nothing they lead to is trimmed, locked or cleared.
+#[test]
+fn a_target_full_of_links_has_only_the_links_removed() {
+    use rustix::fs::{FlockOperation, flock};
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (build, owners) = (base.join("build"), base.join("owners"));
+    let target = target(&build, MB, 8 * MB);
+    let sessions = owners.join("incremental/serde-1a/s-h1-abc-def");
+    write(&sessions.join("login"), 1);
+    write(&owners.join("lock"), 1);
+    let lock = std::fs::File::open(owners.join("lock")).unwrap();
+    flock(&lock, FlockOperation::NonBlockingLockExclusive).unwrap();
+    std::fs::create_dir_all(target.join("release/incremental")).unwrap();
+    symlink(&owners, target.join("linked")).unwrap();
+    symlink(owners.join("incremental/serde-1a"), target.join("release/incremental/serde-1a")).unwrap();
+    symlink(owners.join("lock"), target.join("release/.cargo-lock")).unwrap();
+    let looked = look(&build, 4 * MB);
+    assert!(matches!(looked, Some(Look::Cleared(..))), "{looked:?}");
+    assert!(sessions.join("login").exists() && owners.join("lock").exists());
+    assert!(!target.join("linked").is_symlink() && !target.join("release").exists() && target.join("debug/.cargo-lock").is_file());
+
+    // The target itself is a link: nothing is cleared.
+    std::fs::rename(&target, base.join("aside")).unwrap();
+    symlink(&owners, &target).unwrap();
+    write(&build.join("out/big"), 8 * MB);
+    assert!(matches!(look(&build, 4 * MB), Some(Look::OverOutside(..))));
+    assert!(sessions.join("login").exists());
 }
 
 /// Over the cap while cargo holds its lock, nothing of its output is removed: the step is to stop.
@@ -65,7 +132,7 @@ fn over_the_cap_while_cargo_builds_the_step_is_to_stop() {
     let target = target(dir.path(), MB, 8 * MB);
     let cargo = std::fs::OpenOptions::new().write(true).open(target.join("debug/.cargo-lock")).unwrap();
     flock(&cargo, FlockOperation::NonBlockingLockExclusive).unwrap();
-    assert!(matches!(look(dir.path(), 4 * MB), Some(Look::Over(size)) if size > 8 * MB));
+    assert!(matches!(look(&dir.path().canonicalize().unwrap(), 4 * MB), Some(Look::Over(size)) if size > 8 * MB));
     assert!(target.join("debug/deps/libserde.rlib").exists());
     let reason = stopped_reason(30 << 30, 10 << 30);
     assert!(reason.contains("reached 30 GB") && reason.contains("10 GB target_cap_gb") && reason.contains("stopped the step"), "{reason}");
@@ -218,11 +285,11 @@ fn over_the_cap_outside_the_target_the_step_is_to_stop_and_the_target_stays() {
     let dir = tempfile::tempdir().unwrap();
     let target = target(dir.path(), MB, MB);
     write(&dir.path().join("bench-data/big"), 8 * MB);
-    let Some(Look::OverOutside(size, outside)) = look(dir.path(), 4 * MB) else { panic!("over outside") };
+    let Some(Look::OverOutside(size, outside)) = look(&dir.path().canonicalize().unwrap(), 4 * MB) else { panic!("over outside") };
     assert!(size > 8 * MB && outside >= 8 * MB && outside <= size, "{size} {outside}");
     assert!(target.join("debug/deps/libserde.rlib").exists(), "the target the build still needs stays");
     // Looked at again, the same: nothing is cleared, and the step is still to stop.
-    assert!(matches!(look(dir.path(), 4 * MB), Some(Look::OverOutside(..))));
+    assert!(matches!(look(&dir.path().canonicalize().unwrap(), 4 * MB), Some(Look::OverOutside(..))));
     assert!(target.join("debug/deps/libserde.rlib").exists());
     let reason = stopped_outside_reason(30 << 30, 25 << 30, 10 << 30);
     assert!(reason.contains("reached 30 GB") && reason.contains("25 GB of it is outside its target")
@@ -235,7 +302,7 @@ fn over_the_cap_outside_the_target_the_step_is_to_stop_and_the_target_stays() {
 fn over_the_cap_with_no_target_the_step_is_to_stop() {
     let dir = tempfile::tempdir().unwrap();
     write(&dir.path().join("out/big"), 8 * MB);
-    assert!(matches!(look(dir.path(), 4 * MB), Some(Look::OverOutside(size, outside)) if size == outside && size > 4 * MB));
+    assert!(matches!(look(&dir.path().canonicalize().unwrap(), 4 * MB), Some(Look::OverOutside(size, outside)) if size == outside && size > 4 * MB));
 }
 
 /// Over the cap outside the target but under it once the target is cleared: the target is cleared, the build carries on.
@@ -244,7 +311,7 @@ fn over_the_cap_partly_outside_the_target_the_target_is_cleared() {
     let dir = tempfile::tempdir().unwrap();
     let target = target(dir.path(), MB, 6 * MB);
     write(&dir.path().join("bench-data/big"), 2 * MB);
-    let Some(Look::Cleared(from, to)) = look(dir.path(), 4 * MB) else { panic!("cleared") };
+    let Some(Look::Cleared(from, to)) = look(&dir.path().canonicalize().unwrap(), 4 * MB) else { panic!("cleared") };
     assert!(from > 8 * MB && to < 4 * MB, "{from} {to}");
     assert!(!target.join("debug/deps").exists());
 }

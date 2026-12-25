@@ -196,8 +196,11 @@ impl Exec {
         let path = tree.to_string_lossy().into_owned();
         let removed = tokio::spawn(async move {
             let _held = held;
-            // Git checks again for local edits and locks, removes the registration, and leaves the branch.
-            // Keep the fences with Git even if the sweep is cancelled during a large deletion.
+            // The files don't go by git, which works by path: a process a landing check left can still put links in the
+            // tree. Then git checks again for locks, removes the registration, and leaves the branch. The fences are kept
+            // even if the sweep is cancelled during a large deletion.
+            crate::beneath::remove_large_folder(Path::new(&path)).await
+                .map_err(|error| farcooler_core::error::DomainError::refused(error.to_string()))?;
             crate::git::git_with(&repository, &["worktree", "remove", "--", &path], &[], Duration::from_secs(120)).await
         }).await.map_err(|_| Error::Refused("landing tree cleanup worker failed"))?;
         let result = match removed {

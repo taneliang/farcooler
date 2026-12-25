@@ -737,8 +737,9 @@ impl Exec {
         let branch = format!("wf-{}", &digest(&(&binding.workspace, &binding.effect.item))[4..]);
         // Until none is left: a tree under its name before ov-1081 goes too, so this one is made under the new name.
         while tree.try_exists()? {
+            // Not by git, which works by path: a process an earlier try's check left can still put links in it.
+            crate::beneath::remove_large_folder(&tree).await?;
             self.try_git(binding, &repo, &["worktree", "remove", "--force", &tree.to_string_lossy()]).await?;
-            if tree.try_exists()? { std::fs::remove_dir_all(&tree)?; }
             tree = self.tree(binding);
         }
         let tree_path = tree.to_string_lossy().into_owned();

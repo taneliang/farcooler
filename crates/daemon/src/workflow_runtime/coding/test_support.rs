@@ -4,6 +4,9 @@ use std::time::Duration;
 
 use super::build_cleanup;
 
+/// What clones a name from one folder into another, in place of the disk's own.
+type CloneTree = fn(&crate::beneath::Folder, &std::ffi::OsStr, &crate::beneath::Folder) -> std::io::Result<()>;
+
 /// What a test replaces on an `Exec`; `Exec.seams` holds one, and `ExecSeams::new()` is the production-like default.
 #[derive(Clone)]
 pub(crate) struct ExecSeams {
@@ -18,7 +21,7 @@ pub(crate) struct ExecSeams {
     /// This user's processes and limit as a test sets them; `None` reads the machine's (ov-1501).
     pub(in crate::workflow_runtime) process_headroom: Option<farcooler_core::process_limit::Headroom>,
     /// A test's stand-in for the platform's file clone under the dependency seed (ov-1524).
-    pub(in crate::workflow_runtime) seed_clone: Option<fn(&Path, &Path) -> std::io::Result<()>>,
+    pub(in crate::workflow_runtime) seed_clone: Option<CloneTree>,
     /// A test's stand-in for the load the dependency seed waits under; `None` reads as no load (ov-1843).
     pub(in crate::workflow_runtime) seed_load: Option<std::sync::Arc<dyn Fn() -> Option<f64> + Send + Sync>>,
     /// Where a test's scratch folders go; by default beside its engine root (ov-1516).

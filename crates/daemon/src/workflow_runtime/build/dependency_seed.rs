@@ -12,6 +12,8 @@
 //! Every folder here is named in the ledger before it is made, and only a folder the ledger names is ever deleted,
 //! by that exact path, once no process has a file open in it.
 use super::{CodingCommand, Error, Exec, Result, adapters, coding, durable};
+use crate::beneath::Folder;
+use std::ffi::OsStr;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -142,7 +144,8 @@ impl Exec {
         let (partial, checkout) = (self.seed_partial(commit), self.seed_checkout(commit));
         // Recorded before they exist, so a crash part-way leaves only folders the ledger names.
         let mut ledger = self.seed_ledger()?;
-        for path in [&partial, &checkout] {
+        let seed = self.seed_path(commit);
+        for path in [&partial, &checkout, &seed] {
             let path = path.to_string_lossy().into_owned();
             if !ledger.retired.contains(&path) { ledger.retired.push(path); }
         }
@@ -174,26 +177,48 @@ impl Exec {
                 let detail = reason.map_or_else(String::new, |line| format!(": {line}"));
                 return Err(std::io::Error::other(format!("Seed command {status}{detail}")).into());
             }
-            Ok(())
+            self.seal_seed(&partial, &seed).await
         }.await;
-        let _ = adapters::git(&self.repository(), &["worktree", "remove", "--force", name]).await;
+        // Not by git, which works by path: a process the command left can still put links in its checkout.
+        match crate::beneath::remove_large_folder(&checkout).await {
+            Ok(()) => { let _ = adapters::git(&self.repository(), &["worktree", "remove", "--force", name]).await; }
+            Err(error) => tracing::warn!(%commit, %error, "could not remove a dependency seed's checkout; trying again later"),
+        }
         if let Err(error) = built {
             self.remove_retired_seeds().await;
             return Err(error);
         }
-        let seed = self.seed_path(commit);
-        std::fs::rename(&partial, &seed)?;
         let mut ledger = self.seed_ledger()?;
         {
             // Builders read `current` and clone under this lock, so an old seed is never removed mid-clone.
             let _state = self.seeds.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(old) = ledger.current.replace(commit.into()) { ledger.retired.push(self.seed_path(&old).to_string_lossy().into_owned()); }
             ledger.failure = None;
-            ledger.retired.retain(|path| Path::new(path) != partial);
+            ledger.retired.retain(|path| Path::new(path) != seed);
             self.write_seed_ledger(&ledger)?;
         }
         self.remove_retired_seeds().await;
         Ok(true)
+    }
+
+    /// Make `seed` of what the command left in `partial`, as a clone in a folder it was never given.
+    ///
+    /// Ending the command ends its process group. A process in a session of its own lives on and can still write `partial`,
+    /// so that folder never becomes the seed: builders would be given what it writes later, and the engine would follow what
+    /// it puts there. It goes with the retired folders once nothing has it open. No link in it is followed here either.
+    async fn seal_seed(&self, partial: &Path, seed: &Path) -> Result<()> {
+        let (exec, partial, seed) = (self.clone(), partial.to_path_buf(), seed.to_path_buf());
+        tokio::task::spawn_blocking(move || {
+            std::fs::DirBuilder::new().mode(0o700).create(&seed)?;
+            exec.clone_into(&partial, &seed)
+        }).await.map_err(std::io::Error::other)?.map_err(|error| std::io::Error::other(format!("Could not keep the finished seed: {error}")).into())
+    }
+
+    /// Clone all that is in the folder `from` into the folder `to`, following no link on the way to either or in them.
+    fn clone_into(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        let (from, to) = (Folder::at(from)?, Folder::at(to)?);
+        for name in from.names()? { self.clone_tree(&from, &name, &to)?; }
+        Ok(())
     }
 
     /// Wait while the 5-minute load average is at or above `limit`, as a step's build does (`scripts/heavy`).
@@ -221,18 +246,18 @@ impl Exec {
     }
 
     /// Whether a file in the seed folder clones beside itself. Says once, in the log, why seeds are off when not.
-    /// The probe's two files are this call's own, made and removed by their exact paths.
+    /// The probe's file and folder are this call's own, made and removed by their exact paths.
     pub(in crate::workflow_runtime) fn seeds_clone(&self) -> bool {
-        let (probe, clone) = (self.seeds_dir().join("clone-probe"), self.seeds_dir().join("clone-probe.clone"));
+        let (probe, clone) = (self.seeds_dir().join("clone-probe"), self.seeds_dir().join("clone-probe.d"));
+        let clear = || { let _ = std::fs::remove_file(&probe); let _ = std::fs::remove_file(clone.join("clone-probe")); let _ = std::fs::remove_dir(&clone); };
         let tried = (|| {
             std::fs::DirBuilder::new().recursive(true).mode(0o700).create(self.seeds_dir())?;
-            for path in [&probe, &clone] {
-                match std::fs::remove_file(path) { Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error), _ => {} }
-            }
+            clear();
             std::fs::write(&probe, b"clone probe")?;
-            self.clone_tree(&probe, &clone)
+            std::fs::create_dir(&clone)?;
+            self.clone_tree(&Folder::at(&self.seeds_dir())?, OsStr::new("clone-probe"), &Folder::at(&clone)?)
         })();
-        for path in [&probe, &clone] { let _ = std::fs::remove_file(path); }
+        clear();
         if let Err(error) = &tried {
             tracing::warn!(%error, "no dependency seeds: this engine's disk can't clone files (APFS on a Mac, btrfs or XFS on Linux), \
                 and a full copy for every builder would cost the disk a seed saves; builders start cold");
@@ -241,10 +266,10 @@ impl Exec {
     }
 
     /// The platform clone, or a test's stand-in for it.
-    fn clone_tree(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+    fn clone_tree(&self, from: &Folder, name: &OsStr, to: &Folder) -> std::io::Result<()> {
         #[cfg(test)]
-        if let Some(clone) = self.seams.seed_clone { return clone(from, to); }
-        clone_tree(from, to)
+        if let Some(clone) = self.seams.seed_clone { return clone(from, name, to); }
+        clone_tree(from, name, to)
     }
 
     /// Remove the folders the ledger retired, each by its exact path, skipping any a process has files open in.
@@ -303,10 +328,8 @@ impl Exec {
             let _state = exec.seeds.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(commit) = exec.seed_ledger()?.current else { return Ok(None) };
             let seed = exec.seed_path(&commit);
-            for entry in std::fs::read_dir(&seed)? {
-                let entry = entry?;
-                exec.clone_tree(&entry.path(), &scratch.join(entry.file_name()))?;
-            }
+            // The build folder is where other steps' are too, and one of them may be able to write in it.
+            exec.clone_into(&seed, &scratch)?;
             Ok(Some(commit))
         }).await;
         let current = match cloned {
@@ -326,64 +349,69 @@ fn last_diagnostic(output: &str) -> Option<String> {
         .map(|line| line.chars().filter(|c| !c.is_control()).take(360).collect())
 }
 
-/// An APFS clone of `from` at `to`, which must not exist. A directory is cloned whole.
+/// An APFS clone of `name` in `from` as the same name in `to`, which must not have it. A directory is cloned whole.
 #[cfg(target_os = "macos")]
-fn clone_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
-    let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
+fn clone_tree(from: &Folder, name: &OsStr, to: &Folder) -> std::io::Result<()> {
+    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+    let name = std::ffi::CString::new(name.as_bytes())?;
     // clonefile(2)'s CLONE_NOFOLLOW, which libc doesn't name: a symlink is cloned as itself.
     const CLONE_NOFOLLOW: u32 = 0x0001;
-    // SAFETY: both are NUL-terminated paths that live across the call.
-    if unsafe { libc::clonefile(from.as_ptr(), to.as_ptr(), CLONE_NOFOLLOW) } == 0 { Ok(()) }
+    // SAFETY: the name is NUL-terminated, and it and both open folders live across the call.
+    if unsafe { libc::clonefileat(from.fd().as_raw_fd(), name.as_ptr(), to.fd().as_raw_fd(), name.as_ptr(), CLONE_NOFOLLOW) } == 0 { Ok(()) }
     else { Err(std::io::Error::last_os_error()) }
 }
-/// A reflink clone of `from` at `to`, which must not exist: folders and links are made anew, and each file
-/// shares its blocks through FICLONE. Fails on a filesystem without reflinks, such as ext4.
+/// A reflink clone of `name` in `from` as the same name in `to`, which must not have it: folders and links are made anew,
+/// and each file shares its blocks through FICLONE. Fails on a filesystem without reflinks, such as ext4.
 #[cfg(target_os = "linux")]
-fn clone_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    walk_tree(from, to, &|from, to| {
+fn clone_tree(from: &Folder, name: &OsStr, to: &Folder) -> std::io::Result<()> {
+    walk_tree(from, name, to, DEEPEST, &|source, target| {
         use std::os::fd::AsRawFd;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let source = std::fs::File::open(from)?;
-        let mode = source.metadata()?.permissions().mode() & 0o7777;
-        let target = std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(to)?;
         // SAFETY: both descriptors are open files that live across the call.
-        if unsafe { libc::ioctl(target.as_raw_fd(), libc::FICLONE, source.as_raw_fd()) } == 0 { return Ok(()) }
-        let error = std::io::Error::last_os_error();
-        drop(target);
-        let _ = std::fs::remove_file(to);
-        Err(error)
+        if unsafe { libc::ioctl(target.as_raw_fd(), libc::FICLONE, source.as_raw_fd()) } == 0 { Ok(()) }
+        else { Err(std::io::Error::last_os_error()) }
     })
 }
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn clone_tree(_: &Path, _: &Path) -> std::io::Result<()> {
+fn clone_tree(_: &Folder, _: &OsStr, _: &Folder) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "dependency seeds need file clones"))
 }
 
-/// Make `to` as `from`, with `file` making each regular file: folders keep their mode, links are made anew, and
-/// files and folders keep their modification times, as clonefile(2) does. Cargo rebuilds a crate whose
-/// dependency is newer than it, so files stamped in the order a walk makes them would rebuild much of a seed
-/// (ov-1817).
+/// How many folders deep a seed may go. Each on the way is held open, and what writes the seed must not use up the daemon's.
 #[cfg(any(test, target_os = "linux"))]
-fn walk_tree(from: &Path, to: &Path, file: &dyn Fn(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
+const DEEPEST: usize = 128;
+
+/// Make `name` in `to` as it is in `from`, with `fill` giving each new file the old one's contents: folders keep their
+/// mode, links are made anew and never followed, and files and folders keep their modification times, as clonefile(2)
+/// does. Cargo rebuilds a crate whose dependency is newer than it, so files stamped in the order a walk makes them would
+/// rebuild much of a seed (ov-1817).
+#[cfg(any(test, target_os = "linux"))]
+fn walk_tree(from: &Folder, name: &OsStr, to: &Folder, deeper: usize, fill: &dyn Fn(&std::fs::File, &std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    use rustix::fs::{FileType, OFlags};
     use std::os::unix::fs::PermissionsExt;
-    let metadata = from.symlink_metadata()?;
-    let kind = metadata.file_type();
-    if kind.is_symlink() { return std::os::unix::fs::symlink(std::fs::read_link(from)?, to); }
-    let keep_time = || std::fs::File::open(to)?.set_times(std::fs::FileTimes::new().set_modified(metadata.modified()?));
-    if kind.is_file() {
-        file(from, to)?;
-        return keep_time();
+    let keep_time = |made: std::fs::File, was: &std::fs::Metadata| made.set_times(std::fs::FileTimes::new().set_modified(was.modified()?));
+    match from.kind(name)? {
+        FileType::Symlink => Ok(rustix::fs::symlinkat(rustix::fs::readlinkat(from.fd(), name, Vec::new())?, to.fd(), name)?),
+        FileType::RegularFile => {
+            let source = from.file(name, OFlags::RDONLY, 0)?;
+            let was = source.metadata()?;
+            let target = to.file(name, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL, was.permissions().mode() & 0o7777)?;
+            if let Err(error) = fill(&source, &target) {
+                let _ = to.remove_file(name);
+                return Err(error);
+            }
+            keep_time(target, &was)
+        }
+        FileType::Directory => {
+            let Some(deeper) = deeper.checked_sub(1) else { return Err(std::io::Error::other("the folders go too deep")) };
+            let source = from.folder(name)?;
+            let was = std::fs::File::from(source.fd().try_clone()?).metadata()?;
+            let target = to.make(name, was.permissions().mode() & 0o7777)?;
+            for inner in source.names()? { walk_tree(&source, &inner, &target, deeper, fill)?; }
+            // Last: making what's inside moves the folder's time on.
+            keep_time(std::fs::File::from(target.fd().try_clone()?), &was)
+        }
+        _ => Err(std::io::Error::other(format!("{} is not a file, folder or link", name.to_string_lossy()))),
     }
-    if !kind.is_dir() { return Err(std::io::Error::other(format!("{} is not a file, folder or link", from.display()))); }
-    std::fs::DirBuilder::new().mode(metadata.permissions().mode() & 0o7777).create(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        walk_tree(&entry.path(), &to.join(entry.file_name()), file)?;
-    }
-    // Last: making what's inside moves the folder's time on.
-    keep_time()
 }
 
 #[cfg(test)]

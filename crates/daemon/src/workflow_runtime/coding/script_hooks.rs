@@ -100,6 +100,8 @@ impl Exec {
             // A receipt, not exit status or stdout, is the decision.
             Ok(Outcome::Hook(self.hook_result(binding)))
         }.await;
+        // Not by git, which works by path: a process the script left can still put links in its checkout.
+        crate::beneath::remove_large_folder(&checkout).await?;
         adapters::git(&self.repository(), &["worktree", "remove", "--force", checkout_name]).await?;
         result
     }

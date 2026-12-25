@@ -152,7 +152,7 @@ fn remove(candidate: &Candidate, at: SystemTime) -> std::io::Result<Option<u64>>
     if !metadata.is_dir() || (metadata.dev(), metadata.ino()) != (candidate.device, candidate.inode)
         || !idle(&candidate.path, candidate.device, at)? { return Ok(None); }
     let bytes = output_bytes(&candidate.path, candidate.device)?;
-    std::fs::remove_dir_all(&candidate.path)?;
+    crate::beneath::remove_folder(&candidate.path)?;
     Ok(Some(bytes))
 }
 

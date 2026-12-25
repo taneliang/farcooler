@@ -1,4 +1,6 @@
 use super::Ledger;
+use crate::beneath::Folder;
+use std::ffi::OsStr;
 use crate::workflow_runtime::{Command, CodingCommand, Phase, Runtime, adapters};
 use crate::workflow_runtime::coding_verbs_tests::{at_join, batched_push, command, lander_with, phase_of, until};
 use std::os::unix::fs::PermissionsExt;
@@ -33,8 +35,8 @@ async fn seeded(fails: bool) -> (tempfile::TempDir, Runtime) {
     (dir, runtime)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    super::walk_tree(from, to, &|from, to| std::fs::copy(from, to).map(drop))
+fn copy_tree(from: &Folder, name: &OsStr, to: &Folder) -> std::io::Result<()> {
+    super::walk_tree(from, name, to, super::DEEPEST, &|mut from, mut to| std::io::copy(&mut from, &mut to).map(drop))
 }
 
 async fn head(runtime: &Runtime) -> String {
@@ -251,10 +253,77 @@ async fn only_folders_the_ledger_names_are_removed_and_never_while_open() {
     assert!(folder.join(&base).exists(), "the current seed stays");
 }
 
+/// Ending the seed command ends its process group, not a process in a session of its own, which can still write the
+/// folder it was given. What it puts there later reaches no builder, and leads the engine nowhere (ov-2140).
+#[tokio::test]
+async fn a_process_the_seed_command_left_cannot_change_the_seed() {
+    let (dir, mut runtime) = seeded(false).await;
+    let base = dir.path().canonicalize().unwrap();
+    let (go, done, end, owners) = (base.join("go"), base.join("done"), base.join("end"), base.join("owners"));
+    std::fs::create_dir_all(owners.join("debug")).unwrap();
+    std::fs::write(owners.join("debug/login"), "the owner's").unwrap();
+    // At most a minute each, so that a failed test leaves nothing running.
+    let wait = |path: &Path| format!("i=0; while [ ! -e '{}' ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done", path.display());
+    let (left, script) = (base.join("left.sh"), base.join("seed.sh"));
+    std::fs::write(&left, format!("cd \"$FARCOOLER_SEED\"\n{}\nrm -r target\nln -s '{}' target\n: > '{}'\n{}\n",
+        wait(&go), owners.display(), done.display(), wait(&end))).unwrap();
+    let python = "import os,sys; os.fork() and os._exit(0); os.setsid(); os.execv('/bin/sh', ['sh', sys.argv[1]])";
+    let text = std::fs::read_to_string(&script).unwrap() + &format!(
+        "/usr/bin/python3 -c \"{python}\" '{}' </dev/null >/dev/null 2>&1\n", left.display());
+    std::fs::write(&script, text).unwrap();
+    runtime.coding.as_mut().unwrap().dependency_seed.as_mut().unwrap().timeout_ms = 60_000;
+
+    let commit = head(&runtime).await;
+    seed_now(&runtime, &commit).await;
+    let partial = runtime.seed_partial(&commit).to_string_lossy().into_owned();
+    let ledger = runtime.seed_ledger().unwrap();
+    assert_eq!(ledger, Ledger { current: Some(commit.clone()), retired: vec![partial.clone()], ..Ledger::default() },
+        "the folder a process still has open is kept, and isn't the seed");
+    std::fs::write(&go, "").unwrap();
+    for _ in 0..1200 { if done.exists() { break; } tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
+    assert!(done.exists() && Path::new(&partial).join("target").is_symlink(), "the process put its link there");
+
+    let scratch = runtime.root.parent().unwrap().join("scratch");
+    std::fs::create_dir(&scratch).unwrap();
+    runtime.seed_scratch(&scratch, &commit).await;
+    assert_eq!(std::fs::read_to_string(scratch.join(UNIT)).unwrap(), format!("{commit}\n"));
+    assert!(!scratch.join("target").is_symlink() && !scratch.join("target/debug/login").exists());
+
+    std::fs::write(&end, "").unwrap();
+    for _ in 0..200 {
+        runtime.remove_retired_seeds().await;
+        if runtime.seed_ledger().unwrap().retired.is_empty() { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(!Path::new(&partial).exists(), "it goes once nothing has it open");
+    assert!(owners.join("debug/login").exists(), "and nothing its link led to");
+}
+
+/// A clone follows no link, in what it reads or on the way to where it writes, and doesn't go down without end.
+#[test]
+fn a_clone_follows_no_link_and_has_a_depth() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    for folder in ["from", "to", "owners"] { std::fs::create_dir(base.join(folder)).unwrap(); }
+    std::fs::write(base.join("owners/login"), "the owner's").unwrap();
+    for (link, to) in [("from/folder", "owners"), ("from/file", "owners/login"), ("led", "to")] { symlink(base.join(to), base.join(link)).unwrap(); }
+    let (from, to) = (Folder::at(&base.join("from")).unwrap(), Folder::at(&base.join("to")).unwrap());
+    for name in ["folder", "file"] {
+        copy_tree(&from, OsStr::new(name), &to).unwrap();
+        assert!(base.join("to").join(name).is_symlink(), "{name} is still a link");
+        assert!(copy_tree(&from, OsStr::new(name), &to).is_err(), "{name} is there already");
+    }
+    assert!(Folder::at(&base.join("led")).is_err());
+    let deep = |folders: usize| (0..folders).fold(PathBuf::from("from"), |path, _| path.join("d"));
+    std::fs::create_dir_all(base.join(deep(super::DEEPEST + 1))).unwrap();
+    assert!(copy_tree(&from, OsStr::new("d"), &to).unwrap_err().to_string().contains("too deep"));
+}
+
 #[tokio::test]
 async fn a_disk_that_cant_clone_gets_no_seed() {
     let (_dir, mut runtime) = seeded(false).await;
-    runtime.seams.seed_clone = Some(|_, _| Err(std::io::Error::from_raw_os_error(libc::EOPNOTSUPP)));
+    runtime.seams.seed_clone = Some(|_, _, _| Err(std::io::Error::from_raw_os_error(libc::EOPNOTSUPP)));
     let base = head(&runtime).await;
     assert!(runtime.refresh_seed(&base).is_none(), "no seed starts where builders couldn't clone it");
     assert!(runtime.seed_warning().unwrap().contains("disk that can clone files"));
@@ -271,7 +340,8 @@ async fn a_disk_that_cant_clone_gets_no_seed() {
 #[test]
 fn a_seed_tree_keeps_its_folders_links_files_and_times() {
     let dir = tempfile::tempdir().unwrap();
-    let from = dir.path().join("from");
+    let base = dir.path().canonicalize().unwrap();
+    let from = base.join("from");
     std::fs::create_dir_all(from.join("target/debug/deps")).unwrap();
     std::fs::write(from.join("target/debug/deps/unit.rlib"), "unit").unwrap();
     std::os::unix::fs::symlink("deps/unit.rlib", from.join("target/debug/link")).unwrap();
@@ -281,8 +351,9 @@ fn a_seed_tree_keeps_its_folders_links_files_and_times() {
     for path in timed {
         std::fs::File::open(from.join(path)).unwrap().set_times(std::fs::FileTimes::new().set_modified(then)).unwrap();
     }
-    let to = dir.path().join("to");
-    copy_tree(&from, &to).unwrap();
+    let to = base.join("to");
+    std::fs::create_dir(&to).unwrap();
+    copy_tree(&Folder::at(&from).unwrap(), OsStr::new("target"), &Folder::at(&to).unwrap()).unwrap();
     assert_eq!(std::fs::read_to_string(to.join("target/debug/deps/unit.rlib")).unwrap(), "unit");
     assert_eq!(std::fs::read_link(to.join("target/debug/link")).unwrap(), Path::new("deps/unit.rlib"));
     assert_eq!(std::fs::metadata(to.join("target/debug")).unwrap().permissions().mode() & 0o777, 0o750);
