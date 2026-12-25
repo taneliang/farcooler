@@ -116,10 +116,20 @@ pub fn tell_owner(svc: &Service, added: Added, device: &str) {
     let sealed = Summary::about_runner(added.sealed_kind()).map(|s| sealed_to_owner(svc, &s)).unwrap_or_default();
     let body = notice(added, device, sealed, now);
     tracing::info!(client = %device, kind = body.kind, "telling the owner a key was added");
-    runtime.spawn(async move {
-        let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().unwrap_or_default();
-        send(&client, &pairing, &body).await;
-    });
+    runtime.spawn(async move { post(&pairing, &body).await });
+}
+
+/// Tell `pairing`'s account that `device` was added, from outside the runner:
+/// `farcooler join`, for the account a runner's pairing just moved to
+/// (ov-2147), since the runner told the one before it. Which runner isn't
+/// said, as only the runner has the keys to seal that to.
+pub async fn tell(pairing: &Pairing, added: Added, device: &str) -> bool {
+    post(pairing, &notice(added, device, vec![], crate::step_up_rpc::now_ms())).await
+}
+
+async fn post(pairing: &Pairing, body: &KeyNotice) -> bool {
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)).build().unwrap_or_default();
+    send(&client, pairing, body).await
 }
 
 /// `POST /v1/notify/key`: true on any 2xx. A relay older than the route

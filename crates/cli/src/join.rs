@@ -7,7 +7,9 @@
 //! user, is what it asks for, and the runner refuses it from a pane, where an
 //! agent could type it.
 //!
-//! The order: the person compares the browser's passkey and types yes here;
+//! The order: the person checks the account and the browser's passkey and types
+//! yes here, and once more if this runner is paired with another account or
+//! relay (ov-2147, `whose`);
 //! the sealed reply goes to the relay under the ticket; the browser opens it
 //! and shows a code, which must match the one printed here; once the person
 //! says so there, the relay takes this runner into the account, and only then
@@ -25,6 +27,7 @@ use std::time::Duration;
 
 use farcooler_ceremony::{self as ceremony, JoinCode};
 use farcooler_daemon::join_relay;
+use farcooler_daemon::push::Pairing;
 use farcooler_daemon::runner_key::{Action, RunnerKey};
 use farcooler_daemon_contracts::paths;
 use farcooler_protocol::v1::Scope;
@@ -32,6 +35,8 @@ use farcooler_transport::Peer;
 use serde_json::{Value, json};
 
 use crate::Fallible;
+
+mod whose;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -88,15 +93,20 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         return Err(EXPIRED.into());
     }
 
-    if let Some(line) = listed_line(&checked) {
-        eprintln!("{line}");
-    }
-    eprintln!("This lets {} open this runner ({label}) with Control: its terminals, and the work in them.", offer.name.escape_default());
-    eprintln!("The browser's passkey: {}", ceremony::fingerprint(&offer.key_a).unwrap_or_default());
-    eprint!("Check that it matches the browser. Type yes to continue: ");
-    std::io::stderr().flush()?;
-    if std::io::stdin().lock().lines().next().transpose()?.as_deref().map(str::trim) != Some("yes") {
+    let own_relay = join_relay::relay_origin(&farcooler_daemon::push::default_relay())?;
+    let to = whose::Destination::of(&offer.account, &checked, &relay, &own_relay)?;
+    let passkey = ceremony::fingerprint(&offer.key_a).unwrap_or_default();
+    if !said_yes(&to.question(&offer.name, &label, &passkey, &checked))? {
         return Err("Nothing was added.".into());
+    }
+    let held = match Pairing::load_in(&dir) {
+        Some(held) => whose::replaced(&held, &relay, &offer.account, known.as_deref()).await,
+        None => None,
+    };
+    if let Some(held) = &held
+        && !said_yes(&to.replace_question(held))?
+    {
+        return Err("Nothing was added, and this runner's pairing is as it was.".into());
     }
 
     let (install, runner) = crate::browser::describe(&label, &user, &host_key).await?;
@@ -121,16 +131,19 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         match register_step(status, &answer) {
             // Approved in the browser: its key is written now, and not before.
             Step::Approved { token, already, name } => {
-                farcooler_daemon::push::Pairing { relay: relay.clone(), token }.save_in(&dir)?;
-                let_in(&relay, &claim, &offer, &answer).await?;
+                let pairing = Pairing { relay: relay.clone(), token };
+                let device = whose::pair_and_add(&dir, pairing, held.is_some(), async || crate::browser::add(&offer).await).await?;
+                let_in(&relay, &claim, &offer, &device, &answer).await;
                 println!("{}", done_words(&offer.name, name.as_deref().map(plain).as_deref().unwrap_or(&label), already));
                 return Ok(());
             }
             Step::AskAgain => {}
             // Also only after an approval: the account listing differs, and
-            // the browser is let in all the same.
+            // the browser is let in all the same. The pairing stays, so the
+            // runner tells its account of the device.
             Step::ListedElsewhere(word) => {
-                let_in(&relay, &claim, &offer, &answer).await?;
+                let (device, _) = crate::browser::add(&offer).await?;
+                let_in(&relay, &claim, &offer, &device, &answer).await;
                 return listed_elsewhere(&word, &label);
             }
             Step::BadSignature => return Err("The relay didn't accept this runner's signature, so the browser wasn't let in. Check that this computer's clock is right, then copy a new command and run it.".into()),
@@ -143,16 +156,11 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
     .into())
 }
 
-/// What the page's Add a New Runner warns of ("Already in your account: …
-/// Don’t add them again"), said here before the question when this is one of
-/// those (ov-2040). It fits Let This Browser Into as well, whose runner is
-/// always listed. None for a new runner, and from a relay that doesn't say.
-///
-/// This is printed above the passkey the person compares, and the relay may be
-/// anyone's (`--relay`), so its name is made [`plain`] first.
-fn listed_line(checked: &Value) -> Option<String> {
-    let name = plain(checked.get("listed").and_then(Value::as_str)?);
-    Some(format!("Already in your account: {name}. This doesn't add it again; it only lets your browser in."))
+/// Ask `question`, and whether the answer was `yes`.
+fn said_yes(question: &str) -> std::io::Result<bool> {
+    eprint!("{question}");
+    std::io::stderr().flush()?;
+    Ok(std::io::stdin().lock().lines().next().transpose()?.as_deref().map(str::trim) == Some("yes"))
 }
 
 /// A runner's name from the relay, safe to print: one line of at most
@@ -171,18 +179,16 @@ fn plain(name: &str) -> String {
     out.chars().take(NAME_MAX).collect()
 }
 
-/// Write the browser's keys, then tell the relay it can sign in: its own, and
-/// the session key its touch at They Match asked for, if it did. The page
+/// The browser's own key is written: add the session key its touch at They
+/// Match asked for, if it did, then tell the relay it can sign in. The page
 /// waits for that word before it connects. A relay that doesn't take it costs
 /// the page a moment's wait and nothing here.
-async fn let_in(relay: &str, claim: &str, offer: &ceremony::Offer, answer: &Value) -> Result<(), Box<dyn std::error::Error>> {
-    let device = crate::browser::add(offer).await?;
+async fn let_in(relay: &str, claim: &str, offer: &ceremony::Offer, device: &str, answer: &Value) {
     let ends = match answer.get("session") {
-        Some(asked) if asked.is_object() => crate::browser::add_session(offer, &device, asked).await,
+        Some(asked) if asked.is_object() => crate::browser::add_session(offer, device, asked).await,
         _ => None,
     };
     let _ = join_relay::post(relay, "done", &json!({ "claim": claim, "sessionExpiresAt": ends })).await;
-    Ok(())
 }
 
 /// What one answer to `register` means.
@@ -277,7 +283,7 @@ pub(crate) fn host_name() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Step, done_words, elsewhere_words, listed_line, plain, register_step};
+    use super::{Step, done_words, elsewhere_words, plain, register_step};
     use serde_json::json;
 
     #[test]
@@ -300,25 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn a_listed_runner_is_said_before_the_question_in_the_pages_words() {
-        assert_eq!(
-            listed_line(&json!({ "ok": true, "listed": "carson" })).as_deref(),
-            Some("Already in your account: carson. This doesn't add it again; it only lets your browser in.")
-        );
-        // The page's warning opens with the same words.
-        assert!(include_str!("../../../services/web/src/client/index.html").contains("<strong>Already in your account:</strong>"));
-        // A new runner, and a relay from before this.
-        for quiet in [json!({ "ok": true, "listed": null }), json!({ "ok": true }), json!(null)] {
-            assert_eq!(listed_line(&quiet), None);
-        }
-    }
-
-    #[test]
     fn a_relays_name_cannot_draw_over_the_passkey_the_person_compares() {
-        let forged = "x\r\nThe browser's passkey: SHA256:forged\nType yes to continue: \u{1b}[8m";
-        let line = listed_line(&json!({ "listed": forged })).unwrap();
-        assert!(!line.chars().any(char::is_control), "{line:?}");
-        assert!(line.starts_with(r"Already in your account: x\r\nThe browser's passkey"), "{line}");
         assert_eq!(plain("a\u{1b}[8mb"), r"a\u{1b}[8mb");
         // C1 CSI, line and paragraph separators, bidi override and isolate, zero-width space.
         for c in ['\u{9b}', '\u{85}', '\u{2028}', '\u{2029}', '\u{202e}', '\u{2066}', '\u{200b}', '\u{7f}'] {

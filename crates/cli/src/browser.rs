@@ -94,15 +94,15 @@ pub(crate) async fn describe(label: &str, user: &str, host_key: &str) -> Result<
 }
 
 /// Write the browser's key on this runner, at Control, over the runner's own
-/// socket, and answer the device it is enrolled as. `offer` is one
-/// `accept_browser_offer` took.
-pub(crate) async fn add(offer: &Offer) -> Result<String, Box<dyn std::error::Error>> {
+/// socket, and answer the device it is enrolled as, and whether it is new here.
+/// `offer` is one `accept_browser_offer` took.
+pub(crate) async fn add(offer: &Offer) -> Result<(String, bool), Box<dyn std::error::Error>> {
     let mut link = connect_to(None).await?;
     let result::Value::ClientEnroll(done) = expect_value(link.call(enrollment(offer)?).await?.value)? else {
         return Err(crate::daemon_link::UNREADABLE.into());
     };
     // A passkey already here keeps the device it was.
-    Ok(done.client.map(|c| c.client_id).unwrap_or_default())
+    Ok((done.client.map(|c| c.client_id).unwrap_or_default(), !done.already_enrolled))
 }
 
 /// The session key They Match asked for (ov-2036), when the relay passed one

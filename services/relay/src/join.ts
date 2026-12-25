@@ -8,9 +8,11 @@
 ///   Answers `{ticket, team, expiresAt}`.
 /// - `/v1/join/check` (ticket), `{ticket, runnerKey?}`: whether the ticket can
 ///   still take a reply, so an expired command adds nothing on the runner.
-///   Answers `{ok, listed}`: the name the ticket's account already lists the
-///   runner with that key under, or null, for the command to say what the page
-///   warns of before anything changes (ov-2040).
+///   Answers `{ok, account, email, listed}`. `account` and `email` are the
+///   ticket's account and its verified email, or null, for the command to say
+///   whose account it is before anything changes (ov-2147): so whoever holds a
+///   live command can read them. `listed` is the name that account already
+///   lists the runner with that key under, or null (ov-2040).
 /// - `/v1/join/reply` (ticket), `{ticket, sealed}`: the runner's sealed reply,
 ///   once. It joins the ceremony's replies as the account's own, since the
 ///   account asked for it, and the browser still opens it with its own key and
@@ -148,11 +150,16 @@ async function ticket(request: Request, env: Env): Promise<Response> {
 
 async function check(body: Record<string, unknown>, _request: Request, env: Env): Promise<Response> {
   if (typeof body.ticket !== 'string' || !SECRET.test(body.ticket)) return gone()
-  const live = await env.DB.prepare(`SELECT account_id FROM join_tickets WHERE ticket_hash = ? AND claim_hash IS NULL AND expires_at > ?`)
+  // Only `verified_email`: sign-in stores `email` unverified, so anyone could
+  // have the command name an address that isn't theirs.
+  const live = await env.DB.prepare(
+    `SELECT t.account_id, a.verified_email FROM join_tickets t LEFT JOIN accounts a ON a.id = t.account_id
+     WHERE t.ticket_hash = ? AND t.claim_hash IS NULL AND t.expires_at > ?`,
+  )
     .bind(await hashed('ticket', body.ticket), Date.now())
-    .first<{ account_id: string }>()
+    .first<{ account_id: string; verified_email: string | null }>()
   if (!live) return gone()
-  return json({ ok: true, listed: await listedName(env, live.account_id, body.runnerKey) })
+  return json({ ok: true, account: live.account_id, email: live.verified_email, listed: await listedName(env, live.account_id, body.runnerKey) })
 }
 
 /// The name `account` lists the runner with this key under, by the page's own

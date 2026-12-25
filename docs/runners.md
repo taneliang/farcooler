@@ -678,13 +678,23 @@ farcooler join <the code in the command>
 On a runner that's already in your account, the terminal says so first: the
 command doesn't add it again, it only lets the browser in.
 
-The terminal shows the browser's passkey. Check it matches the browser, type
-`yes`, then check that the code the browser shows matches the one printed here,
+The terminal shows the account the command is for, by its verified email or else
+its ID, and the browser's passkey. Check that the account is yours and the
+passkey matches the browser, type `yes`, then check that the code the browser shows matches the one printed here,
 and select They Match. Only then is the browser's key added to the runner, so a
 code that doesn't match, or a command run on another computer than the one you
 chose, adds nothing. The passkey prompt at They Match also approves the
 browser's session key (below), so the browser goes on to open the runner without
-asking again. A runner new to your account sends the same security
+asking again.
+
+A command someone sent you would add this runner to their account and let their
+browser in, so don't run one you didn't copy yourself. With `--relay`, the
+terminal also names a relay that isn't Far Cooler's own, and shows the account's
+ID only, since that relay could answer with any email. If the runner is already
+paired with another account or relay, the terminal asks for a second `yes` before
+replacing that pairing, and the account it had is told of the new browser too.
+
+A runner new to your account sends the same security
 notice as `runner connect`. A browser is only ever let
 in by a command run on the runner, never by the relay, so the relay can't let
 anyone into your runners, even if someone gets into your account. A command
