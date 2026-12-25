@@ -299,11 +299,12 @@ impl CommandHandle {
             Ok(read)
         }).await
     }
-    /// Read every board once, so the first caller after a start is answered from what is known too.
+    /// Read every board once in every view a caller asks for, so the first after a start is answered from what is
+    /// known too. The apps' pages are `Full` without the suggestion.
     pub(crate) async fn know_every_board(&self, service: &std::sync::Arc<crate::service::Service>) {
-        let Ok(boards) = self.reader.store.workflow_workspaces() else { return };
+        let Ok(boards) = self.reader.store.workflow_scheduling_workspaces() else { return };
         for board in boards {
-            for view in [GetView::Plan, GetView::Summary, GetView::Full { suggest: true }] {
+            for view in [GetView::Plan, GetView::Summary, GetView::Full { suggest: false }, GetView::Full { suggest: true }] {
                 if let Err(error) = self.known_get(service, board.clone(), view).await {
                     tracing::debug!(%board, %error, "could not read a board's workflow at the start");
                 }

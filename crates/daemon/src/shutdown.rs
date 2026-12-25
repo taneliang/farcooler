@@ -55,9 +55,30 @@ impl Stop {
     }
 }
 
+/// End `task` and wait until it is gone. One that has ended already may have had
+/// its handle awaited, as the listener's is when it fails, and awaiting a
+/// handle twice panics.
+pub async fn end<T>(task: &mut tokio::task::JoinHandle<T>) {
+    if task.is_finished() { return; }
+    task.abort();
+    let _ = task.await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_task_that_ended_by_itself_is_ended_without_a_second_look() {
+        let mut failed = tokio::spawn(async { Err::<(), _>("the listener's error") });
+        assert_eq!((&mut failed).await.unwrap(), Err("the listener's error"));
+        end(&mut failed).await;
+
+        let (held, gone) = tokio::sync::oneshot::channel::<()>();
+        let mut running = tokio::spawn(async move { let _held = held; std::future::pending::<()>().await });
+        end(&mut running).await;
+        assert!(gone.await.is_err() && running.is_finished(), "a running one is gone when this answers");
+    }
 
     /// A step that never ends costs the stop its limit and no more, and the
     /// steps after it aren't waited on at all.

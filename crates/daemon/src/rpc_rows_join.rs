@@ -23,7 +23,7 @@ pub(crate) async fn joined(svc: &Service, term: &models::Terminal, worktree: &st
     let running = foreground.pane(&tty)?;
     let agent = crate::running_agent::of(&svc.registry(), &running.command, &foreground.foreground_args(&tty));
     let (pid, registry, worktree) = (running.pid, svc.hooks().claude_registry(), worktree.to_string());
-    tokio::task::spawn_blocking(move || transcript_for(&agent, pid, registry, &worktree)).await.ok().flatten()
+    crate::request_executor::blocking(move || transcript_for(&agent, pid, registry, &worktree)).await.flatten()
 }
 
 /// The conversation `agent`, running as `pid`, is writing: claude's by its

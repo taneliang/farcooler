@@ -130,3 +130,40 @@ async fn a_disk_held_for_thirty_seconds_holds_up_no_other_request() {
     }
     serving.abort();
 }
+
+/// The runner has read every board at its start, and nobody has asked for one yet. Then the disk stops answering, and
+/// each client asks in the words it really sends: the apps' and the web's pages, the CLI's views, and none at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_ask_after_a_start_waits_for_no_disk_in_any_view() {
+    use farcooler_protocol::accepts;
+    let (_dir, svc, repo) = crate::test_support::fixture().await;
+    // Published, and nothing has run on it: it has no state yet.
+    let board = svc.store.ensure_main_workspace(repo).unwrap().id;
+    crate::test_support::publish_for_test(&svc, board);
+    assert!(svc.store.workflow_workspaces().unwrap().is_empty());
+    let engine = tempfile::tempdir().unwrap();
+    let mut runtime = Runtime::create(&engine.path().join("runtime")).await.unwrap();
+    runtime.exec.store = svc.store.clone();
+    let slow = Arc::new(AtomicBool::new(false));
+    let _let_go = LetGo(slow.clone());
+    runtime.exec.seams.slow_read = Some({
+        let slow = slow.clone();
+        Arc::new(move || while slow.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(5)); })
+    });
+    let handle = runtime.command_handle(&runtime.controller()).unwrap();
+    handle.know_every_board(&svc).await;
+    slow.store(true, Ordering::SeqCst);
+
+    let factory = crate::rpc::RpcFactory::new(svc.clone(), crate::watch::Watcher::new(svc.clone()),
+        Arc::new(tokio::sync::Notify::new()), Peer { client_id: None, scope: Scope::Control })
+        .with_workflow_fixture(handle).on_threads();
+    for wants in [&[accepts::WORKFLOW_PAGES][..], &[accepts::WORKFLOW_PLAN], &[accepts::WORKFLOW_FULL], &["workflow_summary_v1"],
+        &["workflow_repin_v1"], &["workflow_full_v1", "workflow_repin_v1"], &[]]
+    {
+        let mut get = super::admission_tests::request(board, &Action::Get);
+        get.accepts.extend(wants.iter().map(|w| w.to_string()));
+        let answer = tokio::time::timeout(PROMPT, farcooler_transport::Handler::handle(&factory, get)).await
+            .unwrap_or_else(|_| panic!("{wants:?} waited for the disk"));
+        assert!(matches!(answer.outcome, Some(pb::response::Outcome::Result(_))), "{wants:?}: {answer:?}");
+    }
+}

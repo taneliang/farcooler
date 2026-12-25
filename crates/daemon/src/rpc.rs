@@ -235,6 +235,8 @@ pub struct RpcFactory {
     /// Requests run on threads of their own (`request_executor`). Off in this crate's own tests, whose stand-ins are
     /// kept per thread, unless one asks for it.
     on_threads: bool,
+    /// The places its requests take there. Shared by the clones, which are one connection.
+    turns: Arc<crate::request_executor::Turns>,
 }
 
 impl RpcFactory {
@@ -256,6 +258,7 @@ impl RpcFactory {
         self.caller_pid = pid;
         self.caller_pane = Arc::default();
         self.device_vouched = Arc::default();
+        self.turns = Arc::default();
         self
     }
 
@@ -337,6 +340,29 @@ impl RpcFactory {
             device_vouched: Arc::default(),
             client_name: Arc::default(),
             on_threads: !cfg!(test),
+            turns: Arc::default(),
+        }
+    }
+
+    /// `answer`, run by `request_executor`. Boxed here, in a frame of its own: an unoptimized build gives `handle` a
+    /// stack slot for each future it moves, and with this one's in it a deep call overflowed a test's 2 MiB thread.
+    fn in_steps(self, req: Request) -> std::pin::Pin<Box<dyn std::future::Future<Output = Response> + Send>> {
+        let (method, turns, device) = (req.method.clone(), self.turns.clone(), self.peer.client_id.clone());
+        let asked = self.clone();
+        let work = Box::pin(async move { self.answer(req).await });
+        Box::pin(async move {
+            crate::request_executor::request(&turns, &method, device.as_deref(), move || asked.whose_share(), work).await
+        })
+    }
+
+    /// The person this connection's requests are counted under (`request_executor`). It permits nothing.
+    fn whose_share(&self) -> String {
+        use crate::people::Person;
+        match crate::caller_person::caller_person(&self.service, &self.peer, self.caller_pid, &self.caller_pane) {
+            Ok(Person::Owner) => "owner".into(),
+            Ok(Person::Member(handle)) => format!("@{handle}"),
+            Ok(Person::Released) => "released".into(),
+            Err(_) => "unread".into(),
         }
     }
 
@@ -393,13 +419,13 @@ impl Handler for RpcFactory {
         }
     }
 
-    /// On a thread of its own, so a store read, a commit or a process walk in one request holds up no other
-    /// connection's (ov-2162).
+    /// On a thread whenever it isn't waiting, so a store read, a commit or a process walk in one request holds up no
+    /// other connection's (ov-2162).
     fn handle(&self, req: Request) -> impl std::future::Future<Output = Response> + Send {
         let this = self.clone();
         async move {
             if this.on_threads {
-                crate::request_executor::request(async move { this.answer(req).await }).await
+                this.in_steps(req).await
             } else {
                 this.answer(req).await
             }

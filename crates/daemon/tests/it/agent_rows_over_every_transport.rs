@@ -576,3 +576,41 @@ async fn a_sent_file_comes_back_whole_in_pieces_and_nothing_else_does() {
     std::fs::write(&capture, b"something else now").unwrap();
     assert!(client.call_with(ask(&terminal, "tool:t1", 0, 0), Default::default()).await.is_err(), "changed since it was sent");
 }
+
+/// The same as `a_device_holding_hundreds_of_follows_is_still_cut_off_at_once`,
+/// against the daemon proper with its own runtimes (ov-2162). Whether this
+/// caller may revoke isn't asked, only that it hears back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn held_follows_hold_up_no_other_connection_of_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let _daemon = daemon(dir.path()).await;
+    let mut client = socket(dir.path()).await;
+    let worktree = a_worktree(&mut client, dir.path()).await;
+    let terminal = std::sync::Arc::new(a_claude_pane(&mut client, &worktree).await);
+    append(&transcript(dir.path(), &worktree, &terminal), prompt("p1", "Tidy the parser."));
+    let newest = page(&client, &terminal, None, 1).await;
+
+    // As many as one connection runs at once, on enough of them to pass every place there is.
+    const IN_FLIGHT: usize = 32;
+    let mut held = tokio::task::JoinSet::new();
+    for _ in 0..14 {
+        let follower = std::sync::Arc::new(socket(dir.path()).await);
+        for _ in 0..IN_FLIGHT {
+            let (follower, terminal) = (follower.clone(), terminal.clone());
+            held.spawn(async move { follow(&follower, &terminal, newest.epoch, newest.rev, 25_000).await });
+        }
+    }
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(held.try_join_next().is_none(), "the follows are held");
+
+    let mut revoke = call_named("client.revoke");
+    revoke.payload = Some(request::Payload::ClientRevoke(pb::ClientRevoke { client_id: "nobody".into(), with_added: false }));
+    for req in [call_named("daemon.version"), call_named("worktree.list"), revoke] {
+        let (method, asked) = (req.method.clone(), Instant::now());
+        let other = socket(dir.path()).await;
+        let answer = other.call_with(req, Default::default()).await;
+        assert!(matches!(answer, Ok(_) | Err(farcooler_transport::ClientError::Daemon { .. })), "{method}: {answer:?}");
+        assert!(asked.elapsed() < Duration::from_secs(1), "{method} took {:?}", asked.elapsed());
+    }
+    held.abort_all();
+}

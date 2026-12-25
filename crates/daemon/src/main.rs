@@ -480,8 +480,7 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // itself doesn't keep a stopping runner serving. The lock is the signal a
     // replacement waits on, and it goes with the process.
     tracing::info!(limit_s = farcooler_daemon::shutdown::LIMIT.as_secs(), "stopping: no new connections or web sessions");
-    serving.abort();
-    let _ = (&mut serving).await;
+    farcooler_daemon::shutdown::end(&mut serving).await;
     let _ = std::fs::remove_file(&socket);
     let mut stop = farcooler_daemon::shutdown::Stop::within(farcooler_daemon::shutdown::LIMIT);
     stop.step("web sessions", web_door.shut()).await;

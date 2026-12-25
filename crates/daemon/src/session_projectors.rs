@@ -938,7 +938,7 @@ impl SessionProjectors {
                 return Some(Follow::Changes { epoch: open.epoch, rev: after, changes: Vec::new() });
             }
             let read = open.clone();
-            let _ = tokio::task::spawn_blocking(move || {
+            let _ = crate::request_executor::blocking(move || {
                 let mut session = read.lock();
                 let main = session.transcript().to_path_buf();
                 session.poll_paths(&[main]);

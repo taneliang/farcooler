@@ -20,6 +20,7 @@ use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::{self as pb, Request, request, result};
 use uuid::Uuid;
 
+use crate::request_executor::blocking;
 use crate::service::Service;
 use crate::session_projectors::{self, Follow, Page, RowChange};
 use crate::subagent_rows;
@@ -242,10 +243,10 @@ pub const OPENED_EVERY: Duration = Duration::from_millis(250);
 async fn subagent_path(open: bool, terminal: Uuid, agent: &str) -> Result<Option<(PathBuf, PathBuf)>> {
     let Some(main) = open.then(|| session_projectors::global().transcript(terminal)).flatten() else { return Ok(None) };
     let agent = agent.to_string();
-    tokio::task::spawn_blocking(move || {
+    blocking(move || {
         farcooler_core::session_log::projector::subagent_transcript(&main, &agent)
             .map(|path| Some((path, main))).ok_or(DomainError::InvalidArgument { what: "agent_id" })
-    }).await.map_err(|_| DomainError::InvalidArgument { what: "agent_id" })?
+    }).await.ok_or(DomainError::InvalidArgument { what: "agent_id" })?
 }
 
 /// A follow of a subagent's own rows, its wait counted from `arrived` as
@@ -292,13 +293,13 @@ async fn ensure_open(svc: &Service, terminal: Uuid) -> Result<bool> {
     let launched = svc.claude_dir_of(&term).zip(term.agent_session_id.clone().filter(|_| term.command_preset.starts_with("claude")));
     let path = match launched {
         // A directory read or two: off the async workers, as the open is.
-        Some((config, session)) => tokio::task::spawn_blocking(move || transcript_of(&config, &worktree, &session)).await.ok(),
+        Some((config, session)) => blocking(move || transcript_of(&config, &worktree, &session)).await,
         None => crate::rpc_rows_join::joined(svc, &term, &worktree).await,
     };
     let Some(path) = path else { return Ok(false) };
-    let built = tokio::task::spawn_blocking(move || projectors.open(terminal, path)).await;
-    if let Err(e) = built {
-        tracing::warn!(error = %e, "could not rebuild a terminal's agent rows");
+    let built = blocking(move || projectors.open(terminal, path)).await;
+    if built.is_none() {
+        tracing::warn!("could not rebuild a terminal's agent rows");
     }
     Ok(projectors.is_open(terminal))
 }

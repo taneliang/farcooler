@@ -342,3 +342,57 @@ async fn assert_served_nothing(device: &mut SocketClient) {
         assert!(outcome.is_err(), "a revoked device was served {method}: {outcome:?}");
     }
 }
+
+/// A device holds more follows than the runner has places for requests, and
+/// nobody waits for one of them: the link check answers, and so does the
+/// revoke that cuts that device off (ov-2162). A follow is held up to 25 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_device_holding_hundreds_of_follows_is_still_cut_off_at_once() {
+    use farcooler_protocol::v1::{AgentRowsFollow, TerminalIntent};
+    // As many as one connection runs at once, on enough of them to pass every place there is.
+    const IN_FLIGHT: usize = 32;
+    const SESSIONS: usize = 20;
+    const PROMPT: std::time::Duration = std::time::Duration::from_secs(1);
+    let h = start().await;
+    let checkout = h._dir.path().join("repos").join("demo");
+    assert!(std::process::Command::new("git").args(["init", "-q"]).arg(&checkout).status().unwrap().success());
+    h.service.add_root(checkout.parent().unwrap()).await.expect("root");
+    let repository = h.service.register_repository(&checkout).await.expect("registered");
+    let worktree = h.service.store.create_worktree(repository.id, "feat/rows", &h._dir.path().join("rows").to_string_lossy(), false).unwrap();
+    let terminal = h.service.store.create_terminal(worktree.id, "Agent", "claude", TerminalIntent::Running, 80, 24).unwrap();
+
+    let mut admin = connect(&h, None).await;
+    enroll(&mut admin, PHONE_KEY, "iPhone", "phone").await;
+    let follow = || {
+        let mut req = request("agent.rows_follow");
+        req.payload = Some(request::Payload::AgentRowsFollow(AgentRowsFollow {
+            terminal_id: bytes::Bytes::copy_from_slice(terminal.id.as_bytes()),
+            wait_ms: 25_000,
+            ..Default::default()
+        }));
+        req
+    };
+    let mut held = tokio::task::JoinSet::new();
+    for _ in 0..SESSIONS {
+        let phone = Arc::new(connect(&h, Some("farcooler-session control phone\n")).await);
+        for _ in 0..IN_FLIGHT {
+            let (phone, req) = (phone.clone(), follow());
+            held.spawn(async move { phone.call_with(req, Default::default()).await.is_ok() });
+        }
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert!(held.try_join_next().is_none(), "the follows are held");
+
+    let mut owner = connect(&h, None).await;
+    for method in ["daemon.version", "client.list"] {
+        let asked = std::time::Instant::now();
+        owner.call(request(method)).await.unwrap();
+        assert!(asked.elapsed() < PROMPT, "{method} took {:?}", asked.elapsed());
+    }
+    let asked = std::time::Instant::now();
+    assert!(!revoke(&mut owner, "phone").await.contains(&"phone".to_string()));
+    assert!(asked.elapsed() < PROMPT, "client.revoke took {:?}", asked.elapsed());
+    // Each connection lets what it was running finish, unanswered, before it goes: not waited out here.
+    assert!(held.try_join_next().is_none(), "a cut-off device was answered");
+    held.abort_all();
+}

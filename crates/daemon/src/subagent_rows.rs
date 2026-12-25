@@ -100,7 +100,7 @@ impl SubagentProjectors {
         let open = self.get(terminal, agent, path, parent);
         loop {
             let read = open.clone();
-            let answer = tokio::task::spawn_blocking(move || {
+            let answer = crate::request_executor::blocking(move || {
                 let mut session = read.lock();
                 session.poll();
                 if session.binding_refused() {
@@ -118,7 +118,7 @@ impl SubagentProjectors {
                 }
             })
             .await
-            .unwrap_or(None);
+            .flatten();
             if let Some(answer) = answer {
                 return answer;
             }
