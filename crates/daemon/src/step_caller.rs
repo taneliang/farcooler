@@ -16,21 +16,7 @@ use farcooler_protocol::method::Method;
 const SAID: &str = "An engine step can't do this. It would run or type something outside the step's own view, where the \
     owner's sign-ins are. Ask the orchestrator, or do it from your own terminal.";
 
-/// Whether the process `pid`, on the other end of a local connection, is in a view.
-#[cfg(target_os = "linux")]
-pub(crate) fn in_a_view(pid: i32) -> bool {
-    let namespace = |of: &str| std::fs::read_link(format!("/proc/{of}/ns/user")).ok();
-    // Without the daemon's own, there is nothing to tell a caller by.
-    let Some(own) = namespace("self") else { return false };
-    match namespace(&pid.to_string()) {
-        Some(theirs) => theirs != own,
-        // Root's process can't be read, and nothing in a view is root's.
-        None => !std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0),
-    }
-}
-/// There is no view on macOS.
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn in_a_view(_pid: i32) -> bool { false }
+pub(crate) use crate::process_reads::in_a_view;
 
 /// Whether this process is in a view the runner whose data folder is `root` made.
 pub fn in_a_view_of(root: &std::path::Path) -> bool {

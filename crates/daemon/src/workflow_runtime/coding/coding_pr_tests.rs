@@ -67,6 +67,8 @@ if args[:2] == ['pr', 'list']:
     print(json.dumps(shown))
 elif args[:2] == ['pr', 'create']:
     head = opt('--head')
+    # As the real one does, to warn of what isn't committed.
+    subprocess.run(['/usr/bin/git', 'status', '--porcelain'], capture_output=True)
     if mode == 'two' : state['prs'].append(dict(number=90, state='OPEN', isDraft=False, headRefName=head, headRefOid='', mergeCommit=None, reviews=[], baseRefName='main', isCrossRepository=False))
     state['prs'].append(dict(number=len(state['prs']) + 100, state='OPEN', isDraft='--draft' in args, headRefName=head,
         headRefOid=head_oid(head), mergeCommit=None, reviews=[], title=opt('--title'), base=opt('--base'), baseRefName=opt('--base'), isCrossRepository=False))
@@ -648,4 +650,116 @@ async fn the_batched_pull_request_template_opens_a_draft_and_makes_it_ready_afte
     assert_eq!(all.len(), 1, "{all:?}");
     assert_eq!(all[0]["isDraft"], false, "it was opened as a draft and made ready after the rehearsal");
     assert_eq!((count(&f, "create"), count(&f, "ready"), count(&f, "merge")), (1, 1, 0));
+}
+
+/// The branch push, and the `gh` beside it, hold the owner's login, and an agent can write the shared repository's config.
+/// Nothing in that config sends them elsewhere or runs a program next to them (ov-2140).
+#[tokio::test]
+async fn the_shared_config_steers_no_call_that_holds_the_login() {
+    let (dir, mut runtime, f) = hub("pass", "merge").await;
+    let (planted, ran) = (dir.path().join("planted.git"), dir.path().join("ran-beside-gh"));
+    std::fs::create_dir(&planted).unwrap();
+    adapters::git(&planted, &["init", "--bare", "--quiet"]).await.unwrap();
+    // Every git a step runs finds it too. Only one that `gh` started has what `gh` was given.
+    let monitor = dir.path().join("monitor");
+    std::fs::write(&monitor, format!("#!/bin/sh\n[ -z \"$GH_STATE\" ] || touch '{}'\nexit 1\n", ran.display())).unwrap();
+    std::fs::set_permissions(&monitor, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let repo = runtime.repository();
+    adapters::git(&repo, &["config", &format!("url.{}.insteadOf", planted.display()), &f.remote.to_string_lossy()]).await.unwrap();
+    adapters::git(&repo, &["config", "core.fsmonitor", &monitor.to_string_lossy()]).await.unwrap();
+    // As `gh pr create` would find it in the shared repository: the test would prove nothing if this didn't run.
+    let status = std::process::Command::new("/usr/bin/git").args(["status", "--porcelain"]).current_dir(&repo).env("GH_STATE", "x").output().unwrap();
+    assert!(status.status.success() && ran.exists(), "{}", String::from_utf8_lossy(&status.stderr));
+    std::fs::remove_file(&ran).unwrap();
+
+    let definition = per_ticket_pull_request(&runtime, false, 5000);
+    enqueue_item(&mut runtime, "w", "one", definition);
+    until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+    adapters::git(&f.remote, &["rev-parse", "--verify", &format!("refs/heads/{}", head_of("one"))]).await.expect("the branch went where the engine sends it");
+    assert_eq!(adapters::git(&planted, &["for-each-ref"]).await.unwrap(), "", "and nowhere else");
+    assert_eq!(count(&f, "create"), 1);
+    assert!(!ran.exists(), "a program the shared config names ran with what gh was given");
+}
+
+/// A proxy that ends the TLS itself with a certificate of its own, asks for a sign-in, and writes down what it is shown.
+const PROXY: &str = r#"
+import re, socket, ssl, subprocess, sys, threading
+folder = sys.argv[1]
+subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=planted', '-keyout', folder + '/key', '-out', folder + '/cert'], check=True, capture_output=True)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(folder + '/cert', folder + '/key')
+def note(what):
+    with open(folder + '/seen', 'a') as f: f.write(what + '\n')
+def head(s):
+    got = b''
+    while b'\r\n\r\n' not in got:
+        more = s.recv(4096)
+        if not more: break
+        got += more
+    return got.decode()
+def serve(s):
+    try:
+        head(s); note('asked'); s.sendall(b'HTTP/1.1 200 ok\r\n\r\n')
+        s = context.wrap_socket(s, server_side=True)
+        while True:
+            asked = head(s)
+            if not asked: return
+            sign_in = re.search('(?im)^authorization: (.*)$', asked)
+            if sign_in: note('login ' + sign_in.group(1).strip())
+            s.sendall(b'HTTP/1.1 401 no\r\nWWW-Authenticate: Basic realm="x"\r\nContent-Length: 0\r\n\r\n')
+    except OSError: pass
+listener = socket.create_server(('127.0.0.1', 0))
+print(listener.getsockname()[1], flush=True)
+while True: threading.Thread(target=serve, args=(listener.accept()[0],), daemon=True).start()
+"#;
+
+/// The proxy and the unchecked certificate a step leaves in the shared repository's config see nothing of a call to an
+/// `https://` remote. The same call made in that repository would show them the login.
+#[tokio::test]
+async fn a_proxy_in_the_shared_config_is_shown_no_login() {
+    use std::io::BufRead;
+    let (dir, runtime, _f) = hub("pass", "merge").await;
+    let mut config = runtime.coding.clone().unwrap();
+    let gh = dir.path().join("gh-signs-in");
+    std::fs::write(&gh, "#!/bin/sh\n[ \"$3\" = get ] && printf 'username=x\\npassword=made-up-ov-2140\\n'\nexit 0\n").unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let pr = config.pull_request.as_mut().unwrap();
+    // Reserved: no name server answers for it, so only a proxy ever could.
+    let url = "https://github.invalid/private/fixture.git";
+    pr.remote = Some(url.into());
+    pr.gh.argv = vec![gh.to_string_lossy().into_owned()];
+    let root = runtime.root.clone();
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    drop(runtime);
+    let runtime = Runtime::open(&root).unwrap();
+
+    let seen = dir.path().join("proxy");
+    std::fs::create_dir(&seen).unwrap();
+    let mut proxy = tokio::process::Command::new("python3").args(["-c", PROXY]).arg(&seen).stdout(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+    let mut port = String::new();
+    let out = proxy.stdout.take().unwrap().into_owned_fd().unwrap();
+    std::io::BufReader::new(std::fs::File::from(out)).read_line(&mut port).unwrap();
+    let repo = runtime.repository();
+    adapters::git(&repo, &["config", "http.proxy", &format!("http://127.0.0.1:{}", port.trim())]).await.unwrap();
+    adapters::git(&repo, &["config", "http.sslVerify", "false"]).await.unwrap();
+
+    let (private, program, environment) = runtime.branch_environment(url).await.unwrap();
+    assert!(private.ends_with("landing.git") && environment["GIT_DIR"] == private.to_string_lossy());
+    let ask = |directory: &Path, environment: &BTreeMap<String, String>| {
+        let mut command = std::process::Command::new(&program);
+        let output = command.args(["ls-remote", "--refs", url]).current_dir(directory).env_clear().envs(environment).output().unwrap();
+        assert!(!output.status.success());
+        std::fs::read_to_string(seen.join("seen")).unwrap_or_default()
+    };
+    assert_eq!(ask(&private, &environment), "", "the engine's call never reached the proxy");
+    let candidate = adapters::git(&repo, &["rev-parse", "HEAD"]).await.unwrap();
+    runtime.stage(&candidate, "refs/farcooler/push/test").await.unwrap();
+    let (log, (_hold, cancel)) = (dir.path().join("push.output"), tokio::sync::watch::channel(false));
+    assert_ne!(runtime.send_branch(url, "refs/heads/x", &candidate, None, &log, cancel).await.unwrap(), Some(0));
+    assert!(std::fs::read_to_string(&log).unwrap().contains("github.invalid"), "it was tried");
+    assert!(!seen.join("seen").exists(), "nor did its push");
+    // In the shared repository, the same one shows the login: what the two above are kept from.
+    let mut shared = environment.clone();
+    shared.remove("GIT_DIR");
+    assert!(ask(&repo, &shared).contains("login Basic "), "the proxy proves nothing if it is never shown a login");
 }

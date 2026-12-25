@@ -11,7 +11,7 @@
 //!   agent's then, and other agents' sessions are among them, so nothing is stopped;
 //! - a tmux server configured by the runner, for the same reason once that runner has gone;
 //! - a VM (ov-1604): killing one can damage its disk, and the engine stops the ones in the step's own homes itself;
-//! - a compile cache's server, which other builds use.
+//! - a compile cache's server, which other builds use, unless it was started in a step's view, where only that step does.
 //!
 //! The hold exits without waiting for what it spares. What it stopped, what it left and what it kept on purpose is
 //! written beside its socket, so the runner can put it on the ticket ([`outcome`]). Only what it left asks for anyone:
@@ -141,7 +141,7 @@ fn with_children(look: &Look, of: impl Fn(&Leftover) -> bool) -> HashSet<u64> {
 
 /// Whether other builds or the runner use it.
 fn ours(stray: &Leftover, socket: &Path) -> bool {
-    if strays::SHARED.contains(&stray.command.as_str()) { return true; }
+    if strays::shared(stray.pid, &stray.command) { return true; }
     stray.command.starts_with("tmux")
         && crate::process_reads::command_of(stray.pid).is_some_and(|(_, args)| configured_by_runner(&args, socket))
 }

@@ -158,35 +158,52 @@ impl Exec {
     pub(in crate::workflow_runtime) fn remote_log(&self, binding: &Binding) -> PathBuf {
         self.root.join("receipts").join(format!("{}.push.output", digest(&binding.effect)))
     }
-    /// The git program and the whole environment a push or fetch runs with: nothing inherited,
-    /// the repository's guard pins, and no global or system configuration.
+    /// The git program and the whole environment a local push or fetch runs with: nothing inherited,
+    /// the repository's guard pins, and no global or system configuration. It holds no credential, and may hold none:
+    /// it is for calls in the shared repository, whose config is an agent's to write.
     pub(in crate::workflow_runtime) async fn git_environment(&self) -> Result<(String, std::collections::BTreeMap<String, String>)> {
-        self.git_environment_for(None).await
+        Self::pinned_environment(&self.repository(), Vec::new()).await
     }
-    /// As `git_environment`, for a call that reaches `remote`: an `https://` or `ssh://` remote is allowed
-    /// that one transport, and the credentials it signs in with. Every other transport stays refused.
-    pub(in crate::workflow_runtime) async fn git_environment_for(&self, remote: Option<&str>) -> Result<(String, std::collections::BTreeMap<String, String>)> {
+    async fn pinned_environment(directory: &Path, more: Vec<(&'static str, String)>) -> Result<(String, std::collections::BTreeMap<String, String>)> {
         let git = crate::git_launch::git_launch().map_err(|_| Error::Refused("git unavailable"))?;
         let mut command = std::process::Command::new(&git.program);
         command.env_clear();
-        let mut pins = crate::git::guard_pins(&self.repository()).await.map_err(|_| Error::Refused("landing guard pins unavailable"))?;
+        let mut pins = crate::git::guard_pins(directory).await.map_err(|_| Error::Refused("landing guard pins unavailable"))?;
         pins.push(("protocol.file.allow".into(), "always".into()));
         // A repository with an alternates file runs this through a shell on a fetch into it; the shared repository's
         // config is an agent's to write. Pinned to a program that lists nothing (ov-1026).
         pins.push(("core.alternateRefsCommand".into(), "/usr/bin/true".into()));
-        let mut extra = std::collections::BTreeMap::new();
-        if let (Some(remote), Some(pr)) = (remote, self.coding.as_ref().and_then(|c| c.pull_request.as_ref())) {
-            let agent = if remote.starts_with("ssh://") { crate::session_agent::socket().await } else { None };
-            let (more, env) = super::coding_pr::transport(remote, &pr.gh.argv[0], &pr.gh.environment, agent);
-            pins.extend(more.into_iter().map(|(k, v)| (k.into(), v.into())));
-            extra = env;
-        }
+        pins.extend(more.into_iter().map(|(k, v)| (k.into(), v.into())));
         crate::git_guard::apply(&mut command, &pins);
         command.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", "/dev/null");
-        let mut environment: std::collections::BTreeMap<String, String> = command.get_envs().filter_map(|(k,v)| v.map(|v| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())))
+        let environment = command.get_envs().filter_map(|(k,v)| v.map(|v| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())))
             .collect();
-        environment.extend(extra);
         Ok((git.program.to_string_lossy().into_owned(), environment))
+    }
+    /// The private landing repository, and the git program and environment for a call from it to `remote`, where pull
+    /// request branches go. An `https://` or `ssh://` remote is allowed that one transport, and the credentials it signs
+    /// in with; every other transport stays refused.
+    ///
+    /// Such a call signs in with the owner's login, so it reads no config an agent can write: one that set `http.proxy`
+    /// and `http.sslVerify` in the shared repository would be shown the login (ov-2140). Looking at that config first
+    /// is no help, since a running step can change it in between. The call is only ever made in the directory returned.
+    pub(in crate::workflow_runtime) async fn branch_environment(&self, remote: &str) -> Result<(PathBuf, String, std::collections::BTreeMap<String, String>)> {
+        let private = self.landing_repository().await?;
+        let listing = self.landing_git(&["config", "--list", "--show-scope"]).await?.ok_or(Error::Refused("the landing config could not be read"))?;
+        steering(&listing)?;
+        let (mut pins, mut signed_in) = Default::default();
+        if let Some(pr) = self.coding.as_ref().and_then(|c| c.pull_request.as_ref()) {
+            let agent = if remote.starts_with("ssh://") { crate::session_agent::socket().await } else { None };
+            (pins, signed_in) = super::coding_pr::transport(remote, &pr.gh.argv[0], &pr.gh.environment, agent);
+        }
+        // As in `landing_environment`: this repository's config stays as git made it.
+        #[cfg(test)]
+        pins.push(("maintenance.auto", "false".into()));
+        let (program, mut environment) = Self::pinned_environment(&private, pins).await?;
+        environment.append(&mut signed_in);
+        environment.insert("GIT_DIR".into(), private.to_string_lossy().into_owned());
+        if cfg!(target_os = "linux") { only_the_systems_programs(&mut environment); }
+        Ok((private, program, environment))
     }
     /// The daemon's own bare repository that every call to a network landing remote runs in (ov-1026). Agents
     /// write the shared repository's config, where keys such as `remote.<url>.pushurl` or
@@ -266,11 +283,7 @@ impl Exec {
             let pins: Vec<(&str, &str)> = kept.iter().map(|(key, value)| (key.as_str(), value.as_str())).collect();
             super::coding::agent_github::pin_git(&mut environment, &pins);
             environment.insert("GIT_CONFIG_GLOBAL".into(), "/dev/null".into());
-            // A program git or ssh finds by name is the system's, never one from a folder an agent can write.
-            if let Some(path) = environment.get_mut("PATH") {
-                let system = std::env::split_paths(path.as_str()).filter_map(|folder| roots_alone(&folder)).chain(["/usr/bin", "/bin"].map(PathBuf::from));
-                if let Ok(joined) = std::env::join_paths(system) { *path = joined.to_string_lossy().into_owned(); }
-            }
+            only_the_systems_programs(&mut environment);
         }
         Ok((program, environment))
     }
@@ -722,6 +735,13 @@ impl Exec {
 fn roots_alone(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok().filter(|real| real.ancestors().all(|at|
         std::fs::symlink_metadata(at).is_ok_and(|m| m.uid() == 0 && m.permissions().mode() & 0o022 == 0)))
+}
+
+/// A program git or ssh finds by name is the system's, never one from a folder an agent can write.
+fn only_the_systems_programs(environment: &mut std::collections::BTreeMap<String, String>) {
+    let Some(path) = environment.get_mut("PATH") else { return };
+    let system = std::env::split_paths(path.as_str()).filter_map(|folder| roots_alone(&folder)).chain(["/usr/bin", "/bin"].map(PathBuf::from));
+    if let Ok(joined) = std::env::join_paths(system) { *path = joined.to_string_lossy().into_owned(); }
 }
 
 /// What a landing takes from the owner's global git config: how it signs in and connects, and nothing that runs a program

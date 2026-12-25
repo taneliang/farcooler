@@ -857,6 +857,33 @@ async fn a_gate_without_its_view_leaves_nothing_watching_its_tree() {
     assert!(!ledger.exists(), "a person's later edits would be named as the gate's");
 }
 
+/// A server that builds share, started by one step, could write no other step's tree. So each step finds none but its own.
+#[tokio::test]
+async fn a_step_shares_no_build_server_with_another() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = owner_home(dir.path());
+    std::fs::create_dir(home.join(".gradle")).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let mut ports = Vec::new();
+    let mut held = Vec::new();
+    // The first starts its own, on the port it was given, and the second is given another though it has the same name.
+    for step in ["first", "first", "second"] {
+        let mut agent = environment(&home);
+        agent.insert("SCCACHE_SERVER_UDS".into(), "/run/shared.sock".into());
+        agent.insert(CACHE_PORT.into(), "4226".into());
+        let view = runtime.agent_view(Step { id: step, tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+        let script = "echo port=$SCCACHE_SERVER_PORT uds=$SCCACHE_SERVER_UDS; ls -A ~/.gradle/daemon; echo mine > ~/.gradle/daemon/registry && cat ~/.gradle/daemon/registry";
+        let text = said(&run(&view.wrap(&sh(script)), &tree, &agent));
+        let port: u16 = text.strip_prefix("port=").and_then(|text| text.strip_suffix(" uds=\nmine\n")).unwrap_or_else(|| panic!("{text}")).parse().unwrap();
+        held.push(std::net::TcpListener::bind(("127.0.0.1", port)).unwrap());
+        assert!(!ports.contains(&port) && (20_000..32_768).contains(&port), "{port}, after {ports:?}");
+        ports.push(port);
+    }
+    assert_eq!(std::fs::read_dir(home.join(".gradle/daemon")).unwrap().count(), 0, "a step's daemon is known to no one else");
+}
+
 /// Run what `FARCOOLER_RUN_IN_VIEW` holds in a step's view of this machine's real home, as a check of this repository
 /// would run: `cargo test … -- --ignored live_command_in_a_view`. For running the engine's own tests in one.
 #[tokio::test]

@@ -513,6 +513,26 @@ fn ov_2083_a_hold_says_which_leftovers_it_keeps() {
     assert!(alive(cache.0) && alive(under.0));
 }
 
+/// A compile cache's server that a step started in its view serves that step alone, and could write no other's tree. So
+/// it ends with the step, where one outside a view is kept ([`ov_2083_a_hold_says_which_leftovers_it_keeps`], ov-2140).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_compile_cache_started_in_a_view_ends_with_its_step() {
+    let view = "bwrap --unshare-user --dev-bind / /";
+    let works = std::process::Command::new("/bin/sh").args(["-c", &format!("{view} -- true")]).stderr(std::process::Stdio::null()).status();
+    if !works.is_ok_and(|status| status.success()) { eprintln!("bwrap can't make a view here; skipped"); return; }
+    let mut h = hold(&format!("printf '#!/usr/bin/perl\\nuse POSIX; exit if fork; setsid; \
+        open(C, qq(/proc/$$/comm)); open(N, q(>name)); print N <C>; close N; open(F, q(>cache)); print F $$; close F; sleep 600;\\n' > sccache; chmod 700 sccache; {view} -- ./sccache; \
+        while [ ! -s cache ]; do sleep 0.01; done; exit 0"));
+    let cache = Stray(pid_in(h.dir.path(), "cache"));
+    assert_eq!(h.child.wait().unwrap().code(), Some(0));
+    assert_eq!(std::fs::read_to_string(h.dir.path().join("name")).unwrap(), "sccache\n", "the hold knows it by this name");
+    assert!(job_exited(cache.0), "the server outlived the step whose view it was in");
+    let outcome = super::leftovers_outcome(&h.socket);
+    assert!(outcome.left.is_none() && outcome.done.iter().any(|said| said.starts_with("The engine stopped") && said.contains(&format!("(PID {})", cache.0))),
+        "{:?}", outcome.done);
+}
+
 /// A VM a builder left is its owner's to stop (ov-1604), so the hold leaves it, and what runs under it, going.
 #[test]
 fn a_vm_the_agent_left_is_spared_with_everything_under_it() {

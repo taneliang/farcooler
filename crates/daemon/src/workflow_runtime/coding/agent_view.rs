@@ -26,6 +26,10 @@
 //! builds need the network. The daemon still answers a step on its socket, so it refuses it what would run or type
 //! something outside the view (`crate::step_caller`).
 //!
+//! **A server that builds share isn't shared between views.** One that a step started would be asked by the next step to
+//! write a tree that is read-only where it runs, and that step's build would fail for it. So each view has a compile cache's
+//! server of its own, at its own port, and sees no other's Gradle daemon ([`BUILD_SERVERS`]). What they cache is shared.
+//!
 //! **What the engine keeps.** The landing push, the CI look, and the daemon's `gh` reads aren't a step's processes in
 //! this sense: they start outside any view and sign in as before. A landing takes from the owner's git config only settings
 //! that name no program of an agent's (`coding_landing::carried`).
@@ -103,9 +107,15 @@ const PUSHES_MOVED: &[(&str, &str)] = &[("GH_CONFIG_DIR", "hosts.yml"), ("XDG_CO
 /// own socket is a file in `/run`.
 const CONTAINERS: &[&str] = &["/run/podman", "/run/containerd", "/run/libvirt", "/var/lib/incus", "/var/lib/lxd", "/var/snap/lxd/common/lxd"];
 const DOCKER: &str = "/run/docker.sock";
+/// Where Gradle keeps what leads to its running daemons, in the home folder and where a variable moves it. Seen empty, so a
+/// step starts one of its own. The owner's would also run a step's build script outside the view.
+const BUILD_SERVERS: &str = ".gradle/daemon";
+const BUILD_SERVERS_MOVED: &[(&str, &str)] = &[("GRADLE_USER_HOME", "daemon")];
+/// The port a step's sccache finds its server at, and starts it on.
+const CACHE_PORT: &str = "SCCACHE_SERVER_PORT";
 /// What names a server of the owner's, or carries a token: never in a step's environment.
 const UNSET: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "GNOME_KEYRING_CONTROL", "DBUS_SESSION_BUS_ADDRESS",
-    "XDG_RUNTIME_DIR", "DOCKER_HOST", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
+    "XDG_RUNTIME_DIR", "SCCACHE_SERVER_UDS", "DOCKER_HOST", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
 /// The engine's folder of views, under its root. No step sees it.
 const VIEWS: &str = "views";
@@ -119,6 +129,15 @@ pub(in crate::workflow_runtime) const REFUSAL: &str = "This runner's owner is si
 /// One place in a view, and what is there instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::workflow_runtime) enum Sees { Pinned, Empty, EmptyShared, ReadOnly, Writable, NoFile }
+
+/// A port of this machine's own address that nothing listens on, for the step named `id`: from a start of its own, so
+/// two steps that begin together don't pick the same. Below 32768, where Linux starts giving ports out by itself.
+fn free_port(id: &str) -> Option<u16> {
+    const FROM: u32 = 20_000;
+    const COUNT: u32 = 12_768;
+    let start = u32::from_str_radix(&digest(&("agent-cache/v1", id))[4..11], 16).unwrap_or(std::process::id());
+    (0..200).filter_map(|next| u16::try_from(FROM + (start + next) % COUNT).ok()).find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+}
 
 /// Where the variables in `listed` put each file, as `var` reads them.
 fn moved(listed: &[(&str, &str)], var: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
@@ -535,6 +554,12 @@ impl Exec {
         let kept = if base == root { Vec::new() } else { kept_from_steps(&base) };
         places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
         places.extend(servers(&crate::session_agent::every().await));
+        // Made where there is a Gradle to make it, since only a folder that is there can be hidden.
+        let from_step = |key: &str| environment.get(key).map(PathBuf::from).or_else(|| variable(key));
+        for folder in std::iter::once(home.join(BUILD_SERVERS)).chain(moved(BUILD_SERVERS_MOVED, from_step)) {
+            if mine && folder.parent().is_some_and(Path::is_dir) { let _ = std::fs::create_dir(&folder); }
+            if let Some(real) = std::fs::canonicalize(&folder).ok().filter(|real| real.is_dir() && !home.starts_with(real)) { places.push((real, Sees::Empty)); }
+        }
         let mut places = outermost(places);
         let runner = runner();
         places.extend(runner.iter().map(|path| (path.clone(), Sees::ReadOnly)));
@@ -598,6 +623,10 @@ impl Exec {
         }
 
         for key in UNSET { environment.remove(*key); }
+        match free_port(step.id) {
+            Some(port) => { environment.insert(CACHE_PORT.into(), port.to_string()); }
+            None => tracing::warn!("no free port for the step's own sccache, so it uses the one every step does"),
+        }
         environment.retain(|key, _| !crate::view_check::names_a_cloudflare_login(key));
         if environment.get("GH_TOKEN").is_some_and(|token| token != super::agent_github::NO_TOKEN) { environment.remove("GH_TOKEN"); }
         environment.insert(crate::view_check::VIEW_ENV.into(), root.parent().unwrap_or(&root).to_string_lossy().into_owned());

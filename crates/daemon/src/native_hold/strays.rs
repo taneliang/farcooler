@@ -14,8 +14,10 @@ use super::Held;
 #[derive(Default)]
 pub(super) struct Stopped(BTreeMap<i32, u64>);
 
-/// A compile cache's server outlives its builder's command and may serve others, so it is never stopped.
-pub(super) const SHARED: [&str; 1] = ["sccache"];
+/// Whether `pid`, whose program is `name`, is a compile cache's server that may serve other builds: it outlives its
+/// builder's command, and is never stopped. One started in a step's view serves that step alone, at an address of its own
+/// (`agent_view`), and could write no other step's tree. So it is stopped as anything else of the step's is (ov-2140).
+pub(super) fn shared(pid: i32, name: &str) -> bool { name == "sccache" && !crate::process_reads::in_a_view(pid) }
 const ROUNDS: u32 = 10;
 /// The engine waits 100 ms for a `stop`'s answer. What is not stopped by then is left to its next sweep.
 const WITHIN: Duration = Duration::from_millis(50);
@@ -29,7 +31,7 @@ pub(super) fn stop(held: &mut Held) {
     for round in 1..=ROUNDS {
         let leader = held.leader.0;
         let Some(look) = held.lineage.look(leader) else { break };
-        let running: Vec<_> = look.running.iter().filter(|(_, _, name)| !SHARED.contains(&name.as_str())).collect();
+        let running: Vec<_> = look.running.iter().filter(|(pid, _, name)| !shared(*pid, name)).collect();
         if running.is_empty() || (round > 1 && Instant::now() >= until) { break; }
         for &&(pid, id, _) in &running {
             if signal_stray(pid, id, libc::SIGSTOP) { held.strays.0.insert(pid, id); }

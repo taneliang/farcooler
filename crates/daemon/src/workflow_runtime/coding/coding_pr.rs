@@ -6,6 +6,9 @@
 //! the fact first and acts only if the fact is absent, so a crash at any point is repaired by running
 //! the step again. Pull requests are found by their head branch, whose name the engine derives from the
 //! item, so there is never a second one: more than one is a refusal, not a choice.
+//!
+//! That `gh`, and the git that asks the remote and pushes to it, hold the owner's login. They run in the engine's private
+//! repository, never in the shared one, whose config an agent can write (`branch_environment`, ov-2140).
 use super::*;
 use std::collections::BTreeMap;
 use super::coding::{sha, wait_times};
@@ -110,7 +113,11 @@ impl Exec {
         durable(&log, b"")?;
         // A call that ran out of time has no exit. What it did is read by the lookup that follows, so a
         // hung `gh pr create` that did create the pull request is not a failure.
-        let exit = match crate::effect_runner::configured(&self.repository(), &argv, &pr.gh.environment, &log,
+        // `gh pr create` asks git for its status, and that runs a program the repository's config names.
+        let (private, _, pinned) = self.branch_environment("").await?;
+        let mut environment = pr.gh.environment.clone();
+        environment.extend(pinned.into_iter().filter(|(key, _)| key.starts_with("GIT_") && key != "GIT_DIR"));
+        let exit = match crate::effect_runner::configured(&private, &argv, &environment, &log,
             Duration::from_millis(pr.gh.timeout_ms), cancel.clone()).await
         {
             Ok(exit) => exit,
@@ -145,13 +152,13 @@ impl Exec {
     /// What the remote holds at the item's head branch, asked of the remote itself. A remote that did not
     /// answer is `Unknown` and never read as an empty branch: a lease on "absent" would be wrong.
     async fn head_on_remote(&self, binding: &Binding, tag: &str, cancel: &tokio::sync::watch::Receiver<bool>) -> Result<Seen> {
-        let (program, environment) = self.git_environment_for(Some(&self.remote()?)).await?;
+        let (private, program, environment) = self.branch_environment(&self.remote()?).await?;
         let reference = format!("refs/heads/{}", self.head_branch(binding));
         let argv = vec![program, "ls-remote".into(), "--refs".into(), self.remote()?, reference.clone()];
         let log = self.root.join("receipts").join(format!("{}.remote-{tag}.output", digest(&binding.effect)));
         if tag == "poll" { let _ = std::fs::remove_file(&log); }
         durable(&log, b"")?;
-        let exit = match crate::effect_runner::configured(&self.repository(), &argv, &environment, &log, Duration::from_secs(60), cancel.clone()).await {
+        let exit = match crate::effect_runner::configured(&private, &argv, &environment, &log, Duration::from_secs(60), cancel.clone()).await {
             Ok(exit) => exit,
             Err(error) if error.kind() == std::io::ErrorKind::TimedOut => return Ok(Seen::Unknown),
             Err(error) => return Err(error.into()),
@@ -168,6 +175,18 @@ impl Exec {
     }
     async fn settle(&self, binding: &Binding, kind: &StageKind) -> Result<Outcome> { self.reconcile_verb(binding, kind).await }
 
+    /// Push `candidate`, already in the private landing repository, to `remote` as `reference`, over `before` and nothing else.
+    pub(in crate::workflow_runtime) async fn send_branch(&self, remote: &str, reference: &str, candidate: &str, before: Option<&str>, log: &Path,
+        cancel: tokio::sync::watch::Receiver<bool>) -> Result<Option<i32>>
+    {
+        let (private, program, environment) = self.branch_environment(remote).await?;
+        let argv = vec![program, "push".into(), "--porcelain".into(), "--no-follow-tags".into(),
+            "--recurse-submodules=no".into(), "--signed=false".into(),
+            // Only over what was seen: an empty expectation means the branch is not there yet.
+            format!("--force-with-lease={reference}:{}", before.unwrap_or("")),
+            remote.into(), format!("{candidate}:{reference}")];
+        Ok(crate::effect_runner::configured(&private, &argv, &environment, log, Duration::from_secs(60), cancel).await?)
+    }
     /// Put the candidate on the remote as the head branch. A branch that already has it is left alone.
     async fn push_branch(&self, binding: &Binding, cancel: tokio::sync::watch::Receiver<bool>) -> Result<Outcome> {
         let candidate = self.candidate_of(binding)?;
@@ -175,10 +194,6 @@ impl Exec {
         let remote = self.remote()?;
         if std::path::Path::new(&remote).is_absolute() && adapters::git(std::path::Path::new(&remote), &["rev-parse", "--is-bare-repository"]).await? != "true" {
             return Err(Error::Refused("branch transport is not bare"));
-        }
-        let config = self.git_recorded(binding, &self.repository(), &["config", "--list"]).await?;
-        if config.lines().any(|l| l.starts_with("url.") || l.starts_with("include.") || l.starts_with("includeif.")) {
-            return Err(Error::Refused("local config redirects transport"));
         }
         let reference = format!("refs/heads/{}", self.head_branch(binding));
         let before = match self.head_on_remote(binding, "before", &cancel).await? {
@@ -199,15 +214,10 @@ impl Exec {
                 Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
-            let (program, environment) = self.git_environment_for(Some(&remote)).await?;
-            let argv = vec![program, "push".into(), "--porcelain".into(), "--no-follow-tags".into(),
-                "--recurse-submodules=no".into(), "--signed=false".into(),
-                // Only over what was seen: an empty expectation means the branch is not there yet.
-                format!("--force-with-lease={reference}:{}", before.as_deref().unwrap_or("")),
-                remote, format!("{candidate}:{reference}")];
+            self.stage_candidate(binding, &candidate).await?;
             let log = self.root.join("receipts").join(format!("{}.branch-push.output", digest(&binding.effect)));
             durable(&log, b"")?;
-            crate::effect_runner::configured(&self.repository(), &argv, &environment, &log, Duration::from_secs(60), cancel.clone()).await?;
+            self.send_branch(&remote, &reference, &candidate, before.as_deref(), &log, cancel.clone()).await?;
         }
         // Pushing a branch is safe to do again, so a push that did not land is a failure to try again.
         if self.head_on_remote(binding, "after", &cancel).await? != Seen::At(candidate.clone()) { return Ok(Outcome::SafeFailure); }

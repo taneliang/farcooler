@@ -434,6 +434,23 @@ fn read_parent(pid: i32) -> Option<i32> {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn read_parent(_pid: i32) -> Option<i32> { None }
 
+/// Whether the process `pid` is in a step's view (`workflow_runtime::coding::agent_view`, ov-2140): in another user
+/// namespace than this process. One that can't be read, or is gone, is taken for one.
+#[cfg(target_os = "linux")]
+pub(crate) fn in_a_view(pid: i32) -> bool {
+    let namespace = |of: &str| std::fs::read_link(format!("/proc/{of}/ns/user")).ok();
+    // Without the daemon's own, there is nothing to tell a caller by.
+    let Some(own) = namespace("self") else { return false };
+    match namespace(&pid.to_string()) {
+        Some(theirs) => theirs != own,
+        // Root's process can't be read, and nothing in a view is root's.
+        None => !std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0),
+    }
+}
+/// There is no view on macOS.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn in_a_view(_pid: i32) -> bool { false }
+
 #[cfg(test)]
 mod tests {
     use super::{Lane, Load, MAX_STRETCH};
