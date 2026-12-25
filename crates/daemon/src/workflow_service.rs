@@ -1,5 +1,5 @@
 //! One retained owner, started by ordinary exclusive bootstrap, joined on stop.
-use crate::{service::Service, workflow_runtime::{Runtime, CommandHandle, Error, Result}};
+use crate::{request_executor::on_a_thread, service::Service, workflow_runtime::{Runtime, CommandHandle, Error, Result}};
 use tokio::{sync::watch, task::JoinHandle};
 
 pub(crate) struct Owner {
@@ -29,9 +29,9 @@ impl Service {
         runtime.host = self.worktree_host().ok();
         let handle = runtime.command_handle(&runtime.controller())?;
         let (stop, signal) = watch::channel(false);
-        let notices = tokio::spawn(crate::workflow_notices::run(self.store.clone(),self.inventory.clone(),self.workflow_notice_wake.clone(),signal.clone()));
-        // On a thread of its own: its commits wait on the disk, and would hold a worker of the runtime while they do.
-        let task = tokio::spawn(crate::request_executor::on_a_thread(async move { runtime.run(signal).await }));
+        // Each on a thread of its own: their commits wait on the disk, and would hold a worker of the runtime while they do.
+        let notices = tokio::spawn(on_a_thread(crate::workflow_notices::run(self.store.clone(),self.inventory.clone(),self.workflow_notice_wake.clone(),signal.clone())));
+        let task = tokio::spawn(on_a_thread(async move { runtime.run(signal).await }));
         *owner = Some(Owner { handle,stop,task,notices });
         Ok(())
     }
@@ -51,7 +51,7 @@ impl Service {
     pub fn know_workflows(self: &std::sync::Arc<Self>) {
         let Some(handle) = self.workflow_handle() else { return };
         let service = self.clone();
-        tokio::spawn(async move { handle.know_every_board(&service).await });
+        tokio::spawn(on_a_thread(async move { handle.know_every_board(&service).await }));
     }
     pub async fn stop_workflows(&self) -> Result<()> {
         let owner = self.workflow_owner.lock().map_err(|_| Error::Refused("workflow owner lock poisoned"))?.take();

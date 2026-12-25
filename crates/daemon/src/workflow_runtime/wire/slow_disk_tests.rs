@@ -26,6 +26,8 @@ impl Drop for LetGo { fn drop(&mut self) { self.0.store(false, Ordering::SeqCst)
 async fn a_disk_held_for_thirty_seconds_holds_up_no_other_request() {
     let (_dir, svc, repo) = crate::test_support::fixture().await;
     let board = svc.store.ensure_main_workspace(repo).unwrap().id;
+    // A ticket held for disk space, as they are when the disk is busy: the plan and Needs You ask the store more of it.
+    let _held_build = super::super::builder_resources::tests::hold_a_build_for_disk(&board.to_string(), Some(svc.store.clone())).await;
     let engine = tempfile::tempdir().unwrap();
     let mut runtime = Runtime::create(&engine.path().join("runtime")).await.unwrap();
     runtime.exec.store = svc.store.clone();
@@ -56,7 +58,14 @@ async fn a_disk_held_for_thirty_seconds_holds_up_no_other_request() {
     let asks = || [get(), farcooler_transport::request("daemon.version"), farcooler_transport::request("worktree.list"),
         pb::Request { payload: Some(request::Payload::TaskList(pb::TaskListRequest {
             repository_id: crate::wire::id_bytes(repo), workspace_id: Some(crate::wire::id_bytes(board)), ..Default::default()
-        })), ..farcooler_transport::request("task.list") }];
+        })), ..farcooler_transport::request("task.list") },
+        pb::Request { payload: Some(request::Payload::PlanGet(pb::PlanGetRequest {
+            workspace_id: crate::wire::id_bytes(board), ..Default::default()
+        })), ..farcooler_transport::request("plan.get") },
+        pb::Request { payload: Some(request::Payload::PlanSections(pb::PlanSectionsRequest {
+            workspace_id: crate::wire::id_bytes(board), ..Default::default()
+        })), ..farcooler_transport::request("plan.sections") },
+        farcooler_transport::request("needs_you.list")];
 
     // Each is asked once first: a board's first look by anyone keeps when that was, which is a write.
     let mut client = Client::connect(&socket, "phone", "0").await.unwrap();
@@ -94,6 +103,10 @@ async fn a_disk_held_for_thirty_seconds_holds_up_no_other_request() {
             let mut client = Client::connect(&socket, "phone", "0").await.unwrap();
             let reply = client.call(ask).await.unwrap_or_else(|e| panic!("{method}: {e:?}"));
             assert!(asked.elapsed() < PROMPT, "{method} took {:?}, {:?} into the hold", asked.elapsed(), since.elapsed());
+            if method == "needs_you.list" {
+                let Some(result::Value::NeedsYouList(list)) = &reply.value else { panic!("no list") };
+                assert!(list.items.iter().any(|i| i.question.starts_with("Waiting for disk space")), "{list:?}");
+            }
             if method == "workflow.get" {
                 let reply = json(reply);
                 let age = reply["age_ms"].as_u64().unwrap_or_else(|| panic!("an earlier read says its age: {reply}"));

@@ -338,6 +338,55 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// A `--stream` process outlives the runner an update stops, with the database open. The new runner still starts,
+    /// waits for nothing that process reads, and its backup holds the commits in the log (ov-2162).
+    #[test]
+    fn an_upgrade_opens_beside_a_process_that_still_reads() {
+        let dir = farcooler_core::scratch::dir("beside");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("store.db");
+        let mut conn = Connection::open(&path).unwrap();
+        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())).unwrap();
+        conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);").unwrap();
+        let tx = conn.transaction().unwrap();
+        for (m, _) in &MIGRATIONS[..19] { m(&tx).unwrap(); }
+        crate::usage::migration_0020_agent_turns(&tx).unwrap();
+        tx.execute("INSERT INTO meta (key, value) VALUES ('schema_version', '20')", []).unwrap();
+        tx.commit().unwrap();
+        drop(conn);
+
+        // Another process, since closing a file here would drop this one's locks on it. It is in the middle of a
+        // read, from before a last commit that only the log has.
+        let mut other = std::process::Command::new("python3").args(["-c", "import sqlite3,sys
+c=sqlite3.connect(sys.argv[1],isolation_level=None)
+c.execute('BEGIN'); c.execute('SELECT * FROM meta').fetchall()
+sqlite3.connect(sys.argv[1],isolation_level=None).execute(\"INSERT INTO meta VALUES ('last','kept')\")
+print('reading',flush=True); sys.stdin.read()"]).arg(&path)
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut said = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(other.stdout.take().unwrap()), &mut said).unwrap();
+        assert_eq!(said.trim(), "reading");
+        let refused = Connection::open(&path).unwrap().query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()));
+        assert!(refused.is_err(), "the other process keeps the log");
+
+        let asked = std::time::Instant::now();
+        let opened = Store::open_fixture(&path);
+        let took = asked.elapsed();
+        drop(other.stdin.take());
+        other.wait().unwrap();
+        drop(opened.expect("the new build opens"));
+        assert!(took < std::time::Duration::from_secs(30), "it waited for the reader: {took:?}");
+        assert_eq!(read_schema_version(&Connection::open(&path).unwrap()).unwrap(), CURRENT_SCHEMA_VERSION);
+        let alone = dir.join("alone.db");
+        std::fs::copy(dir.join("store.db.bak-v20"), &alone).unwrap();
+        let backup = Connection::open(&alone).unwrap();
+        assert_eq!(read_schema_version(&backup).unwrap(), 20);
+        assert_eq!(backup.query_row("SELECT value FROM meta WHERE key = 'last'", [], |r| r.get::<_, String>(0)).unwrap(), "kept");
+        assert_eq!(backup.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
+        assert!(!dir.join("store.db.bak-v20.partial").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// A fresh file holding a store, with its `meta` rewritten as given, the
     /// way a newer build would have left it.
     fn database_left_by_a_newer_build(schema: u32, floor: Option<u32>) -> std::path::PathBuf {

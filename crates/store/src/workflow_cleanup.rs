@@ -64,7 +64,7 @@ impl Store {
 
     /// A stale cleanup must not consume a later build's output.
     pub fn workflow_cleanup_skip(&self, effect: &CleanupEffect) -> Result<Option<String>> {
-        let conn = self.conn();
+        let conn = self.read();
         let newer: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM workflow_outbox WHERE workspace=?1
             AND revision>=?2 AND json_extract(payload,'$.item')=?3
             AND json_extract(payload,'$.kind.Execute') IN ('Provision','Build'))",

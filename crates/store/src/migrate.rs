@@ -137,10 +137,13 @@ pub(crate) fn upgrade(conn: &mut Connection, backup_source: Option<&std::path::P
     // Longer than the other process's backup and migration take.
     conn.busy_timeout(std::time::Duration::from_secs(60)).map_err(map_err)?;
     // A runner that didn't stop in order left commits in the log beside the file (`Store::settle`). They go into the
-    // file first, because the backup is a copy of the file alone (ov-2162).
-    if let Some(path) = backup_source && (1..CURRENT_SCHEMA_VERSION).contains(&read_schema_version(conn)?) {
-        let kept: String = conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0)).map_err(map_err)?;
-        tracing::debug!(kept, path = %path.display(), "one file, before its backup");
+    // file first, so that the backup can be a copy of it (ov-2162). SQLite refuses at once while another process has
+    // the database open, as a `--stream` does through an update: the log stays, and the backup is read through it.
+    if backup_source.is_some() && (1..CURRENT_SCHEMA_VERSION).contains(&read_schema_version(conn)?) {
+        match conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get::<_, String>(0)) {
+            Err(e) if e.sqlite_error_code() != Some(rusqlite::ErrorCode::DatabaseBusy) => return Err(map_err(e)),
+            kept => tracing::debug!(?kept, "the log, before the backup"),
+        }
     }
     let _source; // Dropped after the transaction: see `write_checksummed_backup`.
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(map_err)?;
@@ -148,7 +151,13 @@ pub(crate) fn upgrade(conn: &mut Connection, backup_source: Option<&std::path::P
     if found >= CURRENT_SCHEMA_VERSION { return Ok(found); }
     // Version zero is a new file, with nothing a migration could destroy.
     if found > 0 && let Some(path) = backup_source {
-        _source = crate::backup::write_checksummed_backup(path, found)?;
+        // Asked under the write lock: no one leaves or enters the log's mode while it is held.
+        let mode: String = tx.query_row("PRAGMA journal_mode", [], |r| r.get(0)).map_err(map_err)?;
+        if mode.eq_ignore_ascii_case("wal") {
+            crate::backup::write_checksummed_backup_through_log(path, found)?;
+        } else {
+            _source = crate::backup::write_checksummed_backup(path, found)?;
+        }
     }
     apply_remaining(&tx, found)?;
     tx.commit().map_err(map_err)?;

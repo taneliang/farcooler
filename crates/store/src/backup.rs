@@ -11,6 +11,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use farcooler_core::{DomainError, Result};
+use rusqlite::backup::{Backup, StepResult};
+use rusqlite::{Connection, OpenFlags};
+
+use crate::error::map_err;
 
 /// FNV-1a 64-bit. Not cryptographic; this only has to catch a truncated or
 /// corrupted copy, not an adversary, and needs no dependency beyond the
@@ -39,25 +43,58 @@ pub(crate) fn write_checksummed_backup(path: &Path, from_schema_version: u32) ->
     let mut source = File::open(path).map_err(|_| DomainError::OperationFailed)?;
     let mut bytes = Vec::new();
     source.read_to_end(&mut bytes).map_err(|_| DomainError::OperationFailed)?;
-    let checksum = fnv1a64(&bytes);
+    let backup_path = keep(path, from_schema_version, |partial| {
+        let mut file = File::create(partial).map_err(|_| DomainError::OperationFailed)?;
+        file.write_all(&bytes).and_then(|()| file.sync_all()).map_err(|_| DomainError::OperationFailed)?;
+        Ok(fnv1a64(&bytes))
+    })?;
+    Ok((backup_path, source))
+}
 
+/// `write_checksummed_backup` for a database whose last commits are in the
+/// write-ahead log beside it, and stay there because another process has it
+/// open. SQLite copies it page by page on a connection of its own, which sees
+/// every commit and waits for no reader; the caller's write lock keeps out
+/// later ones.
+pub(crate) fn write_checksummed_backup_through_log(path: &Path, from_schema_version: u32) -> Result<PathBuf> {
+    keep(path, from_schema_version, |partial| {
+        // One a stopped process left half written.
+        let _ = fs::remove_file(partial);
+        let from = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(map_err)?;
+        let mut to = Connection::open(partial).map_err(map_err)?;
+        // Nobody reads the copy until it is whole and synced, so it needs no journal.
+        to.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;").map_err(map_err)?;
+        let copied = Backup::new(&from, &mut to).and_then(|backup| backup.step(-1)).map_err(map_err)?;
+        if copied != StepResult::Done {
+            return Err(DomainError::OperationFailed);
+        }
+        to.close().map_err(|(_, e)| map_err(e))?;
+        File::open(partial).and_then(|file| file.sync_all()).map_err(|_| DomainError::OperationFailed)?;
+        Ok(fnv1a64(&fs::read(partial).map_err(|_| DomainError::OperationFailed)?))
+    })
+}
+
+/// Give the backup `write` makes its name once it is whole, and the checksum
+/// `write` answers its sidecar.
+fn keep(path: &Path, from_schema_version: u32, write: impl FnOnce(&Path) -> Result<u64>) -> Result<PathBuf> {
     let mut backup_path = path.as_os_str().to_owned();
     backup_path.push(format!(".bak-v{from_schema_version}"));
-    let backup_path = PathBuf::from(backup_path);
-
-    let mut partial = backup_path.as_os_str().to_owned();
+    let mut partial = backup_path.clone();
     partial.push(".partial");
-    let written = File::create(&partial)
-        .and_then(|mut file| file.write_all(&bytes).and_then(|()| file.sync_all()))
-        .and_then(|()| fs::rename(&partial, &backup_path));
-    if written.is_err() {
-        let _ = fs::remove_file(&partial);
-        return Err(DomainError::OperationFailed);
-    }
+    let (backup_path, partial) = (PathBuf::from(backup_path), PathBuf::from(partial));
+
+    let written = write(&partial)
+        .and_then(|checksum| fs::rename(&partial, &backup_path).map(|()| checksum).map_err(|_| DomainError::OperationFailed));
+    let checksum = match written {
+        Ok(checksum) => checksum,
+        Err(e) => {
+            let _ = fs::remove_file(&partial);
+            return Err(e);
+        }
+    };
     fs::write(checksum_sidecar(&backup_path), format!("{checksum:016x}"))
         .map_err(|_| DomainError::OperationFailed)?;
-
-    Ok((backup_path, source))
+    Ok(backup_path)
 }
 
 #[cfg(test)]

@@ -132,12 +132,19 @@ async fn a_build_waits_on_the_disk_floor_its_workflow_sets() {
     }
 }
 
-pub(crate) async fn disk_held_build(ws: &str) -> (tempfile::TempDir, std::sync::Arc<Store>, State, serde_json::Value) {
+/// A build of the board `ws` held for disk space, in `store` or one of its own.
+pub(in crate::workflow_runtime) async fn hold_a_build_for_disk(ws: &str, store: Option<std::sync::Arc<Store>>) -> (tempfile::TempDir, Runtime) {
     let (dir, mut runtime) = configured(false, "pass").await;
+    if let Some(store) = store { runtime.exec.store = store; }
     runtime.seams.build_free_bytes = Some(63 << 30);
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, ws, "one", definition);
     for time in 2..10 { runtime.pump(time).await.unwrap(); }
+    (dir, runtime)
+}
+
+pub(crate) async fn disk_held_build(ws: &str) -> (tempfile::TempDir, std::sync::Arc<Store>, State, serde_json::Value) {
+    let (dir, runtime) = hold_a_build_for_disk(ws, None).await;
     let view = runtime.wire_command(ws, "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap();
     let state = runtime.state(ws).unwrap().unwrap();
     (dir, runtime.store.clone(), state, view)

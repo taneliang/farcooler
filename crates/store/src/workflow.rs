@@ -349,7 +349,7 @@ impl Store {
     pub fn workflow_project_disk_waits(&self, state: &mut State) -> Result<()> {
         let mut waiting = state.items.values_mut().filter(|item| item.start_wait().is_some()).peekable();
         if waiting.peek().is_none() { return Ok(()); }
-        let conn = self.conn();
+        let conn = self.read();
         let mut pending = conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM workflow_outbox
             WHERE workspace=?1 AND id=?2 AND active=1 AND dispatch_state IN ('pending','claimed'))")?;
         for item in waiting {
