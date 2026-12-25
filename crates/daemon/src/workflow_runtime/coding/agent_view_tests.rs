@@ -1062,9 +1062,9 @@ async fn the_cleanup_removes_nothing_a_link_leads_to_and_no_folder_kept_from_ste
 }
 
 /// In a view root's files are no one's, and `ssh` stops at one its config includes. The owner's git config has each commit
-/// signed, with a key that is out of sight, also for a test that clears git's variables. Neither may fail a check.
+/// signed, with a key that is out of sight. Neither may fail a check, and that config is seen as it is.
 #[tokio::test]
-async fn ssh_reads_its_config_in_a_view_and_a_commit_needs_no_variable_to_go_unsigned() {
+async fn ssh_reads_its_config_in_a_view_and_a_commit_goes_unsigned() {
     if !views_work().await { return; }
     let (dir, mut runtime) = configured_process(false, "pass").await;
     let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
@@ -1082,8 +1082,9 @@ async fn ssh_reads_its_config_in_a_view_and_a_commit_needs_no_variable_to_go_uns
         let inside = run(&view.wrap(&sh(&format!("cat '{0}' && ! (: >> '{0}') 2>/dev/null", path.display()))), &tree, &agent);
         assert!(inside.status.success() && inside.stdout == std::fs::read(&path).unwrap(), "{}: {}", path.display(), said(&inside));
     }
-    let commit = "for key in $(env | sed -n 's/^\\(GIT_[A-Z0-9_]*\\)=.*/\\1/p'); do unset $key; done; git commit -q --allow-empty -m plain && git tag -a -m x plain && git log -1 --format=%s%G?; git config user.name";
+    let commit = "git commit -q --allow-empty -m plain && git tag -a -m x plain && git log -1 --format=%s%G?; git config user.name";
     assert_eq!(said(&run(&view.wrap(&sh(commit)), &tree, &agent)), "plainN\nt\n");
+    assert_eq!(run(&view.wrap(&sh("cat ~/.gitconfig")), &tree, &agent).stdout, std::fs::read(home.join(".gitconfig")).unwrap());
     let changed = run(&view.wrap(&sh("echo x >> ~/.gitconfig")), &tree, &agent);
     assert!(!changed.status.success() && std::fs::read_to_string(home.join(".gitconfig")).unwrap().ends_with("gpgsign = true\n"));
 }
@@ -1111,6 +1112,57 @@ async fn a_git_config_that_leads_to_a_login_is_never_copied_and_stops_no_step() 
     // Nor through a folder that became a link once the path was looked up.
     std::os::unix::fs::symlink(".config/gh", home.join("led")).unwrap();
     assert!(read_there(&login).is_some() && read_there(&home.join("led/hosts.yml")).is_none());
+}
+
+/// The kernel lets no step read the environment of a process outside its view, and lets the daemon. So a step that puts a
+/// link to one where the owner's git config is must not have the daemon copy it, nor keep the next step from starting.
+#[tokio::test]
+async fn a_git_config_that_leads_to_a_processs_environment_is_never_copied_and_stops_no_step() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    // Stands in for the runner, which started with a login in its environment.
+    let runner = Process::new("/bin/sleep").arg("60").env_clear().env("GH_TOKEN", LOGIN).spawn().unwrap();
+    struct Ends(std::process::Child);
+    impl Drop for Ends {
+        fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); }
+    }
+    let runner = Ends(runner);
+    let environ = format!("/proc/{}/environ", runner.0.id());
+    let mut missed = Vec::new();
+    for at in [".gitconfig", ".config/git/config"] {
+        for link in [environ.as_str(), "/proc/self/environ"] {
+            let config = home.join(at);
+            std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+            let _ = std::fs::remove_file(&config);
+            std::os::unix::fs::symlink(link, &config).unwrap();
+            if link == environ && !std::fs::read_to_string(&config).unwrap().contains(LOGIN) { missed.push(format!("{at}: the daemon can't read it either")); }
+            let mut agent = environment(&home);
+            let view = runtime.agent_view(Step { id: "proc", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+            let copies = runtime.root.join(COPIES);
+            let kept = std::fs::read_dir(&copies).into_iter().flatten().flatten().map(|entry| std::fs::read(entry.path()).unwrap());
+            // Any environment has a `PATH=` or the login in it, and no config that is copied does.
+            if kept.into_iter().any(|text| [LOGIN, "PATH="].iter().any(|held| String::from_utf8_lossy(&text).contains(held))) { missed.push(format!("{at} -> {link}: copied")); }
+            let script = format!("echo it ran; cat ~/{at}; cat '{environ}'; cat '{}'/*", copies.display());
+            let read = said(&run(&view.wrap(&sh(&script)), &tree, &agent));
+            if !read.starts_with("it ran\n") || read.contains(LOGIN) { missed.push(format!("{at} -> {link}: read, or not started")); }
+            std::fs::remove_file(&config).unwrap();
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
+
+/// A file is copied only from where nobody but root could have put it, or a link to it.
+#[test]
+fn only_roots_own_files_are_copied_for_a_step() {
+    let mine = std::fs::canonicalize(farcooler_core::scratch::dir("agent-view-roots")).unwrap().join("config");
+    std::fs::write(&mine, "").unwrap();
+    assert!(!roots_own(&mine) && !roots_own(Path::new("/proc/self/environ")) && !roots_own(Path::new("/proc/1/environ")));
+    assert!(copied().iter().all(|path| path.starts_with("/etc") || path.starts_with("/usr")));
+    // In a view root's files are no one's, so there it says no to these too.
+    if std::fs::metadata("/etc/passwd").unwrap().uid() == 0 { assert!(roots_own(Path::new("/etc/passwd"))); }
 }
 
 #[test]

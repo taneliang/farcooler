@@ -132,8 +132,8 @@ const UNSET: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "GN
     "XDG_RUNTIME_DIR", "SCCACHE_SERVER_UDS", "DOCKER_HOST", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY",
     "IBUS_ADDRESS", "IBUS_ADDRESS_FILE", "AT_SPI_BUS_ADDRESS", "YDOTOOL_SOCKET", "KITTY_LISTEN_ON", "SCREENDIR", "STY", "NVIM", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
-/// What a view's copy of the owner's git config ends with: the signing key is out of sight, so a commit that had to be
-/// signed with it would fail. A step's environment says so too, but a test that clears git's variables loses that.
+/// What a step's environment tells git: the signing key is out of sight, so a commit that had to be signed with it would
+/// fail. A command that clears git's variables loses that.
 const SIGNS_NOTHING: &[(&str, &str)] = &[("commit.gpgsign", "false"), ("tag.gpgsign", "false")];
 /// Under the engine's root, the files a view shows in place of the machine's own ([`Sees::Copied`]).
 const COPIES: &str = "copies";
@@ -415,19 +415,20 @@ fn included_by_ssh(config: &Path) -> BTreeSet<PathBuf> {
     }
     found
 }
-/// The files a step reads as copies, each with what its copy says after what the file does.
+/// The files a step reads as copies: root's own, that OpenSSH's config includes, and no other.
 ///
 /// A view knows one user, so in it root's files are no one's. OpenSSH takes a file its config includes only from root or
 /// from its own user, and would stop at the first line of any `ssh`. So a step sees a copy that is its user's. One that
 /// others could write is left as it is: ssh refuses that outside a view too.
-fn copied(home: &Path, config: Option<PathBuf>) -> Vec<(PathBuf, String)> {
-    let roots = included_by_ssh(Path::new(SSH_CONFIG)).into_iter().filter(|path| std::fs::metadata(path).is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0))
-        .map(|path| (path, String::new()));
-    let signs: String = SIGNS_NOTHING.iter().filter_map(|(key, value)| key.split_once('.').map(|(section, name)| format!("\n[{section}]\n\t{name} = {value}\n"))).collect();
-    // The last to say a thing decides, whichever of these are there.
-    let gits = [config.unwrap_or_else(|| home.join(".config")).join("git/config"), home.join(".gitconfig")].into_iter()
-        .filter_map(|path| std::fs::canonicalize(path).ok()).map(|path| (path, signs.clone()));
-    roots.chain(gits).collect()
+///
+/// The daemon can read what a step can't, `/proc/<pid>/environ` say, and every step can read the copies. So it copies
+/// nothing from a path a step could have chosen. The owner's git config is such a path, and is seen as it is.
+fn copied() -> Vec<PathBuf> {
+    included_by_ssh(Path::new(SSH_CONFIG)).into_iter().filter(|path| roots_own(path)).collect()
+}
+/// Whether `path`, with every link followed, is a file only root can change or put there.
+fn roots_own(path: &Path) -> bool {
+    ["/etc", "/usr"].iter().any(|folder| path.starts_with(folder)) && path.ancestors().all(|at| at.symlink_metadata().is_ok_and(|m| m.uid() == 0 && !m.is_symlink() && m.mode() & 0o022 == 0))
 }
 
 /// Make the folders in the home that the daemon's own `PATH` names and that aren't there, with [`MADE`] and `also`. A step
@@ -795,11 +796,8 @@ impl Exec {
         let tree = named(step.tree);
         places.extend(programs.read_only(&home, &tree).into_iter().filter(|path| !in_hidden(path)).map(|path| (path, Sees::ReadOnly)));
         let mut copies = BTreeMap::new();
-        for (path, more) in copied(&home, if mine { variable("XDG_CONFIG_HOME").filter(|path| path.is_absolute()) } else { None }) {
-            // A step sees its own tree as it is. The engine can read a hidden place, and copies nothing from one.
-            if path.starts_with(&tree) || in_hidden(&path) { continue; }
-            let Some(mut held) = read_there(&path) else { continue };
-            held.extend(more.into_bytes());
+        for path in copied() {
+            let Some(held) = read_there(&path) else { continue };
             copies.insert(path.clone(), keep_copy(&root, name, &path, &held)?);
             places.push((path, Sees::Copied));
         }
