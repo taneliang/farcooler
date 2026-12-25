@@ -10,6 +10,8 @@ pub(crate) struct ExecSeams {
     pub(in crate::workflow_runtime) test_clock: Option<(crate::clock::TestClock, Duration)>,
     /// A test's stand-in for the runner user's home, where git and ssh read their own configuration (ov-1026).
     pub(in crate::workflow_runtime) user_home: Option<PathBuf>,
+    /// What a test does to the plan of each step's view, by its path, before the step starts (ov-2140).
+    pub(in crate::workflow_runtime) break_view: Option<fn(&Path)>,
     pub(in crate::workflow_runtime) build_free_bytes: Option<u64>,
     /// A test's build folder cap in bytes, under the workflow's whole gigabytes (ov-1776).
     pub(in crate::workflow_runtime) target_cap_bytes: Option<u64>,
@@ -37,7 +39,7 @@ impl ExecSeams {
     /// No stand-ins, except plenty of free disk and process headroom.
     pub(crate) fn new() -> Self {
         Self {
-            test_clock: None, user_home: None, build_free_bytes: Some(u64::MAX), target_cap_bytes: None,
+            test_clock: None, user_home: None, break_view: None, build_free_bytes: Some(u64::MAX), target_cap_bytes: None,
             process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }),
             seed_clone: None, seed_load: None, scratch_base: None, build_base: None, cleanup_check: None,
             cleanup_test_probe: None, native_unfinished_waiting: None, boot: None, pane_runner: None,

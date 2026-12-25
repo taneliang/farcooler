@@ -56,7 +56,11 @@ elif stage == 'review':
         receipt.write_text(json.dumps(dict(binding=binding, identity='reviewer', candidate=candidate, passed=True)))
         sys.exit(0)
     if mode == 'review-fifo':
-        os.mkfifo(receipt)
+        # Where the step runs in a view its receipt is a file it can write and not replace: too large a one is refused too.
+        if receipt.exists():
+            receipt.write_bytes(b'x' * (8 * 1024 * 1024 + 1))
+        else:
+            os.mkfifo(receipt)
         sys.exit(0)
     receipt.write_text(json.dumps(dict(binding='foreign' if mode == 'review-foreign' else binding, identity='reviewer', candidate=candidate,
         passed=iteration != '0' and mode != 'review-reject' and mode != 'review-limit',

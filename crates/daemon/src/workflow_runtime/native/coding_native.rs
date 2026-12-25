@@ -288,7 +288,7 @@ impl Exec {
     }
     fn quarantine_reason(&self, binding: &Binding) -> Option<String> {
         if !cfg!(target_os = "macos") { return None; }
-        let path = std::fs::read(self.quarantine_receipt(binding)).ok()?;
+        let path = self.bytes(&self.quarantine_receipt(binding)).ok()?;
         // The whole path (Darwin's limit is 1024 bytes): a shortened one would break the command.
         let path: String = String::from_utf8_lossy(&path).chars().filter(|c| !c.is_control()).take(1024).collect();
         if path.is_empty() { return None; }
@@ -836,7 +836,7 @@ impl Exec {
                 drop(host);
                 let why = format!("native managed PTY could not open: {}", detail.chars().filter(|c| !c.is_control()).take(1000).collect::<String>());
                 self.refuse_unstarted(binding, why.clone())?;
-                std::fs::write(self.process_log(binding), why)?;
+                crate::effect_runner::save_tail(&self.process_log(binding), why.as_bytes())?;
                 drop(listener);
                 std::fs::remove_file(socket)?;
                 return Ok(crate::effect_runner::ProcessExit { code: None, cancelled: false });

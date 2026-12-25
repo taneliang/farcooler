@@ -120,6 +120,26 @@ async fn ov_1308_window_refusal_fails_with_tmux_reason() {
     }
 }
 
+/// A native agent whose view fails in its pane never ran, and its ticket says why (ov-2140).
+#[tokio::test]
+async fn a_build_whose_view_fails_in_its_pane_says_the_agent_never_started() {
+    let (_dir, mut runtime, fake) = super::tests::native_agent("pass", "codex").await;
+    fake.on_tmux();
+    static BROKE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    runtime.seams.break_view = Some(|plan| {
+        std::fs::remove_file(plan).unwrap();
+        BROKE.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    let state = finish(&mut runtime, "w").await;
+    if !BROKE.load(std::sync::atomic::Ordering::SeqCst) { eprintln!("no view can be made here; skipped"); return; }
+    let item = &state.items["one"];
+    assert_eq!(item.phase, Phase::Failed);
+    let why = item.failed_reason().unwrap_or_default();
+    assert!(why.contains("The step didn't start, because the engine couldn't hide") && why.contains("No such file"), "{why}");
+}
+
 /// An agent's review on Codex fails once, with the reason, before anything launches (ov-1947): Codex takes no shell
 /// prefix, so the engine can't keep the reviewer's tool processes from its session log, which holds the key.
 #[tokio::test]

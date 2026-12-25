@@ -16,6 +16,20 @@ pub(crate) const CHECK: &str = "--step-view-check";
 /// Names the runner a view belongs to, so a `farcooler` in it can't start that runner's daemon inside the view.
 pub(crate) const VIEW_ENV: &str = "FARCOOLER_AGENT_VIEW";
 
+/// What the engine reads to know whether a step's command started, beside the plan of its view. Without it, a view that
+/// failed would read as the command failing: as a check rejecting its candidate, say.
+pub(crate) const STARTED_FILE: &str = "started";
+/// All it holds once the view was right and the command took over.
+pub(crate) const STARTED: &str = "started\n";
+/// What it starts with when the view was right and the command couldn't be run. Any other text says why there is no view.
+pub(crate) const NO_COMMAND: &str = "no command: ";
+/// Make `text` all that `file` holds.
+pub(crate) fn tell(file: &std::fs::File, text: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    file.set_len(0)?;
+    file.write_all_at(text.as_bytes(), 0)
+}
+
 /// What must hold inside.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Wanted {
@@ -23,6 +37,9 @@ pub(crate) struct Wanted {
     /// Places the command may not write.
     pub read_only: Vec<PathBuf>,
     pub placed: Vec<Placed>,
+    /// The descriptor of the step's [`STARTED_FILE`].
+    #[serde(default)]
+    pub started: Option<i32>,
 }
 /// A mount that was asked for.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -181,7 +198,14 @@ pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::i
         Ok(serde_json::from_slice(&raw)?)
     };
     let wanted = match read() { Ok(wanted) => wanted, Err(error) => return error };
-    if let Err(why) = holds(&wanted, bound) { return std::io::Error::other(why); }
+    use std::os::fd::FromRawFd;
+    // SAFETY: a descriptor `review_shells::enter` opened for this process alone, which nothing else here closes.
+    let started = wanted.started.map(|fd| unsafe { std::fs::File::from_raw_fd(fd) });
+    let say = |text: &str| started.as_ref().map_or(Ok(()), |file| tell(file, text));
+    if let Err(why) = holds(&wanted, bound) {
+        let _ = say(&why);
+        return std::io::Error::other(why);
+    }
     // This program and its list were left open to get here. The command gets its own input and outputs, and what a
     // wrapper asked for by number below ten.
     for entry in std::fs::read_dir("/proc/self/fd").into_iter().flatten().flatten() {
@@ -193,7 +217,12 @@ pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::i
     // Whatever environment this was started with: a pane's is its tmux server's too.
     let mut next = std::process::Command::new(&command[0]);
     for (key, _) in std::env::vars_os() { if key.to_str().is_some_and(names_a_cloudflare_login) { next.env_remove(key); } }
-    next.args(&command[1..]).exec()
+    next.args(&command[1..]);
+    // Said before, as nothing is left to say it after. The command has none of this program's descriptors to unsay it with.
+    if let Err(error) = say(STARTED) { return error; }
+    let error = next.exec();
+    let _ = say(&format!("{NO_COMMAND}{}: {error}", command[0]));
+    error
 }
 
 #[cfg(test)]

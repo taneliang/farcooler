@@ -58,7 +58,7 @@ async fn no_way_to_a_sign_in_works_from_a_steps_view_and_each_does_from_outside(
     let owner = environment(&home);
     let mut agent = owner.clone();
     agent.insert("SSH_AUTH_SOCK".into(), "/run/user/agent".into());
-    let view = runtime.agent_view(Step { id: "test", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let view = runtime.agent_view(Step { id: "test", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
 
     // The runner's own process: this one, started again holding the login as the daemon might.
     let mut runner = Process::new("/bin/sleep").arg("300").env("OWNERS_LOGIN", LOGIN).spawn().unwrap();
@@ -209,7 +209,7 @@ async fn a_reviewers_command_runs_in_its_own_sandbox_from_inside_the_view() {
         let mut folders = confinement.folders().unwrap();
         folders.shown.push((unbound.clone(), unbound.clone()));
         let parts = (wrapper.clone(), vec![hook.clone()], folders);
-        let view = runtime.agent_view(Step { id: "review", tree: &tree, writable: vec![], review: Some(parts) }, &mut agent).await.unwrap().unwrap();
+        let view = runtime.agent_view(Step { id: "review", tree: &tree, writable: vec![], receipt: None, review: Some(parts) }, &mut agent).await.unwrap().unwrap();
         (view, agent.clone())
     };
     let (view, agent) = review().await;
@@ -260,14 +260,14 @@ async fn what_a_step_leaves_behind_opens_nothing_for_the_next() {
     std::fs::create_dir(&tree).unwrap();
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", root.display())).unwrap();
     let mut agent = environment(&home);
-    let view = runtime.agent_view(Step { id: "next", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let view = runtime.agent_view(Step { id: "next", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     let planted: String = crate::view_check::everywhere(&root).unwrap().iter().map(|at| format!(" '{}/planted'", at.display())).collect();
     let tried = said(&run(&view.wrap(&sh(&format!("touch ./mine{planted}"))), &tree, &agent));
     assert!(tree.join("mine").exists() && !root.join("planted").exists(), "{tried}");
     // A link where the engine put a folder is refused, wherever it leads.
     let given = root.join("given");
     std::os::unix::fs::symlink(&root, &given).unwrap();
-    let refused = runtime.agent_view(Step { id: "link", tree: &tree, writable: vec![given], review: None }, &mut agent).await;
+    let refused = runtime.agent_view(Step { id: "link", tree: &tree, writable: vec![given], receipt: None, review: None }, &mut agent).await;
     assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
 }
 
@@ -284,7 +284,7 @@ async fn a_step_cannot_move_a_sign_in_or_change_what_the_daemon_runs() {
     std::os::unix::fs::symlink(format!("/tmp/tmux-{}", unsafe { libc::geteuid() }), home.join(".zshenv")).unwrap(); // tmp-exempt: tmux's own
     let tree = runtime.repository();
     let mut agent = environment(&home);
-    let step = |id| Step { id, tree: &tree, writable: vec![], review: None };
+    let step = |id| Step { id, tree: &tree, writable: vec![], receipt: None, review: None };
     let first = runtime.agent_view(step("first"), &mut agent).await.unwrap().unwrap();
     let tried = said(&run(&first.wrap(&sh("mv ~/.config ~/moved; mv ~/.local/share ~/moved2; mv ~/.config/gh ~/.config/x; \
         echo '[credential]' >> ~/.gitconfig; mv ~/.gitconfig ~/g; cat ~/.zshrc; ls -d ~/moved* ~/g ~/.config/x")), &tree, &agent));
@@ -339,7 +339,7 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
         ".config/systemd/user/farcooler.service.d/x.conf", ".config/systemd/user.control/x.service", ".config/environment.d/x.conf",
         ".config/autostart/x.desktop", ".local/share/dbus-1/services/x.service"];
     assert!(MADE.iter().filter(|path| !path.starts_with(".local/bin")).all(|path| !home.join(path).exists()));
-    let view = runtime.agent_view(Step { id: "data", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let view = runtime.agent_view(Step { id: "data", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     // The daemon ends a write, and removes an old copy, after the view was planned and before it starts.
     let plan = std::fs::read_to_string(&view.args).unwrap();
     assert!(plan.contains("farcooler.db.bak-2") && !plan.contains("farcooler.db-journal"), "{plan}");
@@ -406,28 +406,28 @@ async fn a_step_commits_in_a_repository_the_owners_path_leads_to() {
         let tree = root.join(repository.file_name().unwrap());
         linked_repository(&home, &repository, &tree);
         runtime.coding.as_mut().unwrap().repository = repository.clone();
-        let view = runtime.agent_view(Step { id: "linked", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+        let view = runtime.agent_view(Step { id: "linked", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
         assert_eq!(said(&run(&view.wrap(&sh(commit)), &tree, &agent)), "two\n", "{}", repository.display());
         let tried = run(&view.wrap(&sh(&format!("echo started; echo planted >> '{}/run.sh'", repository.display()))), &tree, &agent);
         assert!(said(&tried).contains("started") && !tried.status.success(), "{}", said(&tried));
         // A ticket on the owner's own checkout is there to change it, the script too.
-        let own = runtime.agent_view(Step { id: "own", tree: &repository, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+        let own = runtime.agent_view(Step { id: "own", tree: &repository, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
         assert_eq!(said(&run(&own.wrap(&sh(commit)), &repository, &agent)), "two\n", "{}", repository.display());
         // A `.git` that a step made name another folder doesn't open that one.
         let git = repository.join(".git");
         std::fs::rename(&git, repository.join("aside")).unwrap();
         std::fs::write(&git, format!("gitdir: {}\n", home.join(".local/bin").display())).unwrap();
-        let refused = runtime.agent_view(Step { id: "forged", tree: &tree, writable: vec![], review: None }, &mut agent).await;
+        let refused = runtime.agent_view(Step { id: "forged", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await;
         assert!(matches!(&refused, Err(Error::Kept(why)) if why.contains(".local/bin")), "{refused:?}");
     }
     // A repository that is itself a folder programs are run from: its worktrees commit, and it is not opened to a step.
     let (repository, tree) = (home.join(".config/fish"), root.join("fish"));
     linked_repository(&home, &repository, &tree);
     runtime.coding.as_mut().unwrap().repository = repository.clone();
-    let view = runtime.agent_view(Step { id: "fish", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let view = runtime.agent_view(Step { id: "fish", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     assert_eq!(said(&run(&view.wrap(&sh(commit)), &tree, &agent)), "two\n");
     assert!(!run(&view.wrap(&sh("echo planted > ~/.config/fish/config.fish")), &tree, &agent).status.success());
-    let refused = runtime.agent_view(Step { id: "in", tree: &repository, writable: vec![], review: None }, &mut agent).await;
+    let refused = runtime.agent_view(Step { id: "in", tree: &repository, writable: vec![], receipt: None, review: None }, &mut agent).await;
     assert!(matches!(&refused, Err(Error::Kept(why)) if why.contains("starts programs from")), "{refused:?}");
 }
 
@@ -451,7 +451,7 @@ async fn worktrees_the_owner_linked_to_another_disk_are_a_steps_own_there() {
     let mut agent = environment(&home);
     for (tree, real) in [("repo/mine", disk.join("repo/mine")), ("moved/mine", more.join("mine"))] {
         let tree = data.join("worktrees").join(tree);
-        let view = runtime.agent_view(Step { id: "disk", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+        let view = runtime.agent_view(Step { id: "disk", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
         let tried = said(&run(&view.wrap(&sh(&format!("echo x > ./made; for p in '{0}/planted' '{0}/repo/other/planted' '{1}/planted' ~/data/worktrees/planted; do echo x > \"$p\"; done; echo ran",
             disk.display(), more.display()))), &tree, &agent));
         assert!(tried.contains("ran\n") && real.join("made").exists(), "{tried}");
@@ -459,7 +459,7 @@ async fn worktrees_the_owner_linked_to_another_disk_are_a_steps_own_there() {
     }
     // Any other link on the way is no one's the engine knows.
     std::os::unix::fs::symlink(disk.join("repo/other"), disk.join("repo/link")).unwrap();
-    let refused = runtime.agent_view(Step { id: "other", tree: &data.join("worktrees/repo/link"), writable: vec![], review: None }, &mut agent).await;
+    let refused = runtime.agent_view(Step { id: "other", tree: &data.join("worktrees/repo/link"), writable: vec![], receipt: None, review: None }, &mut agent).await;
     assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
 }
 
@@ -496,6 +496,146 @@ async fn a_step_whose_view_cannot_be_made_fails_with_the_reason() {
     }
 }
 
+/// The ways a view fails once the step's process is started: as `farcoolerd` opens what it binds, in `bwrap` itself, and at
+/// the check inside. With each, a part of the reason on the ticket.
+type Broken = (fn(&Path), &'static str);
+const BROKEN: [Broken; 3] = [
+    (|plan| std::fs::remove_file(plan).unwrap(), "No such file"),
+    (|plan| more_arguments(plan, &["--no-such-option"]), "bwrap: "),
+    // The engine's own folder over one of the step's: the tree isn't what was to be there.
+    (|plan| more_arguments(plan, &["--tmpfs", plan.parent().unwrap().parent().unwrap().to_str().unwrap()]), "isn't what was to be there"),
+];
+fn more_arguments(plan: &Path, more: &[&str]) {
+    let mut read: crate::review_shells::Plan = serde_json::from_slice(&std::fs::read(plan).unwrap()).unwrap();
+    read.arguments.extend(more.iter().map(|argument| argument.to_string()));
+    std::fs::write(plan, serde_json::to_vec(&read).unwrap()).unwrap();
+}
+/// Pump until the ticket's next step is of `stage`.
+async fn until_step(runtime: &mut Runtime, stage: &StageKind) -> i64 {
+    for time in 2..40 {
+        let next = runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.active).map(|s| s.effect.kind);
+        if next == Some(EffectKind::Execute(stage.clone())) { return time; }
+        runtime.pump(time).await.unwrap();
+    }
+    panic!("{stage:?} never came");
+}
+
+/// A view that fails after the step's process was started has run nothing of the step either. That is said, and is never
+/// the candidate failing its check.
+#[tokio::test]
+async fn a_view_that_fails_once_started_is_not_the_candidates_failure() {
+    if !views_work().await { return; }
+    for stage in [StageKind::Build, StageKind::Check, StageKind::Review(Reviewer::Dispatch)] {
+        for (break_view, says) in BROKEN {
+            let (dir, mut runtime) = configured_process(true, "pass").await;
+            runtime.seams.user_home = Some(owner_home(dir.path()));
+            let definition = runtime.configured_definition().unwrap();
+            enqueue(&mut runtime, "w", "one", definition);
+            let time = until_step(&mut runtime, &stage).await;
+            runtime.seams.break_view = Some(break_view);
+            for time in time..time + 10 { runtime.pump(time).await.unwrap(); }
+            let state = runtime.state("w").unwrap().unwrap();
+            let item = &state.items["one"];
+            assert_eq!(item.phase, Phase::Failed, "{stage:?}, {says}");
+            let why = item.failed_reason().unwrap_or_default();
+            assert!(why.contains("The step didn't start, because the engine couldn't hide") && why.contains(says), "{stage:?}, {says}: {why}");
+            assert!(runtime.build_has_ended("w", item).unwrap(), "{stage:?}, {says}");
+        }
+    }
+}
+
+/// The landing gate the same: its group isn't sent back or split for it. A gate whose command can't be run says that, and
+/// one that ran and ended with the code a failed view has is the candidate's.
+#[tokio::test]
+async fn a_landing_gate_that_never_ran_rejects_no_candidate() {
+    use super::super::coding_verbs_tests::{at_join, batched_push, command, lander_process};
+    if !views_work().await { return; }
+    let gate = async |break_view: Option<fn(&Path)>, script: Option<&str>| {
+        let (dir, mut runtime) = lander_process("pass").await;
+        let home = owner_home(dir.path());
+        if let Some(script) = script {
+            let program = dir.path().join("gate");
+            std::fs::write(&program, script).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            runtime.coding.as_mut().unwrap().checks[1].argv = vec![program.to_string_lossy().into_owned()];
+            let root = runtime.root.clone();
+            std::fs::write(root.join("coding.json"), serde_json::to_vec(runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
+            drop(runtime);
+            runtime = Runtime::open(&root).unwrap();
+        }
+        runtime.seams.user_home = Some(home);
+        let definition = batched_push(&runtime, "any", 5000);
+        at_join(&mut runtime, "one", &definition).await;
+        command(&runtime, Command::Queue { item: "one".into() });
+        until_step(&mut runtime, &StageKind::Run).await;
+        let binding = super::super::coding_tests::admitted(&runtime).await;
+        runtime.seams.break_view = break_view;
+        let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+        let ended = runtime.execute_coding("w", &binding, cancelled).await.unwrap();
+        assert_eq!(runtime.reconcile_coding(&binding).await.unwrap(), ended, "a restart reads the same");
+        ended
+    };
+    for (break_view, says) in BROKEN {
+        let ended = gate(Some(break_view), None).await;
+        assert!(matches!(&ended, Outcome::SafeFailureBecause(why) if why.contains("couldn't hide") && why.contains(says)), "{says}: {ended:?}");
+    }
+    let ended = gate(None, Some("#!/no/such/shell\n")).await;
+    assert!(matches!(&ended, Outcome::SafeFailureBecause(why) if why.contains("its command couldn't be run")), "{ended:?}");
+    let ended = gate(None, Some("#!/bin/sh\necho 'bwrap: failed'\nexit 126\n")).await;
+    assert!(matches!(&ended, Outcome::GateRejected { .. }), "{ended:?}");
+}
+
+/// The engine reads its receipts by name once a step has ended, and says on the ticket what some of them hold. So a step
+/// can put nothing there but its own receipt's text: no link to a sign-in, under any name.
+#[tokio::test]
+async fn a_step_can_plant_nothing_among_the_engines_receipts() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(true, "pass").await;
+    let home = owner_home(dir.path());
+    let tried = dir.path().join("tried");
+    std::fs::create_dir(&tried).unwrap();
+    // The last also puts a link where its receipt goes, then lets the real command write it.
+    let plant = |command: &mut CodingCommand, step: &str| {
+        let script = format!(r#"login='{}/.config/gh/hosts.yml'; stem=${{FARCOOLER_RECEIPT%.provider.json}}
+for name in vm-cleanup build-cap output process.json json git.jsonl; do ln -s "$login" "$stem.$name-$$"; ln -sf "$login" "$stem.$name"; done
+ln -sf "$login" "$FARCOOLER_RECEIPT"; mv "$FARCOOLER_RECEIPT" "$stem.moved"; touch "${{FARCOOLER_RECEIPT%/*}}/new"
+[ -f "$FARCOOLER_RECEIPT" ] && [ ! -L "$FARCOOLER_RECEIPT" ] && echo kept > '{}/{step}'; exec "$@""#, home.display(), tried.display());
+        command.argv.splice(0..0, ["/bin/sh".to_string(), "-c".into(), script, "sh".into()]);
+        command.timeout_ms = 60_000;
+    };
+    let coding = runtime.coding.as_mut().unwrap();
+    let CodingHarness::Command(build) = &mut coding.harness else { unreachable!() };
+    plant(build, "build");
+    for check in &mut coding.checks { plant(check, "check"); }
+    plant(&mut coding.reviewer.as_mut().unwrap().command, "review");
+    let root = runtime.root.clone();
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
+    drop(runtime);
+    let mut runtime = Runtime::open(&root).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    let state = finish(&mut runtime, "w").await;
+    // The review's verdict was read from the receipt it wrote.
+    assert_eq!(state.items["one"].phase, Phase::Done, "{:?}", state.items["one"].failed_reason());
+    for step in ["build", "check", "review"] { assert!(tried.join(step).exists(), "{step} never tried"); }
+    for entry in std::fs::read_dir(root.join("receipts")).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        assert!(entry.file_type().unwrap().is_file() && name != "new" && !name.ends_with(".moved"), "{name}");
+        assert!(entry.metadata().unwrap().len() > 0 || !name.ends_with(".provider.json"), "one no step wrote is taken away: {name}");
+        assert!(!String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap()).contains(LOGIN), "{name}");
+    }
+    // Were a link there all the same, as on a Mac, it isn't followed to the ticket.
+    let built = runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.effect.kind == EffectKind::Execute(StageKind::Build)).unwrap();
+    let binding = Binding::new("w", &built.effect, built.resource_generation.unwrap(), 0, &runtime.base);
+    let kept = root.join("receipts").join(format!("{}.vm-cleanup", digest(&built.effect)));
+    std::os::unix::fs::symlink(home.join(".config/gh/hosts.yml"), &kept).unwrap();
+    assert!(runtime.unstopped_machines(&binding).is_none());
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::write(&kept, "docker stop x").unwrap();
+    assert_eq!(runtime.unstopped_machines(&binding).unwrap().text, "docker stop x");
+}
+
 /// The owner may sign in to Cloudflare at any time: before a step or during one, by file or by variable.
 #[tokio::test]
 async fn a_wrangler_login_made_after_the_runner_started_is_hidden_from_a_step() {
@@ -508,7 +648,7 @@ async fn a_wrangler_login_made_after_the_runner_started_is_hidden_from_a_step() 
     let owner = environment(&home);
     let mut agent = owner.clone();
     agent.insert("CLOUDFLARE_ACCOUNT_ID".into(), LOGIN.into());
-    let first = runtime.agent_view(Step { id: "first", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let first = runtime.agent_view(Step { id: "first", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     assert!(!agent.contains_key("CLOUDFLARE_ACCOUNT_ID"));
     // What the process it starts from has, a pane's tmux server say.
     agent.insert("CLOUDFLARE_API_TOKEN".into(), LOGIN.into());
@@ -527,7 +667,7 @@ async fn a_wrangler_login_made_after_the_runner_started_is_hidden_from_a_step() 
     // The next step, with a login in wrangler's older folder too.
     std::fs::create_dir_all(home.join(".wrangler/config")).unwrap();
     std::fs::write(home.join(".wrangler/config/default.toml"), LOGIN).unwrap();
-    let next = runtime.agent_view(Step { id: "next", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let next = runtime.agent_view(Step { id: "next", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     let after = said(&run(&next.wrap(&sh(read)), &tree, &agent));
     assert!(after.contains("looked") && !after.contains(LOGIN), "{after}");
 }
@@ -567,7 +707,7 @@ async fn a_view_that_shows_a_sign_in_after_all_starts_nothing() {
     std::fs::create_dir_all(home.join(".config/fish")).unwrap();
     let fish = home.join(".config/fish").to_string_lossy().into_owned();
     for (source, seen) in [(&gh, &gh), (&gh, &made), (&conf, &made), (&engine, &fish)] {
-        let view = runtime.agent_view(Step { id: "lost", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+        let view = runtime.agent_view(Step { id: "lost", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
         let mut plan: crate::review_shells::Plan = serde_json::from_slice(&std::fs::read(&view.args).unwrap()).unwrap();
         plan.arguments.extend(["--bind".to_string(), source.clone(), seen.clone()]);
         std::fs::write(&view.args, serde_json::to_vec(&plan).unwrap()).unwrap();
@@ -633,10 +773,10 @@ async fn no_agent_or_docker_socket_answers_a_step() {
     let tree = runtime.repository();
     let owner = environment(&home);
     let mut agent = owner.clone();
-    let view = runtime.agent_view(Step { id: "sockets", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let view = runtime.agent_view(Step { id: "sockets", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     // An agent that ended since the view was planned took its folder along.
     let ended = tempfile::Builder::new().prefix("ssh-").tempdir_in("/tmp").unwrap(); // tmp-exempt: where an ssh agent really listens
-    let other = runtime.agent_view(Step { id: "ended", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let other = runtime.agent_view(Step { id: "ended", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     assert!(std::fs::read_to_string(&other.args).unwrap().contains(ended.path().to_str().unwrap()));
     let was = ended.path().to_path_buf();
     drop(ended);
@@ -725,7 +865,7 @@ async fn live_command_in_a_view() {
     runtime.seams.user_home = Some(PathBuf::from(std::env::var_os("HOME").unwrap()));
     let tree = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
     let mut agent: BTreeMap<String, String> = std::env::vars().filter(|(key, _)| !key.starts_with("NEXTEST") && key != "FARCOOLER_RUN_IN_VIEW").collect();
-    let view = runtime.agent_view(Step { id: "live", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let view = runtime.agent_view(Step { id: "live", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     let argv = view.wrap(&sh(&std::env::var("FARCOOLER_RUN_IN_VIEW").unwrap()));
     let status = Process::new(&argv[0]).args(&argv[1..]).current_dir(&tree).env_clear().envs(&agent).stdin(Stdio::null()).status().unwrap();
     assert!(status.success(), "{status}");
@@ -749,7 +889,7 @@ async fn live_view_of_this_home() {
     let tree = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
     let owner = environment(&home);
     let mut agent = owner.clone();
-    let view = runtime.agent_view(Step { id: "live", tree: &tree, writable: vec![], review: None }, &mut agent).await.unwrap().unwrap();
+    let view = runtime.agent_view(Step { id: "live", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
     let ok = |inside: bool, script: &str| {
         let output = if inside { run(&view.wrap(&sh(script)), &tree, &agent) } else { run(&sh(script), &tree, &owner) };
         output.status.success()

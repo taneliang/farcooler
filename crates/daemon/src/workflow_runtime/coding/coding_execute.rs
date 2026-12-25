@@ -4,6 +4,7 @@ use crate::effect_runner::ProcessExit;
 use super::coding::FileValidation;
 use super::coding::sha;
 use super::review_agent::BasePin;
+use super::agent_view::Unstarted;
 use farcooler_store::board_ci::CiStatus;
 use farcooler_protocol::workflow_config::AgentHooks;
 
@@ -34,7 +35,12 @@ struct GitSettlement { binding: Binding }
 /// A Provision or Build that failed before it started: its binding, and the sentence for the ticket.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Unstarted { binding: Binding, why: String }
+struct UnstartedFact { binding: Binding, why: String }
+
+/// Why a step whose view couldn't be made didn't start, for its ticket.
+fn unhidden(why: &str) -> String {
+    format!("The step didn't start, because the engine couldn't hide the owner's sign-ins from it: {}.", why.trim_end_matches('.'))
+}
 
 /// The account the runner runs as, from the account database rather than the daemon's own environment, so a
 /// recovery rebuilds the same command whoever started the daemon. `None` for a uid with no entry.
@@ -173,13 +179,28 @@ impl Exec {
     /// Why this step never started, once that was recorded.
     fn why_unstarted(&self, binding: &Binding) -> Result<Option<String>> {
         if !self.unstarted_recorded(binding)? { return Ok(None); }
-        let unstarted: Unstarted = serde_json::from_slice(&self.bytes(&self.unstarted_path(binding))?)?;
+        let unstarted: UnstartedFact = serde_json::from_slice(&self.bytes(&self.unstarted_path(binding))?)?;
         if unstarted.binding != *binding { return Err(Error::Refused("foreign unstarted refusal")); }
         Ok(Some(unstarted.why))
     }
     pub(in crate::workflow_runtime) fn refuse_unstarted(&self, binding: &Binding, why: String) -> Result<Outcome> {
-        durable(&self.unstarted_path(binding), &serde_json::to_vec(&Unstarted { binding: binding.clone(), why: why.clone() })?)?;
+        durable(&self.unstarted_path(binding), &serde_json::to_vec(&UnstartedFact { binding: binding.clone(), why: why.clone() })?)?;
         Ok(Outcome::SafeFailureBecause(why))
+    }
+    /// As [`Self::refuse_unstarted`], for a step that is over. On a full disk it can't be kept, and is still the answer.
+    fn keep_unstarted(&self, binding: &Binding, why: String) -> String {
+        if let Err(error) = self.refuse_unstarted(binding, why.clone()) {
+            tracing::warn!(effect = %binding.effect.id, %error, "why the step didn't start could not be kept");
+        }
+        why
+    }
+    /// What `bwrap` printed as it failed. The step's command never ran, so nothing of a candidate's is in the log.
+    fn bwraps_reason(&self, binding: &Binding) -> String {
+        let log = self.bytes(&self.process_log(binding)).unwrap_or_default();
+        let log = String::from_utf8_lossy(&log);
+        let said = log.lines().rev().find_map(|line| line.find("bwrap: ").map(|at| &line[at..]));
+        said.map_or_else(|| "bubblewrap ended before the step's command started".into(),
+            |line| line.chars().filter(|c| !c.is_control()).take(500).collect())
     }
     pub(in crate::workflow_runtime) fn has_verified_process_receipt(&self, binding: &Binding) -> bool {
         self.settled_process(binding).is_ok()
@@ -525,12 +546,7 @@ impl Exec {
             Ok(view) => view,
             Err(error) => {
                 let why = match &error { Error::Refused(why) => (*why).to_string(), Error::Kept(why) => why.clone(), other => other.to_string() };
-                let why = format!("The step didn't start, because the engine couldn't hide the owner's sign-ins from it: {}.", why.trim_end_matches('.'));
-                // On a full disk it can't be kept either, and is still this step's answer.
-                if let Err(error) = self.refuse_unstarted(binding, why.clone()) {
-                    tracing::warn!(effect = %binding.effect.id, %error, "why the step didn't start could not be kept");
-                }
-                return Ok(Some(why));
+                return Ok(Some(self.keep_unstarted(binding, unhidden(&why))));
             }
         };
         // The build folder is held to target_cap_gb while the step runs (ov-1776). Over it while cargo builds, the
@@ -607,6 +623,17 @@ impl Exec {
         // However the gate ended, its ledger goes with it; only a crash leaves one behind.
         if let Some(looking) = looking { looking.abort(); let _ = looking.await; }
         if self.unstarted_path(binding).try_exists()? { return Ok(None); }
+        // The view is made in the process that was started, so it can fail there too: before the step's command, which then
+        // judged nothing. Its exit code is no answer about the candidate (ov-2140).
+        if let Ok(ended) = &exit && !ended.cancelled && ended.code != Some(0)
+            && let Some(unstarted) = view.as_ref().and_then(|view| view.unstarted()) {
+            let why = match unstarted {
+                Unstarted::NoCommand(why) => format!("The step didn't start, because its command couldn't be run: {}.", why.trim_end_matches('.')),
+                Unstarted::NoView(why) => unhidden(&if why.is_empty() { self.bwraps_reason(binding) } else { why }),
+            };
+            if let Some(ledger) = &ledger { named_tree::end_gate(ledger)?; }
+            return Ok(Some(self.keep_unstarted(binding, why)));
+        }
         if let Err(error @ Error::Refused(_)) = exit { return Err(error); }
         if let Ok(exit) = &exit {
             let interrupted = exit.code.is_none() && exit.cancelled

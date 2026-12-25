@@ -10,6 +10,8 @@ impl Exec {
     }
     fn hook_result(&self, binding: &Binding) -> HookResult {
         match self.bytes(&self.hook_receipt(&binding.effect)) {
+            // Made for it before it started (`agent_view`), and never written.
+            Ok(bytes) if bytes.is_empty() => HookResult::Missing,
             Ok(bytes) if bytes.len() <= 16_384 => match String::from_utf8(bytes.clone()) {
                 Ok(raw) => HookResult::Receipt { manifest: digest(&("hook-receipt/v1", binding, &binding.effect.kind, bytes)), raw },
                 Err(_) => HookResult::Invalid,
@@ -51,7 +53,7 @@ impl Exec {
             // It judges what agents wrote, so it sees no more of the owner's than they do (ov-2140).
             let mut environment = BTreeMap::from([("FARCOOLER_RECEIPT".to_string(), self.hook_receipt(&binding.effect).to_string_lossy().into_owned())]);
             let view = self.agent_view(super::agent_view::Step { id: &binding.effect.id, tree: &checkout,
-                writable: vec![self.root.join("receipts")], review: None }, &mut environment).await;
+                writable: Vec::new(), receipt: Some(self.hook_receipt(&binding.effect)), review: None }, &mut environment).await;
             let view = match view {
                 Ok(view) => view,
                 Err(error) => {

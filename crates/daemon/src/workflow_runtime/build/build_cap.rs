@@ -282,7 +282,7 @@ impl Exec {
 
     /// Why the runner stopped this step for its build folder's size, if it did.
     pub(in crate::workflow_runtime) fn build_cap_stop(&self, binding: &Binding) -> Option<String> {
-        std::fs::read_to_string(self.build_cap_path(binding)).ok().filter(|reason| !reason.is_empty())
+        self.bytes(&self.build_cap_path(binding)).ok().and_then(|raw| String::from_utf8(raw).ok()).filter(|reason| !reason.is_empty())
     }
 
     /// Admit a build whose folder is `dir`: set aside the most it may reach if the floor stays free besides that and

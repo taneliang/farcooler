@@ -161,7 +161,7 @@ impl Exec {
             let _ = std::fs::remove_file(&log);
             let (_keep, cancel) = tokio::sync::watch::channel(false);
             // It builds what agents landed, which sees none of the owner's sign-ins (ov-2140).
-            let view = self.agent_view(super::agent_view::Step { id: commit, tree: &checkout, writable: vec![partial.clone()], review: None },
+            let view = self.agent_view(super::agent_view::Step { id: commit, tree: &checkout, writable: vec![partial.clone()], receipt: None, review: None },
                 &mut environment).await?;
             let argv = view.as_ref().map_or_else(|| command.argv.clone(), |view| view.wrap(&command.argv));
             let exit = crate::effect_runner::owned_yielding(&checkout, &argv, &environment, &log, Duration::from_millis(command.timeout_ms),

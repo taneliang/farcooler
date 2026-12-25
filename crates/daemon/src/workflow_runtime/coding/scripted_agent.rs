@@ -144,6 +144,10 @@ fn agent(command: &str, changes: Changes) -> Option<Program> {
     let at = words.iter().position(|word| word == NAME)?;
     let [_, mode, name] = &words[at..] else { panic!("the scripted agent takes a mode and an agent: {words:?}") };
     let (mode, name) = (mode.clone(), name.clone());
+    // It runs in this process, so no view of it is ever entered.
+    if let Some(entered) = words.iter().position(|word| word == crate::review_shells::ENTER) {
+        std::fs::write(Path::new(&words[entered + 2]).with_extension(crate::view_check::STARTED_FILE), crate::view_check::STARTED).unwrap();
+    }
     let env = words.iter().map_while(|word| word.split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
     Some(script::ends_after(changes.ends_after, script::program(move |script| async move {
         script.line().await;

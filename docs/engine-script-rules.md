@@ -34,7 +34,9 @@ names. No other workspace's items or credentials are included. The call and its
 input are retained on the subject and the effect. Group definitions inherit the
 published rules, so splits and CI use the same pins as their tickets.
 
-The script writes one JSON object to `$FARCOOLER_RECEIPT`, at most 16 KiB:
+The script writes one JSON object to `$FARCOOLER_RECEIPT`, at most 16 KiB. On Linux
+that file is already there, empty, and is all the script can write in its folder:
+write into it, rather than renaming another file over it:
 
 ```json
 {

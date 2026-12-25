@@ -93,6 +93,7 @@ mod linux {
     use std::mem::MaybeUninit;
     use std::ffi::OsStr;
     use std::os::fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd};
+    use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::path::{Component, Path, PathBuf};
@@ -121,6 +122,9 @@ mod linux {
 
     /// Become bwrap, with every folder and file it binds opened here. Only an error returns.
     pub(super) fn enter(bwrap: &str, arguments: &Path, command: &[String]) -> std::io::Error {
+        // The engine made it. Without it no step is started, as nothing could say that one was.
+        let started = match std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NOFOLLOW)
+            .open(arguments.with_extension(crate::view_check::STARTED_FILE)) { Ok(file) => file, Err(error) => return error };
         let prepared = || -> std::io::Result<Vec<String>> {
             let mut plan: Plan = serde_json::from_slice(&std::fs::read(arguments)?)?;
             let (mut given, mut arguments, mut placed) = (Vec::new(), plan.arguments.into_iter(), Vec::new());
@@ -151,11 +155,13 @@ mod linux {
             let given: Vec<u8> = given.iter().flat_map(|argument| [argument.as_bytes(), b"\0"].concat()).collect();
             let listed = kept(held(&given)?)?.to_string();
             let [program, wanted] = check_with(&Wanted { hidden: crate::view_check::locate(plan.hidden)?, read_only: plan.read_only,
-                placed })?;
+                placed, started: Some(kept(dup_high(&started)?)?) })?;
             Ok(vec!["--args".into(), listed, "--".into(), format!("/proc/self/fd/{}", kept(program)?), crate::view_check::CHECK.into(),
                 kept(wanted)?.to_string(), "all".into(), "--".into()])
         };
-        match prepared() { Ok(before) => Command::new(bwrap).args(before).args(command).exec(), Err(error) => error }
+        let error = match prepared() { Ok(before) => Command::new(bwrap).args(before).args(command).exec(), Err(error) => error };
+        let _ = crate::view_check::tell(&started, &error.to_string());
+        error
     }
     /// `bytes` in a file no path leads to.
     fn held(bytes: &[u8]) -> std::io::Result<OwnedFd> {
@@ -215,7 +221,7 @@ mod linux {
         let placed: Vec<_> = opened.iter().map(|(path, fd)| Ok((fd.as_raw_fd().to_string(), PathBuf::from(path),
             Some(std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?)))).collect::<std::io::Result<_>>()?;
         let check = check_with(&Wanted { hidden: crate::view_check::locate(folders.hidden.iter().map(|path| (path.clone(), true)))?,
-            read_only: Vec::new(), placed: crate::view_check::place(placed)? })?;
+            read_only: Vec::new(), placed: crate::view_check::place(placed)?, started: None })?;
         let raw: Vec<i32> = opened.iter().map(|(_, fd)| fd).chain(&check).map(|fd| fd.as_raw_fd()).collect();
         let mut command = Command::new(wrapper);
         command.env("FARCOOLER_REVIEW_FOLDERS", named.join("\n"))

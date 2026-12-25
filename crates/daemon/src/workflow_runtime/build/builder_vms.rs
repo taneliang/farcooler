@@ -37,7 +37,8 @@ impl Exec {
 
     /// What the engine couldn't stop for this step, as a sentence for its ticket.
     pub(in crate::workflow_runtime) fn unstopped_machines(&self, binding: &Binding) -> Option<CleanupLeft> {
-        let text = std::fs::read_to_string(self.unstopped_path(binding)).ok()?;
+        // Through no link: what this says goes on the ticket.
+        let text = String::from_utf8(self.bytes(&self.unstopped_path(binding)).ok()?).ok()?;
         Some(CleanupLeft { text, processes: Vec::new() })
     }
 
@@ -57,7 +58,7 @@ impl Exec {
         let homes = [scratch.join(LIMA_DIR), scratch.join(COLIMA_DIR).join("_lima")].map(|home| (running_instances(&home), home));
         let needed = homes.iter().any(|(running, _)| !running.is_empty()) || tool("docker", &environment).is_some();
         let id = format!("{}/machines", super::digest(&binding.effect));
-        let step = super::agent_view::Step { id: &id, tree: &scratch, writable: Vec::new(), review: None };
+        let step = super::agent_view::Step { id: &id, tree: &scratch, writable: Vec::new(), receipt: None, review: None };
         // With no view, none of them runs: a VM is named on the ticket instead.
         let view = if !needed { Ok(None) } else { self.agent_view(step, &mut environment).await.inspect_err(|error|
             tracing::warn!(effect = %binding.effect.id, %error, "no view to stop the step's VMs and containers from")) };
@@ -89,7 +90,7 @@ impl Exec {
         } else {
             let reason = format!("The engine couldn't stop what this step left running. To stop it, run: {}", unstopped.join(" ; "));
             tracing::warn!(effect = %binding.effect.id, %reason, "a step's VM is still running");
-            if let Err(error) = std::fs::write(self.unstopped_path(binding), &reason) {
+            if let Err(error) = crate::effect_runner::save_tail(&self.unstopped_path(binding), reason.as_bytes()) {
                 tracing::warn!(effect = %binding.effect.id, %error, "could not keep the VM's stop command");
             }
         }

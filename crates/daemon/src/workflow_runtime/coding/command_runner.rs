@@ -30,6 +30,7 @@ pub(in crate::workflow_runtime) struct CommandRun<'a> {
 pub(in crate::workflow_runtime) async fn run(run: CommandRun<'_>) -> Result<ProcessExit, ProcessFailure> {
     #[cfg(test)]
     if let Some(program) = scripted::unwrapped(run.argv).first().and_then(|program| scripted::find(Path::new(program))) {
+        if let Some(view) = run.view { view.started_in_process(); }
         return scripted::run(program, run).await;
     }
     let wrapped = run.view.map(|view| view.wrap(run.argv));

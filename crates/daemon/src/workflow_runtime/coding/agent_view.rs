@@ -12,6 +12,9 @@
 //!   empty. The folder the runner is installed in is read-only too, and what the daemon or a login runs from the home
 //!   folder ([`programs`]).
 //!
+//! So is the engine's folder of receipts, which it reads and writes by name after a step: a link left there would have it
+//! read a sign-in out to a ticket. Of it, a step may write the one file its receipt goes in, in place.
+//!
 //! Each of these holds at every path the place is seen at: a disk mounted twice shows it at two.
 //!
 //! Every folder on the way to a hidden one is a mount of its own, so none can be renamed to leave the next view hiding
@@ -400,6 +403,39 @@ pub(in crate::workflow_runtime) struct AgentView {
     shells: Option<(PathBuf, PathBuf, PathBuf)>,
     /// A file the launch reads and removes, where the step itself can't remove it.
     spent: Option<PathBuf>,
+    /// Says whether the command was started (`view_check::tell`). Named after `args`, which `farcoolerd` is given.
+    started: PathBuf,
+    _receipt: Option<Receipt>,
+}
+
+/// The one file of the engine's receipts a step may write. It is made before the step, since only a file that is there can
+/// be bound, and one still empty after it is taken away: the step left no receipt.
+#[derive(Debug)]
+struct Receipt(PathBuf);
+impl Receipt {
+    fn make(path: PathBuf) -> Result<Self> {
+        match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error.into()),
+            _ => {}
+        }
+        let meta = path.symlink_metadata()?;
+        if !meta.is_file() || meta.nlink() != 1 { return Err(Error::Refused("a step's receipt is not a file of its own")); }
+        Ok(Self(path))
+    }
+}
+impl Drop for Receipt {
+    fn drop(&mut self) {
+        if self.0.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0) { let _ = std::fs::remove_file(&self.0); }
+    }
+}
+
+/// Why a view that was planned never started its command.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::workflow_runtime) enum Unstarted {
+    /// It couldn't be made, or didn't hide what it should. Empty when nothing said why: `bwrap` itself failed, say.
+    NoView(String),
+    /// It was made, and the command isn't one that can be run.
+    NoCommand(String),
 }
 
 impl AgentView {
@@ -420,10 +456,23 @@ impl AgentView {
         wrapped.extend(argv.iter().cloned());
         wrapped
     }
+    /// Why the command never started, once what `wrap` gave has ended; `None` if it did start. Only `farcoolerd` can have
+    /// written what this reads: no step sees the folder it is in, and it is closed before the command starts.
+    pub(in crate::workflow_runtime) fn unstarted(&self) -> Option<Unstarted> {
+        let said = std::fs::read_to_string(&self.started).unwrap_or_default();
+        if said == crate::view_check::STARTED { return None; }
+        Some(match said.strip_prefix(crate::view_check::NO_COMMAND) {
+            Some(why) => Unstarted::NoCommand(why.into()),
+            None => Unstarted::NoView(said),
+        })
+    }
+    /// A test's command that runs in this process, not through `wrap`, has started.
+    #[cfg(test)]
+    pub(in crate::workflow_runtime) fn started_in_process(&self) { std::fs::write(&self.started, crate::view_check::STARTED).unwrap(); }
 }
 impl Drop for AgentView {
     fn drop(&mut self) {
-        for path in std::iter::once(&self.args).chain(&self.spent) { let _ = std::fs::remove_file(path); }
+        for path in [&self.args, &self.started].into_iter().chain(&self.spent) { let _ = std::fs::remove_file(path); }
         for path in self.shells.iter().flat_map(|(_, socket, wrapper)| [socket.clone(), wrapper.clone(), wrapper.with_extension("prefix"),
             wrapper.with_extension("folders")]) {
             let _ = std::fs::remove_file(path);
@@ -438,6 +487,8 @@ pub(in crate::workflow_runtime) struct Step<'a> {
     pub tree: &'a Path,
     /// What it writes under the engine's root, besides its tree.
     pub writable: Vec<PathBuf>,
+    /// The file its receipt goes in, for a step that is told one.
+    pub receipt: Option<PathBuf>,
     /// For an agent's review, its own sandbox's wrapper and the engine's hooks, which run in the view itself.
     pub review: Option<(String, Vec<String>, crate::review_shells::Folders)>,
 }
@@ -518,7 +569,8 @@ impl Exec {
         // it and no link but the owner's: a step can write its tree, its `.git` file included, and what it leaves there
         // must not choose what the next one may write.
         let logins = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"].iter().filter_map(|key| environment.get(*key)).map(PathBuf::from);
-        let given = [step.tree.to_path_buf(), root.join(super::agent_github::FOLDER)].into_iter().chain(step.writable).chain(logins).map(|path| (named(&path), true));
+        let receipt = step.receipt.map(Receipt::make).transpose()?;
+        let given = [step.tree.to_path_buf(), root.join(super::agent_github::FOLDER)].into_iter().chain(step.writable).chain(receipt.iter().map(|receipt| receipt.0.clone())).chain(logins).map(|path| (named(&path), true));
         // A commit is written in the repository's own `.git` too, wherever that is.
         for (at, sure) in given.chain(common_git_dir(&self.repository())) {
             let found = match std::fs::canonicalize(&at) {
@@ -580,7 +632,11 @@ impl Exec {
         let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty), read_only: all(&[Sees::ReadOnly]),
             hidden: all(&[Sees::Empty, Sees::EmptyShared, Sees::NoFile]).into_iter().map(|path| { let empty = !views_at.contains(&path); (path, empty) }).collect() };
         fresh(&args, &serde_json::to_vec(&plan)?, 0o600)?;
-        Ok(Some(AgentView { bwrap, enter, args, shells, spent: None }))
+        let started = args.with_extension(crate::view_check::STARTED_FILE);
+        fresh(&started, b"", 0o600)?;
+        #[cfg(test)]
+        if let Some(break_view) = self.seams.break_view { break_view(&args); }
+        Ok(Some(AgentView { bwrap, enter, args, shells, spent: None, started, _receipt: receipt }))
     }
 
     /// Whether a step that got no view would see a login that can push.
@@ -604,17 +660,17 @@ impl Exec {
         let EffectKind::Execute(kind) = &binding.effect.kind else { return Ok(None) };
         if !viewed(kind) { return Ok(None); }
         let agent_review = matches!(kind, StageKind::Review(Reviewer::Agent));
-        let mut writable: Vec<PathBuf> = [super::owned_directories::SCRATCH_ENV, super::owned_directories::BUILD_ENV, "FARCOOLER_LANE_GATE_LOG_DIR"]
+        let writable: Vec<PathBuf> = [super::owned_directories::SCRATCH_ENV, super::owned_directories::BUILD_ENV, "FARCOOLER_LANE_GATE_LOG_DIR"]
             .iter().filter_map(|key| environment.get(*key)).map(PathBuf::from).collect();
         // An agent's review is told no receipt path, and writes none (ov-1947).
-        if !agent_review { writable.push(self.root.join("receipts")); }
+        let receipt = (!agent_review).then(|| self.provider_path(binding));
         let review = if agent_review && self.native_agent(binding)? == farcooler_agent_hooks::Agent::Claude {
             Some(self.review_shell_text(binding)?)
         } else { None };
         let tree = self.tree(binding);
         let id = digest(&binding.effect);
-        let mut view = self.agent_view(Step { id: &id, tree: &tree, writable, review }, environment).await?;
-        if agent_review && let Some(view) = &mut view { view.spent = Some(self.root.join("receipts").join(format!("{id}.launch-brief"))); }
+        let mut view = self.agent_view(Step { id: &id, tree: &tree, writable, receipt, review }, environment).await?;
+        if self.is_native_agent(binding) && let Some(view) = &mut view { view.spent = Some(self.root.join("receipts").join(format!("{id}.launch-brief"))); }
         Ok(view)
     }
 }
