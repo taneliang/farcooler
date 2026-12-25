@@ -89,6 +89,8 @@
    whole beside it in CI's wider font at 1280, with Retry's narrow padding below; a phone has no floor (ov-2018). */
 .g-landing-line .g-title { min-width: 47%; }
 .g-landings[data-phone] .g-landing-line .g-title { min-width: 0; }
+/* Two lines of 16 px and the 4 px over and under them are the row's 40, so a title that wraps makes no row taller (ov-2175). */
+.g-landings:not([data-phone]) .g-landing-line .g-title { line-height: var(--sp-4); }
 .g-landing-top .ui-button.g-landing-retry { padding-inline: var(--sp-1); }
 .g-landing-meta, .g-landing-time { flex: none; color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .g-landing-note { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); font-size: var(--fs-sm); }
