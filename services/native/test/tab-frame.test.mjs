@@ -96,7 +96,7 @@ const BESIDE = { android: beside(TABLET, name => `nav-${name}`), ios: beside(DUO
 /// The conversation at its very start, where the top of the view is in the padding past its first message: 99999 is past any
 /// end. On a phone the Board brings the questions, and more come while it is hidden. Docked, they change form, and more come.
 const START = 99999
-const begun = (first, tab, docked) => ({ first, places: true, questions: true, steps: docked
+const begun = (first, tab, docked) => ({ first, places: true, questions: true, start: true, steps: docked
   ? [{ list: 'thread', to: START }, { tap: tab('Board') }, { asked: 2 }, { tap: tab('Landings') }, { tap: tab('Needs') }, { asked: 1 }]
   : [{ list: 'thread', to: START }, { tap: tab('Board') }, { tap: 'bar-Orchestrator' }, { tap: tab('Needs') }, { asked: 2 }, { tap: 'bar-Orchestrator' }] })
 const BEGUN = {
@@ -157,6 +157,8 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   const starts = [['android', BEGUN.android, askedAndroid[2]], ['ios', BEGUN.ios, askedIos[1]], ['a tablet', BEGUN.tablet, askedAndroid[3], true], ['a slow phone', slowly, slow[0]]]
   questioned.push(...starts.map(([what, { steps }, run, docked]) => [`${what}, at the start`, steps, run, docked]))
   for (const [what, steps, run] of questioned) run.forEach(({ died, tab, made, said }, n) => t.diagnostic(`${what}, after ${n ? JSON.stringify(steps[n - 1]) : 'the first draw'}: ${died ?? tab}, made ${made}, ${JSON.stringify(said)}`))
+  // A look taken while the list is still being put back says nothing of where it ends up (ov-2177).
+  for (const [what, , run] of starts) assert.ok(run.every(({ settled }) => settled), `${what}: the page was still changing when it was looked at`)
   for (const [what, steps, run, docked] of questioned) conversation(what, steps, run, docked, what.endsWith('at the start') ? 20 : 28)
   // The oldest message is whole in view, with the padding over it.
   for (const [what, , run] of starts) {
@@ -327,7 +329,8 @@ function opens(t, os, run) {
   assert.deepEqual([now[0], /one more paragraph/.test(now[1])], [was[0], true], `${os}: a message grows at its end, and what was read of it stays`)
 }
 
-/// Every line of the conversation is where it was, whatever its questions did under it while another tab showed. More than `drawn`
+/// Every line of the conversation is where it was, whatever its questions did under it while another tab showed. An older row
+/// drawn since, over them all, is no move: a line that moved is, and so is one that went (ov-2177). More than `drawn`
 /// questions are there: from the start of a long conversation React Native draws only the nearest of them.
 function conversation(what, steps, run, docked, drawn) {
   let was = run[1].said.lines
@@ -338,7 +341,7 @@ function conversation(what, steps, run, docked, drawn) {
     // On a phone nothing holds it while it is read: it is where they put it that it comes back to. Docked, it is held.
     if (!docked && said && steps[n].asked) was = said.lines
     assert.ok(said || !docked, `${what}: docked, it is on show`)
-    if (said) assert.deepEqual(said.lines, was, `${what}, after ${JSON.stringify(steps[n])}`)
+    if (said) assert.deepEqual(said.lines.slice(-was.length), was, `${what}, after ${JSON.stringify(steps[n])}`)
   })
   assert.ok(run.at(-1).said.questions > drawn, `${what}: the questions are there: ${run.at(-1).said.questions}`)
 }

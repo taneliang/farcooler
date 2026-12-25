@@ -63,6 +63,9 @@ const PLACES = {
   board: JSON.stringify({ changes: { group: { put: [{ id: 'todo', v: 1, title: 'To Do', tab: 'active', tabTitle: 'Active', order: 0 }, { id: 'doing', v: 1, title: 'Doing', tab: 'active', tabTitle: 'Active', order: 1 }] }, ticket: { put: many(boardTicket) } } }),
   landings: JSON.stringify({ changes: { landingRow: { put: many(landing) } } }),
 }
+/// The orchestrator's thread, each of the person's messages with its number: the fixture says the same four over and over, so
+/// a thread that moved by just those would look as if it hadn't (ov-2177).
+const TURNS = (orchestratorThread() as { id: string; kind: string; text: string }[]).filter(({ kind }) => kind === 'turn').map((row, i) => ({ ...row, v: 2, text: `${row.text} ${i + 1}` }))
 /// Questions with an answer each, which the orchestrator's thread draws at its foot as cards, the newest last. As in the
 /// app, nothing on a phone has asked for them until the Board or Needs you does (ov-2170).
 const question = (i: number): object => ({
@@ -150,9 +153,14 @@ let turn: (size: Size) => void = nothing
 let runner: ReturnType<typeof fixtureRunner>
 let embedded: ReturnType<typeof terminalRunner>
 let at: ReturnType<typeof usePlace>
+/// The stand-in runner, its thread numbered.
+const numbered = (made: ReturnType<typeof fixtureRunner>): typeof made => {
+  made.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: TURNS } } as Changes)
+  return made
+}
 function Window({ first, asks, places, questions }: { first: Size; asks: boolean; places: boolean; questions: boolean }): ReactNode {
   // One for each run: what is typed is in its store.
-  const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = fixtureRunner(questions ? ASKING : places ? PLACES : { needs: asks ? asking : '{}', board: '{}', landings: '{}' }))))
+  const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = numbered(fixtureRunner(questions ? ASKING : places ? PLACES : { needs: asks ? asking : '{}', board: '{}', landings: '{}' })))))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = setSize
   const layout = appLayoutOf(width, height, insets)
@@ -190,22 +198,26 @@ class Died extends Component<{ children: ReactNode }> {
   render(): ReactNode { return this.state.gone ? null : this.props.children }
 }
 
-/// Waits until what `look` sees has stopped changing, ten seconds at most, and answers it. A browser says how tall a row is only as
-/// it draws a frame, and a busy machine may draw none in a while: a list is then where a guess put it, so each look is after a frame. With `still` looks
-/// the same it is also past the 0.6 s for which a list is held as it comes back (kept-list.tsx, ov-2170).
-async function settle(look: () => object, still: number): Promise<object> {
+/// Waits until what `look` sees has stopped changing and `whole` says all is there, `most` ms at most, and answers it, and whether it
+/// had. A browser says how tall a row is only as it draws a frame, and a busy machine may draw none in a while: a list is then where a
+/// guess put it, so each look is after a frame. With `still` looks the same it is also past the 0.6 s for which a list is held as it comes
+/// back (kept-list.tsx, ov-2170).
+async function settle(look: () => object, still: number, whole = (): boolean => true, most = 10_000): Promise<object> {
   let was = '', same = 0
-  for (const end = Date.now() + 10_000; same < still && Date.now() < end;) {
+  const settled = (): boolean => same >= still && whole()
+  for (const end = Date.now() + most; !settled() && Date.now() < end;) {
     await new Promise(done => setTimeout(() => requestAnimationFrame(() => setTimeout(done, 0)), 100))
     const now = JSON.stringify(look())
     same = now === was ? same + 1 : 0
     was = now
   }
-  return look()
+  return { ...look(), settled: settled() }
 }
+/// For a run at the thread's `start`, on a phone so slow that its 28 questions take more than ten seconds to be laid out (ov-2177).
+const SLOW_MS = 40_000
 
 /// The frame through `steps`, and what is on the screen after the first draw and after each.
-async function run({ first, steps, asks = false, places = false, questions = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean; questions?: boolean }): Promise<object[]> {
+async function run({ first, steps, asks = false, places = false, questions = false, start = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean; questions?: boolean; start?: boolean }): Promise<object[]> {
   const host = document.body.appendChild(document.createElement('div'))
   const find = (id: string): HTMLElement | null => host.querySelector(`[data-testid="${id}"]`)
   const shows = (id: string): boolean => (find(id)?.getClientRects().length ?? 0) > 0
@@ -312,12 +324,21 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     tabs: [...host.querySelectorAll<HTMLElement>('[role="tab"]')].filter(each => each.checkVisibility()).map(each => each.getAttribute('aria-label')),
     kept: ['Needs', 'Board'].filter(name => shows(`page-${name}`)).map(name => [(find(`type-${name}`) as HTMLInputElement).value, find(`scroll-${name}`)!.scrollTop]).flat(),
   })
+  // At the thread's start its older messages are all near enough to be drawn, once the phone has got to them.
+  let step: Step | undefined
+  const whole = (): boolean => {
+    if (!start) return true
+    const list = listOf('thread')
+    // Its tab was tapped a moment ago, and a slow phone hasn't shown it yet.
+    if (!list) return !(step && 'tap' in step && step.tap === 'bar-Orchestrator')
+    return TURNS.every(({ text }) => [...list.querySelectorAll('[dir="auto"]')].some(each => each.textContent === text))
+  }
   const root = createRoot(host)
   flushSync(() => root.render(<Died><Window first={first} asks={asks} places={places} questions={questions} /></Died>))
   // The first draw is the pane's: its box is there once the room is known.
   for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
-  const seen = [await settle(look, places ? 7 : 3)]
-  for (const step of steps) {
+  const seen = [await settle(look, places ? 7 : 3, whole, start ? SLOW_MS : undefined)]
+  for (step of steps) {
     drew = 0
     if ('turn' in step) {
       flushSync(() => turn(step.turn))
@@ -357,7 +378,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, step.type)
       field.dispatchEvent(new Event('input', { bubbles: true }))
     }
-    seen.push(await settle(look, places ? 7 : 3))
+    seen.push(await settle(look, places ? 7 : 3, whole, start ? SLOW_MS : undefined))
   }
   dialogs.disconnect()
   root.unmount()

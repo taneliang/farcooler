@@ -17,7 +17,7 @@
 #   test-only provider, a DOM page that tries to get out (ov-2046), and the
 #   orchestrator pane on a real runner at phone and tablet size, upright and landscape, and the native
 #   parts at both (ov-2088). The APK is signed with a key made in
-#   the job and dropped with it. It waits for fingerprint as well as core, so this workflow
+#   the job and dropped with it. It waits for fingerprint as well as core, red or green (ov-2177), so this workflow
 #   is never wider than two jobs, which is what scripts/ci-macos-capacity.py
 #   leaves beside a landing's CI. It saves no cache of its own, Gradle's or
 #   Cargo's: gigabytes of either would push main CI's out of the repository's
@@ -366,6 +366,8 @@ jobs:
   android:
     name: Android emulator walk
     needs: [fingerprint, core]
+    # Also after a red npm test: fingerprint is waited for only to keep to two jobs, and the run stays red (ov-2177).
+    if: ${{ !cancelled() && needs.core.result == 'success' }}
     # By version: its Android SDK, JDK 21 and tmux are the image's.
     runs-on: ubuntu-24.04
     timeout-minutes: 100
