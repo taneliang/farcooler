@@ -42,7 +42,7 @@ import { Linking, Pressable, StyleSheet, TextInput, View, type Text as PlainText
 
 import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
-import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
+import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, notTakenIn, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { Action, tip, useAnswerSize, type AnswerSize } from './Action'
@@ -153,7 +153,7 @@ export function Needs(props: NeedsProps): ReactNode {
   // The item whose answer was last refused here, and why, in the store's record of it.
   const [refused, setRefused] = useState<string | null>(null)
   const refusal = useSelector(useCallback(state => refused === null ? undefined : refusalOf(refused)(state), [refused]))
-  const why = refusal && (props.notTaken?.(refusal) || words.refused)
+  const why = refusal && (props.notTaken?.(refusal) || notTakenIn(words)(refusal))
   const back = useSelector(useCallback(state => refused === null ? undefined : needOf(refused)(state), [refused]))
   const list = useRef<NeedsListHandle | null>(null)
   // The open item's reply field, while one is written.

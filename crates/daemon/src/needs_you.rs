@@ -355,15 +355,6 @@ fn label(t: &models::Terminal, observed: Option<&Observation>) -> String {
         .unwrap_or_else(|| "shell".to_string())
 }
 
-/// A question's options, from its note's `extra_json.options`
-/// (`farcooler task ask --option`).
-fn decision_options(note: &models::TaskNote) -> Vec<String> {
-    note.extra["options"]
-        .as_array()
-        .map(|a| a.iter().filter_map(|o| o.as_str()).map(str::to_string).collect())
-        .unwrap_or_default()
-}
-
 /// The terminal's signal, if it has one: an ask, else a block, else a failed
 /// turn.
 fn terminal_signal(t: &models::Terminal, inputs: &Inputs, subject: Subject) -> Option<Signal> {
@@ -472,7 +463,7 @@ fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
             let notes = inputs.notes.get(&task.id).map(Vec::as_slice).unwrap_or_default();
             let question = waiting_question(task.status_since, notes)?;
             // The provider's one item speaks for a run at its limit, and so for the engine's own wait line on it.
-            let engines = question.is_none_or(|q| q.extra.get("stop").is_some());
+            let engines = question.is_none_or(|q| farcooler_store::wait_line::stop_of(q).is_some());
             if engines && inputs.at_limit.contains(&task.id) { return None; }
             let hosts = inputs.remote_hosts.get(&task.repository_id).map(Vec::as_slice).unwrap_or_default();
             if let Some((note, thread)) = question.and_then(|q| Some((q, pr::thread_of(q, hosts)?))) {
@@ -492,11 +483,15 @@ fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
                 detail: None,
                 ask_id: None,
                 link: None,
+                // An engine's stop is answered with its code, which its button carries (ov-2171).
                 actions: question
-                    .map(decision_options)
+                    .map(farcooler_store::wait_line::offered)
                     .unwrap_or_default()
                     .iter()
-                    .map(|o| action(o, o, false, false))
+                    .map(|(id, title)| {
+                        let ends = engines && farcooler_store::wait_line::ends_the_run(title);
+                        action(id, title, ends, false)
+                    })
                     .collect(),
             })
         }

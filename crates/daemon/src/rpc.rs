@@ -23,6 +23,7 @@ mod scope;
 mod status_work;
 mod task_create;
 mod terminal_view;
+mod wait_answer;
 mod workflow_command;
 mod dispatch_terminal;
 mod dispatch_worktree;
@@ -1065,7 +1066,15 @@ impl Rpc {
             | "task.worker" | "workspace.mark_read" => crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane), req).await,
             "task.create" => task_create::dispatch(svc, &self.watcher, req).await,
             // A note is a board route; a person's answer on a workflow draft's card is also its approval (ov-971).
-            "task.note" => crate::workflow_drafts::note(self, crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane), req).await?).await,
+            // On a card its run waits with, it is the engine's action too (ov-2171), or it is refused.
+            "task.note" => {
+                if let Some(request::Payload::TaskNoteAppend(p)) = &req.payload
+                    && let Some(note) = Box::pin(self.wait_answer(p)).await?
+                {
+                    return Ok(result::Value::TaskNote(note));
+                }
+                crate::workflow_drafts::note(self, crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane), req).await?).await
+            }
             // The plan layer (ov-268); the arms live in `rpc_plan`.
             "plan.get" | "plan.sections" | "plan.events" | "landing.list" | "board_theme.list" | "board_theme.create" | "board_theme.update" | "board_theme.move"
             | "board_theme.cards" | "line.set" | "line.order" | "agent.record" | "agent.work" | "agent.end"

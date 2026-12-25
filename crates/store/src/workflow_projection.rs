@@ -159,12 +159,13 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
 /// Write the wait line of the stop `item` made, unless the card's latest question is already that stop's.
 /// Whether it wrote one.
 fn ask(tx: &Transaction<'_>, task: &[u8], item: &Item) -> Result<bool> {
-    let Some((line, stop)) = crate::wait_line::of_run(item) else { return Ok(false) };
+    let Some(crate::wait_line::Stop { line, key: stop, commit }) = crate::wait_line::of_run(item) else { return Ok(false) };
     let asked: Option<Option<String>> = tx.query_row("SELECT json_extract(extra,'$.stop') FROM task_notes WHERE task_id=?1 AND kind=?2
         ORDER BY at DESC, rowid DESC LIMIT 1", params![task, NoteKind::Question.as_str()], |r| r.get(0)).optional()?;
     if asked.flatten().as_deref() == Some(stop.as_str()) { return Ok(false); }
     let id = uuid::Uuid::from_slice(task).map_err(|e| WorkflowError::Board(e.to_string()))?;
-    let extra = serde_json::json!({ "decider": line.decider, "options": line.options, "stop": stop });
+    let mut extra = serde_json::json!({ "decider": line.decider, "options": line.options, "stop": stop });
+    if let Some(commit) = commit { extra["commit"] = commit.into(); }
     crate::tasks::insert_note(tx, id, NoteKind::Question, Actor::Runner, &line.reason, &extra, None)
         .map_err(|e| WorkflowError::Board(e.to_string()))?;
     Ok(true)

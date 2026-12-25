@@ -207,7 +207,9 @@ describe('runnerLink', () => {
     const link = runnerLink(front, project, [{ id: 'studio', name: 'Studio Mac', runner: other }])
     await link.write({ action: 'answer', need: 'n', runner: '', press: { how: 'ask', terminal: 't', ask: 'a', option: 'yes' } })
     await link.write({ action: 'answer', need: 'studio|d', runner: 'studio', press: { how: 'decide', task: 'k', body: 'approve ab12cd' } })
-    expect(said).toEqual(['front ask t a yes', 'studio decide k approve ab12cd'])
+    // A run's stop is answered with its button's own code, unchanged (ov-2171).
+    await link.write({ action: 'answer', need: 'studio|d', runner: 'studio', press: { how: 'decide', task: 'k', body: 'Accept 111111111111-0a1b2c3d' } })
+    expect(said).toEqual(['front ask t a yes', 'studio decide k approve ab12cd', 'studio decide k Accept 111111111111-0a1b2c3d'])
     await expect(link.write({ action: 'answer', need: 'x', runner: 'gone', press: { how: 'decide', task: 'k', body: 'b' } })).rejects.toThrow('closed')
     expect(calls).toEqual({ terminals: 0, needs: 0 })
   })

@@ -110,7 +110,7 @@ function App(): ReactNode {
         <Stack.Screen name="Ticket">
           {({ navigation, route: { params } }) => <TicketScreen ticket={params.id} tab={params.tab ?? null} agent={params.agent ?? null}
             onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })} words={words} thread={thread} rules={rules}
-            runner={watched} runnerName="the runner" narrow notTaken="" onKey={nothing} onReply={nothing} onAsks={nothing} onPrimary={nothing} />}
+            runner={watched} runnerName="the runner" narrow notTaken={() => ''} onKey={nothing} onReply={nothing} onAsks={nothing} onPrimary={nothing} />}
         </Stack.Screen>
         <Stack.Screen name="Sheet" options={SHEET_OPTIONS}>
           {({ navigation, route }) => <SheetScreen page={route.params.page} sheet={route.key} onEmpty={() => navigation.goBack()} />}

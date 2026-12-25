@@ -142,7 +142,7 @@ pub(super) fn thread_signal(
         question,
         detail: pull_request_of(thread.url, remote_hosts),
         ask_id: None,
-        actions: super::decision_options(note).iter().map(|o| super::action(o, o, false, false)).collect(),
+        actions: farcooler_store::wait_line::offered(note).iter().map(|(id, title)| super::action(id, title, false, false)).collect(),
         link: Some(thread.url.to_string()),
     }
 }

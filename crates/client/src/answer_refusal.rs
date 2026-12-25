@@ -22,6 +22,14 @@ pub struct Failure {
     pub agent: String,
 }
 
+/// Why an answer to a run waiting on a person did nothing (the runner's `wait_answer`, ov-2171).
+const GATE: [&str; 7] = ["gate_newer_commit", "gate_branch_moved", "gate_moved_on", "gate_not_yours", "gate_ends_run", "gate_no_commit", "gate_refused"];
+
+/// The sentences for `GATE` by the runner's word, for an app that holds its words rather than asking for each.
+pub fn gate_sentences() -> serde_json::Value {
+    GATE.iter().map(|what| (what.to_string(), farcooler_core::error::sentence(what).unwrap_or_default().into())).collect::<serde_json::Map<_, _>>().into()
+}
+
 /// By the runner's `what` where it named one, else by its code. `not_held` is
 /// an ask nothing holds any more (someone got there first); `not_delivered` is
 /// one still held that the agent didn't take, so trying again can work. Both
@@ -30,6 +38,8 @@ pub fn sentence(failure: &Failure) -> String {
     let runner = Some(failure.runner.as_str()).filter(|r| !r.is_empty()).unwrap_or("the runner");
     let agent = Some(failure.agent.as_str()).filter(|a| !a.is_empty()).unwrap_or("the agent");
     match failure.what.as_deref() {
+        // A run's own stop, whose answer runs the engine or does nothing (ov-2171): the runner's sentence says which.
+        Some(what) if GATE.contains(&what) => return farcooler_core::error::sentence(what).unwrap_or_default().to_string(),
         Some("not_held") => return farcooler_core::error::sentence("not_held").unwrap_or_default().to_string(),
         Some("not_delivered") => return format!("Couldn’t reach {agent}. Try again."),
         Some("too_soon") => return "An answer was just sent. Check the terminal before answering again.".into(),
@@ -80,6 +90,12 @@ mod tests {
         assert_eq!(say("refused", None, Some("not_delivered")), "Couldn’t reach claude. Try again.");
         assert_eq!(say("refused", Some("capability-unsupported"), None), "Far Cooler on studio is too old for this. Update it there, then try again.");
         assert_eq!(say("refused", Some("something-new"), None), "studio didn’t take your answer. Try again.");
+        assert_eq!(say("refused", Some("resource-conflict"), Some("gate_newer_commit")),
+            "There's a newer commit than the one you answered, so nothing was done. Look at the new one, then answer again.");
+        for (what, said) in gate_sentences().as_object().unwrap() {
+            assert!(said.as_str().unwrap().ends_with('.'), "{what} has no sentence");
+            assert_eq!(say("refused", None, Some(what)), *said, "{what}");
+        }
         assert!(say("closed", None, None).starts_with("studio didn’t answer."));
         assert_eq!(say("unsupported", None, None), "Your answer may not have reached the runner. Try again.");
     }

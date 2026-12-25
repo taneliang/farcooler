@@ -191,6 +191,7 @@ test('what the app puts over a ticket is inside the box that keeps clear of the 
   const { ticketScreen } = load('src/wiring/screens/ticket.tsx', {
     '../../screens/above-keyboard': { AboveKeyboard: 'AboveKeyboard' }, '../../screens/Connection': { Connected: 'Connected' }, '../../screens/TicketScreen': { TicketScreen: 'TicketScreen' },
     '../stack': { Stack: { Screen: 'Screen' } }, '@farcooler/glacier-core/select/layout': { narrowPage: () => true },
+    '@farcooler/glacier-core/select/needs': { notTakenIn: () => () => '' },
   })
   const { props } = ticketScreen({ loaded: { words: { needs: {} } }, connection: {}, frame: {}, opening: {}, place: {} })
   let at = props.children({ navigation: {}, route: { key: 'k', params: { id: 't' } } })

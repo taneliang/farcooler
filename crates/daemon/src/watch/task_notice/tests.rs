@@ -650,3 +650,14 @@ fn a_window_names_its_author_only_when_one_member_wrote_it_all() {
     assert_eq!(alice.and(None), Author::Others, "an agent's news");
     assert_eq!(Author::Others.and(member("alice")), Author::Others, "never narrowed back");
 }
+
+/// ov-2171: a run's stop is answered with what its button on Needs you carries, so a notice offers no bare option
+/// that would be refused. Somebody's own question still offers its own.
+#[test]
+fn a_runs_stop_offers_no_buttons_on_its_notice() {
+    let asked = |actor| farcooler_store::models::TaskNote { id: Uuid::now_v7(), task_id: Uuid::now_v7(), kind: NoteKind::Question, actor, at: 0,
+        body: "The run waits for owner's review.".into(), supersedes: None,
+        extra: serde_json::json!({ "decider": "owner", "options": ["Accept", "Send back"], "stop": "run:3" }) };
+    assert_eq!(super::options_of(&asked(Actor::Runner)), Vec::<String>::new());
+    assert_eq!(super::options_of(&asked(Actor::Manager)), ["Accept", "Send back"]);
+}

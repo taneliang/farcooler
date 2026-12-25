@@ -316,6 +316,7 @@ fn needs_words() -> Value {
         "opening": "Reading what is waiting…", "reply": "Reply…", "replyLabel": "Your reply",
         "send": "Send", "cancel": "Cancel", "openTicket": "Open the ticket (Enter)", "onGitHub": "View on GitHub",
         "answering": "Sending…", "refused": "That answer didn’t reach the runner. The item is back.",
+        "refusedFor": crate::answer_refusal::gate_sentences(),
         "gone": "The item you had open is no longer waiting. Choose another to open it.",
         "keys": "J / K move · 1–9 answer · R reply · Enter opens the ticket or pull request",
         "ages": { "now": "now", "m": "{n}m", "h": "{n}h", "d": "{n}d" },

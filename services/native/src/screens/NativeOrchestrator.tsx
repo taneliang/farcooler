@@ -42,6 +42,7 @@ import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { draftOf, landingOf, needOf, orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
+import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { inCard, localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
 import { useLayout } from '../shared/Frame'
@@ -71,7 +72,7 @@ export interface NativeOrchestratorProps {
   onOpenLanding(id: string): void
   age(ms: number): string
   /// Why an answer wasn't taken, as a sentence.
-  notTaken: string
+  notTaken(refusal: Refusal): string
   /// The launch address this is connected through (ov-2045), null on any other runner.
   local: string | null
   /// Each send's outcome, for the local test setup's log (the device walk waits on it).
@@ -134,7 +135,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   }, [actions, store, list])
   const shared: Shared = useMemo(() => ({
     words, workspace, styles, theme, onToggle, openOnNeeds: props.openOnNeeds, onOpenNeeds: props.onOpenNeeds, openWhere: props.openWhere, pagePrimary: props.pagePrimary,
-    onOpenTicket: props.onOpenTicket, onOpenLanding: props.onOpenLanding, onReply: () => box.current?.focus(), age: props.age, notTaken: () => props.notTaken,
+    onOpenTicket: props.onOpenTicket, onOpenLanding: props.onOpenLanding, onReply: () => box.current?.focus(), age: props.age, notTaken: props.notTaken,
   }), [words, workspace, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])

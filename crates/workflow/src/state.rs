@@ -440,6 +440,20 @@ impl Item {
         } else { self.definition.rework_target.as_deref() }
     }
 
+    /// Whether a send-back (`Command::SendBack`) has a build to go to from this step: one at it or before it, with no
+    /// landing between, since what landed would be built and landed again.
+    pub fn has_a_build_to_send_back_to(&self) -> bool {
+        self.definition.stages.get(..=self.stage).is_some_and(|steps| steps.iter().rposition(|s| s.kind == StageKind::Build)
+            .is_some_and(|to| !steps[to..].iter().any(|s| crate::definition::lands(&s.kind))))
+    }
+
+    /// Whether a person's "no" here takes a reason (`Command::Review`): only with an earlier step to send the run back
+    /// to, whose build reads it. That holds on the last round too, where the reason is what a re-scope reads.
+    pub fn takes_rework_reason(&self) -> bool {
+        self.phase == Phase::WaitingReview && self.review_return_target().is_some_and(|target| self.definition.schema != 2
+            || self.definition.stages[..=self.stage].iter().any(|step| step.id == target))
+    }
+
     /// The gate and its exhausted allowance, including diagnoses retained by earlier engines.
     pub fn review_limit_failure(&self) -> Option<String> {
         if self.phase != Phase::Failed { return None; }

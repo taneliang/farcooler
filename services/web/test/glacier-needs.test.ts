@@ -9,7 +9,7 @@ import type { Changes, Entity } from '@farcooler/glacier-core/protocol/messages'
 import { PushTransport, type PushLink, type TopicRead } from '@farcooler/glacier-core/protocol/push'
 import { glyphOf, needCount, orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
 import { boardView, groupCounts, ticketOf } from '@farcooler/glacier-core/select/board'
-import { ageIn, answersOf, needLines, nextOpen } from '@farcooler/glacier-core/select/needs'
+import { ageIn, answersOf, needLines, nextOpen, notTakenIn } from '@farcooler/glacier-core/select/needs'
 import { Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
 import { Sync } from '@farcooler/glacier-core/sync/sync'
@@ -75,6 +75,18 @@ describe('needLines', () => {
 })
 
 describe('an answer', () => {
+  it('that did nothing comes back to the list, with why in the runner\'s own reason', async () => {
+    const store = storeWith({ need: { put: [need('gate', 0)] } })
+    const actions = new Actions(store, { open: () => () => {}, older: async () => ({ changes: {}, more: null }),
+      write: async () => { throw Object.assign(new Error('refused'), { code: 'resource-conflict', what: 'gate_newer_commit' }) } })
+    expect(await actions.answer('gate', { how: 'decide', task: 't', body: 'Accept 111111111111-0a1b2c3d' })).toBe(false)
+    expect(needLines(store.read())).toEqual(['gate'])
+    const said = notTakenIn({ refused: 'It didn’t arrive.', refusedFor: { gate_newer_commit: 'There’s a newer commit.' } })
+    expect(said(store.read().ui.refused.find(r => r.need === 'gate')!)).toBe('There’s a newer commit.')
+    expect(said({ what: 'something_else' })).toBe('It didn’t arrive.')
+    expect(said({})).toBe('It didn’t arrive.')
+  })
+
   it('clears the asking agent\'s glyph and the pane\'s urgent mark at once', async () => {
     const store = storeWith({
       need: { put: [need('n', 0, 'yours', { terminal: 'builder' }), need('m', 1, 'yours', { terminal: 'seat' })] },

@@ -7,7 +7,7 @@
 /// a group's head goes.
 
 import type { Entity, NeedAnswer } from '../protocol/messages'
-import type { State } from '../store/store'
+import type { Refusal, State } from '../store/store'
 
 /// One line of the list: an item's id, marked `^` when its group's head is
 /// drawn above it. Every line is an item, so J / K move from item to item.
@@ -78,6 +78,8 @@ export interface NeedsWords {
   answering: string
   /// Said when an answer was refused and the item came back.
   refused: string
+  /// Said instead when the runner named why, by its word: a run that waits on a person did nothing with the answer.
+  refusedFor?: Readonly<Record<string, string>>
   /// Said when the open item left the list without an answer from here, and nothing is open.
   gone: string
   /// The list's keys, as its tooltip.
@@ -88,6 +90,10 @@ export interface NeedsWords {
   tab: string
   tabCount: string
 }
+
+/// Why an answer wasn't taken, in the words the app holds: the runner's reason where it named one.
+export const notTakenIn = (words: Pick<NeedsWords, 'refused' | 'refusedFor'>) => (refusal: Pick<Refusal, 'what'>): string =>
+  (refusal.what && words.refusedFor?.[refusal.what]) || words.refused
 
 /// What time it is, for the rows' ages. The app layer keeps it, because
 /// nothing in Glacier holds a timer: `subscribe` says when to look again.

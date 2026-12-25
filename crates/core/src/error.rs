@@ -439,6 +439,14 @@ const SENTENCES: &[(&str, &str)] = &[
         "no_wait_line",
         "A ticket waits on a person only with a wait line: the reason, who decides, and the choices. Ask with `farcooler task ask`, which moves it.",
     ),
+    // An answer to a run waiting on a person, which runs the engine's action or does nothing (ov-2171).
+    ("gate_newer_commit", "There's a newer commit than the one you answered, so nothing was done. Look at the new one, then answer again."),
+    ("gate_branch_moved", "The ticket's branch has a newer commit than the one this run waits with, so nothing was done. Send it back to have the new one checked."),
+    ("gate_moved_on", "This run has moved on since you read it, so nothing was done."),
+    ("gate_not_yours", "This run waits on someone else's answer, so nothing was done."),
+    ("gate_ends_run", "Only the owner, a Maintainer or this workspace's lead can end or restart a run, so nothing was done."),
+    ("gate_no_commit", "That answer doesn't say what it's for, so nothing was done. Answer with the item's own button in Needs you."),
+    ("gate_refused", "The workflow engine didn't take that answer, so nothing was done. The run still waits."),
     ("not_lost", "That terminal isn't lost anymore."),
     // A rep's pane, refused anything but reading the board, messaging and
     // commenting, and an answer or a decision (ov-494, ov-527).

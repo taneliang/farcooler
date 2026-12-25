@@ -1699,6 +1699,14 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "actor" => "that is not an actor. use user, manager, or agent:<terminal id>",
         "status" => "that is not a status this board has",
         "no_wait_line" => "a ticket waits on a person only with a wait line: the reason, who decides, and the choices. ask with `farcooler task ask <ticket> --body <reason> --decider <who> --option <choice>`, which moves it",
+        "gate_newer_commit" => "that answer was for an older commit than the one the run waits with now, so nothing was done. answer it from Needs you",
+        "gate_branch_moved" => "the ticket's branch has a newer commit than the one its run waits with, so nothing was done. send it back to have the new one checked",
+        "gate_moved_on" => "the run no longer waits for that answer, so nothing was done",
+        "gate_not_yours" => "that run waits for someone else's answer, so nothing was done",
+        "gate_ends_run" => "only the owner, a Maintainer or the workspace's lead can end or restart a run, so nothing was done",
+        "gate_no_commit" => "an answer to a run names the commit it is for, so nothing was done. answer it from Needs you, whose buttons carry it",
+        "gate_refused" => "the run didn't take that answer, so nothing was done. its ticket says why, if the engine gave a reason",
+        "options" => "a question can't offer a run's own button. only the engine asks for that",
         "kind" => "that is not a kind of entry",
         "body" => "an entry needs something written in it",
         "acceptance" => "one of those acceptance lines is not something this board can store",
@@ -3015,7 +3023,7 @@ mod tests {
         let runners: Vec<&str> = farcooler_core::error::sentence_words().collect();
         assert!(runners.contains(&"task_prefix"), "the runner's table reads as empty");
         let ours = [
-            "title", "actor", "status", "kind", "body", "acceptance", "extra_json", "supersedes",
+            "title", "actor", "status", "kind", "options", "body", "acceptance", "extra_json", "supersedes",
             "worktree_id", "repository_id", "query", "key", "task_key", "cycle", "blocked_by",
         ];
         for what in runners.iter().chain(&ours) {

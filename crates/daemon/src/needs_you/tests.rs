@@ -139,8 +139,8 @@ impl Fleet {
             id: Uuid::now_v7(),
             task_id: task,
             kind,
-            // An answer is the person's, unless a test says otherwise.
-            actor: if kind == NoteKind::Answer { Actor::User } else { Actor::Manager },
+            // An answer is the person's, unless a test says otherwise, and a run's stop is asked by the engine.
+            actor: if kind == NoteKind::Answer { Actor::User } else if extra.get("stop").is_some() { Actor::Runner } else { Actor::Manager },
             at: ago(at_ago),
             body: body.into(),
             extra,
@@ -569,7 +569,16 @@ fn a_failed_runs_row_reads_the_engines_wait_line() {
     let items = fleet.items();
     assert_eq!(items[0].question,
         "The run failed at review and did not land: review limit reached. · owner decides: Retry or Send back or Decline");
-    assert_eq!(items[0].actions.len(), 3);
+    // Each button says its option and carries what the answer is for (ov-2171); the one that ends the run says so.
+    let actions: Vec<_> = items[0].actions.iter().map(|a| (a.title.as_str(), a.destructive)).collect();
+    assert_eq!(actions, [("Retry", false), ("Send back", false), ("Decline", true)]);
+    for a in &items[0].actions {
+        let read = farcooler_store::wait_line::Answer::read(&a.id).expect("a button's answer");
+        assert!(read.option == a.title && read.is_coded(), "{a:?}");
+    }
+    // Words answer nothing here: the run still waits, so the item stays.
+    fleet.note(task, NoteKind::Answer, "Retry it later.", serde_json::json!({}), 0);
+    assert_eq!(fleet.items().len(), 1);
 }
 
 #[test]

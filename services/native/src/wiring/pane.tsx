@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { notTakenIn } from '@farcooler/glacier-core/select/needs'
 import { age } from '../age'
 import { Held } from '../faults/Held'
 import { originOf } from '../runner/choice'
@@ -21,7 +22,7 @@ import { note } from './test-log'
 export const conversationOf = ({ loaded: { words }, address, connection: { source }, workspace, question, opening }: Wired): ReactNode => (
   // Another workspace's is another conversation: made anew, at its newest line.
   <NativeOrchestrator key={workspace} words={words.thread} workspace={workspace} openOnNeeds={question.openOnNeeds} openWhere={question.openWhere} pagePrimary={question.pagePrimary} onOpenNeeds={question.onOpenNeeds}
-    onOpenTicket={opening.onOpenTicket} onOpenLanding={opening.onOpenLanding} age={age} notTaken={words.needs.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
+    onOpenTicket={opening.onOpenTicket} onOpenLanding={opening.onOpenLanding} age={age} notTaken={notTakenIn(words.needs)} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
 )
 
 /// The conversation, held; on a phone, where the app opens on it, with the offer to renew a key about to end.

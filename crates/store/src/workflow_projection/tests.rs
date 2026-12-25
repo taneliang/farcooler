@@ -442,7 +442,7 @@ fn a_run_stopped_for_a_person_says_why_who_decides_and_the_choices() {
     let line = line.expect("a failed run carries a wait line");
     assert_eq!(asked, 1);
     assert_eq!(line.decider, "owner");
-    assert_eq!(line.options, ["Retry", "Send back", "Decline"]);
+    assert_eq!(line.options, ["Retry", "Decline"], "nothing is built yet, so there is nothing to send back");
     assert!(line.reason.starts_with("The run failed at stage-0 and did not land: The operation failed"), "{}", line.reason);
     // A command that leaves the stop as it was asks nothing again.
     let state = b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
@@ -454,15 +454,16 @@ fn a_run_stopped_for_a_person_says_why_who_decides_and_the_choices() {
     assert_eq!(open_line(&b).0, 1, "one stop, one question");
 }
 
-/// A run at one stop, answered, then `next` takes it straight to another: the card never leaves Needs Decision,
+/// A run at one stop, then `next` takes it straight to another: the card never leaves Needs Decision,
 /// so only the new question says it is the person's again, and open boards must hear of it (ov-2039).
 fn told_when_it_stops_again(b: &Board, next: impl FnOnce(&Item) -> (Grant, Command), phase: Phase) {
     use std::sync::{Arc, Mutex};
     let state = || b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
     let answered = || b.store.board_summary(b.ws).unwrap().1.iter().find(|r| r.id == b.task.id).unwrap().answered;
     assert_eq!(seen(b), ("needs_decision".into(), Some("needs_you".into())));
+    // Words are not what a stop waits for (ov-2171): only the run moving ends it.
     b.store.add_note(b.task.id, crate::models::NoteKind::Answer, Actor::User, "Go on.", serde_json::json!({})).unwrap();
-    assert!(answered());
+    assert!(!answered());
     let told: Arc<Mutex<Vec<crate::BoardMove>>> = Default::default();
     let sink = told.clone();
     b.store.set_workflow_board_listener(Some(Arc::new(move |m| sink.lock().unwrap().extend_from_slice(m))));

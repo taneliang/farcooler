@@ -240,8 +240,12 @@ fn review_body(files: Option<u32>) -> String {
 
 /// A decision's options as its buttons carry them: from the QUESTION note's
 /// `extra.options`, each on one line, none longer than `OPTION_WIDTH`, the
-/// first `OPTIONS`.
+/// first `OPTIONS`. An engine's stop carries none: its answer runs the engine,
+/// and is for the commit Needs you shows (ov-2171).
 fn options_of(question: &TaskNote) -> Vec<String> {
+    if farcooler_store::wait_line::stop_of(question).is_some() {
+        return Vec::new();
+    }
     question.extra["options"]
         .as_array()
         .map(|all| {

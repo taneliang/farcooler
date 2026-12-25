@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 
 import { narrowPage } from '@farcooler/glacier-core/select/layout'
+import { notTakenIn } from '@farcooler/glacier-core/select/needs'
 import { originOf } from '../../runner/choice'
 import { AboveKeyboard } from '../../screens/above-keyboard'
 import { Connected } from '../../screens/Connection'
@@ -12,7 +13,7 @@ export const ticketScreen = ({ loaded: { words, ticketWords, rules }, connection
     {({ navigation, route: { key, params } }) => <AboveKeyboard><Connected topic={`ticket:${params.id}`}><TicketScreen key={params.id} ticket={params.id} tab={params.tab ?? null} agent={params.agent ?? null}
       onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })}
       onKey={title => navigation.setOptions({ title })} words={ticketWords} thread={words.thread} rules={rules} runner={pages} runnerName={source ? originOf(source.address) ?? source.address : 'the stand-in runner'}
-      narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} notTaken={words.needs.refused} onAsks={asking => question.say(key, { asking })} onPrimary={primary => question.say(key, { primary })}
+      narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} notTaken={notTakenIn(words.needs)} onAsks={asking => question.say(key, { asking })} onPrimary={primary => question.say(key, { primary })}
       onReply={need => { replyTo(need.id); go('Needs') }} /></Connected></AboveKeyboard>}
   </Stack.Screen>
 )

@@ -683,6 +683,13 @@ pub fn note_from(svc: &Service, watcher: &Watcher, req: &pb::TaskNoteAppend, sea
     if req.body.trim().is_empty() {
         return Err(DomainError::InvalidArgument { what: "body" });
     }
+    // The code on a run's own button is the engine's to offer (ov-2171): on another's question it would have the
+    // person decide the run without being told so.
+    if kind == NoteKind::Question && extra["options"].as_array().into_iter().flatten().filter_map(|o| o.as_str())
+        .any(|o| farcooler_store::wait_line::Answer::read(o).is_some_and(|a| a.is_coded()))
+    {
+        return Err(DomainError::InvalidArgument { what: "options" });
+    }
     // An answer's `rejected` is derived here, from the question it answers,
     // never taken from the caller (refused above).
     if kind == NoteKind::Answer

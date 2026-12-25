@@ -73,7 +73,7 @@ impl Admission {
     /// Whom the engine records and decides for. An orchestrator pane is `orchestrator`, whoever leads it;
     /// a member in person is `member:<handle>` (ov-1000), so one member's commands and receipts are never
     /// another's. Never read off the wire.
-    pub(in crate::workflow_runtime) fn principal(&self) -> String {
+    pub(crate) fn principal(&self) -> String {
         match (self.seat, &self.person) {
             (Seat::Agent(Some(_)), _) => "orchestrator".into(),
             (Seat::Person, Person::Member(handle)) => format!("member:{handle}"),
@@ -102,7 +102,7 @@ impl Admission {
     /// The decider names this caller holds, read from the store now (ov-1002): the owner holds `owner`, and
     /// `role:maintainer` as every Maintainer does; a member in person `member:<handle>`, and the role while they
     /// hold it; an orchestrator pane only `orchestrator`, whoever leads it.
-    pub(in crate::workflow_runtime) fn deciders(&self) -> Result<Vec<String>> {
+    pub(crate) fn deciders(&self) -> Result<Vec<String>> {
         let maintains = crate::people::maintains(&self.service.store, &self.person)?;
         let mut names = vec![self.principal()];
         if self.seat == Seat::Person && maintains { names.push(crate::workflow_deciders::MAINTAINER.into()); }
