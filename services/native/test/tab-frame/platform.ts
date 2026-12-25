@@ -24,7 +24,7 @@ function toStart(target: Element, over: HTMLElement[]): void {
   target.scrollTop = 0
   over.forEach(({ style }, i) => { style.cssText = was[i] })
 }
-/// A browser holds what is in view as what is over it grows (scroll anchoring). Neither system does, so the app has to (ov-2170).
+/// A browser holds what is in view as what is over it grows (scroll anchoring). Neither system is counted on to (ov-2170).
 document.head.appendChild(document.createElement('style')).textContent = '* { overflow-anchor: none !important }'
 const Observer = window.ResizeObserver
 window.ResizeObserver = class extends Observer {

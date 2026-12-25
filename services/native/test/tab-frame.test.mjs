@@ -75,17 +75,18 @@ const PLACES = { places: true, steps: [
   // Twice in a row, as another place taken on the way would show.
   { tap: 'bar-NeedsTab' }, { arrives: ['landings', 'board'] }, { tap: 'bar-LandingsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' },
 ] }
+/// On a tablet, docked: the pages alone, by the tabs at the side. The thread is always on show there.
+const TABLET_PLACES = { places: true, steps: [
+  { list: 'needs', to: 900 }, { tap: 'nav-Board' }, { list: 'board', to: 900 }, { tap: 'nav-Landings' }, { list: 'landings', to: 900 }, { arrives: ['needs', 'board'] },
+  { tap: 'nav-Needs' }, { arrives: ['landings', 'board'] }, { tap: 'nav-Board' }, { tap: 'nav-Landings' }, { ticket: WORKED }, { list: 'ticket', to: 300 }, { tap: 'nav-Needs' }, { arrives: true }, { tap: 'nav-Landings' }, { tap: 'nav-Board' },
+] }
 const PLACED = { android: { first: PHONE, ...PLACES }, ios: { first: IPHONE, ...PLACES } }
 /// The conversation, scrolled up past its questions, as scripts/parts-walk.mjs does on an emulator (ov-2170). On a phone the
-/// Board is what first asks for them, so 28 cards arrive as the thread is hidden, and more come while it is hidden and
-/// while it is read. Docked, the thread stays on show, and each question is a line beside Needs you and a card beside the Board.
+/// Board is what first asks for them, so 28 cards arrive as the thread is hidden, and more come while it is hidden. Two
+/// come while it is read, which move it, and from then on it comes back to where they left it.
 const asked = (to, away, back, needs) => [{ list: 'thread', to }, { tap: away }, { tap: back }, { tap: needs }, { asked: 2 }, { tap: back }, { asked: 2 }, { tap: away }, { asked: 1 }, { tap: back }]
-const UNDOCKED = { places: true, questions: true, steps: asked(1000, 'bar-BoardTab', 'bar-Orchestrator', 'bar-NeedsTab') }
-const DOCKED = (needs, board) => ({ places: true, questions: true, steps: [{ list: 'thread', to: 2000 }, { tap: board }, { asked: 2 }, { tap: needs }, { asked: 1 }, { tap: board }, { tap: needs }] })
-const QUESTIONED = {
-  android: [{ first: PHONE, ...UNDOCKED }, { first: TABLET, ...DOCKED('nav-Needs', 'nav-Board') }],
-  ios: [{ first: IPHONE, ...UNDOCKED }, { first: DUO, ...DOCKED('bar-NeedsTab', 'bar-BoardTab') }],
-}
+const QUESTIONS = { places: true, questions: true, steps: asked(1000, 'bar-BoardTab', 'bar-Orchestrator', 'bar-NeedsTab') }
+const QUESTIONED = { android: { first: PHONE, ...QUESTIONS }, ios: { first: IPHONE, ...QUESTIONS } }
 /// The Board being read, and the ticket at the top of it changes rank, then the next one there changes group. Then one that was being
 /// read changes group behind another tab.
 const moved = (first, under) => ({ first, places: true, steps: [{ tap: 'bar-BoardTab' }, { list: 'board', to: 900 }, { moves: 'rank', under }, { moves: 'group', under }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { moves: 'rank', under }, { tap: 'bar-NeedsTab' }, { moves: 'group', under }, { tap: 'bar-BoardTab' }] })
@@ -93,6 +94,15 @@ const moved = (first, under) => ({ first, places: true, steps: [{ tap: 'bar-Boar
 const HEADER = { android: 88, ios: 100 }, HEAD = { android: 64, ios: 44 }
 
 const MOVED = { android: moved(PHONE, HEADER.android), ios: moved(IPHONE, HEADER.ios) }
+
+/// The row that the top of the view cuts is pressed, which opens it, and pressed again: a landing, then one of Needs you, whose
+/// open one far over it closes. Then the thread, with a message cut there, and each message is written on behind another tab (ov-2170).
+const opened = (first, under) => ({ first, places: true, questions: true, steps: [
+  { tap: 'bar-LandingsTab' }, { list: 'landings', to: 325 }, { press: 'landings', under }, { press: 'landings', under },
+  { tap: 'bar-NeedsTab' }, { list: 'needs', to: 600 }, { press: 'needs', under },
+  { tap: 'bar-Orchestrator' }, { list: 'thread', to: 5960 }, { tap: 'bar-MoreTab' }, { grows: true }, { tap: 'bar-Orchestrator' },
+] })
+const OPENED = { android: opened(PHONE, HEADER.android), ios: opened(IPHONE, HEADER.ios) }
 
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 test('the tabs around the orchestrator, turned and tapped, on each system\'s rules', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
@@ -112,14 +122,16 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   // Side by side, each in a browser of its own.
   const [android, ios, askedAndroid, askedIos, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
-    seenOn('android', QUESTIONED.android), seenOn('ios', QUESTIONED.ios),
-    seenOn('ios', [PLACED.ios, MOVED.ios]), seenOn('android', [PLACED.android, MOVED.android]),
+    seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }]), seenOn('ios', [QUESTIONED.ios]),
+    seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
-  const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, runs]) => runs.map((run, i) => [`${os}, ${QUESTIONED[os][i].first.width} wide`, QUESTIONED[os][i].steps, run]))
+  const questioned = [['android', askedAndroid], ['ios', askedIos]].map(([os, [run]]) => [os, QUESTIONED[os].steps, run])
   for (const [what, steps, run] of questioned) run.forEach(({ died, tab, made, said }, n) => t.diagnostic(`${what}, after ${n ? JSON.stringify(steps[n - 1]) : 'the first draw'}: ${died ?? tab}, made ${made}, ${JSON.stringify(said)}`))
   for (const each of questioned) conversation(...each)
-  for (const [i, os] of ['ios', 'android'].entries()) places(t, os, placed[i][0])
+  for (const [i, os] of ['ios', 'android'].entries()) places(t, os, placed[i][0], PLACES.steps, PLACES_SEEN)
+  places(t, 'a tablet', askedAndroid[1], TABLET_PLACES.steps, [[7, 'needs'], [9, 'board'], [10, 'landings'], [15, 'ticket'], [16, 'board']])
   for (const [i, os] of ['ios', 'android'].entries()) stays(t, os, placed[i][1])
+  for (const [i, os] of ['ios', 'android'].entries()) opens(t, os, placed[i][2])
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -227,10 +239,10 @@ function check(t, os, all, runs, tabs, then) {
 }
 
 /// Each list is where it was scrolled to whenever its tab shows again, whatever was written meanwhile.
-function places(t, os, run) {
+function places(t, os, run, steps, seen) {
   const left = {}
   run.forEach(({ died, tab, made, lists }, n) => {
-    const step = PLACES.steps[n - 1]
+    const step = steps[n - 1]
     const said = `${os}, places, after ${n ? JSON.stringify(step) : 'the first draw'}: ${tab}, ${JSON.stringify(lists)}`
     t.diagnostic(said)
     assert.deepEqual([died, made], [null, 1], said)
@@ -240,12 +252,12 @@ function places(t, os, run) {
     }
     for (const [name, line] of Object.entries(lists)) if (left[name]) assert.equal(line, left[name], said)
   })
-  assert.deepEqual(Object.keys(left), ['thread', 'needs', 'board', 'landings', 'ticket'])
-  // Each was seen again after it was left.
-  const seen = [[3, 'thread'], [11, 'thread'], [12, 'needs'], [13, 'board'], [14, 'landings'], [19, 'ticket'], [20, 'board'], [21, 'thread'],
-    [23, 'needs'], [24, 'board'], [25, 'ticket'], [26, 'landings'], [27, 'needs'], [29, 'landings'], [30, 'board'], [31, 'needs']]
+  assert.deepEqual(Object.keys(left).filter(name => name !== 'thread'), ['needs', 'board', 'landings', 'ticket'])
   for (const [n, name] of seen) assert.equal(run[n].lists[name], left[name], `${os}, after step ${n}`)
 }
+/// Where each was seen again after it was left.
+const PLACES_SEEN = [[3, 'thread'], [11, 'thread'], [12, 'needs'], [13, 'board'], [14, 'landings'], [19, 'ticket'], [20, 'board'], [21, 'thread'],
+    [23, 'needs'], [24, 'board'], [25, 'ticket'], [26, 'landings'], [27, 'needs'], [29, 'landings'], [30, 'board'], [31, 'needs']]
 
 /// The Board stays at its offset as the ticket being read moves: the tickets round it are still there, and it isn't followed.
 function stays(t, os, run) {
@@ -261,13 +273,31 @@ function stays(t, os, run) {
   assert.ok(was > 0 && new Set(run.map(({ reading }) => reading)).size > 3, `${os}: it scrolled, and one ticket after another moved`)
 }
 
-/// Every line of the conversation is where it was, whatever its questions did under it.
+/// A row that opens doesn't scroll its list, and one that grew behind another tab did so under what was read of it.
+function opens(t, os, run) {
+  run.forEach(({ died, made, tab, pressed, said }, n) => {
+    t.diagnostic(`${os}, opened, after ${n ? JSON.stringify(OPENED[os].steps[n - 1]) : 'the first draw'}: ${tab}, ${JSON.stringify(pressed)}, ${JSON.stringify(said)}`)
+    assert.deepEqual([died, made], [null, 1])
+  })
+  const landing = [run[3].pressed, run[4].pressed]
+  assert.ok(landing[0].tall > 200 && landing[1].tall < 60, `${os}: a landing opened, and closed`)
+  for (const { offset, from, titleAt } of landing) assert.deepEqual([offset, titleAt], [325, from], `${os}: a landing opens and closes where it is`)
+  const need = run[7].pressed
+  assert.ok(need.tall > 200 && need.offset === 600, `${os}: an item opens and the list isn't scrolled: ${JSON.stringify(need)}`)
+  const [was, now] = [run[9].said.lines, run[12].said.lines]
+  assert.ok(Number(was[0].split(' @ ')[1]) < HEADER[os], `${os}: a message is cut by the top of the view: ${was[0]}`)
+  assert.deepEqual([now[0], /one more paragraph/.test(now[1])], [was[0], true], `${os}: a message grows at its end, and what was read of it stays`)
+}
+
+/// Every line of the conversation is where it was, whatever its questions did under it while another tab showed.
 function conversation(what, steps, run) {
-  const was = run[1].said.lines
+  let was = run[1].said.lines
   assert.ok(was.length > 3 && was.every(line => !line.includes('Approve')), `${what}: the conversation, and no question: ${was.join('\n')}`)
   assert.notDeepEqual(was, run[0].said.lines, `${what}: it scrolled`)
   run.slice(1).forEach(({ died, made, said }, n) => {
     assert.deepEqual([died, made], [null, 1], what)
+    // Nothing holds it while it is read: it is where they put it that it comes back to.
+    if (said && steps[n].asked) was = said.lines
     if (said) assert.deepEqual(said.lines, was, `${what}, after ${JSON.stringify(steps[n])}`)
   })
   assert.ok(run.at(-1).said.questions > 28, `${what}: the questions are there: ${run.at(-1).said.questions}`)

@@ -6,7 +6,7 @@ Native run 51714338837 on d4eeffb2b was red on Android's phone and tablet: "back
 
 - **The phone's was a real fault, from ov-2169.** iPhone had it too, by the same code. Fixed.
 - **The tablet's was mostly the check.** Its conversation hadn't moved by a pixel. The questions in view under it had changed from a line to a card, as they should beside the Board.
-- **A docked conversation could still move**, in code older than ov-2169. Fixed as well.
+- **A list on show isn't held**, as before. That is a ticket of its own, below.
 - **Not run on an emulator, a phone or a Simulator.** The next Native run is the proof.
 
 ## The cause on a phone
@@ -31,19 +31,28 @@ The check compares all the text, so it would fail wherever the list was.
 
 **Not explained:** the ticket says the tablet passed on e333accf6. That run's log wasn't available here. By the code, those questions changed there too.
 
-Beside this, a docked list is never hidden, so nothing in our code held it as its questions grew. In the browser the conversation moved there, on e333accf6 and d4eeffb2b alike.
-
 ## What changed
 
 - **`kept-list.tsx`**: the place is where the person left the list, and isn't read again as it hides.
-- **It is also held on show**, when a row before the one being read comes, goes or changes height. Not under a finger, and not at the list's start, where what is new is seen.
-- **A row being read that itself moves isn't followed.** A ticket that changes group or rank took the whole Board with it in this change's first version, from 900 to 2990 on an Android phone.
-  Now the list stays with the rows round it that are still in place, on show and on a return. A row that has gone is treated the same way, so the list doesn't scroll at all.
-- **After a return it is held until 0.6 s after the last new row is laid out**, not 0.6 s after the return. A slow phone makes 28 cards a few at a time.
-- **`tab-frame.test.mjs`**: the stand-in makes a tab's page when it is first shown, and doesn't hold a list still by itself, as a browser does. New runs on an Android phone and tablet, an iPhone
-  and an iPhone Duo have 28 questions, with more arriving while the conversation is hidden and while it is read. Every line has to stay where it was.
-  On an Android phone and an iPhone, the Board's ticket at the top of the view also changes rank and group, on show and behind another tab, and the Board has to stay at its offset.
+- **As the page shows again the list is put back by its row, then let go** 0.6 s after the last new row is laid out, not 0.6 s after the return. A slow phone makes 28 cards a few at a time.
+- **On show nothing holds it**, as on 26702b49c. Rows that change there move another row to the top of the view, so the place is read again once they are laid out, and a return goes to that one.
+- **A row that grew or closed behind another tab did so under its title.** The distance from the row's top is kept, and the share of the row only where it wraps to a new width. In a thread too, whose rows count from their foot.
+- **A row that itself moved isn't followed.** A ticket that changes group behind another tab doesn't take the Board with it: the list comes back to the rows round it that are still in place.
+- **`tab-frame.test.mjs`**: the stand-in makes a tab's page when it is first shown, and doesn't hold a list still by itself, as a browser does. It now has:
+  - 28 questions on an Android phone and an iPhone, with more while the conversation is hidden and while it is read. With 26702b49c's two list files Android's comes back in its questions.
+  - Needs you, the Board, Landings and a ticket on an Android tablet, as on the phones, with rows arriving meanwhile.
+  - From the reviews: the Board's top ticket changing rank and group, on show and behind another tab, and a landing opened where the top of the view cuts it. The offset stays.
+  - A thread's messages written on behind another tab, one of them cut by the top of the view.
 - **`parts-walk.mjs`** scrolls on until no question is in view, then compares every line exactly, as before. It fails if it can't get past them.
+
+## A ticket of its own: a list that is being read
+
+This change held a list on show too, until the manager took that out. Without it, as before ov-2170:
+
+- Rows that arrive or grow over the row being read move it. In the browser, docked, the conversation moves as its questions turn from lines to cards beside the Board. On the emulator's tablet it didn't, and why isn't known.
+- In Needs you, opening an item closes the one open before it. When that one is above, the item just pressed moves up by what closed: 164 px in the test, which takes its title off the screen.
+
+Whoever holds it has to leave the list alone when the row being read moves or opens. The first two tries here didn't, and the tests above now say so.
 
 ## What to look for in the next Native run
 

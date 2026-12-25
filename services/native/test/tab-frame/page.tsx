@@ -19,7 +19,7 @@ import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-a
 import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 import { GlacierContext, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { appLayoutOf, edgesOf, systemEdgesOf, type Insets } from '@farcooler/glacier-core/select/layout'
-import { ORCHESTRATOR, WORKSPACE } from '../../src/fixture'
+import { ORCHESTRATOR, orchestratorThread, WORKSPACE } from '../../src/fixture'
 import { readRules } from '../../src/core/terminal-rules'
 import { BUILDER, ticketPages } from '../../src/fixture-ticket'
 import { nativeGlacier } from '../../src/glacier'
@@ -41,7 +41,7 @@ import { terminalRunner } from './embedded'
 
 interface Size { width: number; height: number; insets: Insets }
 /// `link`: a ticket opened before anything the turn put off has run, as a link opens one.
-type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number }
+type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
 
 const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
@@ -55,7 +55,8 @@ const need = (i: number): object => ({
   counted: true, glyph: 'ask', answers: [],
 })
 const boardTicket = (i: number): object => ({ id: `b${i}`, v: 1, key: `ov-${i}`, title: `Ticket ${i}`, group: 'todo', since: 1, rank: i, workspace: WORKSPACE, glyph: 'todo', detail: 'To Do' })
-const landing = (i: number): object => ({ id: `l${i}`, v: 1, workspace: WORKSPACE, group: 'day', groupTitle: 'Today', groupOrder: 1, rank: i, glyph: 'done', detail: 'Landed', key: `ov-${i}`, title: `Landing ${i}`, since: 1, commits: [] })
+const landing = (i: number): object => ({ id: `l${i}`, v: 1, workspace: WORKSPACE, group: 'day', groupTitle: 'Today', groupOrder: 1, rank: i, glyph: 'done', detail: 'Landed', key: `ov-${i}`, title: `Landing ${i}`, since: 1, note: 'Why it took a while',
+  commits: [0, 1, 2].map(n => ({ task: `t-${i}-${n}`, key: `ov-${i}${n}`, title: `Commit ${n}`, sha: 'abc1234' })) })
 const PLACES = {
   needs: JSON.stringify({ changes: { need: { put: many(need) } } }),
   board: JSON.stringify({ changes: { group: { put: [{ id: 'todo', v: 1, title: 'To Do', tab: 'active', tabTitle: 'Active', order: 0 }, { id: 'doing', v: 1, title: 'Doing', tab: 'active', tabTitle: 'Active', order: 1 }] }, ticket: { put: many(boardTicket) } } }),
@@ -91,6 +92,12 @@ const above = (names: ListName[]): void => {
 /// The ticket being read goes to the end of its group, or to the group after it (ov-2170).
 const move = (i: number, to: 'rank' | 'group'): void =>
   runner.push({ kind: 'board', workspace: WORKSPACE }, { ticket: { put: [{ ...boardTicket(i), v: 2, ...(to === 'rank' ? { rank: 100 + i } : { group: 'doing' }) }] } } as Changes)
+
+/// What the orchestrator wrote grows at its end, every message of it, the one at the top of the view too.
+const grow = (): void => {
+  const wrote = (orchestratorThread() as { kind: string; text: string }[]).filter(({ kind }) => kind === 'prose')
+  runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: wrote.map(row => ({ ...row, v: 2, text: `${row.text}\n\nAnd one more paragraph.\n\nAnd another.` })) } } as Changes)
+}
 
 const thread = { openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
 
@@ -247,6 +254,24 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     const row = [...listOf('board')!.firstElementChild!.children].find(each => { const { top, bottom } = each.getBoundingClientRect(); return top <= under && bottom > under && text(each) })
     return Number(text(row!)!.slice('Ticket '.length))
   }
+  /// The row that was pressed last: how tall it is, where its title is and was before the press, and its list's offset.
+  let pressed: { list: ListName; title: string; from: number } | null = null
+  const rowOf = (list: Element, title: string): HTMLElement | undefined => [...list.firstElementChild!.children].find(row => [...row.querySelectorAll('[dir="auto"]')].some(each => each.textContent === title)) as HTMLElement | undefined
+  const titleAt = (row: Element, title: string): number => Math.round([...row.querySelectorAll('[dir="auto"]')].find(each => each.textContent === title)!.getBoundingClientRect().top)
+  const pressedAt = (): object | null => {
+    const list = pressed && listOf(pressed.list), row = list && rowOf(list, pressed!.title)
+    if (!row) return null
+    return { title: pressed!.title, tall: Math.round(row.getBoundingClientRect().height), from: pressed!.from, titleAt: titleAt(row, pressed!.title), offset: Math.round(list!.scrollTop) }
+  }
+  /// Presses the row that the top of the view cuts, or that a header over the list does.
+  const press = (name: ListName, header: number): void => {
+    const list = listOf(name)!
+    const under = Math.max(header, list.getBoundingClientRect().top)
+    const row = [...list.firstElementChild!.children].find(each => { const { top, bottom } = each.getBoundingClientRect(); return top < under && bottom > under })!
+    const title = [...row.querySelectorAll('[dir="auto"]')].map(each => each.textContent!).find(text => /^(Need|Landing) \d+$/.test(text))!
+    pressed = { list: name, title, from: titleAt(row, title) }
+    row.querySelector<HTMLElement>('[role="button"]')!.click()
+  }
   /// Each list on show: the row at the top of its view, under a group's head that stays there, and how far it is from the top.
   const lists = (): object => Object.fromEntries((Object.keys(LISTS) as ListName[]).flatMap(name => {
     const list = listOf(name)
@@ -272,7 +297,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     tab: ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
     terminal: { ...embedded.terminal }, drew, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
-    ...(places && { lists: lists(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }),
+    ...(places && { lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
     header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility()).map(each => each.textContent),
@@ -300,6 +325,8 @@ async function run({ first, steps, asks = false, places = false, questions = fal
       if (listOf('board')) reading = readingAt(step.under)
       move(reading, step.moves)
     }
+    else if ('press' in step) press(step.press, step.under)
+    else if ('grows' in step) grow()
     else if ('pick' in step) {
       ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
       // iOS opens what was picked once the menu has faded out, and there is nothing on the screen between them.

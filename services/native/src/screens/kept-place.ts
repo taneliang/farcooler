@@ -69,6 +69,20 @@ function markOf({ lines }: Rows, { line, lines: were }: Place): { line: string; 
   return others.length ? { line: others.at(-1)!, end: true } : null
 }
 
+/// How a row was drawn: its height, at the width its words had.
+export interface Drawn { width: number; height: number }
+
+/// `place` as its own row is laid out again, `was` to `is`. A row that opens, closes or is written in at the width it had
+/// does so under its title, so what is read in it stays as far from its top as it was. At a new width its words wrap anew, and
+/// the place is as far through them. In an `inverted` list a place counts from the row's foot, and its top is the far edge.
+/// Not for a row that is stood for by another: its height says nothing of where the place is.
+export function resized(rows: Rows, place: Place, was: Drawn | undefined, is: Drawn, inverted: boolean): Place {
+  if (!is.height || !markOf(rows, place)?.own) return place
+  const into = !was?.height || Math.abs(was.width - is.width) > 1 ? place.through * is.height
+    : inverted ? Math.max(0, is.height - (was.height - place.into)) : Math.min(is.height, place.into)
+  return { ...place, into, through: into / is.height }
+}
+
 /// Whether every row before `place` has been drawn, so where it is now is known and no guess.
 export function drawnTo(rows: Rows, place: Place): boolean {
   const mark = markOf(rows, place)

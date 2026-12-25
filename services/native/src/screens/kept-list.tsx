@@ -2,14 +2,14 @@
 /// and test/kept-list.test.mjs fails for one that isn't, so a new list can't miss it.
 ///
 /// - Behind another tab, or under a page opened over it, a list may lose its place (ov-2168), and rows arrive meanwhile. As it
-///   shows again it is put back by its row, so what arrived doesn't move what was being read.
-/// - The same on show, once a row before the one being read comes, goes or changes its height: neither system holds the list
-///   still then. Docked, every question in the orchestrator's thread is a line beside Needs you and a card beside the Board.
-/// - A row being read that itself moves, as a ticket that changes group, isn't followed there: the list stays with the rows
-///   round it that are still in place, on show and on a return.
-/// - The place is where the person left the list, and is never read again from its offset as it hides (ov-2170). An offset
-///   means something only among rows that are laid out, and React Native lays out none in a hidden list. The first visit to
-///   the Board brings the questions as the thread hides: among those, the same offset was the middle of the questions.
+///   shows again it is put back by its row, until the last of what arrived is laid out, and then let go.
+/// - A row that was being read and has grown or closed meanwhile did so under its title. One that itself moved, as a ticket
+///   that changes group, isn't followed: the list comes back to the rows round it that are still in place.
+/// - A list on show is not held: rows that come or grow over the one being read move it, as each system has it. The place is
+///   then read again from the offset, once they are laid out.
+/// - It is never read as the list hides (ov-2170). An offset means something only among rows that are laid out, and React
+///   Native lays out none in a hidden list. The first visit to the Board brings the questions as the thread hides: among
+///   those, the same offset was the middle of the questions.
 /// - The same while the rows wrap to a new width, as the window turns (ov-1981).
 /// - At rest, at its start, there is nothing to hold: what arrives there is seen.
 ///
@@ -21,7 +21,7 @@ import { FlatList, View, type FlatListProps, type LayoutChangeEvent, type Native
 
 import { PaneShows } from '../shared/Frame'
 import { useCovered } from './header'
-import { drawnTo, edgeOf, placeAt, type Place, type Rows } from './kept-place'
+import { drawnTo, edgeOf, placeAt, resized, type Drawn, type Place, type Rows } from './kept-place'
 import { useOnShow } from './on-show'
 
 /// How long after a turn or a return the rows go on being laid out.
@@ -47,19 +47,19 @@ export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'key
   onRow?(line: string, place: { y: number; height: number }): void
 }
 
-export function KeptList({ ref, lines, row, before = 0, tops, onRow, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
+export function KeptList({ ref, lines, row, before = 0, tops, onRow, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
   const list = useRef<FlatList<string>>(null)
-  const heights = useRef(new Map<string, number>()).current
+  const drawn = useRef(new Map<string, Drawn>()).current
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
-  const now = useRef({ rows: null as unknown as Rows, covered: 0, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, place: null as Place | null, edge: null as number | null, moving: false, past: 0, holding: null as ReturnType<typeof setTimeout> | null, onRow })
+  const now = useRef({ rows: null as unknown as Rows, covered: 0, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, onRow })
   const covered = useCovered()
   const at = now.current
   at.covered = covered
   at.inverted = !!rest.inverted
   at.onRow = onRow
   const known = useMemo(() => tops && new Map(lines.map((line, i) => [line, tops[i + 1] - tops[i]])), [lines, tops])
-  at.rows = { lines, before, height: line => (known ?? heights).get(line) }
+  at.rows = { lines, before, height: line => known ? known.get(line) : drawn.get(line)?.height }
 
   /// The place at an offset: the row at the top of the view, below what covers it. An inverted list's top is its far edge.
   const take = useCallback((offset: number) => {
@@ -67,13 +67,11 @@ export function KeptList({ ref, lines, row, before = 0, tops, onRow, onScroll, o
     at.past = Math.max(0, offset - (at.total - at.height))
     const resting = at.inverted ? offset <= 2 : offset <= 2 - at.covered
     at.place = resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.rows.before : offset + at.covered)
-    at.edge = at.place && edgeOf(at.rows, at.place)
   }, [at])
   const settle = useCallback(() => {
     if (!at.holding || !at.place) return
     const edge = edgeOf(at.rows, at.place)
     if (edge === null) return
-    at.edge = edge
     const first = at.inverted ? 0 : -at.covered
     // No further past the end than it was, once rows have gone from it.
     const last = at.total ? Math.max(first, at.total - at.height + at.past) : Infinity
@@ -94,28 +92,20 @@ export function KeptList({ ref, lines, row, before = 0, tops, onRow, onScroll, o
     }, SETTLE_MS)
     settle()
   }, [at, release, settle])
-  /// Holds the place where rows before it moved it, once they are laid out. Not under a finger, whose place is the next one.
-  const follow = useCallback(() => {
-    if (!at.place || at.holding || at.moving || at.away || at.hidden || !drawnTo(at.rows, at.place)) return
-    const edge = edgeOf(at.rows, at.place)
-    // None of the rows it was among is left: these are others.
-    if (edge === null) { if (at.offset !== null) take(at.offset) }
-    else if (at.edge === null || Math.abs(edge - at.edge) > 0.5) hold()
-  }, [at, hold, take])
+  /// The place again, where rows that changed on show have moved another one there, once those before it are laid out.
+  const again = useCallback(() => {
+    if (at.place && at.offset !== null && !at.holding && !at.away && !at.hidden && drawnTo(at.rows, at.place)) take(at.offset)
+  }, [at, take])
   // Before it is drawn. Where it scrolls as it goes, meanwhile and as it comes is the system's doing and not the person's.
   useLayoutEffect(() => {
     if (shown && at.away && at.place) hold()
-    if (!shown && !at.away) {
-      release()
-      at.moving = false
-    }
+    if (!shown) release()
     at.away = !shown
   }, [at, shown, hold, release])
-  useLayoutEffect(follow, [follow, lines, known, before])
+  useLayoutEffect(again, [again, lines, known, before])
   useImperativeHandle(ref, () => ({
     goTo: offset => {
       release()
-      at.moving = false
       take(offset)
       list.current?.scrollToOffset({ offset, animated: false })
     },
@@ -132,6 +122,7 @@ export function KeptList({ ref, lines, row, before = 0, tops, onRow, onScroll, o
     if (!width || !height) at.hidden = true
     else {
       const turned = at.hidden || (at.width !== 0 && (width !== at.width || height !== at.height))
+      if (width !== at.width) at.wrap = null
       Object.assign(at, { width, height, hidden: false })
       if (turned && at.place && !at.away) hold()
     }
@@ -142,13 +133,17 @@ export function KeptList({ ref, lines, row, before = 0, tops, onRow, onScroll, o
     return <View {...box} onLayout={event => {
       const { y, width, height } = event.nativeEvent.layout
       // A row that draws nothing has a width. One with none is in a browser's hidden list.
-      if (width && heights.get(item) !== height) {
-        const first = !heights.has(item)
-        heights.set(item, height)
+      const was = drawn.get(item)
+      if (width && (was?.height !== height || was.width !== width)) {
+        const first = !was
+        if (at.place?.line === item) at.place = resized(at.rows, at.place, was, { width, height }, at.inverted)
+        drawn.set(item, { width, height })
         // Rows go on being made for a while after a return, a few at a time: the place is held until the last of them.
         if (at.holding && first) hold()
         else settle()
-        follow()
+        // Rows of another width are a turn under way, which the list hears of after them: the place is still the one before it.
+        at.wrap ??= width
+        if (Math.abs(width - at.wrap) <= 1) again()
       }
       at.onRow?.(item, { y, height })
       heard?.(event)
@@ -161,12 +156,11 @@ export function KeptList({ ref, lines, row, before = 0, tops, onRow, onScroll, o
       // iOS takes a place above the first row, where a list rests under the header, only with this.
       scrollToOverflowEnabled={!rest.inverted}
       onLayout={laidOut} onContentSizeChange={(wide, tall) => { at.total = tall; settle(); onContentSizeChange?.(wide, tall) }}
-      onScrollBeginDrag={event => { release(); at.moving = true; onScrollBeginDrag?.(event) }}
+      onScrollBeginDrag={event => { release(); onScrollBeginDrag?.(event) }}
       onScroll={event => { scrolled(event); onScroll?.(event) }}
       // Where it stopped, which a list that asks for fewer scrolls isn't sure to hear.
-      onScrollEndDrag={event => { at.moving = false; scrolled(event); onScrollEndDrag?.(event) }}
-      onMomentumScrollBegin={event => { at.moving = true; onMomentumScrollBegin?.(event) }}
-      onMomentumScrollEnd={event => { at.moving = false; scrolled(event); onMomentumScrollEnd?.(event) }} />
+      onScrollEndDrag={event => { scrolled(event); onScrollEndDrag?.(event) }}
+      onMomentumScrollEnd={event => { scrolled(event); onMomentumScrollEnd?.(event) }} />
   )
 }
 

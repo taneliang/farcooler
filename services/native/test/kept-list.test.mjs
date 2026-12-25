@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import ts from 'typescript'
 
-import { drawnTo, edgeOf, placeAt } from '../src/screens/kept-place.ts'
+import { drawnTo, edgeOf, placeAt, resized } from '../src/screens/kept-place.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
@@ -112,6 +112,34 @@ test('a row that itself moved isn\'t followed: the rows round it that stayed say
   assert.equal(at(['f', 'a', 'b', 'c', 'd', 'e']), 160, 'the last one went before it')
   // Where it went needn't be laid out for the place to be known.
   assert.equal(drawnTo(rows(['a', 'b', 'd', 'e', 'f', 'c'], { a: 50, b: 50 }), place), true)
+})
+
+test('a row being read that opens, closes or grows stays under its title, and one that wraps to a new width stays at its line', () => {
+  const lines = ['a', 'b', 'c'], closed = { width: 400, height: 50 }, open = { width: 400, height: 200 }
+  const at = (height, place) => edgeOf(rows(lines, { a: 50, b: height, c: 50 }), place)
+  const all = rows(lines, { a: 50, b: 50, c: 50 })
+  const place = placeAt(all, 80)
+  const opened = resized(all, place, closed, open, false)
+  assert.equal(at(200, opened), 80, 'opened: the list does not scroll')
+  assert.equal(at(50, resized(all, opened, open, closed, false)), 80, 'and closed')
+  // Read further down, it closes to its foot, and no further.
+  const deep = placeAt(rows(lines, { a: 50, b: 200, c: 50 }), 200)
+  assert.equal(at(50, resized(all, deep, open, closed, false)), 100)
+  // Turned while it is open, the same share of it is over the edge, there and back, and after that it closes as before.
+  const turned = resized(all, opened, open, { width: 800, height: 100 }, false)
+  assert.equal(at(100, turned), 65)
+  assert.equal(at(50, resized(all, turned, { width: 800, height: 100 }, { width: 800, height: 50 }, false)), 65)
+  assert.equal(at(200, resized(all, turned, { width: 800, height: 100 }, open, false)), 80)
+  // In a thread a row counts from its foot: written on by 150 there, its line at the top of the view is that much further up.
+  assert.equal(at(200, resized(all, place, closed, open, true)), 230)
+  assert.equal(at(100, resized(all, place, closed, { width: 200, height: 100 }, true)), 110, 'and at a new width, its share')
+  // One that draws nothing for a moment has its place again after it.
+  const none = resized(all, place, closed, { width: 400, height: 0 }, false)
+  assert.equal(at(50, resized(all, none, { width: 400, height: 0 }, closed, false)), 80)
+  // One that went elsewhere in the list says nothing of the place, however tall it gets.
+  const went = rows(['a', 'c', 'b'], { a: 50, b: 50, c: 50 })
+  const three = placeAt(rows(['a', 'b', 'c', 'd'], { a: 50, b: 50, c: 50, d: 50 }), 80)
+  assert.equal(resized({ ...went, lines: ['a', 'c', 'd', 'b'] }, three, closed, { width: 400, height: 10 }, false), three)
 })
 
 test('a place is known once every row before it is drawn, also one that draws nothing', () => {
