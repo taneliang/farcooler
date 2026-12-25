@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ICONS } from '../shared/icons'
-import { ChoiceMenu, type Choice, type MenuProps } from './choices'
+import { ChoiceMenu, split, type Choice, type MenuProps } from './choices'
 import { SystemPart } from './system-part'
 
 export type { Choice, MenuProps } from './choices'
@@ -20,10 +20,11 @@ export function Menu(props: MenuProps): ReactNode {
 }
 
 function Own({ name, id, entries, onSelect, disabled, style, children }: MenuProps): ReactNode {
+  const { place, box } = split(style)
   // SwiftUI's button says the name; what is drawn in it says nothing of its own.
-  const drawn = <RNHostView matchContents boundedByHost><View style={[style, disabled && styles.off]} accessible={false} accessibilityElementsHidden>{children}</View></RNHostView>
+  const drawn = <RNHostView matchContents boundedByHost><View style={[box, disabled && styles.off]} accessible={false} accessibilityElementsHidden>{children}</View></RNHostView>
   return (
-    <Host style={styles.host} ignoreSafeArea="all">
+    <Host style={place} ignoreSafeArea="all">
       <SwiftMenu label={drawn} modifiers={[menuOrder('fixed'), accessibilityLabel(name), ...(id ? [accessibilityIdentifier(id)] : []), ...(disabled ? [off(true)] : [])]}>
         {entries.map(entry => <Item key={entry.id} entry={entry} onSelect={onSelect} />)}
       </SwiftMenu>
@@ -40,8 +41,4 @@ function Item({ entry, onSelect }: { entry: Choice; onSelect(id: string): void }
   return <Button label={entry.label} systemImage={systemImage} role={entry.danger ? 'destructive' : undefined} onPress={press} modifiers={modifiers} />
 }
 
-const styles = StyleSheet.create({
-  // As wide as its words, and no wider than its place.
-  host: { flexShrink: 1, alignSelf: 'flex-start', maxWidth: '100%' },
-  off: { opacity: 0.45 },
-})
+const styles = StyleSheet.create({ off: { opacity: 0.45 } })

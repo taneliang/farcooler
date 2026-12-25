@@ -38,7 +38,8 @@ const theme = new Proxy({ touch: 44, type: new Proxy({}, { get: () => ({ fontSiz
 const hooks = (state = value => value) => ({
   useState: first => [state(typeof first === 'function' ? first() : first), () => {}], useRef: current => ({ current }), useEffect: run => { run() }, useLayoutEffect: run => { run() },
 })
-const NATIVE = { View: 'View', Pressable: 'Pressable', TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator', StyleSheet: { create: styles => styles }, useWindowDimensions: () => ({ fontScale: 1 }) }
+const flatten = style => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
+const NATIVE = { View: 'View', Pressable: 'Pressable', TextInput: 'TextInput', ActivityIndicator: 'ActivityIndicator', StyleSheet: { create: styles => styles, flatten }, useWindowDimensions: () => ({ fontScale: 1 }) }
 const OURS = { react: hooks(), 'react-native': NATIVE, '../shared/theme': { useTheme: () => theme, space: {} }, '../shared/text': { Text: 'Text' }, '../icons/Icon': { Icon: 'Icon' }, '../shared/icons': { ICONS }, './on-show': { useOnShow: () => true }, './system-part': { SystemPart }, './sheet': { Sheet: 'Sheet' } }
 
 const ENTRIES = [
@@ -130,13 +131,18 @@ test('where the app is, is the page under a sheet, and a sheet has no address', 
 })
 
 const choices = () => load('src/screens/choices.tsx', OURS)
+/// Each system's menu, over stand-ins for what it draws with.
+const menus = () => {
+  const swift = Object.fromEntries(['Button', 'Divider', 'Host', 'Menu', 'RNHostView', 'Toggle'].map(name => [name, name]))
+  return {
+    ios: load('src/screens/menu.ios.tsx', { ...OURS, './choices': choices(), '@expo/ui/swift-ui': swift, '@expo/ui/swift-ui/modifiers': modifiers }).Menu,
+    android: load('src/screens/menu.android.tsx', { ...OURS, './choices': choices(), '@expo/ui/community/menu': { MenuView: 'MenuView' } }).Menu,
+  }
+}
 test('a menu is SwiftUI\'s on iOS and Compose\'s on Android, each with its name, and a sheet of choices if it fails', () => {
   const props = { name: 'Workspace, Main', id: 'board-workspace', entries: ENTRIES, onSelect: id => picked.push(id), children: 'Main' }
   const picked = []
-  const swift = Object.fromEntries(['Button', 'Divider', 'Host', 'Menu', 'RNHostView', 'Toggle'].map(name => [name, name]))
-  const { Menu: iOS } = load('src/screens/menu.ios.tsx', { ...OURS, './choices': choices(), '@expo/ui/swift-ui': swift, '@expo/ui/swift-ui/modifiers': modifiers })
-  const kit = { MenuView: 'MenuView' }
-  const { Menu: Android } = load('src/screens/menu.android.tsx', { ...OURS, './choices': choices(), '@expo/ui/community/menu': kit })
+  const { ios: iOS, android: Android } = menus()
   for (const [Menu, name] of [[iOS, 'Menu'], [Android, 'DropdownMenu']]) {
     const { type, props: { of: said, instead } } = Menu(props)
     assert.equal(type, SystemPart)
@@ -161,6 +167,37 @@ test('a menu is SwiftUI\'s on iOS and Compose\'s on Android, each with its name,
   // One that is looked up as it opens: SwiftUI never says it opened.
   assert.equal(of('Sheet', parts(iOS({ ...props, onOpenChange() {} }))).length, 1)
   assert.equal(Android({ ...props, onOpenChange() {} }).type, SystemPart)
+})
+
+// Yoga lays out the host, and what is in it is only measured: a margin in there moves nothing.
+test('a menu\'s button is placed by its host, and its box is drawn inside it', () => {
+  const space = { 0: 2, 1: 4, 2: 8, 3: 12, 4: 16 }
+  const themed = { ...OURS, '../shared/theme': { useTheme: () => theme, space } }
+  const drawn = (Menu, root) => {
+    const all = parts(root), [menu] = all.filter(each => each.type === Menu)
+    const own = parts(menu.props.children ? Menu(menu.props).props.children : null)
+    const host = own.find(each => each.type === 'Host' || each.type === 'MenuView')
+    const [view] = [...of('View', own), ...of('Pressable', own)]
+    return { host: flatten(host.props.style), box: flatten(typeof view.props.style === 'function' ? view.props.style({ pressed: false }) : view.props.style) }
+  }
+  const source = { onStatus() {}, workspaces: [{ id: 'a' }, { id: 'b' }], workspace: 'a' }
+  for (const [OS, Menu] of Object.entries(menus())) {
+    const { AttachButton } = load('src/screens/attaching.tsx', { ...themed, './menu': { Menu }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ actions: {} }) } })
+    const attach = drawn(Menu, AttachButton({ draftKey: 'a', words: { attach: 'Attach', attachFrom: {} }, testID: 'attach' }))
+    // No `alignSelf`, so the message box's row has it at its foot, beside Send.
+    assert.deepEqual(attach.host, { marginLeft: -14, marginBottom: 0 }, `${OS}: Attach`)
+    assert.deepEqual([attach.box.width, attach.box.height, attach.box.borderRadius, attach.box.marginLeft], [44, 44, 22, undefined], `${OS}: Attach`)
+
+    const { SpaceSwitch } = load('src/screens/Spaces.tsx', { ...themed, './menu': { Menu }, '../runner/link': { labelOf: ({ id }) => id }, react: { ...hooks(), useSyncExternalStore: (_, now) => now() } })
+    const spaceOf = SYSTEM_BAR => load('src/wiring/pane.tsx', { ...themed, '../screens/Spaces': { SpaceSwitch }, './tab-navigator': { SYSTEM_BAR } }).spaceOf
+    const name = (dock, bar) => drawn(Menu, spaceOf(bar)({ loaded: { words: {} }, connection: { source }, frame: { dock } }))
+    const docked = name(340, true)
+    assert.deepEqual(docked.host, { alignSelf: 'center', flexShrink: 1, maxWidth: '100%', marginLeft: 'auto', marginRight: -12 }, `${OS}: the docked head`)
+    assert.deepEqual([docked.box.minHeight, docked.box.paddingHorizontal, docked.box.flexDirection, docked.box.marginRight, docked.box.alignSelf], [44, 12, 'row', undefined, undefined], `${OS}: the docked head`)
+    assert.deepEqual(name(null, true).host, { alignSelf: 'flex-start', maxWidth: '100%', marginHorizontal: -12 }, `${OS}: the pane's own line`)
+    // The Board's is given the page's margin, less what its press shows round it.
+    assert.deepEqual(drawn(Menu, SpaceSwitch({ source, label: '', id: 'board', style: { marginHorizontal: 4 } })).host.marginHorizontal, 4, `${OS}: the Board`)
+  }
 })
 
 test('a sheet of choices names itself, each choice and its way out', () => {

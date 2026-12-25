@@ -3,9 +3,8 @@
 
 import { MenuView, type MenuAction, type MenuComponentRef } from '@expo/ui/community/menu'
 import { useRef, type ReactNode } from 'react'
-import { StyleSheet } from 'react-native'
 
-import { ChoiceMenu, Opener, type Choice, type MenuProps } from './choices'
+import { ChoiceMenu, Opener, split, type Choice, type MenuProps } from './choices'
 import { useOnShow } from './on-show'
 import { SystemPart } from './system-part'
 
@@ -15,14 +14,15 @@ export function Menu(props: MenuProps): ReactNode {
   return <SystemPart of="DropdownMenu" instead={<ChoiceMenu {...props} />}><Own {...props} /></SystemPart>
 }
 
-function Own({ entries, onSelect, onOpenChange, ...opener }: MenuProps): ReactNode {
+function Own({ entries, onSelect, onOpenChange, style, ...opener }: MenuProps): ReactNode {
+  const { place, box } = split(style)
   const menu = useRef<MenuComponentRef>(null)
   // It is a window of its own, so it goes with its page's tab: made again, it is closed.
   const shows = useOnShow()
   return (
-    <MenuView key={String(shows)} ref={menu} style={styles.host} actions={actionsOf(entries)} onPressAction={({ nativeEvent }) => onSelect(nativeEvent.event)}
+    <MenuView key={String(shows)} ref={menu} style={place} actions={actionsOf(entries)} onPressAction={({ nativeEvent }) => onSelect(nativeEvent.event)}
       onOpenMenu={() => onOpenChange?.(true)} onCloseMenu={() => onOpenChange?.(false)}>
-      <Opener {...opener} onPress={() => menu.current?.show()} />
+      <Opener {...opener} style={box} onPress={() => menu.current?.show()} />
     </MenuView>
   )
 }
@@ -37,5 +37,3 @@ export function actionsOf(entries: readonly Choice[]): MenuAction[] {
   const full = groups.filter(group => group.actions.length)
   return full.length < 2 ? full.flatMap(group => group.actions) : full.map(({ id, actions }) => ({ id, title: '', displayInline: true, subactions: actions }))
 }
-
-const styles = StyleSheet.create({ host: { flexShrink: 1, alignSelf: 'flex-start', maxWidth: '100%' } })

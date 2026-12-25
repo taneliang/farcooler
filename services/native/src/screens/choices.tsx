@@ -35,6 +35,19 @@ export interface MenuProps {
   children: ReactNode
 }
 
+/// What says where a button goes among its neighbours, and not what its own box is.
+const PLACE: ReadonlySet<string> = new Set([
+  'alignSelf', 'flex', 'flexGrow', 'flexShrink', 'flexBasis', 'maxWidth', 'maxHeight', 'position', 'top', 'right', 'bottom', 'left', 'start', 'end', 'zIndex',
+  'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'marginStart', 'marginEnd', 'marginHorizontal', 'marginVertical',
+] satisfies (keyof ViewStyle)[])
+
+/// A button's style in two, for one drawn inside a system's host: its page lays out the host and never sees the view in it.
+/// So `place` is the host's, and `box` the view's.
+export function split(style: StyleProp<ViewStyle>): { place: ViewStyle; box: ViewStyle } {
+  const all = Object.entries(StyleSheet.flatten(style) ?? {})
+  return { place: Object.fromEntries(all.filter(([name]) => PLACE.has(name))), box: Object.fromEntries(all.filter(([name]) => !PLACE.has(name))) }
+}
+
 /// The button of a menu that React Native draws.
 export function Opener({ name, id, disabled, style, onPress, children }: Pick<MenuProps, 'name' | 'id' | 'disabled' | 'style' | 'children'> & { onPress(): void }): ReactNode {
   const t = useTheme()

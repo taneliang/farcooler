@@ -45,6 +45,8 @@ checked in code for what it asks of the system, and the app's frame was run in C
 | Check | Result |
 |---|---|
 | `test/system-sheets.test.mjs`: the part each system is asked for, its stand-in, and a name on every control | Passes |
+| The same file: a menu's button has its margins and its place in the row on the system's host, and its size and padding inside it (Attach, and the workspace's name in the orchestrator's head and on the Board) | Passes |
+| Those places laid out once with React Native's own layout code (Yoga), the host taken as its button's size: Attach stays level with Send beside a message box 120 tall, and the name is centered at the right of a 340-wide head | As before the menus changed |
 | `test/tab-frame.test.mjs`: a name typed in Rename, then another tab, a turn and back, and the sheet closed and opened again, on both systems' rules | Passes: the name is there each time |
 | `scripts/shell-shots.mjs`: the same for a repair's reason, closed and asked again; every page and size, light and dark | Passes in iOS's look and Android's |
 | The rest of the app's tests, and its types | Pass |
@@ -61,6 +63,8 @@ checked in code for what it asks of the system, and the app's frame was run in C
 3. **A sheet and the tabs:** Rename open as a notification opens another tab, and back. The sheet should leave and return without a flash.
 4. **From one sheet to the next:** a landing's ⋯ on iOS, then a repair. The sheet should change what it holds, or give way to the alert.
 5. **Menus on iOS:** that the button in the page has the right size and place, and opens on the first tap. The app draws that button inside SwiftUI's.
+   On Android, look too at a workspace with a very long name beside "Orchestrator": by the library's code Compose measures the button with no limit on its
+   width, so the name may run past the edge there instead of wrapping.
 6. **An alert left open on iOS** as a notification opens another tab stays over that tab until it is answered. React Native can't take one away. Android's goes with its page.
 7. **Segments:** that no name is cut on the narrowest phone each system uses them on.
 8. **VoiceOver and TalkBack:** each menu button's name read once, the chosen entry said as chosen, and the tabs' names with their counts.
