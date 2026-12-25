@@ -55,7 +55,8 @@ fn live(store: &Store, authorized_keys: &Path, whose: impl Fn(&Person) -> bool) 
         .filter_map(|e| fence::session_key(e).map(|k| (e, k)))
         .filter(|(e, k)| !k.expired(now) && passkey(&e.client_id))
         .filter(|(e, _)| person_of_device(store, Some(&e.client_id)).is_ok_and(|p| whose(&p)))
-        .map(|(_, k)| (k.expires_at, k.fingerprint))
+        // By when each came, so a phone's kept key, with no end, goes no further ahead than its age.
+        .map(|(_, k)| (k.since(), k.fingerprint))
         .collect();
     keys.sort_by(|a, b| b.cmp(a));
     keys.into_iter().map(|(_, fingerprint)| fingerprint).collect()

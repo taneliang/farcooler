@@ -153,6 +153,8 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::ClientRekey
         // This browser's own session key, under its own passkey (ov-1899).
         | M::ClientEnrollSession
+        // That key, kept, by proof its phone's hardware holds it (ov-2167).
+        | M::ClientKeepSession
         // One of its own, or of a device its person manages: the call asks.
         | M::ClientRevokeSession
         | M::ClaudeSignIn

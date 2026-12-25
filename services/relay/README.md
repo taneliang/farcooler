@@ -391,7 +391,7 @@ account has Web Push on; no `browsers` at all means the relay has no key.
 A new key and a member's notice come the same way (ov-2130):
 
 - **`/v1/notify/key`** (`src/key-notice.ts`): a runner let in a new device
-  (`device_added`) or a browser's 7-day key (`session_key_added`). It goes to the
+  (`device_added`) or a browser's or phone's key (`session_key_added`). It goes to the
   account that paired the runner. Every one is kept, up to 16 of a kind for each runner, and shown
   by itself, so a second never stands in for the first, and they stay when the
   runner is removed: whoever added a key can't take its notice back that way.

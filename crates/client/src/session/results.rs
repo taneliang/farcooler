@@ -45,6 +45,7 @@ fn variant_name(value: &result::Value) -> &'static str {
         result::Value::ClientEnroll(_) => "client_enroll",
         result::Value::ClientRekey(_) => "client_rekey",
         result::Value::ClientEnrollSession(_) => "client_enroll_session",
+        result::Value::ClientKeepSession(_) => "client_keep_session",
         result::Value::Task(_) => "task",
         result::Value::TaskList(_) => "task_list",
         result::Value::TaskDetail(_) => "task_detail",

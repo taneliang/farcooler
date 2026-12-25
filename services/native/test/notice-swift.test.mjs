@@ -53,7 +53,7 @@ test('the extension opens a runner\'s notice and says it as the web worker does'
       plain('main_red', [line('a', 'Main is red', 'CI failed at abc.')]),
       plain('resumed', [line('a', 'Work resumed', 'Claude'), line('b', 'x', 'Codex')]),
       plain('device_added', [line('device_added', 'A device was added to studio', 'Not yours?')]),
-      plain('session_key_added', [line('session_key_added', 'A browser or phone got a 7-day key to studio')]),
+      plain('session_key_added', [line('session_key_added', 'A new key can open studio')]),
       plain('login', [line('login', 'Your Claude login on studio stopped working', 'Sign in again.')]),
       plain('approval', [line('approval', 'Approve a change on studio', 'Open it.')]),
     ]), [
@@ -66,7 +66,7 @@ test('the extension opens a runner\'s notice and says it as the web worker does'
       ['Main is red', 'CI failed at abc.'],
       ['Work resumed', 'Claude\nCodex'],
       ['A device was added to studio', 'Not yours?'],
-      ['A browser or phone got a 7-day key to studio', null],
+      ['A new key can open studio', null],
       ['Your Claude login on studio stopped working', 'Sign in again.'],
       ['Approve a change on studio', 'Open it.'],
     ])

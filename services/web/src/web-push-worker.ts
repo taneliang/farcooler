@@ -25,7 +25,7 @@
 /// (client/notice-withdraw.ts). What landed is one notification too: a new
 /// landing joins the one still showing ("3 landed"). "Main is red" is its own
 /// and opens Landings. "Work resumed" after a usage limit (ov-2052) opens the
-/// app. A new device or 7-day key on a runner (ov-2130) names the runner and
+/// app. A new device or key on a runner (ov-2130) names the runner and
 /// opens Devices on it, and stays until it is dismissed; a member's stopped
 /// login opens Needs You. A finished turn carries its pane, so the page can take it down once
 /// that is read. Without the key, or with one that doesn't

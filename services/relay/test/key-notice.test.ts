@@ -130,7 +130,7 @@ async function acme() {
 }
 
 const DEVICE = { title: 'A device was added to one of your runners', body: 'If you didn’t add it, remove it on the web: Settings, then Devices.' }
-const SESSION = { title: 'A browser or phone got a 7-day key to a runner', body: 'It can connect without a passkey. If that wasn’t you, remove it on the web: Settings, then Devices.' }
+const SESSION = { title: 'A new key can open a runner', body: 'A phone’s lasts until you revoke it, a browser’s 7 days. Not yours? Remove it on the web: Settings, then Devices.' }
 
 describe('a new key on a runner (ov-1948)', () => {
   it("reaches the owner's browsers and iPhones, and nobody else, nor a retired app", async () => {

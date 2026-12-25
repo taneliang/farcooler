@@ -6,7 +6,7 @@ and Google's own pages. It ran nothing. Its verdict: "the shape is sound, but do
 | | Finding | Settled by |
 |---|---|---|
 | **B1** blocker | The phone's id was the client's word, and it decided which line a new one replaces and which keys Devices shows as one phone. A thief with their own iPhone could take the owner's id, delete the owner's line and appear as the owner's phone | The id is inside the proof, made by native code from a secret that stays on the device |
-| S1 | Apple's checks weren't spelled out | All listed in the design. A missing distribution category is accepted, with the reason |
+| S1 | Apple's checks weren't spelled out | All listed in the design. A missing distribution category is accepted: a real iPhone on iOS 17 sends none. The review took `…100.8.6` as a Mac's mark, but Apple's own iPhone sample has it, so the platform's name decides |
 | S2 | The iPhone's proof fails if any native code attests bytes JavaScript chose | One function, which takes a name. A test finds any other caller |
 | S3 | Android's certificate rules were incomplete | Both roots by key, dates, revoked and suspended, hardware list only, exactly one app |
 | S4 | A demotion on an older build misses a kept line, which then works at the old scope | A session key is served at no more than its passkey's line |

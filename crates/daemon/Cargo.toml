@@ -46,6 +46,9 @@ p256 = { version = "0.14", default-features = false, features = ["ecdsa", "ecdh"
 # `push::notice_seal`). In the lock already, through ssh-cipher.
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 base64ct = { version = "1.8", features = ["alloc"] }
+# Apple's and Google's certificates for a phone's key (ov-2167, `attest`). In the
+# lock already, through rcgen, and `ring` through rustls.
+x509-parser = { version = "0.18", features = ["verify"] }
 # The signed bytes of a request (ov-856, S1), and a reply's real encoded size in tests.
 prost.workspace = true
 # Recursive filesystem watching for the three session-log roots. Not already
@@ -131,6 +134,9 @@ toml_edit.workspace = true
 landlock = "0.4"
 
 [dev-dependencies]
+# Chains that Apple and Google would never sign, for `attest`'s refusals. In the
+# lock already, through rtc.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 # Parses `rpc.rs` so `every_method_is_dispatched` reads the arms off the syntax
 # tree rather than scanning the text. Already in the lockfile through the
 # derive macros; a dev-dependency only.

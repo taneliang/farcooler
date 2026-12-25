@@ -8,7 +8,7 @@ type Plain =
   | 'code_expired' | 'not_in_account' | 'use_passkey_elsewhere' | 'set_up' | 'no_runner_to_list' | 'no_camera'
   | 'runners_title' | 'not_here_title' | 'connect_to' | 'or_another_runner'
   | 'finding_runner' | 'which_runner' | 'open_runner'
-  | 'session_keys_detail' | 'revoke_button'
+  | 'phones_detail' | 'session_keys_detail' | 'revoke_button'
   | 'touch_to_sign_in' | 'last_runner' | 'choose_instead' | 'add_again'
   | 'connect_first' | 'choose_runner' | 'reply_not_sent' | 'invitations' | 'decline' | 'connect_malformed'
 
@@ -33,6 +33,9 @@ export type Say =
   | { say: 'removing'; device: string; runner: string }
   | { say: 'removed'; device: string; done: string[]; failed: string[]; offline: string[] }
   | { say: 'session_key_row'; label: string; runner: string; created_at: number; last_used_at: number; expires_at: number; now: number }
+  | { say: 'phone_row'; label: string; opens: string[]; last_used_at: number; now: number }
+  | { say: 'phone_revoke_label'; label: string }
+  | { say: 'phone_revoked'; label: string; done: string[]; failed: string[]; offline: string[] }
   | { say: 'revoke_label' | 'revoked'; device: string; runner: string }
   | { say: 'code_refused'; word: string }
   | { say: 'not_connected'; runners: string[] }

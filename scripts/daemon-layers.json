@@ -85,6 +85,7 @@
   "access": [
    "access_migration",
    "allowlist",
+   "attest",
    "client_last_used",
    "approvals",
    "caller_person",

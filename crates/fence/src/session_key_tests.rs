@@ -48,7 +48,7 @@ fn a_session_line_is_the_passkeys_line_with_an_expiry_and_its_own_name() {
     let entry = read(&[&line]).remove(0);
     assert_eq!((entry.client_id.as_str(), entry.scope, entry.shell_access), ("farcooler-1", Scope::Control, false));
     assert!(line.contains(&format!("--stdio --client farcooler-1 --scope control --session-key {}\" ecdsa-sha2-nistp256 ", &entry.fingerprint[7..])), "{line}");
-    assert_eq!(session_key(&entry), Some(SessionKey { fingerprint: entry.fingerprint.clone(), expires_at: AT }));
+    assert_eq!(session_key(&entry), Some(SessionKey { fingerprint: entry.fingerprint.clone(), expires_at: AT, held: None }));
     assert!(session_key(&entry).unwrap().expired(AT));
     assert!(!session_key(&entry).unwrap().expired(AT - 1));
 }
@@ -106,13 +106,16 @@ fn a_session_key_lives_only_beside_its_passkey_and_until_it_expires() {
 /// that is later or there was none.
 #[test]
 fn a_session_key_is_idle_a_while_after_its_last_use() {
-    let key = SessionKey { fingerprint: String::new(), expires_at: AT };
+    let key = SessionKey { fingerprint: String::new(), expires_at: AT, held: None };
     let enrolled = AT - SESSION_KEY_LIFE_SECS;
     assert!(!key.idle(0, enrolled + SESSION_KEY_IDLE_SECS - 1));
     assert!(key.idle(0, enrolled + SESSION_KEY_IDLE_SECS));
     let used = enrolled + SESSION_KEY_IDLE_SECS;
     assert!(!key.idle(used, used + SESSION_KEY_IDLE_SECS - 1));
     assert!(key.idle(used, used + SESSION_KEY_IDLE_SECS));
+    // A phone's kept key never is (ov-2167).
+    let kept = SessionKey { held: Some(Held { platform: Platform::Ios, since: enrolled, phone: [1; 16] }), ..key };
+    assert!(!kept.idle(0, enrolled + 1000 * SESSION_KEY_IDLE_SECS));
 }
 
 /// A demotion lowers a session line as it does the passkey's, and keeps its
@@ -141,4 +144,48 @@ fn the_inventory_names_the_passkey_a_session_key_stands_for() {
     let edited = of(&[&line.replace("20261224", "20991224").replace("Z\"", "\""), &own]);
     assert_eq!((edited.entries[0].scope, edited.entries[0].session_for.as_ref()), ("other", None));
     assert_ne!(found.digest(), edited.digest());
+}
+
+/// A phone's kept key (ov-2167): the same line with no expiry, and the word
+/// that says why. It never ends, goes with its passkey, and is demoted as any.
+#[test]
+fn a_phones_kept_key_has_no_end_and_everything_else_a_session_key_has() {
+    let own = render(passkey(), "iPhone app", "farcooler-1", Scope::Control, Grant::FarCooler).unwrap();
+    let held = Held { platform: Platform::Ios, since: AT, phone: [0xa1; 16] };
+    let line = hold_session_key(&read(&[&session()])[0], Scope::Control, held).unwrap();
+    let phone = "a1".repeat(16);
+    let entries = read(&[&own, &line]);
+    let entry = &entries[1];
+    assert!(line.starts_with("restrict,command=\"~/.local/bin/"), "{line}");
+    assert!(line.contains(&format!("--session-key {} --held ios:{AT}:{phone}\" ecdsa-sha2-nistp256 ", &entry.fingerprint[7..])), "{line}");
+    let key = session_key(entry).unwrap();
+    assert_eq!((key.held, key.since(), entry.label.as_str()), (Some(held), AT, read(&[&session()])[0].label.as_str()));
+    let word = &entry.fingerprint[7..];
+    for at in [0, AT, AT + 200 * 365 * 24 * 60 * 60] {
+        assert!(live_session_key(&entries, "farcooler-1", word, at).is_some(), "{at}");
+    }
+    assert!(key.expires_at > AT + 99 * 365 * 24 * 60 * 60, "what an old client reads");
+    assert_eq!(live_session_key(&entries[1..], "farcooler-1", word, AT), None, "the passkey's line is gone");
+    assert_eq!(session_key_with_scope(entry, Scope::Read).unwrap(), line.replace("--scope control", "--scope read"));
+    assert_eq!(session_key_point(entry).unwrap().len(), 65);
+
+    for edited in [
+        line.replace(" --held", ""),
+        line.replace(&format!("ios:{AT}:{phone}"), ""),
+        line.replace("ios:", "web:"),
+        line.replace("ios:", "ios:+"),
+        line.replace("ios:", "ios:-"),
+        line.replace(&phone, &phone.to_uppercase()),
+        line.replace(&phone, &phone[2..]),
+        line.replace(&phone, &"é".repeat(16)),
+        line.replace("restrict,", ""),
+        line.replace("restrict,", "restrict,expiry-time=\"20261224010203Z\","),
+        line.replace("--session-key ", "--session-key x"),
+    ] {
+        assert_ne!(edited, line);
+        let entry = read(&[&edited]).remove(0);
+        assert!(is_session_key_line(&entry), "{edited}");
+        assert_eq!(session_key(&entry), None, "{edited}");
+        assert!(hold_session_key(&entry, Scope::Control, held).is_err(), "{edited}");
+    }
 }

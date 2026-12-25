@@ -198,6 +198,10 @@ struct SessionKey {
     created_at: i64,
     #[serde(default)]
     last_used_at: i64,
+    #[serde(default)]
+    held_by: String,
+    #[serde(default)]
+    phone: String,
 }
 
 /// The devices in `client.list`'s answer, one row each (a Mac has two lines
@@ -223,7 +227,7 @@ pub fn session_keys(list: &str) -> Result<Vec<crate::session_key::Row>, serde_js
         .into_iter()
         .flat_map(|c| {
             let (client_id, device) = (c.client_id, shown(&c.label));
-            c.session_keys.into_iter().map(move |k| crate::session_key::Row { client_id: client_id.clone(), fingerprint: k.fingerprint, label: shown(&k.label), device: device.clone(), expires_at: k.expires_at, created_at: k.created_at, last_used_at: k.last_used_at })
+            c.session_keys.into_iter().map(move |k| crate::session_key::Row { client_id: client_id.clone(), fingerprint: k.fingerprint, label: shown(&k.label), device: device.clone(), expires_at: k.expires_at, created_at: k.created_at, last_used_at: k.last_used_at, held_by: k.held_by, phone: k.phone })
         })
         .collect())
 }
@@ -278,7 +282,7 @@ mod tests {
             {"clientId": "farcooler-1", "label": "farcooler-iPhone-abc"},
             {"clientId": "web-1", "label": "farcooler-Chrome-abc", "sessionKeys": [
                 {"fingerprint": "SHA256:a", "expiresAt": 7, "label": "farcooler-Chrome-on-Mac-abc123"},
-                {"fingerprint": "SHA256:b", "expiresAt": 9, "label": "farcooler-Safari-on-iPhone-abc123"},
+                {"fingerprint": "SHA256:b", "expiresAt": 9, "label": "farcooler-Safari-on-iPhone-abc123", "heldBy": "ios", "phone": "a1"},
             ]},
         ]})
         .to_string();
@@ -287,6 +291,7 @@ mod tests {
             ("web-1", "SHA256:a", "Chrome on Mac", "Chrome", 7),
             ("web-1", "SHA256:b", "Safari on iPhone", "Chrome", 9),
         ]);
+        assert_eq!(rows.iter().map(|r| (r.held_by.as_str(), r.phone.as_str())).collect::<Vec<_>>(), [("", ""), ("ios", "a1")]);
     }
 
     #[test]

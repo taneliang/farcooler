@@ -21,7 +21,16 @@
 //! owner's.
 //!
 //! **`ecdsa-sha2-nistp256` is admitted here and nowhere else.** `render`
-//! still refuses it, so no line without an expiry can hold one.
+//! still refuses it, so no line without an expiry can hold one, but for a
+//! phone's kept key (ov-2167, [`Held`]).
+//!
+//! **A phone's kept key** has no `expiry-time`, and `--held
+//! <platform>:<since>:<phone>` after its fingerprint: the runner saw proof
+//! that the key is in the phone's secure hardware, so it lasts until its line
+//! is taken out. A line with neither an expiry nor that word admits nobody.
+//! The word is the runner's own note of what it checked, and proves nothing by
+//! itself: whoever can edit the file can write it. A build from before it
+//! reads such a line as an edited session key, and refuses it.
 
 use farcooler_protocol::v1::Scope;
 use ssh_key::{Algorithm, EcdsaCurve, PublicKey};
@@ -29,7 +38,7 @@ use ssh_key::{Algorithm, EcdsaCurve, PublicKey};
 use super::{Entry, Rejected, comment_for, forced_command, forced_program, scope_word, split_options, usable_client_id};
 
 /// How long a session key lasts, from the touch that enrolled it (the owner,
-/// Dec 16). Never extended: a new touch enrolls a new key.
+/// Dec 16). Never extended for a browser: a new touch enrolls a new key.
 pub const SESSION_KEY_LIFE_SECS: i64 = 7 * 24 * 60 * 60;
 
 /// How long a session key may go unused before the daemon refuses it
@@ -39,28 +48,106 @@ pub const SESSION_KEY_LIFE_SECS: i64 = 7 * 24 * 60 * 60;
 /// (Dec 24), and this is the one place to change it. sshd knows nothing of it.
 pub const SESSION_KEY_IDLE_SECS: i64 = 3 * 24 * 60 * 60;
 
+/// The end a kept key is given where a number is wanted, a hundred years on
+/// from when it was kept: a client from before ov-2167 reads one as a key with
+/// a long time left, and not as one that has ended.
+const HELD_SECS: i64 = 36_500 * 24 * 60 * 60;
+
 /// The forced command's flag.
 const FLAG: &str = "--session-key";
+
+/// The flag of a phone's kept key.
+const HELD_FLAG: &str = "--held";
+
+/// The secure hardware a kept key was proven to be in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Ios,
+    Android,
+}
+
+impl Platform {
+    pub fn word(self) -> &'static str {
+        match self {
+            Platform::Ios => "ios",
+            Platform::Android => "android",
+        }
+    }
+
+    fn from_word(word: &str) -> Option<Platform> {
+        [Platform::Ios, Platform::Android].into_iter().find(|p| p.word() == word)
+    }
+}
+
+/// What a phone's kept key says of itself (ov-2167).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Held {
+    pub platform: Platform,
+    /// When it was kept, in seconds since the epoch.
+    pub since: i64,
+    /// Which phone: the same bytes for each of its keys under one account.
+    pub phone: [u8; 16],
+}
+
+impl Held {
+    /// The phone's id as the line and the wire write it: 32 hex digits.
+    pub fn phone_word(&self) -> String {
+        self.phone.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn word(&self) -> String {
+        format!("{}:{}:{}", self.platform.word(), self.since, self.phone_word())
+    }
+
+    /// Loose: `session_key` writes the line again and compares.
+    fn from_word(word: &str) -> Option<Held> {
+        let mut parts = word.split(':');
+        let (platform, since, phone) = (Platform::from_word(parts.next()?)?, parts.next()?.parse().ok()?, parts.next()?);
+        if since < 0 || since > i64::MAX - HELD_SECS || phone.len() != 32 || !phone.is_ascii() {
+            return None;
+        }
+        let mut id = [0; 16];
+        for (at, byte) in id.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&phone[at * 2..at * 2 + 2], 16).ok()?;
+        }
+        Some(Held { platform, since, phone: id })
+    }
+}
+
+/// When a line's key ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    At(i64),
+    Held(Held),
+}
 
 /// What a session key's line says about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionKey {
     /// `SHA256:…` of the key on the line.
     pub fingerprint: String,
-    /// When sshd stops taking it, in seconds since the epoch.
+    /// When sshd stops taking it, in seconds since the epoch. For a kept key,
+    /// which it never does, a hundred years after it was kept.
     pub expires_at: i64,
+    /// Set for a phone's kept key (ov-2167), which ends only by its line going.
+    pub held: Option<Held>,
 }
 
 impl SessionKey {
     pub fn expired(&self, now_secs: i64) -> bool {
-        self.expires_at <= now_secs
+        self.held.is_none() && self.expires_at <= now_secs
+    }
+
+    /// When it was enrolled, or kept, in seconds since the epoch.
+    pub fn since(&self) -> i64 {
+        self.held.map_or(self.expires_at - SESSION_KEY_LIFE_SECS, |h| h.since)
     }
 
     /// Whether it has gone unused for [`SESSION_KEY_IDLE_SECS`]. `last_used`
-    /// is when it was last seen in use, in seconds, or 0 for never.
+    /// is when it was last seen in use, in seconds, or 0 for never. A phone's
+    /// kept key never has (ov-2167): it can't be copied off the phone.
     pub fn idle(&self, last_used: i64, now_secs: i64) -> bool {
-        let enrolled = self.expires_at - SESSION_KEY_LIFE_SECS;
-        now_secs - last_used.max(enrolled) >= SESSION_KEY_IDLE_SECS
+        self.held.is_none() && now_secs - last_used.max(self.since()) >= SESSION_KEY_IDLE_SECS
     }
 }
 
@@ -86,12 +173,20 @@ pub fn render_session_key(received: &str, label: &str, client_id: &str, scope: S
         return Err(Rejected::Algorithm);
     }
     let fingerprint = parsed.fingerprint(ssh_key::HashAlg::Sha256).to_string();
-    line(&parsed, &comment_for(label, &fingerprint), client_id, scope, expires_at)
+    line(&parsed, &comment_for(label, &fingerprint), client_id, scope, End::At(expires_at))
 }
 
-fn line(key: &PublicKey, comment: &str, client_id: &str, scope: Scope, expires_at: i64) -> Result<String, Rejected> {
+/// `entry`'s line as a phone's kept key at `scope` (ov-2167): the same key and
+/// label, with no expiry. Only a line [`session_key`] reads can become one.
+/// That the key is in the hardware `held` names is the caller's to have checked.
+pub fn hold_session_key(entry: &Entry, scope: Scope, held: Held) -> Result<String, Rejected> {
+    session_key(entry).ok_or(Rejected::Unparseable)?;
+    relined(entry, scope, End::Held(held))
+}
+
+fn line(key: &PublicKey, comment: &str, client_id: &str, scope: Scope, end: End) -> Result<String, Rejected> {
     let fingerprint = key.fingerprint(ssh_key::HashAlg::Sha256).to_string();
-    let options = options(client_id, scope, &fingerprint, expires_at).ok_or(Rejected::Unparseable)?;
+    let options = options(client_id, scope, &fingerprint, end).ok_or(Rejected::Unparseable)?;
     let body = PublicKey::new(key.key_data().clone(), comment.to_string()).to_openssh().map_err(|e| {
         tracing::debug!(error = %e, "a parsed session key could not be re-encoded");
         Rejected::Unparseable
@@ -106,10 +201,13 @@ fn is_p256(key: &PublicKey) -> bool {
 }
 
 /// The options field, spelled once for writing and for reading back.
-fn options(client_id: &str, scope: Scope, fingerprint: &str, expires_at: i64) -> Option<String> {
+fn options(client_id: &str, scope: Scope, fingerprint: &str, end: End) -> Option<String> {
+    let (expiry, held) = match end {
+        End::At(at) => (format!("expiry-time=\"{}\",", expiry_word(at)?), String::new()),
+        End::Held(held) => (String::new(), format!(" {HELD_FLAG} {}", held.word())),
+    };
     Some(format!(
-        "restrict,expiry-time=\"{}\",command=\"{} --client {client_id} --scope {} {FLAG} {}\"",
-        expiry_word(expires_at)?,
+        "restrict,{expiry}command=\"{} --client {client_id} --scope {} {FLAG} {}{held}\"",
         forced_program(),
         scope_word(scope),
         bare(fingerprint)?,
@@ -132,20 +230,30 @@ pub fn is_session_key_line(entry: &Entry) -> bool {
 }
 
 /// The session key on `entry`'s line, if the line is byte for byte one this
-/// build writes: the expiry, the restrictions and the key the flag names. A
-/// line somebody edited, one with its expiry taken off included, is `None`,
-/// and the daemon serves nobody on it.
+/// build writes: the expiry or the held word, the restrictions and the key the
+/// flag names. A line somebody edited, one with its expiry taken off included,
+/// is `None`, and the daemon serves nobody on it.
 pub fn session_key(entry: &Entry) -> Option<SessionKey> {
     if !is_session_key_line(entry) || matches!(entry.scope, Scope::Unspecified) {
         return None;
     }
     let (had, rest) = split_options(&entry.line)?;
-    let expires_at = parse_expiry(quoted(had, "expiry-time=\"")?)?;
+    let end = match quoted(had, "expiry-time=\"") {
+        Some(word) => End::At(parse_expiry(word)?),
+        None => {
+            let command = forced_command(had)?;
+            End::Held(Held::from_word(command.split_whitespace().skip_while(|w| *w != HELD_FLAG).nth(1)?)?)
+        }
+    };
     if !is_p256(&PublicKey::from_openssh(rest).ok()?) {
         return None;
     }
-    let ours = options(&entry.client_id, entry.scope, &entry.fingerprint, expires_at)?;
-    (had == ours).then(|| SessionKey { fingerprint: entry.fingerprint.clone(), expires_at })
+    let ours = options(&entry.client_id, entry.scope, &entry.fingerprint, end)?;
+    let (expires_at, held) = match end {
+        End::At(at) => (at, None),
+        End::Held(held) => (held.since + HELD_SECS, Some(held)),
+    };
+    (had == ours).then(|| SessionKey { fingerprint: entry.fingerprint.clone(), expires_at, held })
 }
 
 /// Which of this device's session keys a forced command's `--session-key`
@@ -163,19 +271,34 @@ pub fn live_session_key(entries: &[Entry], client_id: &str, word: &str, now_secs
         .iter()
         .filter(|e| e.client_id == client_id)
         .filter_map(session_key)
-        .find(|key| bare(&key.fingerprint) == Some(word) && !key.expired(now_secs) && key.expires_at <= now_secs + SESSION_KEY_LIFE_SECS + 24 * 60 * 60)
+        .find(|key| bare(&key.fingerprint) == Some(word) && !key.expired(now_secs) && (key.held.is_some() || key.expires_at <= now_secs + SESSION_KEY_LIFE_SECS + 24 * 60 * 60))
+}
+
+/// The point of the key on a session key's line: 65 bytes, uncompressed.
+pub fn session_key_point(entry: &Entry) -> Option<Vec<u8>> {
+    session_key(entry)?;
+    let (_, rest) = split_options(&entry.line)?;
+    Some(PublicKey::from_openssh(rest).ok()?.key_data().ecdsa()?.as_sec1_bytes().to_vec())
 }
 
 /// A session key's line with its scope word changed, and nothing else: what
-/// `with_scope` is for a device's own line. The expiry stays as it was.
+/// `with_scope` is for a device's own line. The expiry, or that it has none,
+/// stays as it was.
 pub fn session_key_with_scope(entry: &Entry, scope: Scope) -> Result<String, Rejected> {
     if matches!(scope, Scope::Unspecified) {
         return Err(Rejected::Unscoped);
     }
     let key = session_key(entry).ok_or(Rejected::Unparseable)?;
+    relined(entry, scope, key.held.map_or(End::At(key.expires_at), End::Held))
+}
+
+fn relined(entry: &Entry, scope: Scope, end: End) -> Result<String, Rejected> {
+    if matches!(scope, Scope::Unspecified) {
+        return Err(Rejected::Unscoped);
+    }
     let (_, rest) = split_options(&entry.line).ok_or(Rejected::Unparseable)?;
     let parsed = PublicKey::from_openssh(rest).map_err(|_| Rejected::Unparseable)?;
-    line(&parsed, parsed.comment().as_ref(), &entry.client_id, scope, key.expires_at)
+    line(&parsed, parsed.comment().as_ref(), &entry.client_id, scope, end)
 }
 
 /// `name"…"` out of an options field.

@@ -29,7 +29,10 @@ use crate::service::Service;
 pub enum Added {
     /// A device's line (`client.enroll`, by any route).
     Device,
-    /// A browser's seven-day session key (`client.enroll_session`, ov-1899).
+    /// A browser's or phone's session key (`client.enroll_session`, ov-1899),
+    /// or a phone's kept until it is revoked (`client.keep_session`, ov-2167).
+    /// One kind, whose words are true of both: a phone keeps its key a moment
+    /// after enrolling it, and the owner hears once.
     SessionKey,
 }
 

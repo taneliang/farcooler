@@ -89,7 +89,7 @@ pub(crate) fn admit_preamble_with(
         tracing::warn!(device, "refused: a session naming a device this runner has no record of");
         return None;
     };
-    let scope = crate::access_migration::lower(peer.scope, granted);
+    let scope = crate::access_migration::lower(peer.scope, held_to(svc, said, device, granted));
     if scope != peer.scope {
         tracing::warn!(device, said = ?peer.scope, granted = ?granted, "a session asked for more than its device's line grants; served at its line");
     }
@@ -97,6 +97,18 @@ pub(crate) fn admit_preamble_with(
         return None;
     }
     Some(Peer { scope, ..peer })
+}
+
+/// `granted`, the highest of `device`'s lines, and for a session key no more
+/// than its passkey's: a build that can't read a phone's kept key (ov-2167)
+/// demotes the device and leaves that line. With no passkey's line, read.
+pub(crate) fn held_to(svc: &crate::service::Service, said: &SessionPreamble, device: &str, granted: Scope) -> Scope {
+    if said.session_key.is_none() {
+        return granted;
+    }
+    let entries = farcooler_fence::read(svc.authorized_keys(), farcooler_fence::AUTHORIZED_KEYS).unwrap_or_default();
+    let passkeys = entries.iter().find(|e| e.client_id == device && farcooler_fence::passkey_point(e).is_some()).map_or(Scope::Read, |e| e.scope);
+    crate::access_migration::lower(granted, passkeys)
 }
 
 /// Whether `device` is one this runner has a record of: see [`admit_preamble`].
@@ -403,6 +415,11 @@ impl Session {
         self.close_quietly();
     }
 
+    /// Which one, as its line's `--session-key` names it.
+    pub(crate) fn session_key(&self) -> Option<&str> {
+        self.session_key.get().map(String::as_str)
+    }
+
     /// This connection logged in with the session key `word` (ov-1899), which
     /// `authorized_keys` in `keys` must still hold, live, beside its passkey's
     /// line. One it doesn't is closed before it serves anything, and one it
@@ -417,6 +434,9 @@ impl Session {
     /// sshd refuses it next time and the browser is asked for its passkey on
     /// that same connection. Only a login ends an idle key: until one comes,
     /// notices are still sealed to its phone (`enrollment::notice_keys`).
+    ///
+    /// A phone's kept key (ov-2167) neither expires nor goes idle: it ends only
+    /// by its line going. Its uses are noted all the same, for Devices.
     pub(crate) fn logged_in_with(&self, word: &str, keys: &std::path::Path, root: &std::path::Path) {
         if let Some(live) = self.sessions.live.lock().unwrap().get_mut(&self.id) {
             live.session_key = Some(word.to_string());
@@ -452,13 +472,13 @@ impl Session {
             // and as it ends.
             let mut noted = now_secs();
             loop {
-                let left = key.expires_at - now_secs();
-                if left <= 0 {
+                let now = now_secs();
+                if key.expired(now) {
                     quiet.store(true, Ordering::SeqCst);
                     gate.close();
                     return;
                 }
-                let wait = std::time::Duration::from_secs(left.min(60) as u64);
+                let wait = std::time::Duration::from_secs((key.expires_at - now).clamp(1, 60) as u64);
                 // Finishes only by the gate closing: the connection ended.
                 if tokio::time::timeout(wait, gate.acquire()).await.is_ok() {
                     return used();

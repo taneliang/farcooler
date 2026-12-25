@@ -6,11 +6,13 @@ import { afterEach, expect, it, vi } from 'vitest'
 const HOUR = 60 * 60_000
 
 vi.mock('fc-web', () => ({
-  sessionKeyNames: () => '[]',
+  sessionKeyNames: (json: string) => JSON.stringify(JSON.parse(json).map((key: { label: string }) => key.label)),
   enrollWords: (json: string) => {
     const said = JSON.parse(json)
     if (said.say === 'device_used') return said.at ? `Last used ${Math.round((said.now - said.at) / HOUR)} hours ago` : 'No use noted yet'
     if (said.say === 'this_browser_row') return `${said.label} (this browser)`
+    if (said.say === 'phone_row') return `${said.label}: ${said.opens} used ${said.last_used_at}`
+    if (said.say === 'phone_revoked') return JSON.stringify(said)
     return said.say
   },
 }))
@@ -69,4 +71,36 @@ it('says when each passkey was last used, on each runner that admits it', async 
   })
   // The one runner there is needs no naming.
   expect(await listed({ studio: [mac] })).toEqual({ 'Chrome on Mac (this browser)': [' · Last used 3 hours ago'] })
+})
+
+// ov-2167: a lost phone is one tap from any other device.
+it('lists each phone once with one Revoke for every runner it opens, apart from the browsers', async () => {
+  vi.stubGlobal('document', { createElement: () => new Element() })
+  const made = new Map<string, Element>()
+  const $ = (id: string) => made.get(id) ?? made.set(id, new Element()).get(id)!
+  const key = (fingerprint: string, phone: string, lastUsedAt: number) =>
+    ({ clientId: 'pass', fingerprint, label: phone ? 'iPhone app' : 'Chrome', device: '', expiresAt: 9, createdAt: 1, lastUsedAt, here: false, heldBy: phone && 'ios', phone })
+  const on: Record<string, ReturnType<typeof key>[]> = {
+    studio: [key('a', 'p1', 5), key('browser', '', 1), key('b', 'p2', 2)],
+    mini: [key('c', 'p1', 7)],
+    build: [key('d', 'p1', 1)],
+  }
+  const live = Object.keys(on).map(label => ({
+    grant: { id: label, label }, devices: async () => [], sessionKeys: async () => on[label],
+    revokeKey: async (row: { fingerprint: string }) => {
+      if (label === 'build') throw new Error('No.')
+      on[label] = on[label]!.filter(k => k.fingerprint !== row.fingerprint)
+    },
+  })) as unknown as LiveRunner[]
+  const sheet = new DevicesSheet(new Element() as unknown as HTMLDialogElement, $ as never, { runners: () => live, offline: () => ['attic'], failure: (e: Error) => e.message } as never)
+  sheet.open()
+  const phones = () => $('phones-list').children
+  await vi.waitFor(() => expect(phones().map(row => row.children[0]!.textContent)).toEqual(['iPhone app: studio,mini,build used 7', 'iPhone app: studio used 2']))
+  expect($('session-keys-list').children).toHaveLength(1)
+
+  ;(phones()[0]!.children[1] as unknown as { onclick: () => void }).onclick()
+  // One runner refusing doesn't keep the phone on the others.
+  await vi.waitFor(() => expect(phones().map(row => row.children[0]!.textContent)).toEqual(['iPhone app: studio used 2', 'iPhone app: build used 1']))
+  expect(JSON.parse($('device-result').textContent)).toEqual({ say: 'phone_revoked', label: 'iPhone app', done: ['studio', 'mini'], failed: ['No.'], offline: ['attic'] })
+  expect(on.studio!.map(k => k.fingerprint)).toEqual(['browser', 'b'])
 })

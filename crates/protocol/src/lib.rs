@@ -5,6 +5,7 @@
 //! `WireEnvelope`. The framing stays transport-portable.
 
 pub mod android_apps;
+pub mod apple_apps;
 pub mod build_identity;
 pub mod framing;
 pub mod ids;
@@ -807,6 +808,10 @@ pub mod capability {
     /// browser enrolls an ECDH key of its own, and this runner seals what each
     /// Web Push is about to it, so the relay carries only ciphertext.
     pub const NOTICE_KEYS: &str = "notice_keys";
+    /// A phone's session key kept until it is revoked (ov-2167):
+    /// `client.keep_session`, and `BrowserSessionKey.held_by` and `phone`. A
+    /// phone whose runner lacks it renews its key every seven days.
+    pub const PHONE_KEYS: &str = "phone_keys";
     /// `MemberSet.devices_read` (ov-786): a `member.set` refused as
     /// `devices_changed` when the member's devices aren't what its caller
     /// read, so two concurrent adds can't revoke each other's device. A field
@@ -885,7 +890,7 @@ pub mod capability {
             SUBAGENT_ROWS, REPRESENTATIVES,
             REPO_SURVEY, MEMBER_ACCOUNTS, REP_SEARCH, REKEY,
             PR_ACTIONS, PR_NUDGE, REP_CONNECTORS, CLAUDE_SIGN_IN, MEMBER_OWN_LOGINS,
-            WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS, NOTICE_KEYS,
+            WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS, NOTICE_KEYS, PHONE_KEYS,
             MEMBER_DEVICES_READ, CRASH_REPORTS, APP_FAULTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
             CEREMONY_AUTHORITY, STEP_UP, PHONE_APPROVAL, AGENT_STOP, WORKSPACE_CHECK_IN, CHECK_IN_OCCURRENCE_CAS, TASK_CREATE_THEME, BOARD_THEME_LIST,
             LANDING_UPDATE_LOCK,
@@ -1205,6 +1210,7 @@ pub mod method {
         ClientRekey = "client.rekey" => REKEY,
         ClientEnrollSession = "client.enroll_session" => SESSION_KEYS,
         ClientRevokeSession = "client.revoke_session" => SESSION_KEYS,
+        ClientKeepSession = "client.keep_session" => PHONE_KEYS,
         PrReady = "pr.ready" => PR_ACTIONS,
         PrThreadReply = "pr.thread_reply" => PR_ACTIONS,
         MemberConnectors = "member.connectors" => REP_CONNECTORS,

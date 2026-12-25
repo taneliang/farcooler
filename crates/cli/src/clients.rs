@@ -428,7 +428,7 @@ fn client_json(c: &pb::EnrolledClient) -> serde_json::Value {
         // A browser's passkey line, so a web device (ov-1573).
         "passkey": c.passkey,
         // The session keys that browser logs in with between touches (ov-1899).
-        "sessionKeys": c.session_keys.iter().map(|k| serde_json::json!({ "fingerprint": k.fingerprint, "expiresAt": k.expires_at, "label": k.label, "createdAt": k.created_at, "lastUsedAt": k.last_used_at })).collect::<Vec<_>>(),
+        "sessionKeys": c.session_keys.iter().map(|k| serde_json::json!({ "fingerprint": k.fingerprint, "expiresAt": k.expires_at, "label": k.label, "createdAt": k.created_at, "lastUsedAt": k.last_used_at, "heldBy": k.held_by, "phone": k.phone })).collect::<Vec<_>>(),
     })
 }
 
@@ -451,11 +451,13 @@ fn print_client(c: &pb::EnrolledClient) {
     for key in &c.session_keys {
         let now = now_ms();
         println!(
-            "  session key {}, created {}, last used {}, {}",
+            "  {} {}, created {}, last used {}, {}",
+            if key.held_by.is_empty() { "session key" } else { "phone's key" },
             key.fingerprint,
             ago(key.created_at, now),
             ago(key.last_used_at, now),
-            time_left(key.expires_at, now)
+            // A phone's kept key (ov-2167) has no end: its `expires_at` is for older clients.
+            if key.held_by.is_empty() { time_left(key.expires_at, now) } else { "lasts until you revoke it".into() }
         );
     }
 }

@@ -592,6 +592,23 @@ impl WebRunner {
         self.0.session.takes_notice_keys()
     }
 
+    /// Whether this runner keeps a phone's key until it is revoked (ov-2167).
+    #[wasm_bindgen(getter, js_name = takesPhoneKeys)]
+    pub fn takes_phone_keys(&self) -> bool {
+        self.0.session.takes_phone_keys()
+    }
+
+    /// Have this phone's session key `fingerprint` kept until it is revoked (ov-2167), by what the phone's own
+    /// module says of it (`modules/fc-device`, `provePhoneKey`): `{platform, proof: [base64], phone: base64}` as
+    /// JSON. Answers `{fingerprint, heldBy}`.
+    #[wasm_bindgen(js_name = keepSessionKey)]
+    pub async fn keep_session_key(&self, fingerprint: String, proof: String) -> Result<String, JsValue> {
+        let runner = self.0.clone();
+        let proof = crate::session_key::PhoneProof::read(&proof).ok_or_else(|| failure("invalid", "not a phone's proof"))?;
+        let key = runner.session.keep_session_key(&fingerprint, &proof.platform, proof.parts, proof.phone).await.map_err(|e| web_failure(e.into()))?;
+        Ok(serde_json::json!({ "fingerprint": key.fingerprint, "heldBy": key.held_by }).to_string())
+    }
+
     /// Enroll `line` as this browser's session key, in place of `replaces`:
     /// `{fingerprint, expiresAt}`. Signed by the passkey on `key_a`'s line,
     /// the person verified (ov-1948): by `login`, the assertion that signed

@@ -10,6 +10,9 @@
 /// Below the devices, the browsers' session keys on every runner connected now
 /// (ov-1899), each with how long it has and a Revoke. Revoking asks for no
 /// passkey: that browser only goes back to asking for its own.
+///
+/// A phone whose key lasts until it is revoked (ov-2167) is one row for all the
+/// runners it opens, and one Revoke takes it off every one connected now.
 
 import { sessionKeyNames } from 'fc-web'
 
@@ -40,6 +43,16 @@ export interface SessionKeyRow {
   lastUsedAt: number
   /// The key this browser holds.
   here: boolean
+  /// `ios` or `android` for a phone's key, which lasts until it is revoked (ov-2167), and which phone's: the same
+  /// words on every runner. Empty for a browser's, and from an older runner.
+  heldBy?: string
+  phone?: string
+}
+
+/// One phone's keys, on every runner connected now.
+interface Phone {
+  label: string
+  keys: { runner: LiveRunner; row: SessionKeyRow }[]
 }
 
 export interface Asking {
@@ -112,6 +125,8 @@ export class DevicesSheet {
     this.$('devices-detail').textContent = say({ say: 'devices_detail', runner })
     this.$('session-keys-detail').textContent = say({ say: 'session_keys_detail' })
     this.$('session-keys').hidden = true
+    this.$('phones-detail').textContent = say({ say: 'phones_detail' })
+    this.$('phones').hidden = true
     this.dialog.showModal()
     const listed = Promise.all([this.list(), this.listKeys()])
     if (!add) return
@@ -232,11 +247,13 @@ export class DevicesSheet {
       const rows = await runner.sessionKeys().catch(() => [])
       return rows.map(row => ({ runner, row }))
     }))
-    const keys = listed.flat()
-    const whose = new Set(keys.map(({ row }) => row.clientId))
+    const all = listed.flat()
+    const whose = new Set(all.map(({ row }) => row.clientId))
     if (mine !== this.generation) return whose
     const now = Date.now()
-    const names: string[] = JSON.parse(sessionKeyNames(JSON.stringify(keys.map(({ runner, row }) => ({ ...row, runner: runner.grant.label }))), now, -new Date().getTimezoneOffset()))
+    this.showPhones(all.filter(({ row }) => row.heldBy), now)
+    const keys = all.filter(({ row }) => !row.heldBy)
+    const names = this.names(keys.map(({ runner, row }) => ({ ...row, runner: runner.grant.label })), now)
     this.$('session-keys').hidden = !keys.length
     this.$('session-keys-list').replaceChildren(
       ...keys.map(({ runner, row }, at) => {
@@ -255,6 +272,65 @@ export class DevicesSheet {
       }),
     )
     return whose
+  }
+
+  /// What to call each of `rows`, so that no two on one runner read the same.
+  private names(rows: (SessionKeyRow & { runner: string })[], now: number): string[] {
+    return JSON.parse(sessionKeyNames(JSON.stringify(rows), now, -new Date().getTimezoneOffset()))
+  }
+
+  private showPhones(keys: Phone['keys'], now: number): void {
+    const phones = new Map<string, Phone>()
+    for (const key of keys) {
+      const id = `${key.row.clientId} ${key.row.phone}`
+      const phone = phones.get(id)
+      if (phone) phone.keys.push(key)
+      else phones.set(id, { label: key.row.label, keys: [key] })
+    }
+    const rows = [...phones.values()]
+    // Named among each other and not by runner: two may open different ones.
+    const names = this.names(rows.map(({ keys }) => ({ ...keys[0]!.row, runner: '' })), now)
+    rows.forEach((phone, at) => { phone.label = names[at] ?? phone.label })
+    this.$('phones').hidden = !rows.length
+    this.$('phones-list').replaceChildren(
+      ...rows.map(phone => {
+        const item = document.createElement('li')
+        const name = document.createElement('span')
+        const last = Math.max(...phone.keys.map(({ row }) => row.lastUsedAt))
+        name.textContent = say({ say: 'phone_row', label: phone.label, opens: phone.keys.map(({ runner }) => runner.grant.label), last_used_at: last, now })
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'quiet'
+        button.textContent = say({ say: 'revoke_button' })
+        button.setAttribute('aria-label', say({ say: 'phone_revoke_label', label: phone.label }))
+        button.onclick = () => void this.revokePhone(phone)
+        item.append(name, button)
+        return item
+      }),
+    )
+  }
+
+  /// Off every runner connected now, whatever one of them answers. The ones
+  /// that aren't are named: nothing ends the phone's key there but a Revoke.
+  private async revokePhone(phone: Phone): Promise<void> {
+    if (this.busy) return
+    this.busy = true
+    const done = new Set<string>()
+    const failed: string[] = []
+    try {
+      await Promise.all(phone.keys.map(async ({ runner, row }) => {
+        try {
+          await runner.revokeKey(row)
+          done.add(runner.grant.label)
+        } catch (error) {
+          failed.push(this.deps.failure(error as Error, runner.grant.label))
+        }
+      }))
+    } finally {
+      this.busy = false
+    }
+    this.say(say({ say: 'phone_revoked', label: phone.label, done: [...done], failed, offline: this.deps.offline() }))
+    await this.listKeys()
   }
 
   private async revokeKey(runner: LiveRunner, row: SessionKeyRow, label: string): Promise<void> {

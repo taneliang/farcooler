@@ -5,7 +5,7 @@
 //! a stolen session added. Every route that writes such a line comes through
 //! one of these two.
 
-use farcooler_protocol::v1::{ClientEnroll, ClientEnrollResult, ClientEnrollSession, ClientEnrollSessionResult, result};
+use farcooler_protocol::v1::{ClientEnroll, ClientEnrollResult, ClientEnrollSession, ClientEnrollSessionResult, ClientKeepSession, result};
 
 use std::sync::Arc;
 
@@ -36,6 +36,14 @@ impl Rpc {
         let key = crate::enrollment::enroll_session_key(svc, &self.peer, &self.session, self.stepped.get(), &p).await?;
         tell_of_session_key(svc, &key);
         Ok(result::Value::ClientEnrollSession(key))
+    }
+
+    /// `client.keep_session` (ov-2167): `enrollment::keep` has the rules. The
+    /// owner hears of it, unless the key's own notice went out this minute.
+    pub(super) async fn client_keep_session(&self, svc: &Service, p: ClientKeepSession) -> Result<result::Value> {
+        let key = crate::enrollment::keep_session_key(svc, &self.peer, &self.session, &p).await?;
+        tell_owner(svc, Added::SessionKey, &key.fingerprint);
+        Ok(result::Value::ClientKeepSession(key))
     }
 }
 

@@ -43,11 +43,11 @@ pub(crate) fn browser_key(n: u8) -> String {
     format!("ecdsa-sha2-nistp256 {}", blob(&[b"ecdsa-sha2-nistp256", b"nistp256", &point(n)]))
 }
 
-fn entries(r: &Runner) -> Vec<Entry> {
+pub(crate) fn entries(r: &Runner) -> Vec<Entry> {
     fence::read(r.svc.authorized_keys(), fence::AUTHORIZED_KEYS).unwrap()
 }
 
-fn write(r: &Runner, lines: &[String]) {
+pub(crate) fn write(r: &Runner, lines: &[String]) {
     fence::write(r.svc.authorized_keys(), fence::AUTHORIZED_KEYS, lines, &[], fence::Placement::Last).unwrap();
 }
 
@@ -107,7 +107,7 @@ fn enroll(public_key: &str, replaces: &str) -> Request {
     }
 }
 
-fn revoke(client_id: &str, fingerprint: &str) -> Request {
+pub(crate) fn revoke(client_id: &str, fingerprint: &str) -> Request {
     Request {
         method: "client.revoke_session".into(),
         payload: Some(request::Payload::ClientRevokeSession(ClientRevokeSession { client_id: client_id.into(), fingerprint: fingerprint.into() })),
@@ -152,17 +152,17 @@ pub(crate) async fn enrolled(r: &Runner, conn: &RpcFactory, n: u8, replaces: &st
 
 /// A connection as the forced command on `key`'s line makes it: what it says
 /// goes through the preamble's own reader.
-fn by_key(r: &Runner, key: &BrowserSessionKey) -> RpcFactory {
+pub(crate) fn by_key(r: &Runner, key: &BrowserSessionKey) -> RpcFactory {
     let said = SessionPreamble { scope: "control".into(), client: Some(WEB.into()), session_key: Some(word(&key.fingerprint).into()) };
     let peer = crate::sessions::peer_from_preamble(Some(&said)).expect("a peer");
     factory(&r.svc, peer.client_id.as_deref(), peer.scope).with_session_key(said.session_key)
 }
 
-fn list() -> Request {
+pub(crate) fn list() -> Request {
     Request { method: "client.list".into(), ..Default::default() }
 }
 
-async fn web_row(conn: &RpcFactory) -> Vec<EnrolledClient> {
+pub(crate) async fn web_row(conn: &RpcFactory) -> Vec<EnrolledClient> {
     match call(conn, list()).await.expect("the list") {
         result::Value::ClientList(l) => l.items.into_iter().filter(|c| c.client_id == WEB).collect(),
         other => panic!("{other:?}"),

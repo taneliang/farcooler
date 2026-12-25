@@ -10,6 +10,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use base64ct::{Base64, Encoding};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::{HashAlg, PublicKey, ssh_key};
 use serde::Serialize;
@@ -90,6 +91,28 @@ impl russh::Signer for SessionSigner<'_> {
     }
 }
 
+/// What a phone's own module says of its key (ov-2167), for the runner to read.
+pub struct PhoneProof {
+    pub platform: String,
+    pub parts: Vec<Vec<u8>>,
+    pub phone: Vec<u8>,
+}
+
+impl PhoneProof {
+    pub fn read(json: &str) -> Option<Self> {
+        #[derive(serde::Deserialize)]
+        struct Said {
+            platform: String,
+            proof: Vec<String>,
+            #[serde(default)]
+            phone: String,
+        }
+        let said: Said = serde_json::from_str(json).ok()?;
+        let parts = said.proof.iter().map(|part| Base64::decode_vec(part).ok()).collect::<Option<_>>()?;
+        Some(PhoneProof { platform: said.platform, parts, phone: Base64::decode_vec(&said.phone).ok()? })
+    }
+}
+
 /// One session key on a runner, as the Devices sheet lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,11 +130,24 @@ pub struct Row {
     pub created_at: i64,
     /// When it last signed in, ms; 0 for none noted.
     pub last_used_at: i64,
+    /// `ios` or `android` for a phone's key kept until it is revoked (ov-2167), and which phone's; else empty.
+    pub held_by: String,
+    pub phone: String,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phones_proof_is_read_whole_or_not_at_all() {
+        let read = |json: &str| PhoneProof::read(json).map(|p| (p.platform, p.parts, p.phone));
+        assert_eq!(read(r#"{"platform":"ios","proof":["AQI="],"phone":"Aw=="}"#), Some(("ios".into(), vec![vec![1, 2]], vec![3])));
+        assert_eq!(read(r#"{"platform":"android","proof":["AQ==","Ag=="]}"#), Some(("android".into(), vec![vec![1], vec![2]], vec![])));
+        for bad in ["", "{}", r#"{"platform":"ios","proof":["*"]}"#, r#"{"platform":"ios","proof":["AQ=="],"phone":"*"}"#] {
+            assert_eq!(read(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn a_signature_is_two_mpints_under_the_algorithms_name() {

@@ -8,6 +8,7 @@ pub(crate) mod clock;
 pub mod code_identity;
 mod compose_log;
 mod terminal_writers;
+mod attest;
 pub mod answered_for;
 pub mod agent_supervisor;
 pub mod chat_migration;

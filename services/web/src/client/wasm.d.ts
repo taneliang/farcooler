@@ -170,6 +170,10 @@ declare module 'fc-web' {
     devices(keyA: string): Promise<string>
     readonly takesSessionKeys: boolean
     readonly takesNoticeKeys: boolean
+    /// Whether it keeps a phone's key until it is revoked (ov-2167): the native app's alone to ask.
+    readonly takesPhoneKeys: boolean
+    /// `{fingerprint, heldBy}` as JSON, for `{platform, proof, phone}` as JSON.
+    keepSessionKey(fingerprint: string, proof: string): Promise<string>
     /// `{fingerprint, expiresAt}` as JSON; only on a login the passkey signed.
     /// `login`: the assertion that signed this connection in (ov-1968), or null.
     enrollSessionKey(line: string, label: string, replaces: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>, login: unknown, notifyKey: string): Promise<string>

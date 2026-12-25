@@ -1278,6 +1278,7 @@ dependencies = [
  "p256",
  "prost",
  "prost-types",
+ "rcgen",
  "reqwest",
  "rusqlite",
  "russh",
@@ -1298,6 +1299,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "x509-parser 0.18.1",
  "zeroize",
  "zstd",
 ]

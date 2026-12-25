@@ -82,6 +82,16 @@ pub enum Say {
     RevokeLabel { device: String, runner: String },
     Revoked { device: String, runner: String },
 
+    // Phones whose keys last until they are revoked, under Devices (ov-2167).
+    PhonesDetail,
+    /// `opens` names each runner it has a key on, once for each key: a phone
+    /// has one on each. `last_used_at` is its latest on any, in milliseconds.
+    PhoneRow { label: String, opens: Vec<String>, last_used_at: i64, now: i64 },
+    PhoneRevokeLabel { label: String },
+    /// What Revoke did: the runners it left, why any other refused, and the
+    /// ones this browser isn't connected to, which may still let it in.
+    PhoneRevoked { label: String, done: Vec<String>, failed: Vec<String>, offline: Vec<String> },
+
     // Approving another browser.
     CodeRefused { word: String },
     NoCamera,
@@ -212,6 +222,22 @@ pub fn words(say: Say) -> String {
         Say::RevokeButton => "Revoke".into(),
         Say::RevokeLabel { device, runner } => format!("Revoke {device} on {runner}"),
         Say::Revoked { device, runner } => format!("{device} needs its passkey to open {runner} again."),
+        Say::PhonesDetail => {
+            "Each keeps a key in its own secure hardware, and opens these runners without its passkey until you revoke it. Lost one? Revoke it here.".into()
+        }
+        Say::PhoneRow { label, opens, last_used_at, now } => {
+            let mut runners: Vec<(String, usize)> = Vec::new();
+            for runner in opens {
+                match runners.iter_mut().find(|(name, _)| *name == runner) {
+                    Some((_, keys)) => *keys += 1,
+                    None => runners.push((runner, 1)),
+                }
+            }
+            let named: Vec<String> = runners.into_iter().map(|(name, keys)| if keys == 1 { name } else { format!("{name} ({keys} keys)") }).collect();
+            format!("{label}. Opens {}. Last used {}", named.join(", "), ago(last_used_at, now))
+        }
+        Say::PhoneRevokeLabel { label } => format!("Revoke {label}"),
+        Say::PhoneRevoked { label, done, failed, offline } => phone_revoked(&label, &done, failed, &offline),
         Say::CodeRefused { word } => code_refused(&word).into(),
         Say::NoCamera => "This browser couldn’t use a camera. Paste the code instead.".into(),
         Say::ConnectFirst => "Connect to a runner first.".into(),
@@ -442,6 +468,18 @@ fn removed(device: &str, done: &[String], failed: Vec<String>, offline: &[String
     out.join(" ")
 }
 
+fn phone_revoked(label: &str, done: &[String], failed: Vec<String>, offline: &[String]) -> String {
+    let mut out = Vec::new();
+    if !done.is_empty() {
+        out.push(format!("{label} needs its passkey to open {} again.", done.join(", ")));
+    }
+    out.extend(failed);
+    if !offline.is_empty() {
+        out.push(format!("This browser isn’t connected to {}. {label} may still open it: connect, then revoke it there too.", offline.join(", ")));
+    }
+    out.join(" ")
+}
+
 /// Why a pasted or scanned code can't be approved, by the ceremony's word.
 fn code_refused(word: &str) -> &'static str {
     match word {
@@ -488,6 +526,22 @@ mod tests {
         assert_eq!(aged, "Safari on studio. Created 2 days ago, last used 90 minutes ago, expires in 1 hour");
         assert_eq!(said(r#"{"say":"revoke_label","device":"Chrome on Mac","runner":"studio"}"#), "Revoke Chrome on Mac on studio");
         assert_eq!(said(r#"{"say":"revoked","device":"Chrome on Mac","runner":"studio"}"#), "Chrome on Mac needs its passkey to open studio again.");
+    }
+
+    /// ov-2167: a phone is one row wherever it has keys, and a lost one is
+    /// said to be still let in by the runners Revoke couldn't reach.
+    #[test]
+    fn a_phone_says_what_it_opens_and_what_revoking_it_left() {
+        const HOUR: i64 = 60 * 60_000;
+        let row = |opens: &[&str], last_used_at| words(Say::PhoneRow { label: "iPhone app".into(), opens: opens.iter().map(ToString::to_string).collect(), last_used_at, now: 100 * HOUR });
+        assert_eq!(row(&["studio", "mini"], 97 * HOUR), "iPhone app. Opens studio, mini. Last used 3 hours ago");
+        assert_eq!(row(&["studio", "mini", "studio"], 0), "iPhone app. Opens studio (2 keys), mini. Last used never");
+        assert_eq!(said(r#"{"say":"phone_revoke_label","label":"iPhone app"}"#), "Revoke iPhone app");
+        assert_eq!(said(r#"{"say":"phone_revoked","label":"iPhone app","done":["studio","mini"],"failed":[],"offline":[]}"#), "iPhone app needs its passkey to open studio, mini again.");
+        assert_eq!(
+            said(r#"{"say":"phone_revoked","label":"iPhone app","done":[],"failed":["No."],"offline":["attic"]}"#),
+            "No. This browser isn’t connected to attic. iPhone app may still open it: connect, then revoke it there too."
+        );
     }
 
     #[test]

@@ -274,6 +274,11 @@ impl RpcFactory {
         &self.peer
     }
 
+    #[cfg(test)]
+    pub(crate) fn session(&self) -> &Arc<crate::sessions::Session> {
+        &self.session
+    }
+
     /// A login with a browser's session key (ov-1899), as the preamble named it,
     /// or `None` for one that is refused: the caller drops the connection, with
     /// no hello (`Session::key_refused`). Without a key, any login.
@@ -717,7 +722,7 @@ fn scope_of(method: Method) -> Scope {
         Method::MemberSetOwnLogin => Scope::HostAdmin,
         Method::RepStart | Method::MemberConnectors => Scope::Control, // a rep's connectors too (ov-586)
         Method::ClientRekey => Scope::Read, // its own line only (`enrollment::rekey`)
-        Method::ClientEnrollSession | Method::ClientRevokeSession => Scope::Read, // its own device's; another's needs `control` (`enrollment::session_keys`)
+        Method::ClientEnrollSession | Method::ClientRevokeSession | Method::ClientKeepSession => Scope::Read, // its own device's; another's needs `control` (`enrollment::session_keys`)
         Method::SettingsSetBranchPrefix
         | Method::SettingsSetProjector
         | Method::ThemeUpsert
@@ -1058,6 +1063,13 @@ impl Rpc {
                     return Err(DomainError::InvalidArgument { what: "payload" });
                 };
                 self.client_enroll_session(svc, p).await
+            }
+            // A phone's, proven to be in its secure hardware (ov-2167): `enrollment::keep`.
+            "client.keep_session" => {
+                let Some(request::Payload::ClientKeepSession(p)) = req.payload else {
+                    return Err(DomainError::InvalidArgument { what: "payload" });
+                };
+                self.client_keep_session(svc, p).await
             }
             "client.revoke_session" => {
                 let Some(request::Payload::ClientRevokeSession(p)) = req.payload else {

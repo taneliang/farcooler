@@ -362,10 +362,13 @@ message Request {
     // its block.
     LinkOpening link_opening = 680;
     // `client.enroll_session` and `client.revoke_session` (ov-1899), behind
-    // `session_keys`: a browser's seven-day session key. 722-729 are their
+    // `session_keys`: a browser's seven-day session key. 723-729 are their
     // block, the rest held by `reserved` below.
     ClientEnrollSession client_enroll_session = 720;
     ClientRevokeSession client_revoke_session = 721;
+    // `client.keep_session` (ov-2167), behind `phone_keys`: a session key
+    // proven to be in a phone's secure hardware lasts until it is revoked.
+    ClientKeepSession client_keep_session = 722;
   }
   reserved 170 to 179;
   reserved "page_list", "page_get", "page_set", "page_remove", "page_stats";
@@ -430,7 +433,7 @@ message Request {
   // The rest of `link.opening`'s block (ov-1623).
   reserved 681 to 689;
   // The rest of session keys' block (ov-1899).
-  reserved 722 to 729;
+  reserved 723 to 729;
   // `client.set_node_key`, deleted with the tunnel (ov-1538).
   reserved 69;
   reserved "client_set_node_key";
@@ -596,6 +599,8 @@ message Result {
     // `client.enroll_session` (ov-1899), behind `session_keys`: the key as the
     // runner kept it. `client.revoke_session` answers a `client_list`.
     ClientEnrollSessionResult client_enroll_session = 720;
+    // `client.keep_session` (ov-2167), behind `phone_keys`: the key as it now is.
+    BrowserSessionKey client_keep_session = 722;
     // `pr.ready` and `pr.thread_reply` (ov-317), behind `pr_actions`.
     PrReadied pr_readied = 500;
     PrThreadReplied pr_thread_replied = 501;
@@ -3338,21 +3343,30 @@ message EnrolledClient {
 }
 
 // One browser's session key on this runner: what logs it in without a passkey
-// touch until `expires_at`.
+// touch until `expires_at`. Or a phone's (`held_by`), which has no end.
 message BrowserSessionKey {
   // `SHA256:…`, as `ssh-keygen -lf` prints it.
   string fingerprint = 1;
-  // Milliseconds since the epoch. sshd refuses the key from then on.
+  // Milliseconds since the epoch. sshd refuses the key from then on. With
+  // `held_by` it means nothing: a time a hundred years on, for a client from
+  // before that field.
   int64 expires_at = 2;
   // The line's comment, made from the browser's name.
   string label = 3;
-  // When it was enrolled, in milliseconds. A key lives a fixed seven days and
-  // is never extended, so this is its expiry less that (ov-1944).
+  // When it was enrolled, in milliseconds: a fixed seven days before its
+  // expiry (ov-1944). With `held_by`, when it was kept.
   int64 created_at = 4;
   // When this key last opened a connection to this runner, in milliseconds; 0
   // for never seen. Noted per key, as `last_used_at` is per device, and
   // answered by `client.list` only (ov-1944).
   int64 last_used_at = 5;
+  // Not empty for a phone's kept key (ov-2167), which lasts until it is
+  // revoked: `ios` (Secure Enclave, by App Attest) or `android` (Keystore, by
+  // Key Attestation), as the runner checked it.
+  string held_by = 6;
+  // With `held_by`, which phone: 32 hex digits, the same on each runner for one
+  // phone and account.
+  string phone = 7;
 }
 
 message ClientList { repeated EnrolledClient items = 1; }
@@ -3604,6 +3618,24 @@ message JoinVouch {
   bytes authenticator_data = 5;
   bytes client_data_json = 6;
   bytes signature = 7;
+}
+
+// Keep one of this device's session keys until it is revoked (ov-2167), for a
+// key the caller proves is in a phone's secure hardware. It adds no key: the
+// line must be there and live. A connection a session key logged in may keep
+// only that key. Refused, the key keeps the end it had.
+message ClientKeepSession {
+  // The session key's, `SHA256:…`.
+  string fingerprint = 1;
+  // `ios` or `android`.
+  string platform = 2;
+  // iOS: one App Attest attestation object, over
+  // SHA-256("farcooler-phone-key-v1\0" || the key's point || `phone`).
+  // Android: the key's attestation certificates, the key's own first. DER.
+  repeated bytes proof = 3;
+  // iOS: the phone's id, 16 bytes, which the proof covers. Android's is in the
+  // attestation itself, and this is empty.
+  bytes phone = 4;
 }
 
 message ClientEnrollSessionResult {

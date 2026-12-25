@@ -16,7 +16,8 @@
 //! - **Only a touch's connection enrolls one.** The connection must have logged in on the
 //!   passkey's own line. One a session key logged in carries that key's name
 //!   from the forced command (`Session::by_session_key`) and is refused, so a
-//!   session key can't enroll another, renew itself or outlive its seven days.
+//!   session key can't enroll another, renew itself or outlive its seven days,
+//!   but for a phone's, which can show its hardware holds it (`keep`, ov-2167).
 //!   `client.enroll` already asks any browser for its passkey's signature over
 //!   the request (`step_up`, ov-1490), whichever key logged it in.
 //! - **The request names only a key.** The device is the connection's, the
@@ -58,21 +59,24 @@ use crate::step_up::Stepped;
 
 /// The most session keys one device keeps here. A passkey synced between
 /// browsers is one device with a key in each; past this, the one nearest its
-/// end makes room.
+/// end makes room. A phone's kept keys (`keep::HELD`) are counted apart, and
+/// never make room.
 pub const KEPT: usize = 16;
 
 /// The word a session key's line and preamble name it by.
-fn word(fingerprint: &str) -> &str {
+pub(super) fn word(fingerprint: &str) -> &str {
     fingerprint.strip_prefix("SHA256:").unwrap_or(fingerprint)
 }
 
-fn on_the_wire(key: &fence::SessionKey, label: &str) -> BrowserSessionKey {
+pub(super) fn on_the_wire(key: &fence::SessionKey, label: &str) -> BrowserSessionKey {
     BrowserSessionKey {
         fingerprint: key.fingerprint.clone(),
         expires_at: key.expires_at * 1000,
         label: label.to_string(),
-        created_at: (key.expires_at - fence::SESSION_KEY_LIFE_SECS) * 1000,
+        created_at: key.since() * 1000,
         last_used_at: 0,
+        held_by: key.held.map_or(String::new(), |h| h.platform.word().to_string()),
+        phone: key.held.map_or(String::new(), |h| h.phone_word()),
     }
 }
 
@@ -212,8 +216,9 @@ pub(super) async fn write_key(
             // Room for this one: the nearest its end goes first, an edited
             // line, which admits nobody, before any.
             let ends = |e: &Entry| fence::session_key(e).map_or(i64::MIN, |k| k.expires_at);
-            while kept.iter().filter(|e| own(e)).count() >= KEPT {
-                let Some(at) = (0..kept.len()).filter(|at| own(&kept[*at])).min_by_key(|at| ends(&kept[*at])) else { break };
+            let ending = |e: &Entry| own(e) && fence::session_key(e).is_none_or(|k| k.held.is_none());
+            while kept.iter().filter(|e| ending(e)).count() >= KEPT {
+                let Some(at) = (0..kept.len()).filter(|at| ending(&kept[*at])).min_by_key(|at| ends(&kept[*at])) else { break };
                 kept.remove(at);
             }
             let (mut ours, foreign) = sorted(&kept);

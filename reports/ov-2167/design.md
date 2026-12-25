@@ -38,7 +38,8 @@ The runner checks everything Apple's page asks of a server **(review S1)**: the 
 ends at the pinned App Attest root, every certificate valid now; `SHA-256(authData || SHA-256 above)` is the value in the
 leaf's `1.2.840.113635.100.8.2`; `SHA-256` of the leaf's point is the credential id; the app id hash is one of this
 channel's apps (`services/web/src/apple-apps.json`, the list that decides whose passkeys count); the counter is 0; the
-environment is production. A Mac's attestation (`…100.8.6`) is refused. If Apple says how the app was distributed, it
+environment is production. A Mac's attestation is refused: it has an access rule (`…100.8.6`) and, unlike a new iPhone's, doesn't name
+`iphoneos` in `…100.8.7`. If Apple says how the app was distributed, it
 must be TestFlight or the App Store. Older iOS doesn't say, and that is taken: the gap is a development build signed by
 our own team, and whoever holds that certificate could ship an app anyway.
 
@@ -115,7 +116,7 @@ in 36,500 days" and not "in less than a minute", and an old app doesn't throw th
 
 Every new key sends a notice, as today. Its words say "7-day key", which would be wrong for a phone a second later. They
 become true either way: a new key can open the runner, and a phone's lasts until it is revoked. Keeping a key sends the
-same kind of notice, at most one a minute for a device, so a phone moving over says so and a phone being set up says it
+same kind of notice, at most one a minute for a key, so a phone moving over says so and a phone being set up says it
 once. It is a kind the relay already knows, so the relay needn't change first. **(review S5)**
 
 ## What an attacker with a stolen passkey session gains

@@ -28,6 +28,7 @@ use crate::wire;
 
 mod added;
 mod grant;
+mod keep;
 mod node_keys;
 pub(crate) mod join_vouch;
 pub(crate) mod notice_keys;
@@ -38,6 +39,7 @@ pub(crate) use added::{Guard, revoke_guarded};
 pub use grant::{Attempt, may_grant};
 pub use node_keys::strip_node_keys;
 pub use rekey::rekey;
+pub use keep::keep_session_key;
 pub(crate) use session_keys::remove_idle_key;
 pub use session_keys::{enroll_session_key, revoke_session_key};
 

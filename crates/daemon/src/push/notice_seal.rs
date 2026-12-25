@@ -141,8 +141,8 @@ impl Summary {
         let (line, about) = match kind {
             "device_added" => (format!("A device was added to {name}"), "If you didn’t add it, remove it on the web: Settings, then Devices."),
             "session_key_added" => (
-                format!("A browser or phone got a 7-day key to {name}"),
-                "It can connect without a passkey. If that wasn’t you, remove it on the web: Settings, then Devices.",
+                format!("A new key can open {name}"),
+                "A phone’s lasts until you revoke it, a browser’s 7 days. Not yours? Remove it on the web: Settings, then Devices.",
             ),
             "login" => (format!("Your Claude login on {name} stopped working"), "Sign in again in Far Cooler."),
             "approval" => (format!("Approve a change on {name}"), "Open Far Cooler to review it."),

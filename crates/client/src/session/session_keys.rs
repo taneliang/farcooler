@@ -6,7 +6,7 @@
 //! `session_keys` (older, or its sshd is older than OpenSSH 9.1) is refused
 //! here before anything is sent, and its browser touches the passkey each time.
 
-use farcooler_protocol::capability::{NOTICE_KEYS, SESSION_KEYS};
+use farcooler_protocol::capability::{NOTICE_KEYS, PHONE_KEYS, SESSION_KEYS};
 use farcooler_protocol::v1::{self as pb, request, result};
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ const ALG_PASSKEY_LOGIN: &str = "webauthn-login-es256";
 
 /// One session key, as `enrolled_client_json` lists it.
 pub(super) fn key_json(key: &pb::BrowserSessionKey) -> Value {
-    json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at, "label": key.label, "createdAt": key.created_at, "lastUsedAt": key.last_used_at })
+    json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at, "label": key.label, "createdAt": key.created_at, "lastUsedAt": key.last_used_at, "heldBy": key.held_by, "phone": key.phone })
 }
 
 impl Session {
@@ -31,6 +31,29 @@ impl Session {
     /// Whether this runner takes a notice key with a session key (ov-1926).
     pub fn takes_notice_keys(&self) -> bool {
         self.capabilities().iter().any(|c| c == NOTICE_KEYS)
+    }
+
+    /// Whether this runner keeps a phone's key until it is revoked (ov-2167).
+    pub fn takes_phone_keys(&self) -> bool {
+        self.capabilities().iter().any(|c| c == PHONE_KEYS)
+    }
+
+    /// Have the session key `fingerprint` kept until it is revoked (ov-2167),
+    /// by `proof` that a phone's secure hardware holds it: `platform` is `ios`
+    /// or `android`, and `phone` an iPhone's id, which its proof covers.
+    pub async fn keep_session_key(&self, fingerprint: &str, platform: &str, proof: Vec<Vec<u8>>, phone: Vec<u8>) -> Result<pb::BrowserSessionKey, SessionError> {
+        const METHOD: &str = "client.keep_session";
+        require(self.capabilities(), PHONE_KEYS, METHOD)?;
+        let payload = request::Payload::ClientKeepSession(pb::ClientKeepSession {
+            fingerprint: fingerprint.to_string(),
+            platform: platform.to_string(),
+            proof: proof.into_iter().map(Into::into).collect(),
+            phone: phone.into(),
+        });
+        match self.value(METHOD, None, Some(payload)).await? {
+            result::Value::ClientKeepSession(key) => Ok(key),
+            other => Err(wrong("client_keep_session", &other)),
+        }
     }
 
     /// `notify_key` if this runner takes notice keys (ov-1926), else empty:

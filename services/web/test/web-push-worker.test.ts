@@ -325,7 +325,7 @@ describe('what a sealed notice is about (ov-1926)', () => {
 
   it('names the runner a new key is on, shows each until it is dismissed, and opens Devices there (ov-2130)', async () => {
     const device = about('device_added', 'A device was added to studio', DEVICE.body)
-    const session = about('session_key_added', 'A browser or phone got a 7-day key to studio', 'It can connect without a passkey.')
+    const session = about('session_key_added', 'A new key can open studio', 'A phone’s key lasts until you revoke it.')
     const notices = [
       { id: 'k-1', kind: 'device_added', ...DEVICE, createdAt: 3, sealed: [{ k: FP, c: await sealTo(fixture.point, device) }] },
       { id: 'k-2', kind: 'device_added', ...DEVICE, createdAt: 2, sealed: [{ k: FP, c: await sealTo(fixture.point, device) }] },
@@ -336,7 +336,7 @@ describe('what a sealed notice is about (ov-1926)', () => {
     expect(worker.shown.map(n => [n.title, n.options.body, n.options.tag])).toEqual([
       ['A device was added to studio', DEVICE.body, 'notice-k-1'],
       ['A device was added to studio', DEVICE.body, 'notice-k-2'],
-      ['A browser or phone got a 7-day key to studio', 'It can connect without a passkey.', 'notice-k-3'],
+      ['A new key can open studio', 'A phone’s key lasts until you revoke it.', 'notice-k-3'],
     ])
     for (const n of worker.shown) {
       expect(n.options).toMatchObject({ requireInteraction: true, data: { open: '/?runner=run-1&view=devices' } })

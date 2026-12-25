@@ -64,7 +64,7 @@ pub fn apps_in(json: &str, app_host: &str) -> Result<Vec<AndroidApp>, String> {
 }
 
 /// The 32 bytes of `AA:BB:…`, upper-case hex pairs and colons only.
-fn cert_digest(print: &str) -> Option<[u8; 32]> {
+pub fn cert_digest(print: &str) -> Option<[u8; 32]> {
     let pairs: Vec<&str> = print.split(':').collect();
     if pairs.len() != 32 {
         return None;
