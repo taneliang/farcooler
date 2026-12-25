@@ -40,7 +40,7 @@ import { terminalRunner } from './embedded'
 
 interface Size { width: number; height: number; insets: Insets }
 /// `link`: a ticket opened before anything the turn put off has run, as a link opens one.
-type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number } | { arrives: true }
+type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number } | { arrives: true | ListName[] }
 
 const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
@@ -49,21 +49,30 @@ const nothing = (): void => {}
 const LISTS = { thread: '[data-testid="pane-thread"]', needs: '[aria-label="Items"]', board: '[data-testid="board-list"]', landings: '[data-testid="landings-list"]', ticket: '[data-testid="ticket-activity"]' }
 type ListName = keyof typeof LISTS
 const many = <T,>(make: (i: number) => T): T[] => Array.from({ length: 60 }, (_, i) => make(i))
+const need = (i: number): object => ({
+  id: `n${i}`, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: i, key: `ov-${i}`, title: `Need ${i}`, about: 'Decision', body: `Need ${i}`, since: 1, workspace: WORKSPACE, text: `Need ${i}`,
+  counted: true, glyph: 'ask', answers: [],
+})
+const boardTicket = (i: number): object => ({ id: `b${i}`, v: 1, key: `ov-${i}`, title: `Ticket ${i}`, group: 'todo', since: 1, rank: i, workspace: WORKSPACE, glyph: 'todo', detail: 'To Do' })
+const landing = (i: number): object => ({ id: `l${i}`, v: 1, workspace: WORKSPACE, group: 'day', groupTitle: 'Today', groupOrder: 1, rank: i, glyph: 'done', detail: 'Landed', key: `ov-${i}`, title: `Landing ${i}`, since: 1, commits: [] })
 const PLACES = {
-  needs: JSON.stringify({ changes: { need: { put: many(i => ({
-    id: `n${i}`, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: i, key: `ov-${i}`, title: `Need ${i}`, about: 'Decision', body: `Need ${i}`, since: 1, workspace: WORKSPACE, text: `Need ${i}`,
-    counted: true, glyph: 'ask', answers: [],
-  })) } } }),
-  board: JSON.stringify({ changes: { group: { put: [{ id: 'todo', v: 1, title: 'To Do', tab: 'active', tabTitle: 'Active', order: 0 }] }, ticket: { put: many(i => (
-    { id: `b${i}`, v: 1, key: `ov-${i}`, title: `Ticket ${i}`, group: 'todo', since: 1, rank: i, workspace: WORKSPACE, glyph: 'todo', detail: 'To Do' })) } } }),
-  landings: JSON.stringify({ changes: { landingRow: { put: many(i => (
-    { id: `l${i}`, v: 1, workspace: WORKSPACE, group: 'day', groupTitle: 'Today', groupOrder: 1, rank: i, glyph: 'done', detail: 'Landed', key: `ov-${i}`, title: `Landing ${i}`, since: 1, commits: [] })) } } }),
+  needs: JSON.stringify({ changes: { need: { put: many(need) } } }),
+  board: JSON.stringify({ changes: { group: { put: [{ id: 'todo', v: 1, title: 'To Do', tab: 'active', tabTitle: 'Active', order: 0 }] }, ticket: { put: many(boardTicket) } } }),
+  landings: JSON.stringify({ changes: { landingRow: { put: many(landing) } } }),
 }
 /// What agents write while another tab shows: a line on each list, at its start, where it would push the others.
 const arrive = (): void => {
   runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: [{ id: 'late', v: 1, thread: ORCHESTRATOR, ord: 999, kind: 'prose', text: 'Written meanwhile, on a line that is long enough to wrap to a second one on a phone.' }] } } as Changes)
   runner.push({ kind: 'thread', terminal: BUILDER }, { row: { put: [{ id: 'late-b', v: 1, thread: BUILDER, ord: 9999, kind: 'prose', text: 'Written meanwhile' }] } } as Changes)
   runner.push({ kind: 'board', workspace: WORKSPACE }, { ticket: { put: [{ id: 'b0', v: 2, key: 'ov-0', title: 'Renamed meanwhile', group: 'todo', since: 1, rank: 0, workspace: WORKSPACE, glyph: 'run', detail: 'Running' }] } } as Changes)
+}
+/// Two new rows over each of these lists' others, which push them down by a height of their own.
+let arrived = 0
+const above = (names: ListName[]): void => {
+  const ranks = [--arrived, --arrived]
+  if (names.includes('needs')) runner.push({ kind: 'needs' }, { need: { put: ranks.map(need) } } as Changes)
+  if (names.includes('board')) runner.push({ kind: 'board', workspace: WORKSPACE }, { ticket: { put: ranks.map(boardTicket) } } as Changes)
+  if (names.includes('landings')) runner.push({ kind: 'landings', workspace: WORKSPACE }, { landingRow: { put: ranks.map(landing) } } as Changes)
 }
 
 const thread = { openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
@@ -211,6 +220,7 @@ async function run({ first, steps, asks = false, places = false }: { first: Size
   }))
   died = null
   made = 0
+  arrived = 0
   back.left = 0
   const look = (): object => ({
     died, box: box('pane-box'), pane: box('g-pane'), thread: threadBox(), typed: (find('pane-box') as HTMLTextAreaElement | null)?.value ?? null, made, left: back.left,
@@ -237,9 +247,12 @@ async function run({ first, steps, asks = false, places = false }: { first: Size
     else if ('tap' in step) find(step.tap)?.click()
     else if ('scroll' in step) find(`scroll-${step.scroll}`)!.scrollTop = step.to
     else if ('list' in step) listOf(step.list)!.scrollTop = step.to
-    else if ('arrives' in step) arrive()
-    else if ('pick' in step) [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
-    else if ('go' in step) at.go(step.go)
+    else if ('arrives' in step) step.arrives === true ? arrive() : above(step.arrives)
+    else if ('pick' in step) {
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
+      // iOS opens what was picked once the menu has faded out, and there is nothing on the screen between them.
+      for (const end = Date.now() + 5_000; !document.querySelector('[role="dialog"] input') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
+    } else if ('go' in step) at.go(step.go)
     else if ('ticket' in step) at.openTicket({ id: step.ticket, tab: step.on })
     else if ('news' in step) runner.push({ kind: 'ticket', id: step.news }, { page: { put: [{ ...ticketPages(NEWS).find(({ id }) => id === step.news)!.page, v: 2 }] } } as Changes)
     else if ('back' in step) back.heard.at(-1)?.()

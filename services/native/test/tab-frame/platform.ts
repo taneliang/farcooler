@@ -9,23 +9,28 @@ export const { os, runs } = JSON.parse(decodeURIComponent(document.title))
 /// - It lays out nothing in there (YogaLayoutableShadowNode::layout), so nothing in it has an `onLayout` as it is hidden.
 ///   A browser says every size is 0.
 /// - On an iPhone the orchestrator's list came back at its start, its newest line (Native run 51677739377). A browser
-///   scrolls it back by itself. Which part of iOS does it is not known, so this is what was seen and no rule of its code.
-const hiddenAbove = (node: Element): Element | null => {
-  for (let up = node.parentElement; up; up = up.parentElement) if (getComputedStyle(up).display === 'none') return up
-  return null
+///   scrolls it back by itself. Which part of iOS does it is not known, so here every hidden list comes back at its
+///   start, the harshest it could be: the app has to put each one back itself (ov-2169).
+const hiddenAbove = (node: Element): HTMLElement[] => {
+  const over: HTMLElement[] = []
+  for (let up = node.parentElement; up; up = up.parentElement) if (getComputedStyle(up).display === 'none') over.push(up)
+  return over
+}
+/// Takes a hidden element's scroll, which a browser does only for one with a size. It gets it out of the flow: beside the
+/// page, a pane shown for this took all the page's width, and cut short the scroll of whatever showed there (ov-2169).
+function toStart(target: Element, over: HTMLElement[]): void {
+  const was = over.map(({ style }) => style.cssText)
+  for (const { style } of over) style.cssText += ';display:flex !important;position:absolute !important;inset:0 !important'
+  target.scrollTop = 0
+  over.forEach(({ style }, i) => { style.cssText = was[i] })
 }
 const Observer = window.ResizeObserver
 window.ResizeObserver = class extends Observer {
   constructor(heard: ResizeObserverCallback) {
     super((entries, self) => heard(entries.filter(({ target }) => {
       const over = hiddenAbove(target)
-      if (os === 'ios' && target.matches('[data-testid="pane-thread"]') && over instanceof HTMLElement) {
-        const { display } = over.style
-        over.style.display = 'flex'
-        target.scrollTop = 0
-        over.style.display = display
-      }
-      return !over
+      if (os === 'ios' && over.length && /auto|scroll/.test(getComputedStyle(target).overflowY)) toStart(target, over)
+      return !over.length
     }), self))
   }
 }

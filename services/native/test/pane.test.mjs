@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { localLine, offsetOf, paneSays, placeAt } from '../src/pane.ts'
+import { localLine, paneSays } from '../src/pane.ts'
 import { blocks, spans } from '../src/prose.ts'
 import { runnerSource } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
@@ -23,21 +23,6 @@ test("the app's rail and sidebar are as wide as the web's (tokens.css)", () => {
   const tokens = readFileSync(new URL('../../web/src/client/tokens.css', import.meta.url), 'utf8')
   assert.ok(tokens.includes(`--sidebar-rail-w: ${NAV_WIDTH.rail}px;`))
   assert.ok(tokens.includes(`--sidebar-w: ${NAV_WIDTH.full}px;`))
-})
-
-test('the line at the top of the view stays there when every row wraps to a new width', () => {
-  const lines = ['new', 'b', 'c', 'old']
-  const heights = new Map([['new', 40], ['b', 100], ['c', 60], ['old', 80]])
-  const place = placeAt(lines, heights, 90)
-  assert.deepEqual(place, { line: 'b', through: 0.5 })
-  // Narrower: the rows grow, one arrives, and the same half line is found again.
-  const taller = new Map([['newest', 20], ['new', 60], ['b', 180], ['c', 90], ['old', 120]])
-  assert.equal(offsetOf(['newest', ...lines], taller, place), 20 + 60 + 90)
-  assert.equal(offsetOf(lines, heights, place), 90)
-  // A row not drawn yet has no height, and a line can go: nothing is made up.
-  assert.equal(placeAt(lines, new Map([['new', 40]]), 90), null)
-  assert.equal(placeAt(lines, heights, 1000), null)
-  assert.equal(offsetOf(['new'], heights, place), null)
 })
 
 test('on a launch address the pane says it is a local runner, and which', () => {

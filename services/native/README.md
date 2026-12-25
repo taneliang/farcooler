@@ -86,8 +86,10 @@ Two of them are tried in a test build, on every Native run:
 Chrome at a phone's, an Android tablet's and an iPad's heights, and holds it to
 120 rows at once. Nor does `test/tab-frame.test.mjs`: it turns the app's own
 tabs in Chrome, over a stand-in with each system's rules for them (ov-2120). A
-list in the orchestrator's pane isn't told when a tab hides it, on either system:
-it asks `PaneShows` (`src/shared/Frame.tsx`, ov-2168).
+hidden list isn't told that it is, on either system, and may lose its place. So
+every list is `KeptList` (`src/screens/kept-list.tsx`, ov-2169), which finds out
+and comes back at its row. `test/kept-list.test.mjs` fails for a list that isn't
+one. A landing check runs both tests for a change to the app's source.
 `test/system-bars.test.mjs` holds what each system is asked for, and that every
 tab and header has a name.
 

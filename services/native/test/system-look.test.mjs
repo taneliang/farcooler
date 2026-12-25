@@ -231,7 +231,7 @@ function outside(source, name) {
     if (!ts.isJsxElement(node) && !ts.isJsxSelfClosingElement(node)) return stray()
     const open = ts.isJsxElement(node) ? node.openingElement : node
     const tag = open.tagName.getText(file).replace(/^props\./, '')
-    if (['ScrollView', 'FlatList'].includes(tag)) return /contentInsetAdjustmentBehavior="automatic"/.test(open.getText(file)) ? lists.push(tag) : stray()
+    if (['ScrollView', 'KeptList'].includes(tag)) return /contentInsetAdjustmentBehavior="automatic"/.test(open.getText(file)) ? lists.push(tag) : stray()
     if (tag === 'kit.List') return lists.push(tag)
     if (['BelowHeader', 'kit.Notes', 'kit.Loading', 'kit.Question'].includes(tag)) return
     if (tag === 'View' && /look\(s\.center\b/.test(open.getText(file))) return
@@ -325,8 +325,8 @@ test('the connection\'s line is below iOS\'s header on every screen, and what is
     let clear = false, said
     const header = load('src/screens/header.tsx', {
       'react-native': native(OS, '26.2'), 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
-      '@react-navigation/elements': { useHeaderHeight: () => 116 },
-      react: { createContext: () => ({ Provider: 'Provider' }), useContext: () => clear },
+      '@react-navigation/elements': { HeaderHeightContext: 'height' },
+      react: { createContext: () => ({ Provider: 'Provider' }), useContext: of => of === 'height' ? 116 : clear },
     })
     const { Connected } = load('src/screens/Connection.tsx', {
       'react-native': native(OS, '26.2'), './header': header, '../shared/theme': { space: {} }, '../connection': { CONNECTED: {} },

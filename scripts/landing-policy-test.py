@@ -208,6 +208,34 @@ class LandingTests(unittest.TestCase):
             self.assertTrue((ROOT / path).exists(), path)
             self.assertTrue(runs([path]), path)
 
+    def test_a_change_to_the_app_runs_the_test_of_its_tabs(self):
+        """ov-2169: ov-2092's own files, landed as 4ffb7f5b2, turned main red on a test no landing check ran."""
+        landed = ["reports/ov-2092/README.md", "services/glacier-core/src/select/layout.ts", "services/native/scripts/shell-shots.mjs",
+                  "services/native/src/screens/board-kit.tsx", "services/native/src/screens/needs-kit.tsx", "services/native/src/screens/segments.ios.tsx",
+                  "services/native/src/shared/Board.tsx", "services/native/src/shared/Needs.tsx", "services/native/src/shared/group.ts",
+                  "services/native/test/board-list.test.mjs", "services/web/src/client/glacier/glacier.css"]
+        def steps(files):
+            plans = {"wire": []}
+            policy.workflow_checks(plans, files, lane.Step, True)
+            quick, later = policy.split_quick(plans, ["wire"], "HEAD", lane.Step, typeshare_ready=True, review=False)
+            self.assertEqual([s.run for s in quick["wire"]], [], "it bundles the app, so it is no quick check")
+            return later["wire"]
+        [step] = steps(landed)
+        self.assertEqual((step.run, step.cwd, step.skip), (policy.NATIVE_TABS_TEST, "services/native", None))
+        self.assertIn("test/tab-frame.test.mjs", step.run)
+        self.assertIn("wire", self.script_reach(landed))
+        # The least a new list, screen or tab could touch, one at a time.
+        for path in ("services/native/src/screens/new-kit.tsx", "services/native/src/shared/New.tsx", "services/native/src/wiring/tabs.tsx",
+                     "services/glacier-core/src/select/board.ts", *policy.NATIVE_TABS_READS):
+            self.assertEqual(len(steps([path])), 1, path)
+        for path in policy.NATIVE_TABS_READS:
+            self.assertTrue((ROOT / path).exists(), path)
+        for path in ("services/native/README.md", "services/web/src/client/app.css", "crates/daemon/src/git.rs", "reports/ov-2092/README.md"):
+            self.assertEqual(steps([path]), [], path)
+        # It is the command the tests run by everywhere else, on files that are there.
+        native = json.loads((ROOT / "services/native/package.json").read_text())["scripts"]["test"]
+        self.assertIn(native.removesuffix("test/*.test.mjs"), step.run)
+
     def test_quick_checks_precede_fixture_compilation(self):
         workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
         ctx = lane.make_ctx(ROOT, ROOT, "HEAD")

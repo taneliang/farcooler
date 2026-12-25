@@ -2,7 +2,8 @@
 // Android phone turns, and keep its message box out from under the system's bar
 // on a tablet (ov-2120). Those are what native.yml's first run on an emulator
 // found, in ov-2088's check of a tab bar. Each tab keeps its page, what is typed
-// there and how far it is scrolled, with what React Native doesn't tell a hidden list (ov-2168). On both systems the pane fills the room between the clock and the bar,
+// there and how far it is scrolled, with what React Native doesn't tell a hidden list (ov-2168)
+// and rows arriving over the ones being read (ov-2169). On both systems the pane fills the room between the clock and the bar,
 // and the thread in it is drawn (ov-2121). No device here: the frame and the
 // app's own pane run in Chrome, over a stand-in for the system's tabs with that
 // system's rules. What a device does is native.yml's run.
@@ -64,6 +65,10 @@ const PLACES = { places: true, steps: [
   { list: 'needs', to: 900 }, { tap: 'bar-BoardTab' }, { list: 'board', to: 900 }, { tap: 'bar-LandingsTab' }, { list: 'landings', to: 900 }, { arrives: true },
   { tap: 'bar-Orchestrator' }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-LandingsTab' },
   { ticket: WORKED }, { list: 'ticket', to: 300 }, { tap: 'bar-MoreTab' }, { arrives: true }, { tap: 'bar-LandingsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' },
+  // Rows over the ones being read, on every list behind another tab or under a ticket (ov-2169).
+  { arrives: ['needs', 'board', 'landings'] }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-LandingsTab' }, { pop: true },
+  // Twice in a row, as another place taken on the way would show.
+  { tap: 'bar-NeedsTab' }, { arrives: ['landings', 'board'] }, { tap: 'bar-LandingsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' },
 ] }
 const PLACED = { android: { first: PHONE, ...PLACES }, ios: { first: IPHONE, ...PLACES } }
 /// How tall each system's header is there, the clock's strip included, and the docked orchestrator's own under the clock.
@@ -76,16 +81,20 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   const built = join(scratch, 'export')
   await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/tab-frame/page.tsx', '--dev', 'true'], built, { share: true, env: { ...process.env, EXPO_OVERRIDE_METRO_CONFIG: 'test/tab-frame/metro.config.js' } })
   // A build for release would have the web's name for the system written into it, and page.tsx gives it another: hence `--dev true`.
+  let pages = 0
   const seenOn = async (os, runs) => {
-    const page = join(built, `${os}.html`)
+    const page = join(built, `${os}-${++pages}.html`)
     writeFileSync(page, `<!doctype html><title>${encodeURIComponent(JSON.stringify({ os, runs }))}</title><body><script src="page.js"></script>`)
     const seen = await openPage(page, { until: heard => heard.find(({ type }) => type === 'ran' || type === 'failed'), seconds: 120 })
     assert.ok(seen.runs, seen.why)
     return seen.runs
   }
   // Side by side, each in a browser of its own.
-  const [android, ios] = await Promise.all([seenOn('android', [PLACED.android, ...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [PLACED.ios, ...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios])])
-  for (const [os, run] of [['ios', ios.shift()], ['android', android.shift()]]) places(t, os, run)
+  const [android, ios, ...placed] = await Promise.all([
+    seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
+    seenOn('ios', [PLACED.ios]), seenOn('android', [PLACED.android]),
+  ])
+  for (const [i, os] of ['ios', 'android'].entries()) places(t, os, placed[i][0])
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -199,7 +208,8 @@ function places(t, os, run) {
   })
   assert.deepEqual(Object.keys(left), ['thread', 'needs', 'board', 'landings', 'ticket'])
   // Each was seen again after it was left.
-  const seen = [[3, 'thread'], [11, 'thread'], [12, 'needs'], [13, 'board'], [14, 'landings'], [19, 'ticket'], [20, 'board'], [21, 'thread']]
+  const seen = [[3, 'thread'], [11, 'thread'], [12, 'needs'], [13, 'board'], [14, 'landings'], [19, 'ticket'], [20, 'board'], [21, 'thread'],
+    [23, 'needs'], [24, 'board'], [25, 'ticket'], [26, 'landings'], [27, 'needs'], [29, 'landings'], [30, 'board'], [31, 'needs']]
   for (const [n, name] of seen) assert.equal(run[n].lists[name], left[name], `${os}, after step ${n}`)
 }
 

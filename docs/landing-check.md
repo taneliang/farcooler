@@ -47,6 +47,14 @@ them again.
 - **The base differs.** It compares with the commit the ticket started from, and the landing check with main as it is
   then. So a budget that only main's newer commits push over is still found at landing.
 
+## The app's tabs and lists (ov-2169)
+
+A change to the app's source (`services/native/src`, `services/glacier-core/src`) or to what these tests are made of
+runs `test/tab-frame.test.mjs` and `test/kept-list.test.mjs` in `services/native`. They switch the app's tabs in Chrome
+on iOS's and Android's rules, and check that every list comes back at its row. It takes about a minute and a half, with
+the install, so it runs beside the builds and not before a review. `NATIVE_TABS_READS` in `scripts/landing_policy.py` has the paths.
+The app's other tests still run only in Native, after landing.
+
 ## Web tests and the Apple check follow the change (ov-1862)
 
 Only a landing check narrows these. CI runs both in full on every push.

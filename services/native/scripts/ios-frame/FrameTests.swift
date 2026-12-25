@@ -252,7 +252,7 @@ final class FrameTests: XCTestCase {
       stuck = !done
     }
     XCTAssertTrue(done || duo, "the app did not turn: \(app.frame)")
-    if done { Thread.sleep(forTimeInterval: 2) } // the turn's animation, then the rows wrapping (SETTLE_MS, by the app's useKeptPlace)
+    if done { Thread.sleep(forTimeInterval: 2) } // the turn's animation, then the rows wrapping (SETTLE_MS, kept-list.tsx)
     return done
   }
 
@@ -283,7 +283,7 @@ final class FrameTests: XCTestCase {
     return "\(panes) with that name, the first has \(nodes.count - 1) elements in it: \(lines.joined(separator: "; "))"
   }
 
-  /// The row at the top of the view, below the list's own 12 pt of padding (PAD, by the app's useKeptPlace). Nil among the questions.
+  /// The row at the top of the view, below the list's own 12 pt of padding (PAD, thread-parts.tsx). Nil among the questions.
   private func read() throws -> Reading? {
     step("read the thread")
     let (box, pieces) = try thread()

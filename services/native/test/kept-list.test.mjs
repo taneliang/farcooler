@@ -1,0 +1,105 @@
+// Every list in the app is one shared piece (src/screens/kept-list.tsx, ov-2169), which comes back at its row after a tab
+// switch: ov-2168 gave that to two lists, and the next three hadn't it. Here a list that isn't that piece fails, and the
+// piece's sums (kept-place.ts) are checked. test/tab-frame.test.mjs switches the tabs.
+
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+import ts from 'typescript'
+
+import { edgeOf, placeAt } from '../src/screens/kept-place.ts'
+
+const app = resolve(import.meta.dirname, '..')
+const THE_LIST = 'src/screens/kept-list.tsx'
+/// What scrolls and is no list of rows: a page of settings, a sheet or dialog, a row of attached files.
+const SCROLLS = [
+  'src/screens/Account.tsx', 'src/screens/AskRunner.tsx', 'src/screens/Home.tsx', 'src/screens/Runner.tsx', 'src/screens/Updates.tsx',
+  'src/screens/attaching.tsx', 'src/screens/landings-kit.tsx', 'src/screens/ticket-kit.tsx',
+]
+/// The test build's own, which no one else has: a list timed beside ours, and its checks.
+const ours = file => !file.startsWith('src/test-setup/')
+const LISTS = /^(FlatList|SectionList|VirtualizedList|VirtualizedSectionList|FlashList|LegendList|LazyColumn|List)$/
+/// Where a list could come from: React Native, the system's own, or a package of lists.
+const FROM = /^(react-native(-[\w-]+)?|@expo\/ui|@react-native\/virtualized-lists|@shopify\/flash-list|@legendapp\/list)(\/|$)/
+
+/// What in `text` is a list, or scrolls, that doesn't keep its place.
+function strays(file, text) {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const found = []
+  const whole = new Set() // names a package goes by here
+  for (const node of source.statements) {
+    if (!ts.isImportDeclaration(node) || node.importClause?.isTypeOnly || !FROM.test(node.moduleSpecifier.text)) continue
+    if (/virtualized-lists|flash-list|legendapp/.test(node.moduleSpecifier.text)) found.push(node.moduleSpecifier.text)
+    const named = node.importClause?.namedBindings
+    if (named && ts.isNamespaceImport(named)) whole.add(named.name.text)
+    else for (const each of named?.elements ?? []) {
+      const name = (each.propertyName ?? each.name).text
+      if (each.isTypeOnly) continue
+      if (LISTS.test(name) || (name === 'ScrollView' && !SCROLLS.includes(file))) found.push(name)
+      if (name === 'Animated') whole.add(each.name.text)
+    }
+  }
+  const look = node => {
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && whole.has(node.expression.text) && (LISTS.test(node.name.text) || node.name.text === 'ScrollView')) found.push(node.getText(source))
+    ts.forEachChild(node, look)
+  }
+  look(source)
+  return found
+}
+
+test('every list in the app is the one that keeps its place', () => {
+  const files = readdirSync(join(app, 'src'), { recursive: true }).map(file => `src/${file}`).filter(file => /\.tsx?$/.test(file) && ours(file))
+  const read = file => readFileSync(join(app, file), 'utf8')
+  assert.ok(files.includes(THE_LIST) && strays(THE_LIST, read(THE_LIST)).includes('FlatList'))
+  for (const file of files) if (file !== THE_LIST) assert.deepEqual(strays(file, read(file)), [], `${file}: draw a list of rows with KeptList (${THE_LIST}). What isn't one goes in SCROLLS here`)
+  // The five it was made for.
+  for (const [file, count] of [['needs-kit', 1], ['board-kit', 1], ['landings-kit', 1], ['ticket-kit', 1], ['NativeOrchestrator', 1]]) {
+    assert.equal(read(`src/screens/${file}.tsx`).match(/<KeptList\b/g)?.length, count, file)
+  }
+})
+
+test('a list that doesn\'t is found, however it is asked for', () => {
+  for (const planted of [
+    `import { FlatList } from 'react-native'`, `import { View, SectionList as Rows } from 'react-native'`, `import { ScrollView } from 'react-native'`,
+    `import { Animated } from 'react-native'\nexport const a = () => <Animated.FlatList />`, `import * as RN from 'react-native'\nexport const a = () => <RN.FlatList />`,
+    `import { FlashList } from '@shopify/flash-list'`, `import { List } from '@expo/ui/swift-ui'`, `import { LazyColumn } from '@expo/ui/jetpack-compose'`,
+  ]) assert.notDeepEqual(strays('src/screens/new-kit.tsx', planted), [], planted)
+  for (const fine of [`import type { FlatListProps } from 'react-native'`, `import { View, type ScrollView } from 'react-native'`, `import { KeptList } from './kept-list'`]) {
+    assert.deepEqual(strays('src/screens/new-kit.tsx', fine), [], fine)
+  }
+})
+
+const rows = (lines, heights, before = 0) => ({ lines, before, height: line => heights[line] })
+
+test('the line at the top of the view stays there when every row wraps to a new width', () => {
+  const lines = ['new', 'b', 'c', 'old']
+  const was = rows(lines, { new: 40, b: 100, c: 60, old: 80 }, 12)
+  const place = placeAt(was, 12 + 90)
+  assert.deepEqual([place.line, place.through], ['b', 0.5])
+  assert.equal(edgeOf(was, place), 12 + 90)
+  // Narrower: the rows grow, one arrives, and the same half line is found again.
+  assert.equal(edgeOf(rows(['newest', ...lines], { newest: 20, new: 60, b: 180, c: 90, old: 120 }, 12), place), 12 + 20 + 60 + 90)
+  // Above the first row is the first row, and past the last is no place.
+  assert.deepEqual([placeAt(was, 3).line, placeAt(was, 3).through], ['new', 0])
+  assert.equal(placeAt(was, 1000), null)
+})
+
+test('a row that has gone is stood for by the next one, or the end of the one before', () => {
+  const heights = { a: 50, b: 50, c: 50, d: 50 }
+  const place = placeAt(rows(['a', 'b', 'c', 'd'], heights), 60)
+  assert.equal(place.line, 'b')
+  assert.equal(edgeOf(rows(['a', 'c', 'd'], heights), place), 50)
+  assert.equal(edgeOf(rows(['x', 'a', 'd'], { ...heights, x: 30 }), place), 80)
+  assert.equal(edgeOf(rows(['a'], heights), place), 50)
+  assert.equal(edgeOf(rows(['x'], { x: 30 }), place), null)
+})
+
+test('rows never drawn, passed in a jump, are taken to be as tall as the others', () => {
+  const lines = Array.from({ length: 20 }, (_, i) => `r${i}`)
+  const drawn = { r0: 40, r1: 60, r15: 50, r16: 50 }
+  const place = placeAt(rows(lines, drawn), 15 * 50 + 10)
+  assert.deepEqual([place.line, place.through], ['r15', 0.2])
+  assert.equal(edgeOf(rows(lines, drawn), place), 760)
+  assert.equal(placeAt(rows(lines, {}), 100), null, 'nothing is drawn yet')
+})

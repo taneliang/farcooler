@@ -1,12 +1,12 @@
 /// Needs you's kit in the app (ov-2005): what Android and iOS draw their own
-/// way for the shared screen (shared/Needs.tsx). The list is a FlatList, which
+/// way for the shared screen (shared/Needs.tsx). The list is kept-list.tsx's, which
 /// a touch drives: a tap opens an item, so the list has no keyboard row; the
 /// glyph is a dot, filled in its status's colour once an agent asks, is done or
 /// failed, and filling from its foot where it is given how far it is (Landings);
 /// loading is the spinner. The Board's and Landings' kits draw with both too.
 
-import { useImperativeHandle, type ReactNode } from 'react'
-import { FlatList, StyleSheet, View } from 'react-native'
+import { useCallback, useImperativeHandle, useMemo, type ReactNode } from 'react'
+import { StyleSheet, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { SCREEN_ICONS, type IconName } from '../shared/icons'
@@ -15,16 +15,18 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
 import { BelowHeader } from './header'
+import { KeptList } from './kept-list'
 import { Spinner } from './spinner'
 
 const none = (): void => {}
 
 function List(props: NeedsListProps): ReactNode {
   useImperativeHandle(props.handle, () => ({ claim: none, give: none, idle: () => false }), [])
-  const rows = Array.from({ length: props.count }, (_, i) => i)
+  const { count, keyOf, row } = props
+  const lines = useMemo(() => Array.from({ length: count }, (_, i) => keyOf(i)), [count, keyOf])
   return (
-    <FlatList data={rows} keyExtractor={i => props.keyOf(i)} renderItem={({ item }) => <>{props.row(item, false)}</>}
-      accessibilityLabel={props.label} contentContainerStyle={styles.list} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
+    <KeptList lines={lines} row={useCallback((index: number) => row(index, false), [row])}
+      accessibilityLabel={props.label} before={ABOVE} contentContainerStyle={styles.list} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
   )
 }
 
@@ -53,8 +55,9 @@ export function EmptyMark({ of }: { of: IconName }): ReactNode {
 
 export const needsKit: NeedsKit = { List, Glyph, Loading, Notes: BelowHeader, EmptyMark: () => <EmptyMark of={SCREEN_ICONS.needs} /> }
 
+const ABOVE = space['2']
 const styles = StyleSheet.create({
-  list: { paddingTop: space['2'], paddingBottom: space['6'] },
+  list: { paddingTop: ABOVE, paddingBottom: space['6'] },
   glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
 })

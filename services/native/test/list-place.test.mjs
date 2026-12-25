@@ -41,8 +41,8 @@ test('a row behind the header is not in view, and one partly below it is', () =>
 
 test('Landings uses these and may scroll above its first row; a list under the header has no other jump', () => {
   const kit = readFileSync(new URL('../src/screens/landings-kit.tsx', import.meta.url), 'utf8')
-  assert.match(kit, /scrollToOffset\(\{ offset: offsetFor\(/)
-  assert.match(kit, /<FlatList [\s\S]*? scrollToOverflowEnabled\n/)
+  assert.match(kit, /\.goTo\(offsetFor\(/)
+  assert.match(readFileSync(new URL('../src/screens/kept-list.tsx', import.meta.url), 'utf8'), /scrollToOverflowEnabled=\{!rest\.inverted\}/)
   assert.match(kit, /covered\.current = useCovered\(\)/)
   for (const file of ['landings-kit', 'needs-kit', 'Account', 'Updates']) {
     assert.doesNotMatch(readFileSync(new URL(`../src/screens/${file}.tsx`, import.meta.url), 'utf8'), /\.scrollTo(Index|Item|End)?\(/)

@@ -1,5 +1,5 @@
 /// The Board's kit in the app (ov-2071): what Android and iOS draw their own
-/// way for the shared screen (shared/Board.tsx). The list is a FlatList with
+/// way for the shared screen (shared/Board.tsx). The list is kept-list.tsx's with
 /// the group heads sticky, each ticket its part of the group's card
 /// (shared/group.ts); the tabs are the system's segmented control (segments). A touch drives
 /// it, so the list has no keyboard row.
@@ -9,14 +9,14 @@
 /// heads stick below the header (sticky.ios.tsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { FlatList, Platform, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { Platform, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
-import type { BoardLine } from '@farcooler/glacier-core/select/board'
 import type { BoardKit, BoardListProps } from '../shared/Board'
 import { lineUnder, partOf } from '../shared/group'
 import { SCREEN_ICONS } from '../shared/icons'
 import { space, useTheme } from '../shared/theme'
 import { useCovered } from './header'
+import { KeptList, type KeptListHandle } from './kept-list'
 import { FIRST_ROWS, viewsFor } from './list-window'
 import { EmptyMark, Glyph, Loading } from './needs-kit'
 import { Segments } from './segments'
@@ -42,9 +42,6 @@ export function useNearEnd(total: () => number, rows: unknown, onNearEnd: (() =>
   }
 }
 
-/// How much of the list is under the header: some on iOS alone.
-const useOver = Platform.OS === 'ios' ? useCovered : () => 0
-
 function List(props: BoardListProps): ReactNode {
   const { lines, heads, row, headHeight, onNearEnd, nextPage, head } = props
   const t = useTheme()
@@ -56,7 +53,6 @@ function List(props: BoardListProps): ReactNode {
     for (const line of lines) at.push(at[at.length - 1] + (line.startsWith('head:') ? headHeight : props.rowHeight))
     return at
   }, [lines, headHeight, props.rowHeight, head ? above : 0])
-  const layout = useCallback((_: unknown, index: number) => ({ index, offset: tops[index], length: (tops[index + 1] ?? tops[index]) - tops[index] }), [tops])
   // React Native counts what is over the rows as the list's first cell.
   const stuck = useMemo(() => head ? heads.map(at => at + 1) : heads as number[], [heads, !head])
   const near = useNearEnd(useCallback(() => tops[lines.length], [tops, lines]), lines, onNearEnd, nextPage)
@@ -64,23 +60,23 @@ function List(props: BoardListProps): ReactNode {
   const [height, setHeight] = useState(0)
   const views = viewsFor(height, Math.min(props.rowHeight, headHeight))
   const onLayout = (e: LayoutChangeEvent): void => { setHeight(e.nativeEvent.layout.height); near.onLayout(e) }
-  const renderItem = useCallback(({ index }: { index: number }) => {
-    const height = layout(null, index).length
+  const drawn = useCallback((index: number) => {
+    const height = tops[index + 1] - tops[index]
     if (lines[index].startsWith('head:')) return <View style={{ height }}>{row(index, false)}</View>
     const last = lines[index + 1]?.startsWith('head:') ?? true
     const under = lineUnder(t, last)
     return <View style={[partOf(t, index === 0 || lines[index - 1].startsWith('head:'), last), { height: height - (last ? 0 : t.list.gap) }]}>{row(index, false)}{under && <View style={under} />}</View>
-  }, [layout, row, lines, t])
+  }, [tops, row, lines, t])
   // Another tab's rows, with this list kept: from their top, unless the tabs are in view, as they are when one is pressed.
-  const list = useRef<FlatList<BoardLine>>(null)
+  const list = useRef<KeptListHandle>(null)
   const covered = useRef(0)
-  covered.current = useOver()
+  covered.current = useCovered()
   const { scrolled } = near
-  useEffect(() => { if (head && scrolled() > 0) list.current?.scrollToOffset({ offset: -covered.current, animated: false }) }, [props.tab])
+  useEffect(() => { if (head && scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
   return (
-    <FlatList ref={list} testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={stuck}
+    <KeptList ref={list} testID="board-list" style={styles.list} lines={lines} row={drawn} tops={tops} before={tops[0]} stickyHeaderIndices={stuck}
       initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
-      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" scrollToOverflowEnabled StickyHeaderComponent={StickyHead} />
+      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" StickyHeaderComponent={StickyHead} />
   )
 }
 

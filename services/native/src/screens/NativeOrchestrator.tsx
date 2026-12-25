@@ -5,7 +5,7 @@
 /// actions (`say`, `stop`, `answer`); only the drawing is new. The words are
 /// the core's (`glacierWords`' `thread`).
 ///
-/// - The thread is one bottom-anchored list (an inverted FlatList), its older
+/// - The thread is one bottom-anchored list (an inverted list), its older
 ///   rows paged in from the runner as it scrolls up. Its lines are the
 ///   selector's: the orchestrator's rows with the landings among them, a live
 ///   line per started agent, then each open question as the one filled card.
@@ -30,7 +30,7 @@
 /// and the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
 
 import { memo, useCallback, useContext, useMemo, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 'react-native'
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
@@ -41,11 +41,11 @@ import { draftOf, landingOf, orchestratorTerminal, sameThread, threadView } from
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
-import { PaneShows } from '../shared/Frame'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSpins } from './Connection'
-import { Glyph, MessageBox, Prose, Question, stylesFor, threadPad, useKeptPlace, type Asking, type Styles } from './thread-parts'
+import { KeptList } from './kept-list'
+import { Glyph, MessageBox, Prose, Question, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
 
 export interface NativeOrchestratorProps {
   words: ThreadWords
@@ -125,9 +125,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   }), [words, workspace, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])
-  const kept = useKeptPlace(newestFirst, useContext(PaneShows))
-  const { measured } = kept
-  const renderItem = useCallback(({ item }: { item: string }) => <View onLayout={e => measured(item, e)}><Line line={item} shared={shared} /></View>, [shared, measured])
+  const line = useCallback((index: number) => <Line line={newestFirst[index]} shared={shared} />, [newestFirst, shared])
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
   return (
@@ -148,19 +146,17 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       ) : opening && !view.lines.length ? (
         <View style={styles.center}>{spins && <ActivityIndicator />}</View>
       ) : (
-        <FlatList
-          {...kept.list}
+        <KeptList
+          {...threadPad}
           inverted
-          data={newestFirst}
-          keyExtractor={line => line}
-          renderItem={renderItem}
+          lines={newestFirst}
+          row={line}
           testID="pane-thread"
           accessibilityLabel={words.thread}
           onEndReached={older}
           onEndReachedThreshold={0.5}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={threadPad}
         />
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}

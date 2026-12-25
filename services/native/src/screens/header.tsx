@@ -13,7 +13,7 @@
 /// bars at the side, where a button of words alone can't go. iOS draws it as
 /// its own bar item; elsewhere the title is its name to a screen reader.
 
-import { useHeaderHeight } from '@react-navigation/elements'
+import { HeaderHeightContext } from '@react-navigation/elements'
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { createContext, useContext, type ReactNode } from 'react'
 import { Platform, Pressable, StyleSheet } from 'react-native'
@@ -40,9 +40,10 @@ export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
 /// header itself (`contentInsetAdjustmentBehavior`). Whatever else one draws goes in `BelowHeader`, or it is hidden.
 export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings', 'Runner', 'Account', 'Device'])
 
-/// How much of a screen's scroll view is under the header at rest: none with something of the app's above it (`Clear`).
+/// How much of a screen's scroll view is under the header at rest: none with something of the app's above it (`Clear`), or
+/// with no header, as in the orchestrator's pane.
 export const useCovered = (): number => {
-  const height = useHeaderHeight()
+  const height = useContext(HeaderHeightContext) ?? 0
   const clear = useClearOfHeader()
   return IOS && !clear ? height : 0
 }

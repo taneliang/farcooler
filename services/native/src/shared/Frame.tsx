@@ -46,7 +46,7 @@ const useNativeLayout = (): Layout => {
 export const useLayout: () => Layout = WEB ? useWebLayout : useNativeLayout
 
 /// Whether what this is drawn in shows: the pane is kept while a phone shows the page, and iOS and Android don't tell a
-/// list in it that it is hidden, by its size or otherwise (screens/thread-parts.tsx's useKeptPlace, ov-2168).
+/// list in it that it is hidden, by its size or otherwise (screens/kept-list.tsx, ov-2168).
 export const PaneShows = createContext(true)
 
 export interface Room { left: number; top: number; width: number; height: number }

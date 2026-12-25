@@ -1,13 +1,13 @@
 /// A ticket's page in the app (ov-2072): what Android and iOS draw their own
 /// way for the shared screen (shared/Ticket.tsx). The Activity is an inverted
-/// FlatList, as the orchestrator pane's thread is, and a reply, a question's
+/// list, as the orchestrator pane's thread is, and a reply, a question's
 /// card and the message box are the pane's own (thread-parts.tsx). The tabs
 /// are one segmented row, ⋯ is in the page's header and opens a sheet, and Rename and Close are a dialog.
 
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { useCallback, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { Text } from '../shared/text'
@@ -15,10 +15,11 @@ import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { headerButton, noHeaderButton } from './header'
 import { useSpins } from './Connection'
+import { KeptList } from './kept-list'
 import { useOnShow } from './on-show'
 import { useClear } from './room'
 import { Sheet } from './sheet'
-import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, useKeptPlace, type Asking } from './thread-parts'
+import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
 
 const none = (): void => {}
 type Props<K extends keyof TicketKit> = ComponentProps<TicketKit[K]>
@@ -26,13 +27,10 @@ type Props<K extends keyof TicketKit> = ComponentProps<TicketKit[K]>
 function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode {
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...lines].reverse(), [lines])
-  const { list, measured } = useKeptPlace(newestFirst, useOnShow())
-  const renderItem = useCallback(({ item, index }: { item: string; index: number }) => (
-    <View onLayout={event => measured(item, event)}>{row(newestFirst.length - 1 - index, false)}</View>
-  ), [row, measured, newestFirst.length])
+  const drawn = useCallback((index: number) => row(newestFirst.length - 1 - index, false), [row, newestFirst.length])
   return (
-    <FlatList {...list} inverted data={newestFirst} keyExtractor={line => line} renderItem={renderItem} accessibilityLabel={label} testID="ticket-activity"
-      onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={threadPad} />
+    <KeptList {...threadPad} inverted lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
+      onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" />
   )
 }
 

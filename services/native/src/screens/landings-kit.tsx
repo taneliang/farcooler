@@ -1,11 +1,11 @@
 /// Landings' kit in the app (ov-2073): what Android and iOS draw their own way
-/// for the shared screen (shared/Landings.tsx). The list is a FlatList of rows
+/// for the shared screen (shared/Landings.tsx). The list is kept-list.tsx's, of rows
 /// as tall as what they hold; a row's ⋯ menu and a repair's question are sheets
 /// over the page. A touch drives it, so the list has no keyboard row: the row
 /// named by `activeKey` is only brought into view.
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewProps } from 'react-native'
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { LandingLine } from '@farcooler/glacier-core/select/landings'
 import { Icon } from '../icons/Icon'
@@ -14,6 +14,7 @@ import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import { useNearEnd } from './board-kit'
 import { useCovered } from './header'
+import { KeptList, type KeptListHandle } from './kept-list'
 import { inView, offsetFor, type Place } from './list-window'
 import { Glyph, Loading } from './needs-kit'
 import { useOnShow } from './on-show'
@@ -24,12 +25,12 @@ const TRIES = 5
 
 function List(props: LandingsListProps): ReactNode {
   const { lines, row, activeKey } = props
-  const list = useRef<FlatList<LandingLine>>(null)
+  const list = useRef<KeptListHandle>(null)
   const total = useRef(0)
   const near = useNearEnd(useCallback(() => total.current, []), lines, props.onNearEnd, props.nextPage)
   // Under iOS's header the list's own `scrollToIndex` and its viewable rows are wrong: neither knows the header is
   // there. So each row says where it is as it is laid out, and the sums are list-window.ts's.
-  const [places] = useState(() => new Map<string, Place>())
+  const places = useRef(new Map<string, Place>()).current
   const covered = useRef(0)
   covered.current = useCovered()
   // Null until it scrolls: at rest, which is `-covered`.
@@ -52,7 +53,7 @@ function List(props: LandingsListProps): ReactNode {
     if (index < 0 || (at && inView(at, view)) || tries.current++ >= TRIES) { wanted.current = null; return }
     // One not drawn yet is about where rows of the usual height put it, and the next try finds it there.
     const usual = [...places.values()].reduce((sum, place) => sum + place.height, 0) / places.size
-    list.current?.scrollToOffset({ offset: offsetFor(at ?? { y: index * usual, height: usual }, view), animated: false })
+    list.current?.goTo(offsetFor(at ?? { y: index * usual, height: usual }, view))
     later.current = setTimeout(bring, 50)
   }, [places])
   const known = useCallback((): void => { if (wanted.current !== null) later.current ??= setTimeout(bring, 0) }, [bring])
@@ -65,21 +66,13 @@ function List(props: LandingsListProps): ReactNode {
     // Not when the rows move: that would take the page from where it is being read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey, shown])
-  // The list's own box round each row, whose place is within all the rows.
-  const [Cell] = useState(() => function Cell({ item, cellKey: _key, index: _index, onLayout, ...rest }: ViewProps & { item: LandingLine; cellKey: string; index: number }): ReactNode {
-    return <View {...rest} onLayout={event => {
-      const { y, height } = event.nativeEvent.layout
-      places.set(item, { y, height })
-      if (places.size === 1) known()
-      onLayout?.(event)
-    }} />
-  })
-  const renderItem = useCallback(({ index }: { index: number }) => <>{row(index, false)}</>, [row])
-  // iOS takes a place above the first row, where the list rests under the header, only with scrollToOverflowEnabled;
-  // it then takes one past the last too, which offsetFor never gives.
   return (
-    <FlatList ref={list} testID="landings-list" style={fixed.list} data={lines} keyExtractor={line => line} renderItem={renderItem} CellRendererComponent={Cell}
-      contentInsetAdjustmentBehavior="automatic" scrollToOverflowEnabled
+    <KeptList ref={list} testID="landings-list" style={fixed.list} lines={lines} row={useCallback((index: number) => row(index, false), [row])}
+      onRow={(line, place) => {
+        places.set(line, place)
+        if (places.size === 1) known()
+      }}
+      contentInsetAdjustmentBehavior="automatic"
       initialNumToRender={20} windowSize={7} scrollEventThrottle={100} accessibilityLabel={props.label}
       onContentSizeChange={(_, tall) => { total.current = tall; known(); near.look() }}
       onLayout={(event: LayoutChangeEvent) => { height.current = event.nativeEvent.layout.height; known(); near.onLayout(event) }}
