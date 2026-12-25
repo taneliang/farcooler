@@ -225,11 +225,17 @@ async function run({ first, steps, asks = false, places = false }: { first: Size
   made = 0
   arrived = 0
   back.left = 0
+  /// How many dialogs were put on the screen since the last step, those gone again too.
+  let drew = 0
+  const dialogs = new MutationObserver(all => {
+    for (const { addedNodes } of all) for (const each of addedNodes) if (each instanceof Element) drew += +each.matches('[role="dialog"]') + each.querySelectorAll('[role="dialog"]').length
+  })
+  dialogs.observe(document.body, { childList: true, subtree: true })
   const look = (): object => ({
     died, box: box('pane-box'), pane: box('g-pane'), thread: threadBox(), typed: (find('pane-box') as HTMLTextAreaElement | null)?.value ?? null, made, left: back.left,
     tab: ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
-    terminal: { ...embedded.terminal }, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
+    terminal: { ...embedded.terminal }, drew, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
     ...(places && { lists: lists() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
@@ -243,6 +249,7 @@ async function run({ first, steps, asks = false, places = false }: { first: Size
   for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
   const seen = [await settle(look)]
   for (const step of steps) {
+    drew = 0
     if ('turn' in step) {
       flushSync(() => turn(step.turn))
       if (step.link) flushSync(() => at.nav.navigate('BoardTab', { screen: 'Ticket', params: { id: step.link! }, initial: false }))
@@ -266,6 +273,7 @@ async function run({ first, steps, asks = false, places = false }: { first: Size
     }
     seen.push(await settle(look))
   }
+  dialogs.disconnect()
   root.unmount()
   host.remove()
   return seen

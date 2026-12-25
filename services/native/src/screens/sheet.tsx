@@ -36,7 +36,9 @@ export const SHEET_OPTIONS: NativeStackNavigationOptions = {
   ...WEB_OPTIONS,
 }
 
-interface Shown { owner: object; children: ReactNode; onClose(): void }
+/// The page's part of a sheet. `closed`: the person closed its route, and the page hasn't yet said it is closed too.
+interface Owner { closed: boolean }
+interface Shown { owner: Owner; children: ReactNode; onClose(): void }
 /// What each page's sheet holds, by the page's route.
 const shown = new Map<string, Shown>()
 const hearers = new Set<() => void>()
@@ -52,7 +54,8 @@ function settle(page: Dispatching, key: string): void {
   const state = page.getState()
   if (!state) return
   const sheet = state.routes.find(route => route.name === SHEET && (route.params as { page?: string } | undefined)?.page === key)
-  const due = shown.has(key) && isShowing(page, key)
+  // One the person closed isn't put back in the moment before its page hears of it.
+  const due = shown.get(key)?.owner.closed === false && isShowing(page, key)
   if (due && !sheet) page.dispatch(StackActions.push(SHEET, { page: key }))
   else if (!due && sheet) {
     taken.add(sheet.key!)
@@ -72,7 +75,7 @@ function OverPage({ open, onClose, children }: SheetProps): ReactNode {
   const page = useRef<Dispatching>(null!)
   page.current = useContext(NavigationContext) as unknown as Dispatching
   const key = useContext(NavigationRouteContext)!.key
-  const [owner] = useState(() => ({}))
+  const [owner] = useState<Owner>(() => ({ closed: false }))
   // With each draw of the page, so what is typed there is drawn at once.
   useLayoutEffect(() => {
     if (!open) return
@@ -81,6 +84,7 @@ function OverPage({ open, onClose, children }: SheetProps): ReactNode {
   })
   useEffect(() => {
     if (!open) return
+    owner.closed = false
     const now = (): void => settle(page.current, key)
     const stop = onMoves(page.current, now)
     now()
@@ -99,7 +103,14 @@ export function SheetScreen({ page, sheet, onEmpty }: { page: string; sheet: str
   const now = useSyncExternalStore(hear, () => shown.get(page), () => undefined)
   useEffect(() => {
     if (!shown.has(page)) onEmpty()
-    return () => { if (!taken.delete(sheet)) shown.get(page)?.onClose() }
+    return () => {
+      if (taken.delete(sheet)) return
+      const closed = shown.get(page)
+      if (!closed) return
+      // Before the page is told: the stack says it moved in this same pass, and `open` is still true then.
+      closed.owner.closed = true
+      closed.onClose()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, sheet])
   // What it held last stays while it leaves.

@@ -71,6 +71,7 @@ test('a sheet is the stack\'s own form sheet, as tall as what it holds', () => {
 
 test('a sheet over a page is on that page\'s stack, and off it once the page isn\'t showing', async () => {
   const effects = []
+  let kept, same = false
   const states = { routes: [{ key: 'Ticket-1', name: 'Ticket' }], index: 0 }
   let focused = true
   const heard = new Set()
@@ -89,9 +90,11 @@ test('a sheet over a page is on that page\'s stack, and off it once the page isn
   const onShow = load('src/screens/on-show.ts', { '@react-navigation/native': navigation, '../wiring/tab-names': { shownRoute } })
   const { Sheet, SheetScreen } = load('src/screens/sheet.tsx', {
     '@react-navigation/native': navigation, 'react-native': { Platform: { OS: 'ios' } }, './sheet-page': { WEB_OPTIONS: {}, SheetPage: 'SheetPage' }, './on-show': onShow, '../wiring/tab-names': { SHEET },
-    react: { ...hooks(), useContext: of => (of === 'page' ? page : { key: 'Ticket-1' }), useEffect: run => effects.push(run()), useLayoutEffect: run => { run() }, useSyncExternalStore: (_, now) => now() },
+    react: { ...hooks(), useState: first => [kept ??= first()], useContext: of => (of === 'page' ? page : { key: 'Ticket-1' }), useEffect: run => { if (!same) effects.push(run()) }, useLayoutEffect: run => { run() }, useSyncExternalStore: (_, now) => now() },
   })
   let closed = 0
+  /// The page drawn again with nothing its effect waits for changed.
+  const again = () => { same = true; drawn(true); same = false }
   const drawn = open => { const { type, props } = Sheet({ open, onClose: () => { closed++ }, children: 'what it holds' }); return type(props) }
   const names = () => states.routes.map(({ name }) => name)
   drawn(true)
@@ -109,12 +112,22 @@ test('a sheet over a page is on that page\'s stack, and off it once the page isn
   focused = true
   heard.forEach(each => each())
   assert.deepEqual(names(), ['Ticket', 'Sheet'])
-  // Swiped down: the route goes by itself, and the page hears that it closed.
+  // Swiped down: the route goes by itself, and the page hears that it closed. The stack says it moved before the page
+  // has drawn that, and once more after a draw with the sheet still open: neither puts it back.
   SheetScreen({ page: 'Ticket-1', sheet: 'swiped', onEmpty() {} })
   states.routes = states.routes.slice(0, 1)
   effects.at(-1)()
   assert.equal(closed, 1)
+  heard.forEach(each => each())
+  assert.deepEqual(names(), ['Ticket'])
+  again()
+  heard.forEach(each => each())
+  assert.deepEqual(names(), ['Ticket'])
+  // Opened again, it is there again.
   stop()
+  drawn(true)
+  assert.deepEqual(names(), ['Ticket', 'Sheet'])
+  effects.at(-1)()
   await new Promise(done => setTimeout(done, 1))
   assert.deepEqual([names(), heard.size], [['Ticket'], 0])
 })

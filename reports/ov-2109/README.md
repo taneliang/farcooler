@@ -48,6 +48,7 @@ checked in code for what it asks of the system, and the app's frame was run in C
 | The same file: a menu's button has its margins and its place in the row on the system's host, and its size and padding inside it (Attach, and the workspace's name in the orchestrator's head and on the Board) | Passes |
 | Those places laid out once with React Native's own layout code (Yoga), the host taken as its button's size: Attach stays level with Send beside a message box 120 tall, and the name is centered at the right of a 340-wide head | As before the menus changed |
 | `test/tab-frame.test.mjs`: a name typed in Rename, then another tab, a turn and back, and the sheet closed and opened again, on both systems' rules | Passes: the name is there each time |
+| The same two files: a sheet closed by its route, as a swipe, Back or a press outside closes it, counting each sheet drawn on the way | Passes: it isn't drawn again. Before the fix it came back for a moment, and both tests fail on that code |
 | `scripts/shell-shots.mjs`: the same for a repair's reason, closed and asked again; every page and size, light and dark | Passes in iOS's look and Android's |
 | The rest of the app's tests, and its types | Pass |
 | The iOS and Android JavaScript | Both bundle |
@@ -60,7 +61,7 @@ checked in code for what it asks of the system, and the app's frame was run in C
 
 1. **Every part's look:** the glass and corners of iOS's sheet, menus and segments, and Material's colors with a wallpaper's palette.
 2. **A sheet's height:** that it fits what it holds, scrolls with the largest text, and rises with the keyboard. Look at Rename, and at a repair's reason on a phone on its side.
-3. **A sheet and the tabs:** Rename open as a notification opens another tab, and back. The sheet should leave and return without a flash.
+3. **A sheet and the tabs:** Rename open as a notification opens another tab, and back. The sheet should leave and return without a flash. Swiped down, it should go once and stay gone.
 4. **From one sheet to the next:** a landing's ⋯ on iOS, then a repair. The sheet should change what it holds, or give way to the alert.
 5. **Menus on iOS:** that the button in the page has the right size and place, and opens on the first tap. The app draws that button inside SwiftUI's.
    On Android, look too at a workspace with a very long name beside "Orchestrator": by the library's code Compose measures the button with no limit on its

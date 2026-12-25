@@ -57,10 +57,11 @@ const WORKED = 't-1951'
 const TERMINAL = { asks: true, steps: [{ ticket: WORKED, on: 'terminal' }, { tap: 'bar-MoreTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' }, { ticket: WORKED, on: 'terminal' }, { pop: true }, { tap: 'bar-BoardTab' }] }
 const TERMINALS = { android: { first: PHONE, ...TERMINAL }, ios: { first: IPHONE, ...TERMINAL } }
 /// Its ⋯ menu, then Rename with a name typed, and a notification tapped meanwhile that opens Needs you. Back there, the
-/// device turned and turned back, the sheet closed, and Rename again; then Close.
+/// device turned and turned back, the sheet closed, and Rename again; then Close. Last, Rename closed by its route, as a swipe or Back closes it.
 const rename = (first, turned) => ({ first, asks: true, steps: [
   { ticket: WORKED }, { tap: 'ticket-more' }, { pick: 'Rename' }, { type: 'a new name', into: 'sheet' }, { go: 'Needs' }, { tap: 'bar-BoardTab' }, { turn: turned }, { turn: first },
   { tap: 'ticket-ask-dismiss' }, { tap: 'ticket-more' }, { pick: 'Rename' }, { tap: 'ticket-ask-dismiss' }, { tap: 'ticket-more' }, { pick: 'Close' }, { tap: 'ticket-ask-dismiss' },
+  { tap: 'ticket-more' }, { pick: 'Rename' }, { pop: true },
 ] })
 const RENAMES = { android: rename(PHONE, PHONE_TURNED), ios: rename(IPHONE, IPHONE_TURNED) }
 /// The app's own pages, each scrolled, left for another tab while agents write, and come back to (ov-2168).
@@ -148,7 +149,13 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     assert.deepEqual(run.map(({ died, tab, sheets }) => [died, tab, ...sheets]), [
       [null, 'Orchestrator'], [null, 'BoardTab'], [null, 'BoardTab', 'menu'], [null, 'BoardTab', 'field: Claude · Opus'], [null, 'BoardTab', typed], [null, 'NeedsTab'], [null, 'BoardTab', typed], [null, 'BoardTab', typed], [null, 'BoardTab', typed],
       [null, 'BoardTab'], [null, 'BoardTab', 'menu'], [null, 'BoardTab', typed], [null, 'BoardTab'], [null, 'BoardTab', 'menu'], [null, 'BoardTab', 'question'], [null, 'BoardTab'],
+      [null, 'BoardTab', 'menu'], [null, 'BoardTab', typed], [null, 'BoardTab'],
     ], os)
+    // Closing one, by its button or by its route, never puts it back on the way: the end is right either way.
+    t.diagnostic(`${os}, sheets drawn: ${JSON.stringify(run.map(({ drew }) => drew))}`)
+    assert.deepEqual([9, 12, 15, 18].map(n => [RENAMES[os].steps[n - 1], run[n].drew]), [9, 12, 15, 18].map(n => [RENAMES[os].steps[n - 1], 0]), os)
+    // Its menu's opening is counted. Rename then takes the menu's place in the same sheet.
+    assert.ok(run[16].drew > 0, `${os}: opening one is seen`)
   }
   // What arrives on a ticket's page is read once the page is on show, not while another tab is.
   for (const [os, run] of [['android', android.at(-2)], ['ios', ios.at(-2)]]) {
