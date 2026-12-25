@@ -19,6 +19,7 @@ import { Text } from '../shared/text'
 import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
 import { KitButton } from './kit-button'
+import { LineGlyph } from './needs-kit'
 import { Spinner } from './spinner'
 
 /// What a question's card is told by the thread around it.
@@ -132,7 +133,7 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
   if (shared.openOnNeeds(need)) {
     return (
       <Pressable onPress={() => shared.onOpenNeeds(need)} accessibilityRole="button" style={({ pressed }) => [styles.live, pressed && styles.pressed]}>
-        <Glyph glyph="ask" theme={shared.theme} />
+        <LineGlyph status="ask" />
         <Text style={[styles.text, styles.flex]} numberOfLines={1}>{need.who}: {need.text}</Text>
         <Text style={[styles.time, styles.beside]}>{shared.openWhere?.(need) ?? shared.words.openOnNeeds}</Text>
       </Pressable>
@@ -148,7 +149,7 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
   return (
     <View style={[partOf(shared.theme, true, true), styles.card]} accessibilityLabel={need.who ?? `${need.about} ${need.key}`}>
       <View style={styles.cardHead}>
-        <Glyph glyph="ask" theme={shared.theme} />
+        <LineGlyph status="ask" />
         <Text style={[styles.muted, styles.beside, styles.flex]} numberOfLines={1}>{need.who ?? `${need.about} ${need.key}`}</Text>
         <Text style={[styles.time, styles.beside]}>{shared.age(need.since)}</Text>
       </View>
@@ -166,7 +167,7 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
   )
 }
 
-/// The core's status glyph: a ring that fills as the agent goes on, a dot when it asks, is done or failed.
+/// The status glyph of the pane's own lines, until ov-2094 gives them the kit's: a ring that fills as the agent goes on, a dot when it asks, is done or failed.
 export function Glyph({ glyph, progress, theme }: { glyph: Entity<'agent'>['glyph']; progress?: number; theme: Theme }): ReactNode {
   const color = glyph === 'ask' ? theme.warn : glyph === 'fail' ? theme.danger : glyph === 'done' ? theme.ok : glyph === 'run' ? theme.accent : theme.textFaint
   return (

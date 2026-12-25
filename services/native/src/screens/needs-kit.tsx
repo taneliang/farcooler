@@ -5,7 +5,7 @@
 /// failed, and filling from its foot where it is given how far it is (Landings);
 /// loading is the spinner. The Board's and Landings' kits draw with both too.
 
-import { useCallback, useImperativeHandle, useMemo, type ReactNode } from 'react'
+import { useCallback, useImperativeHandle, useMemo, type ComponentProps, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
@@ -41,6 +41,11 @@ export function Glyph({ status, progress }: { status: string; progress?: number 
   )
 }
 
+/// The same beside words that can wrap: centred on their first line.
+export function LineGlyph(props: ComponentProps<typeof Glyph>): ReactNode {
+  return <View style={[styles.line, { height: useTheme().type.body.lineHeight }]}><Glyph {...props} /></View>
+}
+
 /// Nothing while the connection has failed: the line over the screen says why, and Connect or the next try brings this back.
 export function Loading({ label }: { label: string }): ReactNode {
   const t = useTheme()
@@ -59,5 +64,6 @@ const ABOVE = space['2']
 const styles = StyleSheet.create({
   list: { paddingTop: ABOVE, paddingBottom: space['6'] },
   glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
+  line: { width: 16, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
 })

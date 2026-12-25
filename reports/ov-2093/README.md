@@ -5,7 +5,7 @@ native look in [ov-2092](../ov-2092/README.md); this gives it to the last two sh
 
 **In short**
 
-- **Both screens use the shared parts alone.** Their own buttons, spinners and state marks are gone.
+- **Both screens use the shared parts alone.** Their own buttons, spinners and state marks are gone, the question card's too.
 - **In the app, both are the system's grouped lists.** Landings' groups, a ticket's calls and notes, and each part of its Brief are cards of rows.
 - **The message box sits on the keyboard, also when the app isn't connected.** Before, the "not connected" line pushed the box behind the keyboard by its own height.
 
@@ -27,9 +27,10 @@ A test works out the room with React Native's own code for iOS and Android, and 
 
 - **A phone's landing has its reason under its title.** Beside it, both were cut. Titles have two lines, on the web too.
 - **What an agent says stays outside the cards.** Only calls and notes are rows, so the text reads as a conversation.
-- **A question's answers are large buttons, in the orchestrator's pane too.** Both places draw one component. The rest of the pane is ov-2094's.
+- **A question's card is the same in the orchestrator's pane.** Both places draw one component, so its large buttons and its state mark are there too. The pane's other lines keep their own mark until ov-2094.
 - **A sheet's answers are the same button.** Rename and a repair's reason had their own copy of it.
 - **The web keeps its layout.** The agent picker and a repair's reason are now the design system's select and field, so the reason's box has a darker edge.
+- **The web's Landings rows are 40 px, as the Board's are.** They were 36, which left a title of two lines no room. A row with such a title is 43, clear of the row or head over it and of what is under it.
 
 ## What was checked
 

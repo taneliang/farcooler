@@ -115,7 +115,7 @@ export const narrowPage = (layout: Layout, mode: PaneMode): boolean => layout.do
 
 /// A list row's height: 48 on a narrow page, 44 under a finger, else 36.
 export const rowHeight = (narrow: boolean, touch: boolean): number => (narrow ? 48 : touch ? 44 : 36)
-/// The Board's, whose rows are all one height, so each has room for two lines of its title (ov-2092).
+/// The Board's, whose rows are all one height, so each has room for two lines of its title (ov-2092), and Landings' (ov-2093).
 export const boardRowHeight = (narrow: boolean, touch: boolean): number => Math.max(40, rowHeight(narrow, touch))
 
 /// Above this a ticket draws its Brief beside its Activity (ov-1751 §4).

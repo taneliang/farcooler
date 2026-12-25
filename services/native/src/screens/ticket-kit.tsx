@@ -21,7 +21,7 @@ import { headerMenu, noHeaderButton } from './header'
 import { KeptList } from './kept-list'
 import { KitButton } from './kit-button'
 import { Menu as SystemMenu } from './menu'
-import { EmptyMark, Glyph, Loading } from './needs-kit'
+import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
 import { MessageBox, Prose, Question, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
@@ -103,23 +103,18 @@ const Button = ({ label, name, primary, ghost, large, disabled, loading, onPress
   <KitButton label={label} name={name} variant={primary ? 'primary' : ghost ? 'ghost' : 'secondary'} answer={large ? 'whole' : undefined} disabled={disabled} busy={loading} onPress={onPress} />
 )
 
-function State({ status, progress }: Props<'Glyph'>): ReactNode {
-  const { type } = useTheme()
-  return <View style={[marks.box, { height: type.body.lineHeight }]}><Glyph status={status} progress={progress} /></View>
-}
 function Mark({ of, like }: Props<'Icon'>): ReactNode {
   return <View style={marks.column}><Icon of={of} like={like} /></View>
 }
 
 export const ticketKit: TicketKit = {
-  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: State, Icon: Mark, Loading, EmptyMark,
+  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark,
   // The navigator draws Back.
   Back: () => null,
   Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief">{children}</ScrollView>,
 }
 
 const marks = StyleSheet.create({
-  box: { width: 16, alignItems: 'center', justifyContent: 'center' },
   /// As wide as a glyph's box, so the words after either line up; a larger icon stands out of it evenly.
   column: { width: 16, alignItems: 'center' },
   page: { paddingBottom: space['6'] },

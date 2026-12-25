@@ -73,16 +73,16 @@
 /* Landings (ov-1759; ov-1751 landings.html): the Board's list, with the gate
    as the page's one filled card and rows that open in place. Everything under
    a row's line starts where its title does. */
-.g-landings { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3) + var(--id-w) + var(--sp-3)); }
+.g-landings { --g-row: max(var(--row-h-list), var(--sp-10)); --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3) + var(--id-w) + var(--sp-3)); }
 .g-landings .g-body { position: relative; display: flex; flex-direction: column; container: g-landings / inline-size; }
 .g-landings .g-body > * { flex: 1; min-height: 0; }
 .g-landings .g-body > .ui-empty, .g-landings .g-body > .ui-skeleton { position: absolute; z-index: 1; top: 0; left: 0; right: 0; margin: var(--sp-2) var(--list-inset); }
 .g-landings .v-row { left: var(--list-inset); right: var(--list-inset); }
-.g-landings-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); padding: var(--sp-4) var(--sp-4) 0; color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
-.v-row[data-index="0"] .g-landings-head { padding-top: 0; }
+.g-landings-head { box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--sp-2); height: var(--sp-10); padding: 0 var(--sp-4) var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+.v-row[data-index="0"] .g-landings-head { height: var(--row-h); }
 .g-landing-row { border-radius: var(--r-md); }
-.g-landing-top { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--row-h-list); padding-right: var(--sp-4); }
-.g-landing-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); align-self: stretch; min-height: var(--row-h-list); margin: 0; padding: 0 0 0 var(--sp-4); border: 0; border-radius: inherit; background: none; color: var(--text); font: inherit; text-align: start; white-space: nowrap; cursor: default; }
+.g-landing-top { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--g-row); padding-right: var(--sp-4); }
+.g-landing-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); align-self: stretch; box-sizing: border-box; min-height: var(--g-row); margin: 0; padding: var(--sp-1) 0 var(--sp-1) var(--sp-4); border: 0; border-radius: inherit; background: none; color: var(--text); font: inherit; text-align: start; white-space: nowrap; cursor: default; }
 .g-landing-line:focus-visible, .g-commit:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
 .g-landing-line .g-key { color: var(--text-faint); }
 /* A long note ellipsizes before the title drops under 47% of its line. 47% leaves a Failed reason of the usual length

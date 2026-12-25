@@ -30,7 +30,7 @@ import type { Entity, Repair } from '@farcooler/glacier-core/protocol/messages'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type LandingLine } from '@farcooler/glacier-core/select/landings'
-import { rowHeight } from '@farcooler/glacier-core/select/layout'
+import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import type { BoardListProps } from './Board'
 import { headOf, lineUnder, partOf, wordsAt } from './group'
 import { look } from './look'
@@ -64,7 +64,7 @@ export interface LandingsWords {
 type Landing = Entity<'landingRow'>
 type Commit = Landing['commits'][number]
 
-/// The Board's list, of rows as tall as what they hold; `rowHeight` is a closed one's.
+/// The Board's list, of rows as tall as what they hold; `rowHeight` is a closed one's, with a title of one line.
 export type LandingsListProps = Omit<BoardListProps, 'lines' | 'heads' | 'headHeight'> & { lines: readonly LandingLine[] }
 
 /// A line of a ⋯ menu.
@@ -172,7 +172,7 @@ export function Landings(props: LandingsProps): ReactNode {
             label={words.label}
             lines={lines}
             row={row}
-            rowHeight={rowHeight(narrow, touch)}
+            rowHeight={boardRowHeight(narrow, touch)}
             activeKey={activeKey}
             onActive={key => actions.activate('landings', key)}
             onOpen={i => { if (!lines[i].startsWith('head:')) toggle(idOf(lines[i])) }}

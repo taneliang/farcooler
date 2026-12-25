@@ -126,7 +126,7 @@ await test('the gate card with its five steps, then Waiting to land, Failed and 
   const landed = line(page, 'ov-1748')
   assert.equal(await landed.locator('.ui-status').getAttribute('data-status'), 'done')
   assert.equal(await landed.locator('.g-landing-time').innerText(), '05:08')
-  assert.equal((await row(page, 'ov-1748').boundingBox()).height, 36)
+  assert.equal((await row(page, 'ov-1748').boundingBox()).height, 40)
   await landed.hover()
   assert.equal(await landed.evaluate(n => getComputedStyle(n).backgroundColor), 'rgba(0, 0, 0, 0)', 'the row alone shows the hover')
   assert.equal(await row(page, 'ov-1748').getByRole('button', { name: 'More actions' }).count(), 0, 'nothing to repair once landed')
@@ -289,6 +289,31 @@ for (const width of [1280, 1024]) {
     assert.equal(await shown(page, 'ov-1736'), true)
   }))
 }
+// ov-2093's design review: a title of two lines is clear of the row, the head, the steps and the reason next to it.
+for (const width of [1280, 1024, 390]) {
+  await test(`at ${width} a title of two lines keeps clear of what is over and under it`, () => withPage({ width, height: 1000 }, async page => {
+    await page.locator('.g-landing-line .g-title').evaluateAll(all => { for (const n of all) n.textContent = 'Tests: the many-accounts connect test passes under load on every host we have '.repeat(3) })
+    await line(page, 'ov-1736').click()
+    await settled(page)
+    if (out) await page.screenshot({ path: `${out}/landings-long-${width}.png` })
+    const gaps = await page.evaluate(() => {
+      const words = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect() }
+      const title = key => document.querySelector(`[data-landing="${key}"] .g-title`).getBoundingClientRect()
+      const inRow = (key, part) => words(document.querySelector(`[data-landing="${key}"] ${part}`))
+      const [gate, failed, one, two] = ['ov-1744', 'ov-1736', 'ov-1748', 'ov-1731'].map(title)
+      return {
+        lines: Math.round(failed.height / parseFloat(getComputedStyle(document.querySelector('.g-landing-line .g-title')).lineHeight)),
+        rows: two.top - one.bottom,
+        head: one.top - words([...document.querySelectorAll('.g-landings-head')].find(n => n.textContent.startsWith('Today'))).bottom,
+        steps: inRow('ov-1744', '.g-gate-steps').top - gate.bottom,
+        fill: failed.top - document.querySelector('[data-landing="ov-1736"]').getBoundingClientRect().top,
+        reason: inRow('ov-1736', '.g-landing-said').top - failed.bottom,
+      }
+    })
+    assert.equal(gaps.lines, 2)
+    for (const [what, least] of [['rows', 8], ['head', 4], ['steps', 4], ['fill', 4], ['reason', 4]]) assert.ok(gaps[what] >= least - 0.5, `${what}: ${JSON.stringify(gaps)}`)
+  }))
+}
 for (const width of [744, 820, 834, 951]) {
   await test(`at ${width}, beside the orchestrator, the rows are a phone's and the title has the room`, () => withPage({ width, height: 1133 }, async page => {
     assert.equal((await row(page, 'ov-1748').boundingBox()).height, 48)
@@ -312,7 +337,7 @@ await test('at 1024 with the orchestrator folded the rounds have the room and st
 }))
 
 for (const colorScheme of ['light', 'dark']) {
-  for (const [width, height, tall, dock] of [[390, 844, 48, null], [744, 1133, 48, 340], [1024, 1366, 36, 360], [1280, 800, 36, 456]]) {
+  for (const [width, height, tall, dock] of [[390, 844, 48, null], [744, 1133, 48, 340], [1024, 1366, 40, 360], [1280, 800, 40, 456]]) {
     await test(`${width} px, ${colorScheme}: ${tall} px rows with nothing cut off, ${dock ? `beside the orchestrator's ${dock}` : 'the page alone'}`, () => withPage({ width, height, colorScheme }, async page => {
       const now = await page.evaluate(() => {
         const box = node => { const r = node?.getBoundingClientRect(); return r?.width ? { left: Math.round(r.left), right: Math.round(r.right), height: Math.round(r.height) } : null }
