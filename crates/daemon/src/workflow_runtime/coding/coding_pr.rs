@@ -214,7 +214,11 @@ impl Exec {
                 Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
-            self.stage_candidate(binding, &candidate).await?;
+            // Nothing is sent before this, so a copy that couldn't be made is a failure to try again, never an unknown outcome.
+            let base = self.pull_request()?.base.clone();
+            if let Err(why) = self.stage_for_branch(binding, &candidate, &remote, &base, cancel.clone()).await {
+                return Ok(Outcome::SafeFailureBecause(why));
+            }
             let log = self.root.join("receipts").join(format!("{}.branch-push.output", digest(&binding.effect)));
             durable(&log, b"")?;
             self.send_branch(&remote, &reference, &candidate, before.as_deref(), &log, cancel.clone()).await?;

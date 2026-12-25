@@ -763,3 +763,64 @@ async fn a_proxy_in_the_shared_config_is_shown_no_login() {
     shared.remove("GIT_DIR");
     assert!(ask(&repo, &shared).contains("login Basic "), "the proxy proves nothing if it is never shown a login");
 }
+
+/// Make the shared repository a shallow clone whose history stops at a second commit, which its landing ref is at. The
+/// remote has it with the history behind it, or, for `known` false, a main of its own that shares none.
+async fn shallow(runtime: &Runtime, f: &Gh, known: bool) -> (String, String) {
+    let repo = runtime.repository();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("/usr/bin/git").current_dir(&repo).args(["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@localhost"])
+            .args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    let first = git(&["rev-parse", "HEAD"]);
+    git(&["commit", "--quiet", "--allow-empty", "-m", "second"]);
+    let second = git(&["rev-parse", "HEAD"]);
+    git(&["update-ref", runtime.landing_ref(), &second]);
+    let landing = runtime.coding.as_ref().unwrap().landing.clone().unwrap().repository;
+    git(&["push", "--quiet", landing.to_str().unwrap(), "HEAD:refs/heads/main"]);
+    let sent = if known { second.clone() } else { git(&["commit-tree", "-m", "another start", "HEAD^{tree}"]) };
+    git(&["push", "--quiet", "--force", f.remote.to_str().unwrap(), &format!("{sent}:refs/heads/main")]);
+    std::fs::write(repo.join(".git/shallow"), format!("{second}\n")).unwrap();
+    std::fs::remove_file(repo.join(".git/objects").join(&first[..2]).join(&first[2..])).unwrap();
+    assert_eq!(git(&["rev-parse", "--is-shallow-repository"]), "true");
+    assert_eq!(git(&["rev-list", "--count", "HEAD"]), "1");
+    (first, second)
+}
+
+/// The history a shallow clone leaves out comes from the remote, and the private repository doesn't become shallow.
+#[tokio::test]
+async fn a_shallow_clone_still_gets_its_pull_request() {
+    let (_dir, mut runtime, f) = hub("pass", "merge").await;
+    let (first, second) = shallow(&runtime, &f, true).await;
+    let definition = per_ticket_pull_request(&runtime, false, 5000);
+    enqueue_item(&mut runtime, "w", "one", definition);
+    until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+    assert_eq!(prs(&f).len(), 1);
+    let private = runtime.landing_repository().await.unwrap();
+    assert_eq!(adapters::git(&private, &["rev-parse", "--is-shallow-repository"]).await.unwrap(), "false");
+    let pushed = adapters::git(&f.remote, &["rev-parse", &format!("refs/heads/{}", head_of("one"))]).await.unwrap();
+    // Ancestry is read there, beyond where the clone stops too.
+    assert!(runtime.builds_on(&second, &pushed).await.unwrap() && runtime.builds_on(&first, &pushed).await.unwrap());
+}
+
+/// Where the remote can't give that history, nothing was sent: the step fails with the reason, and is no unknown outcome.
+#[tokio::test]
+async fn a_branch_that_cannot_be_copied_for_its_push_fails_with_the_reason() {
+    for gone in [false, true] {
+        let (_dir, mut runtime, f) = hub("pass", "merge").await;
+        shallow(&runtime, &f, false).await;
+        if gone { adapters::git(&f.remote, &["update-ref", "-d", "refs/heads/main"]).await.unwrap(); }
+        let definition = per_ticket_pull_request(&runtime, false, 5000);
+        enqueue_item(&mut runtime, "w", "one", definition);
+        let state = until(&mut runtime, |s| s.items.get("one").is_some_and(|i| matches!(i.phase, Phase::Failed | Phase::Uncertain))).await;
+        let item = &state.items["one"];
+        assert_eq!(item.phase, Phase::Failed, "{item:?}");
+        let why = item.reason.clone().unwrap_or_default();
+        let says = if gone { "couldn’t be fetched from main" } else { "isn’t on the remote’s main" };
+        assert!(why.contains("nothing was sent") && why.contains("shallow clone") && why.contains(says), "{why}");
+        assert_eq!(count(&f, "create"), 0);
+        assert!(adapters::git(&f.remote, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", head_of("one"))]).await.is_err());
+    }
+}
