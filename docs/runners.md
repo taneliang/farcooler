@@ -757,6 +757,24 @@ keep a browser out altogether, choose **Remove** beside the device: its session
 keys go too. From a terminal, `farcooler client list` shows each device's session
 keys, and `farcooler client revoke` removes the device and its keys.
 
+### Phones
+
+The Far Cooler app asks for your passkey once for each runner. Its key is made in
+the phone's own secure hardware and can't be copied off, so once the runner has
+Apple's or Google's word for that, the key **lasts until you revoke it**. A phone
+that can't show it, or a runner that can't reach a check it needs, keeps the
+7-day key instead, and the app offers to renew it.
+
+**If you lose a phone,** open **Settings** > **Devices** in any browser and choose
+**Revoke** beside it, under Phones. That takes it off every runner you're connected
+to, and names any that were offline: open Devices again once those are back.
+Until then, whoever has the phone unlocked can open them. Each phone shows when it
+was last used.
+
+Signing out of the app deletes the phone's keys. The runner in use forgets its key
+too; on the others it stays listed under Phones, with nothing behind it, until you
+revoke it or sign in on that phone again.
+
 ## Using a runner
 
 Every command takes `--runner`:
@@ -867,7 +885,7 @@ enrolls a device is a pairing flow — earlier drafts of this page said there wa
 none — but what it puts on a runner is an ordinary SSH public key on a fenced
 `authorized_keys` line, so there is still no Far Cooler credential to issue,
 rotate, or recover. A browser's [session keys](#session-keys) are lines of the
-same kind, and sshd itself ends them after 7 days.
+same kind, and sshd itself ends them after 7 days. A [phone's](#phones) has no end.
 
 **Anyone who runs as the runner's Unix user can take its directory ownership.**
 A runner proves itself to the relay's directory with its own key, a file in its

@@ -136,18 +136,18 @@ impl<'a> Cbor<'a> {
         if depth > 8 {
             return None;
         }
-        let first = *from.split_off_first()?;
+        let first = take(from, 1)?[0];
         let size = match first & 0x1f {
             small @ 0..=23 => u64::from(small),
-            code @ 24..=27 => from.split_off(..1usize << (code - 24))?.iter().fold(0, |n, b| n << 8 | u64::from(*b)),
+            code @ 24..=27 => take(from, 1 << (code - 24))?.iter().fold(0, |n, b| n << 8 | u64::from(*b)),
             _ => return None,
         };
         let size = usize::try_from(size).ok();
         // Grown as it is read: a length says nothing of what is there.
         match first >> 5 {
             0 | 1 => Some(Cbor::Number),
-            2 => from.split_off(..size?).map(Cbor::Bytes),
-            3 => std::str::from_utf8(from.split_off(..size?)?).ok().map(Cbor::Text),
+            2 => take(from, size?).map(Cbor::Bytes),
+            3 => std::str::from_utf8(take(from, size?)?).ok().map(Cbor::Text),
             4 => (0..size?).map(|_| Self::read(from, depth + 1)).collect::<Option<_>>().map(Cbor::List),
             5 => (0..size?).map(|_| Some((Self::read(from, depth + 1)?, Self::read(from, depth + 1)?))).collect::<Option<_>>().map(Cbor::Map),
             _ => None,
@@ -168,6 +168,13 @@ impl<'a> Cbor<'a> {
     fn bytes(&self) -> Option<&'a [u8]> {
         if let Cbor::Bytes(bytes) = self { Some(bytes) } else { None }
     }
+}
+
+/// The next `n` bytes of `from`, which goes on after them.
+fn take<'a>(from: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+    let (head, rest) = from.split_at_checked(n)?;
+    *from = rest;
+    Some(head)
 }
 
 #[cfg(test)]

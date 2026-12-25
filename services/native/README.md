@@ -311,7 +311,7 @@ runner. The app dials it over WebRTC through the relay, as a browser does, and
 opens on it again next time.
 
 - **In the hidden page:** the WebRTC connection and fc-web's SSH session
-  (`src/dom/GlacierCore.tsx`: `tunnelOpen`, `linkLogin`, `linkEnroll`). It has no
+  (`src/dom/GlacierCore.tsx`: `tunnelOpen`, `linkLogin`, `linkEnroll`, `linkKeep`). It has no
   token, key or pin of its own.
 - **On the native side:** the relay sign-in (`src/account/relay.ts`), the pins
   and session keys (`src/account/phone.ts`), the two signers
@@ -326,7 +326,16 @@ opens on it again next time.
   unlock isn't enough for it: unlock with the PIN, or press Connect. A phone
   with no secure hardware for the key keeps none, and each connection asks for
   the passkey. Only a test build and the Simulator use a software key.
-- **Renewing the key** (ov-2115, `src/account/renewal.ts`). In a key's last two
+- **A key that lasts** (ov-2167). Once a key is enrolled, and on each connection by
+  one that still ends, the phone's own module says what shows that its hardware
+  holds the key (`provePhoneKey`), and the runner keeps it until it is revoked: no
+  more prompts, renewals or reminders. An iPhone asks Apple's App Attest, in
+  `modules/fc-device/ios/PhoneKeys.swift` and nowhere else, since what Apple signs
+  is only as good as the code that asks. Android has the Keystore's certificates.
+  No connection waits for it. If it fails, the key ends in seven days, and the app
+  tries again on a connection six hours later. The Simulator and test builds always
+  fail it. Signing out has the runner in use take the key off its list.
+- **Renewing a key that ends** (ov-2115, `src/account/renewal.ts`). In a key's last two
   days Home, Needs you, The runner and Account offer to renew it, and an iPhone
   shows one notification of its own a day before the end
   (`src/notices/reminders.ts`). Nothing extends a key: Renew connects again

@@ -134,3 +134,27 @@ async fn a_session_key_is_served_until_it_expires_or_its_line_goes() {
     let said = refused(&runner, &identity).await;
     assert!(said.contains("Permission denied"), "{said}");
 }
+
+/// A phone's kept key (ov-2167): the same line with no end, until it is gone.
+#[tokio::test]
+async fn a_phones_kept_key_is_served_with_no_end_until_its_line_goes() {
+    let runner = real_sshd::start_with(Some(&passkey()), WEB, Scope::Control).await;
+    let (identity, key) = browser_key(&runner);
+    let keys = runner.runtime.join("ssh").join("authorized_keys");
+    enroll(&runner, &key, Scope::Read, Some(now() + 3600));
+    let entries = fence::read(&keys, fence::AUTHORIZED_KEYS).unwrap();
+    let ending = entries.iter().find(|e| fence::session_key(e).is_some()).expect("the line it was enrolled with");
+    // Kept eight days ago: past any session key's end.
+    let held = fence::Held { platform: fence::Platform::Ios, since: now() - 8 * 86_400, phone: [7; 16] };
+    let kept = fence::hold_session_key(ending, Scope::Read, held).unwrap();
+    assert!(!kept.contains("expiry-time"), "{kept}");
+    fence::write(&keys, fence::AUTHORIZED_KEYS, &[fence::render(&passkey(), "Phone", WEB, Scope::Read, Grant::FarCooler).unwrap(), kept], &[], Placement::Last).unwrap();
+
+    let (_ssh, mut client) = connect(&runner, &identity).await;
+    client.call(request("host.get")).await.expect("a kept key is served");
+    assert!(client.call(request("daemon.shutdown")).await.is_err(), "a `read` line's kept key did more than read");
+
+    enroll(&runner, &key, Scope::Read, None);
+    let said = refused(&runner, &identity).await;
+    assert!(said.contains("Permission denied"), "{said}");
+}

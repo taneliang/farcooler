@@ -146,7 +146,7 @@ test('the Android module declares every library its Kotlin imports, as no other 
   const declared = [...read(`${at}/build.gradle`).matchAll(/^\s*implementation ['"]([^'":]+:[^'":]+)/gm)].map(m => m[1])
   /// Whose each package is. The system's, Java's and expo-modules-core's (its Gradle plugin's) need no line.
   const FROM = [
-    [/^(android|java|javax|kotlin|expo\.modules\.kotlin)\./, null],
+    [/^(android|java|javax|kotlin|org\.json|expo\.modules\.kotlin)\./, null],
     [/^com\.facebook\.react\./, 'com.facebook.react:react-android'],
     // React Native's `api` androidx.appcompat brings it.
     [/^androidx\.activity\./, 'com.facebook.react:react-android'],

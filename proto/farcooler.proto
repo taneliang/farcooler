@@ -362,13 +362,14 @@ message Request {
     // its block.
     LinkOpening link_opening = 680;
     // `client.enroll_session` and `client.revoke_session` (ov-1899), behind
-    // `session_keys`: a browser's seven-day session key. 723-729 are their
+    // `session_keys`: a browser's seven-day session key. 722-729 are their
     // block, the rest held by `reserved` below.
     ClientEnrollSession client_enroll_session = 720;
     ClientRevokeSession client_revoke_session = 721;
     // `client.keep_session` (ov-2167), behind `phone_keys`: a session key
     // proven to be in a phone's secure hardware lasts until it is revoked.
-    ClientKeepSession client_keep_session = 722;
+    // 731-739 are its block, held by `reserved` below.
+    ClientKeepSession client_keep_session = 730;
   }
   reserved 170 to 179;
   reserved "page_list", "page_get", "page_set", "page_remove", "page_stats";
@@ -433,7 +434,9 @@ message Request {
   // The rest of `link.opening`'s block (ov-1623).
   reserved 681 to 689;
   // The rest of session keys' block (ov-1899).
-  reserved 723 to 729;
+  reserved 722 to 729;
+  // The rest of `client.keep_session`'s block (ov-2167).
+  reserved 731 to 739;
   // `client.set_node_key`, deleted with the tunnel (ov-1538).
   reserved 69;
   reserved "client_set_node_key";
@@ -600,7 +603,7 @@ message Result {
     // runner kept it. `client.revoke_session` answers a `client_list`.
     ClientEnrollSessionResult client_enroll_session = 720;
     // `client.keep_session` (ov-2167), behind `phone_keys`: the key as it now is.
-    BrowserSessionKey client_keep_session = 722;
+    BrowserSessionKey client_keep_session = 730;
     // `pr.ready` and `pr.thread_reply` (ov-317), behind `pr_actions`.
     PrReadied pr_readied = 500;
     PrThreadReplied pr_thread_replied = 501;
@@ -690,6 +693,8 @@ message Result {
   // The lane (ov-268) and the train (ov-309), retired by ov-872.
   reserved 161, 190;
   reserved 603 to 609;
+  // The first number of `client.keep_session`'s answer, on this branch only (ov-2167).
+  reserved 722;
 }
 
 // ---------------------------------------------------------------------------

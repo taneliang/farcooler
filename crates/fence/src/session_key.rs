@@ -103,7 +103,7 @@ impl Held {
     fn from_word(word: &str) -> Option<Held> {
         let mut parts = word.split(':');
         let (platform, since, phone) = (Platform::from_word(parts.next()?)?, parts.next()?.parse().ok()?, parts.next()?);
-        if since < 0 || since > i64::MAX - HELD_SECS || phone.len() != 32 || !phone.is_ascii() {
+        if !(0..=i64::MAX - HELD_SECS).contains(&since) || phone.len() != 32 || !phone.is_ascii() {
             return None;
         }
         let mut id = [0; 16];

@@ -15,3 +15,9 @@ pastes this file into the release's notes, then resets it to this header.
 - Only Claude panes use a member's own login. Codex and Cursor panes still use
   the owner's logins. If you require members to sign in to their own, those
   panes won't start for them yet.
+- The iPhone app asks for your passkey once for each runner, and its key then
+  lasts until you revoke it. Update the runner and the app; a phone already set up
+  moves over the next time it connects. If you lose a phone, revoke it in
+  Settings, Devices, in any browser.
+- If you roll a runner back to a build from before that, a phone whose key lasts
+  can't open it with that key, and asks for your passkey again.

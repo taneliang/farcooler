@@ -255,6 +255,11 @@ and what the key is worth to an attacker is in
 `test/session-key.test.ts` covers the choice, and the `revoke` part walks it
 against a real sshd.
 
+A phone's key can last until it is revoked (ov-2167). `devices.ts` lists those
+apart, under Phones: one row for each phone, by the `phone` its keys carry on every
+runner, and one Revoke for all of them. The web client never asks a runner to
+keep a key: a browser has nothing to show for one.
+
 ## Saved recovery copies
 
 Settings' **Saved Copies** (the sidebar's Settings, ⌘,) lists the signed-in account's passkey credential
