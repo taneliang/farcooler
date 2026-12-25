@@ -6,6 +6,8 @@
 //   PHONE_STATE  a file it keeps between calls
 //   PHONE_IS     JSON: `tablet`, and `fault`, one thing wrong:
 //     moved, forgot   another tab and back moves the thread, or empties the box
+//     pixel, two      as moved, by one pixel, which is rounding, or by two
+//     uneven          another tab and back moves one line of the thread by a pixel
 //     remade          a turn makes the pane again
 //     over            the pane stays over the Board
 //     asking          the thread never leaves its questions
@@ -36,11 +38,14 @@ const rows = async () => {
 }
 const pane = () => docked() ? [w - 340, 0, w, h] : [0, 0, w, h - 80]
 const BAR = 48
+const MOVES = { moved: 7, pixel: 1, two: 2 }
 const box = () => { const [a, , c, e] = pane(), d = docked() && fault !== 'under' ? e - BAR : e; return [a + 10, d - 50, c - 60, d - 10] }
 const shown = () => s.screen === 'tabs' && (docked() || s.tab === 'Orchestrator' || fault === 'over')
 const labels = () => s.screen !== 'tabs' ? {} : docked() ? { Board: [4, 80, 68, 130] } : { Home: [0, h - 30, 80, h - 10], Board: [160, h - 30, 240, h - 10] }
 /// Docked, the thread starts at its questions, each a line beside Needs you and a card beside the Board. Four swipes pass them.
 const asking = () => docked() && (s.top < 1400 || fault === 'asking')
+/// How far down the thread's line `i` is.
+const down = i => i * 40 + s.top % 90 + (i === 1 && s.uneven ? 1 : 0)
 const question = () => s.tab === 'Needs' ? 'ov-1 asks: Approve?' : 'ov-1 asks'
 const node = (id, text, [a, b, c, d], focused = false) => `<node text="${text}" resource-id="${id}" package="dev.farcooler.spike.test" focused="${focused}" bounds="[${a},${b}][${c},${d}]" />`
 
@@ -66,7 +71,8 @@ if (link) {
   s.focus = shown() && hit(box()) && !(docked() && tap[1] >= h - BAR)
   const to = Object.entries(labels()).find(([, at]) => hit(at))?.[0]
   if (to) {
-    if (to === (docked() ? 'Board' : 'Home') && fault === 'moved') s.top += 7
+    if (to === (docked() ? 'Board' : 'Home') && MOVES[fault]) s.top += MOVES[fault]
+    if (to === (docked() ? 'Board' : 'Home') && fault === 'uneven') s.uneven = 1
     if (to === 'Home' && fault === 'forgot') s.typed = ''
     s.tab = to === 'Home' ? 'Orchestrator' : to
     await tabs()
@@ -90,7 +96,7 @@ else if (asked.includes('dumpsys gfxinfo') && !asked.endsWith('reset')) {
 else if (asked.includes('cat /sdcard/fc-ui.xml')) {
   const at = pane()
   if (s.away) { process.stdout.write(`<hierarchy><node text="Clock" resource-id="" package="com.android.launcher3" bounds="[0,0][90,90]" /></hierarchy>`); process.exit() }
-  process.stdout.write(`<hierarchy>${shown() ? node('g-pane', '', at) + node('pane-box', s.typed || 'Message the orchestrator', box(), s.focus) + [0, 1, 2].map(i => node('', i === 2 && asking() ? question() : `line &amp; ${i}`, [at[0] + 5, 100 + i * 40 + s.top % 90, at[2] - 5, 130 + i * 40 + s.top % 90])).join('') : ''}${
+  process.stdout.write(`<hierarchy>${shown() ? node('g-pane', '', at) + node('pane-box', s.typed || 'Message the orchestrator', box(), s.focus) + node('pane-thread', '', [at[0], 50, at[2], box()[1]]) + [0, 1, 2].map(i => node('', i === 2 && asking() ? question() : `line &amp; ${i}`, [at[0] + 5, 100 + down(i), at[2] - 5, 130 + down(i)])).join('') : ''}${
     node('', 'Board', [10, 10, 100, 40])}${Object.entries(labels()).map(([text, box]) => node(docked() ? `nav-${text}` : '', docked() ? '' : text, box)).join('')}</hierarchy>`)
 } else if (asked.includes('screencap')) process.stdout.write('a picture')
 writeFileSync(file, JSON.stringify(s))

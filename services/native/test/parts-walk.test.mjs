@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, describe, test } from 'node:test'
 
-import { crashOf, MOST_ROWS, rowProblems } from '../scripts/parts-walk.mjs'
+import { crashOf, MOST_ROWS, rowProblems, samePlace } from '../scripts/parts-walk.mjs'
 import { manyTickets, RowCounts } from '../src/test-setup/rows-board.ts'
 
 const app = resolve(import.meta.dirname, '..')
@@ -69,6 +69,22 @@ test('a crash is the app\'s own, the last one, in Java or below it', () => {
   assert.equal(crashOf('', 'a.b'), null)
 })
 
+test('a thread one pixel off, every line alike, is rounding, and anything more has moved', () => {
+  // Native run 51767655909's phone (ov-2176): the header stays, and so do the edges that the thread's box cuts.
+  const pane = (by, one = by, thread = [0, 210, 1080, 1895]) => {
+    const cut = y => Math.min(1895, Math.max(210, y))
+    const spots = [['Orchestrator', 101, 172, 0], ['Nothing new', 1787, 1913, by], ['Anything else?', 1661, 1724, one], ['What landed overnight?', 338, 401, by], ['Nothing new', 149, 275, by]]
+      .map(([text, top, bottom, move]) => ({ text, box: text === 'Orchestrator' ? [42, top, 341, bottom] : [42, cut(top + move), 1038, cut(bottom + move)] }))
+    return { thread, spots, lines: spots.map(({ text, box }) => `${text} @ ${box}`) }
+  }
+  for (const by of [0, 1, -1]) assert.equal(samePlace(pane(0), pane(by)), true, `${by}`)
+  for (const by of [2, -2, 7]) assert.equal(samePlace(pane(0), pane(by)), false, `${by}`)
+  assert.equal(samePlace(pane(0), pane(1, 0)), false, 'a line that stayed')
+  assert.equal(samePlace(pane(0), pane(0, 1)), false, 'a line that moved alone')
+  assert.equal(samePlace(pane(0, 0, null), pane(1, 1, null)), false, 'no thread to say what is in it')
+  assert.equal(samePlace(pane(0), { ...pane(1), spots: pane(1).spots.slice(1) }), false, 'a line that is gone')
+})
+
 const bin = join(scratch, 'bin')
 mkdirSync(bin)
 writeFileSync(join(bin, 'adb'), `#!/bin/sh\nexec "${process.execPath}" --no-warnings "${join(app, 'test/stand-in-parts-phone.mjs')}" "$@"\n`)
@@ -106,7 +122,7 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
     })
   }
   for (const [fault, why] of [
-    ['moved', /^tabs: back from the Board, the thread moved/], ['forgot', /^tabs: back from the Board, the box says "Message the orchestrator"/], ['remade', /^tabs: on its side, the box says "Message the orchestrator"/],
+    ['moved', /^tabs: back from the Board, the thread moved/], ['two', /^tabs: back from the Board, the thread moved/], ['uneven', /^tabs: back from the Board, the thread moved/], ['forgot', /^tabs: back from the Board, the box says "Message the orchestrator"/], ['remade', /^tabs: on its side, the box says "Message the orchestrator"/],
     ['over', /^tabs: the pane is still over the Board/], ['stuck', /^tabs: the thread did not scroll/],
     ['many', /^rows-native: 600 rows at once, more than 120/], ['redraws', /^rows-native: one ticket's change drew 1 to 90 rows/],
   ]) {
@@ -118,6 +134,11 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
       assert.match(failures[0], /\n  on the screen, dev\.farcooler\.spike\.test: .*\n  in front, mCurrentFocus=.*\n  picture, parts-phone-/)
     })
   }
+
+  test('passes a thread that comes back one pixel off', async () => {
+    const { code, said } = await walk({ fault: 'pixel' })
+    assert.equal(code, 0, said)
+  })
 
   test('passes parts that work when adb is slow', async () => {
     const { code, said } = await walk({ fault: 'slow' })

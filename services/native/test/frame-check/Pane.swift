@@ -27,6 +27,8 @@ public enum Fault: String {
   case remade
   /// Another tab and back leaves it at its newest line.
   case switched
+  /// Another tab and back leaves it a pixel off, which is rounding, or two, or one of its lines alone a pixel off.
+  case pixel, two, uneven
   /// Another tab and back leaves its box empty.
   case forgotten
   /// It stays over another tab's page.
@@ -67,14 +69,18 @@ public enum Fault: String {
 
   /// The tab chosen, 0 for the orchestrator's; how often the rows were scrolled, and which list draws them.
   var tab = 0
+  /// Whether it was left for another tab and come back to.
+  var back = false
   var swipes = 0
   var asked = 0
 
-  func launch(_ screen: String) { typed = ""; offset = 0; turned = false; made = 1; tab = 0; swipes = 0; asked = 0 }
+  func launch(_ screen: String) { typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0 }
 
   func choose(_ next: Int) {
     if tab != 0, next == 0 {
       if fault == .switched { offset = 0 }
+      if !back, fault == .pixel || fault == .two { offset += fault == .two ? 2 : 1 }
+      back = true
       if fault == .forgotten { typed = "" }
     }
     tab = next
@@ -167,7 +173,7 @@ public enum Fault: String {
     for row in laidOut().rows {
       for piece in row {
         // A list draws the rows near its view and no more.
-        let y = piece.top - top
+        let y = piece.top - top + (fault == .uneven && back && piece.top > top && !texts.contains { $0.frame.minY > box.minY } ? 1 : 0)
         guard y + piece.height > -box.height, y < 2 * box.height else { continue }
         let frame = CGRect(x: box.minX + 16, y: box.minY + y, width: box.width - 32, height: piece.height)
         texts.append(Node(elementType: .staticText, label: piece.text, frame: frame))

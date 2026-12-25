@@ -76,14 +76,16 @@ final class FrameTests: XCTestCase {
   /// leaves the line being read where it was, and a turn, which moves the bar or docks the pane, near it.
   func testTabsKeepThePlace() throws {
     open("tabs")
-    let place = try scrollToALine()
+    let place = try scrollToALine(), was = try thread()
+    let pixel = 1 / XCUIScreen.main.screenshot().image.scale
     for tab in [1, 2] {
       choose(tab)
       choose(0)
       let now = try readAgain("back from tab \(tab)", place)
       print("back from tab \(tab): \(now), was \(place)")
       XCTAssertEqual(now.row, place.row, "back from tab \(tab): \(now), was \(place)")
-      XCTAssertEqual(now.through, place.through, accuracy: 0.02, "back from tab \(tab)")
+      let why = moved(from: was, to: try thread(), pixel: pixel)
+      XCTAssertTrue(why == nil, "back from tab \(tab), the thread moved: \(why ?? "")")
     }
     for side in [UIDeviceOrientation.landscapeLeft, .portrait] {
       turn(side)

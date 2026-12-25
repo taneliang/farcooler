@@ -119,6 +119,16 @@ const opened = (first, under) => ({ first, places: true, questions: true, steps:
 ] })
 const OPENED = { android: opened(PHONE, HEADER.android), ios: opened(IPHONE, HEADER.ios) }
 
+/// The conversation past its 28 questions, in the middle of a message, as the window turns, or an iPhone Duo or a foldable opens,
+/// and back, twice. Then further up, where a list that was lost among the questions stayed there (ov-2176).
+const turned = (first, other, under, more = []) => ({ first, places: true, questions: true, steps: [
+  { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' }, { list: 'thread', to: START }, ...[{ to: 5960, cutAt: under }, ...more].flatMap(at => [{ list: 'thread', ...at }, { turn: other }, { turn: first }, { turn: other }, { turn: first }]),
+] })
+const TURNED = {
+  ios: [turned(IPHONE, IPHONE_TURNED, HEADER.ios, [{ to: 7300 }]), turned(IPHONE, DUO, HEADER.ios)],
+  android: [turned(PHONE, PHONE_TURNED, HEADER.android), turned(PHONE, FOLD, HEADER.android)],
+}
+
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 test('the tabs around the orchestrator, turned and tapped, on each system\'s rules', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-tab-frame-'))
@@ -137,9 +147,10 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   // On a phone so slow that the time a list is held for passes before the questions are laid out.
   const slowly = { ...BEGUN.android, steps: BEGUN.android.steps.slice(0, 3) }
   // Side by side, each in a browser of its own.
-  const [android, ios, askedAndroid, askedIos, slow, ...placed] = await Promise.all([
+  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
+    seenOn('ios', TURNED.ios), seenOn('android', TURNED.android),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, docked`, BESIDE[os].steps, all.at(-1), true]])
@@ -158,6 +169,7 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   places(t, 'a tablet', askedAndroid[1], TABLET_PLACES.steps, [[7, 'needs'], [9, 'board'], [10, 'landings'], [15, 'ticket'], [16, 'board']])
   for (const [i, os] of ['ios', 'android'].entries()) stays(t, os, placed[i][1])
   for (const [i, os] of ['ios', 'android'].entries()) opens(t, os, placed[i][2])
+  for (const [os, all] of [['ios', turnedIos], ['android', turnedAndroid]]) all.forEach((run, i) => turns(t, `${os}, turned ${i}`, run, TURNED[os][i].steps))
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -329,6 +341,20 @@ function conversation(what, steps, run, docked, drawn) {
     if (said) assert.deepEqual(said.lines, was, `${what}, after ${JSON.stringify(steps[n])}`)
   })
   assert.ok(run.at(-1).said.questions > drawn, `${what}: the questions are there: ${run.at(-1).said.questions}`)
+}
+
+/// Whatever its rows wrap to, the message at the top of the view is there in each shape, and back in the first every line is where it was.
+function turns(t, what, run, steps) {
+  let upright = null, message = ''
+  run.forEach(({ died, made, lists, said }, n) => {
+    const step = steps[n - 1], after = `${what}, after ${n ? JSON.stringify(step) : 'the first draw'}: ${JSON.stringify(said?.lines.slice(0, 3))}`
+    t.diagnostic(after)
+    assert.deepEqual([died, made], [null, 1], after)
+    if (step?.list) [upright, message] = [said.lines, lists.thread.split(',')[0]]
+    if (!step?.turn) return
+    assert.equal(lists.thread.split(',')[0], message, after)
+    if (step.turn === steps.findLast(each => each.turn).turn) assert.deepEqual(said.lines, upright, after)
+  })
 }
 
 /// A question is whole once in the window, on the page where its ticket shows, and one answer is filled, whichever

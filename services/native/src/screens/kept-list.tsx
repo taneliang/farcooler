@@ -13,7 +13,10 @@
 ///   those, the same offset was the middle of the questions.
 /// - Where a row is, is the heights before it, put right by where the rows round it are drawn (`top`): React Native only guesses
 ///   at the room of rows it has taken away, once others have arrived before them.
-/// - The same while the rows wrap to a new width, as the window turns (ov-1981).
+/// - The same while the rows wrap to a new width, as the window turns (ov-1981), or are drawn another way (`steady`). React
+///   Native then takes away rows that are far off, and leaves room for them as they were at the old width: with 28 questions,
+///   thousands of points from where they end up, so the list went to its very start or was pushed away as they came back. So
+///   it takes none of those before the one being read, until the person scrolls (ov-2176).
 /// - At rest, at its start, there is nothing to hold: what arrives there is seen.
 ///
 /// It finds out for itself whether it shows. Its size can't say: a browser gives a hidden list none, but React Native lays
@@ -30,6 +33,8 @@ import { useOnShow } from './on-show'
 /// How long after a turn or a return the rows go on being laid out, from the last that was. Two frames drawn after it are
 /// waited for too: a slow phone, busy making rows, is late with this timer, and says how tall they are only after it (ov-2170).
 const SETTLE_MS = 600
+/// How far from its start a list is still kept whole for a turn: every row before the one being read is made at once.
+const MOST_WHOLE = 300
 
 type Event = NativeSyntheticEvent<NativeScrollEvent>
 
@@ -61,6 +66,8 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
   const now = useRef({ rows: null as unknown as Rows, covered: 0, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
+  /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
+  const [whole, setWhole] = useState(false)
   const covered = useCovered()
   const at = now.current
   at.covered = covered
@@ -89,6 +96,9 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
     at.offset = offset
     list.current?.scrollToOffset({ offset, animated: false })
   }, [at])
+  const keepWhole = useCallback(() => {
+    if (!tops && at.place && at.rows.lines.indexOf(at.place.line) < MOST_WHOLE) setWhole(true)
+  }, [at, tops])
   const release = useCallback(() => {
     if (at.holding) clearTimeout(at.holding)
     if (at.frame !== null) cancelAnimationFrame(at.frame)
@@ -121,8 +131,11 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
   useLayoutEffect(() => {
     const { was, place } = at
     at.was = { lines, steady }
-    if (steady !== undefined && place && !at.away && !at.hidden && !at.moving && (steady !== was.steady || !sameBefore(place.line, was.lines, lines))) hold()
-  }, [at, lines, steady, hold])
+    if (steady !== undefined && place && !at.away && !at.hidden && !at.moving && (steady !== was.steady || !sameBefore(place.line, was.lines, lines))) {
+      if (steady !== was.steady) keepWhole()
+      hold()
+    }
+  }, [at, lines, steady, hold, keepWhole])
   useLayoutEffect(again, [again, lines, known, before])
   useImperativeHandle(ref, () => ({
     goTo: offset => {
@@ -144,6 +157,7 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
     else {
       const turned = at.hidden || (at.width !== 0 && (width !== at.width || height !== at.height))
       if (width !== at.width) at.wrap = null
+      if (at.width && width !== at.width) keepWhole()
       Object.assign(at, { width, height, hidden: false })
       if (turned && at.place && !at.away) hold()
     }
@@ -161,7 +175,7 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
       // A row that draws nothing has a width. One with none is in a browser's hidden list.
       const was = drawn.get(item)
       if (width && (was?.height !== height || was.width !== width)) {
-        const first = !was
+        const first = !was || Math.abs(was.width - width) > 1
         if (at.place?.line === item) at.place = resized(at.rows, at.place, was, { width, height }, at.inverted)
         drawn.set(item, { width, height })
         // Rows go on being made for a while after a return, a few at a time: the place is held until the last of them.
@@ -181,8 +195,9 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
     <FlatList scrollEventThrottle={16} {...rest} ref={list} data={lines} keyExtractor={keyOf} renderItem={renderItem} {...(tops ? { getItemLayout: itemLayout } : { CellRendererComponent: Cell })}
       // iOS takes a place above the first row, where a list rests under the header, only with this.
       scrollToOverflowEnabled={!rest.inverted}
+      disableVirtualization={whole}
       onLayout={laidOut} onContentSizeChange={(wide, tall) => { at.total = tall; if (at.holding) hold(); onContentSizeChange?.(wide, tall) }}
-      onScrollBeginDrag={event => { at.moving = true; release(); onScrollBeginDrag?.(event) }}
+      onScrollBeginDrag={event => { at.moving = true; release(); setWhole(false); onScrollBeginDrag?.(event) }}
       onScroll={event => { scrolled(event); onScroll?.(event) }}
       // Where it stopped, which a list that asks for fewer scrolls isn't sure to hear.
       onScrollEndDrag={event => { at.moving = false; scrolled(event); onScrollEndDrag?.(event) }}

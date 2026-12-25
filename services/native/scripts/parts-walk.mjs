@@ -62,7 +62,27 @@ export function paneOf(xml) {
   if (!pane || !box) return null
   const [x1, y1, x2, y2] = pane.box
   const within = ([a, b, c, d]) => a >= x1 && b >= y1 && c <= x2 && d <= y2
-  return { box: pane.box, typed: box.text, focused: box.focused, lines: nodes.filter(node => node.text && node !== box && within(node.box)).map(node => `${node.text} @ ${node.box}`) }
+  const spots = nodes.filter(node => node.text && node !== box && within(node.box)).map(({ text, box }) => ({ text, box }))
+  return { box: pane.box, typed: box.text, focused: box.focused, thread: nodes.find(node => node.id === 'pane-thread')?.box ?? null, spots, lines: spots.map(({ text, box }) => `${text} @ ${box}`) }
+}
+
+/// Whether two looks at the pane have the same lines in the same places. The thread may be one pixel off, as a place in points
+/// is rounded to pixels (ov-2176): every line of it by the same one, but for an edge that the thread's own box cuts.
+export function samePlace(was, now) {
+  if (was.lines.join('\n') === now.lines.join('\n')) return true
+  const { thread } = was
+  if (!thread || `${thread}` !== `${now.thread}` || was.spots.length !== now.spots.length) return false
+  const moves = new Set()
+  for (const [i, { text, box }] of was.spots.entries()) {
+    const to = now.spots[i]
+    if (text !== to.text || box[0] !== to.box[0] || box[2] !== to.box[2]) return false
+    const inThread = box[1] >= thread[1] && box[3] <= thread[3]
+    for (const edge of [1, 3]) {
+      if (!inThread && box[edge] !== to.box[edge]) return false
+      if (inThread && !(box[edge] === thread[edge] && to.box[edge] === thread[edge])) moves.add(to.box[edge] - box[edge])
+    }
+  }
+  return moves.size === 1 && Math.abs([...moves][0]) <= 1
 }
 
 /// The middle of the lowest thing on the screen that says `text`: the bar's own label, under any page that says it too.
@@ -214,7 +234,7 @@ async function main(out, form) {
       await sleep(settle)
       const now = await look(`${when}, the pane`, paneOf)
       if (now.typed !== was.typed) throw new Error(`${when}, the box says "${now.typed}"`)
-      if (places && now.lines.join('\n') !== was.lines.join('\n')) throw new Error(`${when}, the thread moved:\n${was.lines.join('\n')}\nis now\n${now.lines.join('\n')}`)
+      if (places && !samePlace(was, now)) throw new Error(`${when}, the thread moved:\n${was.lines.join('\n')}\nis now\n${now.lines.join('\n')}`)
     }
     const go = async (label, name) => {
       const from = (await log('parts: tabs')).length

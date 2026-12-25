@@ -58,3 +58,22 @@ func reading(at line: CGFloat, in pieces: [Piece]) -> Reading? {
   guard let at = rows.first(where: { $0.bottom > line }) else { return nil }
   return Reading(row: at.row, through: max(0, line - at.top) / (at.bottom - at.top))
 }
+
+/// How the thread in view differs between two looks at the thread, or nil where it is in its place. One pixel is
+/// rounding, where every piece is off by the same (ov-2176).
+/// Under the conversation, a question's words are held to it too where they are in the thread once: an age may change meanwhile.
+func moved(from was: (box: CGRect, pieces: [Piece]), to now: (box: CGRect, pieces: [Piece]), pixel: CGFloat) -> String? {
+  guard was.box == now.box else { return "the thread was at \(was.box) and is at \(now.box)" }
+  var moves: [CGFloat] = []
+  for piece in was.pieces where !piece.text.isEmpty && piece.frame != was.box && piece.frame.height > 0 && piece.frame.maxY > was.box.minY && piece.frame.minY < was.box.maxY {
+    // The same words come again eight rows on.
+    let same = now.pieces.filter { $0.text == piece.text && $0.frame.height > 0 }
+    if rowOf(piece.text) == nil, same.count != 1 || was.pieces.filter({ $0.text == piece.text }).count != 1 { continue }
+    guard let at = same.min(by: { abs($0.frame.minY - piece.frame.minY) < abs($1.frame.minY - piece.frame.minY) }) else { return "\"\(piece.text.prefix(40))\" is gone" }
+    moves += [at.frame.minY - piece.frame.minY, at.frame.maxY - piece.frame.maxY]
+  }
+  guard let least = moves.min(), let most = moves.max() else { return "no line of the conversation was in view" }
+  // Fractions of a point don't add up exactly.
+  let slack = pixel / 4
+  return most - least <= slack && max(-least, most) <= pixel + slack ? nil : "its lines moved by \(least) to \(most) pt, and a pixel is \(pixel)"
+}

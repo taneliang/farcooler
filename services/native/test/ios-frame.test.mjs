@@ -64,6 +64,9 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
     for (const [fault, failing, words] of [
       ['none', [], /rows-native: \{/],
       ['switched', all.slice(0, 1), /error: back from tab 1: the conversation is gone, was row \d.*is at its newest line and shows [1-9]\d* of the \d+ texts in it.*: ".+" at \d+.*Two seconds later: still none.*The pane: made 1/],
+      ['pixel', [], /back from tab 2: row/],
+      ['two', all.slice(0, 1), /back from tab 1, the thread moved: its lines moved by 2\.0 to 2\.0 pt, and a pixel is 1\.0/],
+      ['uneven', all.slice(0, 1), /back from tab 1, the thread moved: its lines moved by 0\.0 to 1\.0 pt/],
       ['forgotten', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - back from tab 2/],
       ['untyped', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - the tabs turned to 3/],
       ['remade', all.slice(1, 2), /error: XCTAssertEqual failed: made 2 is not made 1 - the tabs turned to 3, the pane was made again/],
