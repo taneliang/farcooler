@@ -324,12 +324,11 @@ function FramePage({ route, store, narrow, phone, shown, news, board, landings, 
   const onPlanned = useCallback(({ task, key, title }: { task: string; key: string; title: string }) => {
     store.handlers.openTicket({ runner: '', workspace: store.read().space, task, key, title })
   }, [store])
-  const onReorder = useCallback(() => store.handlers.reorder(), [store])
   const planNotTaken = useCallback((r: Refusal, what: string) => planRefusal({ word: r.error, code: r.code, what: r.what }, store.read().runner.label, what), [store])
   const glacierScreen = (state: ShellState): ReactNode => {
     if (state.page === 'plan') {
       const said = plan()
-      return said && state.space ? <Plan key={state.space} workspace={state.space} {...said} narrow={narrow} phone={phone} onTicket={onPlanned} onReorder={onReorder} notTaken={planNotTaken} /> : null
+      return said && state.space ? <Plan key={state.space} workspace={state.space} {...said} narrow={narrow} onTicket={onPlanned} notTaken={planNotTaken} /> : null
     }
     if (state.page === 'landings') {
       const said = landings()

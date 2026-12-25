@@ -294,7 +294,7 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 | `ticket-book.ts`, `ticket-cards.ts` (the Board's part) | Board (`services/native/src/shared/Board.tsx`) | ov-1756 |
 | `detail.ts`, `detail-view.ts`, `board-screen.ts` | A ticket's page (the shared `Ticket.tsx`, ov-2072). Done: the three are deleted | ov-1757 |
 | `work-screen.ts` as the Terminals view | Agents in the sidebar; a ticket's agent is its ticket's Terminal tab, and a shell, the orchestrator and an agent with no ticket have a page of their own (`screens/TerminalPage.tsx`). Done: `work-screen.ts` keeps the reads, Start Work and the lost terminals' sheet, and draws no list | ov-1760 |
-| `plan.ts`, `plan-tab.ts`, `plan-view.ts`, `plan-list.ts`, `plan-column.ts`, `plan-present.ts` | Plan (`screens/Plan.tsx`, `glacier-plan-link.ts`). Done: all but `plan-list.ts` are deleted. It keeps the drag dialog that the Plan's Reorder opens | ov-1758 |
+| `plan.ts`, `plan-tab.ts`, `plan-view.ts`, `plan-list.ts`, `plan-column.ts`, `plan-present.ts` | Plan (`services/native/src/shared/Plan.tsx`, `glacier-plan-link.ts`). Done: all are deleted | ov-1758, ov-2074 |
 | The Plan's landing cards, `engine-view.ts`'s landing groups and earlier landings | Landings (`services/native/src/shared/Landings.tsx`). Done: the Plan and the Engine draw no landing. `plan.get`'s view still carries the groups, for the CLI and the other apps | ov-1759 |
 | The rest of `engine-view.ts`: capacity, stations, drafts | Plan's Running now; Needs you. Done: the Engine sheet is deleted, and with it the core's `engine.*` routes and the page they built | ov-1760 |
 

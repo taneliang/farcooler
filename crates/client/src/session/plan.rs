@@ -119,6 +119,21 @@ impl Session {
         }
     }
 
+    /// The owner puts an initiative at place `to` of the board's ranking
+    /// (`board_theme.move`, ov-2074).
+    pub async fn move_theme(&self, theme: Uuid, to: u32) -> Result<(), SessionError> {
+        require(self.capabilities(), farcooler_protocol::capability::BOARD_THEME_MOVE, "board_theme.move")?;
+        let payload = request::Payload::BoardThemeMove(farcooler_protocol::v1::BoardThemeMove {
+            theme_id: bytes::Bytes::copy_from_slice(theme.as_bytes()),
+            to,
+            actor: "user".into(),
+        });
+        match self.value("board_theme.move", None, Some(payload)).await? {
+            result::Value::BoardThemeView(_) => Ok(()),
+            other => Err(wrong("board_theme_view", &other)),
+        }
+    }
+
     /// The owner keeps every open ruling on a board (`ruling.keep_all`,
     /// ov-333). Answers how many it kept.
     pub async fn keep_all_rulings(&self, workspace: Uuid) -> Result<usize, SessionError> {

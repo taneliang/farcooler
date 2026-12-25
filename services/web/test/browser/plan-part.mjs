@@ -7,8 +7,9 @@
 //   Decided for you;
 // - a ticket opens its page, an initiative its Next line to change in place,
 //   a ruling what would reverse it and Keep; a refusal is said at its line;
-// - Reorder asks for the drag dialog, on a desktop or a tablet and where the
-//   runner lets this browser; a phone and a reader have no button;
+// - Reorder gives each ticket that is next and each initiative a button up
+//   and one down, a finger tall on a phone or a tablet, and Alt with the
+//   arrows moves the keyboard's row without them; a reader has no button;
 // - the keyboard walks every line, opens it and reaches its buttons;
 // - one changed row redraws alone, one that starts moves to Running now, and
 //   nothing is read on a clock;
@@ -122,11 +123,62 @@ await test('the four sections in order, each ticket with its step or why it wait
   assert.deepEqual(await page.locator('.g-plan-row .ui-status').evaluateAll(nodes => nodes.map(n => n.dataset.status)), ['run', 'run', 'run', 'ask', 'ask', 'todo', 'todo', 'todo'])
 }))
 
-await test('a ticket opens its page, and Reorder asks for the drag dialog', () => withPage({ width: 1280, height: 1000 }, async page => {
+const names = page => page.locator('.g-plan-row').evaluateAll(nodes => nodes.map(n => n.dataset.row))
+const inNext = async page => (await names(page)).slice(3, 8)
+const becomes = (page, key, at) => page.waitForFunction(([k, n]) => document.querySelectorAll('.g-plan-row')[n]?.dataset.row === k, [key, at])
+const move = (page, name) => page.getByRole('button', { name, exact: true })
+
+await test('a ticket opens its page, and Reorder moves tickets and initiatives by their buttons', () => withPage({ width: 1280, height: 1000 }, async page => {
   await line(page, 'ov-1743').click()
   assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket ov-1743'])
-  await page.getByRole('button', { name: 'Reorder', exact: true }).click()
-  assert.deepEqual(await page.evaluate(() => window.__frame.reordered), ['asked'])
+  assert.equal(await page.locator('.g-plan-moves').count(), 0, 'no move buttons until asked for')
+  await move(page, 'Reorder').click()
+  // What runs and what was decided have no order to change.
+  assert.equal(await page.locator('.g-plan-moves').count(), 7)
+  // One step stays in its rank: those that ask, then the rest.
+  assert.equal(await move(page, 'Move ov-1742 up').getAttribute('aria-disabled'), 'true')
+  await move(page, 'Move ov-1742 down').click()
+  await becomes(page, 'ov-1738', 5)
+  assert.deepEqual(await inNext(page), ['ov-1747', 'ov-1741', 'ov-1738', 'ov-1742', 'ov-1739'])
+  assert.deepEqual((await writes(page)).at(-1), { action: 'moveTicket', workspace: 'w', ticket: 't-ov-1742', anchor: 't-ov-1738', after: true })
+  await move(page, 'Move Calm UI down').click()
+  await becomes(page, 'Calm UI', 9)
+  assert.deepEqual((await writes(page)).at(-1), { action: 'moveTheme', workspace: 'w', initiative: 'i-calm', to: 2 })
+  await page.evaluate(() => window.__frame.refusePlan({ message: 'refused', code: 'scope-denied' }))
+  await move(page, 'Move ov-1741 up').click()
+  await row(page, 'ov-1741').getByRole('alert').getByText('The order: scope-denied').waitFor()
+  await move(page, 'Done').click()
+  assert.equal(await page.locator('.g-plan-moves').count(), 0)
+}))
+
+await test('the keyboard reorders: Alt and the arrows move the chosen line, and Tab reaches its buttons', () => withPage({ width: 1280, height: 1000 }, async page => {
+  await list(page).focus()
+  const active = () => page.locator('.g-plan-row[data-active]').getAttribute('data-row')
+  for (let i = 0; i < 20 && !await page.locator('.g-plan-row[data-row="ov-1742"][data-active]').count(); i++) await page.keyboard.press('j')
+  await page.keyboard.press('Alt+ArrowDown')
+  await becomes(page, 'ov-1738', 5)
+  await settled(page)
+  assert.equal(await active(), 'ov-1742', 'the row keeps the keyboard')
+  await page.keyboard.press('Alt+ArrowUp')
+  await becomes(page, 'ov-1742', 5)
+  assert.ok(await list(page).evaluate(n => n === document.activeElement))
+  // The first of its rank stays where it is, and nothing is sent.
+  const sent = (await writes(page)).length
+  await page.keyboard.press('Alt+ArrowUp')
+  await settled(page)
+  assert.equal((await writes(page)).length, sent)
+  await move(page, 'Reorder').focus()
+  await page.keyboard.press('Enter')
+  await list(page).focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'))
+  for (let i = 0; i < 6 && await focused() !== 'Move ov-1742 down'; i++) await page.keyboard.press('Tab')
+  assert.equal(await focused(), 'Move ov-1742 down')
+  await page.keyboard.press('Enter')
+  await becomes(page, 'ov-1738', 5)
+  await settled(page)
+  assert.equal(await focused(), 'Move ov-1742 down', 'the button keeps the focus as its row moves')
 }))
 
 await test('an initiative’s Next is changed in place; a refusal is said there with what was typed', () => withPage({ width: 1280, height: 1000 }, async page => {
@@ -252,11 +304,19 @@ await test('an empty board says so and offers no Reorder; an old runner says wha
   })
 })
 
-await test('a phone: rows of 48 px or more without the id, no Reorder, buttons a finger tall, no sideways scroll', () => withPage({ width: 390, height: 844 }, async page => {
+await test('a phone: rows of 48 px or more without the id, buttons a finger tall, no sideways scroll', () => withPage({ width: 390, height: 844, touch: true }, async page => {
   const heights = await page.locator('.g-plan-line').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().height))
   assert.ok(heights.length > 5 && heights.every(h => h >= 48), JSON.stringify(heights))
   assert.equal(await row(page, 'ov-1743').locator('.g-key').isVisible(), false)
-  assert.equal(await page.getByRole('button', { name: 'Reorder', exact: true }).count(), 0)
+  await move(page, 'Reorder').tap()
+  for (const name of ['Move ov-1741 up', 'Move ov-1741 down']) {
+    const box = await move(page, name).boundingBox()
+    assert.ok(box.height >= 44 && box.width >= 44, `${name} is ${box.width} by ${box.height}`)
+  }
+  await move(page, 'Move ov-1741 up').tap()
+  await becomes(page, 'ov-1741', 3)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll while reordering')
+  await move(page, 'Done').tap()
   await line(page, 'Calm UI').click()
   assert.ok((await row(page, 'Calm UI').getByRole('button', { name: 'Save' }).boundingBox()).height >= 44)
   const keepAll = page.getByRole('button', { name: 'Keep all' })
@@ -276,7 +336,8 @@ for (const [width, height] of [[744, 1133], [834, 1194]]) {
     assert.ok(button.height >= 44, `Reorder is ${button.height} px tall`)
     assert.ok(button.y >= head.y && button.y + button.height <= head.y + head.height && button.x + button.width <= head.x + head.width, JSON.stringify({ button, head }))
     await reorder.tap()
-    assert.deepEqual(await page.evaluate(() => window.__frame.reordered), ['asked'])
+    const up = await move(page, 'Move ov-1741 up').boundingBox()
+    assert.ok(up.height >= 44 && up.width >= 44, JSON.stringify(up))
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   }))
 }
@@ -292,9 +353,13 @@ await test('a row opened at the list’s edge is brought in view, with its butto
 }))
 
 for (const colorScheme of ['light', 'dark']) {
-  await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  }))
+  for (const width of [390, 744, 1024, 1280]) {
+    await test(`no sideways scroll at ${width}, ${colorScheme}, reordering`, () => withPage({ width, colorScheme }, async page => {
+      await move(page, 'Reorder').click()
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      assert.ok(await page.evaluate(() => [...document.querySelectorAll('.g-plan .v-row')].every(n => n.scrollWidth <= n.clientWidth)))
+    }))
+  }
 }
 
 // Screenshots: the Plan beside ov-1751's drawing of it, at each width and theme.

@@ -76,6 +76,7 @@ export interface LinkedRunner extends BoardRunner, LandingsRunner {
   answer?(terminal: string, ask: string, option: string): Promise<void>
   answerDecision?(task: string, body: string): Promise<void>
   keepRuling?(ruling: string): Promise<void>
+  reorderTask?(task: string, anchor: string, after: boolean): Promise<void>
   keepAllRulings?(workspace: string): Promise<number>
   setThemeNext?(theme: string, next: string): Promise<void>
   /// Whether this browser may restart and start (ov-1896), and the call that does it (work_view's `Intent`).
@@ -196,6 +197,16 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     next: async write => {
       if (!runner.setThemeNext) return undefined
       await runner.setThemeNext(write.initiative, write.text)
+      return true
+    },
+    moveTicket: async write => {
+      if (!runner.reorderTask) return undefined
+      await runner.reorderTask(write.ticket, write.anchor, write.after)
+      return true
+    },
+    moveTheme: async write => {
+      if (!runner.workflow_call) return undefined
+      await runner.workflow_call('plan.theme_move', JSON.stringify({ theme: write.initiative, to: write.to }))
       return true
     },
     startAgent: write => launch({ action: 'start_on_ticket', ticket: write.ticket, preset: write.agent }),

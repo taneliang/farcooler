@@ -133,8 +133,6 @@ export interface ShellHandlers {
   recoverTerminal(id: string): Promise<string | null>
   /// Tickets on Screen, for the terminal on show.
   listTickets(): void
-  /// The Plan's Reorder: the drag dialog, on the workspace in front (ov-1758).
-  reorder(): void
   /// Start a terminal in a worktree: the start dialog on it.
   openWorktree(id: string): void
   /// Close the page that was opened over another (a card).
@@ -188,7 +186,6 @@ const NOTHING: ShellHandlers = {
   closeTerminal: async () => null,
   recoverTerminal: () => Promise.resolve(null),
   listTickets() {},
-  reorder() {},
   openWorktree() {},
   leave() {},
   mountTerminal: () => () => {},

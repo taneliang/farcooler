@@ -54,7 +54,7 @@ test('every list in the app is the one that keeps its place', () => {
   assert.ok(files.includes(THE_LIST) && strays(THE_LIST, read(THE_LIST)).includes('FlatList'))
   for (const file of files) if (file !== THE_LIST) assert.deepEqual(strays(file, read(file)), [], `${file}: draw a list of rows with KeptList (${THE_LIST}). What isn't one goes in SCROLLS here`)
   // The five it was made for, and the app's own two since.
-  for (const [file, count] of [['needs-kit', 1], ['board-kit', 1], ['landings-kit', 1], ['ticket-kit', 1], ['NativeOrchestrator', 1], ['Home', 1], ['Plan', 1]]) {
+  for (const [file, count] of [['needs-kit', 1], ['board-kit', 1], ['landings-kit', 1], ['ticket-kit', 1], ['NativeOrchestrator', 1], ['Home', 1], ['plan-kit', 1]]) {
     assert.equal(read(`src/screens/${file}.tsx`).match(/<KeptList\b/g)?.length, count, file)
   }
 })

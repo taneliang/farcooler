@@ -90,6 +90,10 @@ export type Write =
   | { action: 'keepAll'; workspace: string }
   /// Set an initiative's Next line.
   | { action: 'next'; workspace: string; initiative: string; text: string }
+  /// Put a ticket that is next before another of the board's, or after it, and an initiative at place `to` of the
+  /// ranking, 1 being first (ov-2074).
+  | { action: 'moveTicket'; workspace: string; ticket: string; anchor: string; after: boolean }
+  | { action: 'moveTheme'; workspace: string; initiative: string; to: number }
   /// Stop the turn the agent is on.
   | { action: 'stop'; terminal: string }
   /// Bring back a terminal that failed, exited or was lost.
@@ -100,7 +104,7 @@ export type Write =
   | { action: 'start'; workspace: string; agent: string }
 
 /// The writes the Plan makes.
-export type PlanWrite = Extract<Write, { action: 'keep' | 'keepAll' | 'next' }>
+export type PlanWrite = Extract<Write, { action: 'keep' | 'keepAll' | 'next' | 'moveTicket' | 'moveTheme' }>
 
 /// Bytes a transport has carried, for the budget's bytes-per-minute.
 export interface Metered {

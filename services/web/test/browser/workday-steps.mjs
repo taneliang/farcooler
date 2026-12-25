@@ -252,16 +252,14 @@ export async function orderPlan(page, cli, runtime) {
   await row('Second in the line').waitFor(wait)
   const before = await order()
   await page.getByRole('button', { name: 'Reorder', exact: true }).click()
-  const dialog = page.locator('#plan-list[open]')
-  const ticket = title => dialog.locator('.plan-ticket', { hasText: title })
   const [first, second] = before === 'first,second' ? ['First in the line', 'Second in the line'] : ['Second in the line', 'First in the line']
-  await ticket(second).waitFor(wait)
-  await ticket(second).dragTo(ticket(first), { targetPosition: { x: 20, y: 2 } })
+  const key = await row(second).getAttribute('data-row')
+  await page.getByRole('button', { name: `Move ${key} up`, exact: true }).click()
   const swapped = before.split(',').reverse().join()
-  await dialog.locator('#plan-list-close').click()
   for (let i = 0; i < 100 && await order() !== swapped; i++) await page.waitForTimeout(100)
-  assert(await order() === swapped, `the drag left ${await order()}, not ${swapped}`)
-  console.log('two tickets came up in the Plan’s Next as they were queued, and a drag in Reorder’s dialog changed their order there')
+  assert(await order() === swapped, `the move left ${await order()}, not ${swapped}`)
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  console.log('two tickets came up in the Plan’s Next as they were queued, and Reorder’s Move up changed their order there')
 }
 
 /// On a tablet, the orchestrator open over the page never covers what is opened next (ov-2038): Board, then a ticket,

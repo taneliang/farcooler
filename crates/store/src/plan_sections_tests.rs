@@ -62,6 +62,10 @@ fn live_initiatives_count_their_tickets() {
     let live = store.live_initiatives(main).unwrap();
     assert_eq!(live.iter().map(|i| (i.name.as_str(), i.paused)).collect::<Vec<_>>(), [("Calm UI", false), ("Paused", true)]);
     assert_eq!((live[0].counts.done, live[0].counts.total(), live[0].next.as_str()), (1, 2, "the shell"));
+    // Each says the place `move_theme` takes, which the done one between them holds one of (ov-2074).
+    assert_eq!(live.iter().map(|i| i.place).collect::<Vec<_>>(), [3, 1]);
+    store.move_theme(calm, live[1].place, Actor::User).unwrap();
+    assert_eq!(store.live_initiatives(main).unwrap().iter().map(|i| i.place).collect::<Vec<_>>(), [1, 2]);
 }
 
 /// A Next line or story that names a `done` or `cancelled` ticket is stale (ov-2028), on both reads of the plan.

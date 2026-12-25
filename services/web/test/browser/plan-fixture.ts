@@ -10,7 +10,8 @@ type Row = Entity<'planRow'>
 type Section = Entity<'planSection'>
 
 export const PLAN_WORDS: PlanWords = {
-  label: 'Plan', loading: 'Loading the plan', reorder: 'Reorder', reorderHint: 'Reorder the line', inStep: '{age} in this step',
+  label: 'Plan', loading: 'Loading the plan', reorder: 'Reorder', reorderHint: 'Reorder the line', done: 'Done', inStep: '{age} in this step',
+  moveUp: 'Move {what} up', moveDown: 'Move {what} down', moveKeys: 'Alt+Up and Alt+Down', moveWhat: 'The order',
   keep: 'Keep', keepHint: 'Keep this decision', keepAll: 'Keep all', more: 'Show more',
   next: 'Next', nextHint: 'What happens next', save: 'Save', cancel: 'Cancel', edit: 'Edit what’s next',
   keptWhat: 'The decision', keptAllWhat: 'The decisions', nextWhat: 'The Next line',
@@ -31,7 +32,7 @@ export const planSections = (): Section[] => [
   section('rulings', 3, 'Decided for you', '2', { keepAll: true }),
 ]
 
-export const planRows = (now: number): Row[] => [
+export const planRows = (now: number): Row[] => linked([
   ticket('running', 0, 'ov-1744', 'Gate: one compile serves the binaries and the tests', 'Lander · in the gate, CI', { glyph: 'run', progress: 0.6, since: now - 22 * min, stepSince: now - 14 * min }),
   ticket('running', 1, 'ov-1743', 'Web: the orchestrator pane, its questions and landings', 'Builder · step 3 of 8, drawing the question card', { glyph: 'run', progress: 0.38, since: now - 38 * min }),
   ticket('running', 2, 'ov-1751', 'Design: the layout of the key screens and the orchestrator', 'Step 6 of 8, the critique pass', { glyph: 'run', progress: 0.75, since: now - 75 * min }),
@@ -44,7 +45,20 @@ export const planRows = (now: number): Row[] => [
   { ...initiative(1, 'gate', 'The gate under load', 'ov-1738', '7 of 10'), sub: 'Waiting on you: ov-1747’s test run', stale: 'Stale: the Next line names closed ov-1980 and ov-2011' },
   ruling(0, 'ov-1748', 'Not reverting ov-1745: the flake is ov-1734’s test', 'Main’s red came from a test that read the hold too early.', 'Revert ov-1745 by hand.', now - 240 * min),
   ruling(1, 'ov-1746', 'Lucide for icons: ISC, not tied to a product', 'It covers every icon the drawings use.', 'Swap the sprite; the names are ours.', now - 600 * min),
-]
+])
+
+/// The rows with where a step up or down is, as the core says it: a ticket that is next goes by another of its rank
+/// (the ones that ask, then the rest), and an initiative takes a place.
+export function linked(rows: Row[]): Row[] {
+  const rank = (row: Row): string | null => row.section === 'w:next' ? `next ${row.glyph === 'ask'}` : row.section === 'w:initiatives' ? 'initiatives' : null
+  const sorted = [...rows].sort((a, b) => a.section.localeCompare(b.section) || a.rank - b.rank)
+  const near = (row: Row, by: number): string | undefined => {
+    const other = sorted[sorted.indexOf(row) + by]
+    if (!rank(row) || !other || rank(other) !== rank(row)) return undefined
+    return row.task ? other.task : String(other.rank + 1)
+  }
+  return rows.map(row => ({ ...row, up: near(row, -1), down: near(row, 1) }))
+}
 
 function initiative(rank: number, id: string, title: string, next: string, meta: string): Row {
   return { id: `i-${id}`, v: 1, workspace: 'w', section: 'w:initiatives', rank, title, sub: `Next: ${next}`, icon: 'route', meta, detail: `${title}, its outcome`, edit: next }

@@ -25,7 +25,7 @@ const MORE = 'next'
 
 /// A section as the runner said it: the link reads its digest, and the rest is the core's.
 interface Section { digest: string }
-type Answer = { [N in typeof NAMES[number]]?: Section | null } & { old?: boolean; edit?: boolean; keep?: boolean; reorder?: boolean }
+type Answer = { [N in typeof NAMES[number]]?: Section | null } & { old?: boolean; edit?: boolean; keep?: boolean; reorder?: boolean; themes?: boolean }
 
 interface Held {
   answer: Answer

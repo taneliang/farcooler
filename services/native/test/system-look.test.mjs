@@ -204,7 +204,7 @@ test('what the app puts over a ticket is inside the box that keeps clear of the 
 /// The screens iOS's header is drawn over, and where each is written.
 const UNDER = {
   Board: ['src/shared/Board.tsx', 'Board', 'src/screens/board-kit.tsx'],
-  Home: ['src/screens/Home.tsx', 'Home'], Plan: ['src/screens/Plan.tsx', 'Plan'], Runner: ['src/screens/Runner.tsx', 'Runner'], Needs: ['src/shared/Needs.tsx', 'Needs', 'src/screens/needs-kit.tsx'],
+  Home: ['src/screens/Home.tsx', 'Home'], Plan: ['src/shared/Plan.tsx', 'Plan', 'src/screens/plan-kit.tsx'], Runner: ['src/screens/Runner.tsx', 'Runner'], Needs: ['src/shared/Needs.tsx', 'Needs', 'src/screens/needs-kit.tsx'],
   Landings: ['src/shared/Landings.tsx', 'Landings', 'src/screens/landings-kit.tsx'], Account: ['src/screens/Account.tsx', 'Account'],
   Device: ['src/screens/Updates.tsx', 'ThisDevice'],
 }

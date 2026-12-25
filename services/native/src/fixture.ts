@@ -105,7 +105,8 @@ export function landingsRead(now: number): { workspace: string; today: string; l
 export function planRead(now: number): object {
   const ticket = (n: number, title: string, more: object) => ({ task: `t-${n}`, key: `ov-${n}`, title, ...more })
   return {
-    workspace: WORKSPACE, edit: false, keep: false, reorder: false,
+    // As a device with control sees it: a write is taken and changes nothing.
+    workspace: WORKSPACE, edit: true, keep: true, reorder: true, themes: true,
     running: { used: 2, slots: 4, tickets: [
       ticket(1951, 'Board: keep the tab across a reload', { status: 'in_progress', role: 'builder', step: 3, steps: 4, doing: 'running the tests', since: now - 38 * MINUTE, stepSince: now - 9 * MINUTE, run: { stage: '"Build"', phase: 'Running' } }),
       ticket(1955, "Landings: show the gate's repairs", { status: 'landing', landing: true, step: 4, steps: 4, checking: 'Tests', since: now - 90 * MINUTE, stepSince: now - 14 * MINUTE, run: { stage: '"Land"', phase: 'Running' } }),
@@ -115,8 +116,11 @@ export function planRead(now: number): object {
       ticket(1954, TITLES[1], { status: 'todo', forSlot: true, step: 1 }),
       ticket(1953, TITLES[2], { status: 'todo', after: ['ov-1954'] }),
     ] },
-    initiatives: { initiatives: [{ id: 'i-1', name: 'The app looks native', done: 14, total: 17, next: 'Home, motion and touch', outcome: 'Each platform’s own look.' }] },
-    rulings: { total: 1, rulings: [{ id: 'r-1', number: 160, keys: ['R-160'], decision: 'Screens are shared between the app and the web', why: 'One screen is fixed once', at: now - 26 * 60 * MINUTE }] },
+    initiatives: { initiatives: [
+      { id: 'i-1', place: 1, name: 'The app looks native', done: 14, total: 17, next: 'Home, motion and touch', outcome: 'Each platform’s own look.' },
+      { id: 'i-2', place: 2, name: 'One screen for both', done: 4, total: 6, next: 'The Plan' },
+    ] },
+    rulings: { total: 1, rulings: [{ id: 'r-1', number: 160, keys: ['R-160'], decision: 'Screens are shared between the app and the web', why: 'One screen is fixed once', reversal: 'Each platform draws its own again.', at: now - 26 * 60 * MINUTE }] },
   }
 }
 /// What the failed one's ⋯ menu offers.

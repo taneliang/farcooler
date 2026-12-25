@@ -10,7 +10,7 @@ import { useCallback } from 'react'
 import { Board, Landings, MemoryRunner, mountGlacierShell, Needs, Plan, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
 import type { Entity, Outcome, Repair } from '@farcooler/glacier-core/protocol/messages'
 import { gate, history, landings, LANDINGS_WORDS, REPAIRS, RETRIED } from './landings-fixture'
-import { emptySections, longNext, nextSection, oldSections, PLAN_WORDS, planRows, planSections } from './plan-fixture'
+import { emptySections, linked, longNext, nextSection, oldSections, PLAN_WORDS, planRows, planSections } from './plan-fixture'
 import { THREAD_WORDS } from './thread-words'
 import type { TicketHarness } from './ticket-frame'
 
@@ -218,13 +218,28 @@ if (planKind === 'long') {
 }
 /// What the next change on the Plan is refused with, or null to take it.
 let refusePlan: { message: string; code?: string } | null = null
-const reordered: string[] = []
 const takeRest = runner.onWrite
 runner.onWrite = async write => {
-  if (write.action !== 'keep' && write.action !== 'keepAll' && write.action !== 'next') return takeRest(write)
+  if (write.action !== 'keep' && write.action !== 'keepAll' && write.action !== 'next' && write.action !== 'moveTicket' && write.action !== 'moveTheme') return takeRest(write)
   if (refusePlan) throw Object.assign(new Error(refusePlan.message), { code: refusePlan.code })
   if (write.action === 'next') changePlan(write.initiative, { sub: `Next: ${write.text}`, edit: write.text })
+  if (write.action === 'moveTicket') movePlan(`p-${write.ticket.slice(2)}`, `p-${write.anchor.slice(2)}`, write.after)
+  if (write.action === 'moveTheme') {
+    const other = planned.find(row => row.section === 'w:initiatives' && row.rank === write.to - 1)!
+    movePlan(write.initiative, other.id, planned.find(row => row.id === write.initiative)!.rank < other.rank)
+  }
   return null
+}
+/// Put a row before another of its section, or after it, as the runner's next read would say it.
+function movePlan(id: string, anchor: string, after: boolean): void {
+  const moved = planned.find(row => row.id === id)!
+  const rows = planned.filter(row => row.section === moved.section && row !== moved).sort((a, b) => a.rank - b.rank)
+  rows.splice(rows.findIndex(row => row.id === anchor) + (after ? 1 : 0), 0, moved)
+  for (const row of linked(rows.map((each, rank) => ({ ...each, rank })))) {
+    const at = planned.findIndex(each => each.id === row.id)
+    planned[at] = { ...row, v: row.v + 1 }
+  }
+  runner.push(PLAN, { planRow: { put: planned.filter(row => row.section === moved.section) } })
 }
 function changePlan(id: string, change: Partial<Entity<'planRow'>>): void {
   const at = planned.findIndex(row => row.id === id)
@@ -257,7 +272,6 @@ const clock = { read: () => time, subscribe: (tell: () => void) => { ticks.add(t
 const record = (commit: { key: string }): void => { (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(`changes ${commit.key}`) }
 
 const openPlanned = (ticket: { key: string }): void => { (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(`ticket ${ticket.key}`) }
-const reorderPlan = (): void => { reordered.push('asked') }
 const planNotTaken = (refusal: { code?: string }, what: string): string => `${what}: ${refusal.code ?? 'lost'}`
 
 function Page({ route, narrow, phone }: { route: Route; narrow: boolean; phone: boolean }) {
@@ -279,8 +293,7 @@ function Page({ route, narrow, phone }: { route: Route; narrow: boolean; phone: 
     return <Landings workspace={route.workspace ?? 'w'} title="Landings" words={LANDINGS_WORDS} age={age} narrow={narrow} onChanges={record} />
   }
   if (screen === 'plan') {
-    return <Plan workspace={route.workspace ?? 'w'} title="Plan" words={PLAN_WORDS} age={age} narrow={narrow} phone={phone} onTicket={openPlanned}
-      onReorder={reorderPlan} notTaken={planNotTaken} />
+    return <Plan workspace={route.workspace ?? 'w'} title="Plan" words={PLAN_WORDS} age={age} narrow={narrow} onTicket={openPlanned} notTaken={planNotTaken} />
   }
   return (
     <section className="g-screen" data-page={screen}>
@@ -329,7 +342,7 @@ Object.assign(window, {
         agent: { put: Array.from({ length: n }, (_, i) => agent(`extra${i}`, `Agent ${i}`, 'run', 20 + i, { ticket: `ov-9${i}` })) },
       })
     },
-    repaired, reordered, changePlan,
+    repaired, changePlan,
     refusePlan(next: { message: string; code?: string } | null) { refusePlan = next },
     /// The first ticket of Next starts: the one row moves to Running now.
     startNext() { changePlan('p-ov-1747', { section: 'w:running', rank: 3, glyph: 'run', progress: 0.1, sub: 'Builder · step 1 of 8, build' }) },

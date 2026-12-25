@@ -6586,6 +6586,9 @@ message PlanInitiative {
   reserved 8, 9;
   repeated string closed_next = 10;
   repeated string closed_story = 11;
+  // Its place in the board's ranking, 1 being first, as `board_theme.move`
+  // takes it (ov-2074). 0 from a runner that doesn't say.
+  uint32 place = 12;
 }
 
 // `landing.close` (ov-1891), at `control`, behind `landing_close`: close a

@@ -48,6 +48,10 @@ function runner(board: Record<Name, { id: string; says: string }[]>) {
     needsYou: async () => '{"items":[]}',
     boardSummary: async () => '{"summaries":[],"revision":1,"next":null,"removed":[],"readAgain":false}',
     workflow_call: async (method, text) => {
+      if (method === 'plan.theme_move') {
+        await take('theme', method, text)
+        return 'null'
+      }
       if (method !== 'plan.sections') throw new Error(`the Plan asked for ${method}`)
       const ask = JSON.parse(text) as Ask
       asks.push(ask)
@@ -62,6 +66,7 @@ function runner(board: Record<Name, { id: string; says: string }[]>) {
     },
     setThemeNext: async (...args: unknown[]) => { await take('next', ...args) },
     keepRuling: async (...args: unknown[]) => { await take('keep', ...args) },
+    reorderTask: async (...args: unknown[]) => { await take('order', ...args) },
     keepAllRulings: async (...args: unknown[]) => { await take('keepAll', ...args); return 0 },
   } as unknown as LinkedRunner
   return { linked, board, asks, sent, changed, refuse: (error: Error | null) => { refuse = error }, say: (event: object) => hear!(JSON.stringify(event)) }
@@ -161,6 +166,14 @@ describe('changes made on the Plan', () => {
     await settle()
     expect(from.changed).toEqual([['keepAll', 'w']])
     expect([...rows().keys()].filter(id => 'rst'.includes(id))).toEqual(['t'])
+  })
+
+  it('moves a ticket before or after another, and an initiative to a place', async () => {
+    const from = runner(board())
+    const { actions } = await page(from)
+    expect(await actions.plan({ action: 'moveTicket', workspace: 'w', ticket: 'd', anchor: 'c', after: false })).toBeNull()
+    expect(await actions.plan({ action: 'moveTheme', workspace: 'w', initiative: 'i', to: 2 })).toBeNull()
+    expect(from.changed).toEqual([['order', 'd', 'c', false], ['theme', 'plan.theme_move', '{"theme":"i","to":2}']])
   })
 
   it('sends an initiative’s Next line, and draws it as the runner then says it', async () => {

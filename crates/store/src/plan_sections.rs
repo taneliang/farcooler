@@ -49,6 +49,8 @@ pub struct Initiative {
     pub closed_next: Vec<String>,
     /// The same, of its story.
     pub closed_story: Vec<String>,
+    /// Its place among the themes not dropped, 1 being first: what `move_theme` takes.
+    pub place: u32,
 }
 
 impl Store {
@@ -122,8 +124,10 @@ impl Store {
         }
         let mut stmt = conn
             .prepare_cached(
-                "SELECT id, name, outcome, next, owner_ask, state = 'paused', story FROM board_themes
-                  WHERE workspace_id = ?1 AND state IN ('active', 'paused')
+                "SELECT id, name, outcome, next, owner_ask, state = 'paused', story, place FROM (
+                     SELECT *, ROW_NUMBER() OVER (ORDER BY ordinal, created_at, id) AS place FROM board_themes
+                      WHERE workspace_id = ?1 AND state <> 'dropped')
+                  WHERE state IN ('active', 'paused')
                   ORDER BY state = 'paused', ordinal, created_at, id",
             )
             .map_err(map_err)?;
@@ -136,6 +140,7 @@ impl Store {
                     closed_story: keys.closed_in(&[&story]),
                     id,
                     name: r.get(1)?,
+                    place: r.get(7)?,
                     outcome: r.get(2)?,
                     next,
                     owner_ask: r.get(4)?,

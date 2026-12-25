@@ -105,6 +105,7 @@ async fn compose(
             counts: Some(pb_counts(&i.counts)),
             closed_next: i.closed_next,
             closed_story: i.closed_story,
+            place: i.place,
         }).collect(),
     };
     initiatives.digest = digest(&initiatives);

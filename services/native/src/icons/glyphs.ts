@@ -4,6 +4,7 @@ import type { IconName } from '../shared/icons'
 
 export const GLYPHS: Readonly<Record<IconName, string>> = {
   'arrow-down-to-line': '\u{e258}',
+  'arrow-down': '\u{e5db}',
   'arrow-left': '\u{e5c4}',
   'arrow-up': '\u{e5d8}',
   'bell': '\u{e7f4}',

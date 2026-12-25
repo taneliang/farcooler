@@ -14,6 +14,10 @@ struct Held { running: Option<String>, next: Option<String>, initiatives: Option
 #[serde(deny_unknown_fields)]
 struct Sections { workspace: Uuid, #[serde(default)] held: Held, #[serde(default)] limit: u32 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ThemeMove { theme: Uuid, to: u32 }
+
 /// A digest as text: a JS number would round it.
 fn digest(text: Option<&str>) -> u64 { text.and_then(|t| t.parse().ok()).unwrap_or(0) }
 
@@ -39,7 +43,7 @@ pub(crate) fn sections_json(s: &pb::PlanSections) -> serde_json::Value {
         "next": s.next.as_ref().map(|n| json!({ "digest": n.digest.to_string(), "total": n.total, "tickets": tickets(&n.tickets) })),
         "initiatives": s.initiatives.as_ref().map(|i| json!({ "digest": i.digest.to_string(), "initiatives": i.initiatives.iter().map(|i| {
             let c = i.counts.unwrap_or_default();
-            json!({ "id": id(&i.theme_id), "name": i.name, "outcome": i.outcome, "next": i.next, "ask": i.owner_ask, "paused": i.paused, "closedNext": i.closed_next, "closedStory": i.closed_story,
+            json!({ "id": id(&i.theme_id), "name": i.name, "outcome": i.outcome, "next": i.next, "ask": i.owner_ask, "paused": i.paused, "place": i.place, "closedNext": i.closed_next, "closedStory": i.closed_story,
                 "done": c.done, "total": c.backlog + c.todo + c.needs_decision + c.in_progress + c.in_review + c.done + c.cancelled })
         }).collect::<Vec<_>>() })),
         "rulings": s.rulings.as_ref().map(|r| json!({ "digest": r.digest.to_string(), "total": r.total, "rulings": r.rulings.iter().map(|r| json!({
@@ -70,6 +74,7 @@ impl Session {
         said["edit"] = json!(control);
         said["keep"] = json!(control && self.can(capability::BOARD_RULING_ACTIONS));
         said["reorder"] = json!(control && self.board_order_label().is_some());
+        said["themes"] = json!(control && self.can(capability::BOARD_THEME_MOVE));
         Ok(said)
     }
 
@@ -78,6 +83,11 @@ impl Session {
         match method {
             "plan.sections" => {
                 self.plan_sections(serde_json::from_value(args).map_err(|e| SessionError::Protocol(e.to_string()))?).await
+            }
+            "plan.theme_move" => {
+                let a: ThemeMove = serde_json::from_value(args).map_err(|e| SessionError::Protocol(e.to_string()))?;
+                self.move_theme(a.theme, a.to).await?;
+                Ok(serde_json::Value::Null)
             }
             _ => Err(SessionError::Protocol("unknown workflow Session method".into())),
         }

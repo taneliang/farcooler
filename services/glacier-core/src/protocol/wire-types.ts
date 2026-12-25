@@ -387,6 +387,12 @@ export interface PlanRow {
 	/** What opening a ruling adds, and whether this browser may keep it. */
 	more?: string;
 	keep?: boolean;
+	/**
+	 * Where one step up or down the order is, when this browser may move it there: for a ticket, the ticket to go
+	 * before (`up`) or after (`down`); for an initiative, the place to take.
+	 */
+	up?: string;
+	down?: string;
 }
 
 /** A section of the Plan (ov-1758): its head, as the core orders and words it. */
@@ -400,7 +406,7 @@ export interface PlanSection {
 	note: string;
 	/** Said under the head while it has no rows. */
 	empty?: string;
-	/** What this browser may do from it: open today's drag dialog, keep every ruling. */
+	/** What this browser may do from it: change the order by hand, keep every ruling. */
 	reorder?: boolean;
 	keepAll?: boolean;
 	/** There are more rows than it shows. */

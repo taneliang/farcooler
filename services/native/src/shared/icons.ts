@@ -18,6 +18,7 @@ export interface Sources { readonly web: string; readonly ios: string; readonly 
 
 export const ICONS = {
   'arrow-down-to-line': { web: 'arrow-down-to-line', ios: 'arrow.down.to.line', android: 'vertical_align_bottom' },
+  'arrow-down': { web: 'arrow-down', ios: 'arrow.down', android: 'arrow_downward' },
   /// Back.
   'arrow-left': { web: 'arrow-left', ios: 'chevron.backward', android: 'arrow_back' },
   'arrow-up': { web: 'arrow-up', ios: 'arrow.up', android: 'arrow_upward' },

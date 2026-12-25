@@ -33,7 +33,7 @@ pub struct PlanSection {
     /// Said under the head while it has no rows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub empty: Option<&'static str>,
-    /// What this browser may do from it: open today's drag dialog, keep every ruling.
+    /// What this browser may do from it: change the order by hand, keep every ruling.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reorder: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,6 +101,12 @@ pub struct PlanRow {
     pub more: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep: Option<bool>,
+    /// Where one step up or down the order is, when this browser may move it there: for a ticket, the ticket to go
+    /// before (`up`) or after (`down`); for an initiative, the place to take.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub up: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub down: Option<String>,
 }
 
 /// The most tickets a runner answers as next (`rpc_plan/sections.rs`): past it there is no more to show.
@@ -112,7 +118,12 @@ pub fn words() -> Value {
         "label": "Plan",
         "loading": "Loading the plan",
         "reorder": "Reorder",
-        "reorderHint": "Reorder the line",
+        "reorderHint": "Change the order of what’s next and of the initiatives",
+        "done": "Done",
+        "moveUp": "Move {what} up",
+        "moveDown": "Move {what} down",
+        "moveKeys": "Alt+Up and Alt+Down move the chosen line",
+        "moveWhat": "The order",
         "inStep": "{age} in this step",
         "keep": "Keep",
         "keepHint": "Keep this decision",
@@ -199,6 +210,12 @@ fn reason(run: &Value) -> Option<String> {
     Some(text(run, "reason")).filter(|r| !r.is_empty()).map(str::to_string)
 }
 
+/// Where the runner ranks a ticket that is next (`rpc_plan/sections.rs`): one that asks, then one that is under way,
+/// then one in To Do.
+fn line_rank(ticket: &Value) -> u8 {
+    if ticket["asks"] == true { 0 } else if !ticket["run"].is_null() || text(ticket, "status") != "todo" { 1 } else { 2 }
+}
+
 /// The glyph of a ticket that is next, and why it waits.
 fn waiting(ticket: &Value) -> (&'static str, String) {
     let run = &ticket["run"];
@@ -269,7 +286,7 @@ fn ticket_row(t: &Value, glyph: &'static str, sub: String) -> PlanRow {
     PlanRow { id: t["task"].clone(), task: Some(t["task"].clone()), key: Some(t["key"].clone()), title: t["title"].clone(), glyph: Some(glyph), sub, ..PlanRow::default() }
 }
 
-/// `request`: `{workspace, running, next, initiatives, rulings, edit, keep, reorder}` as `plan.sections` answered
+/// `request`: `{workspace, running, next, initiatives, rulings, edit, keep, reorder, themes}` as `plan.sections` answered
 /// them, or `{workspace, old: true}` from a runner without it.
 pub fn plan(request: &Value) -> Value {
     let mut out = Out { rows: Vec::new(), sections: Vec::new(), workspace: text(request, "workspace").into() };
@@ -299,36 +316,53 @@ pub fn plan(request: &Value) -> Value {
         _ => String::new(),
     };
     out.section("running", 0, "Running now", slots, tickets.is_empty().then_some("Nothing is running."),
-        Head { reorder: Some(request["reorder"] == true), ..Head::default() });
+        Head { reorder: Some(request["reorder"] == true || request["themes"] == true), ..Head::default() });
 
     let tickets = list("next", "tickets");
+    // The order by hand is the board's, which the runner keeps inside each rank of the line: one step stays in it.
+    let movable = request["reorder"] == true;
+    let near = |at: Option<usize>, rank: u8| {
+        at.and_then(|at| tickets.get(at)).filter(|t| movable && line_rank(t) == rank).map(|t| text(t, "task").to_string())
+    };
     for (rank, t) in tickets.iter().enumerate() {
         let (glyph, sub) = waiting(t);
-        out.row("next", rank, ticket_row(t, glyph, sub));
+        let group = line_rank(t);
+        let (up, down) = (near(rank.checked_sub(1), group), near(Some(rank + 1), group));
+        out.row("next", rank, PlanRow { up, down, ..ticket_row(t, glyph, sub) });
     }
     let total = request["next"]["total"].as_u64().unwrap_or(0);
     out.section("next", 1, "Next, in order", count(total), tickets.is_empty().then_some("Nothing is queued. Move a ticket to To Do to put it in line."),
         Head { more: Some((tickets.len() as u64) < total && tickets.len() < NEXT_MAX), ..Head::default() });
 
-    let mut initiatives = 0;
-    for theme in list("initiatives", "initiatives") {
+    // Every ticket done: it has nothing to say about order, unless its words are stale.
+    let themes: Vec<(Value, Option<String>)> = list("initiatives", "initiatives").into_iter().filter_map(|theme| {
         let (done, total) = (theme["done"].as_u64().unwrap_or(0), theme["total"].as_u64().unwrap_or(0));
         let stale = stale(&theme);
-        // Every ticket is done: it has nothing to say about order, unless its words are stale.
-        if total > 0 && done >= total && stale.is_none() { continue; }
-        let (ask, next) = (text(&theme, "ask"), text(&theme, "next"));
+        (total == 0 || done < total || stale.is_some()).then_some((theme, stale))
+    }).collect();
+    // The place of the initiative shown beside one, to take: paused ones are listed after the rest, whatever their
+    // places, so one step stays on its side of that line.
+    let movable = request["themes"] == true;
+    let place = |at: Option<usize>, paused: &Value| {
+        at.and_then(|at| themes.get(at)).filter(|(other, _)| movable && other["paused"] == *paused)
+            .and_then(|(other, _)| other["place"].as_u64()).filter(|place| *place > 0).map(|place| place.to_string())
+    };
+    for (rank, (theme, stale)) in themes.iter().enumerate() {
+        let (done, total) = (theme["done"].as_u64().unwrap_or(0), theme["total"].as_u64().unwrap_or(0));
+        let (ask, next) = (text(theme, "ask"), text(theme, "next"));
         let sub = if !ask.is_empty() { format!("Waiting on you: {ask}") }
             else if !next.is_empty() { format!("Next: {next}") }
             else if theme["paused"] == true { "Paused".into() }
             else { "No next step yet".into() };
-        out.row("initiatives", initiatives, PlanRow {
-            id: theme["id"].clone(), title: theme["name"].clone(), icon: Some("route"), sub, stale, meta: Some(format!("{done} of {total}")),
-            detail: (!text(&theme, "outcome").is_empty()).then(|| theme["outcome"].clone()),
+        out.row("initiatives", rank, PlanRow {
+            id: theme["id"].clone(), title: theme["name"].clone(), icon: Some("route"), sub, stale: stale.clone(), meta: Some(format!("{done} of {total}")),
+            detail: (!text(theme, "outcome").is_empty()).then(|| theme["outcome"].clone()),
             edit: (request["edit"] == true).then(|| next.to_string()),
+            up: place(rank.checked_sub(1), &theme["paused"]), down: place(Some(rank + 1), &theme["paused"]),
             ..PlanRow::default()
         });
-        initiatives += 1;
     }
+    let initiatives = themes.len();
     if initiatives > 0 { out.section("initiatives", 2, "Initiatives", count(initiatives as u64), None, Head::default()); }
 
     let rulings = list("rulings", "rulings");

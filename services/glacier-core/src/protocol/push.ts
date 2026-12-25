@@ -210,6 +210,7 @@ export class PushTransport implements Transport {
     const need = 'need' in action ? action.need : null
     if (need === null) {
       const plan = action.action === 'keep' || action.action === 'keepAll' || action.action === 'next'
+        || action.action === 'moveTicket' || action.action === 'moveTheme'
       try {
         await this.link.write(action)
       } finally {

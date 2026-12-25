@@ -16,7 +16,7 @@ import { View } from 'react-native'
 import { Text } from './text'
 import { WEB } from './web'
 
-type Web = HTMLAttributes<HTMLElement> & { as?: 'ol' | 'li' | 'p' | 'code'; [data: `data-${string}`]: string | boolean | undefined }
+type Web = HTMLAttributes<HTMLElement> & { as?: 'ol' | 'li' | 'p' | 'code' | 'span'; [data: `data-${string}`]: string | boolean | undefined }
 
 export const box = (style: object | undefined, { as, ...web }: Web = {}, ...children: ReactNode[]): ReactElement =>
   WEB ? createElement(as ?? 'div', web, ...children) : createElement(View, { style }, ...children)

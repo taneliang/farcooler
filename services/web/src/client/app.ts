@@ -29,7 +29,6 @@ import init, { accountChangeData, accountChangeProof, accountView, cliName, conn
 import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouBehind, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, keyStore, loadDevice, makePasskey, type Passkey, readFloor, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerNote } from './fleet'
-import { PlanList } from './plan-list'
 import { destination, linkedRunner, mountWork, type Space, type WorkView } from './work-screen'
 import { saveSpace, savedSpace } from './space-picker'
 import { ownAddress, placeOn } from './runner-place'
@@ -445,8 +444,6 @@ const retries = new Map<string, () => void>()
 /// The work view: the start dialog, lost terminals and the open terminal's commands.
 let workScreen: ReturnType<typeof mountWork> | null = null
 
-/// The Plan's drag dialog, once it has been opened.
-let planList: PlanList | null = null
 
 /// The frame moved to `screen` (glacier/shell): show the page that stands
 /// for it. The frame's navigator already wrote the history
@@ -503,7 +500,6 @@ function stopNeeds(): void {
   shortcuts = null
   shell.notices.clear('health')
   shell.notices.clear('link')
-  planList?.close()
   clearInterval(boardTimer)
   fleet?.stop()
   fleet = null
@@ -847,19 +843,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     open: hit => navigation?.navigate(ticketRoute(hit)),
   }
   shell.handle({
-    reorder: () => {
-      const workspace = chosenSpace
-      const label = liveRunner()?.boardOrderLabel()
-      if (!workspace || !label) return
-      const runner = () => {
-        const link = liveRunner()
-        if (!link) throw new Error('closed')
-        return link
-      }
-      planList ??= new PlanList($('plan-list') as HTMLDialogElement, $,
-        ticket => shell.handlers.openTicket({ runner: '', workspace: chosenSpace, ...ticket }))
-      planList.openOrder(label, target.label, () => runner().boardOrder(workspace), (task, anchor, after) => runner().reorderTask(task, anchor, after))
-    },
     mountTerminal: (host, at) => {
       const scroll = `${scope}:terminal:${JSON.stringify(at.terminal)}:raw-scroll`
       const view = mountTicketTerminal(host, at.terminal, {
@@ -1017,7 +1000,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     previous = route
     // Every route change, not only the ones that reach `show` below (ov-1808).
     screen?.moved()
-    planList?.close()
     chosenSpace = route.space
     if (changedSpace) {
       if (chosenSpace && spaces.some(space => space.id === chosenSpace)) saveSpace(target.id, chosenSpace)

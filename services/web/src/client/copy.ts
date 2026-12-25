@@ -266,13 +266,6 @@ export function registerFailure(word: string): string {
   }
 }
 
-/// Why the plan can't be shown, by the failure word of the read.
-export function planFailure(word: string, runner: string): string {
-  if (word === 'runner_too_old') return `Update Far Cooler on ${runner} to see the plan here.`
-  if (word === 'closed' || word === 'no_answer') return `${runner} didn’t answer, so the plan may be behind. Far Cooler is reconnecting.`
-  return `Far Cooler couldn’t read the plan on ${runner}. It tries again in a few seconds.`
-}
-
 /// What a plan change says when the runner didn't take it: by the runner's
 /// code, in plain words, never the code itself. `what` is what the change was
 /// to ("The Next line", "That ruling"). `not-yours` is the runner's gate

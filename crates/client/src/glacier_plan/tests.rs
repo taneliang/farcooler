@@ -154,3 +154,38 @@ fn a_time_the_runner_does_not_know_is_left_out() {
     request["running"]["tickets"][0]["since"] = json!(0);
     assert!(row(&request).get("since").is_none());
 }
+
+/// One step up or down is the core's (ov-2074): a ticket that is next stays in its rank of the line, an initiative takes
+/// the shown neighbour's place on its side of the paused ones, and a browser that may not is offered neither.
+#[test]
+fn a_step_up_or_down_stays_in_its_rank_and_a_reader_has_none() {
+    let mut request = whole();
+    request["themes"] = json!(true);
+    request["next"]["tickets"] = json!([
+        ticket("ov-1", json!({ "asks": true })), ticket("ov-2", json!({ "status": "in_review" })),
+        ticket("ov-3", json!({})), ticket("ov-4", json!({})),
+    ]);
+    // Over's place (3) is between the two shown, so a step passes it.
+    for (i, place) in [(0, 2), (1, 4), (2, 3)] { request["initiatives"]["initiatives"][i]["place"] = json!(place) }
+    let steps = |request: &Value| -> Vec<(String, Option<String>, Option<String>)> {
+        plan(request)["changes"]["planRow"]["put"].as_array().unwrap().iter()
+            .map(|r| (r["id"].as_str().unwrap().to_string(), r["up"].as_str().map(str::to_string), r["down"].as_str().map(str::to_string)))
+            .filter(|(id, ..)| id != "id-ov-1" || request["reorder"] == true)
+            .collect()
+    };
+    let said = steps(&request);
+    let of = |id: &str| said.iter().find(|r| r.0 == id).map(|r| (r.1.as_deref(), r.2.as_deref())).unwrap();
+    assert_eq!(of("id-ov-1"), (None, None), "the only one that asks, and the running one of its key is not next");
+    assert_eq!(of("id-ov-3"), (None, Some("id-ov-4")));
+    assert_eq!(of("id-ov-4"), (Some("id-ov-3"), None));
+    assert_eq!(of("a"), (None, Some("4")));
+    assert_eq!(of("b"), (Some("2"), None));
+    assert_eq!(of("r"), (None, None));
+
+    request["initiatives"]["initiatives"][1]["paused"] = json!(true);
+    assert!(steps(&request).iter().filter(|r| r.0 == "a" || r.0 == "b").all(|r| r.1.is_none() && r.2.is_none()));
+
+    request["reorder"] = json!(false);
+    request["themes"] = json!(false);
+    assert!(steps(&request).iter().all(|r| r.1.is_none() && r.2.is_none()));
+}

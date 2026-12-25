@@ -1,8 +1,8 @@
 // Metro for the app (ov-1945, ov-1961). Glacier's model is services/glacier-core,
 // imported as '@farcooler/glacier-core/<layer>/<file>' (tsconfig.json's `paths`
-// says the same to tsc). Needs you, the Board and a ticket's page are one screen
-// each for the app and the web (src/shared, ov-2005, ov-2071, ov-2072), which
-// the web imports as '@farcooler/screens/<file>'. The hidden core reads a
+// says the same to tsc). Needs you, the Board, Landings, the Plan and a ticket's
+// page are one screen each for the app and the web (src/shared, ov-2005,
+// ov-2071 to ov-2074), which the web imports as '@farcooler/screens/<file>'. The hidden core reads a
 // runner by the web client's own link, imported as
 // '@farcooler/web-client/<file>' from services/web/src/client, which reaches
 // those screens by that name too; a ticket's terminal and review are the web
