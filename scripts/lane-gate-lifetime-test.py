@@ -15,6 +15,9 @@ SCRIPTS = Path(__file__).resolve().parent
 GATE = SCRIPTS / 'lane-gate.py'
 START_CEILING = 300
 EXIT_CEILING = 300
+# Where places are shared, the fixture's part first waits for one, behind the whole landing check's other self-tests. All
+# four were held by those for the last 116 s of a START_CEILING once, and it never began (ov-2140).
+PLACE_CEILING = 900
 REAP_CEILING = 120
 SLOTS_ENV = 'FC_SELF_TEST_SLOTS'  # gate_self_tests.SLOTS_ENV
 
@@ -68,7 +71,7 @@ class SelfTestLifetime(unittest.TestCase):
                 owner = subprocess.Popen([sys.executable, str(GATE), '--self-test'], env=env,
                                          stdout=output, stderr=subprocess.STDOUT)
                 try:
-                    deadline = time.monotonic() + START_CEILING
+                    deadline = time.monotonic() + START_CEILING + (PLACE_CEILING if env.get(SLOTS_ENV) else 0)
                     while not ready.exists() and owner.poll() is None and time.monotonic() < deadline:
                         observe(owner.pid, known)
                         time.sleep(.05)

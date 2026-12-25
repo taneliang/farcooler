@@ -21,7 +21,8 @@
 //!
 //! Every folder on the way to a hidden one is a mount of its own, so none can be renamed to leave the next view hiding
 //! nothing. One that is there only for a socket someone's program made may be gone again by the time the view is made, as
-//! a test's temp folder is when the test ends. Then there is nothing left in it to hide, and the step starts without it.
+//! a test's temp folder is when the test ends, and an ssh agent's in `/tmp`. Then there is nothing left in it to hide, and the
+//! step starts without it. `bwrap` may have made it again to mount on, and that is removed with the view ([`Passing`]).
 //!
 //! The view has a user namespace of its own, and that is what keeps the rest out: the kernel lets no process in it read
 //! `/proc/<pid>/environ`, `/proc/<pid>/root` or the memory of one outside it, and no mount can be undone from inside. It
@@ -227,6 +228,12 @@ pub(in crate::workflow_runtime) fn servers(agents: &[String]) -> Vec<(PathBuf, S
         Some((path, sees))
     }).collect();
     outermost(found.into_iter().collect())
+}
+/// Whether `path` is a folder of [`DESKTOP_TEMP`], which its program removes as it ends.
+fn comes_and_goes(path: &Path) -> bool {
+    let temp = [Some(PathBuf::from("/tmp")), std::fs::canonicalize(std::env::temp_dir()).ok()]; // tmp-exempt: where these really listen
+    path.parent().is_some_and(|parent| temp.iter().flatten().any(|temp| parent == temp))
+        && path.file_name().is_some_and(|name| DESKTOP_TEMP.iter().any(|start| name.to_string_lossy().starts_with(start)))
 }
 /// Where more of them listen in `home`: the folders of [`DESKTOP`] that are there, and [`sockets`]. In `shared`, the folders
 /// that steps' builds and test runs share, a step's own sockets are left out: they come and go with it, and what listens
@@ -495,7 +502,24 @@ pub(in crate::workflow_runtime) struct AgentView {
     started: PathBuf,
     /// The owner's sockets it hides one by one. For one that closed as it was mounted, `bwrap` left an empty file.
     sockets: Vec<PathBuf>,
+    passing: Vec<Passing>,
     _receipt: Option<Receipt>,
+}
+
+/// A folder that may go while the view is made, and which one it was. For one that went at the wrong moment `bwrap` makes
+/// another, with nothing in it.
+#[derive(Debug)]
+struct Passing { path: PathBuf, was: Option<(u64, u64, Option<std::time::SystemTime>)> }
+impl Passing {
+    fn new(path: PathBuf) -> Self { let was = path.symlink_metadata().ok().map(|m| Self::which(&m)); Self { path, was } }
+    /// A number is soon given out again, so the time it was made too.
+    fn which(meta: &std::fs::Metadata) -> (u64, u64, Option<std::time::SystemTime>) { (meta.dev(), meta.ino(), meta.created().ok()) }
+    /// Remove what `bwrap` made: another folder than there was, with the mode it gives one. One with anything in it stays.
+    fn clear(&self) {
+        if self.path.symlink_metadata().is_ok_and(|m| m.is_dir() && m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o7777 == 0o755 && Some(Self::which(&m)) != self.was) {
+            let _ = std::fs::remove_dir(&self.path);
+        }
+    }
 }
 
 /// The one file of the engine's receipts a step may write. It is made before the step, since only a file that is there can
@@ -573,6 +597,8 @@ impl Drop for AgentView {
         for path in self.sockets.iter().filter(|path| path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0 && m.mode() & 0o777 == 0o444)) {
             let _ = std::fs::remove_file(path);
         }
+        // The deepest first, as each is empty only once those in it are gone.
+        for folder in self.passing.iter().rev() { folder.clear(); }
         for path in [&self.args, &self.started].into_iter().chain(&self.spent) { let _ = std::fs::remove_file(path); }
         for path in self.shells.iter().flat_map(|(_, socket, wrapper)| [socket.clone(), wrapper.clone(), wrapper.with_extension("prefix"),
             wrapper.with_extension("folders")]) {
@@ -637,7 +663,7 @@ impl Exec {
         places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
         let of_the_owners = servers(&crate::session_agent::every().await);
         // What a program listens on is there only as long as that program wants it.
-        let mut passing: BTreeSet<PathBuf> = of_the_owners.iter().filter(|(_, sees)| *sees == Sees::NoFile).map(|(path, _)| path.clone()).collect();
+        let mut passing: BTreeSet<PathBuf> = of_the_owners.iter().filter(|(path, sees)| *sees == Sees::NoFile || comes_and_goes(path)).map(|(path, _)| path.clone()).collect();
         places.extend(of_the_owners);
         // Made before IBus does, as for wrangler: a desktop that is logged in to while a step runs is out of its sight too.
         if mine && home.join(".cache").is_dir() {
@@ -761,7 +787,10 @@ impl Exec {
             places.iter().filter(|(_, sees)| kinds.contains(*sees)).map(|((_, path), _)| path.clone()).collect()
         };
         // One that the step was given as its own has to be there after all.
-        may_go.retain(|path| places.get(&(path.components().count(), path.clone())) == Some(&Sees::Pinned));
+        let seen = |path: &PathBuf| places.get(&(path.components().count(), path.clone())).copied();
+        may_go.retain(|path| seen(path) == Some(Sees::Pinned));
+        may_go.extend(passing.into_iter().filter(|path| seen(path) == Some(Sees::Empty)));
+        let passing = may_go.iter().cloned().map(Passing::new).collect();
         let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty), may_go, read_only: all(&[Sees::ReadOnly]),
             hidden: all(&[Sees::Empty, Sees::EmptyShared, Sees::NoFile]).into_iter().map(|path| { let empty = !views_at.contains(&path); (path, empty) }).collect() };
         fresh(&args, &serde_json::to_vec(&plan)?, 0o600)?;
@@ -769,7 +798,7 @@ impl Exec {
         fresh(&started, b"", 0o600)?;
         #[cfg(test)]
         if let Some(break_view) = self.seams.break_view { break_view(&args); }
-        Ok(Some(AgentView { bwrap, enter, args, shells, spent: None, started, sockets, _receipt: receipt }))
+        Ok(Some(AgentView { bwrap, enter, args, shells, spent: None, started, sockets, passing, _receipt: receipt }))
     }
 
     /// Whether a step that got no view would see a login that can push.

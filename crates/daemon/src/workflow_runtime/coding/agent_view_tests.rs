@@ -941,6 +941,61 @@ async fn a_socket_whose_folder_goes_away_stops_no_step() {
     }
 }
 
+/// The same once the mounts are made and before they are checked, where another view's `bwrap` has made the folder again by
+/// then: an ssh agent's in `/tmp`, hidden whole, and one that was pinned for a socket. What `bwrap` made goes with the view.
+#[tokio::test]
+async fn a_folder_that_went_and_was_made_again_stops_no_step_and_is_not_left() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let mut agent = environment(&home);
+    let made = tempfile::Builder::new().prefix("ssh-").tempdir_in("/tmp").unwrap(); // tmp-exempt: where an ssh agent really listens
+    let (agents, tests) = (std::fs::canonicalize(made.path()).unwrap(), home.join(".cache/fct/fcl-x"));
+    for (id, gone, within) in [("agent", &agents, "agent.1"), ("pinned", &tests, "t/s")] {
+        let turns = farcooler_core::scratch::dir(id);
+        let paused = turns.join("paused-bwrap");
+        let socket = gone.join(within);
+        // `filled` is a folder that came back with something in it: no one can say what that is. Not in `/tmp`, where it would
+        // stop the views of the tests beside this one too.
+        for filled in [false, true].into_iter().filter(|filled| !filled || gone.starts_with(&home)) {
+            std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+            let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            let mut view = runtime.agent_view(Step { id, tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+            // The real `bwrap`, which starts the check only when it is told to.
+            std::fs::write(&paused, format!("#!/bin/sh\na=$1 b=$2; shift 3\nexec {} \"$a\" \"$b\" -- /bin/sh -c 'touch \"$0/up\"; while [ ! -e \"$0/go\" ]; do sleep 0.02; done; exec \"$@\"' '{}' \"$@\"\n",
+                view.bwrap, turns.display())).unwrap();
+            std::fs::set_permissions(&paused, std::fs::Permissions::from_mode(0o755)).unwrap();
+            view.bwrap = Box::leak(paused.to_str().unwrap().to_owned().into_boxed_str());
+            let argv = view.wrap_watched(&sh("echo it ran"));
+            let ran = std::thread::scope(|scope| {
+                let step = scope.spawn(|| run(&argv, &tree, &agent));
+                while !turns.join("up").exists() && !step.is_finished() { std::thread::sleep(Duration::from_millis(5)); }
+                std::fs::remove_dir_all(gone).unwrap();
+                for folder in socket.parent().unwrap().ancestors().take_while(|folder| folder.starts_with(gone)).collect::<Vec<_>>().into_iter().rev() {
+                    std::fs::create_dir(folder).unwrap();
+                    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+                }
+                if filled { std::fs::write(gone.join("note"), "x").unwrap(); }
+                std::fs::write(turns.join("go"), "").unwrap();
+                step.join().unwrap()
+            });
+            for turn in ["up", "go"] { let _ = std::fs::remove_file(turns.join(turn)); }
+            if filled {
+                assert!(!said(&ran).contains("it ran") && matches!(view.unstarted(), Some(Unstarted::NoView(_))), "{id}: {}", said(&ran));
+                drop(view);
+                assert!(gone.join("note").exists(), "{id}: what someone put there stays");
+                std::fs::remove_dir_all(gone).unwrap();
+            } else {
+                assert!(ran.status.success() && view.unstarted().is_none(), "{id}: {:?} {}", view.unstarted(), said(&ran));
+                drop(view);
+                assert!(!gone.exists(), "{id}: what bwrap made is left");
+            }
+        }
+    }
+}
+
 /// In the folder all test runs share, a socket of a step's own is left alone, and one of a program outside any view isn't.
 #[tokio::test]
 async fn a_steps_own_socket_is_left_out_of_the_next_steps_view() {

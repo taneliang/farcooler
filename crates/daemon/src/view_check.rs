@@ -65,7 +65,7 @@ pub(crate) struct Placed {
     /// an old copy of the database. Its mount goes with it (`emptied`).
     #[serde(default)]
     pub nothing: bool,
-    /// A folder that was only kept from being renamed, for a socket in it, and may be gone with that socket (`left`).
+    /// A folder that is there only as long as a program's socket in it is, and may be gone with that socket (`left`).
     #[serde(default)]
     pub may_go: bool,
 }
@@ -216,9 +216,13 @@ fn holds(wanted: &Wanted, bound: &str) -> Result<(), String> {
     if let Some(why) = astray(&wanted.hidden, &table) { return Err(why); }
     let placed: Vec<&Placed> = wanted.placed.iter().filter(|place| bound == "all" || bound.split(',').any(|id| id == place.id)).collect();
     let placed: Vec<&Placed> = placed.into_iter().filter(|place| !(place.nothing && emptied(&place.at))).collect();
-    let (gone, placed): (Vec<&Placed>, Vec<&Placed>) = placed.into_iter().partition(|place| place.may_go && left(&place.at, 64));
-    if !gone.is_empty() && let Some(at) = unasked(&wanted.placed, &wanted.outside, &table) { return Err(format!("{} was not to be mounted", at.display())); }
-    if let Some(at) = missing(&placed, &table) { return Err(format!("{} isn't what was to be there", at.display())); }
+    if missing(&placed, &table).is_some() {
+        // A folder that was removed took its mount with it, and the `bwrap` of a view made beside this one may have made it
+        // again since, empty.
+        let (gone, placed): (Vec<&Placed>, Vec<&Placed>) = placed.into_iter().partition(|place| place.may_go && left(&place.at, 64));
+        if !gone.is_empty() && let Some(at) = unasked(&wanted.placed, &wanted.outside, &table) { return Err(format!("{} was not to be mounted", at.display())); }
+        if let Some(at) = missing(&placed, &table) { return Err(format!("{} isn't what was to be there", at.display())); }
+    }
     if let Some(shown) = wanted.hidden.iter().find(|hidden| hidden.empty && !nothing_at(&hidden.path)) {
         return Err(format!("{} isn't empty", shown.path.display()));
     }

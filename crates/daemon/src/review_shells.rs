@@ -38,7 +38,7 @@ pub(crate) struct Folders {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Plan {
     pub arguments: Vec<String>,
-    /// Folders kept from being renamed only for a socket in them. One that is gone by now held nothing else.
+    /// Folders hidden, or kept from being renamed, only for a socket in them. One that is gone by now held nothing else.
     #[serde(default)]
     pub may_go: std::collections::BTreeSet<PathBuf>,
     pub read_only: Vec<PathBuf>,
@@ -168,7 +168,7 @@ mod linux {
             let mut placed = crate::view_check::place(placed)?;
             for (place, nothing) in placed.iter_mut().zip(nothing) {
                 place.nothing = nothing;
-                place.may_go = !nothing && plan.may_go.contains(place.at());
+                place.may_go = plan.may_go.contains(place.at());
             }
             let given: Vec<u8> = given.iter().flat_map(|argument| [argument.as_bytes(), b"\0"].concat()).collect();
             let listed = kept(held(&given)?)?.to_string();
