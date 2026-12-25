@@ -189,9 +189,16 @@ pub(crate) fn emptied(path: &Path) -> bool {
 /// Whether a folder that `may_go` is gone, or is only what `bwrap` made of it again to mount an empty file on: folders with
 /// nothing in them but such files. Followed no deeper than a socket's path can be.
 fn left(path: &Path, deeper: u8) -> bool {
-    if emptied(path) { return true; }
-    deeper > 0 && path.symlink_metadata().is_ok_and(|m| m.is_dir())
-        && std::fs::read_dir(path).is_ok_and(|mut entries| entries.all(|entry| entry.is_ok_and(|entry| left(&entry.path(), deeper - 1))))
+    // It may go between any two looks at it, too.
+    let gone = |error: std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    match std::fs::symlink_metadata(path) {
+        Err(error) => gone(error),
+        Ok(meta) if !meta.is_dir() => meta.is_file() && meta.len() == 0,
+        Ok(_) => deeper > 0 && match std::fs::read_dir(path) {
+            Err(error) => gone(error),
+            Ok(mut entries) => entries.all(|entry| entry.map_or_else(gone, |entry| left(&entry.path(), deeper - 1))),
+        },
+    }
 }
 
 /// A mount in `table` that is neither one of `placed` nor there `outside`. A folder that is gone has no mount to be looked
