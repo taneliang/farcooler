@@ -95,6 +95,13 @@ export function drawnTo(rows: Rows, place: Place): boolean {
   return true
 }
 
+/// Whether the rows before `line` are the ones that were there. What comes after it doesn't move it.
+export function sameBefore(line: string, were: readonly string[], lines: readonly string[]): boolean {
+  if (were === lines) return true
+  for (let i = 0; i < lines.length && lines[i] === were[i]; i++) if (lines[i] === line) return true
+  return false
+}
+
 /// Where `place` is now, from the start of the content. Stood for by another row, it is as far into that as it was into its own,
 /// so a list whose row went from under the reader doesn't scroll. Null with none of its rows left.
 export function edgeOf(rows: Rows, place: Place): number | null {

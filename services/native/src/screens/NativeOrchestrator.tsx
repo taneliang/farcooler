@@ -21,7 +21,8 @@
 ///
 /// - Turned, or moved between docked and full screen, the list keeps the line
 ///   at the top of the view there (ov-2025), though every row wraps anew.
-///   Hidden behind a phone's other tabs it keeps it too (ov-2168).
+///   Hidden behind a phone's other tabs it keeps it too (ov-2168), and docked,
+///   as its questions arrive or turn from lines to cards under it (ov-2170).
 ///
 /// - Photos and files chosen from the system's pickers wait above the box and
 ///   go with the message (ov-2112); a message can be files alone.
@@ -41,6 +42,7 @@ import { draftOf, landingOf, orchestratorTerminal, sameThread, threadView } from
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
+import { useLayout } from '../shared/Frame'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSpins } from './Connection'
@@ -73,6 +75,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const { words, workspace } = props
   const theme = useTheme()
   const styles = stylesFor(theme)
+  const docked = useLayout().dock !== null
   const { actions, store, sync } = useGlacier()
   // The Agents list says which terminal is the orchestrator; the thread is that terminal's rows.
   useTopic(useMemo(() => ({ kind: 'agents', workspace }) as const, [workspace]))
@@ -151,6 +154,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           inverted
           lines={newestFirst}
           row={line}
+          // Another tab, or a ticket's page, draws the questions another way.
+          steady={docked ? props.openOnNeeds : undefined}
           testID="pane-thread"
           accessibilityLabel={words.thread}
           onEndReached={older}

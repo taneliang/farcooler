@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import ts from 'typescript'
 
-import { drawnTo, edgeOf, placeAt, resized } from '../src/screens/kept-place.ts'
+import { drawnTo, edgeOf, placeAt, resized, sameBefore } from '../src/screens/kept-place.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
@@ -148,6 +148,16 @@ test('a place is known once every row before it is drawn, also one that draws no
   assert.equal(drawnTo(rows(lines, { a: 50, b: 50, c: 50 }), place), false, 'a question has come, and is not laid out')
   assert.equal(drawnTo(rows(lines, { question: 0, a: 50 }), place), true)
   assert.equal(drawnTo(rows(lines, { question: 200, a: 50, b: 50 }), place), true, 'what is after it says nothing')
+})
+
+test('only what comes, goes or moves before a row can move it', () => {
+  const were = ['a', 'b', 'c', 'd']
+  assert.equal(sameBefore('c', were, were), true)
+  assert.equal(sameBefore('c', were, ['a', 'b', 'c', 'older', 'd']), true, 'after it')
+  assert.equal(sameBefore('c', were, ['new', 'a', 'b', 'c', 'd']), false, 'one came')
+  assert.equal(sameBefore('c', were, ['b', 'c', 'd']), false, 'one went')
+  assert.equal(sameBefore('c', were, ['b', 'a', 'c', 'd']), false, 'two changed places')
+  assert.equal(sameBefore('c', were, ['a', 'b', 'd']), false, 'its own went')
 })
 
 test('rows never drawn, passed in a jump, are taken to be as tall as the others', () => {

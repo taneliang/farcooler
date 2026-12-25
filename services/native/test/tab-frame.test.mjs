@@ -87,6 +87,12 @@ const PLACED = { android: { first: PHONE, ...PLACES }, ios: { first: IPHONE, ...
 const asked = (to, away, back, needs) => [{ list: 'thread', to }, { tap: away }, { tap: back }, { tap: needs }, { asked: 2 }, { tap: back }, { asked: 2 }, { tap: away }, { asked: 1 }, { tap: back }]
 const QUESTIONS = { places: true, questions: true, steps: asked(1000, 'bar-BoardTab', 'bar-Orchestrator', 'bar-NeedsTab') }
 const QUESTIONED = { android: { first: PHONE, ...QUESTIONS }, ios: { first: IPHONE, ...QUESTIONS } }
+/// The same, docked: it is on show throughout, and its questions are lines beside Needs you and cards beside another tab. More
+/// come beside each, and a message, and a ticket is opened over the Board.
+const beside = (first, tab) => ({ first, places: true, questions: true, steps: [
+  { list: 'thread', to: 3000 }, { tap: tab('Board') }, { asked: 2 }, { tap: tab('Landings') }, { asked: 1 }, { tap: tab('Needs') }, { asked: 1 }, { arrives: true }, { tap: tab('Board') }, { ticket: WORKED }, { tap: tab('Needs') },
+] })
+const BESIDE = { android: beside(TABLET, name => `nav-${name}`), ios: beside(DUO, name => `bar-${name}Tab`) }
 /// The Board being read, and the ticket at the top of it changes rank, then the next one there changes group. Then one that was being
 /// read changes group behind another tab.
 const moved = (first, under) => ({ first, places: true, steps: [{ tap: 'bar-BoardTab' }, { list: 'board', to: 900 }, { moves: 'rank', under }, { moves: 'group', under }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { moves: 'rank', under }, { tap: 'bar-NeedsTab' }, { moves: 'group', under }, { tap: 'bar-BoardTab' }] })
@@ -115,19 +121,21 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   const seenOn = async (os, runs) => {
     const page = join(built, `${os}-${++pages}.html`)
     writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>${encodeURIComponent(JSON.stringify({ os, runs }))}</title><body><script src="page.js"></script>`)
-    const seen = await openPage(page, { until: heard => heard.find(({ type }) => type === 'ran' || type === 'failed'), seconds: 120 })
+    const seen = await openPage(page, { until: heard => heard.find(({ type }) => type === 'ran' || type === 'failed'), seconds: 240 })
     assert.ok(seen.runs, seen.why)
     return seen.runs
   }
   // Side by side, each in a browser of its own.
   const [android, ios, askedAndroid, askedIos, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
-    seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }]), seenOn('ios', [QUESTIONED.ios]),
+    seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BESIDE.ios]),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
-  const questioned = [['android', askedAndroid], ['ios', askedIos]].map(([os, [run]]) => [os, QUESTIONED[os].steps, run])
+  const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, docked`, BESIDE[os].steps, all.at(-1), true]])
   for (const [what, steps, run] of questioned) run.forEach(({ died, tab, made, said }, n) => t.diagnostic(`${what}, after ${n ? JSON.stringify(steps[n - 1]) : 'the first draw'}: ${died ?? tab}, made ${made}, ${JSON.stringify(said)}`))
   for (const each of questioned) conversation(...each)
+  // Cards beside the Board, and lines beside Needs you: what is under the conversation did change its height.
+  for (const [os, all] of [['android', askedAndroid], ['ios', askedIos]]) assert.ok(all.at(-1)[2].said.cards > 20 && all.at(-1)[6].said.cards === 0, `${os}, docked: the questions change form`)
   for (const [i, os] of ['ios', 'android'].entries()) places(t, os, placed[i][0], PLACES.steps, PLACES_SEEN)
   places(t, 'a tablet', askedAndroid[1], TABLET_PLACES.steps, [[7, 'needs'], [9, 'board'], [10, 'landings'], [15, 'ticket'], [16, 'board']])
   for (const [i, os] of ['ios', 'android'].entries()) stays(t, os, placed[i][1])
@@ -290,14 +298,15 @@ function opens(t, os, run) {
 }
 
 /// Every line of the conversation is where it was, whatever its questions did under it while another tab showed.
-function conversation(what, steps, run) {
+function conversation(what, steps, run, docked = false) {
   let was = run[1].said.lines
   assert.ok(was.length > 3 && was.every(line => !line.includes('Approve')), `${what}: the conversation, and no question: ${was.join('\n')}`)
   assert.notDeepEqual(was, run[0].said.lines, `${what}: it scrolled`)
   run.slice(1).forEach(({ died, made, said }, n) => {
     assert.deepEqual([died, made], [null, 1], what)
-    // Nothing holds it while it is read: it is where they put it that it comes back to.
-    if (said && steps[n].asked) was = said.lines
+    // On a phone nothing holds it while it is read: it is where they put it that it comes back to. Docked, it is held.
+    if (!docked && said && steps[n].asked) was = said.lines
+    assert.ok(said || !docked, `${what}: docked, it is on show`)
     if (said) assert.deepEqual(said.lines, was, `${what}, after ${JSON.stringify(steps[n])}`)
   })
   assert.ok(run.at(-1).said.questions > 28, `${what}: the questions are there: ${run.at(-1).said.questions}`)

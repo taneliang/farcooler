@@ -189,11 +189,13 @@ class Died extends Component<{ children: ReactNode }> {
   render(): ReactNode { return this.state.gone ? null : this.props.children }
 }
 
-/// Waits until what `look` sees has stopped changing, ten seconds at most, and answers it.
-async function settle(look: () => object): Promise<object> {
+/// Waits until what `look` sees has stopped changing, ten seconds at most, and answers it. A browser says how tall a row is only as
+/// it draws a frame, and a busy machine may draw none in a while: a list is then where a guess put it, so each look is after a frame. With `still` looks
+/// the same it is also past the 0.6 s for which a list is held as it comes back (kept-list.tsx, ov-2170).
+async function settle(look: () => object, still: number): Promise<object> {
   let was = '', same = 0
-  for (const end = Date.now() + 10_000; same < 3 && Date.now() < end;) {
-    await new Promise(done => setTimeout(done, 100))
+  for (const end = Date.now() + 10_000; same < still && Date.now() < end;) {
+    await new Promise(done => setTimeout(() => requestAnimationFrame(() => setTimeout(done, 0)), 100))
     const now = JSON.stringify(look())
     same = now === was ? same + 1 : 0
     was = now
@@ -234,7 +236,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     out.pane.sort((a, b) => ASKS.indexOf(a.split(' ')[0]) - ASKS.indexOf(b.split(' ')[0]))
     return out
   }
-  /// Every line of the thread in view and where it is, as scripts/parts-walk.mjs reads them on an emulator, and how many questions the thread has.
+  /// Every line of the thread in view and where it is, as scripts/parts-walk.mjs reads them on an emulator, and how many questions the thread has, and how many of them are cards.
   const said = (): object | null => {
     const list = listOf('thread')
     if (!list) return null
@@ -243,6 +245,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     return {
       lines: all.filter(({ box }) => box.height && box.bottom > top && box.top < bottom).sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left).map(({ text, box }) => `${text} @ ${Math.round(box.top)}`),
       questions: all.filter(({ text }) => /Approve the draft/.test(text)).length,
+      cards: all.filter(({ text }) => text === 'Approve').length,
     }
   }
   const listOf = (name: ListName): Element | undefined => [...host.querySelectorAll(LISTS[name])].find(each => each.getClientRects().length)
@@ -308,7 +311,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
   flushSync(() => root.render(<Died><Window first={first} asks={asks} places={places} questions={questions} /></Died>))
   // The first draw is the pane's: its box is there once the room is known.
   for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
-  const seen = [await settle(look)]
+  const seen = [await settle(look, places ? 7 : 3)]
   for (const step of steps) {
     drew = 0
     if ('turn' in step) {
@@ -340,7 +343,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, step.type)
       field.dispatchEvent(new Event('input', { bubbles: true }))
     }
-    seen.push(await settle(look))
+    seen.push(await settle(look, places ? 7 : 3))
   }
   dialogs.disconnect()
   root.unmount()
