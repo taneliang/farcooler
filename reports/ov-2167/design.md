@@ -27,33 +27,54 @@ The runner checks an attestation against Apple's or Google's root, pinned in the
 
 1. Apple signs that a real iPhone or iPad runs *our app* (`<team>.<bundle id>`, production environment) and that this
    app instance asked for exactly these 32 bytes to be attested.
-2. The 32 bytes are `SHA-256("farcooler-phone-key-v1\0" || the key's 65-byte point)`, and the app's **native** code makes
-   them from the Secure Enclave key it opened by name. JavaScript and the hidden page pass a name, never bytes.
+2. The 32 bytes are `SHA-256("farcooler-phone-key-v1\0" || the key's 65-byte point || the phone's id)`, and the app's
+   **native** code makes them from the Secure Enclave key it opened by name and the id it keeps. JavaScript and the
+   hidden page pass a name, never bytes. No other native code may call App Attest; a test holds that. **(review S2)**
 
 So Apple vouches for the app, and the app vouches for the key. *What is trusted instead of hardware proof:* our signed
 binary's native module, and iOS keeping other code out of it. A jailbroken iPhone can break that.
 
+The runner checks everything Apple's page asks of a server **(review S1)**: the format is `apple-appattest`; the chain
+ends at the pinned App Attest root, every certificate valid now; `SHA-256(authData || SHA-256 above)` is the value in the
+leaf's `1.2.840.113635.100.8.2`; `SHA-256` of the leaf's point is the credential id; the app id hash is one of this
+channel's apps (`services/web/src/apple-apps.json`, the list that decides whose passkeys count); the counter is 0; the
+environment is production. A Mac's attestation (`…100.8.6`) is refused. If Apple says how the app was distributed, it
+must be TestFlight or the App Store. Older iOS doesn't say, and that is taken: the gap is a development build signed by
+our own team, and whoever holds that certificate could ship an app anyway.
+
 **Android: Key Attestation.** The Keystore signs a certificate for the SSH key itself. The runner requires:
 
-- a chain, each certificate signed by the next, ending at a pinned Google root's public key;
+- a chain, each certificate signed by the next, ending at one of Google's two current roots by public key (RSA, and the
+  P-384 one that replaced it in 2026);
+- every certificate but the leaf and the root valid now. **(review S3)** Google lets a server take expired
+  factory-installed ones. We don't: the phone it shuts out keeps its seven days, as it has now;
 - the certificate's key is the line's key;
 - the key description from the certificate **nearest the root** that has one, and only the leaf may be that certificate.
   Otherwise a phone's own signing key could sign a made-up certificate below its real one;
-- TEE or StrongBox for both the key and the attestation; made there (`origin` generated, never imported); signing only;
+- TEE or StrongBox for both the key and the attestation; made there (`origin` generated, never imported); P-256, signing
+  only. All read from the hardware's own list, never the software's;
 - a locked bootloader and a verified boot;
-- the app's package and signing certificate in `proto/android-apps.json`, the list that already decides which Android
+- exactly one package and one signing certificate, both in `proto/android-apps.json`, the list that already decides which Android
   builds' passkeys count. It is empty today, so no Android phone is kept until the owner's release certificate is in it;
-- no certificate in Google's published list of revoked ones, asked for at that moment. No answer means no.
+- no certificate in Google's list of revoked or suspended ones, kept for as long as its `Cache-Control` says and at most a
+  day. With no fresh copy and no answer, the proof is refused.
 
-**Not needed: a challenge.** The proof is about a key, and stays true. Replaying it proves the same key again, and the
+The phone's id is in the attestation challenge, set when the key is made. A key made by an older app has none, so it
+keeps its seven days and the next one is kept.
+
+**Left out on purpose: a one-time challenge.** The proof is about a key, and stays true. Replaying it proves the same key again, and the
 caller must already have that key's line.
 
 ## Who may call it
 
 - Only a device's connection, for a session key line of **its own device id**. A connection a session key signed in may
   keep only that key; one the passkey signed in, any of the device's.
-- The line must be live: not expired, not edited, its passkey's line still there. All of it is decided under the fence
-  lock, with the same revoked and access rechecks as an enrollment.
+  (Any, because the proof names the key: a caller can keep only one it has a proof for.)
+- The cheap checks come first, then the proof, then Google's list, all **before** the fence lock. Under the lock the
+  line is looked at again: still there, live, unedited, its passkey's line still there, the caller not revoked and its
+  access unchanged. If it has gone the answer is "not found", so a revoke during a check wins. **(review S8)**
+- **Limits (review S9):** 32 KB of proof, 8 certificates, nesting 8 deep, two proofs checked at once on a runner, and 10
+  seconds and 4 MB for Google's list. No address in a certificate is ever fetched.
 - **No passkey prompt.** The person approved this key when it was enrolled. This lets a phone already set up move over
   at its next connection with no prompt.
 
@@ -67,25 +88,35 @@ caller must already have that key's line.
   nobody. The phone asks for its passkey once and gets a seven-day key.
 - It shares its passkey's device id, so removing the device takes it, and lowering the device lowers it.
 
-**The phone's id** is 16 random bytes the app keeps in the Keychain or Keystore, one for each account. It says which of a
-device's keys are the same phone, so Devices can show one row and one Revoke for a phone on several runners, and a phone
-that was reinstalled or signed in again replaces its own dead line. It proves nothing and is trusted for nothing else.
+- **A session key is served at no more than its passkey line's scope (review S4).** A build that can't read `--held` would
+  lower the device and leave this line as it was. The end used to clean that up.
 
-At most 16 kept keys a device. Past that the key keeps its seven days. A kept key never makes room for a new one.
+**The phone's id (review B1)** is 16 bytes the app's native code makes from a random secret, kept on this device only, and
+the account. It is **inside the proof**, so a real phone can't claim another's. It says which of a device's keys are the
+same phone: Devices shows one row and one Revoke for a phone on several runners, and a phone that was reinstalled or
+signed in again replaces its own dead line. A row says how many keys it holds on a runner if that isn't one. Only a
+jailbroken phone could claim another's id, and what it did would still send a notice.
+
+At most 16 kept keys a device, counted apart from its 16 ending ones. The seventeenth keeps its seven days. A kept key never
+makes room for a new one. **(review S7)**
+
+**Older clients (review S6)** get a separate `held_by`, and an `expires_at` a hundred years on, so an old page says "expires
+in 36,500 days" and not "in less than a minute", and an old app doesn't throw the key away.
 
 ## Ending it
 
 | How | What happens |
 |---|---|
-| Revoke in Devices, or `farcooler client revoke-session` | The line goes and its connections close, on every runner connected now. The sheet names the ones that weren't |
+| Revoke in Devices, or `farcooler client revoke-key` | The line goes and its connections close, on every runner connected now. The sheet names the ones that weren't |
 | Remove the device | Every key under it goes, as today |
 | Sign out of the app | The key is deleted from the Secure Enclave or Keystore first. Then the runner in use is asked to take the line out. On other runners the line stays with no key behind it, until revoked or replaced |
 
 ## What the owner is told
 
-Every new key sends a notice, as today. Its words say "7-day key", which would be wrong for a phone a second later, so
-they become "a key". Keeping a key more than a minute after it was enrolled sends its own notice: "A phone's key to
-*runner* now lasts until you revoke it".
+Every new key sends a notice, as today. Its words say "7-day key", which would be wrong for a phone a second later. They
+become true either way: a new key can open the runner, and a phone's lasts until it is revoked. Keeping a key sends the
+same kind of notice, at most one a minute for a device, so a phone moving over says so and a phone being set up says it
+once. It is a kind the relay already knows, so the relay needn't change first. **(review S5)**
 
 ## What an attacker with a stolen passkey session gains
 
@@ -93,17 +124,24 @@ they become "a key". Keeping a key more than a minute after it was enrolled send
 
 | They have | Before | After |
 |---|---|---|
-| A browser, or any program | A key for seven days, with a notice | The same. They have no attestation |
+| A browser, or any program | A key for seven days, with a notice | The same, unless they also have a jailbroken iPhone: Apple doesn't say whose iPhone it was, so one serves any number of thefts |
+| Script in our own app (its hidden page, or a signed update) | Logins signed while it runs, for up to seven days a prompt | Logins signed while it runs, until revoked. It can't take the key out, or have one of its own kept |
 | Their own real iPhone with our app, signed in with the passkey | Seven days, with a notice | Until revoked, with a notice, in Devices |
 | A jailbroken iPhone running our app | Seven days | Until revoked, and the key could then be a copyable one |
 | A leaked Android attestation key Google hasn't revoked | Seven days | The same as the jailbroken iPhone, once an Android build is listed |
 | The runner's `control` scope for a minute | A shell, so any line they like in `authorized_keys` | The same |
 
+Three more things the end used to clean up, and nothing does now:
+
+- A runner that is offline when a phone is revoked keeps its line. Devices names it, and it must be revoked there later.
+- An attestation key that Google or Apple revokes later doesn't undo a key already kept.
+- `--held` is a label. Somebody with `control` can write one by hand and Devices will call it a phone.
+
 The last row bounds the rest: only for a `read` device was seven days ever a firm end. What replaces the end is the
 notice, the row in Devices, and one tap to revoke.
 
 A lost phone is the other cost. Its key signs only while the phone is unlocked. Whoever has it unlocked has the runner until someone
-revokes it, where they had it for up to seven days. The passkey on it still needs a face, a finger or the passcode.
+revokes it, and goes on getting its notices, where they had it for up to seven days. The passkey on it still needs a face, a finger or the passcode.
 
 ## The app
 
@@ -117,4 +155,5 @@ revokes it, where they had it for up to seven days. The passkey on it still need
 ## Not changed
 
 The pinned host key; who may enroll, by which signature; a browser's key; a phone with no secure hardware, which keeps
-no key; the runners' OpenSSH 9.1 floor for session keys.
+no key; the runners' OpenSSH 9.1 floor for session keys. "Older build" above means one
+that knows session keys (ov-1899); one from before that would serve such a line without knowing what it is.
