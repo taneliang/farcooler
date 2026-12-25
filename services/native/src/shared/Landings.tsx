@@ -237,6 +237,10 @@ const besideReason = (s: Styles, title: string, most: number): ReactNode => box(
   createElement(Text, { style: [s.titleWords, { maxWidth: most }], numberOfLines: 1, 'aria-hidden': true }, title),
   say([s.titleWords, s.titleOver], undefined, title))
 
+/// The line a phone's row had its reason on, once the row is open and says it whole further down: its room is
+/// kept, so the title stays where it was pressed (ov-2170).
+const keptLine = (s: Styles): ReactNode => createElement(Text, { style: [s.note, s.unseen], numberOfLines: 1, 'aria-hidden': true }, '\u00a0')
+
 /// One landing: the gate's card, or a row, opened or not. It renders when its own landing, its opening or its last
 /// repair changes, and at no other time.
 const LandingRow = memo(function LandingRow({ id, active, first, last, shared }: { id: string; active: boolean; first?: boolean; last?: boolean; shared: Shared }): ReactNode {
@@ -253,7 +257,8 @@ const LandingRow = memo(function LandingRow({ id, active, first, last, shared }:
   // Faint words are too quiet on an opened row's fill, as on the web.
   const quiet = opened && s.quiet
   const under = narrow ? s.underNarrow : s.under
-  const reason = !!note && !steps && !time && !opened
+  const reasoned = !!note && !steps && !time
+  const reason = reasoned && !opened
   const more = meta && say([s.meta, quiet], { className: 'g-landing-meta' }, meta)
   const why = reason && say(s.note, { className: 'g-landing-note', title: note }, note)
   const line = press([s.line, !landing.retry && !landing.repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
@@ -261,7 +266,7 @@ const LandingRow = memo(function LandingRow({ id, active, first, last, shared }:
     <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
     (WEB || !narrow) && say([s.id, quiet], { className: 'g-key' }, landing.key),
     // On a phone what is said beside a title is on a line under it.
-    !WEB && narrow ? box(s.words, undefined, titled(s.titleOwn, undefined, title), (more || why) && box(s.sub, undefined, more, why))
+    !WEB && narrow ? box(s.words, undefined, titled(s.titleOwn, undefined, title), (more || reasoned) && box(s.sub, undefined, more, why || (reasoned && keptLine(s))))
       : !WEB && reason ? besideReason(s, title, fits.title) : titled(s.title, { className: 'g-title', title }, title),
     (WEB || !narrow) && more,
     rounds && (fits.rounds || (opened && !narrow)) && say([s.meta, quiet], { className: 'g-landing-meta g-landing-rounds' }, rounds),
@@ -381,6 +386,7 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   titleOver: { position: 'absolute', top: 0, left: 0, right: 0, opacity: 1 },
   meta: { ...t.type.meta, flexShrink: 0, color: t.textFaint },
   note: { ...t.type.meta, flexShrink: 1, color: t.textMuted },
+  unseen: { opacity: 0 },
   time: { ...t.type.meta, flexShrink: 0, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // What is under a row's line starts where its title does.
   under: { paddingLeft: wordsAt(DOT) + ID + space['3'], paddingRight: space['4'] },

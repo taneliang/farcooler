@@ -115,7 +115,7 @@ const MOVED = { android: moved(PHONE, HEADER.android), ios: moved(IPHONE, HEADER
 const opened = (first, under) => ({ first, places: true, questions: true, steps: [
   { tap: 'bar-LandingsTab' }, { list: 'landings', to: 325 }, { press: 'landings', under }, { press: 'landings', under },
   { tap: 'bar-NeedsTab' }, { list: 'needs', to: 600 }, { press: 'needs', under },
-  { tap: 'bar-Orchestrator' }, { list: 'thread', to: 5960 }, { tap: 'bar-MoreTab' }, { grows: true }, { tap: 'bar-Orchestrator' },
+  { tap: 'bar-Orchestrator' }, { list: 'thread', to: 5960, cutAt: under }, { tap: 'bar-MoreTab' }, { grows: true }, { tap: 'bar-Orchestrator' },
 ] })
 const OPENED = { android: opened(PHONE, HEADER.android), ios: opened(IPHONE, HEADER.ios) }
 

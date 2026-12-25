@@ -41,7 +41,8 @@ import { terminalRunner } from './embedded'
 
 interface Size { width: number; height: number; insets: Insets }
 /// `link`: a ticket opened before anything the turn put off has run, as a link opens one.
-type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
+/// `cutAt`: from there the thread goes on until its first long message in view is cut at this height, however tall the questions under it are.
+type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
 
 const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
@@ -324,7 +325,16 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     } else if ('pop' in step) at.nav.goBack()
     else if ('tap' in step) find(step.tap)?.click()
     else if ('scroll' in step) find(`scroll-${step.scroll}`)!.scrollTop = step.to
-    else if ('list' in step) listOf(step.list)!.scrollTop = step.to
+    else if ('list' in step) {
+      listOf(step.list)!.scrollTop = step.to
+      if (step.cutAt !== undefined) {
+        await settle(look, 3)
+        const list = listOf(step.list)!
+        const [long] = [...list.querySelectorAll('[dir="auto"]')].map(each => each.getBoundingClientRect()).filter(({ height, top }) => height > 60 && top >= list.getBoundingClientRect().top).sort((a, b) => a.top - b.top)
+        // Drawn from the foot up: a greater offset moves the messages down.
+        list.scrollTop += step.cutAt - 24 - long.top
+      }
+    }
     else if ('arrives' in step) step.arrives === true ? arrive() : above(step.arrives)
     else if ('asked' in step) ask(step.asked)
     else if ('moves' in step) {
