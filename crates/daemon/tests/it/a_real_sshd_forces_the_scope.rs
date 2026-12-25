@@ -254,7 +254,8 @@ fn member_set(handle: &str, devices: &[&str]) -> farcooler_protocol::v1::Request
 /// it (exit 255).
 fn log_in(runner: &Runner) -> Result<(), String> {
     let out = std::process::Command::new("ssh")
-        .args(["-p", &runner.port.to_string()])
+        // Nothing of this machine's own ssh is read, as in `a_real_sshd_master_outlives_a_revoke.rs`.
+        .args(["-F", "/dev/null", "-o", "IdentityAgent=none", "-p", &runner.port.to_string()])
         .arg("-i")
         .arg(&runner.identity)
         .args(["-o", "IdentitiesOnly=yes", "-o", "ControlMaster=no", "-o", "BatchMode=yes"])
@@ -291,7 +292,8 @@ async fn connect(
     requested: &str,
 ) -> (tokio::process::Child, Client<ChildStdout, ChildStdin>) {
     let mut child = Command::new("ssh")
-        .args(["-p", &runner.port.to_string()])
+        // Nothing of this machine's own ssh is read, as in `a_real_sshd_master_outlives_a_revoke.rs`.
+        .args(["-F", "/dev/null", "-o", "IdentityAgent=none", "-p", &runner.port.to_string()])
         .arg("-i")
         .arg(&runner.identity)
         // What `ssh_args` sends when an identity is named, and for its reasons:

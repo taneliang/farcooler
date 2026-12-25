@@ -774,7 +774,8 @@ async fn await_sshd(pid_file: &Path, port: u16, log: &Path) -> i32 {
 fn ssh_command(runner: &Runner, key: &Path) -> Command {
     let mut command = Command::new("ssh");
     command
-        .args(["-p", &runner.port.to_string()])
+        // Nothing of this machine's own ssh is read, as in `a_real_sshd_master_outlives_a_revoke.rs`.
+        .args(["-F", "/dev/null", "-o", "IdentityAgent=none", "-p", &runner.port.to_string()])
         .arg("-i")
         .arg(key)
         .args(["-o", "IdentitiesOnly=yes"])

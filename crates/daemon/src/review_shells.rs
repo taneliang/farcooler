@@ -64,6 +64,14 @@ pub(crate) fn prefix_script(hooks: &[String], server: &Path, socket: &Path) -> S
         quote(server), quote(socket))
 }
 
+/// `path`, an absolute one, opened from `/` through no link; `None` when it isn't there.
+pub(crate) fn open_through_no_link(path: &Path) -> std::io::Result<Option<std::os::fd::OwnedFd>> {
+    #[cfg(target_os = "linux")]
+    return linux::open(path);
+    #[cfg(not(target_os = "linux"))]
+    { let _ = path; Ok(None) }
+}
+
 /// Run as the server or its client, if that is how this process was started: the exit status for `main`.
 #[cfg(not(target_os = "linux"))]
 pub fn from_args() -> Option<i32> { None }
@@ -272,7 +280,7 @@ mod linux {
     }
 
     /// `path`, an absolute one, opened from `/` through no link; `None` when it isn't there.
-    fn open(path: &Path) -> std::io::Result<Option<OwnedFd>> {
+    pub(super) fn open(path: &Path) -> std::io::Result<Option<OwnedFd>> {
         let mut at = rustix::fs::open("/", OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
         for part in path.components().skip(1) {
             let Component::Normal(name) = part else { return Err(std::io::Error::other("not a plain path")) };

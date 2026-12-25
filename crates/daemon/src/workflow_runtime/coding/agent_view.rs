@@ -132,6 +132,13 @@ const UNSET: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "GN
     "XDG_RUNTIME_DIR", "SCCACHE_SERVER_UDS", "DOCKER_HOST", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY",
     "IBUS_ADDRESS", "IBUS_ADDRESS_FILE", "AT_SPI_BUS_ADDRESS", "YDOTOOL_SOCKET", "KITTY_LISTEN_ON", "SCREENDIR", "STY", "NVIM", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
+/// What a view's copy of the owner's git config ends with: the signing key is out of sight, so a commit that had to be
+/// signed with it would fail. A step's environment says so too, but a test that clears git's variables loses that.
+const SIGNS_NOTHING: &[(&str, &str)] = &[("commit.gpgsign", "false"), ("tag.gpgsign", "false")];
+/// Under the engine's root, the files a view shows in place of the machine's own ([`Sees::Copied`]).
+const COPIES: &str = "copies";
+/// OpenSSH's own config on this machine.
+const SSH_CONFIG: &str = "/etc/ssh/ssh_config";
 /// The engine's folder of views, under its root. No step sees it.
 const VIEWS: &str = "views";
 /// Where `bwrap` is looked for: never in a folder a step can write.
@@ -141,9 +148,9 @@ const BWRAP: &[&str] = &["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap",
 pub(in crate::workflow_runtime) const REFUSAL: &str = "This runner's owner is signed in to GitHub or has an ssh key, and the engine couldn't hide \
     it from the step's agent because bubblewrap (bwrap) isn't working here. Install bubblewrap 0.10 or newer on the runner, then try again.";
 
-/// One place in a view, and what is there instead.
+/// One place in a view, and what is there instead. `Copied` is a file that shows a copy the engine made, and is read-only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::workflow_runtime) enum Sees { Pinned, Empty, EmptyShared, ReadOnly, Writable, NoFile }
+pub(in crate::workflow_runtime) enum Sees { Pinned, Empty, EmptyShared, ReadOnly, Copied, Writable, NoFile }
 
 /// A port of this machine's own address that nothing listens on, for the step named `id`: from a start of its own, so
 /// two steps that begin together don't pick the same. Below 32768, where Linux starts giving ports out by itself.
@@ -389,6 +396,40 @@ fn followed(path: PathBuf, links: &[(PathBuf, PathBuf)]) -> PathBuf {
     })
 }
 
+/// The files OpenSSH's `config` includes, and those they do. A pattern is taken in a file's name, not in a folder's.
+fn included_by_ssh(config: &Path) -> BTreeSet<PathBuf> {
+    let folder = config.parent().unwrap_or(Path::new("/"));
+    let (mut found, mut look) = (BTreeSet::new(), vec![config.to_path_buf()]);
+    while let Some(file) = look.pop() {
+        for line in std::fs::read_to_string(&file).unwrap_or_default().lines() {
+            let Some((key, patterns)) = line.trim().split_once(|c: char| c.is_whitespace() || c == '=') else { continue };
+            if !key.eq_ignore_ascii_case("include") { continue; }
+            for pattern in patterns.split_whitespace().map(|word| folder.join(word.trim_matches('"'))) {
+                let (Some(within), Some(name)) = (pattern.parent(), pattern.file_name().and_then(|name| name.to_str())) else { continue };
+                for entry in std::fs::read_dir(within).into_iter().flatten().flatten() {
+                    if !entry.file_name().to_str().is_some_and(|entry| farcooler_core::charter_landing::glob_matches(name, entry)) { continue; }
+                    if let Ok(real) = std::fs::canonicalize(entry.path()) && real.is_file() && found.insert(real.clone()) { look.push(real); }
+                }
+            }
+        }
+    }
+    found
+}
+/// The files a step reads as copies, each with what its copy says after what the file does.
+///
+/// A view knows one user, so in it root's files are no one's. OpenSSH takes a file its config includes only from root or
+/// from its own user, and would stop at the first line of any `ssh`. So a step sees a copy that is its user's. One that
+/// others could write is left as it is: ssh refuses that outside a view too.
+fn copied(home: &Path, config: Option<PathBuf>) -> Vec<(PathBuf, String)> {
+    let roots = included_by_ssh(Path::new(SSH_CONFIG)).into_iter().filter(|path| std::fs::metadata(path).is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0))
+        .map(|path| (path, String::new()));
+    let signs: String = SIGNS_NOTHING.iter().filter_map(|(key, value)| key.split_once('.').map(|(section, name)| format!("\n[{section}]\n\t{name} = {value}\n"))).collect();
+    // The last to say a thing decides, whichever of these are there.
+    let gits = [config.unwrap_or_else(|| home.join(".config")).join("git/config"), home.join(".gitconfig")].into_iter()
+        .filter_map(|path| std::fs::canonicalize(path).ok()).map(|path| (path, signs.clone()));
+    roots.chain(gits).collect()
+}
+
 /// Make the folders in the home that the daemon's own `PATH` names and that aren't there, with [`MADE`] and `also`. A step
 /// that made one could put a `ps` or a `gh` in it for the daemon to run, or a unit for systemd to start.
 fn make_missing_program_folders(home: &Path, also: &[PathBuf]) {
@@ -422,14 +463,16 @@ fn in_order(places: Vec<(PathBuf, Sees)>) -> BTreeMap<(usize, PathBuf), Sees> {
 
 /// bwrap's arguments for `places`, each place after every folder it is in. `empty` is a file with nothing in it: a tool
 /// that reads a hidden file finds no login, where `/dev/null` bound over it would be an error.
-fn arguments(places: &BTreeMap<(usize, PathBuf), Sees>, empty: &Path) -> Vec<String> {
+fn arguments(places: &BTreeMap<(usize, PathBuf), Sees>, empty: &Path, copies: &BTreeMap<PathBuf, PathBuf>) -> Vec<String> {
     let mut args: Vec<String> = ["--unshare-user", "--dev-bind", "/", "/"].map(String::from).to_vec();
     for ((_, path), sees) in places {
+        let copy = copies.get(path).unwrap_or(path);
         let path = path.to_string_lossy().into_owned();
         args.extend(match sees {
             Sees::Empty => vec!["--perms".into(), "0700".into(), "--tmpfs".into(), path],
             Sees::EmptyShared => vec!["--perms".into(), "1777".into(), "--tmpfs".into(), path],
             Sees::ReadOnly => vec!["--ro-bind".into(), path.clone(), path],
+            Sees::Copied => vec!["--ro-bind".into(), copy.to_string_lossy().into_owned(), path],
             Sees::Writable | Sees::Pinned => vec!["--bind".into(), path.clone(), path],
             Sees::NoFile => vec!["--ro-bind".into(), empty.to_string_lossy().into_owned(), path],
         });
@@ -535,8 +578,31 @@ impl Passing {
     /// it made. One with anything in it stays.
     fn clear(&self, held_bwraps: bool) -> bool {
         let bwraps = |m: &std::fs::Metadata| m.mode() & 0o7777 == 0o755 && Self::which(m) != self.was;
-        self.path.symlink_metadata().is_ok_and(|m| m.is_dir() && (bwraps(&m) || self.shared && held_bwraps)) && std::fs::remove_dir(&self.path).is_ok()
+        remove_there(&self.path, |m| m.is_dir() && (bwraps(m) || self.shared && held_bwraps))
     }
+}
+/// What the file at `path` holds, read through no link: a step may have put one on the way since `path` was looked up.
+fn read_there(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+    let held = crate::review_shells::open_through_no_link(path).ok()??;
+    // What is open only names the file. Opened again by its number, so it is the same one.
+    let named = std::fs::File::from(held);
+    if !named.metadata().ok()?.is_file() { return None; }
+    let mut text = Vec::new();
+    std::fs::File::open(format!("/proc/self/fd/{}", named.as_raw_fd())).ok()?.read_to_end(&mut text).ok()?;
+    Some(text)
+}
+/// Remove the file or empty folder at `path`, if it `fits`. Another step may have put a link in place of a folder on the way
+/// since: to one that every view keeps read-only, say, which the daemon could still remove. So the folder it is in is
+/// opened through no link, and what is looked at and removed is what that one holds.
+fn remove_there(path: &Path, fits: impl Fn(&std::fs::Metadata) -> bool) -> bool {
+    use rustix::fs::{AtFlags, Mode, OFlags};
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else { return false };
+    let Ok(Some(folder)) = crate::review_shells::open_through_no_link(folder) else { return false };
+    let look = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let Ok(meta) = rustix::fs::openat(&folder, name, look, Mode::empty()).map_err(std::io::Error::from).and_then(|found| std::fs::File::from(found).metadata()) else { return false };
+    fits(&meta) && rustix::fs::unlinkat(&folder, name, if meta.is_dir() { AtFlags::REMOVEDIR } else { AtFlags::empty() }).is_ok()
 }
 
 /// The one file of the engine's receipts a step may write. It is made before the step, since only a file that is there can
@@ -613,8 +679,7 @@ impl AgentView {
 impl Drop for AgentView {
     fn drop(&mut self) {
         // A program that starts again may not be able to listen where a file is. No one else makes an empty one with this mode.
-        let mut removed: Vec<&Path> = self.sockets.iter().filter(|path| path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0 && m.mode() & 0o777 == 0o444)
-            && std::fs::remove_file(path).is_ok()).map(PathBuf::as_path).collect();
+        let mut removed: Vec<&Path> = self.sockets.iter().filter(|path| remove_there(path, |m| m.is_file() && m.len() == 0 && m.mode() & 0o777 == 0o444)).map(PathBuf::as_path).collect();
         // The deepest first, as each is empty only once those in it are gone.
         for folder in &self.passing {
             if folder.clear(removed.iter().any(|path| path.parent() == Some(&folder.path))) { removed.push(&folder.path); }
@@ -724,12 +789,26 @@ impl Exec {
             .unwrap_or(path.to_path_buf()), &links);
         let sought = home.clone();
         let programs = tokio::task::spawn_blocking(move || programs(&sought, &started)).await.map_err(std::io::Error::other)?;
-        places.extend(programs.read_only(&home, &named(step.tree)).into_iter().filter(|path| !hidden.iter().any(|h| path.starts_with(h))).map(|path| (path, Sees::ReadOnly)));
+        // A step can make a link that leads into one by its other path, on a disk mounted twice. One that can't be looked
+        // for fails the step below.
+        let in_hidden = |path: &Path| crate::view_check::everywhere(path).is_ok_and(|all| all.iter().any(|at| hidden.iter().any(|h| at.starts_with(h))));
+        let tree = named(step.tree);
+        places.extend(programs.read_only(&home, &tree).into_iter().filter(|path| !in_hidden(path)).map(|path| (path, Sees::ReadOnly)));
+        let mut copies = BTreeMap::new();
+        for (path, more) in copied(&home, if mine { variable("XDG_CONFIG_HOME").filter(|path| path.is_absolute()) } else { None }) {
+            // A step sees its own tree as it is. The engine can read a hidden place, and copies nothing from one.
+            if path.starts_with(&tree) || in_hidden(&path) { continue; }
+            let Some(mut held) = read_there(&path) else { continue };
+            held.extend(more.into_bytes());
+            copies.insert(path.clone(), keep_copy(&root, name, &path, &held)?);
+            places.push((path, Sees::Copied));
+        }
         // A disk mounted twice shows each at another path too, where it would be neither hidden nor read-only.
         let mut elsewhere = Vec::new();
         for (path, sees) in &places {
             for at in crate::view_check::everywhere(path)?.into_iter().skip(1) {
                 if passing.contains(path) { passing.insert(at.clone()); }
+                if let Some(copy) = copies.get(path).cloned() { copies.insert(at.clone(), copy); }
                 elsewhere.push((at, *sees));
             }
         }
@@ -747,7 +826,9 @@ impl Exec {
         let (above, mut may_go) = (above(false), above(true));
         may_go.retain(|path| !above.contains(path));
         // Not only those in `may_go`: one that is gone for now can be made again by then.
-        let mut folders_passing: Vec<Passing> = on_the_way.into_values().filter(|folder| !above.contains(&folder.path)).collect();
+        // One that a view hides or keeps read-only for itself is never removed, whoever made it again.
+        let mut folders_passing: Vec<Passing> = on_the_way.into_values().filter(|folder| !above.contains(&folder.path)
+            && !places.iter().any(|(at, _)| folder.path.starts_with(at) && !passing.contains(at))).collect();
         folders_passing.sort_by_key(|folder| std::cmp::Reverse(folder.path.components().count()));
         places.extend(above.into_iter().chain(may_go.iter().cloned()).map(|path| (path, Sees::Pinned)));
         // The step's own, writable again: its tree and what it was given. In the data folder each is where the engine put
@@ -790,8 +871,7 @@ impl Exec {
         environment.retain(|key, _| !crate::view_check::names_a_cloudflare_login(key));
         if environment.get("GH_TOKEN").is_some_and(|token| token != super::agent_github::NO_TOKEN) { environment.remove("GH_TOKEN"); }
         environment.insert(crate::view_check::VIEW_ENV.into(), root.parent().unwrap_or(&root).to_string_lossy().into_owned());
-        // The owner's signing key is out of sight, so a commit that had to be signed with it would fail.
-        super::agent_github::pin_git(environment, &[("commit.gpgsign", "false"), ("tag.gpgsign", "false")]);
+        super::agent_github::pin_git(environment, SIGNS_NOTHING);
 
         let shells = match step.review {
             None => None,
@@ -822,7 +902,7 @@ impl Exec {
         let seen = |path: &PathBuf| places.get(&(path.components().count(), path.clone())).copied();
         may_go.retain(|path| seen(path) == Some(Sees::Pinned));
         may_go.extend(passing.into_iter().filter(|path| seen(path) == Some(Sees::Empty)));
-        let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty), may_go, read_only: all(&[Sees::ReadOnly]),
+        let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty, &copies), may_go, read_only: all(&[Sees::ReadOnly, Sees::Copied]),
             hidden: all(&[Sees::Empty, Sees::EmptyShared, Sees::NoFile]).into_iter().map(|path| { let empty = !views_at.contains(&path); (path, empty) }).collect() };
         fresh(&args, &serde_json::to_vec(&plan)?, 0o600)?;
         let started = args.with_extension(crate::view_check::STARTED_FILE);
@@ -875,6 +955,21 @@ fn cannot_write(path: &Path, why: &str) -> Error {
 
 /// The kinds of step that run an agent, or an agent's code.
 fn viewed(kind: &StageKind) -> bool { matches!(kind, StageKind::Build | StageKind::Review(_) | StageKind::Check | StageKind::Run) }
+
+/// Keep `held` under the engine's `root` as what a view shows at `path`. One that says so already is left, as other views
+/// show it; the step's `name` keeps two that write it at once apart.
+fn keep_copy(root: &Path, name: &str, path: &Path, held: &[u8]) -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    let folder = root.join(COPIES);
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder)?;
+    let copy = folder.join(&digest(&("view-copy/v1", path))[4..20]);
+    if !std::fs::read(&copy).is_ok_and(|kept| kept == held) {
+        let new = copy.with_extension(name);
+        fresh(&new, held, 0o400)?;
+        std::fs::rename(&new, &copy)?;
+    }
+    Ok(copy)
+}
 
 /// Write `path` anew: never through what is there.
 fn fresh(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {

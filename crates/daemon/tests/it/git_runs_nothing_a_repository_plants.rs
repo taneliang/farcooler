@@ -44,6 +44,8 @@ fn run(dir: &Path, args: &[&str]) -> String {
         // one: a CI runner has no global user.name, so any commit the setup
         // makes elsewhere (a superproject, a moved submodule) would refuse.
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        // Nor may a developer's own config have it signed, with a key the test may not reach.
+        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
         .args(args)
         .output()
         .unwrap_or_else(|e| panic!("git {args:?}: {e}"));

@@ -1022,6 +1022,108 @@ async fn a_shared_folder_its_test_could_not_remove_goes_with_the_view() {
     }
 }
 
+/// The cleanup runs in the daemon, where nothing is read-only. While a view is up, another step can put a link in place of a
+/// folder it made: to one that holds an empty folder by the same name, which keeps every step from giving systemd a unit.
+#[tokio::test]
+async fn the_cleanup_removes_nothing_a_link_leads_to_and_no_folder_kept_from_steps() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let mut agent = environment(&home);
+    let made = |folder: &Path| {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let (units, note) = (home.join(".local/share/systemd"), home.join(".local/share/note"));
+    made(&units);
+    std::fs::write(&note, "").unwrap();
+    std::fs::set_permissions(&note, std::fs::Permissions::from_mode(0o444)).unwrap();
+    // Its last name is a protected folder's, or an empty file's of the owner's.
+    let steps = home.join(".cache/fct/planted");
+    made(&steps.join("systemd"));
+    let _listeners = ["systemd/s", "note"].map(|name| std::os::unix::net::UnixListener::bind(steps.join(name)).unwrap());
+    // And one where the owner's own program listens in a protected folder, which the owner then makes again.
+    let autostart = home.join(".config/autostart");
+    made(&autostart);
+    let _owners = std::os::unix::net::UnixListener::bind(autostart.join("s")).unwrap();
+    let view = runtime.agent_view(Step { id: "planted", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+    for folder in [steps.join("systemd"), autostart.clone()] { assert!(view.passing.iter().any(|p| p.path == folder) == (folder != autostart), "{:?}", view.passing); }
+    assert!(view.sockets.contains(&steps.join("note")), "{:?}", view.sockets);
+    std::fs::remove_dir_all(&steps).unwrap();
+    std::os::unix::fs::symlink(home.join(".local/share"), &steps).unwrap();
+    std::fs::remove_dir_all(&autostart).unwrap();
+    made(&autostart);
+    drop(view);
+    assert!(units.is_dir(), "a folder systemd starts units from was removed through a link");
+    assert!(note.exists(), "a file was removed through a link");
+    assert!(autostart.is_dir(), "a folder every view keeps read-only was removed");
+}
+
+/// In a view root's files are no one's, and `ssh` stops at one its config includes. The owner's git config has each commit
+/// signed, with a key that is out of sight, also for a test that clears git's variables. Neither may fail a check.
+#[tokio::test]
+async fn ssh_reads_its_config_in_a_view_and_a_commit_needs_no_variable_to_go_unsigned() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let owner = environment(&home);
+    let mut agent = owner.clone();
+    let view = runtime.agent_view(Step { id: "own", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+    let ssh = sh("ssh -G localhost 2>&1 >/dev/null");
+    if run(&ssh, &tree, &owner).status.success() {
+        let inside = run(&view.wrap(&ssh), &tree, &agent);
+        assert!(inside.status.success(), "{}", said(&inside));
+    }
+    for path in included_by_ssh(Path::new(SSH_CONFIG)) {
+        let inside = run(&view.wrap(&sh(&format!("cat '{0}' && ! (: >> '{0}') 2>/dev/null", path.display()))), &tree, &agent);
+        assert!(inside.status.success() && inside.stdout == std::fs::read(&path).unwrap(), "{}: {}", path.display(), said(&inside));
+    }
+    let commit = "for key in $(env | sed -n 's/^\\(GIT_[A-Z0-9_]*\\)=.*/\\1/p'); do unset $key; done; git commit -q --allow-empty -m plain && git tag -a -m x plain && git log -1 --format=%s%G?; git config user.name";
+    assert_eq!(said(&run(&view.wrap(&sh(commit)), &tree, &agent)), "plainN\nt\n");
+    let changed = run(&view.wrap(&sh("echo x >> ~/.gitconfig")), &tree, &agent);
+    assert!(!changed.status.success() && std::fs::read_to_string(home.join(".gitconfig")).unwrap().ends_with("gpgsign = true\n"));
+}
+
+/// A link where the owner's git config is could be a step's own. The engine reads what a step can't, and must copy nothing
+/// from where a login is, at whichever path the link names it. Nor may such a link keep the next step from starting.
+#[tokio::test]
+async fn a_git_config_that_leads_to_a_login_is_never_copied_and_stops_no_step() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let login = home.join(".config/gh/hosts.yml");
+    let paths = crate::view_check::everywhere(&login).unwrap();
+    if paths.len() < 2 { eprintln!("this disk is mounted once, so only one path is tried"); }
+    for path in paths {
+        std::fs::remove_file(home.join(".gitconfig")).unwrap();
+        std::os::unix::fs::symlink(&path, home.join(".gitconfig")).unwrap();
+        let mut agent = environment(&home);
+        let view = runtime.agent_view(Step { id: "led", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+        let read = said(&run(&view.wrap(&sh(&format!("echo it ran; cat ~/.gitconfig '{}'; cat '{}'/*", path.display(), runtime.root.join(COPIES).display()))), &tree, &agent));
+        assert!(read.starts_with("it ran\n") && !read.contains(LOGIN), "{}: {}", path.display(), read.lines().next().unwrap_or_default());
+    }
+    // Nor through a folder that became a link once the path was looked up.
+    std::os::unix::fs::symlink(".config/gh", home.join("led")).unwrap();
+    assert!(read_there(&login).is_some() && read_there(&home.join("led/hosts.yml")).is_none());
+}
+
+#[test]
+fn every_file_ssh_includes_is_found() {
+    let base = std::fs::canonicalize(farcooler_core::scratch::dir("ssh-includes")).unwrap();
+    std::fs::create_dir(base.join("d")).unwrap();
+    std::fs::write(base.join("ssh_config"), format!("Host *\n  include d/*.conf \"{}/more\"\n#Include unused\nIncludes unused\n", base.display())).unwrap();
+    std::fs::write(base.join("more"), "Include=ssh_config\nInclude d/last\n").unwrap();
+    for name in ["d/a.conf", "d/b.conf", "d/not", "d/last", "unused"] { std::fs::write(base.join(name), "User x\n").unwrap(); }
+    let found: Vec<String> = included_by_ssh(&base.join("ssh_config")).iter().map(|path| path.strip_prefix(&base).unwrap().display().to_string()).collect();
+    assert_eq!(found, ["d/a.conf", "d/b.conf", "d/last", "more", "ssh_config"]);
+}
+
 /// `bwrap` fails where a folder it is mounting is removed at that moment. The command is started again, and runs once.
 #[tokio::test]
 async fn a_view_bwrap_could_not_make_is_made_again() {
@@ -1177,7 +1279,7 @@ async fn live_command_in_a_view() {
 
 #[test]
 fn a_place_in_a_hidden_folder_is_mounted_after_it() {
-    let args = arguments(&in_order(vec![("/r/views/s".into(), Sees::Writable), ("/r/views".into(), Sees::Empty), ("/r".into(), Sees::ReadOnly)]), Path::new("/r/e"));
+    let args = arguments(&in_order(vec![("/r/views/s".into(), Sees::Writable), ("/r/views".into(), Sees::Empty), ("/r".into(), Sees::ReadOnly)]), Path::new("/r/e"), &BTreeMap::new());
     let at = |flag: &str, path: &str| args.windows(2).position(|w| w == [flag, path]).unwrap();
     assert!(at("--ro-bind", "/r") < at("--tmpfs", "/r/views") && at("--tmpfs", "/r/views") < at("--bind", "/r/views/s"));
 }
