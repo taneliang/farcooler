@@ -221,7 +221,7 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-need-answers { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .g-need-answers a.ui-button { text-decoration: none; }
 /* An answer is a full-size button that says all of its words. */
-.g-need-answers .ui-button { height: auto; min-height: var(--row-h-list); padding: var(--sp-1) var(--sp-4); border-radius: var(--r-lg); font-weight: var(--w-strong); white-space: normal; }
+.g-need-answers .ui-button { box-sizing: border-box; height: auto; min-height: var(--row-h-list); padding: var(--sp-1) var(--sp-4); border-radius: var(--r-lg); font-weight: var(--w-strong); white-space: normal; }
 .g-need-answers .ui-button-label { overflow-wrap: anywhere; }
 .g-need-reply { display: grid; gap: var(--sp-2); }
 .g-need-reply textarea { box-sizing: border-box; width: 100%; max-width: var(--measure); min-height: calc(2 * var(--row-h-list)); padding: var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: inherit; resize: vertical; }

@@ -19,7 +19,7 @@
 // - a draft's Approve is the primary and sends its approve answer;
 // - a pull request to review links GitHub as its primary, by click, 1 or
 //   Enter, in a new tab with no opener; a review thread links it after its
-//   answers;
+//   answers, and the link is as tall as they are;
 // - the list has the keyboard whenever it shows, with no click or Tab: on load,
 //   by G I, the sidebar or the palette, and when an item arrives after the last
 //   one was answered; but not while someone writes or the palette is open;
@@ -294,6 +294,20 @@ await test('a review thread keeps its answers, and its link to GitHub comes afte
   assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket t5'], 'Enter still opens its ticket')
   assert.deepEqual(await writes(page), [])
 })
+
+// The link is an <a> among <button>s, whose padding the browser counts differently. Heights, not only equal ones: a tall link stretches its line.
+for (const [what, id, item, count] of [['a review thread', 'pr-thread:t5', prThread, 3], ['a pull request', 'pr-review:a', pullRequest, 1]]) {
+  for (const [width, colorScheme] of [390, 768, 1024, 1280].flatMap(w => [[w, 'light'], [w, 'dark']])) {
+    await test(`at ${width}, ${colorScheme}, ${what}'s View on GitHub is as tall as every other answer`, async page => {
+      await page.evaluate(([id, item]) => window.__frame.addNeed(id, -1, item), [id, item])
+      await page.locator(`.g-need[data-need="${id}"] .g-need-line`).click()
+      assert.equal(await openId(page), id)
+      const heights = await page.$$eval('.g-need[data-open] .g-need-answers .ui-button', b => b.map(x => x.getBoundingClientRect().height))
+      assert.deepEqual(heights, Array(count).fill(width < 1000 ? 44 : 36))
+      if (out) await page.screenshot({ path: join(out, `link-${id.replace(':', '-')}-${width}-${colorScheme}.png`) })
+    }, { width, colorScheme })
+  }
+}
 
 await test('ages move on while the screen stays open, on one right edge', async page => {
   const age = id => page.locator(`.g-need[data-need="${id}"] .g-age`).innerText()
