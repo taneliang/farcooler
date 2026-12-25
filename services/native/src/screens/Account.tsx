@@ -1,6 +1,6 @@
 /// The account, its passkey and its runners (ov-2022): sign in, one touch of
 /// the passkey for the runners it vouches for, then a runner to connect to.
-/// Signing out deletes this phone's keys. Notifications are turned on here
+/// Signing out deletes this phone's keys, and has the runner in use let go of its own. Notifications are turned on here
 /// (ov-2075): iOS asks once, so it asks on a press. What went wrong on this phone
 /// is listed here, with what the runner was sent (ov-2103). A runner whose
 /// notifications can't say what they are about has why, and the button that
@@ -70,7 +70,7 @@ export function Account({ current, source, onRenew, onRunner, onSignOut }: Renew
         {!!runners!.length && (notices === 'ask' || notices === 'failed') && button('account-notices-on', notices === 'ask' ? 'Turn On Notifications' : 'Try Again', run(turnOn))}
         {!!runners!.length && notices === 'denied' && button('account-notices-settings', 'Open Settings', run(() => Linking.openSettings()))}
         {notices === 'on' && <Wordless phone={phone} current={current} source={source} onRenew={onRenew} />}
-        {button('account-sign-out', 'Sign Out', run(async () => { onSignOut(); await signOut(leaveNotices()) }))}
+        {button('account-sign-out', 'Sign Out', run(async () => { await source?.leave?.(); onSignOut(); await signOut(leaveNotices()) }))}
       </>}
       {said !== null && <Text testID="account-said" style={[t.type.body, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
       <View style={styles.busy}>{busy && <ActivityIndicator />}</View>

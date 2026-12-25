@@ -79,9 +79,9 @@ export const saysOffer = (runner: string, ms: number, notices: boolean): string 
   `${saysEnds(runner, ms, notices)} Your passkey renews it for seven days.`
 
 const WORDLESS: Record<Lacks, string> = {
-  old: 'this phone’s key for it is from before the app could show that. Your passkey renews the key for seven days, and new notifications then name what they’re about.',
+  old: 'this phone’s key for it is from before the app could show that. Your passkey renews the key, and new notifications then name what they’re about.',
   without: 'that couldn’t be set up when this phone’s key for it was made. Update the runner, then renew the key with your passkey.',
-  none: 'this phone has no current key for it. Your passkey makes one that lasts seven days.',
+  none: 'this phone has no current key for it. Your passkey makes one.',
 }
 /// Why notifications from `runner` keep the relay's fixed words on this phone (ov-2160). `ends`: how long this phone's key for it
 /// has left, when that is a reason to renew it too.

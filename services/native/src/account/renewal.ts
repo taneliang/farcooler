@@ -1,6 +1,8 @@
 /// When a key is offered for renewal, and when the phone reminds (ov-2115).
 ///
-/// A runner takes a phone's key for seven days and seals notices to it for as
+/// A runner that knows the key is in this phone's hardware keeps it until it is
+/// revoked (ov-2167), and then none of this is about it but the last point.
+/// Any other takes a phone's key for seven days and seals notices to it for as
 /// long, by its own clock (crates/fence `SESSION_KEY_LIFE_SECS`). Nothing here
 /// extends one: renewing is the passkey enrolling the next (runner/remote.ts).
 ///
@@ -16,7 +18,7 @@
 ///
 /// No React Native here: the Node tests run this.
 
-import type { Phone, Runner, SessionRecord } from './phone'
+import { LASTS, type Phone, type Runner, type SessionRecord } from './phone'
 import { saysReminder } from './words'
 
 const DAY = 86_400_000
@@ -86,6 +88,6 @@ export interface Reminder {
 
 export const REMINDER = 'fc.key-ends:'
 
-/// One for each key held whose notices this phone reads.
+/// One for each key held that ends, and whose notices this phone reads.
 export const remindersOf = (held: Held): Reminder[] =>
-  held.filter(({ key }) => key.notices).map(({ runner, key }) => ({ id: REMINDER + key.fingerprint, at: key.expiresAt - REMIND_MS, ...saysReminder(runner.label) }))
+  held.filter(({ key }) => key.notices && key.expiresAt !== LASTS).map(({ runner, key }) => ({ id: REMINDER + key.fingerprint, at: key.expiresAt - REMIND_MS, ...saysReminder(runner.label) }))

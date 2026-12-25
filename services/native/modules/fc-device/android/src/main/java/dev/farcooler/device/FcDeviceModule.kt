@@ -50,15 +50,16 @@ class FcDeviceModule : Module() {
     // What a DOM component's web view sits in (ov-2046).
     View(PageFrame::class) {}
 
-    Function("sessionKey") { alias: String ->
+    /// `account`: whose key it will be, for the phone's id its certificate is made with (PhoneKeys.kt).
+    Function("sessionKey") { alias: String, account: String? ->
       val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
       val made = !store.containsAlias(alias)
       if (made) {
         try {
-          generate(alias, strongBox = true)
+          generate(alias, account, strongBox = true)
         } catch (e: Exception) {
           // No StrongBox on this device (StrongBoxUnavailableException, API 28+): the TEE, or software.
-          generate(alias, strongBox = false)
+          generate(alias, account, strongBox = false)
         }
       }
       val entry = store.getEntry(alias, null) as KeyStore.PrivateKeyEntry
@@ -77,6 +78,14 @@ class FcDeviceModule : Module() {
         "root" to ((chain.lastOrNull() as? X509Certificate)?.subjectX500Principal?.name ?: ""),
         "made" to made,
       )
+    }
+
+    /// What shows a runner that the key named `alias` is in this phone's secure hardware (ov-2167): the certificates the
+    /// Keystore made with it. `account` is in them already, from when the key was made.
+    AsyncFunction("provePhoneKey") { alias: String, account: String ->
+      val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      val chain = store.getCertificateChain(alias) ?: throw CodedException("ERR_NO_KEY", "No session key named $alias", null)
+      PhoneKeys.proof(chain)
     }
 
     /// The session key's signature over raw bytes (base64 in, base64 DER
@@ -171,12 +180,14 @@ class FcDeviceModule : Module() {
     }
   }
 
-  private fun generate(alias: String, strongBox: Boolean) {
+  private fun generate(alias: String, account: String?, strongBox: Boolean) {
+    val context = appContext.reactContext
+    val challenge = if (account != null && context != null) PhoneKeys.challenge(context, account) else alias.toByteArray(Charsets.UTF_8)
     val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
       .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
       .setDigests(KeyProperties.DIGEST_SHA256)
-      // Asks for a key attestation chain, which says where the key was made.
-      .setAttestationChallenge(alias.toByteArray(Charsets.UTF_8))
+      // Asks for a key attestation chain, which says where the key was made, and with an account which phone's it is.
+      .setAttestationChallenge(challenge)
       .apply {
         if (Build.VERSION.SDK_INT >= 28) {
           setIsStrongBoxBacked(strongBox)

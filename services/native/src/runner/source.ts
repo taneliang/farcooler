@@ -44,6 +44,8 @@ export interface RunnerSource {
   again?(): void
   /// Renew this phone's key for the runner, now that the person asked (remote.ts). Rejects with the word for why it couldn't.
   renew?(): Promise<void>
+  /// Signing out: the runner lets go of this phone's key for it (remote.ts). Never rejects.
+  leave?(): Promise<void>
   dispose(): void
 }
 

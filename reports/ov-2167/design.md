@@ -110,7 +110,7 @@ in 36,500 days" and not "in less than a minute", and an old app doesn't throw th
 |---|---|
 | Revoke in Devices, or `farcooler client revoke-key` | The line goes and its connections close, on every runner connected now. The sheet names the ones that weren't |
 | Remove the device | Every key under it goes, as today |
-| Sign out of the app | The key is deleted from the Secure Enclave or Keystore first. Then the runner in use is asked to take the line out. On other runners the line stays with no key behind it, until revoked or replaced |
+| Sign out of the app | The runner in use is asked to take the line out, for three seconds at most. Then the key is deleted from the Secure Enclave or Keystore. On other runners the line stays with no key behind it, until revoked or replaced |
 
 ## What the owner is told
 

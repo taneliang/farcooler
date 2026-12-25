@@ -23,6 +23,9 @@
 /// takes the old one's place. The old key's notice key stays to that key's own
 /// end and no longer: a notice sealed to it may still be on its way.
 ///
+/// **A key a runner knows is in this phone's hardware (ov-2167)** has no end
+/// there, and `LASTS` here: until it is revoked, refused or signed out.
+///
 /// No React Native imports: the Node tests run this over fakes.
 
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -43,13 +46,22 @@ export interface Runner {
   host_key: string
 }
 
+/// The end of a key that has none (ov-2167): a time no clock reaches, so an older app put back reads it as a key it may use.
+export const LASTS = Number.MAX_SAFE_INTEGER
+/// A runner that wouldn't keep the key, or a phone that couldn't prove it, isn't asked again sooner than this.
+const PROVE_AGAIN_MS = 6 * 3_600_000
+/// What was sealed to a lasting key before it was renewed opens for as long as any other key would have.
+const IN_TRANSIT_MS = 7 * 86_400_000
+
 /// A session key a runner enrolled, as this phone notes it. The key itself is the device module's, by `alias`.
 export interface SessionRecord {
   alias: string
   line: string
   fingerprint: string
-  /// Milliseconds since the epoch, by the runner.
+  /// Milliseconds since the epoch, by the runner; `LASTS` for a key it keeps until it is revoked.
   expiresAt: number
+  /// When this phone last tried to show the runner that its hardware holds the key.
+  proving?: number
   /// The runner seals notices to it: this phone has a notice key by its fingerprint. False: the runner or this phone
   /// couldn't when it was enrolled. Absent on one from before the app wrote it (ov-2160): nothing is sealed to that either.
   notices?: boolean
@@ -320,10 +332,32 @@ export class Phone {
     if (old && old.alias !== record.alias) {
       this.forgetKey(old.alias)
       if (old.before) this.forgetNoticeKey(old.before.fingerprint)
-      if (old.notices && record.notices) kept = { ...record, before: { fingerprint: old.fingerprint, expiresAt: old.expiresAt } }
+      if (old.notices && record.notices) kept = { ...record, before: { fingerprint: old.fingerprint, expiresAt: Math.min(old.expiresAt, this.deps.now() + IN_TRANSIT_MS) } }
       else this.forgetNoticeKey(old.fingerprint)
     }
     this.keepRecords({ ...records, [runner]: kept })
+    this.changed()
+  }
+
+  /// Whether to show `runner` now that its key `fingerprint` is in this phone's hardware: it ends, and the last try, which this
+  /// notes the next of, was long enough ago.
+  proves(runner: string, fingerprint: string): boolean {
+    const records = this.records()
+    const key = records[runner]
+    const now = this.deps.now()
+    if (!key || key.fingerprint !== fingerprint || key.expiresAt === LASTS) return false
+    if (key.proving !== undefined && now >= key.proving && now - key.proving < PROVE_AGAIN_MS) return false
+    this.keepRecords({ ...records, [runner]: { ...key, proving: now } })
+    return true
+  }
+
+  /// `runner` keeps its key `fingerprint` until it is revoked.
+  lasts(runner: string, fingerprint: string): void {
+    const records = this.records()
+    const key = records[runner]
+    if (key?.fingerprint !== fingerprint) return
+    const { proving: _, ...record } = key
+    this.keepRecords({ ...records, [runner]: { ...record, expiresAt: LASTS } })
     this.changed()
   }
 

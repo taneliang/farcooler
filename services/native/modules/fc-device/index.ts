@@ -24,12 +24,17 @@ interface Native {
   readonly simulator?: boolean
   /// Finds the key or makes it. Throws ERR_NO_SECURE_KEY where only software could
   /// hold it, except in a test build (Android) and on the Simulator.
-  sessionKey(alias: string): SessionKey
+  /// `account`: whose, for the challenge an Android key is certified with (ov-2167).
+  sessionKey(alias: string, account?: string): SessionKey
   /// An ECDSA P-256 SHA-256 signature over raw bytes, base64 in, base64 DER
   /// out: what an SSH login signs (ov-1965). Throws while the device is locked.
   signBytes(alias: string, data: string): string
   /// Deletes the session key; whether there was one.
   forgetSessionKey(alias: string): boolean
+  /// What shows a runner that the key named `alias` is in this phone's secure hardware, and which phone this is to
+  /// `account`'s runners (ov-2167), as `{platform, proof: [base64], phone: base64}` in JSON. It takes a name, never a
+  /// key or bytes to vouch for. An iPhone asks Apple, so it needs the network; Android has it from when it made the key.
+  provePhoneKey?(alias: string, account: string): Promise<string>
   /// On an iPhone, the keys its notification extension opens notices with
   /// (ios/NoticeKeys.swift). Android has none yet.
   makeNoticeKey?(fingerprint: string, runner: string): string

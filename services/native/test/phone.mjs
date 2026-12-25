@@ -70,6 +70,14 @@ export function phone({ cert = CERT, verifies = true, refuse } = {}) {
       return sign('sha256', Buffer.from(data, 'base64'), key.privateKey).toString('base64')
     },
     forgetSessionKey: alias => keys.delete(alias),
+    /// What it was asked to prove, and what stops it (ov-2167). The proof itself is the platforms', and unread by the app.
+    proving: { asked: [], refuse: null },
+    async provePhoneKey(alias, account) {
+      this.proving.asked.push([alias, account])
+      if (!keys.has(alias)) throw new Error(`No session key named ${alias}`)
+      if (this.proving.refuse) throw new Error(this.proving.refuse)
+      return JSON.stringify({ platform: 'android', proof: [Buffer.from(alias).toString('base64')] })
+    },
   }
 }
 

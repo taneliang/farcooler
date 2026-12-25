@@ -15,13 +15,14 @@
 /// session in the hidden component, the others are its `PushLink`'s calls. A
 /// runner somewhere else (ov-2022, runner/remote.ts) is dialed in two:
 /// `tunnelOpen` makes the WebRTC connection and `linkLogin` signs in over it.
-/// `linkEnroll` then enrolls the phone's session key. `linkPiece` and `linkSend`
+/// `linkEnroll` then enrolls the phone's session key, `linkKeep` has it last
+/// (ov-2167) and `linkForget` takes it off. `linkPiece` and `linkSend`
 /// are a message with files (ov-2112, runner/uploads.ts). `page*` are what a
 /// ticket's embedded pages ask the runner (ov-2072, runner/pages.ts).
 /// `linkCrash` sends one of the phone's own crash reports (ov-2103, faults/send.ts).
 export const CORE_CALLS = [
   'glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'glacierLandings', 'glacierLandingsWords', 'glacierPlan', 'glacierPlanWords', 'glacierTicketWords', 'terminalRules',
-  'linkDial', 'linkRead', 'linkFollow', 'linkOlder', 'linkWrite', 'linkPiece', 'linkSend', 'linkRepairs', 'linkRepair', 'linkClose', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll', 'linkCrash',
+  'linkDial', 'linkRead', 'linkFollow', 'linkOlder', 'linkWrite', 'linkPiece', 'linkSend', 'linkRepairs', 'linkRepair', 'linkClose', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll', 'linkKeep', 'linkForget', 'linkCrash',
   'pageTerminals', 'pageAttach', 'pageWrite', 'pageResize', 'pageDetach', 'pageWriter', 'pageLeave', 'pageReview', 'pageApprove',
 ] as const
 export type CoreCall = (typeof CORE_CALLS)[number]
@@ -31,7 +32,7 @@ export type CoreCall = (typeof CORE_CALLS)[number]
 /// (webauthn.ts); a follow is held by the runner while nothing changes
 /// (glacier-link.ts's FOLLOW_WAIT_MS, 20 s). A message with files uploads up to
 /// 100 MB first, on a phone's network; a lost connection still refuses it at once.
-const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, tunnelOpen: 60_000, linkLogin: 150_000, linkEnroll: 30_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000, linkSend: 600_000, linkRepairs: 30_000, linkRepair: 30_000, linkCrash: 30_000, pageReview: 60_000, pageApprove: 60_000 }
+const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, tunnelOpen: 60_000, linkLogin: 150_000, linkEnroll: 30_000, linkKeep: 30_000, linkForget: 30_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000, linkSend: 600_000, linkRepairs: 30_000, linkRepair: 30_000, linkCrash: 30_000, pageReview: 60_000, pageApprove: 60_000 }
 
 /// What the hidden component answers: the function's JSON text, or why it
 /// couldn't, and how long the wasm took in the WebView (ms).

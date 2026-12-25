@@ -36,7 +36,8 @@ public class FcDeviceModule: Module {
       #endif
     }
 
-    Function("sessionKey") { (alias: String) -> [String: Any] in
+    /// `account` is Android's to use: its key's own certificate names the phone.
+    Function("sessionKey") { (alias: String, account: String?) -> [String: Any] in
       if SecureEnclave.isAvailable {
         let (key, made) = try enclaveKey(alias)
         return ["publicKey": key.publicKey.derRepresentation.base64EncodedString(), "securityLevel": "secure-enclave", "hardware": true, "made": made]
@@ -66,12 +67,22 @@ public class FcDeviceModule: Module {
       throw DeviceException("No session key named \(alias)")
     }
 
+    /// What shows a runner that the key named `alias` is in this Secure
+    /// Enclave (PhoneKeys.swift, ov-2167). Only a name is taken: a key or a hash
+    /// from JavaScript would have Apple vouch for one kept anywhere.
+    AsyncFunction("provePhoneKey") { (alias: String, account: String) async throws -> String in
+      guard let blob = UserDefaults.standard.data(forKey: enclaveName(alias)) else { throw DeviceException("No enclave key named \(alias)") }
+      let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob)
+      return try await PhoneKeys.prove(key, named: alias, account: account)
+    }
+
     /// Deletes the session key: the runner refused it, or the person signed out.
     Function("forgetSessionKey") { (alias: String) -> Bool in
       let defaults = UserDefaults.standard
       let names = [enclaveName(alias), softwareName(alias)]
       let had = names.contains { defaults.data(forKey: $0) != nil }
       names.forEach(defaults.removeObject(forKey:))
+      PhoneKeys.forget(alias)
       return had
     }
 

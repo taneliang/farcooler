@@ -29,6 +29,11 @@
 ///   (ov-2160), and no other: the runner takes one only under the passkey's own
 ///   signature, since a page with a connection of the session key's could name a
 ///   key of its own and go on reading what is sealed to it (crates/daemon `step_up`).
+/// - **A key that lasts** (ov-2167). Once a key is enrolled, and on each
+///   connection by one that still ends, the phone's own module says what shows
+///   that its hardware holds the key, and the runner then keeps it until it is
+///   revoked. Nobody is asked anything, and nothing waits for it: a key it
+///   fails for ends in its seven days, and is renewed as before.
 /// - **Needs you, as it is read,** goes to the notifications still showing
 ///   (notices/shown.ts), which come down once what they name is handled.
 ///
@@ -75,6 +80,8 @@ interface LoggedIn extends Dialed {
   takesSessionKeys: boolean
   /// Whether it seals notices to a key enrolled beside one.
   takesNoticeKeys: boolean
+  /// Whether it keeps a phone's key until it is revoked. Absent from a page older than this.
+  takesPhoneKeys?: boolean
 }
 
 /// A key made for the runner to enroll next, or why this phone has none.
@@ -123,7 +130,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
   const makeNext = (runner: Runner): Next => {
     const alias = phone.nextAlias(runner.id)
     try {
-      const { line } = sessionKey(deps.device, alias)
+      const { line } = sessionKey(deps.device, alias, phone.account.id)
       phone.prepare(alias, line)
       return { alias, line }
     } catch (error) {
@@ -178,6 +185,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       if (!renews) {
         if (next && held.signed.passkey && out.takesSessionKeys) void enroll(runner, out, next, had?.fingerprint ?? '')
         else drop(next)
+        if (had && held.signed.session && !held.signed.passkey) void prove(runner, out, had)
       }
       return { ...out, next }
     } catch (e) {
@@ -192,8 +200,24 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     }
   }
 
+  /// Have the runner keep `key` until it is revoked, if it does that and this phone can show where the key is. Never rejects.
+  const prove = async (runner: Runner, { link, takesPhoneKeys }: LoggedIn, key: { alias: string; fingerprint: string }): Promise<void> => {
+    const { device } = deps
+    if (!takesPhoneKeys || !device.provePhoneKey) return
+    try {
+      if (!phone.proves(runner.id, key.fingerprint)) return
+      const proof = await device.provePhoneKey(key.alias, phone.account.id)
+      await core.call('linkKeep', JSON.stringify({ link, fingerprint: key.fingerprint, proof }))
+      phone.lasts(runner.id, key.fingerprint)
+      deps.log?.('runner: phone key', { ok: true })
+    } catch (e) {
+      deps.log?.('runner: phone key', { ok: false, text: String((e as Error).message ?? e) })
+    }
+  }
+
   /// `next` over `link`, which the passkey just signed in for it, in place of the one before.
-  const enroll = async (runner: Runner, { link, takesNoticeKeys }: LoggedIn, next: Next, replaces: string): Promise<void> => {
+  const enroll = async (runner: Runner, out: LoggedIn, next: Next, replaces: string): Promise<void> => {
+    const { link, takesNoticeKeys } = out
     if (overtaken(next)) return
     // A new key each time: the last one's place goes to this one.
     const { alias } = next
@@ -215,6 +239,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       // The runner names what it seals by the fingerprint it answered: another than the key's is one this phone can't look up.
       phone.keepSession(runner.id, { alias, line, fingerprint, expiresAt, notices: !!notifyKey && fingerprint === named })
       deps.log?.('runner: session key', { ok: true, expiresAt })
+      void prove(runner, out, { alias, fingerprint })
     } catch (e) {
       keyless(e)
       undo()
@@ -223,7 +248,8 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
   }
 
   /// `next` over `link`, beside the one this phone has until the runner has put it in that one's place.
-  const renewKey = async (runner: Runner, { link, takesNoticeKeys }: LoggedIn, next: Next): Promise<void> => {
+  const renewKey = async (runner: Runner, out: LoggedIn, next: Next): Promise<void> => {
+    const { link, takesNoticeKeys } = out
     const { alias } = next
     let named = ''
     try {
@@ -244,6 +270,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       if (overtaken(next)) throw new Error('closed')
       phone.keepSession(runner.id, { alias, line, fingerprint, expiresAt, notices: !!notifyKey && fingerprint === named })
       deps.log?.('runner: session key', { ok: true, expiresAt, renewed: true })
+      void prove(runner, out, { alias, fingerprint })
     } catch (e) {
       keyless(e)
       drop(next)
@@ -303,11 +330,13 @@ const STOPS = new Set([
 
 /// How long a renewal waits for the relay to hear of the new key.
 const TOLD_MS = 5000
+/// How long a sign-out waits for the runner to let go of this phone's key.
+const LEAVE_MS = 3000
 
 /// Glacier's push link to the account's runner `id`, starting now. `ask`: the
 /// person just chose it, so its first dial may show the passkey's sheet.
 /// `renews`: they chose to renew its key, so that dial takes the passkey for a new one.
-export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; notices?: NeedsRead; renews?: boolean }): RunnerSource & { again(): void; renew(): Promise<void> } {
+export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; notices?: NeedsRead; renews?: boolean }): RunnerSource & { again(): void; renew(): Promise<void>; leave(): Promise<void> } {
   const transport = new PushTransport({ after: deps.after })
   const { told } = deps
   // A relay that doesn't answer holds no renewal up: it is told again the next time anything is.
@@ -358,6 +387,14 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
       connection.again()
     },
     renew: () => renewing ??= renew().finally(() => { renewing = null }),
+    /// Signing out: a key that lasts would leave its line on the runner for good. Never rejects, and never waits long.
+    async leave() {
+      const { link } = connection
+      const key = deps.phone.session(id)
+      if (link === null || !key) return
+      const gone = deps.core.call('linkForget', JSON.stringify({ link, fingerprint: key.fingerprint })).then(() => {}, () => {})
+      await Promise.race([gone, new Promise<void>(done => { deps.after(done, LEAVE_MS) })])
+    },
     dispose() {
       connection.dispose()
       deps.host.events.delete(connection.hear)

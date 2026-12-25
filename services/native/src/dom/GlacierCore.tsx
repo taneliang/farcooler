@@ -236,7 +236,7 @@ function sessions(props: { current: Props }) {
         () => ({ conn, login: signed }),
       )
       tunnels.delete(tunnel)
-      return { link: id, workspaces, limits, takesSessionKeys: runner.takesSessionKeys, takesNoticeKeys: runner.takesNoticeKeys }
+      return { link: id, workspaces, limits, takesSessionKeys: runner.takesSessionKeys, takesNoticeKeys: runner.takesNoticeKeys, takesPhoneKeys: runner.takesPhoneKeys }
     },
     async linkEnroll(arg) {
       const { link, line, label, replaces, keyA, hostKey, notifyKey } = JSON.parse(arg) as Record<'line' | 'label' | 'replaces' | 'keyA' | 'hostKey' | 'notifyKey', string> & { link: number }
@@ -246,6 +246,21 @@ function sessions(props: { current: Props }) {
       const login = held.login
       held.login = null
       return JSON.parse(await held.runner.enrollSessionKey(line, label, replaces, keyA, hostKey, () => Promise.reject(new Error('declined')), login, notifyKey))
+    },
+    async linkKeep(arg) {
+      const { link, fingerprint, proof } = JSON.parse(arg) as { link: number; fingerprint: string; proof: string }
+      const held = links.get(link)
+      if (!held) throw new Error('closed')
+      return JSON.parse(await held.runner.keepSessionKey(fingerprint, proof))
+    },
+    async linkForget(arg) {
+      const { link, fingerprint } = JSON.parse(arg) as { link: number; fingerprint: string }
+      const held = links.get(link)
+      if (!held) throw new Error('closed')
+      const keys = JSON.parse(await held.runner.sessionKeys()) as { clientId: string; fingerprint: string }[]
+      const mine = keys.find(key => key.fingerprint === fingerprint)
+      if (mine) await held.runner.revokeSessionKey(mine.clientId, fingerprint)
+      return null
     },
     async linkRead(arg) {
       const { link, topic } = JSON.parse(arg) as { link: number; topic: Topic }

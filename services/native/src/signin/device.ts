@@ -14,8 +14,9 @@
 ///   apple-association.ts), and its assertions say `https://<app host>`, as
 ///   the host's page does.
 /// - **The session key** is made in the Keystore (StrongBox, else the TEE)
-///   or the Secure Enclave, never leaves it, and signs each reconnect for the
-///   seven days the runner gives it, with no prompt, while the phone is
+///   or the Secure Enclave, never leaves it, and signs each reconnect until it
+///   is revoked, once the runner has proof of where it is (ov-2167), or for the
+///   seven days a runner gives it without, with no prompt, while the phone is
 ///   unlocked. The passkey's verified signature enrolls it, as a browser's. A
 ///   phone that has only software to keep it in keeps none, and the passkey
 ///   signs in each time.
@@ -26,9 +27,13 @@ import { type Assertion, assertionOf, createRequest, fromB64, getRequest, madePa
 
 /// What this needs of modules/fc-device.
 export interface DeviceModule {
-  sessionKey(alias: string): { publicKey: string; securityLevel: string; hardware: boolean }
+  /// `account`: whose key it will be, which an Android phone puts in the key's own certificate as it makes it (ov-2167).
+  sessionKey(alias: string, account?: string): { publicKey: string; securityLevel: string; hardware: boolean }
   signBytes(alias: string, data: string): string
   forgetSessionKey(alias: string): boolean
+  /// What shows a runner that `alias`'s key is in this phone's hardware, and which phone this is to `account`'s runners
+  /// (ov-2167): JSON for fc-web's `keepSessionKey`, passed on unread. It takes a name and never a key. An iPhone asks Apple.
+  provePhoneKey?(alias: string, account: string): Promise<string>
   /// A key for the notices a runner seals beside the session key `fingerprint`: its public point, base64url. An iPhone's alone.
   makeNoticeKey?(fingerprint: string, runner: string): string
   forgetNoticeKey?(fingerprint: string): void
@@ -90,10 +95,10 @@ export function passkeyAssert(device: DeviceModule, rpId: string, id: Uint8Array
 /// The session key named `alias`: its line, where it lives, and
 /// fc-web's `sign(data)`, r then s. Throws `no_secure_key` on a phone that
 /// could keep it only in software (ov-2026, N-6).
-export function sessionKey(device: DeviceModule, alias: string) {
+export function sessionKey(device: DeviceModule, alias: string, account?: string) {
   let key: ReturnType<DeviceModule['sessionKey']>
   try {
-    key = device.sessionKey(alias)
+    key = account === undefined ? device.sessionKey(alias) : device.sessionKey(alias, account)
   } catch (e) {
     if ((e as { code?: unknown }).code === 'ERR_NO_SECURE_KEY') throw new Error('no_secure_key', { cause: e })
     throw e
