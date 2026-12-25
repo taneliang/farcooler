@@ -72,6 +72,16 @@ pub struct GitBytes {
     pub stderr: String,
 }
 
+/// Refuse `sha`, the argument called `what`, unless it is a full commit id. For one a caller sets: git reads a value that
+/// starts with a dash as an option, and some of those write files.
+pub(crate) fn full_commit(sha: &str, what: &'static str) -> Result<()> {
+    if matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit()) { Ok(()) } else { Err(DomainError::InvalidArgument { what }) }
+}
+/// The same for a value that may also name a branch or a tag: never empty, and never an option.
+pub(crate) fn a_revision(name: &str, what: &'static str) -> Result<()> {
+    if name.is_empty() || name.starts_with('-') || name.contains(char::is_control) { Err(DomainError::InvalidArgument { what }) } else { Ok(()) }
+}
+
 /// Run a git command inside `cwd`, bounded by [`GIT_TIMEOUT`].
 pub async fn git(cwd: &Path, args: &[&str]) -> Result<GitOutput> {
     let raw = git_bytes(cwd, args).await?;

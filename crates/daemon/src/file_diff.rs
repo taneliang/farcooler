@@ -18,7 +18,7 @@ use farcooler_core::{DomainError, Result};
 use farcooler_review::diff::{DiffError, FileDiff, Truncation, parse_unified_from};
 use serde::{Deserialize, Serialize};
 
-use crate::git::{git, git_bytes};
+use crate::git::{full_commit, git, git_bytes};
 
 /// git's hash of the empty tree. Diffing a root commit against it is how you
 /// see what the first commit added, since it has no parent to compare with.
@@ -64,7 +64,8 @@ pub enum Unsupported {
 
 /// Whether `sha` has more than one parent.
 pub async fn is_merge(repo: &Path, sha: &str) -> Result<bool> {
-    let r = git(repo, &["rev-list", "--parents", "-n", "1", sha]).await?;
+    full_commit(sha, "sha")?;
+    let r = git(repo, &["rev-list", "--parents", "-n", "1", "--end-of-options", sha]).await?;
     if !r.ok {
         return Err(DomainError::OperationFailed);
     }
@@ -76,9 +77,12 @@ pub async fn is_merge(repo: &Path, sha: &str) -> Result<bool> {
 async fn diff_args(repo: &Path, selector: &Selector) -> Result<(Vec<String>, bool)> {
     Ok(match selector {
         Selector::Range { base_commit } => {
+            full_commit(base_commit, "base_commit")?;
             (vec![base_commit.clone(), "HEAD".to_string()], false)
         }
         Selector::PinnedRange { base_commit, head_commit } => {
+            full_commit(base_commit, "base_commit")?;
+            full_commit(head_commit, "head_commit")?;
             (vec![base_commit.clone(), head_commit.clone()], false)
         }
         Selector::Commit { sha } => {
@@ -99,11 +103,20 @@ async fn diff_args(repo: &Path, selector: &Selector) -> Result<(Vec<String>, boo
     })
 }
 
+/// `rev_args` after the options in `args`. What names a commit can't be read as an option, whatever it says; `--cached`,
+/// which no caller sets, is one.
+fn push_revisions<'a>(args: &mut Vec<&'a str>, rev_args: &'a [String]) {
+    let (options, revisions): (Vec<&str>, Vec<&str>) = rev_args.iter().map(String::as_str).partition(|arg| *arg == "--cached");
+    args.extend(options);
+    args.push("--end-of-options");
+    args.extend(revisions);
+}
+
 /// Git detects renames after applying pathspecs, so find the pair on the
 /// unfiltered comparison before asking for patch text for the two endpoints.
 async fn rename_source(repo: &Path, rev_args: &[String], path: &str) -> Result<Option<String>> {
     let mut args = vec!["diff", "--name-status", "-z", "--find-renames", "--diff-filter=R"];
-    args.extend(rev_args.iter().map(String::as_str));
+    push_revisions(&mut args, rev_args);
     args.push("--");
     let raw = git_bytes(repo, &args).await?;
     if !raw.ok {
@@ -274,9 +287,6 @@ pub async fn file_diff(
         context_arg = format!("-U{}", context.min(50_000));
         args.push(&context_arg);
     }
-    for a in &rev_args {
-        args.push(a);
-    }
     let patch = if let Some(p) = untracked_patch {
         p
     } else {
@@ -289,6 +299,7 @@ pub async fn file_diff(
         } else {
             vec![format!(":(literal){path}")]
         };
+        push_revisions(&mut args, &rev_args);
         args.push("--");
         args.extend(pathspecs.iter().map(String::as_str));
         let raw = git_bytes(repo, &args).await?;
@@ -367,6 +378,10 @@ pub async fn file_diff(
 /// merely fail loudly — `apply_name_status_z` matches by path and ignores what
 /// it cannot find, so a mismatched range yields statuses that look plausible
 /// and describe a different diff. One binding, two uses, no second resolve.
+///
+/// `sha` comes from a caller, an engine step included, and git runs as the owner
+/// outside that step's view (ov-2140). So it is a full commit id or nothing is run:
+/// `--output=<file>` in its place would have git write that file.
 pub async fn commit_files(repo: &Path, sha: &str) -> Result<Vec<crate::change_set::FileChange>> {
     let merge = is_merge(repo, sha).await?;
     let parent = format!("{sha}^1");
@@ -375,9 +390,9 @@ pub async fn commit_files(repo: &Path, sha: &str) -> Result<Vec<crate::change_se
     let _ = merge;
 
     let raw =
-        git_bytes(repo, &["diff", "--numstat", "-z", "--find-renames", &left, sha]).await?;
+        git_bytes(repo, &["diff", "--numstat", "-z", "--find-renames", "--end-of-options", &left, sha]).await?;
     let names =
-        git_bytes(repo, &["diff", "--name-status", "-z", "--find-renames", &left, sha]).await?;
+        git_bytes(repo, &["diff", "--name-status", "-z", "--find-renames", "--end-of-options", &left, sha]).await?;
     if !raw.ok || !names.ok {
         return Err(DomainError::OperationFailed);
     }

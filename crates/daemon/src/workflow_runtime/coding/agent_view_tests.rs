@@ -891,6 +891,78 @@ async fn no_desktop_server_of_the_owners_answers_a_step() {
     assert_eq!(super::sockets(&table, &home, &[home.join(".cache")]).into_iter().collect::<Vec<_>>(), [sockets[2].clone()]);
 }
 
+/// Another step's test binds sockets in a folder of its own and removes it when it ends, at any moment of this step's start:
+/// before its view is made, while `bwrap` makes it, or once it is there. That stops no step (ov-2140). While such a folder
+/// is there it can't be renamed, and the socket in it answers no step.
+#[tokio::test]
+async fn a_socket_whose_folder_goes_away_stops_no_step() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let mut agent = environment(&home);
+    for (id, root) in [("fct", ".cache/fct/fcl-x"), ("any", ".local/share/some app")] {
+        let folder = home.join(root).join("t");
+        std::fs::create_dir_all(&folder).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(folder.join("s")).unwrap();
+        let step = || Step { id, tree: &tree, writable: vec![], receipt: None, review: None };
+        let view = runtime.agent_view(step(), &mut agent).await.unwrap().unwrap();
+        // This process is in no view, so its socket is hidden wherever it is.
+        let kept = run(&view.wrap_watched(&sh(&format!("[ ! -S '{0}/s' ] && ! mv '{0}' '{0}2'", folder.display()))), &tree, &agent);
+        assert!(kept.status.success() && view.unstarted().is_none(), "{id}: {}", said(&kept));
+        // What must be there still has to be: the home itself, say.
+        let plan: crate::review_shells::Plan = serde_json::from_slice(&std::fs::read(&view.args).unwrap()).unwrap();
+        assert!(plan.may_go.contains(&folder) && !plan.may_go.contains(&home) && !plan.may_go.contains(&home.join(".config")), "{:?}", plan.may_go);
+        std::fs::remove_dir_all(home.join(root)).unwrap();
+        let started = run(&view.wrap_watched(&sh("echo it ran")), &tree, &agent);
+        assert!(started.status.success() && view.unstarted().is_none(), "{id}: {:?} {}", view.unstarted(), said(&started));
+        assert!(!home.join(root).exists());
+        // Taken away between the opening and the mounts: a `bwrap` that first removes it, then goes on.
+        std::fs::create_dir_all(&folder).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(folder.join("s")).unwrap();
+        let mut view = runtime.agent_view(step(), &mut agent).await.unwrap().unwrap();
+        let late = dir.path().join("late-bwrap");
+        std::fs::write(&late, format!("#!/bin/sh\nrm -rf '{}'\nexec {} \"$@\"\n", home.join(root).display(), view.bwrap)).unwrap();
+        std::fs::set_permissions(&late, std::fs::Permissions::from_mode(0o755)).unwrap();
+        view.bwrap = Box::leak(late.to_str().unwrap().to_owned().into_boxed_str());
+        let started = run(&view.wrap_watched(&sh("echo it ran")), &tree, &agent);
+        assert!(started.status.success() && view.unstarted().is_none(), "{id}, late: {:?} {}", view.unstarted(), said(&started));
+        // One that became a link to a sign-in is no folder that went away.
+        let _ = std::fs::remove_dir_all(home.join(root));
+        std::fs::create_dir_all(&folder).unwrap();
+        let _listener = std::os::unix::net::UnixListener::bind(folder.join("s")).unwrap();
+        let view = runtime.agent_view(step(), &mut agent).await.unwrap().unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::os::unix::fs::symlink(home.join(".config/gh"), &folder).unwrap();
+        let refused = run(&view.wrap_watched(&sh("echo it ran")), &tree, &agent);
+        assert!(!said(&refused).contains("it ran") && matches!(view.unstarted(), Some(Unstarted::NoView(_))), "{id}: {}", said(&refused));
+        std::fs::remove_dir_all(home.join(root)).unwrap();
+    }
+}
+
+/// In the folder all test runs share, a socket of a step's own is left alone, and one of a program outside any view isn't.
+#[tokio::test]
+async fn a_steps_own_socket_is_left_out_of_the_next_steps_view() {
+    if !views_work().await { return; }
+    let base = farcooler_core::scratch::dir("shared-sockets");
+    let home = std::fs::canonicalize(&base).unwrap();
+    let shared = home.join(".cache/fct");
+    std::fs::create_dir_all(&shared).unwrap();
+    let _outside = std::os::unix::net::UnixListener::bind(shared.join("outside")).unwrap();
+    let listen = "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); print('up', flush=True); sys.stdin.read()";
+    let mut step = Process::new("bwrap").args(["--unshare-user", "--dev-bind", "/", "/", "--", "python3", "-c", listen]).arg(shared.join("steps"))
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    std::io::Read::read_exact(step.stdout.as_mut().unwrap(), &mut [0u8; 3]).unwrap();
+    let hidden = |shared: &[PathBuf]| servers_in(&home, &home.join("data"), shared).into_iter().filter(|(_, sees)| *sees == Sees::NoFile)
+        .map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned()).collect::<BTreeSet<_>>();
+    let (left_out, all) = (hidden(std::slice::from_ref(&shared)), hidden(&[]));
+    drop(step.stdin.take());
+    step.wait().unwrap();
+    assert_eq!(left_out, BTreeSet::from(["outside".to_owned()]));
+    assert_eq!(all, BTreeSet::from(["outside".to_owned(), "steps".to_owned()]));
+}
+
 /// Once a step has ended, the engine stops its VMs and containers with the `limactl` and `docker` the step's `PATH` finds
 /// first. A step can have put its own there.
 #[tokio::test]

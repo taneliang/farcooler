@@ -20,7 +20,8 @@
 //! Each of these holds at every path the place is seen at: a disk mounted twice shows it at two.
 //!
 //! Every folder on the way to a hidden one is a mount of its own, so none can be renamed to leave the next view hiding
-//! nothing.
+//! nothing. One that is there only for a socket someone's program made may be gone again by the time the view is made, as
+//! a test's temp folder is when the test ends. Then there is nothing left in it to hide, and the step starts without it.
 //!
 //! The view has a user namespace of its own, and that is what keeps the rest out: the kernel lets no process in it read
 //! `/proc/<pid>/environ`, `/proc/<pid>/root` or the memory of one outside it, and no mount can be undone from inside. It
@@ -227,8 +228,10 @@ pub(in crate::workflow_runtime) fn servers(agents: &[String]) -> Vec<(PathBuf, S
     }).collect();
     outermost(found.into_iter().collect())
 }
-/// Where more of them listen in `home`: the folders of [`DESKTOP`] that are there, and [`sockets`].
-fn servers_in(home: &Path, data: &Path) -> Vec<(PathBuf, Sees)> {
+/// Where more of them listen in `home`: the folders of [`DESKTOP`] that are there, and [`sockets`]. In `shared`, the folders
+/// that steps' builds and test runs share, a step's own sockets are left out: they come and go with it, and what listens
+/// on one is in a view itself.
+fn servers_in(home: &Path, data: &Path, shared: &[PathBuf]) -> Vec<(PathBuf, Sees)> {
     let folders = DESKTOP.iter().map(|path| home.join(path)).chain(moved(DESKTOP_MOVED, variable)).filter_map(|path| std::fs::canonicalize(path).ok())
         .filter(|path| path.is_dir() && path.parent().is_some() && !home.starts_with(path)).map(|path| (path, Sees::Empty));
     let table = std::fs::read_to_string("/proc/net/unix").unwrap_or_default();
@@ -236,7 +239,34 @@ fn servers_in(home: &Path, data: &Path) -> Vec<(PathBuf, Sees)> {
         // A temp folder's sockets come and go with the steps and tests that use it.
         .chain(Some(std::env::temp_dir()).filter(|temp| temp != Path::new("/tmp") && !home.starts_with(temp))) // tmp-exempt: compares the runner's own
         .filter_map(|path| std::fs::canonicalize(path).ok()).collect();
-    folders.chain(sockets(&table, home, &own).into_iter().map(|path| (path, Sees::NoFile))).collect()
+    let shared: Vec<PathBuf> = shared.iter().filter_map(|path| std::fs::canonicalize(path).ok()).collect();
+    let mut found = sockets(&table, home, &own);
+    let in_shared = |path: &PathBuf| shared.iter().any(|folder| path.starts_with(folder));
+    if found.iter().any(in_shared) {
+        let (steps, others) = held();
+        found.retain(|path| !in_shared(path) || !inodes(&table, path).all(|inode| steps.contains(inode) && !others.contains(inode)));
+    }
+    folders.chain(found.into_iter().map(|path| (path, Sees::NoFile))).collect()
+}
+/// The numbers of the sockets that `table` says are at `at`, however it spells that path.
+fn inodes<'a>(table: &'a str, at: &'a Path) -> impl Iterator<Item = &'a str> {
+    table.lines().filter_map(|line| line.find(" /").map(|split| (&line[..split], Path::new(&line[split + 1..]))))
+        .filter(move |(_, path)| *path == at || std::fs::canonicalize(path).is_ok_and(|real| real == at))
+        .filter_map(|(before, _)| before.split_whitespace().last())
+}
+/// The numbers of the sockets this user's processes hold open: those in a view, then the others. One whose process can't be
+/// read is in neither, so it is never taken for a step's own.
+fn held() -> (BTreeSet<String>, BTreeSet<String>) {
+    let uid = unsafe { libc::geteuid() };
+    let (mut steps, mut others) = (BTreeSet::new(), BTreeSet::new());
+    for process in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = process.file_name().to_str().and_then(|name| name.parse::<i32>().ok()) else { continue };
+        if !process.metadata().is_ok_and(|m| m.uid() == uid) { continue; }
+        let held = if crate::process_reads::in_a_view(pid) { &mut steps } else { &mut others };
+        held.extend(std::fs::read_dir(process.path().join("fd")).into_iter().flatten().flatten().filter_map(|fd| std::fs::read_link(fd.path()).ok())
+            .filter_map(|to| Some(to.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.to_owned())));
+    }
+    (steps, others)
 }
 /// The sockets of this user's in `table`, the kernel's list of them, that are in a dotted folder of `home`, where programs
 /// keep their own things, or in `/tmp` itself, and not in one of `own`. Whatever listens on one of them runs outside the
@@ -426,7 +456,7 @@ fn unseen_in(bwrap: &str, home: Option<&Path>, data: Option<PathBuf>, argv: Vec<
     let mut wrapped: Vec<std::ffi::OsString> = [bwrap, "--unshare-user", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
         .map(Into::into).to_vec();
     let hidden = home.map(sign_ins).unwrap_or_default().into_iter().chain(servers(&crate::session_agent::every_now()).into_iter().map(|(path, _)| path))
-        .chain(home.into_iter().flat_map(|home| servers_in(home, data.as_deref().unwrap_or(home))).map(|(path, _)| path))
+        .chain(home.into_iter().flat_map(|home| servers_in(home, data.as_deref().unwrap_or(home), &[])).map(|(path, _)| path))
         .chain(data.clone().filter(|data| !home.is_some_and(|home| home.starts_with(data))));
     for path in hidden.flat_map(|path| crate::view_check::everywhere(&path).unwrap_or_else(|_| vec![path])) {
         if path.is_dir() { wrapped.push("--tmpfs".into()); } else { wrapped.extend(["--ro-bind".into(), "/dev/null".into()]); }
@@ -605,14 +635,19 @@ impl Exec {
         let mut places: Vec<(PathBuf, Sees)> = vec![(base.clone(), Sees::ReadOnly), (root.clone(), Sees::ReadOnly), (views.clone(), Sees::Empty)];
         let kept = if base == root { Vec::new() } else { kept_from_steps(&base) };
         places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
-        places.extend(servers(&crate::session_agent::every().await));
+        let of_the_owners = servers(&crate::session_agent::every().await);
+        // What a program listens on is there only as long as that program wants it.
+        let mut passing: BTreeSet<PathBuf> = of_the_owners.iter().filter(|(_, sees)| *sees == Sees::NoFile).map(|(path, _)| path.clone()).collect();
+        places.extend(of_the_owners);
         // Made before IBus does, as for wrangler: a desktop that is logged in to while a step runs is out of its sight too.
         if mine && home.join(".cache").is_dir() {
             use std::os::unix::fs::DirBuilderExt;
             let _ = std::fs::DirBuilder::new().mode(0o700).create(home.join(".cache/ibus"));
         }
-        let more = servers_in(&home, &base);
+        let shared = [self.build_base().ok(), Some(home.join(".cache/fct"))];
+        let more = servers_in(&home, &base, &shared.into_iter().flatten().collect::<Vec<_>>());
         let sockets: Vec<PathBuf> = more.iter().filter(|(_, sees)| *sees == Sees::NoFile).map(|(path, _)| path.clone()).collect();
+        passing.extend(sockets.iter().cloned());
         places.extend(more);
         // Made where there is a Gradle to make it, since only a folder that is there can be hidden.
         let from_step = |key: &str| environment.get(key).map(PathBuf::from).or_else(|| variable(key));
@@ -638,7 +673,10 @@ impl Exec {
         // A disk mounted twice shows each at another path too, where it would be neither hidden nor read-only.
         let mut elsewhere = Vec::new();
         for (path, sees) in &places {
-            for at in crate::view_check::everywhere(path)?.into_iter().skip(1) { elsewhere.push((at, *sees)); }
+            for at in crate::view_check::everywhere(path)?.into_iter().skip(1) {
+                if passing.contains(path) { passing.insert(at.clone()); }
+                elsewhere.push((at, *sees));
+            }
         }
         places.extend(elsewhere);
         // Were a folder on the way to one of these renamed and another put in its place, the next step's view would hide
@@ -647,9 +685,13 @@ impl Exec {
         let ours = |path: &&Path| std::fs::metadata(path).is_ok_and(|m| m.uid() == uid);
         // In one that is read-only none can be, and a mount of its own would make it writable.
         let read_only: BTreeSet<PathBuf> = places.iter().filter(|(_, sees)| *sees == Sees::ReadOnly).map(|(path, _)| path.clone()).collect();
-        let above: BTreeSet<PathBuf> = places.iter().flat_map(|(path, _)| path.ancestors().skip(1).take_while(ours)).map(Path::to_path_buf)
-            .filter(|path| !path.ancestors().any(|above| read_only.contains(above))).collect();
-        places.extend(above.into_iter().map(|path| (path, Sees::Pinned)));
+        let above = |of_a_socket: bool| -> BTreeSet<PathBuf> {
+            places.iter().filter(|(path, _)| passing.contains(path) == of_a_socket).flat_map(|(path, _)| path.ancestors().skip(1).take_while(ours))
+                .map(Path::to_path_buf).filter(|path| !path.ancestors().any(|above| read_only.contains(above))).collect()
+        };
+        let (above, mut may_go) = (above(false), above(true));
+        may_go.retain(|path| !above.contains(path));
+        places.extend(above.into_iter().chain(may_go.iter().cloned()).map(|path| (path, Sees::Pinned)));
         // The step's own, writable again: its tree and what it was given. In the data folder each is where the engine put
         // it and no link but the owner's: a step can write its tree, its `.git` file included, and what it leaves there
         // must not choose what the next one may write.
@@ -718,7 +760,9 @@ impl Exec {
         let all = |kinds: &[Sees]| -> Vec<PathBuf> {
             places.iter().filter(|(_, sees)| kinds.contains(*sees)).map(|((_, path), _)| path.clone()).collect()
         };
-        let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty), read_only: all(&[Sees::ReadOnly]),
+        // One that the step was given as its own has to be there after all.
+        may_go.retain(|path| places.get(&(path.components().count(), path.clone())) == Some(&Sees::Pinned));
+        let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty), may_go, read_only: all(&[Sees::ReadOnly]),
             hidden: all(&[Sees::Empty, Sees::EmptyShared, Sees::NoFile]).into_iter().map(|path| { let empty = !views_at.contains(&path); (path, empty) }).collect() };
         fresh(&args, &serde_json::to_vec(&plan)?, 0o600)?;
         let started = args.with_extension(crate::view_check::STARTED_FILE);

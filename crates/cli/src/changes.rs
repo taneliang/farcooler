@@ -87,6 +87,29 @@ async fn changes_over<L: DispatchLink>(link: &mut L, cmd: ChangesCmd, json: bool
     answer(link, cmd, json).await.map_err(|e| plainly(e, about))
 }
 
+/// The full id of the commit `given` names: what `status` lists is shortened, and the runner takes only a whole one.
+async fn full_commit<L: DispatchLink>(link: &mut L, worktree: uuid::Uuid, given: String) -> Result<String, Box<dyn std::error::Error>> {
+    let hex = given.bytes().all(|b| b.is_ascii_hexdigit());
+    if hex && matches!(given.len(), 40 | 64) {
+        return Ok(given);
+    }
+    let asked = pb::ChangeSetRequest { worktree_id: crate::id_bytes(worktree), selector: None, fresh: false };
+    let r = link.call(with(req("changes.change_set"), request::Payload::ChangeSetRequest(asked))).await?;
+    let result::Value::ChangeSet(cs) = expect_value(r.value)? else {
+        return Err(crate::daemon_link::UNREADABLE.into());
+    };
+    if given == "HEAD" {
+        return Ok(cs.head_commit);
+    }
+    let start = given.to_ascii_lowercase();
+    let mut found = cs.commits.into_iter().map(|c| c.sha).filter(|sha| hex && start.len() >= 4 && sha.starts_with(&start));
+    match (found.next(), found.next()) {
+        (Some(sha), None) => Ok(sha),
+        (Some(_), Some(_)) => Err(format!("more than one commit on this branch starts with \"{given}\". give more of its id").into()),
+        _ => Err(format!("no commit \"{given}\" on this worktree's branch. for one from elsewhere, give its full id").into()),
+    }
+}
+
 async fn answer<L: DispatchLink>(link: &mut L, cmd: ChangesCmd, json: bool) -> Fallible {
     match cmd {
         ChangesCmd::Status { worktree, fresh } => {
@@ -157,6 +180,10 @@ async fn answer<L: DispatchLink>(link: &mut L, cmd: ChangesCmd, json: bool) -> F
 
         ChangesCmd::Diff { worktree, path, commit, staged, unstaged, local, context } => {
             let id = crate::resolve_worktree_id(link, &worktree).await?;
+            let commit = match commit {
+                Some(given) => Some(full_commit(link, id, given).await?),
+                None => None,
+            };
             let selector = pb::DiffSelector {
                 kind: Some(match (&commit, staged, unstaged, local) {
                     (Some(sha), ..) => pb::diff_selector::Kind::Commit(sha.clone()),
@@ -229,6 +256,7 @@ async fn answer<L: DispatchLink>(link: &mut L, cmd: ChangesCmd, json: bool) -> F
 
         ChangesCmd::Files { worktree, sha } => {
             let id = crate::resolve_worktree_id(link, &worktree).await?;
+            let sha = full_commit(link, id, sha).await?;
             let r = link
                 .call(with(
                     req("changes.commit_files"),
@@ -478,6 +506,7 @@ fn said_about(what: &str) -> Option<&'static str> {
         "base_ref" => {
             "the branch this worktree is compared against isn't in its checkout, or shares no history with it"
         }
+        "sha" => "that isn't a full commit id",
         _ => return None,
     })
 }
@@ -980,7 +1009,7 @@ mod tests {
             ChangesCmd::Diff {
                 worktree: "lane".into(),
                 path: "a.rs".into(),
-                commit: Some("deadbeef".into()),
+                commit: Some("deadbeef".repeat(5)),
                 staged: false,
                 unstaged: false,
                 local: false,
@@ -994,6 +1023,27 @@ mod tests {
         // This CLI's own sentence passes through untouched.
         let err = failing(ChangesCmd::Read { worktree: "nope".into() }, None).await;
         assert_eq!(err.to_string(), "no worktree matching \"nope\"");
+    }
+
+    /// The runner takes a whole commit id only (ov-2140), and `status` lists the start of one.
+    #[tokio::test]
+    async fn a_shortened_commit_is_made_whole_from_the_branch() {
+        let commit = |sha: &str| pb::ChangeCommit { sha: sha.repeat(5), ..Default::default() };
+        let set = pb::ChangeSet {
+            head_commit: "0badf00d".repeat(5),
+            commits: vec![commit("deadbeef"), commit("deadbeaf"), commit("0badf00d")],
+            ..Default::default()
+        };
+        let mut link = FakeLink { refuse: None, odd: Some(("changes.change_set", Some(result::Value::ChangeSet(set)))) };
+        for (given, whole) in [("DEADBEEF", "deadbeef"), ("HEAD", "0badf00d"), ("0bad", "0badf00d")] {
+            assert_eq!(full_commit(&mut link, LANE, given.into()).await.unwrap(), whole.repeat(5));
+        }
+        for given in ["deadbe", "c0ffee00", "--output=x", "", "0b"] {
+            assert!(full_commit(&mut link, LANE, given.into()).await.is_err(), "{given}");
+        }
+        // One from another branch is sent as it is, with nothing asked first.
+        let mut link = FakeLink { refuse: None, odd: None };
+        assert_eq!(full_commit(&mut link, LANE, "c0ffee00".repeat(5)).await.unwrap(), "c0ffee00".repeat(5));
     }
 
     /// An answer this build can't read says so in the runner's name, with

@@ -161,7 +161,8 @@ pub async fn merge_base(repo: &Path, base_ref: &str) -> Result<String> {
 }
 
 async fn merge_base_of(repo: &Path, base_ref: &str, head_commit: &str) -> Result<String> {
-    let r = git(repo, &["merge-base", base_ref, head_commit]).await?;
+    crate::git::a_revision(base_ref, "base_ref")?;
+    let r = git(repo, &["merge-base", "--end-of-options", base_ref, head_commit]).await?;
     if !r.ok {
         return Err(DomainError::InvalidArgument { what: "base_ref" });
     }

@@ -221,6 +221,35 @@ async fn commit_files_lists_what_one_commit_touched() {
     assert_eq!(paths.len(), 2);
 }
 
+/// Git runs as the owner, and reads a "commit" that starts with a dash as an option: `--output=` writes a file
+/// (ov-2140). In a folder that isn't there no git can start, so this answer comes before any.
+#[tokio::test]
+async fn a_commit_that_is_no_commit_id_is_refused_before_git_runs() {
+    let dir = repo();
+    let p = dir.path();
+    let head = capture(p, &["rev-parse", "HEAD"]);
+    let written = p.join("written");
+    let option = format!("--output={}", written.display());
+    let refused = |r: Result<(), farcooler_core::DomainError>| matches!(r, Err(farcooler_core::DomainError::InvalidArgument { .. }));
+    for bad in [option.as_str(), "-p", "HEAD", "main", "", &head[..8], &format!("{head}^1"), &"-".repeat(40), &"g".repeat(40)] {
+        for at in [p, Path::new("/nowhere/at/all")] {
+            assert!(refused(commit_files(at, bad).await.map(|_| ())), "commit_files {bad}");
+            assert!(refused(is_merge(at, bad).await.map(|_| ())), "is_merge {bad}");
+            for selector in [Selector::Commit { sha: bad.into() }, Selector::Range { base_commit: bad.into() },
+                Selector::PinnedRange { base_commit: bad.into(), head_commit: head.clone() },
+                Selector::PinnedRange { base_commit: head.clone(), head_commit: bad.into() }] {
+                assert!(refused(file_diff(at, &selector, "shared.txt", 0, 0).await.map(|_| ())), "{selector:?}");
+            }
+        }
+    }
+    for bad in [option.as_str(), "-p", "", "a\nb"] {
+        assert!(refused(farcooler_daemon::change_set::merge_base(Path::new("/nowhere/at/all"), bad).await.map(|_| ())), "merge_base {bad}");
+    }
+    assert!(!written.exists());
+    assert_eq!(farcooler_daemon::change_set::merge_base(p, "HEAD").await.unwrap(), head);
+    assert!(!commit_files(p, &head).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn asking_for_context_recovers_the_lines_a_diff_leaves_out() {
     // What the app's expand controls are made of. A diff prints three lines

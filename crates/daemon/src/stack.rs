@@ -603,7 +603,7 @@ pub(crate) fn parse_iso8601_millis(s: &str) -> Option<i64> {
 /// How far a branch is ahead of and behind its parent.
 pub async fn ahead_behind(worktree: &Path, branch: &str, parent: &str) -> (u32, u32) {
     let spec = format!("{parent}...{branch}");
-    match git(worktree, &["rev-list", "--left-right", "--count", &spec]).await {
+    match git(worktree, &["rev-list", "--left-right", "--count", "--end-of-options", &spec]).await {
         Ok(o) if o.ok => {
             let mut it = o.stdout.split_whitespace();
             let behind = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);

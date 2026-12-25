@@ -38,6 +38,9 @@ pub(crate) struct Folders {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Plan {
     pub arguments: Vec<String>,
+    /// Folders kept from being renamed only for a socket in them. One that is gone by now held nothing else.
+    #[serde(default)]
+    pub may_go: std::collections::BTreeSet<PathBuf>,
     pub read_only: Vec<PathBuf>,
     /// Each hidden place, and whether it is empty inside.
     pub hidden: Vec<(PathBuf, bool)>,
@@ -146,18 +149,31 @@ mod linux {
                     plan.read_only.retain(|path| path != Path::new(&seen));
                     continue;
                 }
-                let opened = open(Path::new(&source))?.ok_or_else(|| std::io::Error::other(format!("{source} is gone")))?;
+                let opened = open(Path::new(&source))?;
+                if argument == "--bind" && plan.may_go.contains(Path::new(&seen)) {
+                    // Gone now, or as bwrap comes to it: it takes no folder that is only open for one that isn't there any
+                    // more, so it looks for this one by path. What it then mounted is checked inside, as all is.
+                    if opened.is_some() {
+                        placed.push((String::new(), PathBuf::from(&seen), Some(PathBuf::from(&source))));
+                        given.extend(["--bind-try".into(), source, seen]);
+                    }
+                    continue;
+                }
+                let opened = opened.ok_or_else(|| std::io::Error::other(format!("{source} is gone")))?;
                 placed.push((String::new(), PathBuf::from(&seen), Some(PathBuf::from(&source))));
                 given.extend([format!("{argument}-fd"), kept(opened)?.to_string(), seen]);
             }
             // The source of a place that must be seen as it is, is that place. Any other is empty.
             let nothing: Vec<bool> = placed.iter().map(|(_, at, source)| source.as_ref() != Some(at)).collect();
             let mut placed = crate::view_check::place(placed)?;
-            for (place, nothing) in placed.iter_mut().zip(nothing) { place.nothing = nothing; }
+            for (place, nothing) in placed.iter_mut().zip(nothing) {
+                place.nothing = nothing;
+                place.may_go = !nothing && plan.may_go.contains(place.at());
+            }
             let given: Vec<u8> = given.iter().flat_map(|argument| [argument.as_bytes(), b"\0"].concat()).collect();
             let listed = kept(held(&given)?)?.to_string();
             let [program, wanted] = check_with(&Wanted { hidden: crate::view_check::locate(plan.hidden)?, read_only: plan.read_only,
-                placed, started: Some(kept(dup_high(&started)?)?), watched })?;
+                outside: std::fs::read_to_string("/proc/self/mountinfo")?, placed, started: Some(kept(dup_high(&started)?)?), watched })?;
             Ok(vec!["--args".into(), listed, "--".into(), format!("/proc/self/fd/{}", kept(program)?), crate::view_check::CHECK.into(),
                 kept(wanted)?.to_string(), "all".into(), "--".into()])
         };
@@ -223,7 +239,7 @@ mod linux {
         let placed: Vec<_> = opened.iter().map(|(path, fd)| Ok((fd.as_raw_fd().to_string(), PathBuf::from(path),
             Some(std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?)))).collect::<std::io::Result<_>>()?;
         let check = check_with(&Wanted { hidden: crate::view_check::locate(folders.hidden.iter().map(|path| (path.clone(), true)))?,
-            read_only: Vec::new(), placed: crate::view_check::place(placed)?, started: None, watched: false })?;
+            read_only: Vec::new(), outside: String::new(), placed: crate::view_check::place(placed)?, started: None, watched: false })?;
         let raw: Vec<i32> = opened.iter().map(|(_, fd)| fd).chain(&check).map(|fd| fd.as_raw_fd()).collect();
         let mut command = Command::new(wrapper);
         command.env("FARCOOLER_REVIEW_FOLDERS", named.join("\n"))

@@ -275,6 +275,7 @@ pub async fn set_base(svc: &Service, req: &pb::ChangesSetBase) -> Result<pb::Cha
         Uuid::from_slice(&req.worktree_id).map_err(|_| DomainError::NotFound)?;
     let ws = svc.store.get_worktree(worktree_id)?;
 
+    crate::git::a_revision(&req.base_ref, "base_ref")?;
     // Validated at set time, so a typo fails here rather than silently producing
     // a wrong diff every time anybody opens the worktree.
     let ok = crate::git::git(

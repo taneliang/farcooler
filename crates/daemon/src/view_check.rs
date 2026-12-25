@@ -41,6 +41,9 @@ pub(crate) struct Wanted {
     /// Places the command may not write.
     pub read_only: Vec<PathBuf>,
     pub placed: Vec<Placed>,
+    /// The mounts there were outside, for [`unasked`].
+    #[serde(default)]
+    pub outside: String,
     /// The descriptor of the step's [`STARTED_FILE`].
     #[serde(default)]
     pub started: Option<i32>,
@@ -62,7 +65,11 @@ pub(crate) struct Placed {
     /// an old copy of the database. Its mount goes with it (`emptied`).
     #[serde(default)]
     pub nothing: bool,
+    /// A folder that was only kept from being renamed, for a socket in it, and may be gone with that socket (`left`).
+    #[serde(default)]
+    pub may_go: bool,
 }
+impl Placed { pub(crate) fn at(&self) -> &Path { &self.at } }
 /// A place that must show nothing.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Hidden {
@@ -137,7 +144,7 @@ pub(crate) fn place(asked: impl IntoIterator<Item = (String, PathBuf, Option<Pat
     let outside = mounts(&std::fs::read_to_string("/proc/self/mountinfo")?);
     asked.into_iter().map(|(id, at, source)| {
         let source = source.map(|path| locate([(path, false)])).transpose()?.and_then(|mut found| found.pop()).map(|h| (h.device, h.within));
-        Ok(Placed { id, outside: outside.iter().filter(|mount| mount.at == at).count(), at, source, nothing: false })
+        Ok(Placed { id, outside: outside.iter().filter(|mount| mount.at == at).count(), at, source, nothing: false, may_go: false })
     }).collect()
 }
 
@@ -179,6 +186,22 @@ fn emptied(path: &Path) -> bool {
     }
 }
 
+/// Whether a folder that `may_go` is gone, or is only what `bwrap` made of it again to mount an empty file on: folders with
+/// nothing in them but such files. Followed no deeper than a socket's path can be.
+fn left(path: &Path, deeper: u8) -> bool {
+    if emptied(path) { return true; }
+    deeper > 0 && path.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && std::fs::read_dir(path).is_ok_and(|mut entries| entries.all(|entry| entry.is_ok_and(|entry| left(&entry.path(), deeper - 1))))
+}
+
+/// A mount in `table` that is neither one of `placed` nor there `outside`. A folder that is gone has no mount to be looked
+/// at, so this is what tells it from one a step took away once its mount had landed somewhere else.
+fn unasked(placed: &[Placed], outside: &str, table: &str) -> Option<PathBuf> {
+    let outside: std::collections::HashSet<(String, PathBuf, PathBuf)> = mounts(outside).into_iter().map(|m| (m.device, m.within, m.at)).collect();
+    mounts(table).into_iter().filter(|mount| !placed.iter().any(|place| place.at == mount.at))
+        .find(|mount| !outside.contains(&(mount.device.clone(), mount.within.clone(), mount.at.clone()))).map(|mount| mount.at)
+}
+
 /// Whether nothing is to be read at `path`.
 fn nothing_at(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else { return std::fs::symlink_metadata(path).is_err_and(|e|
@@ -193,6 +216,8 @@ fn holds(wanted: &Wanted, bound: &str) -> Result<(), String> {
     if let Some(why) = astray(&wanted.hidden, &table) { return Err(why); }
     let placed: Vec<&Placed> = wanted.placed.iter().filter(|place| bound == "all" || bound.split(',').any(|id| id == place.id)).collect();
     let placed: Vec<&Placed> = placed.into_iter().filter(|place| !(place.nothing && emptied(&place.at))).collect();
+    let (gone, placed): (Vec<&Placed>, Vec<&Placed>) = placed.into_iter().partition(|place| place.may_go && left(&place.at, 64));
+    if !gone.is_empty() && let Some(at) = unasked(&wanted.placed, &wanted.outside, &table) { return Err(format!("{} was not to be mounted", at.display())); }
     if let Some(at) = missing(&placed, &table) { return Err(format!("{} isn't what was to be there", at.display())); }
     if let Some(shown) = wanted.hidden.iter().find(|hidden| hidden.empty && !nothing_at(&hidden.path)) {
         return Err(format!("{} isn't empty", shown.path.display()));
@@ -273,7 +298,7 @@ pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::i
 
 #[cfg(test)]
 mod tests {
-    use super::{Hidden, Path, Placed, astray, emptied, missing, mounts, nothing_at};
+    use super::{Hidden, Path, Placed, astray, emptied, left, missing, mounts, nothing_at, unasked};
 
     fn hidden(path: &str, device: &str, within: &str) -> Hidden { Hidden { path: path.into(), device: device.into(), within: within.into(), empty: true } }
 
@@ -303,7 +328,7 @@ mod tests {
 
     #[test]
     fn a_mount_that_landed_elsewhere_leaves_its_own_place_without() {
-        let place = |at: &str, source: Option<&str>, outside| Placed { id: at.into(), at: at.into(), source: source.map(|s| ("8:1".into(), s.into())), outside, nothing: false };
+        let place = |at: &str, source: Option<&str>, outside| Placed { id: at.into(), at: at.into(), source: source.map(|s| ("8:1".into(), s.into())), outside, nothing: false, may_go: false };
         let line = |within: &str, at: &str, device: &str| format!("5 1 {device} {within} {at} rw - ext4 /dev/x rw\n");
         // The home is bound over itself, and brings the disk mounted in it along.
         let asked = [place("/h", Some("/h"), 0), place("/h/disk", Some("/disk"), 1), place("/h/gh", None, 0), place("/h/made", Some("/h/made"), 0)];
@@ -316,6 +341,28 @@ mod tests {
             rest[at] = instead;
             assert!(missing(&asked, &(base.clone() + &rest.concat())).is_some(), "{rest:?}");
         }
+    }
+
+    /// A folder that was only pinned for a socket may be gone with it, unless its mount went somewhere else first.
+    #[test]
+    fn a_folder_that_may_go_is_gone_only_with_nothing_left_of_it_anywhere() {
+        let line = |within: &str, at: &str| format!("5 1 8:1 {within} {at} rw - ext4 /dev/x rw\n");
+        let placed = [Placed { id: String::new(), at: "/h/t".into(), source: Some(("8:1".into(), "/h/t".into())), outside: 0, nothing: false, may_go: true }];
+        let outside = line("/", "/") + &line("/disk", "/disk");
+        assert_eq!(unasked(&placed, &outside, &outside), None);
+        assert_eq!(unasked(&placed, &outside, &(outside.clone() + &line("/h/t", "/h/t"))), None);
+        for landed in ["/h/t", "/h/t//deleted", "/h/other"] {
+            assert_eq!(unasked(&placed, &outside, &(outside.clone() + &line(landed, "/usr/bin"))).as_deref(), Some(Path::new("/usr/bin")));
+        }
+        assert!(unasked(&placed, &outside, &(outside.clone() + &line("/h/t", "/disk"))).is_some(), "over a mount there was");
+
+        let base = farcooler_core::scratch::dir("view-left");
+        assert!(left(&base.join("gone/s"), 4));
+        std::fs::create_dir_all(base.join("a/b")).unwrap();
+        std::fs::write(base.join("a/b/s"), "").unwrap();
+        assert!(left(&base.join("a"), 4) && !left(&base.join("a"), 1));
+        std::fs::write(base.join("a/note"), "x").unwrap();
+        assert!(!left(&base.join("a"), 4));
     }
 
     #[test]

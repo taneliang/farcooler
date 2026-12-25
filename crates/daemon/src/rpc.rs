@@ -1154,3 +1154,7 @@ mod disk_tests;
 #[cfg(test)]
 #[path = "rpc/workflow_answer_tests.rs"]
 mod workflow_answer_tests;
+
+#[cfg(test)]
+#[path = "rpc/step_revision_tests.rs"]
+mod step_revision_tests;
