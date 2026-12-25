@@ -319,6 +319,30 @@ async fn an_answer_from_a_members_own_pane_is_theirs() {
     assert_eq!(said["for"]["handle"], "bob", "for Bob: {said}");
 }
 
+/// A command that gave itself a terminal reads as a person by the walk. In a step's view it is never one (ov-2140):
+/// the same command, from the same shell pane, is a person's outside a bwrap and unknown inside.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_caller_in_a_steps_view_is_never_a_person() {
+    use crate::caller_seat::{Seat, caller_seat, walk_seat};
+    let mut s = seats().await;
+    let works = std::process::Command::new("bwrap").args(["--unshare-user", "--dev-bind", "/", "/", "--", "/bin/sh", "-c", ":"])
+        .stderr(std::process::Stdio::null()).status().is_ok_and(|status| status.success());
+    if !works { eprintln!("bwrap can't make a view here; skipped"); return; }
+    for (view, seat) in [("", Seat::Person), ("bwrap --unshare-user --dev-bind / / -- ", Seat::Unreadable)] {
+        let shell = s.shell().await;
+        let at = s.dir.path().join(if view.is_empty() { "plain" } else { "viewed" });
+        let pane = s.svc.inventory.refresh().await.claimants(shell).into_iter().next().expect("a pane").pane_id.clone();
+        let command = format!("{view}/bin/sh -c 'echo $$ > {0}.part; mv {0}.part {0}; sleep 60; :'", at.display());
+        s.svc.tmux.respawn_pane(&pane, &s.checkout.1, &command).await.unwrap();
+        let caller = read_pid(&at);
+        s.started.push(caller);
+        s.svc.inventory.refresh().await;
+        assert_eq!(caller_seat(&s.svc, Some(caller)).await, seat, "{command}");
+        assert_eq!(walk_seat(&s.svc, caller), seat, "{command}");
+    }
+}
+
 /// Whether an engine step may call `method`, as `rpc` asks it (`step_caller`, ov-2140).
 fn step_admit(in_a_view: bool, method: &str) -> Result<()> {
     crate::step_caller::admit(in_a_view, method, crate::rpc::required_scope(method) == Some(farcooler_protocol::v1::Scope::Read))
@@ -326,11 +350,12 @@ fn step_admit(in_a_view: bool, method: &str) -> Result<()> {
 
 #[test]
 fn a_step_reads_and_writes_the_board_and_starts_nothing_outside_its_view() {
-    for allowed in ["task.get", "task.note", "task.create", "plan.get", "workflow.get", "workflow.propose"] {
+    for allowed in ["task.get", "task.note", "task.create", "plan.get", "workflow.get", "workflow.drafts"] {
         assert!(step_admit(true, allowed).is_ok(), "{allowed}");
     }
     for refused in ["terminal.create", "terminal.write", "terminal.restart", "terminal.tell", "terminal.paste_file", "terminal.compose",
         "terminal.agent_answer", "layout.split", "workspace.start_orchestrator", "workspace.set_workflow", "workflow.approve", "rep.start",
+        "workflow.propose", "workflow.review", "workflow.answer", "workflow.settle", "workflow.resolve_cancellation",
         "client.enroll", "approval.grant", "daemon.shutdown", "repository_root.add", "repository.register", "worktree.create", "worktree.read_file", "worktree.list_dir", "worktree.grep",
         "changes.file_diff"] {
         assert!(farcooler_protocol::method::Method::parse(refused).is_some(), "{refused} is no method");

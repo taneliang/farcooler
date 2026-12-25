@@ -582,8 +582,39 @@ async fn a_landing_gate_that_never_ran_rejects_no_candidate() {
     }
     let ended = gate(None, Some("#!/no/such/shell\n")).await;
     assert!(matches!(&ended, Outcome::SafeFailureBecause(why) if why.contains("its command couldn't be run")), "{ended:?}");
-    let ended = gate(None, Some("#!/bin/sh\necho 'bwrap: failed'\nexit 126\n")).await;
-    assert!(matches!(&ended, Outcome::GateRejected { .. }), "{ended:?}");
+    // One that a signal ended has judged nothing: out of memory, say. One whose own child was killed, and which says so
+    // with the same code, has.
+    let ended = gate(None, Some("#!/bin/sh\necho judging\nkill -9 $$\n")).await;
+    assert_eq!(ended, Outcome::SafeFailure);
+    for script in ["#!/bin/sh\necho 'bwrap: failed'\nexit 126\n", "#!/bin/sh\nsh -c 'kill -9 $$'\nexit $?\n"] {
+        let ended = gate(None, Some(script)).await;
+        assert!(matches!(&ended, Outcome::GateRejected { .. }), "{script}: {ended:?}");
+    }
+}
+
+/// What waits beside a step's command says how it ended, and the command can't say it instead. Its code, its input's end and
+/// its output are the command's own.
+#[tokio::test]
+async fn a_watched_command_is_told_from_one_that_was_killed() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = owner_home(dir.path());
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let mut agent = environment(&home);
+    let forge = "for fd in /proc/$PPID/fd/*; do echo 'exited' > $fd; done 2>/dev/null; ls /proc/$PPID/fd 2>&1; kill -9 $$";
+    for (id, script, code, killed) in [("zero", "echo out", 0, false), ("seven", "exit 7", 7, false), ("kill", "kill -9 $$", 137, true),
+        ("term", "kill -15 $$", 143, true), ("shell", "sh -c 'kill -9 $$'; exit $?", 137, false), ("forged", forge, 137, true),
+        ("parent", "kill -9 $PPID; sleep 5", 137, true)] {
+        let view = runtime.agent_view(Step { id, tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+        let ended = run(&view.wrap_watched(&sh(script)), &tree, &agent);
+        assert_eq!((ended.status.code(), view.killed(), view.unstarted()), (Some(code), killed, None), "{id}: {}", said(&ended));
+        if id == "zero" { assert_eq!(said(&ended), "out\n"); }
+        if id == "forged" { assert!(said(&ended).contains("Permission denied"), "{}", said(&ended)); }
+    }
+    let view = runtime.agent_view(Step { id: "none", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+    run(&view.wrap_watched(&["/no/such/command".to_string()]), &tree, &agent);
+    assert!(matches!(view.unstarted(), Some(Unstarted::NoCommand(_))) && !view.killed());
 }
 
 /// The engine reads its receipts by name once a step has ended, and says on the ticket what some of them hold. So a step
@@ -793,6 +824,71 @@ async fn no_agent_or_docker_socket_answers_a_step() {
     // One in a folder that is hidden whole is hidden with it, and isn't put back.
     let places = outermost(vec![("/r".into(), Sees::Empty), ("/r/s".into(), Sees::NoFile), ("/r2".into(), Sees::NoFile), ("/r/w".into(), Sees::Writable)]);
     assert_eq!(places.iter().map(|(path, _)| path.to_str().unwrap()).collect::<Vec<_>>(), ["/r", "/r2", "/r/w"]);
+}
+
+/// IBus types what it is told into the window in front: a terminal of the owner's, say. Its socket, one of its kind's, one
+/// of a program no list names, and one that has no path at all answer the owner's processes, and no step's (ov-2140).
+#[tokio::test]
+async fn no_desktop_server_of_the_owners_answers_a_step() {
+    use std::os::linux::net::SocketAddrExt;
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    std::fs::create_dir(home.join(".cache")).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let mut agent = environment(&home);
+    agent.insert("IBUS_ADDRESS".into(), "unix:path=/x".into());
+    // Made while there was no IBus, for a desktop logged in to only once the step runs.
+    let before = runtime.agent_view(Step { id: "before", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+    assert!(!agent.contains_key("IBUS_ADDRESS"));
+    for folder in [".cache/at-spi", ".local/share/some app"] { std::fs::create_dir_all(home.join(folder)).unwrap(); }
+    let temp = PathBuf::from(format!("/tmp/ov2140-{}.sock", std::process::id())); // tmp-exempt: where a program really listens
+    let mut sockets = vec![home.join(".cache/ibus/dbus-x"), home.join(".cache/at-spi/bus_0"), home.join(".local/share/some app/s.sock"), temp.clone()];
+    let _listeners: Vec<_> = sockets.iter().map(|at| std::os::unix::net::UnixListener::bind(at).unwrap()).collect();
+    let name = format!("ov2140-{}", std::process::id());
+    let _nameless = std::os::unix::net::UnixListener::bind_addr(&std::os::unix::net::SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    sockets.push(format!("@{name}").into());
+    let view = runtime.agent_view(Step { id: "desktop", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+    let ask = |at: &Path| sh(&format!("echo started; exec python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1].replace(\"@\", \"\\0\"))' '{}'", at.display()));
+    let mut wrong = Vec::new();
+    let landlock = std::fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|v| {
+        let mut parts = v.split('.').map(|n| n.parse::<u32>().unwrap_or(0));
+        (parts.next(), parts.next()) >= (Some(6), Some(12))
+    });
+    for socket in &sockets {
+        let outside = run(&ask(socket), &tree, &environment(&home));
+        if !outside.status.success() { wrong.push(format!("outside, {}: {}", socket.display(), said(&outside))); }
+        if socket.starts_with("/") || landlock {
+            for wrapped in [view.wrap(&ask(socket)), view.wrap_watched(&ask(socket))] {
+                let inside = run(&wrapped, &tree, &agent);
+                if !said(&inside).contains("started") || inside.status.success() { wrong.push(format!("inside, {}: {}", socket.display(), said(&inside))); }
+            }
+        }
+    }
+    let early = run(&before.wrap(&ask(&sockets[0])), &tree, &agent);
+    if !said(&early).contains("started") || early.status.success() { wrong.push(format!("a step already planned: {}", said(&early))); }
+    let _ = std::fs::remove_file(temp);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // A step's own still works.
+    let own = "python3 -c 'import socket; s=socket.socket(socket.AF_UNIX); s.bind(\"\\0ov2140-own\"); s.listen(); socket.socket(socket.AF_UNIX).connect(\"\\0ov2140-own\")'";
+    let worked = run(&view.wrap(&sh(own)), &tree, &agent);
+    assert!(worked.status.success(), "{}", said(&worked));
+
+    // A program that closed its socket as a view was mounted leaves an empty file of bwrap's there. That stops no step, and
+    // goes with the view that hid the socket.
+    std::fs::remove_file(&sockets[2]).unwrap();
+    std::fs::write(&sockets[2], "").unwrap();
+    std::fs::set_permissions(&sockets[2], std::fs::Permissions::from_mode(0o444)).unwrap();
+    assert!(run(&view.wrap(&sh(":")), &tree, &agent).status.success());
+    drop(view);
+    assert!(!sockets[2].exists());
+    let _again = std::os::unix::net::UnixListener::bind(&sockets[2]).unwrap();
+
+    // The daemon's own and the agents' stay: a step asks the first, and the second are its own program's.
+    let listed = |path: &Path| format!("0000000000000000: 00000002 00000000 00010000 0001 01 17386 {}\n", path.display());
+    let table = format!("Num       RefCount Protocol Flags    Type St Inode Path\n0000000000000000: 00000002 00000000 00010000 0001 01 1 @nameless\n{}{}", listed(&sockets[1]), listed(&sockets[2]));
+    assert_eq!(super::sockets(&table, &home, &[home.join(".cache")]).into_iter().collect::<Vec<_>>(), [sockets[2].clone()]);
 }
 
 /// Once a step has ended, the engine stops its VMs and containers with the `limactl` and `docker` the step's `PATH` finds

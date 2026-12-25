@@ -422,6 +422,8 @@ pub(crate) async fn note(rpc: &crate::rpc::Rpc, value: farcooler_protocol::v1::r
 pub(crate) async fn after_note(rpc: &crate::rpc::Rpc, note: &pb::TaskNote) {
     // A person's answer: the owner's, written `user`, or a member's, written `member:<handle>` from their device.
     if note.kind != pb::TaskNoteKind::Answer as i32 || !(note.actor == "user" || note.actor.starts_with("member:")) { return; }
+    // An engine step's answer decides nothing, whoever it says it is from: what it would publish runs outside its view.
+    if rpc.in_a_view { return; }
     let svc = &rpc.service;
     let (Ok(task), Ok(answer)) = (crate::task_ops::required_id(&note.task_id), crate::task_ops::required_id(&note.id)) else { return };
     let Some(draft) = for_task(svc, task).filter(|d| d.state == State::Pending) else { return };

@@ -4,9 +4,11 @@
 //! them could still read `~/.config/gh/hosts.yml`. So on Linux every process a step starts (a build, a review, a check
 //! or landing gate, a decision script, the dependency seed) runs in `bwrap`, in a mount namespace where:
 //! - each of the owner's sign-ins ([`SIGN_INS`]) is an empty folder or an empty file, whatever the environment says;
-//! - so is every folder where a server of the owner's listens that would hand one out or run a line outside the view:
-//!   the runtime folder (the keyring, D-Bus, systemd, gpg and ssh agents), tmux's folder, X11's, every ssh agent's, and
-//!   Docker's and its kind's, which would mount the home folder for whoever asks;
+//! - so is every folder where a server of the owner's listens that would hand one out, run a line outside the view, or
+//!   type one: the runtime folder (the keyring, D-Bus, systemd, gpg and ssh agents), tmux's folder, X11's, IBus's and its
+//!   kind's ([`DESKTOP`]), every ssh agent's, and Docker's and its kind's, which would mount the home folder for whoever
+//!   asks. So is every other socket found in the home's dotted folders or in `/tmp` itself ([`sockets`]), as no list names
+//!   them all. The abstract ones, which have no path, the kernel keeps out of reach (`view_check`);
 //! - the daemon's data folder, with the engine's root in it, is read-only but for what a step writes there, so no step can change what the engine, which does
 //!   hold the login, runs or reads next to it (`landing.git`, another step's view). The daemon's database and keys are
 //!   empty. The folder the runner is installed in is read-only too, and what the daemon or a login runs from the home
@@ -107,6 +109,16 @@ const PUSHES_MOVED: &[(&str, &str)] = &[("GH_CONFIG_DIR", "hosts.yml"), ("XDG_CO
 /// own socket is a file in `/run`.
 const CONTAINERS: &[&str] = &["/run/podman", "/run/containerd", "/run/libvirt", "/var/lib/incus", "/var/lib/lxd", "/var/snap/lxd/common/lxd"];
 const DOCKER: &str = "/run/docker.sock";
+/// Where servers of the owner's desktop and terminals listen in the home folder, or say where they do. IBus types what it
+/// is told into the window in front, a terminal of the owner's say, and so do its kind; `screen` and Emacs run a line.
+const DESKTOP: &[&str] = &[".cache/ibus", ".config/ibus", ".cache/at-spi", ".config/fcitx/dbus", ".screen", ".emacs.d/server"];
+const DESKTOP_MOVED: &[(&str, &str)] = &[("XDG_CACHE_HOME", "ibus"), ("XDG_CONFIG_HOME", "ibus"), ("XDG_CACHE_HOME", "at-spi"),
+    ("XDG_CONFIG_HOME", "fcitx/dbus"), ("SCREENDIR", "")];
+/// Folders like them in a temp folder, by how their names start. OpenSSH before 10.1 puts each agent, one a login forwards
+/// included, in one of its own.
+const DESKTOP_TEMP: &[&str] = &["ssh-", "zellij-", "emacs", "nvim."];
+/// Folders in the home where an agent's own program listens for itself.
+const AGENTS: &[&str] = &[".claude", ".codex", ".cursor", ".config/cursor"];
 /// Where Gradle keeps what leads to its running daemons, in the home folder and where a variable moves it. Seen empty, so a
 /// step starts one of its own. The owner's would also run a step's build script outside the view.
 const BUILD_SERVERS: &str = ".gradle/daemon";
@@ -115,7 +127,8 @@ const BUILD_SERVERS_MOVED: &[(&str, &str)] = &[("GRADLE_USER_HOME", "daemon")];
 const CACHE_PORT: &str = "SCCACHE_SERVER_PORT";
 /// What names a server of the owner's, or carries a token: never in a step's environment.
 const UNSET: &[&str] = &["SSH_AUTH_SOCK", "SSH_AGENT_PID", "GPG_AGENT_INFO", "GNOME_KEYRING_CONTROL", "DBUS_SESSION_BUS_ADDRESS",
-    "XDG_RUNTIME_DIR", "SCCACHE_SERVER_UDS", "DOCKER_HOST", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
+    "XDG_RUNTIME_DIR", "SCCACHE_SERVER_UDS", "DOCKER_HOST", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY",
+    "IBUS_ADDRESS", "IBUS_ADDRESS_FILE", "AT_SPI_BUS_ADDRESS", "YDOTOOL_SOCKET", "KITTY_LISTEN_ON", "SCREENDIR", "STY", "NVIM", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN", "NPM_TOKEN", "NODE_AUTH_TOKEN"];
 /// The engine's folder of views, under its root. No step sees it.
 const VIEWS: &str = "views";
@@ -198,9 +211,9 @@ pub(in crate::workflow_runtime) fn servers(agents: &[String]) -> Vec<(PathBuf, S
         found.push((folder, Sees::Empty));
     }
     found.push(("/tmp/.X11-unix".into(), Sees::EmptyShared)); // tmp-exempt: where X really listens
-    // OpenSSH before 10.1 puts each agent, one a login forwards included, in a folder of its own there.
-    for base in [PathBuf::from("/tmp"), std::env::temp_dir()] { // tmp-exempt: where sshd and ssh-agent really listen
-        found.extend(std::fs::read_dir(base).into_iter().flatten().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("ssh-")
+    // `screen` names one for each user in a folder that is root's.
+    for (base, names) in [(PathBuf::from("/tmp"), DESKTOP_TEMP), (std::env::temp_dir(), DESKTOP_TEMP), ("/run/screen".into(), &["S-"])] { // tmp-exempt: where these really listen
+        found.extend(std::fs::read_dir(base).into_iter().flatten().flatten().filter(|entry| names.iter().any(|name| entry.file_name().to_string_lossy().starts_with(name))
             && entry.metadata().is_ok_and(|m| m.is_dir() && m.uid() == uid)).map(|entry| (entry.path(), Sees::Empty)));
     }
     // One this user can't enter answers no step of theirs.
@@ -213,6 +226,31 @@ pub(in crate::workflow_runtime) fn servers(agents: &[String]) -> Vec<(PathBuf, S
         Some((path, sees))
     }).collect();
     outermost(found.into_iter().collect())
+}
+/// Where more of them listen in `home`: the folders of [`DESKTOP`] that are there, and [`sockets`].
+fn servers_in(home: &Path, data: &Path) -> Vec<(PathBuf, Sees)> {
+    let folders = DESKTOP.iter().map(|path| home.join(path)).chain(moved(DESKTOP_MOVED, variable)).filter_map(|path| std::fs::canonicalize(path).ok())
+        .filter(|path| path.is_dir() && path.parent().is_some() && !home.starts_with(path)).map(|path| (path, Sees::Empty));
+    let table = std::fs::read_to_string("/proc/net/unix").unwrap_or_default();
+    let own: Vec<PathBuf> = AGENTS.iter().map(|path| home.join(path)).chain([data.to_path_buf()])
+        // A temp folder's sockets come and go with the steps and tests that use it.
+        .chain(Some(std::env::temp_dir()).filter(|temp| temp != Path::new("/tmp") && !home.starts_with(temp))) // tmp-exempt: compares the runner's own
+        .filter_map(|path| std::fs::canonicalize(path).ok()).collect();
+    folders.chain(sockets(&table, home, &own).into_iter().map(|path| (path, Sees::NoFile))).collect()
+}
+/// The sockets of this user's in `table`, the kernel's list of them, that are in a dotted folder of `home`, where programs
+/// keep their own things, or in `/tmp` itself, and not in one of `own`. Whatever listens on one of them runs outside the
+/// view, so what it does for whoever asks isn't known.
+fn sockets(table: &str, home: &Path, own: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let uid = unsafe { libc::geteuid() };
+    use std::os::unix::fs::FileTypeExt;
+    let dotted = |path: &Path| path.strip_prefix(home).is_ok_and(|rest| rest.to_string_lossy().starts_with('.'));
+    // The path is the eighth field, and may have blanks in it.
+    table.lines().filter_map(|line| line.find(" /").map(|at| PathBuf::from(&line[at + 1..])))
+        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .filter(|path| dotted(path) || path.parent() == Some(Path::new("/tmp"))) // tmp-exempt: where programs really listen
+        .filter(|path| !own.iter().any(|own| path.starts_with(own)))
+        .filter(|path| path.symlink_metadata().is_ok_and(|m| m.file_type().is_socket() && m.uid() == uid)).collect()
 }
 /// `places` but for what is hidden in a folder that is hidden whole.
 fn outermost(places: Vec<(PathBuf, Sees)>) -> Vec<(PathBuf, Sees)> {
@@ -388,7 +426,8 @@ fn unseen_in(bwrap: &str, home: Option<&Path>, data: Option<PathBuf>, argv: Vec<
     let mut wrapped: Vec<std::ffi::OsString> = [bwrap, "--unshare-user", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
         .map(Into::into).to_vec();
     let hidden = home.map(sign_ins).unwrap_or_default().into_iter().chain(servers(&crate::session_agent::every_now()).into_iter().map(|(path, _)| path))
-        .chain(data.filter(|data| !home.is_some_and(|home| home.starts_with(data))));
+        .chain(home.into_iter().flat_map(|home| servers_in(home, data.as_deref().unwrap_or(home))).map(|(path, _)| path))
+        .chain(data.clone().filter(|data| !home.is_some_and(|home| home.starts_with(data))));
     for path in hidden.flat_map(|path| crate::view_check::everywhere(&path).unwrap_or_else(|_| vec![path])) {
         if path.is_dir() { wrapped.push("--tmpfs".into()); } else { wrapped.extend(["--ro-bind".into(), "/dev/null".into()]); }
         wrapped.push(path.into());
@@ -424,6 +463,8 @@ pub(in crate::workflow_runtime) struct AgentView {
     spent: Option<PathBuf>,
     /// Says whether the command was started (`view_check::tell`). Named after `args`, which `farcoolerd` is given.
     started: PathBuf,
+    /// The owner's sockets it hides one by one. For one that closed as it was mounted, `bwrap` left an empty file.
+    sockets: Vec<PathBuf>,
     _receipt: Option<Receipt>,
 }
 
@@ -463,7 +504,10 @@ impl AgentView {
     /// bwrap finds what it binds by path, a while after the daemon chose it. A folder a running step made could be a
     /// link to a hidden one by then, and binding it would bring that back. So `farcoolerd` opens each, through no link,
     /// and bwrap is given what was opened. What was mounted is checked again inside, before the command starts (`view_check`).
-    pub(in crate::workflow_runtime) fn wrap(&self, argv: &[String]) -> Vec<String> {
+    pub(in crate::workflow_runtime) fn wrap(&self, argv: &[String]) -> Vec<String> { self.wrapped("--", argv) }
+    /// The same for a command whose exit is an answer: one that a signal ended can then be told from it ([`Self::killed`]).
+    pub(in crate::workflow_runtime) fn wrap_watched(&self, argv: &[String]) -> Vec<String> { self.wrapped(crate::review_shells::WATCHED, argv) }
+    fn wrapped(&self, before: &str, argv: &[String]) -> Vec<String> {
         let mut wrapped: Vec<String> = Vec::new();
         if let Some((server, socket, wrapper)) = &self.shells {
             wrapped.extend([server.to_string_lossy().into_owned(), crate::review_shells::SERVE.into(),
@@ -471,19 +515,23 @@ impl AgentView {
                 wrapper.with_extension("folders").to_string_lossy().into_owned(), "--".into()]);
         }
         wrapped.extend([self.enter.to_string_lossy().into_owned(), crate::review_shells::ENTER.into(), self.bwrap.into(),
-            self.args.to_string_lossy().into_owned(), "--".into()]);
+            self.args.to_string_lossy().into_owned(), before.into()]);
         wrapped.extend(argv.iter().cloned());
         wrapped
     }
     /// Why the command never started, once what `wrap` gave has ended; `None` if it did start. Only `farcoolerd` can have
-    /// written what this reads: no step sees the folder it is in, and it is closed before the command starts.
+    /// written what this reads: no step sees the folder it is in, and the command is given no descriptor of it.
     pub(in crate::workflow_runtime) fn unstarted(&self) -> Option<Unstarted> {
         let said = std::fs::read_to_string(&self.started).unwrap_or_default();
-        if said == crate::view_check::STARTED { return None; }
+        if [crate::view_check::STARTED, crate::view_check::EXITED].contains(&said.as_str()) { return None; }
         Some(match said.strip_prefix(crate::view_check::NO_COMMAND) {
             Some(why) => Unstarted::NoCommand(why.into()),
             None => Unstarted::NoView(said),
         })
+    }
+    /// Whether what `wrap_watched` gave ended with its command, or what watched it, killed by a signal.
+    pub(in crate::workflow_runtime) fn killed(&self) -> bool {
+        std::fs::read_to_string(&self.started).is_ok_and(|said| said == crate::view_check::STARTED)
     }
     /// A test's command that runs in this process, not through `wrap`, has started.
     #[cfg(test)]
@@ -491,6 +539,10 @@ impl AgentView {
 }
 impl Drop for AgentView {
     fn drop(&mut self) {
+        // A program that starts again may not be able to listen where a file is. No one else makes an empty one with this mode.
+        for path in self.sockets.iter().filter(|path| path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0 && m.mode() & 0o777 == 0o444)) {
+            let _ = std::fs::remove_file(path);
+        }
         for path in [&self.args, &self.started].into_iter().chain(&self.spent) { let _ = std::fs::remove_file(path); }
         for path in self.shells.iter().flat_map(|(_, socket, wrapper)| [socket.clone(), wrapper.clone(), wrapper.with_extension("prefix"),
             wrapper.with_extension("folders")]) {
@@ -554,6 +606,14 @@ impl Exec {
         let kept = if base == root { Vec::new() } else { kept_from_steps(&base) };
         places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
         places.extend(servers(&crate::session_agent::every().await));
+        // Made before IBus does, as for wrangler: a desktop that is logged in to while a step runs is out of its sight too.
+        if mine && home.join(".cache").is_dir() {
+            use std::os::unix::fs::DirBuilderExt;
+            let _ = std::fs::DirBuilder::new().mode(0o700).create(home.join(".cache/ibus"));
+        }
+        let more = servers_in(&home, &base);
+        let sockets: Vec<PathBuf> = more.iter().filter(|(_, sees)| *sees == Sees::NoFile).map(|(path, _)| path.clone()).collect();
+        places.extend(more);
         // Made where there is a Gradle to make it, since only a folder that is there can be hidden.
         let from_step = |key: &str| environment.get(key).map(PathBuf::from).or_else(|| variable(key));
         for folder in std::iter::once(home.join(BUILD_SERVERS)).chain(moved(BUILD_SERVERS_MOVED, from_step)) {
@@ -665,7 +725,7 @@ impl Exec {
         fresh(&started, b"", 0o600)?;
         #[cfg(test)]
         if let Some(break_view) = self.seams.break_view { break_view(&args); }
-        Ok(Some(AgentView { bwrap, enter, args, shells, spent: None, started, _receipt: receipt }))
+        Ok(Some(AgentView { bwrap, enter, args, shells, spent: None, started, sockets, _receipt: receipt }))
     }
 
     /// Whether a step that got no view would see a login that can push.

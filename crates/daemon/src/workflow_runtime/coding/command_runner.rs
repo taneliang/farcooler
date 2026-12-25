@@ -33,9 +33,13 @@ pub(in crate::workflow_runtime) async fn run(run: CommandRun<'_>) -> Result<Proc
         if let Some(view) = run.view { view.started_in_process(); }
         return scripted::run(program, run).await;
     }
-    let wrapped = run.view.map(|view| view.wrap(run.argv));
-    crate::effect_runner::owned_yielding(run.tree, wrapped.as_deref().unwrap_or(run.argv), run.environment, run.log, run.limit, run.cancel,
-        run.owner, run.builder).await
+    let wrapped = run.view.map(|view| view.wrap_watched(run.argv));
+    let mut exit = crate::effect_runner::owned_yielding(run.tree, wrapped.as_deref().unwrap_or(run.argv), run.environment, run.log, run.limit, run.cancel,
+        run.owner, run.builder).await?;
+    // The process waited for was bwrap, which exits with a code where the command was killed. Killed is no answer: a check
+    // that ran out of memory hasn't rejected its candidate.
+    if exit.code != Some(0) && run.view.is_some_and(|view| view.killed()) { exit.code = None; }
+    Ok(exit)
 }
 
 /// A configured command that no one else needs to end later, as `effect_runner::configured` runs it: its exit code.

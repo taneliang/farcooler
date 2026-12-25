@@ -9,6 +9,11 @@
 //! kernel says which a caller is in. So a caller in another namespace than the daemon's gets the reads and the board's
 //! writes, which run nothing, and is refused the rest. A caller that can't be read is treated as one: it hung up before
 //! it was looked at, which no client that waits for its answer does.
+//!
+//! **Nor does a step speak for a person.** `task.note` is a board write, and a person's answer on a workflow draft's card
+//! publishes the draft, whose commands the engine then runs outside any view. So a caller in a view is never a person
+//! (`caller_seat::never_a_step`), its answer decides no draft (`workflow_drafts::after_note`), and the engine takes none of
+//! a person's decisions from it, whatever brought them (`Admission::permits`).
 use farcooler_core::error::DomainError;
 use farcooler_protocol::method::Method;
 
@@ -35,8 +40,10 @@ pub(crate) fn admit(in_a_view: bool, method: &str, reads: bool) -> Result<(), Do
 
 /// The reads, the board's and the plan's writes, and the engine's verbs on tickets, whose steps all run in views. What
 /// isn't named is refused, so a new method is until someone decides. Not here, though they look alike: publishing or
-/// approving a workflow, whose CI look runs outside a view with the owner's login; and what reads a file in a worktree,
-/// which a step can do itself, and which it could have the daemon do through a link it put in the worktree's place.
+/// proposing a workflow, whose CI look runs outside a view with the owner's login; what a gate, an agent's question or a
+/// lost push waits for a person to say (approve, review, answer, settle, resolve a cancellation); and what reads a file in a
+/// worktree, which a step can do itself, and which it could have the daemon do through a link it put in the worktree's
+/// place.
 fn a_step_may(method: Method, reads: bool) -> bool {
     use Method as M;
     reads && !matches!(method, M::ClaudeSignIn | M::ClaudeSignInFinish
@@ -48,11 +55,11 @@ fn a_step_may(method: Method, reads: bool) -> bool {
             | M::BoardThemeMove | M::AgentRecord | M::AgentWork | M::AgentEnd | M::RulingAdd | M::RulingSet | M::RulingKeepAll
             | M::LandingClose | M::MessageSend | M::RepositoryLanding | M::WorkspaceMarkRead
             | M::ChangesChangeSet | M::ChangesCommitFiles | M::ChangesSetBase | M::ChangesMarkRead | M::AgentRows | M::AgentRowsFollow
-            | M::WorkflowGet | M::WorkflowDrafts | M::WorkflowPropose | M::WorkflowEnqueue | M::WorkflowStart | M::WorkflowCancel
-            | M::WorkflowResolve | M::WorkflowResolveCancellation | M::WorkflowRetry | M::WorkflowHold | M::WorkflowResumeTicket
-            | M::WorkflowQueue | M::WorkflowLeave | M::WorkflowSettle | M::WorkflowTrack | M::WorkflowMove | M::WorkflowSendBack
-            | M::WorkflowSetModel | M::WorkflowClose | M::WorkflowLanded | M::WorkflowReopen | M::WorkflowReview | M::WorkflowPause
-            | M::WorkflowResume | M::WorkflowAnswer)
+            | M::WorkflowGet | M::WorkflowDrafts | M::WorkflowEnqueue | M::WorkflowStart | M::WorkflowCancel
+            | M::WorkflowResolve | M::WorkflowRetry | M::WorkflowHold | M::WorkflowResumeTicket
+            | M::WorkflowQueue | M::WorkflowLeave | M::WorkflowTrack | M::WorkflowMove | M::WorkflowSendBack
+            | M::WorkflowSetModel | M::WorkflowClose | M::WorkflowLanded | M::WorkflowReopen | M::WorkflowPause
+            | M::WorkflowResume)
 }
 
 #[cfg(test)]

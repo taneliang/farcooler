@@ -251,6 +251,10 @@ async fn admission_permits_no_member_settle_and_only_a_maintainers_publish() {
     svc.store.set_member_role("alice", Role::Maintainer, "user").unwrap();
     assert!(not_yours(admission.permits(&settle(&runtime, workspace))), "a Maintainer settles");
     assert!(admission.permits(&publish).is_ok(), "a Maintainer publishes a draft she approved");
+    // The same proof, held by an engine step's process, publishes nothing by any route (ov-2140).
+    let admission = admission.held_to_a_step(true);
+    assert!(matches!(admission.permits(&publish), Err(farcooler_core::DomainError::Denied { .. })), "a step publishes");
+    assert!(admission.permits(&Action::Get).is_ok(), "a step reads runs");
 }
 
 /// Untested refusal 4: the person behind a command changing while it waits. A pane's login is written once

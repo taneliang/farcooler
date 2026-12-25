@@ -47,6 +47,8 @@ pub(crate) struct Plan {
 pub(crate) const SERVE: &str = "--review-shells";
 /// The flag a step's view is entered with: `farcoolerd --step-view <bwrap> <arguments> -- <the command>`.
 pub(crate) const ENTER: &str = "--step-view";
+/// What stands in place of the `--` before a command that is watched, so a kill can be told from an exit (`view_check::EXITED`).
+pub(crate) const WATCHED: &str = "--watched";
 /// The flag its client runs with.
 const ASK: &str = "--review-shell";
 
@@ -72,8 +74,8 @@ pub fn from_args() -> Option<i32> {
             eprintln!("Far Cooler couldn't run this review's command: {error}");
             126
         })),
-        Some(ENTER) if args.len() > 5 && args[4] == "--" => {
-            let error = linux::enter(&args[2], Path::new(&args[3]), &args[5..]);
+        Some(ENTER) if args.len() > 5 && ["--", WATCHED].contains(&args[4].as_str()) => {
+            let error = linux::enter(&args[2], Path::new(&args[3]), args[4] == WATCHED, &args[5..]);
             eprintln!("Far Cooler couldn't start this step where the owner's sign-ins are hidden: {error}");
             Some(126)
         }
@@ -121,7 +123,7 @@ mod linux {
     fn code(status: ExitStatus) -> i32 { status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0)) }
 
     /// Become bwrap, with every folder and file it binds opened here. Only an error returns.
-    pub(super) fn enter(bwrap: &str, arguments: &Path, command: &[String]) -> std::io::Error {
+    pub(super) fn enter(bwrap: &str, arguments: &Path, watched: bool, command: &[String]) -> std::io::Error {
         // The engine made it. Without it no step is started, as nothing could say that one was.
         let started = match std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NOFOLLOW)
             .open(arguments.with_extension(crate::view_check::STARTED_FILE)) { Ok(file) => file, Err(error) => return error };
@@ -155,7 +157,7 @@ mod linux {
             let given: Vec<u8> = given.iter().flat_map(|argument| [argument.as_bytes(), b"\0"].concat()).collect();
             let listed = kept(held(&given)?)?.to_string();
             let [program, wanted] = check_with(&Wanted { hidden: crate::view_check::locate(plan.hidden)?, read_only: plan.read_only,
-                placed, started: Some(kept(dup_high(&started)?)?) })?;
+                placed, started: Some(kept(dup_high(&started)?)?), watched })?;
             Ok(vec!["--args".into(), listed, "--".into(), format!("/proc/self/fd/{}", kept(program)?), crate::view_check::CHECK.into(),
                 kept(wanted)?.to_string(), "all".into(), "--".into()])
         };
@@ -221,7 +223,7 @@ mod linux {
         let placed: Vec<_> = opened.iter().map(|(path, fd)| Ok((fd.as_raw_fd().to_string(), PathBuf::from(path),
             Some(std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd()))?)))).collect::<std::io::Result<_>>()?;
         let check = check_with(&Wanted { hidden: crate::view_check::locate(folders.hidden.iter().map(|path| (path.clone(), true)))?,
-            read_only: Vec::new(), placed: crate::view_check::place(placed)?, started: None })?;
+            read_only: Vec::new(), placed: crate::view_check::place(placed)?, started: None, watched: false })?;
         let raw: Vec<i32> = opened.iter().map(|(_, fd)| fd).chain(&check).map(|fd| fd.as_raw_fd()).collect();
         let mut command = Command::new(wrapper);
         command.env("FARCOOLER_REVIEW_FOLDERS", named.join("\n"))

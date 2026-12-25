@@ -24,6 +24,14 @@ pub(crate) struct Admission {
     terminal: Option<(Terminal, Login, Option<String>)>,
     /// Whose the caller is (`caller_person`) when this was captured; every recheck must find the same.
     person: Person,
+    /// The caller is an engine step's process (`step_caller`, ov-2140).
+    in_a_view: bool,
+}
+
+/// What a person decides, and what says which commands the engine runs outside a view: never an engine step's to send.
+const NOT_A_STEPS: &str = "An engine step can't publish a workflow or decide for a person. Ask the orchestrator, or do it from your own terminal.";
+fn never_a_steps(action: &Action) -> bool {
+    person_only(action) || matches!(action, Action::Publish { .. } | Action::PreviewPublication { .. } | Action::Propose { .. } | Action::Approve { .. } | Action::Review { .. })
 }
 
 /// Actions that stay person-only even with a workspace publication grant.
@@ -64,10 +72,13 @@ impl Admission {
         };
         let person = crate::caller_person::caller_person(&service, &peer, caller_pid, &caller_pane)?;
         let admission = Self { service, peer, session, authority, owner_device, caller_pid, incarnation,
-            caller_pane, workspace, seat, terminal, person };
+            caller_pane, workspace, seat, terminal, person, in_a_view: false };
         admission.recheck()?;
         Ok(admission)
     }
+
+    /// This caller, `in_a_view` or not, as its connection was found to be.
+    pub(crate) fn held_to_a_step(self, in_a_view: bool) -> Self { Self { in_a_view, ..self } }
 
     pub(in crate::workflow_runtime) fn workspace(&self) -> String { self.workspace.to_string() }
     /// Whom the engine records and decides for. An orchestrator pane is `orchestrator`, whoever leads it;
@@ -138,6 +149,7 @@ impl Admission {
     pub(crate) fn permits(&self, action: &Action) -> Result<()> {
         // Refused here too, not only by `admits`, so nothing below fails open (R-111, L7).
         if self.person == Person::Released { return Err(DomainError::NotYours { what: "not_yours" }); }
+        if self.in_a_view && never_a_steps(action) { return Err(DomainError::denied(NOT_A_STEPS)); }
         if matches!(action, Action::PublicationGrant { .. } | Action::Rollback { .. }) {
             self.require_person()?;
             self.require_owner()?;

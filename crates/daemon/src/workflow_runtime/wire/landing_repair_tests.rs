@@ -333,6 +333,40 @@ async fn ov1486_an_agents_or_the_orchestrators_answer_decides_no_draft() {
     }
 }
 
+/// An engine step answers with the very words that approve the draft, over a connection every other check takes for the
+/// owner's. Nothing is published or decided, as the engine would run the draft's commands outside the step's view
+/// (ov-2140). The same answer from the owner decides it.
+#[tokio::test]
+async fn a_steps_answer_publishes_no_draft() {
+    let mut board = Board::new(async |_| lander("pass").await).await;
+    let config = board.runtime.coding.clone().unwrap();
+    let draft = crate::landing_templates::template("ticket-push", &config, &["make check".to_string()], &[], &Default::default()).unwrap();
+    let browser = board.browser();
+    let propose = Action::Propose { reason: "Gate every push on make check.".into(), definition: draft.definition, adapter: Box::new(draft.adapter) };
+    let (reply, _) = sent(&mut board.runtime, &browser, board.workspace, &propose).await;
+    let filed = receipt(&reply);
+    let (id, card) = (filed["draft"]["id"].as_str().unwrap().to_owned(), filed["draft"]["card"].as_str().unwrap().parse::<Uuid>().unwrap());
+    let answers = needs(&browser, card).await;
+    let pin = |board: &Board| board.svc.store.workflow_configuration(&board.workspace.to_string()).unwrap().map(|c| c.pin);
+    let before = pin(&board);
+    let step = browser.clone().held_to_a_step();
+    for words in &answers {
+        tokio::select! {
+            _ = step.handle(note(card, words)) => {}
+            _ = board.runtime.inbox.recv() => panic!("a step's {words} reached the engine"),
+        }
+        let kept = crate::workflow_drafts::get(&board.svc, &id).unwrap().unwrap();
+        assert_eq!((kept.state, kept.answer), (crate::workflow_drafts::State::Pending, None), "a step decided the draft with {words}");
+        assert_eq!(pin(&board), before, "{words}");
+    }
+    let (reply, reached) = sent(&mut board.runtime, &step, board.workspace, &propose).await;
+    assert!(!reached && !matches!(reply.outcome, Some(response::Outcome::Result(_))), "a step proposed a workflow: {reply:?}");
+    // This board's service has no engine to publish through, so the owner's decision ends as refused. It is one, though.
+    let _ = browser.handle(note(card, &answers[0])).await;
+    let kept = crate::workflow_drafts::get(&board.svc, &id).unwrap().unwrap();
+    assert!(kept.state == crate::workflow_drafts::State::Failed && kept.answer.is_some(), "the owner's answer decides: {:?}", kept.state);
+}
+
 /// The answers Needs You offers on `card`, read as the web reads them: `needs_you.list`, through dispatch.
 async fn needs(rpc: &RpcFactory, card: Uuid) -> Vec<String> {
     let answer = rpc.handle(pb::Request { method: "needs_you.list".into(), ..Default::default() }).await;

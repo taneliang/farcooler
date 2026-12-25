@@ -21,6 +21,10 @@ pub(crate) const VIEW_ENV: &str = "FARCOOLER_AGENT_VIEW";
 pub(crate) const STARTED_FILE: &str = "started";
 /// All it holds once the view was right and the command took over.
 pub(crate) const STARTED: &str = "started\n";
+/// What it holds instead once a command that was watched has exited by itself. One that a signal ended leaves [`STARTED`]:
+/// `bwrap` says `128 + 9` for a command that was killed, which is also how a shell says that of its own child, and only
+/// the second is the command's own answer.
+pub(crate) const EXITED: &str = "exited\n";
 /// What it starts with when the view was right and the command couldn't be run. Any other text says why there is no view.
 pub(crate) const NO_COMMAND: &str = "no command: ";
 /// Make `text` all that `file` holds.
@@ -40,6 +44,9 @@ pub(crate) struct Wanted {
     /// The descriptor of the step's [`STARTED_FILE`].
     #[serde(default)]
     pub started: Option<i32>,
+    /// Stay beside the command, to say in that file whether it exited by itself ([`EXITED`]).
+    #[serde(default)]
+    pub watched: bool,
 }
 /// A mount that was asked for.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -52,7 +59,7 @@ pub(crate) struct Placed {
     /// How many mounts are at `at` outside, each of which a mount of a folder above it brings along again.
     outside: usize,
     /// Nothing is what was to be seen here, so a place that is gone by now is as good: an ssh agent's folder in `/tmp`, or
-    /// an old copy of the database. Its mount goes with it.
+    /// an old copy of the database. Its mount goes with it (`emptied`).
     #[serde(default)]
     pub nothing: bool,
 }
@@ -162,7 +169,15 @@ fn astray(hidden: &[Hidden], table: &str) -> Option<String> {
     }).map(|hidden| format!("{} would show at {}", hidden.path.display(), mount.at.display())))
 }
 
-fn gone(path: &Path) -> bool { std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) }
+/// Whether what was to be hidden at `path` is gone by itself, and its mount with it: a program closed its socket, say. For
+/// one that went a moment sooner `bwrap` makes an empty file to mount on, and a view made beside this one then finds that
+/// file here with no mount of its own.
+fn emptied(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        Ok(meta) => meta.is_file() && meta.len() == 0,
+    }
+}
 
 /// Whether nothing is to be read at `path`.
 fn nothing_at(path: &Path) -> bool {
@@ -177,7 +192,7 @@ fn holds(wanted: &Wanted, bound: &str) -> Result<(), String> {
     let table = std::fs::read_to_string("/proc/self/mountinfo").map_err(|e| format!("its mounts can't be read: {e}"))?;
     if let Some(why) = astray(&wanted.hidden, &table) { return Err(why); }
     let placed: Vec<&Placed> = wanted.placed.iter().filter(|place| bound == "all" || bound.split(',').any(|id| id == place.id)).collect();
-    let placed: Vec<&Placed> = placed.into_iter().filter(|place| !(place.nothing && gone(&place.at))).collect();
+    let placed: Vec<&Placed> = placed.into_iter().filter(|place| !(place.nothing && emptied(&place.at))).collect();
     if let Some(at) = missing(&placed, &table) { return Err(format!("{} isn't what was to be there", at.display())); }
     if let Some(shown) = wanted.hidden.iter().find(|hidden| hidden.empty && !nothing_at(&hidden.path)) {
         return Err(format!("{} isn't empty", shown.path.display()));
@@ -190,7 +205,36 @@ fn holds(wanted: &Wanted, bound: &str) -> Result<(), String> {
 /// `CLOUDFLARE_API_TOKEN` and every other by that name, and the older `CF_API_*` ones.
 pub(crate) fn names_a_cloudflare_login(key: &str) -> bool { key.starts_with("CLOUDFLARE_") || key.starts_with("CF_API_") }
 
-/// Check, then become the command. Only an error returns.
+/// Keep this process, and all it starts, from the abstract sockets of processes outside it. Those have no path a mount
+/// could hide, and the view shares the network they are in: X11 listens on one, and an older IBus or D-Bus. Before Linux
+/// 6.12 the kernel can't, and the step starts all the same.
+#[cfg(target_os = "linux")]
+fn out_of_abstract_reach() -> Result<(), String> {
+    use landlock::{Ruleset, RulesetAttr, Scope};
+    Ruleset::default().scope(Scope::AbstractUnixSocket).and_then(|rules| rules.create()).and_then(|rules| rules.restrict_self())
+        .map(|_| ()).map_err(|error| format!("the owner's abstract sockets can't be kept from it: {error}"))
+}
+#[cfg(not(target_os = "linux"))]
+fn out_of_abstract_reach() -> Result<(), String> { Ok(()) }
+
+/// Start the command, wait for it, and exit as it did. Only an error to start it returns.
+fn watch(mut command: std::process::Command, say: impl Fn(&str) -> std::io::Result<()>) -> std::io::Error {
+    use std::os::unix::process::ExitStatusExt;
+    // This process still holds the file open, and is the step's own user's. Undumpable, it can't be traced, nor its
+    // descriptors opened through `/proc`. What it starts becomes an ordinary process again as it runs its program.
+    #[cfg(target_os = "linux")]
+    // SAFETY: sets a flag of this process, from plain integers.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 { return std::io::Error::last_os_error(); }
+    let status = match command.spawn().and_then(|mut child| child.wait()) { Ok(status) => status, Err(error) => return error };
+    if let Some(code) = status.code() {
+        // Were this not said, a failure would read as a kill, which is no verdict on the candidate.
+        if let Err(error) = say(EXITED) { eprintln!("Far Cooler couldn't note how this command ended: {error}"); }
+        std::process::exit(code);
+    }
+    std::process::exit(128 + status.signal().unwrap_or(0));
+}
+
+/// Check, then become the command, or start it and wait where it is `watched`. Only an error returns.
 pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::io::Error {
     use std::os::unix::process::CommandExt;
     let read = || -> std::io::Result<Wanted> {
@@ -202,7 +246,9 @@ pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::i
     // SAFETY: a descriptor `review_shells::enter` opened for this process alone, which nothing else here closes.
     let started = wanted.started.map(|fd| unsafe { std::fs::File::from_raw_fd(fd) });
     let say = |text: &str| started.as_ref().map_or(Ok(()), |file| tell(file, text));
-    if let Err(why) = holds(&wanted, bound) {
+    // A review's commands have no network, so no abstract socket either.
+    let reach = || if wanted.started.is_some() { out_of_abstract_reach() } else { Ok(()) };
+    if let Err(why) = holds(&wanted, bound).and_then(|()| reach()) {
         let _ = say(&why);
         return std::io::Error::other(why);
     }
@@ -220,14 +266,14 @@ pub(crate) fn check(descriptor: &str, bound: &str, command: &[String]) -> std::i
     next.args(&command[1..]);
     // Said before, as nothing is left to say it after. The command has none of this program's descriptors to unsay it with.
     if let Err(error) = say(STARTED) { return error; }
-    let error = next.exec();
+    let error = if wanted.watched { watch(next, say) } else { next.exec() };
     let _ = say(&format!("{NO_COMMAND}{}: {error}", command[0]));
     error
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Hidden, Path, Placed, astray, missing, mounts, nothing_at};
+    use super::{Hidden, Path, Placed, astray, emptied, missing, mounts, nothing_at};
 
     fn hidden(path: &str, device: &str, within: &str) -> Hidden { Hidden { path: path.into(), device: device.into(), within: within.into(), empty: true } }
 
@@ -284,6 +330,9 @@ mod tests {
         std::fs::write(base.join("login"), "x").unwrap();
         std::fs::write(base.join("empty"), "").unwrap();
         assert!(!nothing_at(&base) && !nothing_at(&base.join("login")));
+        assert!(emptied(&base.join("empty")) && emptied(&base.join("absent")) && !emptied(&base.join("login")) && !emptied(&base));
+        let _socket = std::os::unix::net::UnixListener::bind(base.join("s")).unwrap();
+        assert!(!emptied(&base.join("s")), "one that still listens is no empty file");
         assert!(nothing_at(&base.join("empty")) && nothing_at(&base.join("absent")) && nothing_at(Path::new("/dev/null")));
     }
 }

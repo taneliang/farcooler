@@ -111,6 +111,8 @@ pub struct Rpc {
     caller_pid: Option<i32>,
     /// The pane that pid runs in, once found (`RpcFactory::caller_pane`).
     caller_pane: Arc<std::sync::OnceLock<Uuid>>,
+    /// The caller is an engine step's process (`RpcFactory::in_a_view`).
+    pub(crate) in_a_view: bool,
     /// The step-up this request carried, once checked (ov-856); never `peer`'s scope (B2).
     stepped: std::sync::OnceLock<crate::step_up::Stepped>,
 }
@@ -141,6 +143,7 @@ impl Rpc {
             attachment,
             caller_pid: None,
             caller_pane: Arc::default(),
+            in_a_view: false,
             stepped: std::sync::OnceLock::new(),
         }
     }
@@ -163,7 +166,7 @@ impl Rpc {
 
     /// This connection's caller, admitted to a workspace as the workflow commands admit them.
     pub(crate) async fn admit(&self, ws: Uuid) -> Result<crate::workflow_runtime::Admission> { crate::workflow_runtime::Admission::capture(
-        self.service.clone(), self.peer.clone(), self.session.clone(), self.caller_pid, self.caller_pane.clone(), ws).await }
+        self.service.clone(), self.peer.clone(), self.session.clone(), self.caller_pid, self.caller_pane.clone(), ws).await.map(|admission| admission.held_to_a_step(self.in_a_view)) }
 }
 
 /// One `Rpc` per request, over one shared `Service`, for one connection.
@@ -261,6 +264,10 @@ impl RpcFactory {
         Self { in_a_view, ..self.with_caller_pid(Some(pid.unwrap_or(crate::caller_seat::UNKNOWN_PID))) }
     }
 
+    /// This caller, held to be an engine step's process.
+    #[cfg(test)]
+    pub(crate) fn held_to_a_step(self) -> Self { Self { in_a_view: true, ..self } }
+
     /// Who this connection is.
     #[cfg(test)]
     pub(crate) fn peer(&self) -> &Peer {
@@ -336,6 +343,7 @@ impl Handler for RpcFactory {
                 let mut rpc = Rpc::new(self.service.clone(), self.watcher.clone(), crate::person_access::live_peer(&self.service.store, &self.peer), session.clone(), self.stop.clone(), self.push.clone(), self.attachment.clone());
                 rpc.workflow = self.workflow.clone();
                 rpc.caller_pid = self.caller_pid;
+                rpc.in_a_view = self.in_a_view;
                 rpc.caller_pane = self.caller_pane.clone();
                 let vouched = self.device_vouched.clone();
                 // The one request a closed connection could still serve.

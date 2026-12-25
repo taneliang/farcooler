@@ -61,7 +61,9 @@
 //! terminal of its own (`script`, `tmux new -d`) or reaches the runner over
 //! `ssh localhost` reads as a person, and Control scope can type into any
 //! pane anyway (`terminal.write`). This stops an agent's words being taken for the
-//! person's by mistake; it doesn't stop an agent set on it.
+//! person's by mistake; it doesn't stop an agent set on it. An engine step's agent
+//! it does stop, on Linux: a caller in a step's view is never a person
+//! (`never_a_step`, ov-2140).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -201,6 +203,15 @@ pub async fn caller_seat(svc: &crate::service::Service, pid: Option<i32>) -> Sea
 
 /// `caller_seat`, with `app` the Mac app bundle this daemon ships in, if any.
 pub(crate) async fn seat_with(svc: &crate::service::Service, pid: Option<i32>, app: Option<&Path>) -> Seat {
+    let seat = seat_outside_views(svc, pid, app).await;
+    never_a_step(seat, pid)
+}
+/// A person is never in an engine step's view, whatever terminal the caller found itself (ov-2140). Unlike the walk, a
+/// step can't get around this: the kernel says which user namespace a caller is in (`step_caller`).
+fn never_a_step(seat: Seat, pid: Option<i32>) -> Seat {
+    if seat == Seat::Person && pid.is_some_and(crate::process_reads::in_a_view) { Seat::Unreadable } else { seat }
+}
+async fn seat_outside_views(svc: &crate::service::Service, pid: Option<i32>, app: Option<&Path>) -> Seat {
     let Some(pid) = pid else { return Seat::Person };
     if pid <= 0 {
         return Seat::Unreadable;
@@ -230,7 +241,7 @@ pub fn walk_seat(svc: &crate::service::Service, pid: i32) -> Seat {
     let Some(view) = View::read(svc) else { return Seat::Unreadable };
     let registry = svc.registry();
     let agent = |pid: i32| crate::proc_table::command_of(pid).map(|(exe, args)| is_agent(&registry, &exe, &args));
-    view.seat(pid, own_app().as_deref(), &agent)
+    never_a_step(view.seat(pid, own_app().as_deref(), &agent), Some(pid))
 }
 
 /// What the walk reads of the runner and the host, at one moment.
