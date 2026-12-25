@@ -233,7 +233,7 @@ function sessionFreeEnv(runtime) {
 }
 
 /// The Plan over a real runner (ov-1758): two tickets made and moved to To Do at the runner come up in Next with no
-/// reload, Reorder opens the board's drag dialog, and the order a drag leaves is the Plan's.
+/// reload, Reorder gives them move buttons, and the order a move leaves is the Plan's.
 export async function orderPlan(page, cli, runtime) {
   const farcooler = (...args) => {
     const { status, stdout, stderr } = spawnSync(cli, args, { env: sessionFreeEnv(runtime), encoding: 'utf8', timeout: 30_000 })

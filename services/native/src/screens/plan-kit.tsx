@@ -73,7 +73,7 @@ const styles = StyleSheet.create({
   // As wide as a status dot's place, so every row's words start on one edge.
   icon: { width: 16, alignItems: 'center', overflow: 'visible' },
   move: { alignItems: 'center', justifyContent: 'center' },
-  off: { opacity: 0.3 },
+  off: { opacity: 0.45 },
   pressed: { opacity: 0.6 },
   next: { gap: space['2'], paddingHorizontal: space['4'], paddingBottom: space['3'] },
   field: { paddingHorizontal: space['3'], borderWidth: StyleSheet.hairlineWidth },

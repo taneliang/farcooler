@@ -142,10 +142,14 @@
 .g-plan-top { display: flex; align-items: center; }
 .g-plan-top > .g-plan-line { flex: 1; min-width: 0; }
 .g-plan-moves { display: flex; flex: none; gap: var(--sp-1); padding-right: var(--sp-2); }
-.g-plan-moves [aria-disabled] { opacity: 0.35; }
+/* The icon alone, so the button's focus ring stays whole. */
+.g-plan-moves [aria-disabled] > * { opacity: var(--opacity-disabled); }
 @media (pointer: coarse) {
+  .g-plan-moves { padding-right: var(--sp-0); }
   .g-plan-moves .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
 }
+/* A finger's button sets its icon further in, so it ends where the rows' times do. */
+.g-plan[data-phone] .g-plan-moves { padding-right: var(--sp-0); }
 .g-plan[data-phone] .g-plan-moves .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
 @media (pointer: coarse) {
   .g-plan-reorder { height: var(--touch-h); }

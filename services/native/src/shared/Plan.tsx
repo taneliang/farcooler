@@ -135,7 +135,8 @@ interface Shared {
   onOpen(id: string): void
   onClose(id: string): void
   onMore(): Promise<void>
-  onMove(id: string, up: boolean): void
+  /// Move the row a step. Done once this press is: sent and the Plan says so, or dropped.
+  onMove(id: string, up: boolean): Promise<void>
   /// Send a change made at the line `at`. True once the runner took it.
   send(at: string, write: PlanWrite): Promise<boolean>
 }
@@ -177,18 +178,25 @@ export function Plan(props: PlanProps): ReactNode {
     if (refusal) setSaid({ at, text: notTaken(refusal, words[WHAT[write.action]]) })
     return !refusal
   }, [actions, notTaken, words])
-  // One move at a time: the next is from where the runner says this one left the row.
-  const moving = useRef(false)
-  const move = useCallback((id: string, up: boolean) => {
-    const row = planRowOf(id)(store.read())
-    const to = up ? row?.up : row?.down
-    if (!row || !to || moving.current) return
-    moving.current = true
+  // Moves go one at a time, in the order pressed: each starts from where the Plan says the one before left the row.
+  // One refused, or that left its row where it was, drops those behind it.
+  const moves = useRef({ last: Promise.resolve(), dropped: 0 })
+  const move = useCallback((id: string, up: boolean): Promise<void> => {
     actions.activate('plan', `row:${id}`)
-    const write: PlanWrite = row.task
-      ? { action: 'moveTicket', workspace: row.workspace, ticket: row.task, anchor: to, after: !up }
-      : { action: 'moveTheme', workspace: row.workspace, initiative: id, to: Number(to) }
-    void send(id, write).finally(() => { moving.current = false })
+    const queue = moves.current
+    const dropped = queue.dropped
+    return (queue.last = queue.last.then(async () => {
+      if (dropped !== queue.dropped) return
+      const row = planRowOf(id)(store.read())
+      const to = up ? row?.up : row?.down
+      if (!row || !to) return
+      const write: PlanWrite = row.task
+        ? { action: 'moveTicket', workspace: row.workspace, ticket: row.task, anchor: to, after: !up }
+        : { action: 'moveTheme', workspace: row.workspace, initiative: id, to: Number(to) }
+      const taken = await send(id, write)
+      const now = planRowOf(id)(store.read())
+      if (!taken || (now?.up === row.up && now?.down === row.down)) queue.dropped++
+    }))
   }, [actions, store, send])
   const onMore = useCallback(() => sync.older({ kind: 'plan', workspace }).catch(() => {}), [sync, workspace])
   const shared = useMemo<Shared>(
@@ -215,7 +223,7 @@ export function Plan(props: PlanProps): ReactNode {
     const line = store.read().ui.active.plan
     if (!line?.startsWith('row:')) return
     event.preventDefault()
-    move(idOfLine(line as PlanLine), event.key === 'ArrowUp')
+    void move(idOfLine(line as PlanLine), event.key === 'ArrowUp')
   }
   return (
     <View {...look(s.screen, { c: 'g-screen g-plan g-rn', role: 'region', 'aria-labelledby': 'g-plan-title', onKeyDown: keys, data: { phone: narrow || undefined, reordering: reordering || undefined } })}>
@@ -330,11 +338,11 @@ const PlanRow = memo(function PlanRow({ id, active, opened, reordering, said, fi
   useEffect(() => { if (!opened) setNext(null) }, [opened])
   // A row that moved keeps the focus it had, which the browser drops as its element moves, and stays in view.
   const had = useRef<HTMLElement | null>(null)
+  const presses = useRef(0)
   const rank = row?.rank
   useEffect(() => {
     if (!WEB || !had.current) return
     if (document.activeElement === document.body) had.current.focus()
-    had.current = null
     document.getElementById(at)?.scrollIntoView({ block: 'nearest' })
   }, [rank, at])
   if (!row) return null
@@ -359,7 +367,9 @@ const PlanRow = memo(function PlanRow({ id, active, opened, reordering, said, fi
   const moves = (up: boolean): ReactNode => <kit.Move up={up} label={fill(up ? words.moveUp : words.moveDown, { what })} hint={words.moveKeys} stop={stop}
     off={(up ? row.up : row.down) === undefined} onPress={() => {
       had.current = WEB ? document.activeElement as HTMLElement : null
-      shared.onMove(id, up)
+      presses.current++
+      // Kept until the last press is done, and the row it moved is drawn.
+      void shared.onMove(id, up).then(() => setTimeout(() => { if (!--presses.current) had.current = null }))
     }} />
   const glyph = row.glyph ? <kit.Glyph status={row.glyph} progress={row.progress} />
     : WEB ? createElement('span', { className: 'g-plan-icon' }, row.icon && <kit.Icon of={row.icon} />)

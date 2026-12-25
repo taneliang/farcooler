@@ -16,7 +16,9 @@ export interface Transport {
   /// An older page of a topic's history, before `before`.
   older(topic: Topic, before: string): Promise<Page>
   /// A write: answer, approve, retry, move. Resolves with what the runner
-  /// says changed, which the store applies as the write's own truth.
+  /// says changed, which the store applies as the write's own truth. A change
+  /// to the Plan that was taken resolves once the Plan's read after it is
+  /// delivered, or none will be (ov-2074).
   write(action: Write): Promise<Message | null>
   /// The bytes of a file a thread's row draws (ov-1895).
   file?(terminal: string, file: RowFile): Promise<Uint8Array>

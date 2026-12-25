@@ -218,9 +218,12 @@ if (planKind === 'long') {
 }
 /// What the next change on the Plan is refused with, or null to take it.
 let refusePlan: { message: string; code?: string } | null = null
+/// How long after a move is taken the Plan's read of it arrives. The write is done when it has, as PushTransport's is.
+let lagPlan = 0
 const takeRest = runner.onWrite
 runner.onWrite = async write => {
   if (write.action !== 'keep' && write.action !== 'keepAll' && write.action !== 'next' && write.action !== 'moveTicket' && write.action !== 'moveTheme') return takeRest(write)
+  if (lagPlan && (write.action === 'moveTicket' || write.action === 'moveTheme')) await new Promise(done => setTimeout(done, lagPlan))
   if (refusePlan) throw Object.assign(new Error(refusePlan.message), { code: refusePlan.code })
   if (write.action === 'next') changePlan(write.initiative, { sub: `Next: ${write.text}`, edit: write.text })
   if (write.action === 'moveTicket') movePlan(`p-${write.ticket.slice(2)}`, `p-${write.anchor.slice(2)}`, write.after)
@@ -344,6 +347,7 @@ Object.assign(window, {
     },
     repaired, changePlan,
     refusePlan(next: { message: string; code?: string } | null) { refusePlan = next },
+    lagPlan(ms: number) { lagPlan = ms },
     /// The first ticket of Next starts: the one row moves to Running now.
     startNext() { changePlan('p-ov-1747', { section: 'w:running', rank: 3, glyph: 'run', progress: 0.1, sub: 'Builder · step 1 of 8, build' }) },
     answerRepair(next: Outcome | null) { answer = next },

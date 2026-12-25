@@ -141,6 +141,8 @@ interface Open {
   stale: boolean
   failures: number
   cancelRetry: (() => void) | null
+  /// Writes waiting for a read that began after them (`after`, a number of `order`) to be delivered.
+  waiting: { after: number; done(): void }[]
 }
 
 export class PushTransport implements Transport {
@@ -180,7 +182,7 @@ export class PushTransport implements Transport {
   open(topic: Topic, _cursor: string | null, deliver: (message: Message) => void): () => void {
     const key = topicKey(topic)
     this.drop(this.topics.get(key))
-    const open: Open = { topic, deliver, cursor: 0, held: null, reading: false, stale: false, failures: 0, cancelRetry: null }
+    const open: Open = { topic, deliver, cursor: 0, held: null, reading: false, stale: false, failures: 0, cancelRetry: null, waiting: [] }
     this.topics.set(key, open)
     void this.read(open)
     return () => this.drop(open)
@@ -213,10 +215,13 @@ export class PushTransport implements Transport {
         || action.action === 'moveTicket' || action.action === 'moveTheme'
       try {
         await this.link.write(action)
-      } finally {
-        // Taken or not, the Plan's own read says how it stands now, without waiting for the event.
-        if (plan) this.readPlan(action.workspace)
+      } catch (error) {
+        // Refused: the Plan's own read says how it stands now.
+        if (plan) void this.readPlan(action.workspace)
+        throw error
       }
+      // Taken: done once the Plan says so, without waiting for the event. The next change is made from what it says.
+      if (plan) await this.readPlan(action.workspace)
       return null
     }
     try {
@@ -271,9 +276,25 @@ export class PushTransport implements Transport {
     if (needs) void this.read(needs)
   }
 
-  private readPlan(workspace: string): void {
+  /// Read the Plan again. Resolves once a read that began from now on is delivered, or none will be: the read
+  /// failed, the connection is gone or the topic is closed.
+  private readPlan(workspace: string): Promise<void> {
     const plan = this.topics.get(topicKey({ kind: 'plan', workspace }))
-    if (plan) void this.read(plan)
+    if (!plan || !this.link) return Promise.resolve()
+    const after = this.order
+    return new Promise(done => {
+      plan.waiting.push({ after, done })
+      void this.read(plan)
+    })
+  }
+
+  /// Let go of the writes waiting on `open` that a read numbered `began` answers.
+  private release(open: Open, began = Infinity): void {
+    open.waiting = open.waiting.filter(waiting => {
+      if (waiting.after >= began) return true
+      waiting.done()
+      return false
+    })
   }
 
   private hear(link: PushLink, event: RunnerEvent): void {
@@ -281,7 +302,10 @@ export class PushTransport implements Transport {
     if (link !== this.link) return
     if (event.kind === 'lost') {
       this.link = null
-      for (const open of this.topics.values()) this.unschedule(open)
+      for (const open of this.topics.values()) {
+        this.unschedule(open)
+        this.release(open)
+      }
       return
     }
     if (event.kind === 'events_missed') return this.resetAll()
@@ -312,6 +336,7 @@ export class PushTransport implements Transport {
   private drop(open: Open | undefined): void {
     if (!open || !this.current(open)) return
     this.unschedule(open)
+    this.release(open)
     this.topics.delete(topicKey(open.topic))
   }
 
@@ -339,6 +364,7 @@ export class PushTransport implements Transport {
         const now = await link.read(open.topic)
         if (!this.current(open) || link !== this.link) return
         this.take(open, open.topic.kind === 'needs' ? this.withoutAnswered(now, began) : now)
+        this.release(open, began)
         if (now.again && open.topic.kind === 'board') this.resetTabs(open.topic.workspace)
         after = now.after
       } while (open.stale)
@@ -350,6 +376,7 @@ export class PushTransport implements Transport {
       return
     } finally {
       open.reading = false
+      this.release(open)
     }
     if (after !== undefined) void this.follow(open, link, after)
   }

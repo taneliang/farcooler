@@ -40,6 +40,8 @@ function runner(board: Record<Name, { id: string; says: string }[]>) {
   const sent: Name[][] = []
   const changed: unknown[][] = []
   let refuse: Error | null = null
+  /// Holds each `plan.sections` answer until it is let go.
+  let gate: Promise<void> | null = null
   let hear: ((json: string) => void) | undefined
   const take = async (...change: unknown[]) => { changed.push(change); if (refuse) throw refuse }
   const linked: LinkedRunner = {
@@ -62,6 +64,7 @@ function runner(board: Record<Name, { id: string; says: string }[]>) {
         if (ask.held[name] !== digest) answer[name] = { digest, rows, total: board[name].length }
       }
       sent.push(Object.keys(answer) as Name[])
+      await gate
       return JSON.stringify({ ...answer, edit: true, keep: true, reorder: true })
     },
     setThemeNext: async (...args: unknown[]) => { await take('next', ...args) },
@@ -69,7 +72,12 @@ function runner(board: Record<Name, { id: string; says: string }[]>) {
     reorderTask: async (...args: unknown[]) => { await take('order', ...args) },
     keepAllRulings: async (...args: unknown[]) => { await take('keepAll', ...args); return 0 },
   } as unknown as LinkedRunner
-  return { linked, board, asks, sent, changed, refuse: (error: Error | null) => { refuse = error }, say: (event: object) => hear!(JSON.stringify(event)) }
+  const hold = () => {
+    let open = () => {}
+    const held = gate = new Promise<void>(resolve => { open = resolve })
+    return () => { if (gate === held) gate = null; open() }
+  }
+  return { linked, board, asks, sent, changed, hold, refuse: (error: Error | null) => { refuse = error }, say: (event: object) => hear!(JSON.stringify(event)) }
 }
 
 const board = () => ({
@@ -174,6 +182,36 @@ describe('changes made on the Plan', () => {
     expect(await actions.plan({ action: 'moveTicket', workspace: 'w', ticket: 'd', anchor: 'c', after: false })).toBeNull()
     expect(await actions.plan({ action: 'moveTheme', workspace: 'w', initiative: 'i', to: 2 })).toBeNull()
     expect(from.changed).toEqual([['order', 'd', 'c', false], ['theme', 'plan.theme_move', '{"theme":"i","to":2}']])
+  })
+
+  it('is done with a move once the Plan is read after it, and not before', async () => {
+    const from = runner(board())
+    const { rows, actions } = await page(from)
+    // A read is already out when the move is made: it may not have seen it, so the one after it is waited for.
+    const first = from.hold()
+    from.say({ kind: 'plan_changed', workspace: 'w' })
+    await settle()
+    let done = false
+    const sending = actions.plan({ action: 'moveTicket', workspace: 'w', ticket: 'd', anchor: 'c', after: false }).then(refusal => { done = true; return refusal })
+    await settle()
+    from.board.next.reverse()
+    const second = from.hold()
+    first()
+    await settle()
+    expect(done).toBe(false)
+    second()
+    expect(await sending).toBeNull()
+    expect(rows().get('d')!.rank).toBe(0)
+  })
+
+  it('is done with a move when the Plan cannot be read after it', async () => {
+    const from = runner(board())
+    const { actions } = await page(from)
+    from.linked.workflow_call = async method => {
+      if (method === 'plan.sections') throw new Error('lost')
+      return 'null'
+    }
+    expect(await actions.plan({ action: 'moveTheme', workspace: 'w', initiative: 'i', to: 1 })).toBeNull()
   })
 
   it('sends an initiative’s Next line, and draws it as the runner then says it', async () => {

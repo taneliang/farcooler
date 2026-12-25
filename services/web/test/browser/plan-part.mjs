@@ -181,6 +181,47 @@ await test('the keyboard reorders: Alt and the arrows move the chosen line, and 
   assert.equal(await focused(), 'Move ov-1742 down', 'the button keeps the focus as its row moves')
 }))
 
+await test('moves pressed before the last one’s read arrives are made in turn, from where it left the row', () => withPage({ width: 1280, height: 1000 }, async page => {
+  await page.evaluate(() => window.__frame.lagPlan(150))
+  await list(page).focus()
+  for (let i = 0; i < 20 && !await page.locator('.g-plan-row[data-row="ov-1738"][data-active]').count(); i++) await page.keyboard.press('j')
+  const press = async (...keys) => {
+    const sent = (await writes(page)).length
+    for (const key of keys) {
+      await page.keyboard.press(key)
+      await page.waitForTimeout(40)
+    }
+    await page.waitForFunction(n => window.__frame.runner.writes.length === n, sent + keys.length)
+    await page.waitForTimeout(400)
+    return (await writes(page)).slice(sent).map(write => [write.anchor, write.after])
+  }
+  const start = ['ov-1747', 'ov-1741', 'ov-1742', 'ov-1738', 'ov-1739']
+  // Down, then Up to undo it: it is back where it started.
+  assert.deepEqual(await press('Alt+ArrowDown', 'Alt+ArrowUp'), [['t-ov-1739', true], ['t-ov-1739', false]])
+  assert.deepEqual(await inNext(page), start)
+  // Down twice is two places.
+  await page.keyboard.press('k')
+  assert.deepEqual(await press('Alt+ArrowDown', 'Alt+ArrowDown'), [['t-ov-1738', true], ['t-ov-1739', true]])
+  assert.deepEqual(await inNext(page), ['ov-1747', 'ov-1741', 'ov-1738', 'ov-1739', 'ov-1742'])
+  // The same by the buttons, and the button keeps the focus through both.
+  await move(page, 'Reorder').click()
+  const up = move(page, 'Move ov-1742 up')
+  await up.focus()
+  await press('Enter', 'Enter')
+  assert.deepEqual(await inNext(page), start)
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Move ov-1742 up')
+  // A refused move drops the ones pressed behind it.
+  await page.evaluate(() => window.__frame.refusePlan({ message: 'refused', code: 'scope-denied' }))
+  const sent = (await writes(page)).length
+  const down = move(page, 'Move ov-1742 down')
+  await down.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await row(page, 'ov-1742').getByRole('alert').waitFor()
+  await page.waitForTimeout(400)
+  assert.equal((await writes(page)).length, sent + 1)
+}))
+
 await test('an initiative’s Next is changed in place; a refusal is said there with what was typed', () => withPage({ width: 1280, height: 1000 }, async page => {
   await line(page, 'Calm UI').click()
   const field = row(page, 'Calm UI').getByLabel('Next', { exact: true })
@@ -313,6 +354,9 @@ await test('a phone: rows of 48 px or more without the id, buttons a finger tall
     const box = await move(page, name).boundingBox()
     assert.ok(box.height >= 44 && box.width >= 44, `${name} is ${box.width} by ${box.height}`)
   }
+  const edges = await page.evaluate(() => ['.g-plan-moves .ui-icon-button:last-child svg', '.g-plan-time'].map(of => Math.round(Math.max(...[...document.querySelectorAll(of)].map(n => n.getBoundingClientRect().right)))))
+  assert.ok(Math.abs(edges[0] - edges[1]) <= 2, `arrows end at ${edges[0]}, times at ${edges[1]}`)
+  assert.deepEqual(await move(page, 'Move ov-1747 up').evaluate(n => [getComputedStyle(n).opacity, getComputedStyle(n.firstElementChild).opacity]), ['1', '0.45'])
   await move(page, 'Move ov-1741 up').tap()
   await becomes(page, 'ov-1741', 3)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll while reordering')
