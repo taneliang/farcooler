@@ -56,12 +56,12 @@ async function open(width, height, colorScheme = 'light') {
 const breaks = (page, id) => page.evaluate(broken => { window.__broken = broken }, id)
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`) })
 const failed = page => page.getByTestId('screen-failed')
-/// How many of the buttons that can be pressed are filled, and whether Try Again is one: filled is the accent, as a phone's Try Again is.
+/// How many of the buttons that can be pressed are filled, and whether Try Again is one: filled is the accent, as a phone's Try Again is. The kit's has its fill on the box round it.
 const accents = {}
 async function fills(page, scheme) {
   const color = id => page.getByTestId(id).evaluate(el => getComputedStyle(el).backgroundColor)
   accents[scheme] ??= await color('screen-again')
-  const filled = await page.evaluate(is => [...document.querySelectorAll('[role=button]:not([disabled])')].filter(el => el.checkVisibility() && getComputedStyle(el).backgroundColor === is).length, accents[scheme])
+  const filled = await page.evaluate(is => [...document.querySelectorAll('[role=button]:not([disabled])')].filter(el => el.checkVisibility() && [el, el.parentElement].some(at => getComputedStyle(at).backgroundColor === is)).length, accents[scheme])
   return { again: await color('screen-again') === accents[scheme], filled }
 }
 /// What is on screen says what it should, and nothing of the error.

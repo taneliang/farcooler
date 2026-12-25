@@ -3,7 +3,7 @@
 /// glacier-core's (select/compose.ts). The pane's also takes files (ov-1895):
 /// given `files`, it draws what waits and the paperclip.
 
-import { useMemo, useRef, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Button, IconButton } from '../../ui'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
@@ -55,6 +55,25 @@ export function Composer(props: {
       submit()
     }
   }
+  // It grows with its words by CSS (`field-sizing`), and by its own height in a browser without it.
+  useLayoutEffect(() => {
+    const node = box.current
+    if (!node || CSS.supports('field-sizing', 'content')) return
+    const fit = (): void => {
+      node.style.height = 'auto'
+      node.style.height = `${node.scrollHeight}px`
+    }
+    fit()
+    // Its words wrap again as the pane's width changes. Its own height isn't asked about.
+    let width = node.clientWidth
+    const watch = new ResizeObserver(() => {
+      if (node.clientWidth === width) return
+      width = node.clientWidth
+      fit()
+    })
+    watch.observe(node)
+    return () => watch.disconnect()
+  }, [box, draft.text])
   const { files: words } = props
   const attach = (files: FileList | null): void => void actions.attach(draftKey, [...files ?? []])
   const onPaste = (event: ClipboardEvent): void => {
@@ -97,7 +116,7 @@ export function NotSent({ compose, said, retry }: { compose: Compose; said: stri
   return (
     <div className="g-not-sent" role="alert">
       <span>{said}</span>
-      {compose.draft.notSent && <Button variant="ghost" icon="rotate-ccw" loading={compose.draft.sending} onClick={compose.submit}>{retry}</Button>}
+      {compose.draft.notSent && <Button icon="rotate-ccw" loading={compose.draft.sending} onClick={compose.submit}>{retry}</Button>}
     </div>
   )
 }

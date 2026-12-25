@@ -74,11 +74,14 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
 
   const reply = useCallback(() => box.current?.focus(), [box])
 
+  // Until the runner has it: the button says so, and takes no second press.
+  const [halting, setHalting] = useState(false)
   const stop = async (): Promise<void> => {
     if (!terminal) return
     const { turn } = view
     actions.draft(workspace, { notStopped: null })
-    const word = await actions.stop(terminal)
+    setHalting(true)
+    const word = await actions.stop(terminal).finally(() => setHalting(false))
     if (word !== null) actions.draft(workspace, { notStopped: { word, turn } })
   }
   const ask = (text: string): void => {
@@ -136,7 +139,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
       {!seat && view.doing && <p className="g-doing" role="status">{view.doing}…</p>}
       {viewing && <p className="g-doing" data-viewer role="status">{viewing}</p>}
       <Composer compose={compose} label={words.composer} sendLabel={words.send} disabled={!live} frame files={words}
-        instead={stopping ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={() => void stop()} /> : undefined} />
+        instead={stopping ? <IconButton icon="square" label={words.stop} className="g-send" data-stop loading={halting} onClick={() => void stop()} /> : undefined} />
       {said && <NotSent compose={compose} said={said} retry={words.retry} />}
       {notStopped && <p className="g-not-sent" role="alert">{notStopped}</p>}
       {dropping && <p className="g-drop" aria-hidden>{words.drop}</p>}

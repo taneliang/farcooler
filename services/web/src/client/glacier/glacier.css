@@ -216,11 +216,11 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-need-about { color: var(--text-muted); font-size: var(--fs-sm); }
 .g-need-ref { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); }
 .g-need-ref:hover { color: var(--text); }
-.g-need-answers { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+:is(.g-need-answers, .g-question-actions) { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .g-need-answers a.ui-button { text-decoration: none; }
-/* An answer is a full-size button that says all of its words. */
-.g-need-answers .ui-button { box-sizing: border-box; height: auto; min-height: var(--row-h-list); padding: var(--sp-1) var(--sp-4); border-radius: var(--r-lg); font-weight: var(--w-strong); white-space: normal; }
-.g-need-answers .ui-button-label { overflow-wrap: anywhere; }
+/* An answer is a full-size button that says all of its words, here and on a question's card in a conversation. */
+:is(.g-need-answers, .g-question-actions) .ui-button { box-sizing: border-box; height: auto; min-height: var(--row-h-list); padding: var(--sp-1) var(--sp-4); border-radius: var(--r-lg); font-weight: var(--w-strong); white-space: normal; }
+:is(.g-need-answers, .g-question-actions) .ui-button-label { overflow-wrap: anywhere; }
 .g-need-reply { display: grid; gap: var(--sp-2); }
 .g-need-reply textarea { box-sizing: border-box; width: 100%; max-width: var(--measure); min-height: calc(2 * var(--row-h-list)); padding: var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: inherit; resize: vertical; }
 .g-need-reply textarea:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
@@ -235,7 +235,7 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-shell[data-narrow] .g-need-card { border-radius: 0; }
 .g-shell[data-narrow] .g-need-body { padding: var(--sp-1) var(--sp-4) 0 calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
 /* A phone's answers share its width, two to a line; a long one has its own. */
-.g-shell[data-narrow] .g-need-answers .ui-button { flex: 1 0 auto; min-width: calc(50% - var(--sp-1)); min-height: var(--touch-h); }
+.g-shell[data-narrow] :is(.g-need-answers, .g-question-actions) .ui-button { flex: 1 0 auto; min-width: calc(50% - var(--sp-1)); min-height: var(--touch-h); }
 .g-shell[data-narrow] .g-need-head { padding: 0 var(--sp-4); }
 
 /* A ticket's page (ov-1757; ov-1751 ticket.html): the head, the title, the state line, the tabs, then the tab. */

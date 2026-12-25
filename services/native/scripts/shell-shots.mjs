@@ -24,6 +24,8 @@
 //   what is typed and the conversation;
 // - the Board leaves the id out where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list;
+// - the orchestrator's conversation (ov-2094): its bubbles and cards, a message box that grows and then scrolls, Stop,
+//   a send that fails and its Retry, and a question answered on its card;
 // - Landings says each landing's state, reason and tickets, opens a row in
 //   place, asks before a repair, and is where the thread's landing line leads.
 //
@@ -339,10 +341,11 @@ const ticketPages = async colorScheme => {
       const at = await boxOf(box)
       const { y, height: tall } = await boxOf(ticket)
       assert.ok(at.y + at.height <= y + tall && at.y > y + tall / 2, `the message box: ${JSON.stringify(at)}`)
-      // The row starts with Attach's mark, 16 wide in the middle of a larger button that is level with Send.
+      // The row starts with Attach and ends with Send, or with the field that has one of them in it (ov-2094).
       const send = page.getByTestId('ticket-send')
       const [plus, sends] = [await boxOf(page.getByTestId('ticket-attach')), await boxOf(send)]
-      assert.deepEqual([plus.x + plus.width / 2 - 8, sends.x + sends.width], [edge, from + across - margin], "the message row keeps the page's edges")
+      const field = await boxOf(page.getByTestId('ticket-field'))
+      assert.deepEqual(look === 'android' ? [field.x, sends.x + sends.width] : [plus.x, field.x + field.width], [edge, from + across - margin], "the message row keeps the page's edges")
       assert.equal(plus.y + plus.height / 2, sends.y + sends.height / 2, 'Attach is level with Send')
       assert.equal(await box.getAttribute('placeholder'), 'Message ov-1951’s agent')
       await box.fill('Read the address first')
@@ -752,8 +755,114 @@ const repairs = () => test('Landings: Retry and a repair say what came of them, 
   await context.close()
 })
 
+/// The orchestrator's conversation (ov-2094): the person's words in the accent at their side, agents at work in one card, a
+/// box that grows, and Send, Retry, Stop and an answer, each saying what it is doing.
+const conversation = async colorScheme => {
+  for (const [width, height] of [[390, 844], [844, 390], [1024, 1366], [1280, 800]]) {
+    await test(`the conversation, ${width} x ${height}, ${colorScheme}`, async () => {
+      const { context, page, errors } = await open(width, height, colorScheme, 'needs', async page => {
+        await page.route(/\.js(\?|$)/, async route => {
+          const response = await route.fetch()
+          const body = (await response.text())
+            .replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(/^(stop|say|answer)$/.test(${write}.action)){await window.__held;if(window.__fails)throw new Error(window.__fails)}`)
+            .replace(/(\w+)\.onWrite=async/g, (all, runner) => `window.__runner=${runner},${all}`)
+          await route.fulfill({ response, body })
+        })
+      })
+      if (await page.getByTestId('nav-orchestrator').count()) await page.getByTestId('nav-orchestrator').tap()
+      else await page.getByTestId('nav-Board').tap()
+      await page.evaluate(() => {
+        const { __runner: runner } = window
+        const w = 'w', terminal = 'orchestrator'
+        const agent = (n, line, progress) => ({ id: `a-${n}`, v: 1, terminal: `t-${n}`, label: `ov-${n} · builder`, line, progress, glyph: 'run', rank: n, workspace: w, ticket: `t-${n}` })
+        runner.push({ kind: 'agents', workspace: w }, { agent: { put: [agent(1953, 'ov-1953 is working', 0.3), agent(1954, 'ov-1954 is working', 0.7)] } })
+        runner.push({ kind: 'needs' }, { need: { drop: ['n-decision', 'n-other', ...Array.from({ length: 24 }, (_, i) => `n-bulk-${i}`)] } })
+        runner.push({ kind: 'thread', terminal }, { row: { put: [
+          { id: 'q1', v: 1, thread: terminal, ord: 900, kind: 'turn', text: 'Start the next two tickets, and tell me when either one asks for something.', working: true },
+          { id: 'q2', v: 1, thread: terminal, ord: 901, kind: 'tool', text: 'Reading the gate log', state: 'run' },
+        ] } })
+      })
+      const g = page.getByTestId('g-pane')
+      const inside = await boxOf(g)
+      const margin = marginAt(width, height)
+      const fill = locator => locator.evaluate(n => getComputedStyle(n).backgroundColor)
+      const accent = colorScheme === 'dark' ? 'rgb(61, 176, 185)' : 'rgb(14, 116, 128)'
+      // The person's words.
+      const bubble = g.getByText('Start the next two tickets, and tell me', { exact: false }).locator('xpath=..')
+      await g.getByText('Reading the gate log…').waitFor()
+      if (height > 500) {
+        const at = await boxOf(bubble)
+        assert.equal(await fill(bubble), accent)
+        assert.ok(at.x + at.width === inside.x + inside.width - margin && at.width <= Math.round((inside.width - 2 * margin) * 0.8), `the bubble: ${JSON.stringify(at)}`)
+        // Two agents at work: one card, the second right under the first.
+        const [one, two] = [await boxOf(g.getByRole('button', { name: /^ov-1953 is working/ })), await boxOf(g.getByRole('button', { name: /^ov-1954 is working/ }))]
+        // A docked pane's own edge is a pixel of it.
+        assert.ok([one, two].every(row => row.x + row.width === inside.x + inside.width - margin && inside.width - 2 * margin - row.width <= 1), JSON.stringify([one, two, inside]))
+        assert.equal(two.y - one.y - one.height, look === 'android' ? 2 : 0, 'one card')
+      }
+      await page.screenshot({ path: join(out, `native-${width}-conversation-${colorScheme}.png`) })
+      // Working, with nothing typed, Send is Stop; pressed, it says so until the runner has it.
+      const stop = page.getByTestId('pane-stop'), send = page.getByTestId('pane-send'), box = pane(page), field = page.getByTestId('pane-field')
+      assert.deepEqual([await stop.getAttribute('aria-label'), await send.count()], ['Stop', 0])
+      const hold = () => page.evaluate(() => { window.__held = new Promise(done => { window.__go = done }) })
+      const go = () => page.evaluate(() => window.__go())
+      await hold()
+      await stop.tap()
+      await page.waitForFunction(() => document.querySelector('[data-testid="pane-stop"]').getAttribute('aria-busy') === 'true')
+      assert.equal(await stop.isDisabled(), true, 'a second press does nothing')
+      await go()
+      await page.waitForFunction(() => document.querySelector('[data-testid="pane-stop"]').getAttribute('aria-busy') !== 'true')
+      // Send and Stop are pressed over a whole touch, to its edges, whatever the circle drawn in it: hitSlop isn't measured here.
+      const pressed = async button => {
+        const { x, y, width: w, height: h } = await boxOf(button)
+        const hit = await button.evaluate((n, points) => points.every(([x, y]) => n.contains(document.elementFromPoint(x, y))),
+          [[x + 1, y + h / 2], [x + w - 1, y + h / 2], [x + w / 2, y + 1], [x + w / 2, y + h - 1]])
+        return { w, h, hit }
+      }
+      const whole = look === 'android' ? 48 : 44
+      assert.deepEqual(await pressed(stop), { w: whole, h: whole, hit: true }, 'Stop takes a whole touch')
+      // The box is one touch tall, a line taller for each line typed, and stops growing with the thread still there.
+      const [touch, line] = look === 'android' ? [48, 24] : [44, 22]
+      const tall = async text => { await box.fill(text); return (await boxOf(field)).height }
+      assert.equal(await tall('One'), touch)
+      assert.deepEqual(await pressed(send), { w: whole, h: whole, hit: true }, 'and so does Send')
+      assert.equal(await tall('One\nTwo'), touch + line)
+      const most = await tall('A line\n'.repeat(30))
+      assert.ok(most > touch && most <= Math.max(touch + 5 * line, height * 0.3), `the tallest box: ${most}`)
+      assert.ok(await box.evaluate(n => n.scrollHeight > n.clientHeight), 'then it scrolls')
+      const at = [await boxOf(send), await boxOf(field)]
+      assert.ok(at[0].y > at[1].y + at[1].height - touch - 1 && at[0].y + at[0].height <= at[1].y + at[1].height, 'Send stays at the foot of the box')
+      if (colorScheme === 'light') await page.screenshot({ path: join(out, `native-${width}-conversation-long.png`) })
+      // Not taken: the words stay, and Retry sends them.
+      await box.fill('Read the address first')
+      await page.evaluate(() => { window.__fails = 'unreachable' })
+      await send.tap()
+      await g.getByText('Not sent. The words are still in the box.').waitFor()
+      assert.equal(await box.inputValue(), 'Read the address first')
+      await page.screenshot({ path: join(out, `native-${width}-conversation-not-sent-${colorScheme}.png`) })
+      await page.evaluate(() => { window.__fails = null })
+      await hold()
+      await g.getByRole('button', { name: 'Retry' }).tap()
+      await page.waitForFunction(() => document.querySelector('[data-testid="pane-send"]').getAttribute('aria-busy') === 'true')
+      assert.equal(await g.getByRole('button', { name: 'Retry' }).count(), 0, 'a retry is a send: its line goes, and Send has the spinner')
+      await go()
+      await page.waitForFunction(() => document.querySelector('[data-testid="pane-box"]').value === '')
+      assert.equal(await g.getByRole('button', { name: 'Retry' }).count(), 0)
+      // A question is answered on its card, which then goes.
+      const allow = g.getByRole('button', { name: 'Allow', exact: true })
+      assert.equal((await boxOf(allow)).height, look === 'android' ? 56 : 50, "the system's large button")
+      await hold()
+      await allow.tap()
+      await go()
+      await allow.waitFor({ state: 'detached' })
+      assert.deepEqual(errors, [])
+      await context.close()
+    })
+  }
+}
+
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), duo(), board(), repairs(), noAgent(), menus()])
+await Promise.all([conversation('light'), conversation('dark'), sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), duo(), board(), repairs(), noAgent(), menus()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

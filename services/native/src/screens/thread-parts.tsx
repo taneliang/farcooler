@@ -1,25 +1,27 @@
 /// What a thread is drawn from in the app: the orchestrator pane's
 /// (NativeOrchestrator.tsx, ov-1981) and a ticket's page (ticket-kit.tsx,
-/// ov-2072): an agent's Markdown, a question's card, the status glyph and the
-/// message box. Their list is kept-list.tsx's.
+/// ov-2072): an agent's Markdown, a question's card, the status glyph, and the
+/// message box and its Send. Their list is kept-list.tsx's.
 
-import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
-import { Linking, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { useEffect, useMemo, useState, type ComponentRef, type ReactNode } from 'react'
+import { Linking, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native'
 
 import type { Entity, NeedAnswer, Press } from '@farcooler/glacier-core/protocol/messages'
 import type { Compose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needOf, primaryQuestion, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
-import { useAnswerSize } from '../shared/Action'
-import { partOf } from '../shared/group'
+import { boxPad, tallestBox } from '../pane'
 import { blocks, type Span } from '../prose'
 import { Icon } from '../icons/Icon'
+import { useAnswerSize } from '../shared/Action'
+import { lineUnder, partOf } from '../shared/group'
+import type { IconName } from '../shared/icons'
 import { Text } from '../shared/text'
 import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
 import { KitButton } from './kit-button'
-import { LineGlyph } from './needs-kit'
+import { LINE_MARK, LineGlyph } from './needs-kit'
 import { Spinner } from './spinner'
 
 /// What a question's card is told by the thread around it.
@@ -56,21 +58,100 @@ export function MessageBox(props: {
 }): ReactNode {
   const { compose: { draftKey, draft, box, submit }, styles, theme, label, files: words } = props
   const { actions } = useGlacier()
+  const { height, fontScale } = useWindowDimensions()
   const waiting = draft.files ?? []
   const off = !!props.disabled || (!draft.text.trim() && !waiting.length)
+  const { sendInside } = theme.message
+  const { fontSize, lineHeight } = theme.type.body
+  const pad = boxPad(theme.touch, lineHeight)
+  const attach = words && props.attach && <AttachButton draftKey={draftKey} words={words} disabled={props.editable === false} testID={`${props.testID}-attach`} />
+  const send = props.instead ?? (
+    <RoundButton of="arrow-up" label={props.sendLabel} onPress={submit} testID={`${props.testID}-send`} disabled={off} busy={!!draft.sending} styles={styles} theme={theme} />
+  )
   return (
-    <View style={styles.composing}>
+    <View>
       {words && <Waiting draftKey={draftKey} files={waiting} words={words} />}
       <View style={styles.composer}>
-        {words && props.attach && <AttachButton draftKey={draftKey} words={words} disabled={props.editable === false} testID={`${props.testID}-attach`} />}
-        <TextInput ref={box} testID={`${props.testID}-box`} style={styles.box} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
-          placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
-        {props.instead ?? (
-          <Pressable onPress={submit} accessibilityRole="button" accessibilityLabel={props.sendLabel} testID={`${props.testID}-send`}
-            disabled={off || draft.sending} style={[styles.send, off && styles.off]}>
-            {draft.sending ? <Spinner small color={theme.onAccent} /> : <Icon of="arrow-up" like={styles.sendMark} maxFontSizeMultiplier={1.3} />}
-          </Pressable>
-        )}
+        {sendInside && attach}
+        <View style={styles.field} testID={`${props.testID}-field`}>
+          {!sendInside && attach}
+          <TextInput ref={box} testID={`${props.testID}-box`} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
+            style={[styles.box, !(attach && !sendInside) && styles.boxAlone, GROWS, GROWS && { lineHeight }, { fontSize, paddingVertical: pad, maxHeight: tallestBox(height, lineHeight * fontScale, pad) }]}
+            placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
+          {sendInside && send}
+        </View>
+        {!sendInside && send}
+      </View>
+    </View>
+  )
+}
+
+/// A phone's text view grows by itself. A browser's grows so, in the app's web export (the pictures).
+const GROWS = (Platform.OS === 'web' ? { fieldSizing: 'content', outlineStyle: 'none' } : null) as object | null
+
+/// Send, and Stop in its place: a filled circle. With nothing to send it is there, quiet, and takes no press; under way it
+/// has a spinner. In a field the circle is smaller than the finger's touch it takes: the pressed square is a whole touch
+/// itself, since iOS gives no `hitSlop` past a view that clips.
+export function RoundButton({ of, label, testID, disabled = false, busy = false, stop = false, styles, theme, onPress }: {
+  of: IconName; label: string; testID?: string; disabled?: boolean; busy?: boolean; stop?: boolean; styles: Styles; theme: Theme; onPress(): void
+}): ReactNode {
+  const quiet = disabled && !busy
+  const color = quiet ? theme.textFaint : stop ? theme.bgPanel : theme.onAccent
+  return (
+    <View style={styles.round}>
+      {/* Under the pressed square, so Android's ripple is drawn over it. */}
+      <View style={[styles.roundFace, { backgroundColor: quiet ? theme.fill : stop ? theme.text : theme.accent }]} />
+      <Pressable onPress={onPress} disabled={disabled || busy} accessibilityRole="button" accessibilityLabel={label} aria-busy={busy} testID={testID}
+        android_ripple={theme.ripple ? { color: theme.ripple } : undefined}
+        style={({ pressed }) => [styles.roundPress, pressed && !theme.ripple && styles.dim]}>
+        {busy ? <Spinner small color={color} /> : <Icon of={of} like={styles.roundMark} color={color} maxFontSizeMultiplier={1.3} />}
+      </Pressable>
+    </View>
+  )
+}
+
+/// Why a message, a file or Stop didn't go, beside the box, with Retry while its words are still there. Once pressed it is
+/// a send like any other: this line goes, and Send has the spinner.
+export function NotSent({ said, retry, onRetry, styles, theme }: { said: string; retry?: string; onRetry?(): void; styles: Styles; theme: Theme }): ReactNode {
+  return (
+    <View style={styles.notSent} accessibilityRole="alert">
+      <Text style={styles.notSentText}>{said}</Text>
+      {retry && onRetry && <KitButton variant="secondary" label={retry} onPress={onRetry} mark={<Icon of="rotate-ccw" like={theme.type.button} color={theme.text} />} />}
+    </View>
+  )
+}
+
+/// A person's message: a bubble at their side, in the accent, as each system's own messages are.
+export function Turn({ row, styles }: { row: Entity<'row'>; styles: Styles }): ReactNode {
+  return (
+    <View style={styles.turnRow}>
+      {!!row.text && <View style={styles.turn}><Text style={styles.turnText} selectable>{row.text}</Text></View>}
+      <FileLines row={row} styles={styles} />
+      {row.note && <Text style={styles.note}>{row.note}</Text>}
+    </View>
+  )
+}
+
+/// The files a row has, each by its name and size.
+export function FileLines({ row, styles }: { row: Entity<'row'>; styles: Styles }): ReactNode {
+  return row.files?.map(file => (
+    <View key={`${file.from}:${file.index}`} style={styles.file}>
+      <Icon of="paperclip" like={styles.fileText} />
+      <Text style={[styles.fileText, styles.shrinks]}>{file.name}{file.size ? ` · ${file.size}` : ''}</Text>
+    </View>
+  ))
+}
+
+/// A line that opens something, as a row of the lists' cards (group.ts): an agent at work, a landing, or a question open
+/// beside the thread. `first` and `last` are where it is in its card.
+export function LineRow({ first, last, hint, onPress, styles, theme, children }: { first: boolean; last: boolean; hint?: string; onPress(): void; styles: Styles; theme: Theme; children: ReactNode }): ReactNode {
+  const under = lineUnder(theme, last, LINE_MARK)
+  return (
+    <View style={[first && styles.above, last && styles.below]}>
+      <View style={partOf(theme, first, last)}>
+        <Pressable onPress={onPress} accessibilityRole="button" accessibilityHint={hint} android_ripple={theme.ripple ? { color: theme.ripple } : undefined}
+          style={({ pressed }) => [styles.live, pressed && !theme.ripple && styles.pressed]}>{children}</Pressable>
+        {under && <View style={under} />}
       </View>
     </View>
   )
@@ -111,7 +192,8 @@ function Inline({ spans, styles }: { spans: Span[]; styles: Styles }): ReactNode
 /// beside the pane has it open it shrinks to one line, so the window draws it
 /// once. An answer drops it from the store, which clears both places; a
 /// refused one is back, saying so.
-export function Question({ id, shared }: { id: string; shared: Asking }): ReactNode {
+/// Shrunk, `first` and `last` are where it is among others like it.
+export function Question({ id, first = true, last = true, shared }: { id: string; first?: boolean; last?: boolean; shared: Asking }): ReactNode {
   const { actions } = useGlacier()
   const need = useSelector(useMemo(() => needOf(id), [id]))
   const primary = useSelector(useMemo(() => primaryQuestion(shared.openOnNeeds, shared.workspace), [shared.openOnNeeds, shared.workspace])) === id && !shared.pagePrimary
@@ -132,11 +214,11 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
   if (!need || (!answers.length && !onPlace)) return null
   if (shared.openOnNeeds(need)) {
     return (
-      <Pressable onPress={() => shared.onOpenNeeds(need)} accessibilityRole="button" style={({ pressed }) => [styles.live, pressed && styles.pressed]}>
+      <LineRow first={first} last={last} onPress={() => shared.onOpenNeeds(need)} styles={styles} theme={shared.theme}>
         <LineGlyph status="ask" />
         <Text style={[styles.text, styles.flex]} numberOfLines={1}>{need.who}: {need.text}</Text>
         <Text style={[styles.time, styles.beside]}>{shared.openWhere?.(need) ?? shared.words.openOnNeeds}</Text>
-      </Pressable>
+      </LineRow>
     )
   }
   const answer = async (option: NeedAnswer): Promise<void> => {
@@ -153,8 +235,8 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
         <Text style={[styles.muted, styles.beside, styles.flex]} numberOfLines={1}>{need.who ?? `${need.about} ${need.key}`}</Text>
         <Text style={[styles.time, styles.beside]}>{shared.age(need.since)}</Text>
       </View>
-      <Text style={styles.text}>{need.text}</Text>
-      {need.detail && <Text style={styles.muted}>{need.detail}</Text>}
+      {need.text.split(/\n\s*\n/).filter(part => part.trim()).map((part, i) => <Text key={i} style={i ? styles.text : styles.asked}>{part}</Text>)}
+      {need.detail && <Text style={styles.askedMore}>{need.detail}</Text>}
       <View style={styles.answers}>
         {answers.map(option => (
           <KitButton key={option.id} variant={primary && option.marked ? 'primary' : 'secondary'} destructive={option.destructive} label={option.title} answer={size}
@@ -167,21 +249,6 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
   )
 }
 
-/// The status glyph of the pane's own lines, until ov-2094 gives them the kit's: a ring that fills as the agent goes on, a dot when it asks, is done or failed.
-export function Glyph({ glyph, progress, theme }: { glyph: Entity<'agent'>['glyph']; progress?: number; theme: Theme }): ReactNode {
-  const color = glyph === 'ask' ? theme.warn : glyph === 'fail' ? theme.danger : glyph === 'done' ? theme.ok : glyph === 'run' ? theme.accent : theme.textFaint
-  return (
-    <View style={[glyphStyle.ring, { marginTop: (theme.type.body.lineHeight - 12) / 2, borderColor: color, backgroundColor: glyph === 'run' || glyph === 'todo' ? 'transparent' : color }]}>
-      {glyph === 'run' && progress !== undefined && <View style={[glyphStyle.fill, { backgroundColor: color, height: `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%` }]} />}
-    </View>
-  )
-}
-
-const glyphStyle = StyleSheet.create({
-  ring: { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
-  fill: { width: '100%' },
-})
-
 export type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 export const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
@@ -191,6 +258,7 @@ const make = (t: Theme) => StyleSheet.create({
   local: { ...t.type.meta, color: t.text, paddingHorizontal: t.edge, paddingVertical: space['2'], backgroundColor: t.bgCard },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
+  shrinks: { flexShrink: 1 },
   row: { paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['1'] },
   text: { ...t.type.body, color: t.text },
   muted: { ...t.type.meta, color: t.textMuted },
@@ -199,9 +267,9 @@ const make = (t: Theme) => StyleSheet.create({
   time: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // Level with a line of `text` beside it.
   beside: { lineHeight: t.type.body.lineHeight },
-  turnRow: { paddingHorizontal: t.edge, paddingVertical: space['2'], alignItems: 'flex-end', gap: space['0'] },
-  turn: { backgroundColor: t.bgCard, borderRadius: t.radius.bubble, paddingHorizontal: space['3'], paddingVertical: space['2'], maxWidth: '88%' },
-  turnText: { ...t.type.body, color: t.text },
+  turnRow: { paddingHorizontal: t.edge, paddingVertical: space['2'], alignItems: 'flex-end', gap: space['1'] },
+  turn: { backgroundColor: t.accent, borderRadius: t.radius.bubble, borderBottomRightRadius: t.message.tail, borderCurve: 'continuous', paddingHorizontal: space['4'], paddingVertical: space['2'], maxWidth: '80%' },
+  turnText: { ...t.type.body, color: t.onAccent },
   prose: { gap: space['2'] },
   item: { flexDirection: 'row', gap: space['2'], paddingLeft: space['1'] },
   quote: { color: t.textMuted, borderLeftWidth: 3, borderLeftColor: t.borderStrong, paddingLeft: space['3'] },
@@ -212,38 +280,40 @@ const make = (t: Theme) => StyleSheet.create({
   pre: { ...t.type.monoSmall, color: t.text, backgroundColor: t.fill, borderRadius: t.radius.code, padding: space['3'] },
   add: { color: t.diffAdd },
   del: { color: t.diffDel },
-  file: { ...t.type.meta, color: t.textMuted },
+  file: { flexDirection: 'row', alignItems: 'center', gap: space['2'], maxWidth: '100%', paddingHorizontal: space['3'], paddingVertical: space['2'], borderRadius: t.radius.code, backgroundColor: t.bgCard, alignSelf: 'flex-start' },
+  fileText: { ...t.type.detail, color: t.text },
   tool: { flexDirection: 'row', alignItems: 'center', gap: space['3'], minHeight: 28 },
   toolMark: { width: 8, height: 8, borderRadius: 4, borderWidth: 1.5 },
   toolText: { ...t.type.detail, flex: 1, color: t.textMuted },
   detail: { gap: space['2'], paddingLeft: space['5'], paddingTop: space['1'] },
   detailName: { ...t.type.small, color: t.textMuted, fontWeight: '600' },
-  live: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], paddingHorizontal: t.edge, paddingVertical: space['2'], minHeight: t.touch },
+  live: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], paddingHorizontal: space['4'], paddingVertical: space['3'], minHeight: t.list.row },
+  above: { paddingTop: space['2'] },
+  below: { paddingBottom: space['2'] },
   pressed: { backgroundColor: t.bgPressed },
   // In a group's card (shared/group.ts).
   card: { marginVertical: space['2'], padding: space['4'], gap: space['2'] },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'] },
-  // No wider than a hand's reach on a tablet.
-  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%', maxWidth: 480 },
-  button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
-  secondary: { backgroundColor: t.fill },
-  ghost: { backgroundColor: 'transparent' },
-  buttonText: { ...t.type.button, color: t.text },
+  asked: { ...t.type.heading, color: t.text },
+  askedMore: { ...t.type.detail, color: t.textMuted },
+  // No wider than a hand's reach on a tablet, as Needs you's.
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['2'], width: '100%', maxWidth: 480 },
   dangerText: { ...t.type.detail, color: t.dangerText },
-  off: { opacity: 0.45 },
   first: { flex: 1, justifyContent: 'center', padding: space['6'], gap: space['3'] },
   firstText: { ...t.type.body, color: t.text },
-  ask: { borderRadius: t.radius.group, paddingHorizontal: space['4'], paddingVertical: space['3'], backgroundColor: t.bgCard },
-  askText: { ...t.type.body, color: t.text },
-  seat: { paddingHorizontal: t.edge, paddingVertical: space['4'], gap: space['2'], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+  askPart: { marginHorizontal: 0 },
+  seat: { marginHorizontal: t.edge, marginVertical: space['2'], padding: space['4'], gap: space['2'], borderRadius: t.radius.group, backgroundColor: t.bgCard },
   doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingBottom: space['2'] },
   notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
   notSentText: { ...t.type.detail, flex: 1, color: t.dangerText },
-  composing: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
-  box: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: t.radius.box, paddingHorizontal: space['4'], paddingTop: 10, paddingBottom: 10, fontSize: t.type.body.fontSize, color: t.text, backgroundColor: t.bgCard },
-  send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent },
-  sendMark: { color: t.onAccent, fontSize: 18, fontWeight: '600' },
-  stop: { backgroundColor: t.text },
-  stopMark: { color: t.bgPanel, fontSize: 20 },
+  field: { flex: 1, minWidth: 0, minHeight: t.touch, flexDirection: 'row', alignItems: 'flex-end', borderRadius: t.radius.box, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: t.message.sendInside ? t.bgCard : t.fill },
+  box: { flex: 1, minWidth: 0, minHeight: t.touch, paddingRight: space['4'], color: t.text },
+  // With nothing in the field before it.
+  boxAlone: { paddingLeft: space['4'] },
+  round: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, overflow: 'hidden' },
+  roundFace: { position: 'absolute', top: (t.touch - t.message.send) / 2, left: (t.touch - t.message.send) / 2, width: t.message.send, height: t.message.send, borderRadius: t.message.send / 2 },
+  roundPress: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  roundMark: { fontSize: 18, fontWeight: '600' },
+  dim: { opacity: 0.7 },
 })

@@ -9,7 +9,9 @@
 ///   rows paged in from the runner as it scrolls up. Its lines are the
 ///   selector's: the orchestrator's rows with the landings among them, a live
 ///   line per started agent, then each open question as the one filled card.
-///   Each line selects its own entity, so a row growing redraws that row.
+///   Each line selects its own entity, so a row growing redraws that row. The
+///   person's words are bubbles in the accent, the agent's are plain on the
+///   ground, and lines that open something share the lists' cards (ov-2094).
 /// - A tool call with something behind it opens to what it was called with,
 ///   changed and answered, as on the web; which are open is the store's.
 /// - The composer is a native box. What is typed is the store's, by
@@ -30,24 +32,28 @@
 /// What it leaves to later tickets: a file's picture (named, with its size),
 /// and the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
 
-import { memo, useCallback, useContext, useMemo, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 'react-native'
+import { memo, useCallback, useMemo, useState, type ComponentRef, type ReactNode } from 'react'
+import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
 import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
-import { draftOf, landingOf, orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
+import { draftOf, landingOf, needOf, orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
-import { localLine, paneSays } from '../pane'
+import { inCard, localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
 import { useLayout } from '../shared/Frame'
+import { lineUnder, partOf } from '../shared/group'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSpins } from './Connection'
 import { KeptList } from './kept-list'
-import { Glyph, MessageBox, Prose, Question, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
+import { KitButton } from './kit-button'
+import { LineGlyph } from './needs-kit'
+import { Spinner } from './spinner'
+import { FileLines, LineRow, MessageBox, NotSent, Prose, Question, RoundButton, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
 
 export interface NativeOrchestratorProps {
   words: ThreadWords
@@ -100,11 +106,14 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   } : null)
   const { box, submit } = compose
 
+  // Until the runner has it: the button says so, and takes no second press.
+  const [halting, setHalting] = useState(false)
   const stop = async (): Promise<void> => {
     if (!terminal) return
     const { turn } = view
     actions.draft(workspace, { notStopped: null })
-    const word = await actions.stop(terminal)
+    setHalting(true)
+    const word = await actions.stop(terminal).finally(() => setHalting(false))
     if (word !== null) actions.draft(workspace, { notStopped: { word, turn } })
   }
   const ask = (text: string): void => {
@@ -128,7 +137,17 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   }), [words, workspace, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])
-  const line = useCallback((index: number) => <Line line={newestFirst[index]} shared={shared} />, [newestFirst, shared])
+  // The questions drawn as a line, since the page beside the pane has them open.
+  const { openOnNeeds } = props
+  const shrunkKeys = useSelector(useCallback(state => newestFirst.filter(line => {
+    const need = line.startsWith('need:') && needOf(line.slice(5))(state)
+    return need && openOnNeeds(need)
+  }).join('\n'), [newestFirst, openOnNeeds]))
+  const shrunk = useMemo(() => new Set(shrunkKeys.split('\n')), [shrunkKeys])
+  const line = useCallback((index: number) => {
+    const { first = true, last = true } = inCard(newestFirst, index, shrunk) ?? {}
+    return <Line line={newestFirst[index]} first={first} last={last} shared={shared} />
+  }, [newestFirst, shrunk, shared])
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
   return (
@@ -139,15 +158,20 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
         <View style={styles.first}>
           <Text style={styles.firstText}>{words.firstRun.intro}</Text>
           <Text style={styles.firstText}>{words.firstRun.prompt}</Text>
-          {words.firstRun.asks.map(text => (
-            <Pressable key={text} onPress={() => ask(text)} accessibilityRole="button" style={({ pressed }) => [styles.ask, pressed && styles.pressed]}>
-              <Text style={styles.askText}>{text}</Text>
-            </Pressable>
-          ))}
+          <View>{words.firstRun.asks.map((text, i, all) => {
+            const last = i === all.length - 1
+            return (
+              <View key={text} style={[partOf(theme, i === 0, last), styles.askPart]}>
+                <Pressable onPress={() => ask(text)} accessibilityRole="button" android_ripple={theme.ripple ? { color: theme.ripple } : undefined}
+                  style={({ pressed }) => [styles.live, pressed && !theme.ripple && styles.pressed]}><Text style={styles.text}>{text}</Text></Pressable>
+                {lineUnder(theme, last, 0) && <View style={lineUnder(theme, last, 0)} />}
+              </View>
+            )
+          })}</View>
           {!terminal && !seat && <Text style={styles.muted}>{words.noOrchestrator}</Text>}
         </View>
       ) : opening && !view.lines.length ? (
-        <View style={styles.center}>{spins && <ActivityIndicator />}</View>
+        <View style={styles.center}>{spins && <Spinner />}</View>
       ) : (
         <KeptList
           {...threadPad}
@@ -166,20 +190,11 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}
       {says.doing && <Text style={styles.doing} accessibilityLiveRegion="polite">{says.doing}…</Text>}
-      {says.notSent && (
-        <View style={styles.notSent} accessibilityRole="alert">
-          <Text style={styles.notSentText}>{says.notSent}</Text>
-          {draft.notSent && <Pressable onPress={submit} accessibilityRole="button" style={[styles.button, styles.ghost]}><Text style={styles.buttonText}>{words.retry}</Text></Pressable>}
-        </View>
-      )}
-      {notStopped && <Text style={[styles.notSent, styles.notSentText]} accessibilityRole="alert">{notStopped}</Text>}
+      {says.notSent && <NotSent said={says.notSent} retry={words.retry} onRetry={draft.notSent ? submit : undefined} styles={styles} theme={theme} />}
+      {notStopped && <NotSent said={notStopped} styles={styles} theme={theme} />}
       <MessageBox compose={compose} testID="pane" files={words} attach
         label={words.composer} sendLabel={words.send} disabled={!says.live} editable={says.live || !terminal} styles={styles} theme={theme}
-        instead={says.stopping && (
-          <Pressable onPress={() => void stop()} accessibilityRole="button" accessibilityLabel={words.stop} style={[styles.send, styles.stop]}>
-            <Icon of="square" like={styles.stopMark} maxFontSizeMultiplier={1.3} />
-          </Pressable>
-        ) || undefined} />
+        instead={says.stopping ? <RoundButton of="square" stop label={words.stop} testID="pane-stop" busy={halting} onPress={() => void stop()} styles={styles} theme={theme} /> : undefined} />
     </KeyboardAvoidingView>
   )
 }
@@ -191,13 +206,14 @@ interface Shared extends Asking {
   onOpenLanding(id: string): void
 }
 
-const Line = memo(function Line({ line, shared }: { line: string; shared: Shared }): ReactNode {
+/// `first` and `last` are where the line is in the card it shares.
+const Line = memo(function Line({ line, first, last, shared }: { line: string; first: boolean; last: boolean; shared: Shared }): ReactNode {
   const colon = line.indexOf(':')
   const prefix = colon > 0 ? line.slice(0, colon) : ''
   const id = line.slice(colon + 1)
-  if (prefix === 'agent') return <AgentLine id={id} shared={shared} />
-  if (prefix === 'need') return <Question id={id} shared={shared} />
-  if (prefix === 'landing') return <LandingLine id={id} shared={shared} />
+  if (prefix === 'agent') return <AgentLine id={id} first={first} last={last} shared={shared} />
+  if (prefix === 'need') return <Question id={id} first={first} last={last} shared={shared} />
+  if (prefix === 'landing') return <LandingLine id={id} first={first} last={last} shared={shared} />
   return <Row id={line} shared={shared} />
 })
 
@@ -206,14 +222,7 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
   const open = useSelector(useCallback(state => state.ui.opened[id] === true, [id]))
   const { styles, theme } = shared
   if (!row) return null
-  if (row.kind === 'turn') {
-    return (
-      <View style={styles.turnRow}>
-        <View style={styles.turn}><Text style={styles.turnText} selectable>{row.text}</Text></View>
-        {row.note && <Text style={styles.note}>{row.note}</Text>}
-      </View>
-    )
-  }
+  if (row.kind === 'turn') return <Turn row={row} styles={styles} />
   if (row.kind === 'tool') {
     const mark = row.state === 'fail' ? theme.danger : row.state === 'run' ? theme.accent : theme.textFaint
     const line = (
@@ -246,14 +255,15 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
   return (
     <View style={styles.row}>
       {row.kind === 'prose' ? <Prose text={row.text} styles={styles} /> : row.text ? <Text style={row.kind === 'notice' ? styles.notice : styles.text} selectable>{row.text}</Text> : null}
-      {row.files?.map(file => <Text key={`${file.from}:${file.index}`} style={styles.file}>{file.name}{file.size ? ` · ${file.size}` : ''}</Text>)}
+      <FileLines row={row} styles={styles} />
       {row.note && <Text style={styles.note}>{row.note}</Text>}
     </View>
   )
 }
 
 /// One live line per started agent: its glyph fills and its words change in place.
-function AgentLine({ id, shared }: { id: string; shared: Shared }): ReactNode {
+interface CardLine { id: string; first: boolean; last: boolean; shared: Shared }
+function AgentLine({ id, first, last, shared }: CardLine): ReactNode {
   const agent = useSelector(useMemo(() => agentOf(id), [id]))
   // An ask answered a moment ago leaves the line saying what comes after (ov-1755).
   const glyph = useSelector(useMemo(() => glyphOf(id), [id]))
@@ -261,32 +271,30 @@ function AgentLine({ id, shared }: { id: string; shared: Shared }): ReactNode {
   const line = glyph === agent.glyph ? agent.line : agent.calmLine ?? agent.line
   const { styles } = shared
   return (
-    <Pressable onPress={() => agent.ticket && shared.onOpenTicket(agent.ticket)} accessibilityRole="button"
-      style={({ pressed }) => [styles.live, pressed && styles.pressed]}>
-      <Glyph glyph={glyph} progress={agent.progress} theme={shared.theme} />
+    <LineRow first={first} last={last} onPress={() => agent.ticket && shared.onOpenTicket(agent.ticket)} styles={styles} theme={shared.theme}>
+      <LineGlyph status={glyph} progress={agent.progress} />
       <View style={styles.flex}>
         <Text style={styles.text} numberOfLines={2}>{line}</Text>
         <Text style={styles.muted} numberOfLines={1}>{agent.label}</Text>
       </View>
-    </Pressable>
+    </LineRow>
   )
 }
 
 /// A landing or a failed gate, with its counts; it opens the landing on Landings.
-function LandingLine({ id, shared }: { id: string; shared: Shared }): ReactNode {
+function LandingLine({ id, first, last, shared }: CardLine): ReactNode {
   const landing = useSelector(useMemo(() => landingOf(id), [id]))
   if (!landing) return null
   const { styles } = shared
   return (
-    <Pressable onPress={() => shared.onOpenLanding(landing.id)} accessibilityRole="button" accessibilityHint={shared.words.openLanding}
-      style={({ pressed }) => [styles.live, pressed && styles.pressed]}>
-      <Glyph glyph={landing.failed ? 'fail' : 'done'} theme={shared.theme} />
+    <LineRow first={first} last={last} hint={shared.words.openLanding} onPress={() => shared.onOpenLanding(landing.id)} styles={styles} theme={shared.theme}>
+      <LineGlyph status={landing.failed ? 'fail' : 'done'} />
       <View style={styles.flex}>
         <Text style={styles.text} numberOfLines={2}>{landing.text}</Text>
         {landing.detail && <Text style={styles.muted} numberOfLines={1}>{landing.detail}</Text>}
       </View>
-      <Text style={styles.time}>{landing.time}</Text>
-    </Pressable>
+      <Text style={[styles.time, styles.beside]}>{landing.time}</Text>
+    </LineRow>
   )
 }
 
@@ -302,18 +310,10 @@ function Seat({ seat, workspace, styles }: { seat: Entity<'seat'>; workspace: st
     <View style={styles.seat}>
       <Text style={styles.text} accessibilityLiveRegion="polite">{seat.line}</Text>
       <View style={styles.answers}>
-        {restart && (
-          <Pressable onPress={() => void actions.restart(restart.terminal)} disabled={!!restart.refused || busy} accessibilityRole="button"
-            accessibilityLabel={restart.name} style={[styles.button, styles.secondary, (!!restart.refused || busy) && styles.off]}>
-            <Text style={styles.buttonText}>{restart.label}</Text>
-          </Pressable>
-        )}
-        {start && start.agents[0] && (
-          <Pressable onPress={() => void actions.startOrchestrator(workspace, start.agents[0].id)} disabled={!!start.refused || busy} accessibilityRole="button"
-            style={[styles.button, restart ? styles.ghost : styles.secondary, (!!start.refused || busy) && styles.off]}>
-            <Text style={styles.buttonText}>{start.label} · {start.agents[0].label}</Text>
-          </Pressable>
-        )}
+        {restart && <KitButton variant="secondary" label={restart.label} name={restart.name} disabled={!!restart.refused || busy} busy={restarting?.sending}
+          onPress={() => void actions.restart(restart.terminal)} />}
+        {start && start.agents[0] && <KitButton variant={restart ? 'ghost' : 'secondary'} label={`${start.label} · ${start.agents[0].label}`} disabled={!!start.refused || busy}
+          busy={starting?.sending} onPress={() => void actions.startOrchestrator(workspace, start.agents[0].id)} />}
       </View>
       {why && <Text style={styles.muted}>{why}</Text>}
     </View>

@@ -41,7 +41,8 @@ export function Glyph({ status, progress }: { status: string; progress?: number 
   )
 }
 
-/// The same beside words that can wrap: centred on their first line.
+/// How wide it is beside words that can wrap, where it is centred on their first line.
+export const LINE_MARK = 16
 export function LineGlyph(props: ComponentProps<typeof Glyph>): ReactNode {
   return <View style={[styles.line, { height: useTheme().type.body.lineHeight }]}><Glyph {...props} /></View>
 }
@@ -64,6 +65,6 @@ const ABOVE = space['2']
 const styles = StyleSheet.create({
   list: { paddingTop: ABOVE, paddingBottom: space['6'] },
   glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
-  line: { width: 16, alignItems: 'center', justifyContent: 'center' },
+  line: { width: LINE_MARK, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
 })

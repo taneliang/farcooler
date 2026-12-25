@@ -198,8 +198,8 @@ test('a menu\'s button is placed by its host, and its box is drawn inside it', (
     const { AttachButton } = load('src/screens/attaching.tsx', { ...themed, './menu': { Menu }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ actions: {} }) } })
     const attach = drawn(Menu, AttachButton({ draftKey: 'a', words: { attach: 'Attach', attachFrom: {} }, testID: 'attach' }))
     // No `alignSelf`, so the message box's row has it at its foot, beside Send.
-    assert.deepEqual(attach.host, { marginLeft: -14, marginBottom: 0 }, `${OS}: Attach`)
-    assert.deepEqual([attach.box.width, attach.box.height, attach.box.borderRadius, attach.box.marginLeft], [44, 44, 22, undefined], `${OS}: Attach`)
+    assert.deepEqual(attach.host, {}, `${OS}: Attach`)
+    assert.deepEqual([attach.box.width, attach.box.height, attach.box.borderRadius, 'backgroundColor' in attach.box], [44, 44, 22, true], `${OS}: Attach`)
 
     const { SpaceSwitch } = load('src/screens/Spaces.tsx', { ...themed, './menu': { Menu }, '../runner/link': { labelOf: ({ id }) => id }, react: { ...hooks(), useSyncExternalStore: (_, now) => now() } })
     const spaceOf = SYSTEM_BAR => load('src/wiring/pane.tsx', { ...themed, '../screens/Spaces': { SpaceSwitch }, './tab-navigator': { SYSTEM_BAR } }).spaceOf

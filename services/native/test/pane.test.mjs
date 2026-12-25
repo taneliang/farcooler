@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { localLine, paneSays } from '../src/pane.ts'
+import { boxPad, inCard, localLine, paneSays, tallestBox } from '../src/pane.ts'
 import { blocks, spans } from '../src/prose.ts'
 import { runnerSource } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
@@ -23,6 +23,23 @@ test("the app's rail and sidebar are as wide as the web's (tokens.css)", () => {
   const tokens = readFileSync(new URL('../../web/src/client/tokens.css', import.meta.url), 'utf8')
   assert.ok(tokens.includes(`--sidebar-rail-w: ${NAV_WIDTH.rail}px;`))
   assert.ok(tokens.includes(`--sidebar-w: ${NAV_WIDTH.full}px;`))
+})
+
+test('the message box is a touch tall, and grows to six lines, or to three tenths of a short window, by whole lines', () => {
+  for (const [touch, line, aside] of [[44, 22, 4], [48, 24, 3]]) {
+    const pad = boxPad(touch, line)
+    assert.equal(line + 2 * pad, touch)
+    assert.equal(tallestBox(844, line, pad), 6 * line + 2 * pad, 'a phone upright')
+    assert.equal(tallestBox(390, line, pad), aside * line + 2 * pad, 'on its side')
+    assert.equal(tallestBox(390, line * 3, pad), 2 * line * 3 + 2 * pad, 'with the largest text: two lines at least')
+  }
+})
+
+test('lines that open something share a card with the ones like them next to it, newest first', () => {
+  const lines = ['need:b', 'need:a', 'agent:2', 'agent:1', 'landing:2', 'row', 'landing:1']
+  const parts = shrunk => lines.map((_, at) => { const part = inCard(lines, at, new Set(shrunk)); return part && `${part.first ? 'first' : ''}${part.last ? 'last' : ''}` })
+  assert.deepEqual(parts(['need:a', 'need:b']), ['last', 'first', 'last', 'first', 'firstlast', null, 'firstlast'])
+  assert.deepEqual(parts(['need:a']), [null, 'firstlast', 'last', 'first', 'firstlast', null, 'firstlast'], 'a question with its own card is in no other')
 })
 
 test('on a launch address the pane says it is a local runner, and which', () => {

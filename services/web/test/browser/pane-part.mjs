@@ -354,6 +354,56 @@ await test('the composer sends the words as typed, with what was pasted, and kee
   assert.equal(await page.locator(`${pane} .g-not-sent`).count(), 0)
 }))
 
+for (const how of ['by CSS', 'by its own height, in a browser without field-sizing']) {
+  await test(`the message box grows with its words, ${how}, then scrolls (ov-2094)`, async () => {
+    const { context, page } = await open({ query: '?state=talking' })
+    if (how !== 'by CSS') {
+      await page.addInitScript(() => {
+        const { supports } = CSS
+        CSS.supports = (...of) => of[0] !== 'field-sizing' && supports.apply(CSS, of)
+        document.addEventListener('DOMContentLoaded', () => {
+          const sheet = new CSSStyleSheet()
+          sheet.replaceSync('.g-composer textarea { field-sizing: fixed !important }')
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+        })
+      })
+      await page.reload()
+      await page.locator(`${pane} [data-composer]`).waitFor()
+      assert.equal(await page.locator(`${pane} [data-composer]`).evaluate(n => getComputedStyle(n).fieldSizing), 'fixed')
+    }
+    const field = page.locator(`${pane} [data-composer]`)
+    const tall = async words => { await field.fill(words); await settled(page); return field.evaluate(n => n.offsetHeight) }
+    const one = await tall('One')
+    const two = await tall('One\nTwo')
+    const three = await tall('One\nTwo\nThree')
+    assert.equal(one, 32, 'one line is as tall as Send')
+    assert.ok(two > one && Math.abs(three - two - 13 * 1.45) <= 1, `${one}, ${two}, ${three}`)
+    assert.equal(await tall('A line\n'.repeat(30)), 200)
+    assert.equal(await field.evaluate(n => n.scrollHeight > n.clientHeight), true)
+    assert.equal(await tall(''), one, 'and it is one line again once they are sent')
+    await context.close()
+  })
+}
+
+for (const width of [390, 1280]) {
+  await test(`scrolled words keep clear of the message box's round corners, ${width} px (ov-2094)`, async () => {
+    const { context, page } = await open({ width, query: '?state=talking' })
+    const field = page.locator(`${width < 600 ? '' : `${pane} `}[data-composer]`)
+    await field.fill('Main line\n'.repeat(30))
+    await settled(page)
+    // Where the outline is at the height the words are first seen, from the box's own left edge, and where they start.
+    const { curve, words } = await field.evaluate(n => {
+      const form = n.closest('.g-composer'), [box, own] = [form.getBoundingClientRect(), n.getBoundingClientRect()]
+      const style = getComputedStyle(form), down = Math.min(own.top - box.top, box.bottom - own.bottom)
+      const of = Math.min(parseFloat(style.borderTopLeftRadius), box.height / 2)
+      return { curve: of - Math.sqrt(of ** 2 - Math.max(0, of - down) ** 2), words: own.left - box.left }
+    })
+    assert.ok(words - curve >= 3, `the outline is ${curve} in, the words ${words}`)
+    if (out) await page.screenshot({ path: `${out}/composer-full-${width}.png` })
+    await context.close()
+  })
+}
+
 await test('a 10,000-row thread: the newest page, under 120 rows drawn, history paged from the newest, nothing read again on reopening', () => withPage({ query: '?rows=10000', height: 900 }, async page => {
   const held = () => page.evaluate(() => window.__pane.store.read().server.row.byId.size)
   assert.equal(await held(), 100, 'opens with the newest 100 rows')

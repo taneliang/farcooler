@@ -119,7 +119,8 @@ The frame renders on the route, the width, the pane's mode and the palette. A li
 - **Terminal** is made when its tab opens and disposed when it closes. The page asks for the pane's width meanwhile (`holdPane`), so the pane is its rail, and leaving gives it back.
 - **Changes** is today's review, unchanged.
 - This layer never touches xterm or the review: `glacier-ticket.tsx` gives the page hosts to put them in, and `app.ts` mounts them (`mountTerminal`, `mountChanges`). The app embeds the same two in locked pages (`services/native/src/dom/GlacierTerminal.tsx`, `GlacierChanges.tsx`), which reach the runner only through `services/native/src/runner/pages.ts`. So `terminal.ts` takes the core's decisions on typing from its host, and `review-screen.ts` may be given its storage.
-- The message box, a question's card and a reply's Markdown stay DOM (`Composer.tsx`, `Thread.tsx`), in the page's kit: the orchestrator's pane draws the same ones, until it is ported.
+- The message box, a question's card and a reply's Markdown stay DOM (`Composer.tsx`, `Thread.tsx`), in the page's kit: the orchestrator's pane draws the same ones, until it is ported. The app's are `services/native/src/screens/thread-parts.tsx`, in each system's own message style, and a question's answers are Needs you's button there (`shared/Action.tsx`) and Needs you's rule here (ov-2094).
+- The message box grows by CSS (`field-sizing`); in a browser without it, `Composer.tsx` sets its height.
 - A question on the open ticket is answered on its page, so the pane says it in one line.
 
 ## Sync: one subscription layer

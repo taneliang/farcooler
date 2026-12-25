@@ -337,7 +337,7 @@ export function Question(props: { id: string; active: boolean; shared: Lines }):
           <span className="g-question-who">{who}</span>
           <span className="g-time">{shared.age(need.since)}</span>
         </header>
-        <p className="g-question-text">{need.text}</p>
+        {need.text.split(/\n\s*\n/).filter(part => part.trim()).map((part, i) => <p key={i} className={i ? 'g-question-more' : 'g-question-text'}>{part}</p>)}
         {need.detail && <p className="g-question-detail">{need.detail}</p>}
         <div className="g-question-actions">
           {answers.map(option => (

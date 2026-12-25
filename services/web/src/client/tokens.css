@@ -62,6 +62,9 @@
   --r-lg: 8px;
   --r-xl: 12px;
   --r-pill: 999px;
+  /* A person's words, with a small corner by their side; and the message box, round to its one line's buttons. */
+  --r-bubble: 16px;
+  --r-composer: 20px;
 
   /* Lines and focus. */
   --hairline: 1px;
@@ -101,6 +104,8 @@
   --send: 32px;
   /* Centers one line of the composer beside its buttons. */
   --composer-pad-y: max(var(--sp-1), calc((var(--send) - var(--lh-prose) * 1em) / 2));
+  /* The same beside a finger's buttons. */
+  --composer-pad-y-touch: calc((var(--touch-h) - var(--lh-prose) * 1em) / 2);
   --thumb: 56px;
   --thumb-remove: 20px;
   --skeleton-h: 8px;

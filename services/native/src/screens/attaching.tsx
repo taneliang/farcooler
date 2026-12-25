@@ -69,8 +69,8 @@ const make = (t: Theme) => StyleSheet.create({
   file: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: t.touch, paddingLeft: space['3'], borderRadius: t.radius.code, backgroundColor: t.bgCard },
   name: { ...t.type.detail, flexShrink: 1, color: t.text },
   button: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, alignItems: 'center', justifyContent: 'center' },
-  // Its mark, 16 wide, starts at the page's margin and is level with Send's, 44 tall (thread-parts.tsx).
-  attach: { marginLeft: -(t.touch / 2 - 8), marginBottom: (44 - t.touch) / 2 },
+  // iOS's is a circle of its own beside the field; Material's is a mark in it.
+  attach: { backgroundColor: t.message.sendInside ? t.bgCard : 'transparent' },
   plus: { color: t.text, fontSize: 20 },
   pressed: { backgroundColor: t.bgPressed },
   mark: { color: t.textMuted, fontSize: 14 },

@@ -27,6 +27,8 @@ export interface ActionProps {
   onPress(): void
   /// Its name to a test.
   id?: string
+  /// The app's: a mark before its words.
+  mark?: ReactNode
   /// The app's: a spinner drawn over the words, which keep their room, while it is being done.
   busy?: ReactNode
   /// The web's: the key that presses it, and its `data-` attributes.
@@ -67,6 +69,7 @@ export function Action(props: ActionProps): ReactNode {
       <Pressable testID={props.id} onPress={props.onPress} disabled={off} android_ripple={variant === 'primary' ? s.primaryRipple : s.ripple}
         accessibilityRole={props.link ? 'link' : 'button'} accessibilityLabel={props.name ?? (busy ? props.label : undefined)} accessibilityHint={props.hint} aria-disabled={off} aria-busy={!!busy}
         style={({ pressed }: { pressed: boolean }) => [s.press, answer && s.answerPress, pressed && s.pressed]}>
+        {props.mark}
         <Text style={[answer ? s.answerText : s.text, variant === 'primary' && s.primaryText, variant === 'ghost' && s.ghostText, props.destructive && s.destructiveText, !!busy && s.unseen]}>{props.label}</Text>
         {busy && <View style={s.over}>{busy}</View>}
       </Pressable>
@@ -83,7 +86,7 @@ const make = (t: Theme) => ({
   primaryRipple: t.ripple ? { color: t.accentPressed } : undefined,
   ...StyleSheet.create({
     button: { borderRadius: t.radius.control, overflow: 'hidden' },
-    press: { flexGrow: 1, minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], alignItems: 'center', justifyContent: 'center' },
+    press: { flexGrow: 1, flexDirection: 'row', gap: space['2'], minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], alignItems: 'center', justifyContent: 'center' },
     answer: { flexGrow: 1, borderRadius: t.answer.radius, overflow: 'hidden' },
     answerPress: { minHeight: t.answer.height },
     // Two to a line, and one left over has the line. So has each, where half of it is too narrow for a short answer's words.
@@ -94,8 +97,8 @@ const make = (t: Theme) => ({
     primary: { backgroundColor: t.accent },
     secondary: { backgroundColor: t.button },
     ghost: { backgroundColor: 'transparent' },
-    text: { ...t.type.button, color: t.text },
-    answerText: { ...t.answer.type, color: t.text, textAlign: 'center' },
+    text: { ...t.type.button, flexShrink: 1, color: t.text },
+    answerText: { ...t.answer.type, flexShrink: 1, color: t.text, textAlign: 'center' },
     ghostText: { color: t.accentText },
     primaryText: { color: t.onAccent },
     destructiveText: { color: t.dangerText },

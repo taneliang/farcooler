@@ -24,7 +24,7 @@ import { Menu as SystemMenu } from './menu'
 import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
-import { MessageBox, Prose, Question, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
+import { FileLines, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
 
 const none = (): void => {}
 type Props<K extends keyof TicketKit> = ComponentProps<Required<TicketKit>[K]>
@@ -44,7 +44,7 @@ function Body({ row }: Props<'Body'>): ReactNode {
   return (
     <>
       {row.kind === 'prose' ? <Prose text={row.text} styles={parts} /> : row.text ? <Text style={row.kind === 'notice' ? parts.notice : parts.text} selectable>{row.text}</Text> : null}
-      {row.files?.map(file => <Text key={`${file.from}:${file.index}`} style={parts.file}>{file.name}{file.size ? ` · ${file.size}` : ''}</Text>)}
+      <FileLines row={row} styles={parts} />
     </>
   )
 }

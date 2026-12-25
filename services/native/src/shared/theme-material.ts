@@ -48,6 +48,7 @@ export function material(colors: Palette, isDark: boolean, strong: boolean, wide
     list: { row: 56, corner: 4, gap: 2, line: false },
     // Material's medium button.
     answer: { height: 56, radius: 28, type: { fontSize: 16, lineHeight: 24, fontWeight: '500' } },
+    message: { sendInside: false, send: 48, tail: 4 },
     // Its pressed state layer: 10% of the words' color.
     ripple: `${colors.onSurface.slice(0, 7)}1A`,
     touch: 48,
