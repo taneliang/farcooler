@@ -124,6 +124,7 @@ pub(crate) struct GateGuard(Yielding, u64);
 pub(crate) struct BuilderGuard(Yielding, u64);
 
 /// Registration of a build once its process identity is available.
+#[derive(Clone, Copy)]
 pub(crate) struct BuilderRegistration<'a> {
     yielding: &'a Yielding,
     ticket: Option<(&'a str, &'a str)>,

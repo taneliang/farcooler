@@ -509,16 +509,33 @@ pub(in crate::workflow_runtime) struct AgentView {
 /// A folder that may go while the view is made, and which one it was. For one that went at the wrong moment `bwrap` makes
 /// another, with nothing in it.
 #[derive(Debug)]
-struct Passing { path: PathBuf, was: Option<(u64, u64, Option<std::time::SystemTime>)> }
+struct Passing {
+    path: PathBuf,
+    was: (u64, u64, Option<std::time::SystemTime>),
+    /// Where test runs keep their temp folders. One of theirs that couldn't remove itself, as `bwrap` had just made something
+    /// in it, is given up by its test for good.
+    shared: bool,
+}
 impl Passing {
-    fn new(path: PathBuf) -> Self { let was = path.symlink_metadata().ok().map(|m| Self::which(&m)); Self { path, was } }
+    /// The folders of this user's on the way to `path`, which is there only as long as its program wants it, and `path` where
+    /// that is one. `None` when it went as they were read, or `bwrap` made what is there: these may be its too, then.
+    fn on_the_way_to(path: &Path, test_runs: &Path) -> Option<Vec<Self>> {
+        let uid = unsafe { libc::geteuid() };
+        let mut found = Vec::new();
+        for folder in path.ancestors() {
+            let meta = folder.symlink_metadata().ok()?;
+            if meta.uid() != uid && folder != path { break; }
+            if meta.is_dir() { found.push(Self { path: folder.into(), was: Self::which(&meta), shared: folder != test_runs && folder.starts_with(test_runs) }); }
+        }
+        (!crate::view_check::emptied(path)).then_some(found)
+    }
     /// A number is soon given out again, so the time it was made too.
     fn which(meta: &std::fs::Metadata) -> (u64, u64, Option<std::time::SystemTime>) { (meta.dev(), meta.ino(), meta.created().ok()) }
-    /// Remove what `bwrap` made: another folder than there was, with the mode it gives one. One with anything in it stays.
-    fn clear(&self) {
-        if self.path.symlink_metadata().is_ok_and(|m| m.is_dir() && m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o7777 == 0o755 && Some(Self::which(&m)) != self.was) {
-            let _ = std::fs::remove_dir(&self.path);
-        }
+    /// Remove what `bwrap` made: another folder than there was, with the mode it gives one, or one of a test run's that held what
+    /// it made. One with anything in it stays.
+    fn clear(&self, held_bwraps: bool) -> bool {
+        let bwraps = |m: &std::fs::Metadata| m.mode() & 0o7777 == 0o755 && Self::which(m) != self.was;
+        self.path.symlink_metadata().is_ok_and(|m| m.is_dir() && (bwraps(&m) || self.shared && held_bwraps)) && std::fs::remove_dir(&self.path).is_ok()
     }
 }
 
@@ -587,6 +604,8 @@ impl AgentView {
     pub(in crate::workflow_runtime) fn killed(&self) -> bool {
         std::fs::read_to_string(&self.started).is_ok_and(|said| said == crate::view_check::STARTED)
     }
+    /// Whether `bwrap` ended before anything ran in the view. A review's server can't be started twice.
+    pub(in crate::workflow_runtime) fn bwrap_failed(&self) -> bool { self.shells.is_none() && self.unstarted() == Some(Unstarted::NoView(String::new())) }
     /// A test's command that runs in this process, not through `wrap`, has started.
     #[cfg(test)]
     pub(in crate::workflow_runtime) fn started_in_process(&self) { std::fs::write(&self.started, crate::view_check::STARTED).unwrap(); }
@@ -594,11 +613,12 @@ impl AgentView {
 impl Drop for AgentView {
     fn drop(&mut self) {
         // A program that starts again may not be able to listen where a file is. No one else makes an empty one with this mode.
-        for path in self.sockets.iter().filter(|path| path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0 && m.mode() & 0o777 == 0o444)) {
-            let _ = std::fs::remove_file(path);
-        }
+        let mut removed: Vec<&Path> = self.sockets.iter().filter(|path| path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == 0 && m.mode() & 0o777 == 0o444)
+            && std::fs::remove_file(path).is_ok()).map(PathBuf::as_path).collect();
         // The deepest first, as each is empty only once those in it are gone.
-        for folder in self.passing.iter().rev() { folder.clear(); }
+        for folder in &self.passing {
+            if folder.clear(removed.iter().any(|path| path.parent() == Some(&folder.path))) { removed.push(&folder.path); }
+        }
         for path in [&self.args, &self.started].into_iter().chain(&self.spent) { let _ = std::fs::remove_file(path); }
         for path in self.shells.iter().flat_map(|(_, socket, wrapper)| [socket.clone(), wrapper.clone(), wrapper.with_extension("prefix"),
             wrapper.with_extension("folders")]) {
@@ -661,7 +681,17 @@ impl Exec {
         let mut places: Vec<(PathBuf, Sees)> = vec![(base.clone(), Sees::ReadOnly), (root.clone(), Sees::ReadOnly), (views.clone(), Sees::Empty)];
         let kept = if base == root { Vec::new() } else { kept_from_steps(&base) };
         places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
-        let of_the_owners = servers(&crate::session_agent::every().await);
+        let test_runs = home.join(".cache/fct");
+        let test_runs = std::fs::canonicalize(&test_runs).unwrap_or(test_runs);
+        let shared: Vec<PathBuf> = self.build_base().ok().into_iter().chain([test_runs.clone()]).collect();
+        let mut on_the_way = BTreeMap::new();
+        // Which folders lead to one is noted while it is still there. One that isn't has nothing left to hide.
+        let mut noted = |found: Vec<(PathBuf, Sees)>| -> Vec<(PathBuf, Sees)> {
+            found.into_iter().filter(|(path, sees)| *sees != Sees::NoFile && !comes_and_goes(path) || Passing::on_the_way_to(path, &test_runs).map(|folders| {
+                for folder in folders { on_the_way.entry(folder.path.clone()).or_insert(folder); }
+            }).is_some()).collect()
+        };
+        let of_the_owners = noted(servers(&crate::session_agent::every().await));
         // What a program listens on is there only as long as that program wants it.
         let mut passing: BTreeSet<PathBuf> = of_the_owners.iter().filter(|(path, sees)| *sees == Sees::NoFile || comes_and_goes(path)).map(|(path, _)| path.clone()).collect();
         places.extend(of_the_owners);
@@ -670,8 +700,7 @@ impl Exec {
             use std::os::unix::fs::DirBuilderExt;
             let _ = std::fs::DirBuilder::new().mode(0o700).create(home.join(".cache/ibus"));
         }
-        let shared = [self.build_base().ok(), Some(home.join(".cache/fct"))];
-        let more = servers_in(&home, &base, &shared.into_iter().flatten().collect::<Vec<_>>());
+        let more = noted(servers_in(&home, &base, &shared));
         let sockets: Vec<PathBuf> = more.iter().filter(|(_, sees)| *sees == Sees::NoFile).map(|(path, _)| path.clone()).collect();
         passing.extend(sockets.iter().cloned());
         places.extend(more);
@@ -717,6 +746,9 @@ impl Exec {
         };
         let (above, mut may_go) = (above(false), above(true));
         may_go.retain(|path| !above.contains(path));
+        // Not only those in `may_go`: one that is gone for now can be made again by then.
+        let mut folders_passing: Vec<Passing> = on_the_way.into_values().filter(|folder| !above.contains(&folder.path)).collect();
+        folders_passing.sort_by_key(|folder| std::cmp::Reverse(folder.path.components().count()));
         places.extend(above.into_iter().chain(may_go.iter().cloned()).map(|path| (path, Sees::Pinned)));
         // The step's own, writable again: its tree and what it was given. In the data folder each is where the engine put
         // it and no link but the owner's: a step can write its tree, its `.git` file included, and what it leaves there
@@ -790,7 +822,6 @@ impl Exec {
         let seen = |path: &PathBuf| places.get(&(path.components().count(), path.clone())).copied();
         may_go.retain(|path| seen(path) == Some(Sees::Pinned));
         may_go.extend(passing.into_iter().filter(|path| seen(path) == Some(Sees::Empty)));
-        let passing = may_go.iter().cloned().map(Passing::new).collect();
         let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty), may_go, read_only: all(&[Sees::ReadOnly]),
             hidden: all(&[Sees::Empty, Sees::EmptyShared, Sees::NoFile]).into_iter().map(|path| { let empty = !views_at.contains(&path); (path, empty) }).collect() };
         fresh(&args, &serde_json::to_vec(&plan)?, 0o600)?;
@@ -798,7 +829,7 @@ impl Exec {
         fresh(&started, b"", 0o600)?;
         #[cfg(test)]
         if let Some(break_view) = self.seams.break_view { break_view(&args); }
-        Ok(Some(AgentView { bwrap, enter, args, shells, spent: None, started, sockets, passing, _receipt: receipt }))
+        Ok(Some(AgentView { bwrap, enter, args, shells, spent: None, started, sockets, passing: folders_passing, _receipt: receipt }))
     }
 
     /// Whether a step that got no view would see a login that can push.

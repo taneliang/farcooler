@@ -179,7 +179,7 @@ fn astray(hidden: &[Hidden], table: &str) -> Option<String> {
 /// Whether what was to be hidden at `path` is gone by itself, and its mount with it: a program closed its socket, say. For
 /// one that went a moment sooner `bwrap` makes an empty file to mount on, and a view made beside this one then finds that
 /// file here with no mount of its own.
-fn emptied(path: &Path) -> bool {
+pub(crate) fn emptied(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
         Ok(meta) => meta.is_file() && meta.len() == 0,

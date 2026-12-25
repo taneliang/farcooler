@@ -27,6 +27,9 @@ pub(in crate::workflow_runtime) struct CommandRun<'a> {
     pub view: Option<&'a super::agent_view::AgentView>,
 }
 
+/// How often `bwrap` is started for one command before its failure is the step's.
+const VIEW_TRIES: u32 = 4;
+
 pub(in crate::workflow_runtime) async fn run(run: CommandRun<'_>) -> Result<ProcessExit, ProcessFailure> {
     #[cfg(test)]
     if let Some(program) = scripted::unwrapped(run.argv).first().and_then(|program| scripted::find(Path::new(program))) {
@@ -34,8 +37,16 @@ pub(in crate::workflow_runtime) async fn run(run: CommandRun<'_>) -> Result<Proc
         return scripted::run(program, run).await;
     }
     let wrapped = run.view.map(|view| view.wrap_watched(run.argv));
-    let mut exit = crate::effect_runner::owned_yielding(run.tree, wrapped.as_deref().unwrap_or(run.argv), run.environment, run.log, run.limit, run.cancel,
-        run.owner, run.builder).await?;
+    let begun = std::time::Instant::now();
+    let mut tries = 0;
+    let mut exit = loop {
+        let exit = crate::effect_runner::owned_yielding(run.tree, wrapped.as_deref().unwrap_or(run.argv), run.environment, run.log,
+            run.limit.saturating_sub(begun.elapsed()), run.cancel.clone(), run.owner, run.builder).await?;
+        tries += 1;
+        // Another program can remove a folder at the moment `bwrap` mounts it. Nothing of the command has run then, and what
+        // is gone is left out the next time.
+        if tries == VIEW_TRIES || exit.cancelled || exit.code == Some(0) || !run.view.is_some_and(|view| view.bwrap_failed()) { break exit; }
+    };
     // The process waited for was bwrap, which exits with a code where the command was killed. Killed is no answer: a check
     // that ran out of memory hasn't rejected its candidate.
     if exit.code != Some(0) && run.view.is_some_and(|view| view.killed()) { exit.code = None; }

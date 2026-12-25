@@ -996,6 +996,59 @@ async fn a_folder_that_went_and_was_made_again_stops_no_step_and_is_not_left() {
     }
 }
 
+/// A test that removes its folder just as `bwrap` makes something in it gives up, and the rest of the folder stays. In the
+/// folder test runs share, the view removes that too, and elsewhere only what `bwrap` made.
+#[tokio::test]
+async fn a_shared_folder_its_test_could_not_remove_goes_with_the_view() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let mut agent = environment(&home);
+    for (id, root) in [("shared", ".cache/fct/fcl-x"), ("own", ".local/share/some app")] {
+        let folder = home.join(root).join("t");
+        std::fs::create_dir_all(&folder).unwrap();
+        let socket = folder.join("s");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let view = runtime.agent_view(Step { id, tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+        std::fs::remove_file(&socket).unwrap();
+        std::fs::write(&socket, "").unwrap();
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o444)).unwrap();
+        drop(view);
+        assert!(!socket.exists(), "{id}");
+        assert_eq!(home.join(root).exists(), id == "own", "{id}");
+        assert!(home.join(".cache/fct").exists(), "the shared folder itself stays");
+    }
+}
+
+/// `bwrap` fails where a folder it is mounting is removed at that moment. The command is started again, and runs once.
+#[tokio::test]
+async fn a_view_bwrap_could_not_make_is_made_again() {
+    use super::super::command_runner::{CommandRun, run as run_command};
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let tree = runtime.repository();
+    let mut agent = environment(&home);
+    let turns = farcooler_core::scratch::dir("bwrap-again");
+    for (fails, starts, code) in [(1, 2, Some(0)), (99, 4, Some(1))] {
+        let mut view = runtime.agent_view(Step { id: "again", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+        let (count, ran, bwrap) = (turns.join(format!("count-{fails}")), turns.join(format!("ran-{fails}")), turns.join("bwrap"));
+        std::fs::write(&bwrap, format!("#!/bin/sh\necho x >> '{0}'\nif [ $(wc -l < '{0}') -le {fails} ]; then echo 'bwrap: gone' >&2; exit 1; fi\nexec {1} \"$@\"\n", count.display(), view.bwrap)).unwrap();
+        std::fs::set_permissions(&bwrap, std::fs::Permissions::from_mode(0o755)).unwrap();
+        view.bwrap = Box::leak(bwrap.to_str().unwrap().to_owned().into_boxed_str());
+        let (_keep, cancel) = tokio::sync::watch::channel(false);
+        let (argv, log) = (sh(&format!("echo ran >> '{}'", ran.display())), turns.join("log"));
+        let exit = run_command(CommandRun { tree: &tree, argv: &argv, environment: &agent, log: &log, limit: Duration::from_secs(30), cancel,
+            owner: None, builder: None, view: Some(&view) }).await.unwrap();
+        assert_eq!((exit.code, std::fs::read_to_string(&count).unwrap().lines().count()), (code, starts));
+        assert_eq!(std::fs::read_to_string(&ran).unwrap_or_default(), if fails == 1 { "ran\n" } else { "" });
+        assert_eq!(view.unstarted().is_some(), fails != 1);
+    }
+}
+
 /// In the folder all test runs share, a socket of a step's own is left alone, and one of a program outside any view isn't.
 #[tokio::test]
 async fn a_steps_own_socket_is_left_out_of_the_next_steps_view() {
