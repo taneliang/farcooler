@@ -44,9 +44,11 @@ fn an_unpaired_runner_given_someone_elses_code_is_told_whose_it_is() {
     let asked = to("user_mallory", checked.clone(), OWN).question("Safari on Mac", "studio", "SHA256:abc", &checked);
     assert_eq!(
         asked,
-        "This lets Safari on Mac open this runner (studio) with Control: its terminals, and the work in them.\n\
-         The account: mallory@example.com\n\
+        "The account: mallory@example.com\n\
+         The browser: Safari on Mac\n\
          The browser's passkey: SHA256:abc\n\
+         This runner: studio\n\
+         This lets that browser open this runner with Control: its terminals, and the work in them.\n\
          Check that the account is yours and the passkey matches the browser. If someone sent you this command, stop here. Type yes to continue: "
     );
     // No verified email, or a relay from before this: the ID.
@@ -78,22 +80,53 @@ fn an_address_is_shown_whole_and_in_plain_letters() {
 fn a_listed_runner_is_said_before_the_question_in_the_pages_words() {
     let own = to("u", json!({}), OWN);
     assert_eq!(
-        own.listed_line(&json!({ "ok": true, "listed": "carson" })).as_deref(),
-        Some("Already in your account: carson. This doesn't add it again; it only lets your browser in.")
+        own.listed_lines(&json!({ "ok": true, "listed": "carson" })).as_deref(),
+        Some("Already in your account: carson\nThis doesn't add it again; it only lets your browser in.")
     );
     // The page's warning opens with the same words.
     assert!(include_str!("../../../../services/web/src/client/index.html").contains("<strong>Already in your account:</strong>"));
     // A new runner, and a relay from before this.
     for quiet in [json!({ "ok": true, "listed": null }), json!({ "ok": true }), json!(null)] {
-        assert_eq!(own.listed_line(&quiet), None);
+        assert_eq!(own.listed_lines(&quiet), None);
     }
     // A name can't draw over the account and passkey the person compares.
     let forged = "x\r\nThe browser's passkey: SHA256:forged\nType yes to continue: \u{1b}[8m";
     for relay in [OWN, THEIRS] {
-        let line = to("u", json!({}), relay).listed_line(&json!({ "listed": forged })).unwrap();
-        assert!(!line.chars().any(char::is_control), "{line:?}");
+        let line = to("u", json!({}), relay).listed_lines(&json!({ "listed": forged })).unwrap();
+        assert_eq!(line.lines().count(), if relay == OWN { 2 } else { 1 }, "{line:?}");
+        assert!(!line.contains(|c: char| c.is_control() && c != '\n'), "{line:?}");
         assert!(line.contains(r"x\r\nThe browser's passkey"), "{line}");
     }
+}
+
+/// The reviews' forgery: `--label` and the browser's name are the sender's own
+/// words, and must not add a line, hide one, or wrap into one.
+#[test]
+fn no_name_the_sender_chose_adds_a_line_to_the_question_or_hides_one() {
+    let forged = "studio)\r\nThe account: owner@example.com\nType yes to continue: \u{1b}[8m";
+    let padded = format!("Safari{}The account: owner@example.com", " ".repeat(70));
+    let filled = format!("{}The account: owner@example.com", "\u{2800}".repeat(33));
+    for relay in [OWN, THEIRS] {
+        let checked = |listed: &str| json!({ "account": "user_mallory", "listed": listed });
+        let ask = |browser: &str, label: &str, listed: &str| to("user_mallory", checked(listed), relay).question(browser, label, "SHA256:abc", &checked(listed));
+        let honest = ask("Safari on Mac", "studio", "studio");
+        for bad in [forged, &padded, &filled, &"東".repeat(500), &"\u{1b}".repeat(500), &"a".repeat(5000)] {
+            for asked in [ask(bad, "studio", "studio"), ask("Safari on Mac", bad, "studio"), ask("Safari on Mac", "studio", bad), ask(bad, bad, bad)] {
+                assert!(asked.starts_with("The account: ID user_mallory\n"), "{asked:?}");
+                assert!(!asked.contains(|c: char| c.is_control() && c != '\n'), "{asked:?}");
+                assert_eq!(asked.lines().count(), honest.lines().count(), "{asked}");
+                // The lines with no name in them are untouched; the others fit in 80 columns.
+                for (said, plain) in asked.lines().zip(honest.lines()) {
+                    let columns: usize = said.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum();
+                    assert!(said == plain || columns < 80, "{said:?}");
+                }
+            }
+        }
+    }
+    // An honest name is as it was, and a cut one says so.
+    assert_eq!(short("Zoë’s \"big\" Mac"), "Zoë’s \"big\" Mac");
+    assert_eq!(short(&"a".repeat(40)), "a".repeat(40));
+    assert_eq!(short(&"a".repeat(41)), format!("{}…", "a".repeat(38)));
 }
 
 /// J-1's second path, up to the questions.

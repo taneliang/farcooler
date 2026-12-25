@@ -134,7 +134,7 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
                 let pairing = Pairing { relay: relay.clone(), token };
                 let device = whose::pair_and_add(&dir, pairing, held.is_some(), async || crate::browser::add(&offer).await).await?;
                 let_in(&relay, &claim, &offer, &device, &answer).await;
-                println!("{}", done_words(&offer.name, name.as_deref().map(plain).as_deref().unwrap_or(&label), already));
+                println!("{}", done_words(&offer.name, name.as_deref().unwrap_or(&label), already));
                 return Ok(());
             }
             Step::AskAgain => {}
@@ -163,7 +163,7 @@ fn said_yes(question: &str) -> std::io::Result<bool> {
     Ok(std::io::stdin().lock().lines().next().transpose()?.as_deref().map(str::trim) == Some("yes"))
 }
 
-/// A runner's name from the relay, safe to print: one line of at most
+/// A name from the relay, the command or the browser's offer, safe to print: one line of at most
 /// `NAME_MAX` characters, with control, format (bidi, zero-width) and other
 /// unprintable characters written out as escapes. Letters of any script and
 /// quotes stay as they are, so an honest name reads as it does on the page.
@@ -221,14 +221,16 @@ fn register_step(status: u16, answer: &Value) -> Step {
 }
 
 /// What the person reads once the browser is let in: what it can open now,
-/// and whether the runner was in their account already.
+/// and whether the runner was in their account already. Both names are made
+/// [`plain`] here.
 fn done_words(browser: &str, runner: &str, already: bool) -> String {
+    let (browser, runner) = (plain(browser), plain(runner));
     let after = if already {
         format!("{runner} was already in your account, so nothing was added twice.")
     } else {
         format!("{runner} is in your account now.")
     };
-    format!("Done. {} can open {runner} now.\n{after}", browser.escape_default())
+    format!("Done. {browser} can open {runner} now.\n{after}")
 }
 
 /// The relay's answer when this runner is already listed somewhere, as what
@@ -245,6 +247,7 @@ fn listed_elsewhere(word: &str, label: &str) -> Fallible {
 }
 
 fn elsewhere_words(word: &str, label: &str) -> Result<String, String> {
+    let label = plain(label);
     match word {
         // A teammate's runner, reached by an invitation (ov-1588): the person
         // already sees it through that team, so there is nothing to add.
@@ -325,6 +328,17 @@ mod tests {
     fn a_runner_already_in_the_account_says_nothing_was_added_twice() {
         assert_eq!(done_words("Safari on Mac", "carson", true), "Done. Safari on Mac can open carson now.\ncarson was already in your account, so nothing was added twice.");
         assert_eq!(done_words("Safari on Mac", "studio", false), "Done. Safari on Mac can open studio now.\nstudio is in your account now.");
+    }
+
+    #[test]
+    fn no_name_draws_on_the_terminal_in_the_last_words_either() {
+        let bad = "x\r\nDone.\u{1b}[8m";
+        let safe = r"x\r\nDone.\u{1b}[8m";
+        assert_eq!(done_words(bad, bad, false), format!("Done. {safe} can open {safe} now.\n{safe} is in your account now."));
+        for word in ["in_team", "elsewhere", "registered"] {
+            let (Ok(said) | Err(said)) = elsewhere_words(word, bad);
+            assert!(said.contains(safe) && !said.contains(char::is_control), "{said:?}");
+        }
     }
 
     #[test]

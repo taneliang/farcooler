@@ -21,6 +21,10 @@ use serde_json::{Value, json};
 
 use super::plain;
 
+/// The most columns a name fills in the question, so its line fits a terminal
+/// 80 wide and can't wrap into what looks like a line of its own.
+const NAME_COLUMNS: usize = 40;
+
 /// The account and relay a command would add this runner to, safe to print.
 #[derive(Debug, PartialEq)]
 pub(super) struct Destination {
@@ -47,32 +51,37 @@ impl Destination {
     }
 
     /// The first question, which ends at the `yes`.
+    ///
+    /// The browser's name, `label` (the command's `--label`) and the listed
+    /// name can all be the choice of whoever sent the command. So the account
+    /// and relay come before any of them, and each is [`short`], at the end of
+    /// a line whose other words are fixed.
     pub(super) fn question(&self, browser: &str, label: &str, passkey: &str, checked: &Value) -> String {
-        let mut lines = Vec::new();
-        lines.extend(self.listed_line(checked));
-        lines.push(format!("This lets {} open this runner ({label}) with Control: its terminals, and the work in them.", browser.escape_default()));
-        lines.push(format!("The account: {}", self.account));
+        let mut lines = vec![format!("The account: {}", self.account)];
         if let Some(host) = &self.foreign {
             lines.push(format!("The relay: {host}, which isn't Far Cooler's own. Go on only if you or your team runs it."));
         }
+        lines.push(format!("The browser: {}", short(browser)));
         lines.push(format!("The browser's passkey: {passkey}"));
+        lines.push(format!("This runner: {}", short(label)));
+        lines.extend(self.listed_lines(checked));
+        lines.push("This lets that browser open this runner with Control: its terminals, and the work in them.".into());
         lines.push("Check that the account is yours and the passkey matches the browser. If someone sent you this command, stop here. Type yes to continue: ".into());
         lines.join("\n")
     }
 
     /// What the page's Add a New Runner warns of ("Already in your account: …
-    /// Don’t add them again"), said here before the question when this is one of
+    /// Don’t add them again"), said here before the `yes` when this is one of
     /// those (ov-2040). It fits Let This Browser Into as well, whose runner is
     /// always listed. None for a new runner, and from a relay that doesn't say.
     ///
     /// Another relay's word is said as its own: "your account" would vouch for
-    /// the very thing the person is asked to check. The name is made [`plain`],
-    /// as it is printed above the passkey the person compares.
-    fn listed_line(&self, checked: &Value) -> Option<String> {
-        let name = plain(checked.get("listed").and_then(Value::as_str)?);
+    /// the very thing the person is asked to check.
+    fn listed_lines(&self, checked: &Value) -> Option<String> {
+        let name = short(checked.get("listed").and_then(Value::as_str)?);
         Some(match &self.foreign {
-            None => format!("Already in your account: {name}. This doesn't add it again; it only lets your browser in."),
-            Some(host) => format!("{host} says that account already lists this runner, as {name}."),
+            None => format!("Already in your account: {name}\nThis doesn't add it again; it only lets your browser in."),
+            Some(_) => format!("Already listed there, that relay says: {name}"),
         })
     }
 
@@ -134,6 +143,26 @@ pub(super) async fn pair_and_add(
 /// `https://relay.example.com:8443` as `relay.example.com:8443`.
 fn host_of(origin: &str) -> String {
     origin.split_once("://").map_or(origin, |(_, host)| host).to_string()
+}
+
+/// `name` made [`plain`], with each run of spaces as one, and cut to
+/// `NAME_COLUMNS`. A character outside ASCII counts as two columns, the most
+/// one fills.
+fn short(name: &str) -> String {
+    let name = plain(&name.split(' ').filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" "));
+    let columns = |c: char| if c.is_ascii() { 1 } else { 2 };
+    if name.chars().map(columns).sum::<usize>() <= NAME_COLUMNS {
+        return name;
+    }
+    let mut room = NAME_COLUMNS - columns('…');
+    let kept = name.chars().take_while(|&c| match room.checked_sub(columns(c)) {
+        Some(left) => {
+            room = left;
+            true
+        }
+        None => false,
+    });
+    kept.chain(['…']).collect()
 }
 
 /// An email whole, with anything but plain ASCII written out: a cut one could

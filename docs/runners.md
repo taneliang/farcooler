@@ -675,7 +675,7 @@ command for a computer that isn't in your account yet:
 farcooler join <the code in the command>
 ```
 
-On a runner that's already in your account, the terminal says so first: the
+On a runner that's already in your account, the terminal says so before it asks: the
 command doesn't add it again, it only lets the browser in.
 
 The terminal shows the account the command is for, by its verified email or else
