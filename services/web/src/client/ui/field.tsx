@@ -9,12 +9,13 @@ import { Icon, Spinner } from './states'
 
 type Shared = { label: string; hint?: string; error?: string; loading?: boolean }
 
-export function Field({ label, hint, error, loading = false, disabled, className, ...input }:
-  Shared & Omit<ComponentPropsWithRef<'input'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string }) {
+/// `long` is for more than a line: a box of three, which the person can make taller.
+export function Field({ label, hint, error, loading = false, disabled, className, long = false, ...input }:
+  Shared & { long?: boolean } & Omit<ComponentPropsWithRef<'input'>, 'value' | 'defaultValue'> & { value?: string; defaultValue?: string }) {
   return <Base.Root className={className ? `ui-field ${className}` : 'ui-field'} disabled={disabled} invalid={!!error}>
     <Base.Label className="ui-field-label">{label}</Base.Label>
     <span className="ui-field-box">
-      <Base.Control {...input} className="ui-input" data-ui="input" aria-busy={loading || undefined}
+      <Base.Control {...input} render={long ? <textarea /> : undefined} className={long ? 'ui-input ui-input-long' : 'ui-input'} data-ui="input" aria-busy={loading || undefined}
         data-loading={loading || undefined} readOnly={loading || input.readOnly} />
       {loading && <Spinner />}
     </span>

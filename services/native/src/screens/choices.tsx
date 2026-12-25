@@ -3,7 +3,7 @@
 /// know when it opens, which SwiftUI's never says.
 
 import { useState, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import type { IconName } from '../shared/icons'
@@ -11,6 +11,7 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { useOnShow } from './on-show'
 import { Sheet } from './sheet'
+import { Spinner } from './spinner'
 
 export type Choice =
   | { separator: true; id: string }
@@ -84,7 +85,7 @@ export function ChoiceMenu({ name, title = name, entries, onSelect, onOpenChange
             return (
               <Pressable key={entry.id} testID={`choice-${entry.id}`} onPress={() => choose(entry.id)} disabled={off} accessibilityRole={entry.on === undefined ? 'menuitem' : 'radio'} aria-checked={entry.on} aria-disabled={off} aria-busy={!!entry.loading}
                 style={({ pressed }) => [row, pressed && { backgroundColor: t.bgPressed }]}>
-                {entry.loading && <ActivityIndicator size="small" />}
+                {entry.loading && <Spinner small />}
                 {entry.icon && <Icon of={entry.icon} like={t.type.body} color={color} />}
                 <Text style={[t.type.body, styles.label, { color }]}>{entry.label}</Text>
                 {entry.on && <Icon of="check" like={t.type.body} color={t.accentText} />}

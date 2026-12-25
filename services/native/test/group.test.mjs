@@ -24,6 +24,9 @@ test('iOS\'s group is one inset card with a line between rows', () => {
   assert.deepEqual([partOf(t, false, false).marginHorizontal, partOf(t, false, false).marginBottom], [16, 0])
   assert.ok(lineUnder(t, false))
   assert.equal(lineUnder(t, true), null)
+  // It starts at the words, past a mark of another width or none.
+  assert.ok(lineUnder(t, false, 16).left > lineUnder(t, false).left)
+  assert.ok(lineUnder(t, false, 0).left < lineUnder(t, false).left)
 })
 
 test('Material\'s are cards close together, with the outer corners round and no line', () => {

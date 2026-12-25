@@ -45,7 +45,8 @@ import { BRIEF_BESIDE_MIN } from '@farcooler/glacier-core/select/layout'
 import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
 import { refusedOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
-import type { Launch, Refusal } from '@farcooler/glacier-core/store/store'
+import type { Launch, Refusal, State } from '@farcooler/glacier-core/store/store'
+import { lineUnder, headOf, partOf, wordsAt } from './group'
 import type { Beside, IconName } from './icons'
 import { look } from './look'
 import { box, lines, words as say } from './plain'
@@ -123,8 +124,8 @@ export interface TicketKit {
   Menu: ComponentType<{ label: string; entries: readonly MenuEntry[]; onSelect(id: string): void }>
   Dialog: ComponentType<TicketDialogProps>
   Picker: ComponentType<{ label: string; items: readonly { id: string; label: string; unavailable?: boolean }[]; value: string; disabled: boolean; onChange(id: string): void }>
-  /// `primary`: the window's one filled button. The web draws it as any other.
-  Button: ComponentType<{ label: string; name?: string; tip?: string; primary?: boolean; ghost?: boolean; retry?: boolean; disabled?: boolean; loading?: boolean; onPress(): void }>
+  /// `primary`: the window's one filled button; `large`: what a card is there to have pressed. The web draws both as any other.
+  Button: ComponentType<{ label: string; name?: string; tip?: string; primary?: boolean; large?: boolean; ghost?: boolean; retry?: boolean; disabled?: boolean; loading?: boolean; onPress(): void }>
   Back: ComponentType<{ label: string; onPress(): void }>
   /// A box that scrolls, with a name.
   Scroll: ComponentType<{ className: string; label?: string; children: ReactNode }>
@@ -132,6 +133,8 @@ export interface TicketKit {
   /// `like` is the style of the words beside it, which it follows; the web's follows them by its stylesheet.
   Icon: ComponentType<{ of: IconName; like: Beside }>
   Loading: ComponentType<{ label: string }>
+  /// The symbol over an empty place's words, where the platform has one there.
+  EmptyMark?: ComponentType<{ of: IconName }>
 }
 
 export type MenuAction = 'worktree' | 'files' | 'copy'
@@ -253,7 +256,7 @@ export function Ticket(props: TicketProps): ReactNode {
     return (
       <View {...look(s.screen, { c: 'g-screen g-ticket-page g-rn', role: 'region', data: { phone: phone || undefined } })}>
         {WEB && <Head {...props} title="" />}
-        <View {...look(s.body, { c: 'g-ticket-body' })}><Empty title={page.missing} s={s} /></View>
+        <View {...look(s.body, { c: 'g-ticket-body' })}><Empty title={page.missing} of="file-text" kit={kit} s={s} /></View>
       </View>
     )
   }
@@ -309,8 +312,8 @@ export function Ticket(props: TicketProps): ReactNode {
           {tab === 'brief' && <Brief page={page} words={words} kit={kit} s={s} />}
           {tab === 'terminal' && (running ? props.terminal(agent, page)
             : agent ? <Stopped agent={agent} words={words} kit={kit} s={s} />
-              : !read ? <Empty title={words.terminal.unread} s={s} />
-              : page.start ? <StartAgent ticket={ticket} start={page.start} picked={picked} pick={pick} words={words} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.none} s={s} />)}
+              : !read ? <Empty title={words.terminal.unread} of="square-terminal" kit={kit} s={s} />
+              : page.start ? <StartAgent ticket={ticket} start={page.start} picked={picked} pick={pick} words={words} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.none} of="square-terminal" kit={kit} s={s} />)}
           {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
         </View>
         {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} typed={typed} words={words} kit={kit} onClose={() => setDialog(null)} />}
@@ -343,8 +346,8 @@ function Head(props: Pick<TicketProps, 'crumb' | 'back' | 'phone' | 'kit'> & { t
 }
 
 /// What an empty place says.
-function Empty({ title, s }: { title: string; s: Styles }): ReactNode {
-  return <View {...look(s.empty, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{title}</Text></View>
+function Empty({ title, of, kit, s }: { title: string; of: IconName; kit: TicketKit; s: Styles }): ReactNode {
+  return <View {...look(s.empty, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark of={of} />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{title}</Text></View>
 }
 
 /// Where the ticket is: the agent's own line while one builds it, else the
@@ -371,27 +374,48 @@ function Since({ since, age, s }: { since: NonNullable<Page['since']>; age(ms: n
 }
 
 function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
-  /// A list's line: the web's own bullet, or one drawn here. Whether a criterion is met is said to a screen reader.
-  const item = (key: number, line: string, met?: boolean): ReactNode => WEB
-    ? <Text key={key} {...look(undefined, { role: 'listitem', data: { met: met || undefined } })}>
+  /// A list's line on the web, whose bullets are its own. Whether a criterion is met is said to a screen reader.
+  const item = (key: number, line: string, met?: boolean): ReactNode => (
+    <Text key={key} {...look(undefined, { role: 'listitem', data: { met: met || undefined } })}>
       {line}{met !== undefined && say(undefined, { className: 'g-said' }, met ? words.done : words.open)}
     </Text>
-    : <View key={key} style={s.item} accessible accessibilityLabel={met === undefined ? line : `${line}, ${met ? words.done : words.open}`}>
-      {met === undefined ? <Text style={s.mark}>•</Text> : <kit.Icon of={met ? 'check' : 'circle'} like={met ? s.met : s.mark} />}
-      <Text style={[s.text, s.fill, met && s.quiet]}>{line}</Text>
-    </View>
+  )
   return (
     <kit.Scroll className="g-brief" label={page.tabs.find(tab => tab.id === 'brief')?.label}>
-      {page.brief.map(section => (
-        <View key={section.id} {...look(s.section, { c: 'g-brief-part' })}>
-          <Text {...look(s.sectionHead, { role: 'heading', 'aria-level': 3 })} accessibilityRole={WEB ? undefined : 'header'}>{section.title}</Text>
+      {page.brief.map(section => WEB ? (
+        <View key={section.id} {...look(undefined, { c: 'g-brief-part' })}>
+          <Text {...look(undefined, { role: 'heading', 'aria-level': 3 })}>{section.title}</Text>
           {section.lines && (section.lines.length === 1
-            ? <Text {...look(section.quiet ? [s.text, s.quiet] : s.text, { role: 'paragraph', data: { quiet: section.quiet || undefined } })} selectable={WEB ? undefined : true}>{section.lines[0]}</Text>
-            : <View {...look(s.items, { role: 'list' })}>{section.lines.map((line, i) => item(i, line))}</View>)}
-          {section.criteria && <View {...look(s.items, { role: 'list' })}>{section.criteria.map((each, i) => item(i, each.text, each.met))}</View>}
+            ? <Text {...look(undefined, { role: 'paragraph', data: { quiet: section.quiet || undefined } })}>{section.lines[0]}</Text>
+            : <View {...look(undefined, { role: 'list' })}>{section.lines.map((line, i) => item(i, line))}</View>)}
+          {section.criteria && <View {...look(undefined, { role: 'list' })}>{section.criteria.map((each, i) => item(i, each.text, each.met))}</View>}
         </View>
-      ))}
+      ) : <Section key={section.id} section={section} words={words} kit={kit} s={s} />)}
     </kit.Scroll>
+  )
+}
+
+/// A part of the Brief in the app: its name over a group of rows, a line to each.
+function Section({ section, words, kit, s }: { section: Page['brief'][number]; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
+  const t = useTheme()
+  const rows: { text: string; met?: boolean }[] = [...(section.lines ?? []).map(text => ({ text })), ...(section.criteria ?? [])]
+  return (
+    <View>
+      <View style={s.head}><Text style={s.headText} accessibilityRole="header">{section.title}</Text></View>
+      {rows.map(({ text, met }, i) => {
+        const last = i === rows.length - 1
+        const under = lineUnder(t, last, met === undefined ? 0 : MARK)
+        return (
+          <View key={i} style={partOf(t, i === 0, last)}>
+            <View style={s.item} {...(met !== undefined && { accessible: true, accessibilityLabel: `${text}, ${met ? words.done : words.open}` })}>
+              {met !== undefined && <kit.Icon of={met ? 'check' : 'circle'} like={met ? s.met : s.mark} />}
+              <Text style={[s.text, s.fill, (met || section.quiet) && s.quiet]} selectable={met === undefined}>{text}</Text>
+            </View>
+            {under && <View style={under} />}
+          </View>
+        )
+      })}
+    </View>
   )
 }
 
@@ -410,7 +434,7 @@ function StartAgent({ ticket, start, picked, pick, words, onPrimary, kit, s }: {
     onPrimary?.(true)
     return () => onPrimary?.(false)
   }, [primary, onPrimary])
-  const go = <kit.Button key="go" primary={primary} label={start.label} disabled={off} loading={launch?.sending} onPress={() => void actions.startAgent(ticket, agent)} />
+  const go = <kit.Button key="go" primary={primary} large label={start.label} disabled={off} loading={launch?.sending} onPress={() => void actions.startAgent(ticket, agent)} />
   const choices = <kit.Picker key="choices" label={start.agent} items={start.agents} value={agent} disabled={off} onChange={pick} />
   return (
     <Seat line={words.terminal.none} why={start.refused} failed={failedOf(launch, words)} s={s}>
@@ -431,14 +455,14 @@ function Stopped({ agent, words, kit, s }: { agent: Agent; words: TicketWords; k
   const restart = agent.stopped?.restart
   return (
     <Seat line={`${agent.label} · ${agent.stopped?.state}`} why={restart?.refused} failed={failedOf(launch, words)} s={s}>
-      {restart && <kit.Button label={restart.label} name={restart.name} disabled={!!restart.refused} loading={launch?.sending} onPress={() => void actions.restart(agent.terminal)} />}
+      {restart && <kit.Button large label={restart.label} name={restart.name} disabled={!!restart.refused} loading={launch?.sending} onPress={() => void actions.restart(agent.terminal)} />}
     </Seat>
   )
 }
 
 function Seat({ line, why, failed, s, children }: { line: string; why?: string; failed?: string | null; s: Styles; children?: ReactNode }): ReactNode {
   return (
-    <View {...look(s.seat, { c: 'g-seat g-ticket-stopped' })}>
+    <View {...look([partOf(useTheme(), true, true), s.seat], { c: 'g-seat g-ticket-stopped' })}>
       <Text {...look(s.text, { role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{line}</Text>
       {children && <View {...look(s.actions, { c: 'g-seat-actions' })}>{children}</View>}
       {why && <Text {...look(s.muted, { c: 'g-seat-why', role: 'paragraph' })}>{why}</Text>}
@@ -460,16 +484,16 @@ function TicketComposer(props: { ticket: string; runner: string; page: Page; age
     [actions, to, ticket, runner]))
   const { draft } = compose
   const refused = refusedOf(draft, draft.files?.length || draft.notAttached ? words.refused : {}, to ? words.notSent : words.notAdded)
-  return <>
-    <kit.Composer compose={compose} sendLabel={words.send} label={fill(to ? words.message : words.note, { key: page.key })}
-      files={WEB ? undefined : props.thread} attach={!WEB && !!to} />
-    {refused && (
-      <View {...look(s.notSent, { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>
-        <Text {...look([s.failed, s.fill])}>{refused}</Text>
-        {draft.notSent && <kit.Button ghost retry label={words.retry} loading={draft.sending} onPress={compose.submit} />}
-      </View>
-    )}
-  </>
+  const box = <kit.Composer key="box" compose={compose} sendLabel={words.send} label={fill(to ? words.message : words.note, { key: page.key })}
+    files={WEB ? undefined : props.thread} attach={!WEB && !!to} />
+  const why = refused && (
+    <View key="why" {...look(s.notSent, { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>
+      <Text {...look([s.failed, s.fill])}>{refused}</Text>
+      {draft.notSent && <kit.Button ghost retry label={words.retry} loading={draft.sending} onPress={compose.submit} />}
+    </View>
+  )
+  // In the app nothing comes between the box and the keyboard under it.
+  return WEB ? [box, why] : [why, box]
 }
 
 export function TerminalDialog(props: { what: 'rename' | 'close'; agent: Agent; typed?: Map<string, string>; words: TicketWords; kit: Pick<TicketKit, 'Dialog'>; onClose(): void }): ReactNode {
@@ -562,15 +586,17 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
 
   const row = useCallback((i: number, active: boolean) => {
     const line = lines[i]
-    if (line.startsWith('note:')) return <Note id={line.slice('note:'.length)} active={active} age={props.age} kit={kit} s={s} />
+    // What is over and under a row says where it is in its group's card. The web's rows have none.
+    const [before, after] = WEB ? [] : [lines[i - 1], lines[i + 1]]
+    if (line.startsWith('note:')) return <Note id={line.slice('note:'.length)} before={before} after={after} active={active} age={props.age} kit={kit} s={s} />
     if (line.startsWith('need:')) return <kit.Question id={line.slice('need:'.length)} active={active} asks={asks} />
-    return <Row id={line} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
+    return <Row id={line} before={before} after={after} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
   }, [lines, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s])
   const live = useSelector(state => state.topics[`ticket:${ticket}${topic.runner ? `@${topic.runner}` : ''}`]?.status === 'live')
 
   return <>
     <View {...look(s.body, { c: 'g-activity-list' })}>
-      {live && !lines.length && !view.doing && <Empty title={words.empty} s={s} />}
+      {live && !lines.length && !view.doing && <Empty title={words.empty} of="message-square" kit={kit} s={s} />}
       <Minutes>
         <kit.List label={words.activity} lines={lines} row={row} activeKey={activeKey} onActive={line => actions.activate(list, line)} onNearStart={page} onOpen={i => toggle(lines[i])} />
       </Minutes>
@@ -579,12 +605,27 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   </>
 }
 
+/// Whether a line of the Activity is a row in a group's card: a call or a note, and not what is said or asked.
+const inGroup = (line: string | undefined) => (state: State): boolean =>
+  line !== undefined && (line.startsWith('note:') || (!line.startsWith('need:') && rowOf(line)(state)?.kind === 'tool'))
+
+interface Part { style: (object | false)[]; under: object | null }
+const useNativePart = (before: string | undefined, after: string | undefined, s: Styles): Part | null => {
+  const t = useTheme()
+  const first = !useSelector(useMemo(() => inGroup(before), [before]))
+  const last = !useSelector(useMemo(() => inGroup(after), [after]))
+  return { style: [partOf(t, first, last), first && s.clearTop, last && s.clearFoot], under: lineUnder(t, last, MARK) }
+}
+/// A row's part of its group's card, in the app.
+const usePart: typeof useNativePart = WEB ? () => null : useNativePart
+
 const Row = memo(function Row(props: {
-  id: string; active: boolean; age(ms: number): string; isOpen(row: Entity<'row'>): boolean; toggle(id: string): void; words: TicketWords
+  id: string; before?: string; after?: string; active: boolean; age(ms: number): string; isOpen(row: Entity<'row'>): boolean; toggle(id: string): void; words: TicketWords
   terminal: string | null; thread?: ThreadWords; kit: TicketKit; s: Styles
 }): ReactNode {
   const { active, kit, s } = props
   const row = useSelector(useMemo(() => rowOf(props.id), [props.id]))
+  const part = usePart(props.before, props.after, s)
   if (!row) return null
   if (row.kind !== 'tool') {
     const turn = row.kind === 'turn'
@@ -602,23 +643,25 @@ const Row = memo(function Row(props: {
   ]
   const line = !answer ? box(s.act, { className: 'g-act' }, ...parts)
     : WEB ? createElement('button', { type: 'button', className: 'g-act', tabIndex: -1, 'aria-expanded': open, onClick: () => props.toggle(row.id) }, ...parts)
-      : <Pressable onPress={() => props.toggle(row.id)} hitSlop={6} accessibilityRole="button" aria-expanded={open}
+      : <Pressable onPress={() => props.toggle(row.id)} android_ripple={s.ripple} accessibilityRole="button" aria-expanded={open}
         style={({ pressed }: { pressed: boolean }) => [s.act, pressed && s.pressed]}>{parts}</Pressable>
-  return box(s.line, { className: 'g-act-line', 'data-kind': 'tool', 'data-state': row.state, 'data-active': active },
-    line, open && text('pre', s.output, { className: 'g-act-out', 'aria-label': props.words.output }, answer))
+  return box(part?.style, { className: 'g-act-line', 'data-kind': 'tool', 'data-state': row.state, 'data-active': active },
+    line, part?.under && <View style={part.under} />, open && text('pre', s.output, { className: 'g-act-out', 'aria-label': props.words.output }, answer))
 })
 
-const Note = memo(function Note(props: { id: string; active: boolean; age(ms: number): string; kit: TicketKit; s: Styles }): ReactNode {
+const Note = memo(function Note(props: { id: string; before?: string; after?: string; active: boolean; age(ms: number): string; kit: TicketKit; s: Styles }): ReactNode {
   const { kit, s } = props
   const note = useSelector(useMemo(() => noteOf(props.id), [props.id]))
+  const part = usePart(props.before, props.after, s)
   if (!note) return null
-  return box(s.line, { className: 'g-act-line', 'data-kind': 'note', 'data-quiet': note.quiet || undefined, 'data-active': props.active },
+  return box(part?.style, { className: 'g-act-line', 'data-kind': 'note', 'data-quiet': note.quiet || undefined, 'data-active': props.active },
     box(s.act, { className: 'g-act' },
       note.quiet ? box(s.noMark) : note.done ? <kit.Glyph key="mark" status="done" /> : <kit.Icon key="mark" of="message-square" like={s.mark} />,
       box(s.fill, { className: 'g-act-note' },
         text('p', note.quiet ? s.muted : s.text, undefined, note.text),
         note.by && say(s.time, { className: 'g-act-by' }, note.by)),
-      <Age key="age" at={note.at} age={props.age} s={s} />))
+      <Age key="age" at={note.at} age={props.age} s={s} />),
+    part?.under && <View style={part.under} />)
 })
 
 function Age({ at, age, s }: { at: number; age(ms: number): string; s: Styles }): ReactNode {
@@ -629,11 +672,14 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
+/// How wide the box of a row's mark is.
+const MARK = 16
+
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
 const make = (t: Theme) => {
   // A quieter size beside what is read, on its line.
   const beside = { lineHeight: t.type.body.lineHeight }
-  return StyleSheet.create({
+  return { ...headOf(t), ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
     screen: { flex: 1, backgroundColor: t.bgPanel },
     top: { flexDirection: 'row', alignItems: 'flex-start', gap: space['1'], paddingHorizontal: t.edge, paddingTop: space['2'] },
     // Its first line is level with a button beside it.
@@ -646,7 +692,8 @@ const make = (t: Theme) => {
     tabs: { paddingHorizontal: t.edge, paddingVertical: space['3'] },
     body: { flex: 1, minHeight: 0 },
     fill: { flex: 1, minWidth: 0 },
-    empty: { padding: space['6'], alignItems: 'center' },
+    // In the middle, over what is empty.
+    empty: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
     text: { ...t.type.body, color: t.text },
     /// Over `text`, for a line said quietly at the size of those beside it.
     quiet: { color: t.textMuted },
@@ -655,28 +702,28 @@ const make = (t: Theme) => {
     failed: { ...t.type.detail, color: t.dangerText },
     /// Under the state line, on its edge.
     notStopped: { paddingHorizontal: t.edge, paddingTop: space['2'] },
-    section: { gap: space['2'], paddingBottom: space['5'] },
-    sectionHead: { ...t.type.heading, color: t.text },
-    items: { gap: space['2'] },
-    item: { flexDirection: 'row', gap: space['3'] },
-    mark: { ...t.type.body, width: 16, color: t.textFaint, textAlign: 'center' },
-    met: { ...t.type.body, width: 16, color: t.okText, textAlign: 'center' },
-    seat: { marginHorizontal: t.edge, marginVertical: space['3'], padding: space['4'], gap: space['2'], borderRadius: t.radius.group, backgroundColor: t.bgCard },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space['2'] },
+    item: { flexDirection: 'row', gap: space['3'], minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: Math.floor((t.touch - t.type.body.lineHeight) / 2) },
+    mark: { ...t.type.body, width: MARK, color: t.textFaint, textAlign: 'center' },
+    met: { ...t.type.body, width: MARK, color: t.okText, textAlign: 'center' },
+    // In a group's card (group.ts).
+    seat: { marginVertical: space['3'], padding: space['4'], gap: space['2'] },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space['2'], width: '100%', maxWidth: 480 },
     notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'] },
     doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingVertical: space['2'] },
-    // The words line up with a call's, past its mark.
-    said: { paddingLeft: t.edge + 28, paddingRight: t.edge, paddingVertical: space['2'], gap: space['1'] },
+    // Level with the words over a group.
+    said: { paddingHorizontal: t.edge + space['4'], paddingVertical: space['2'], gap: space['1'] },
     turnLine: { alignItems: 'flex-end', paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['0'] },
     turn: { maxWidth: '88%', borderRadius: t.radius.bubble, paddingHorizontal: space['3'], paddingVertical: space['2'], backgroundColor: t.bgCard },
-    line: { paddingHorizontal: t.edge, gap: space['1'] },
-    act: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], minHeight: 32, paddingVertical: space['1'], borderRadius: t.radius.code },
-    pressed: { backgroundColor: t.bgPressed },
-    noMark: { width: 16 },
+    // Calls and notes, one after another, are a group's rows: clear of what is said before and after them.
+    clearTop: { marginTop: space['2'] },
+    clearFoot: { marginBottom: space['2'] },
+    act: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: Math.floor((t.touch - t.type.body.lineHeight) / 2) },
+    pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
+    noMark: { width: MARK },
     // Beside `tool`, fainter.
     callMark: { ...t.type.detail, ...beside, color: t.textFaint },
     tool: { ...t.type.detail, ...beside, flex: 1, color: t.textMuted },
     code: { fontFamily: t.type.mono.fontFamily, fontSize: t.type.mono.fontSize, color: t.text },
-    output: { ...t.type.monoSmall, marginLeft: 28, marginBottom: space['2'], padding: space['3'], borderRadius: t.radius.code, backgroundColor: t.fill, color: t.textMuted },
-  })
+    output: { ...t.type.monoSmall, marginLeft: wordsAt(MARK), marginRight: space['4'], marginBottom: space['3'], padding: space['3'], borderRadius: t.radius.code, backgroundColor: t.fill, color: t.textMuted },
+  }) }
 }

@@ -176,18 +176,28 @@ test('a ticket\'s message box sits on the keyboard, with the page in its place u
     // On iOS the page has the whole screen but for that margin, the tab bar's room at its foot included; Android's header is above the page.
     if (OS === 'ios') assert.deepEqual([place.type, place.props.edges, place.props.children.props], ['SafeAreaView', { top: true, bottom: true }, { of: true, children: 'page' }])
     else assert.equal(place, 'page')
-    const { TicketScreen } = load('src/screens/TicketScreen.tsx', {
-      ...had, './on-show': { useOnShow: () => true },
-      react: { useCallback: fn => fn, useMemo: make => make(), useRef: current => ({ current }), useEffect() {} },
-      '@farcooler/glacier-core/select/hooks': { useSelector() {}, useTopic() {} }, '../shared/theme': { useTheme: () => ({}) },
-    })
-    const { type, props } = TicketScreen({ ticket: 't', words: {} })
+    const { AboveKeyboard } = load('src/screens/above-keyboard.tsx', had)
+    const { type, props } = AboveKeyboard({ children: 'page' })
     assert.equal(type, 'KeyboardAvoidingView')
     assert.equal(props.behavior, 'padding')
     const frame = { x: 0, y: 0, width: 390, height: PAGE - header }
     assert.equal(header + frame.height - await givesUp(OS, props, frame, KEYBOARD), KEYBOARD, `${OS} ${version}: the box's foot`)
     assert.equal(await givesUp(OS, props, frame, PAGE), 0, `${OS} ${version}: no keyboard`)
   }
+})
+
+test('what the app puts over a ticket is inside the box that keeps clear of the keyboard, or its message box is that far behind it', () => {
+  // The line that says the runner isn't connected is Connected's, and nothing else is over a ticket (App.tsx's OFFERS).
+  const { ticketScreen } = load('src/wiring/screens/ticket.tsx', {
+    '../../screens/above-keyboard': { AboveKeyboard: 'AboveKeyboard' }, '../../screens/Connection': { Connected: 'Connected' }, '../../screens/TicketScreen': { TicketScreen: 'TicketScreen' },
+    '../stack': { Stack: { Screen: 'Screen' } }, '@farcooler/glacier-core/select/layout': { narrowPage: () => true },
+  })
+  const { props } = ticketScreen({ loaded: { words: { needs: {} } }, connection: {}, frame: {}, opening: {}, place: {} })
+  let at = props.children({ navigation: {}, route: { key: 'k', params: { id: 't' } } })
+  const nest = []
+  while (at?.type) { nest.push(at.type); at = at.props.children }
+  assert.deepEqual(nest, ['AboveKeyboard', 'Connected', 'TicketScreen'])
+  assert.doesNotMatch(read('src/App.tsx').match(/OFFERS = new Set<string>\(\[([^\]]*)\]/)[1], /Ticket/)
 })
 
 /// The screens iOS's header is drawn over, and where each is written.

@@ -5,7 +5,8 @@
 ///
 /// - The gate's landing is the page's one filled card, with its steps.
 /// - A row opens in place to its commits, each of which leads to its ticket's
-///   changes. Retry is on a failed row; the rare repairs are in a row's ⋯
+///   changes. In the app each group is the system's own kind of card (group.ts), and a phone's row has what is said
+///   beside a title on a line under it. Retry is on a failed row; the rare repairs are in a row's ⋯
 ///   menu, read from the runner when it opens, and each asks before it acts.
 /// - The topic holds the newest page and hears every change as it happens, and
 ///   older days are read as the list nears its end (glacier-landings-link.ts).
@@ -31,9 +32,9 @@ import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/selec
 import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type LandingLine } from '@farcooler/glacier-core/select/landings'
 import { rowHeight } from '@farcooler/glacier-core/select/layout'
 import type { BoardListProps } from './Board'
-import { useLayout } from './Frame'
+import { headOf, lineUnder, partOf, wordsAt } from './group'
 import { look } from './look'
-import { box, words as say } from './plain'
+import { box, title as titled, words as say } from './plain'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { useTouch } from './touch'
@@ -76,6 +77,8 @@ export interface LandingsKit {
   List: ComponentType<LandingsListProps>
   Glyph: ComponentType<{ status: Landing['glyph']; progress?: number; label?: string; tip?: boolean }>
   Loading: ComponentType<{ label: string }>
+  /// The symbol over an empty page's words, where the platform has one there.
+  EmptyMark?: ComponentType
   /// A row's button: `retry` is the quiet one beside its line.
   Button: ComponentType<{ label: string; retry?: boolean; hint?: string; busy?: boolean; stop: 0 | -1; onPress(): void }>
   Menu: ComponentType<{ label: string; cancel: string; stop: 0 | -1; entries: RepairEntry[]; onOpenChange(open: boolean): void; onSelect(id: string): void }>
@@ -101,12 +104,13 @@ export interface LandingsProps {
 }
 
 /// What a closed row has the room to say.
-interface Fits { rounds: boolean; note: boolean; /** The most of a line, in px, that a title is kept beside a long reason. */ title: number }
+interface Fits { rounds: boolean; /** The most of a line, in px, that a title is kept beside a long reason. */ title: number }
 
 /// What every row is given: the same object for as long as the page's props are.
 interface Shared {
   words: LandingsWords
   kit: LandingsKit
+  t: Theme
   s: Styles
   narrow: boolean
   fits: Fits
@@ -120,7 +124,8 @@ interface Shared {
 export function Landings(props: LandingsProps): ReactNode {
   const { workspace, words, kit, age, onChanges } = props
   const { actions, store, sync } = useGlacier()
-  const s = stylesFor(useTheme())
+  const t = useTheme()
+  const s = stylesFor(t)
   const touch = useTouch()
   const narrow = !!props.narrow
   const [width, setWidth] = useState(0)
@@ -139,11 +144,13 @@ export function Landings(props: LandingsProps): ReactNode {
     actions.open(id, !openedOf(id)(store.read()))
   }, [actions, store])
   const shared = useMemo<Shared>(() => ({
-    words, kit, s, narrow, fits, age, onChanges, onToggle: toggle, onRepair: (landing, repair) => setAsked({ landing, repair }),
-  }), [words, kit, s, narrow, fits, age, onChanges, toggle])
+    words, kit, t, s, narrow, fits, age, onChanges, onToggle: toggle, onRepair: (landing, repair) => setAsked({ landing, repair }),
+  }), [words, kit, t, s, narrow, fits, age, onChanges, toggle])
   const row = useCallback((i: number, active: boolean) => {
     const line = lines[i]
-    if (!line.startsWith('head:')) return <LandingRow id={idOf(line)} active={active} shared={shared} />
+    if (!line.startsWith('head:')) return <LandingRow id={idOf(line)} active={active} shared={shared}
+      // Where it is in its group's card. The web's rows have none, and nothing here for one to draw again for.
+      {...(!WEB && { first: i === 0 || lines[i - 1].startsWith('head:'), last: lines[i + 1]?.startsWith('head:') ?? true })} />
     const head = heads[idOf(line)]
     return <GroupHead id={idOf(line)} title={head.title} count={next !== null && idOf(line) === last ? null : head.count} s={s} />
   }, [lines, heads, last, next, shared, s])
@@ -182,15 +189,13 @@ export function Landings(props: LandingsProps): ReactNode {
 const idOf = (line: LandingLine): string => line.slice(line.indexOf(':') + 1)
 
 /// What a closed row's width has the room for: on the web glacier.css says, by the same widths (ov-1978, ov-2025).
-const ROOM: Fits = { rounds: true, note: true, title: 0 }
+const ROOM: Fits = { rounds: true, title: 0 }
 const useWebFits = (_narrow: boolean, _width: number): Fits => ROOM
 const useNativeFits = (narrow: boolean, width: number): Fits => {
-  const beside = useLayout().dock !== null
   const rounds = !narrow && width >= 720
-  const note = width >= 380 && !(narrow && beside)
   // About half of a row's line, which is the page less its margins and buttons.
   const title = Math.round(width * 0.42)
-  return useMemo(() => ({ rounds, note, title }), [rounds, note, title])
+  return useMemo(() => ({ rounds, title }), [rounds, title])
 }
 const useFits = WEB ? useWebFits : useNativeFits
 
@@ -200,7 +205,7 @@ function Body(props: { topicKey: string; empty: boolean; more: boolean; words: L
   const { s, words } = props
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
   const note = !props.empty ? null : live && !props.more
-    ? <View {...look(s.center, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+    ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
     : <props.kit.Loading label={words.loading} />
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
 }
@@ -214,10 +219,10 @@ const GroupHead = memo(function GroupHead(props: { id: string; title: string; co
 
 /// A part of a row that is pressed: a plain <button> on the web, as plain.ts's parts are; in the app a Pressable, whose
 /// name is `label` where its words alone don't say its state, and whose hint is the web's tooltip.
-const press = (style: (object | false)[], pressed: object, web: ButtonHTMLAttributes<HTMLButtonElement>, label: string | undefined, onPress: () => void, ...children: ReactNode[]): ReactNode =>
+const press = (style: (object | false)[], s: Styles, web: ButtonHTMLAttributes<HTMLButtonElement>, label: string | undefined, onPress: () => void, ...children: ReactNode[]): ReactNode =>
   WEB ? createElement('button', { type: 'button', ...web, onClick: onPress }, ...children) : (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={web.title} aria-expanded={web['aria-expanded'] as boolean | undefined}
-      style={(now: { pressed: boolean }) => [...style, now.pressed && pressed]}>{createElement(Fragment, null, ...children)}</Pressable>
+    <Pressable onPress={onPress} android_ripple={s.ripple} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={web.title} aria-expanded={web['aria-expanded'] as boolean | undefined}
+      style={(now: { pressed: boolean }) => [...style, now.pressed && s.pressed]}>{createElement(Fragment, null, ...children)}</Pressable>
   )
 
 /// What came of a repair, said aloud as it comes.
@@ -234,8 +239,8 @@ const besideReason = (s: Styles, title: string, most: number): ReactNode => box(
 
 /// One landing: the gate's card, or a row, opened or not. It renders when its own landing, its opening or its last
 /// repair changes, and at no other time.
-const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string; active: boolean; shared: Shared }): ReactNode {
-  const { words, kit, s, narrow, fits } = shared
+const LandingRow = memo(function LandingRow({ id, active, first, last, shared }: { id: string; active: boolean; first?: boolean; last?: boolean; shared: Shared }): ReactNode {
+  const { words, kit, t, s, narrow, fits } = shared
   const landing = useSelector(useMemo(() => landingRowOf(id), [id]))
   const opened = useSelector(useMemo(() => openedOf(id), [id]))
   const repairing = useSelector(useMemo(() => repairingOf(id), [id]))
@@ -245,24 +250,27 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
   const at = { workspace: landing.workspace, landing: id }
   // The row's own buttons are stops only on the keyboard's row: the list is one stop.
   const stop = active ? 0 : -1
-  const tall = { minHeight: rowHeight(narrow, true) }
   // Faint words are too quiet on an opened row's fill, as on the web.
   const quiet = opened && s.quiet
-  const under = steps ? (narrow ? s.gateUnderNarrow : s.gateUnder) : narrow ? s.underNarrow : s.under
-  const reason = !!note && !steps && !time && !opened && fits.note
-  const line = press([s.line, tall, !!steps && s.gateLine, !landing.retry && !landing.repairs && s.lineLast], s.pressed, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
+  const under = narrow ? s.underNarrow : s.under
+  const reason = !!note && !steps && !time && !opened
+  const more = meta && say([s.meta, quiet], { className: 'g-landing-meta' }, meta)
+  const why = reason && say(s.note, { className: 'g-landing-note', title: note }, note)
+  const line = press([s.line, !landing.retry && !landing.repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
     [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => shared.onToggle(id),
     <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
     (WEB || !narrow) && say([s.id, quiet], { className: 'g-key' }, landing.key),
-    !WEB && reason && !narrow ? besideReason(s, title, fits.title) : say(s.title, { className: 'g-title', title }, title),
-    meta && say([s.meta, quiet], { className: 'g-landing-meta' }, meta),
+    // On a phone what is said beside a title is on a line under it.
+    !WEB && narrow ? box(s.words, undefined, titled(s.titleOwn, undefined, title), (more || why) && box(s.sub, undefined, more, why))
+      : !WEB && reason ? besideReason(s, title, fits.title) : titled(s.title, { className: 'g-title', title }, title),
+    (WEB || !narrow) && more,
     rounds && (fits.rounds || (opened && !narrow)) && say([s.meta, quiet], { className: 'g-landing-meta g-landing-rounds' }, rounds),
-    reason && say([s.note, !narrow && s.noteWide], { className: 'g-landing-note', title: note }, note),
+    (WEB || !narrow) && why,
     steps ? <Age since={landing.since} age={shared.age} style={[s.time, quiet]} /> : !!time && say([s.time, quiet], { className: 'g-landing-time' }, time))
-  return box([!!steps && s.gate, opened && (steps ? s.gateOpened : s.opened)], {
+  const row = box([!!steps && s.gate, opened && s.openedFoot, opened && !steps && s.opened], {
     className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
   },
-    box([s.top, !!steps && s.gateTop], { className: 'g-landing-top' },
+    box(s.top, { className: 'g-landing-top' },
       line,
       landing.retry && <kit.Button retry label={words.retry} hint={words.retryHint} stop={stop} busy={repairing?.sending} onPress={() => void actions.repair(at, null, words.unconfirmed)} />,
       landing.repairs && <Repairs landing={landing} stop={stop} shared={shared} />),
@@ -273,14 +281,17 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
     note && (steps || opened) && say([s.said, under], { as: 'p', className: 'g-landing-said' }, note),
     !!repairing?.said && saying([s.said, under, !repairing.ok && s.failed], !repairing.ok, repairing.said, repairing.detail && say(undefined, undefined, ' ', repairing.detail)),
     opened && box(under, { className: 'g-commits' },
-      ...commits.map(commit => <CommitLine key={commit.task} commit={commit} several={commits.length > 1} stop={stop} tall={tall} shared={shared} />),
+      ...commits.map(commit => <CommitLine key={commit.task} commit={commit} several={commits.length > 1} stop={stop} shared={shared} />),
       commits.length === 1 && box(s.acts, { className: 'g-landing-acts' }, <kit.Button label={words.openChanges} stop={stop} onPress={() => shared.onChanges(commits[0])} />)))
+  if (WEB) return row
+  const rule = lineUnder(t, !!last)
+  return <View style={partOf(t, !!first, !!last)}>{row}{rule && <View style={rule} />}</View>
 })
 
 /// One ticket's commit, which opens the ticket's changes; `several` says which ticket it is.
-function CommitLine({ commit, several, stop, tall, shared }: { commit: Commit; several: boolean; stop: 0 | -1; tall: object; shared: Shared }): ReactNode {
+function CommitLine({ commit, several, stop, shared }: { commit: Commit; several: boolean; stop: 0 | -1; shared: Shared }): ReactNode {
   const { s, narrow, words } = shared
-  return press([s.commit, tall], s.pressed, { className: 'g-commit', tabIndex: stop, title: words.openChanges }, undefined, () => shared.onChanges(commit),
+  return press([s.commit], s, { className: 'g-commit', tabIndex: stop, title: words.openChanges }, undefined, () => shared.onChanges(commit),
     say(s.sha, { as: 'code' }, commit.sha),
     say(s.commitTitle, { className: 'g-commit-title' }, several ? `${commit.key} ${commit.title}` : commit.title),
     several && commit.rounds && (WEB || !narrow) && say([s.meta, s.quiet], { className: 'g-landing-meta g-landing-rounds' }, commit.rounds))
@@ -339,58 +350,49 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
-/// A row's columns: its glyph, its id where it shows, its title, 12 px between them.
-const TITLE = 22
-const PAST_ID = 94
-/// How far in from the page's sides the gate card is.
-const INSET = 8
+/// How wide a row's status dot and its id are.
+const DOT = 10
+const ID = 60
 
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
-const make = (t: Theme) => StyleSheet.create({
+const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
-  center: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
+  center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
   muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
-  head: { flexDirection: 'row', gap: space['2'], paddingHorizontal: t.edge, paddingTop: space['5'], paddingBottom: space['2'] },
-  headText: { ...t.type.group, color: t.textMuted },
-  headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
-  // The selected fill, not the card's: the gate is the page's one card (ov-1751).
-  opened: { backgroundColor: t.bgSelected, paddingBottom: space['2'] },
+  // Over its card's own fill: the system's for a chosen row is a tint.
+  opened: { backgroundColor: t.bgSelected },
+  openedFoot: { paddingBottom: space['2'] },
   quiet: { color: t.textMuted },
-  gate: { backgroundColor: t.bgCard, borderRadius: t.radius.group, marginHorizontal: INSET, marginVertical: space['1'], paddingBottom: space['4'], overflow: 'hidden' },
-  gateOpened: { paddingBottom: space['2'] },
+  gate: { paddingBottom: space['4'] },
   top: { flexDirection: 'row', alignItems: 'center', paddingRight: space['2'] },
-  line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: t.edge, paddingRight: space['2'], paddingVertical: space['2'] },
-  // With no button after it, what the line ends with is at the page's edge. A button's own room does that for its mark.
-  lineLast: { paddingRight: t.edge - space['2'] },
-  pressed: { backgroundColor: t.bgPressed },
+  line: { flex: 1, minWidth: 0, minHeight: t.list.row, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: space['4'], paddingRight: space['2'], paddingVertical: space['2'] },
+  // With no button after it, what the line ends with is at the card's own margin. A button's own room does that for its mark.
+  lineLast: { marginRight: -space['2'], paddingRight: space['4'] },
+  pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   // Only the title and the reason give way to a line's width.
-  id: { ...t.type.meta, flexShrink: 0, width: 60, color: t.textFaint, fontVariant: ['tabular-nums'] },
+  id: { ...t.type.meta, flexShrink: 0, width: ID, color: t.textFaint, fontVariant: ['tabular-nums'] },
   title: { ...t.type.body, flex: 1, color: t.text },
+  words: { flex: 1, minWidth: 0, gap: space['0'] },
+  titleOwn: { ...t.type.body, color: t.text },
+  sub: { flexDirection: 'row', gap: space['2'] },
   titleBox: { flexGrow: 1, flexShrink: 0, alignItems: 'flex-start' },
   titleWords: { ...t.type.body, color: t.text, opacity: 0 },
   titleOver: { position: 'absolute', top: 0, left: 0, right: 0, opacity: 1 },
   meta: { ...t.type.meta, flexShrink: 0, color: t.textFaint },
-  note: { ...t.type.meta, flexShrink: 1, maxWidth: '50%', color: t.textMuted },
-  // The title's box keeps its own room here.
-  noteWide: { maxWidth: '100%' },
+  note: { ...t.type.meta, flexShrink: 1, color: t.textMuted },
   time: { ...t.type.meta, flexShrink: 0, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // What is under a row's line starts where its title does.
-  under: { paddingLeft: t.edge + PAST_ID, paddingRight: t.edge },
-  underNarrow: { paddingLeft: t.edge + TITLE, paddingRight: t.edge },
-  // Only the gate card's fill is inset: what it holds takes the card's margin back, to stay in the rows' columns.
-  gateTop: { paddingRight: 0 },
-  gateLine: { paddingLeft: t.edge - INSET },
-  gateUnder: { paddingLeft: t.edge + PAST_ID - INSET, paddingRight: t.edge - INSET },
-  gateUnderNarrow: { paddingLeft: t.edge + TITLE - INSET, paddingRight: t.edge - INSET },
+  under: { paddingLeft: wordsAt(DOT) + ID + space['3'], paddingRight: space['4'] },
+  underNarrow: { paddingLeft: wordsAt(DOT), paddingRight: space['4'] },
   steps: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space['4'], rowGap: space['1'] },
   step: { flexDirection: 'row', alignItems: 'center', gap: space['2'] },
   stepText: { ...t.type.meta, color: t.textFaint },
   now: { color: t.text },
   said: { ...t.type.detail, color: t.textMuted, paddingVertical: space['1'] },
   failed: { color: t.dangerText },
-  commit: { flexDirection: 'row', alignItems: 'center', gap: space['3'] },
+  commit: { flexDirection: 'row', alignItems: 'center', gap: space['3'], minHeight: t.touch },
   sha: { ...t.type.mono, color: t.textMuted },
   commitTitle: { ...t.type.detail, flex: 1, color: t.textMuted },
   acts: { flexDirection: 'row', gap: space['2'], paddingTop: space['1'] },
-})
+}) })

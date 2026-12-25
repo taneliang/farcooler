@@ -1,14 +1,15 @@
 /// Landings' kit in the app (ov-2073): what Android and iOS draw their own way
 /// for the shared screen (shared/Landings.tsx). The list is kept-list.tsx's, of rows
-/// as tall as what they hold; a row's ⋯ is a menu, and a repair's question a
+/// as tall as what they hold, each its part of its group's card (shared/group.ts); a row's ⋯ is a menu, and a repair's question a
 /// sheet or an alert, all the system's (ov-2109). A touch drives it, so the list has no keyboard row: the row
 /// named by `activeKey` is only brought into view.
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { LandingLine } from '@farcooler/glacier-core/select/landings'
 import { Icon } from '../icons/Icon'
+import { SCREEN_ICONS } from '../shared/icons'
 import type { LandingsKit, LandingsListProps } from '../shared/Landings'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
@@ -17,9 +18,10 @@ import { useNearEnd } from './board-kit'
 import { Form } from './form'
 import { useCovered } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
+import { KitButton } from './kit-button'
 import { inView, offsetFor, type Place } from './list-window'
 import { Menu as SystemMenu } from './menu'
-import { Glyph, Loading } from './needs-kit'
+import { EmptyMark, Glyph, Loading } from './needs-kit'
 import { Sheet } from './sheet'
 
 /// How many times a jump is tried: each try draws the rows around where it landed, and one not drawn before is found there.
@@ -69,7 +71,7 @@ function List(props: LandingsListProps): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey, shown])
   return (
-    <KeptList ref={list} testID="landings-list" style={fixed.list} lines={lines} row={useCallback((index: number) => row(index, false), [row])}
+    <KeptList ref={list} testID="landings-list" style={fixed.list} contentContainerStyle={fixed.rows} before={ABOVE} lines={lines} row={useCallback((index: number) => row(index, false), [row])}
       onRow={(line, place) => {
         places.set(line, place)
         if (places.size === 1) known()
@@ -82,18 +84,9 @@ function List(props: LandingsListProps): ReactNode {
   )
 }
 
-function Button({ label, retry, hint, busy, onPress }: ComponentProps<LandingsKit['Button']>): ReactNode {
-  const t = useTheme()
-  const styles = stylesFor(t)
-  return (
-    <Pressable onPress={onPress} disabled={busy} accessibilityRole="button" accessibilityHint={hint} aria-busy={busy}
-      style={({ pressed }) => [styles.button, !retry && { backgroundColor: t.fill }, pressed && { backgroundColor: t.bgPressed }]}>
-      {/* The words keep their room while the spinner stands for them. */}
-      <Text style={[styles.buttonText, { color: t.text }, busy && styles.unseen]}>{label}</Text>
-      {busy && <ActivityIndicator size="small" style={styles.over} />}
-    </Pressable>
-  )
-}
+const Button = ({ label, retry, hint, busy, onPress }: ComponentProps<LandingsKit['Button']>): ReactNode => (
+  <KitButton label={label} hint={hint} variant={retry ? 'ghost' : 'secondary'} busy={busy} onPress={onPress} />
+)
 
 /// A landing's repairs are asked of the runner as its ⋯ opens.
 function Menu({ label, cancel, entries, onOpenChange, onSelect }: ComponentProps<LandingsKit['Menu']>): ReactNode {
@@ -114,11 +107,15 @@ function Question({ title, landing, field, value, onChange, keep, text, ...ask }
 
 export const landingsKit: LandingsKit = {
   List, Glyph, Button, Menu, Question,
+  EmptyMark: () => <EmptyMark of={SCREEN_ICONS.landings} />,
   // Over the list, as the empty note is.
   Loading: ({ label }) => <View style={[fixed.over, fixed.front]}><Loading label={label} /></View>,
 }
 
+/// The gate's card has no head over it, and is clear of the header by this.
+const ABOVE = space['2']
 const fixed = StyleSheet.create({
+  rows: { paddingTop: ABOVE, paddingBottom: space['6'] },
   list: { flex: 1 },
   over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   front: { zIndex: 1 },
@@ -129,10 +126,6 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 const make = (t: Theme) => StyleSheet.create({
-  over: fixed.over,
-  button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
-  buttonText: t.type.button,
-  unseen: { opacity: 0 },
   more: { width: t.touch, minHeight: t.touch, borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
   dots: { fontSize: 17 },
 })

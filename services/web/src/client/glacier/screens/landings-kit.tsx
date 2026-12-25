@@ -11,7 +11,7 @@ import '../components/rnw/sheet'
 import { useCallback, useEffect, type ComponentProps, type ReactNode } from 'react'
 
 import { Landings as Screen, RepairQuestion as Question, type LandingsKit, type LandingsListProps, type LandingsProps as ScreenProps } from '@farcooler/screens/Landings'
-import { Button, Dialog, IconButton, Menu, Skeleton, StatusGlyph } from '../../ui'
+import { Button, Dialog, Field, IconButton, Menu, Skeleton, StatusGlyph } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
 
 export type { LandingsWords } from '@farcooler/screens/Landings'
@@ -50,11 +50,7 @@ const KIT: LandingsKit = Object.freeze({
     <Dialog {...props} title={title} open primary={title} dismiss={keep}>
       <p className="g-repair-what"><span className="g-key">{landing.key}</span> {landing.title}</p>
       <p>{text}</p>
-      {field !== null && (
-        <label className="g-repair-reason">{field}
-          <textarea value={value} onChange={event => onChange(event.target.value)} />
-        </label>
-      )}
+      {field !== null && <Field long label={field} value={value} onChange={event => onChange(event.currentTarget.value)} />}
     </Dialog>
   ),
 })

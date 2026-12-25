@@ -309,13 +309,17 @@ test('a question is UIKit\'s alert on iOS and Material\'s dialog on Android, and
 })
 
 test('a sheet with a field names the field and both answers', () => {
-  const { Form } = load('src/screens/form.tsx', OURS)
+  const action = load('src/shared/Action.tsx', { ...OURS, './theme': OURS['../shared/theme'], './text': OURS['../shared/text'], './web': { WEB: false }, './look': { look: () => ({}) }, './group': { inPairs: () => true } })
+  const spinner = load('src/screens/spinner.tsx', OURS)
+  const button = load('src/screens/kit-button.tsx', { ...OURS, '../shared/Action': action, './spinner': spinner })
+  const { Form } = load('src/screens/form.tsx', { ...OURS, '../shared/Action': action, './kit-button': button })
   const all = parts(Form({ ...ASK, title: 'Rename Terminal', primary: 'Rename', destructive: false, busy: true, onClose() {}, onSubmit() {}, field: { label: 'Name', value: 'typed', onChange() {} } }))
   const [field] = of('TextInput', all)
   assert.deepEqual([field.props.accessibilityLabel, field.props.value], ['Name', 'typed'])
   const [dismiss, primary] = of('Pressable', all)
   assert.equal(of('Text', parts(dismiss))[0].props.children, 'Cancel')
-  // While it is tried a spinner is in it, and it still has its name.
-  assert.deepEqual([primary.props.accessibilityLabel, primary.props['aria-busy'], of('Text', parts(primary)).length], ['Rename', true, 0])
+  // While it is tried a spinner is over its words, which keep their room unseen, and it still has its name.
+  assert.deepEqual([primary.props.accessibilityLabel, primary.props['aria-busy'], primary.props.disabled, of('ActivityIndicator', parts(primary)).length], ['Rename', true, true, 1])
+  assert.equal(flatten(of('Text', parts(primary))[0].props.style).opacity, 0)
   assert.equal(all.find(each => each.props.accessibilityRole === 'header').props.children, 'Rename Terminal')
 })

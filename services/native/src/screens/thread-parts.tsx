@@ -4,18 +4,22 @@
 /// message box. Their list is kept-list.tsx's.
 
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, TextInput, View } from 'react-native'
 
 import type { Entity, NeedAnswer, Press } from '@farcooler/glacier-core/protocol/messages'
 import type { Compose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needOf, primaryQuestion, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
+import { useAnswerSize } from '../shared/Action'
+import { partOf } from '../shared/group'
 import { blocks, type Span } from '../prose'
 import { Icon } from '../icons/Icon'
 import { Text } from '../shared/text'
 import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
+import { KitButton } from './kit-button'
+import { Spinner } from './spinner'
 
 /// What a question's card is told by the thread around it.
 export interface Asking {
@@ -63,7 +67,7 @@ export function MessageBox(props: {
         {props.instead ?? (
           <Pressable onPress={submit} accessibilityRole="button" accessibilityLabel={props.sendLabel} testID={`${props.testID}-send`}
             disabled={off || draft.sending} style={[styles.send, off && styles.off]}>
-            {draft.sending ? <ActivityIndicator color={theme.onAccent} /> : <Icon of="arrow-up" like={styles.sendMark} maxFontSizeMultiplier={1.3} />}
+            {draft.sending ? <Spinner small color={theme.onAccent} /> : <Icon of="arrow-up" like={styles.sendMark} maxFontSizeMultiplier={1.3} />}
           </Pressable>
         )}
       </View>
@@ -120,10 +124,11 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
     onPrimary?.(true)
     return () => onPrimary?.(false)
   }, [holds, onPrimary])
-  if (!need) return null
   // On its ticket's page an answer that sends nothing opens a tab there, and a question with nothing to press is still said.
-  const answers = !onPlace ? sent(need) : need.answers.filter(({ press }) => !place(press) || shared.hasPlace?.(press))
-  if (!answers.length && !onPlace) return null
+  const answers = !need ? [] : !onPlace ? sent(need) : need.answers.filter(({ press }) => !place(press) || shared.hasPlace?.(press))
+  const replies = !!need && (!onPlace || need.reply)
+  const size = useAnswerSize([...answers.map(option => option.title), ...(replies ? [shared.words.reply] : [])])
+  if (!need || (!answers.length && !onPlace)) return null
   if (shared.openOnNeeds(need)) {
     return (
       <Pressable onPress={() => shared.onOpenNeeds(need)} accessibilityRole="button" style={({ pressed }) => [styles.live, pressed && styles.pressed]}>
@@ -141,7 +146,7 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
     if (!(await actions.answer(need.id, press))) setAnswering(null)
   }
   return (
-    <View style={styles.card} accessibilityLabel={need.who ?? `${need.about} ${need.key}`}>
+    <View style={[partOf(shared.theme, true, true), styles.card]} accessibilityLabel={need.who ?? `${need.about} ${need.key}`}>
       <View style={styles.cardHead}>
         <Glyph glyph="ask" theme={shared.theme} />
         <Text style={[styles.muted, styles.beside, styles.flex]} numberOfLines={1}>{need.who ?? `${need.about} ${need.key}`}</Text>
@@ -150,19 +155,11 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
       <Text style={styles.text}>{need.text}</Text>
       {need.detail && <Text style={styles.muted}>{need.detail}</Text>}
       <View style={styles.answers}>
-        {answers.map(option => {
-          const filled = primary && option.marked
-          return (
-            <Pressable key={option.id} onPress={() => void answer(option)} disabled={answering !== null} accessibilityRole="button"
-              style={({ pressed }) => [styles.button, filled ? styles.primary : styles.secondary, pressed && styles.buttonPressed, answering !== null && answering !== option.id && styles.off]}>
-              {answering === option.id ? <ActivityIndicator color={filled ? shared.theme.onAccent : shared.theme.text} />
-                : <Text style={[styles.buttonText, filled && styles.primaryText, option.destructive && styles.endsText]}>{option.title}</Text>}
-            </Pressable>
-          )
-        })}
-        {(!onPlace || need.reply) && <Pressable onPress={() => shared.onReply(need)} accessibilityRole="button" style={[styles.button, styles.ghost]}>
-          <Text style={styles.buttonText}>{shared.words.reply}</Text>
-        </Pressable>}
+        {answers.map(option => (
+          <KitButton key={option.id} variant={primary && option.marked ? 'primary' : 'secondary'} destructive={option.destructive} label={option.title} answer={size}
+            disabled={answering !== null} busy={answering === option.id} onPress={() => void answer(option)} />
+        ))}
+        {replies && <KitButton variant="ghost" label={shared.words.reply} answer={size} onPress={() => shared.onReply(need)} />}
       </View>
       {refusal && <Text style={styles.dangerText} accessibilityRole="alert">{shared.notTaken(refusal)}</Text>}
     </View>
@@ -222,19 +219,16 @@ const make = (t: Theme) => StyleSheet.create({
   detailName: { ...t.type.small, color: t.textMuted, fontWeight: '600' },
   live: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], paddingHorizontal: t.edge, paddingVertical: space['2'], minHeight: t.touch },
   pressed: { backgroundColor: t.bgPressed },
-  card: { marginHorizontal: t.edge, marginVertical: space['2'], padding: space['4'], gap: space['2'], borderRadius: t.radius.group, backgroundColor: t.bgCard },
+  // In a group's card (shared/group.ts).
+  card: { marginVertical: space['2'], padding: space['4'], gap: space['2'] },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'] },
-  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'] },
+  // No wider than a hand's reach on a tablet.
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%', maxWidth: 480 },
   button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
-  buttonPressed: { opacity: 0.7 },
-  primary: { backgroundColor: t.accent },
   secondary: { backgroundColor: t.fill },
   ghost: { backgroundColor: 'transparent' },
   buttonText: { ...t.type.button, color: t.text },
-  primaryText: { color: t.onAccent },
   dangerText: { ...t.type.detail, color: t.dangerText },
-  // Over `buttonText`, at its size.
-  endsText: { color: t.dangerText },
   off: { opacity: 0.45 },
   first: { flex: 1, justifyContent: 'center', padding: space['6'], gap: space['3'] },
   firstText: { ...t.type.body, color: t.text },

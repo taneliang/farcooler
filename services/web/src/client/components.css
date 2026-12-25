@@ -71,6 +71,7 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 .ui-field-box { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--text-muted); }
 .ui-input, .ui-select { box-sizing: border-box; width: 100%; min-width: 0; height: var(--control-h); padding: 0 var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); }
 .ui-input { flex: 1; font-size: var(--fs-input); }
+.ui-input-long { height: auto; min-height: calc(3 * var(--row-h)); padding: var(--sp-2); line-height: var(--lh-body); resize: vertical; }
 .ui-input::placeholder { color: var(--text-faint); }
 .ui-select { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); text-align: start; cursor: default; }
 .ui-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

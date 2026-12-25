@@ -2,30 +2,32 @@
 /// way for the shared screen (shared/Ticket.tsx). The Activity is an inverted
 /// list, as the orchestrator pane's thread is, and a reply, a question's
 /// card and the message box are the pane's own (thread-parts.tsx). The tabs
-/// are the system's segments, ⋯ is a menu in the page's header, Rename is a sheet and Close an alert (ov-2109).
+/// are the system's segments, ⋯ is a menu in the page's header, Rename is a
+/// sheet and Close an alert (ov-2109). The buttons, state marks, spinner and
+/// empty places are the ones Needs you and the Board have (ov-2093).
 
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { ScrollView, StyleSheet, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { Ask } from './ask'
-import { useSpins } from './Connection'
 import { Form } from './form'
 import { headerMenu, noHeaderButton } from './header'
 import { KeptList } from './kept-list'
+import { KitButton } from './kit-button'
 import { Menu as SystemMenu } from './menu'
-import { useOnShow } from './on-show'
+import { EmptyMark, Glyph, Loading } from './needs-kit'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
-import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
+import { MessageBox, Prose, Question, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
 
 const none = (): void => {}
-type Props<K extends keyof TicketKit> = ComponentProps<TicketKit[K]>
+type Props<K extends keyof TicketKit> = ComponentProps<Required<TicketKit>[K]>
 
 function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode {
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
@@ -97,43 +99,30 @@ function Picker({ label, items, value, disabled, onChange }: Props<'Picker'>): R
   )
 }
 
-function Button({ label, name, primary, ghost, disabled, loading, onPress }: Props<'Button'>): ReactNode {
-  const theme = useTheme()
-  const s = stylesFor(theme)
-  const off = !!disabled || !!loading
-  return (
-    <Pressable onPress={onPress} disabled={off} accessibilityRole="button" accessibilityLabel={name ?? label} aria-disabled={off} aria-busy={!!loading}
-      style={({ pressed }) => [s.button, primary ? s.primary : !ghost && s.secondary, pressed && (primary ? s.primaryPressed : s.pressed), disabled && !loading && s.off]}>
-      {loading ? <ActivityIndicator color={primary ? theme.onAccent : theme.text} /> : <Text style={[s.buttonText, primary && s.primaryText]}>{label}</Text>}
-    </Pressable>
-  )
-}
+const Button = ({ label, name, primary, ghost, large, disabled, loading, onPress }: Props<'Button'>): ReactNode => (
+  <KitButton label={label} name={name} variant={primary ? 'primary' : ghost ? 'ghost' : 'secondary'} answer={large ? 'whole' : undefined} disabled={disabled} busy={loading} onPress={onPress} />
+)
 
 function State({ status, progress }: Props<'Glyph'>): ReactNode {
-  const theme = useTheme()
-  return <View style={[marks.box, { height: theme.type.body.lineHeight }]}><Glyph glyph={status} progress={progress} theme={theme} /></View>
+  const { type } = useTheme()
+  return <View style={[marks.box, { height: type.body.lineHeight }]}><Glyph status={status} progress={progress} /></View>
 }
 function Mark({ of, like }: Props<'Icon'>): ReactNode {
   return <View style={marks.column}><Icon of={of} like={like} /></View>
 }
 
-function Loading({ label }: { label: string }): ReactNode {
-  return <View style={marks.center}>{useSpins() && <ActivityIndicator accessibilityLabel={label} />}</View>
-}
-
 export const ticketKit: TicketKit = {
-  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: State, Icon: Mark, Loading,
+  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: State, Icon: Mark, Loading, EmptyMark,
   // The navigator draws Back.
   Back: () => null,
-  Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={[marks.page, { paddingHorizontal: useTheme().edge }]} testID="ticket-brief">{children}</ScrollView>,
+  Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief">{children}</ScrollView>,
 }
 
 const marks = StyleSheet.create({
-  box: { width: 16, alignItems: 'center' },
+  box: { width: 16, alignItems: 'center', justifyContent: 'center' },
   /// As wide as a glyph's box, so the words after either line up; a larger icon stands out of it evenly.
   column: { width: 16, alignItems: 'center' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  page: { paddingTop: space['2'], paddingBottom: space['6'] },
+  page: { paddingBottom: space['6'] },
 })
 
 type Styles = ReturnType<typeof make>
@@ -141,17 +130,9 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 const make = (t: Theme) => StyleSheet.create({
-  pressed: { backgroundColor: t.bgPressed },
   label: { ...t.type.detail, color: t.textMuted },
   // As wide as its card: what comes after is on a row below, 12 px down with the card's gap.
   picker: { width: '100%', gap: space['2'], marginBottom: space['1'] },
-  choice: { alignSelf: 'flex-start', minHeight: t.touch, maxWidth: '100%', paddingHorizontal: space['4'], borderRadius: t.radius.control, flexDirection: 'row', alignItems: 'center', gap: space['2'], backgroundColor: t.fill },
+  choice: { alignSelf: 'flex-start', minHeight: t.touch, maxWidth: '100%', paddingHorizontal: space['4'], borderRadius: t.radius.control, flexDirection: 'row', alignItems: 'center', gap: space['2'], backgroundColor: t.button },
   choiceText: { ...t.type.button, flexShrink: 1, color: t.text },
-  button: { minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], borderRadius: t.radius.control, alignItems: 'center', justifyContent: 'center' },
-  secondary: { backgroundColor: t.fill },
-  primary: { minWidth: 96, backgroundColor: t.accent },
-  primaryPressed: { backgroundColor: t.accentPressed },
-  primaryText: { color: t.onAccent },
-  buttonText: { ...t.type.button, color: t.text },
-  off: { opacity: 0.45 },
 })

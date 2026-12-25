@@ -103,7 +103,7 @@ const thread = { openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket'
 
 const ticketWords = {
   tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: '', message: '', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '', refused: {},
-  terminal: { none: '', unread: '', unsent: '', bar: '', typing: '' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
+  terminal: { none: '', unread: '', unsent: '', bar: '', typing: '' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: { cancel: 'Cancel', dismiss: 'Close' }, rename: { title: 'Rename Terminal', save: 'Rename', label: 'Name' }, close: { title: 'Close Terminal', save: 'Close' }, done: 'Done', open: 'Open',
 }
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
 const loaded = { words: { ...words, thread, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } }, boardWords: { label: 'Tickets', tabs: 'Board', loading: '', empty: {} }, landingsWords: { label: 'Landings' }, ticketWords, rules } as unknown as Wired['loaded']
@@ -221,6 +221,8 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     return { box: [left, top, right, bottom].map(Math.round), lines: list.querySelectorAll('[dir="auto"]').length }
   }
   /// How each question is drawn in the pane and on the page: whole, its answer filled or not, or as its line, with what that says.
+  /// A button's fill is on the box round it, which clips Android's ripple to its shape (shared/Action.tsx).
+  const fill = (button: HTMLElement): string => getComputedStyle(button.parentElement!).backgroundColor
   const drawn = (): object => {
     const pane = find('g-pane')
     const all = [...host.querySelectorAll<HTMLElement>('*')].filter(each => each.checkVisibility())
@@ -229,7 +231,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
       const task = ASKS.find(id => each.getAttribute('aria-label') === id || (each.getAttribute('role') === 'button' && each.innerText.startsWith(`${id}:`)))
       if (!task) continue
       const [yes, no] = ['Yes', 'No'].map(title => [...each.querySelectorAll<HTMLElement>('[role="button"]')].find(button => button.innerText === title))
-      const how = yes && no ? (getComputedStyle(yes).backgroundColor === getComputedStyle(no).backgroundColor ? 'whole' : 'filled') : each.innerText.split('\n').at(-1)
+      const how = yes && no ? (fill(yes) === fill(no) ? 'whole' : 'filled') : each.innerText.split('\n').at(-1)
       out[pane?.contains(each) ? 'pane' : 'page'].push(`${task} ${how}`)
     }
     // The thread is drawn from its foot up.

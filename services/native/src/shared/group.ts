@@ -7,8 +7,11 @@ import { StyleSheet } from 'react-native'
 
 import { space, type Theme } from './theme'
 
-/// The status dot's width and the space after it: where a row's words start in its card.
-const WORDS = 10 + space['3']
+/// The status dot's width.
+const DOT = 10
+
+/// Where a row's words start in its card: past its mark, `mark` wide, and the space after it.
+export const wordsAt = (mark: number): number => space['4'] + (mark && mark + space['3'])
 
 const make = (t: Theme) => {
   const part = (first: boolean, last: boolean) => {
@@ -21,7 +24,10 @@ const make = (t: Theme) => {
   }
   return StyleSheet.create({
     middle: part(false, false), first: part(true, false), last: part(false, true), only: part(true, true),
-    line: { position: 'absolute', bottom: 0, left: space['4'] + WORDS, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: t.border },
+    line: { position: 'absolute', bottom: 0, left: wordsAt(DOT), right: 0, height: StyleSheet.hairlineWidth, backgroundColor: t.border },
+    head: { flexDirection: 'row', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingTop: space['5'], paddingBottom: space['2'] },
+    headText: { ...t.type.group, color: t.textMuted },
+    headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
   })
 }
 type Group = ReturnType<typeof make>
@@ -30,8 +36,10 @@ const groupFor = (theme: Theme): Group => cache.get(theme) ?? (cache.set(theme, 
 
 /// A row's part of its group's card.
 export const partOf = (t: Theme, first: boolean, last: boolean): object => groupFor(t)[first ? last ? 'only' : 'first' : last ? 'last' : 'middle']
-/// The line under a row, or null where it has none.
-export const lineUnder = (t: Theme, last: boolean): object | null => t.list.line && !last ? groupFor(t).line : null
+/// The line under a row, or null where it has none. It starts where the row's words do: past a status dot, or a `mark` of another width.
+export const lineUnder = (t: Theme, last: boolean, mark = DOT): object | null => !t.list.line || last ? null : mark === DOT ? groupFor(t).line : { ...groupFor(t).line, left: wordsAt(mark) }
+/// The words over a group, level with those in it: their box, the name, and how many it has.
+export const headOf = (t: Theme): Pick<Group, 'head' | 'headText' | 'headCount'> => groupFor(t)
 
 /// The longest answer that has half the card's width, in characters: all of it is on one line there.
 const SHORT = 12

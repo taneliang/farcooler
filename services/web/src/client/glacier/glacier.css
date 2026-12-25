@@ -64,7 +64,7 @@
 .g-group-count { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
 .g-ticket { height: 100%; }
 /* Two lines of a long title fit in every row, whose height is one (layout.ts, boardRowHeight). */
-.g-ticket .ui-row-title, .g-need-line .g-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: var(--lh-tight); overflow-wrap: anywhere; white-space: normal; }
+.g-ticket .ui-row-title, .g-need-line .g-title, .g-landing-line .g-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: var(--lh-tight); overflow-wrap: anywhere; white-space: normal; }
 .g-ticket[data-active] { background: var(--bg-selected); }
 .g-ticket[data-pending] { color: var(--text-muted); }
 .g-board[data-phone] .g-ticket { grid-template-columns: var(--glyph) minmax(0, 1fr) auto; }
@@ -132,8 +132,6 @@
 .g-landings[data-phone] .g-commit { grid-template-columns: var(--id-w) minmax(0, 1fr); min-height: var(--touch-h); }
 .g-repair-what, .ui-dialog-body > p { margin: 0; }
 .g-repair-what .g-key { width: auto; }
-.g-repair-reason { display: grid; gap: var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); }
-.g-repair-reason textarea { min-height: calc(3 * var(--row-h)); padding: var(--sp-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); resize: vertical; }
 
 /* The Plan (ov-1758; ov-1751 plan.html): the Board's list in sections, each row
    a title with a line under it, and what a row opens under its title. */

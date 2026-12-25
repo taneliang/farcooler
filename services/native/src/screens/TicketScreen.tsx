@@ -1,15 +1,11 @@
 /// A ticket's page in the app (ov-2072): the shared screen (shared/Ticket.tsx)
 /// under the navigator's header, with its Terminal and Changes drawn by the
 /// web client's own in locked pages (dom/pages.tsx).
-///
-/// The keyboard: the page gives up the height the keyboard covers, by
-/// measuring, so the message box, the terminal and the review's own fields stay
-/// above it. The window may have shrunk for the keyboard already (Android
-/// without edge to edge); then nothing is left to give up.
+/// Its message box, its terminal and the review's own fields stay above the keyboard by the box round
+/// the page (above-keyboard.tsx).
 
-import { useHeaderHeight } from '@react-navigation/elements'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { KeyboardAvoidingView, StyleSheet } from 'react-native'
+import { StyleSheet } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -63,10 +59,6 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   const latest = useRef(props)
   latest.current = props
   const onTab = useCallback((tab: string | null, agent?: string) => latest.current.onTab(tab, agent), [])
-  const t = useTheme()
-  // KeyboardAvoidingView measures itself in its parent, which starts below the header on both systems (on iOS by
-  // UnderHeader's margin, header.tsx), so the header's height is never in what it measured.
-  const header = useHeaderHeight()
   // Its tab keeps it while another shows (wiring/tabs.tsx), and a page opened over it too. A sheet of its own hides nothing.
   const hidden = !useOnShow()
   // Its questions are Needs you's, which may not be on the stack.
@@ -84,11 +76,9 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
     <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} onPrimary={primary} />
   ) : null, [ticket, narrow, rules, runner, onTab, primary])
   return (
-    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={header} style={[styles.page, { backgroundColor: t.bgPanel }]}>
-      <Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
-        age={age} notTaken={() => props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
-        onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />
-    </KeyboardAvoidingView>
+    <Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+      age={age} notTaken={() => props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
+      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />
   )
 }
 

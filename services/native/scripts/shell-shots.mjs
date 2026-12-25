@@ -165,12 +165,13 @@ const landings = async (page, width, height, colorScheme) => {
   const said = await list.innerText()
   for (const words of ['Base', 'Rebase', 'Tests', 'Merge', 'CI', '14m', 'Waiting to land', 'Failed', 'Retry']) assert.ok(said.includes(words), `Landings doesn't say ${words}`)
   const failed = row(/^Failed · ov-1958/)
-  // The row's reason and rounds give way where the web's do: with no room for them, the opened row says them.
-  const roomy = width === 390
-  // Both come once the page has been measured.
-  if (roomy || width >= 1024) await failed.getByText(REASON).waitFor()
+  // A narrow page has the reason on a line under the title (ov-2093). Both come once the page has been measured.
+  await failed.getByText(REASON).waitFor()
   if (width >= 1024) await failed.getByText('ov-1958', { exact: true }).waitFor()
-  assert.equal(await failed.getByText(REASON).count(), roomy || width >= 1024 ? 1 : 0)
+  if (width < 1024) {
+    const [title, reason] = [await boxOf(failed.getByText('Push: one notice per question')), await boxOf(failed.getByText(REASON))]
+    assert.ok(reason.x === title.x && reason.y >= title.y + title.height, `the reason is under its title: ${JSON.stringify({ title, reason })}`)
+  }
   assert.equal(await failed.getByText('ov-1958', { exact: true }).count(), width >= 1024 ? 1 : 0, 'the id shows where the page is wide enough')
   if (width >= 1024) {
     // A long reason is cut, and the title beside it is whole; a reason that fits beside its title is whole too.
@@ -184,8 +185,9 @@ const landings = async (page, width, height, colorScheme) => {
   assert.ok((await failed.boundingBox()).height >= 44)
   assert.equal(await list.evaluate(node => [...node.querySelectorAll('*')].every(n => n.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1)), true, 'a part of a row is cut off')
   assert.equal(await columns(list, width), 0)
-  const margin = marginAt(width, height)
-  assert.equal((await sides(page, list.getByText('Waiting to land', { exact: true })))[0][0], margin, "a group's head starts at the margin")
+  // Each group is a card at the page's margin, and its head and rows start and end 16 into it.
+  const margin = marginAt(width, height) + 16
+  assert.equal((await sides(page, list.getByText('Waiting to land', { exact: true })))[0][0], margin, "a group's head starts where its rows do")
   // The gate's time has its menu after it.
   await timesEnd(page, list.locator('[aria-label^="Landed · "]'), margin, 'Landings')
   await page.screenshot({ path: join(out, `native-${width}-landings-${colorScheme}.png`) })
@@ -274,14 +276,14 @@ const sizes = async colorScheme => {
   }
 }
 
-/// Filled buttons with words in the window, whichever tree drew them.
+/// Filled buttons with words in the window, whichever tree drew them. The app's has its fill on the box round it.
 const filledIn = page => page.evaluate(() => {
   const accent = document.createElement('i')
   accent.style.color = 'var(--accent)'
   document.body.append(accent)
   const color = getComputedStyle(accent).color
   accent.remove()
-  return [...document.querySelectorAll('button, [role="button"]')].filter(n => n.getClientRects().length && /\p{L}/u.test(n.textContent) && getComputedStyle(n).backgroundColor === color).map(n => n.textContent)
+  return [...document.querySelectorAll('button, [role="button"]')].filter(n => n.getClientRects().length && /\p{L}/u.test(n.textContent) && [n, n.parentElement].some(box => getComputedStyle(box).backgroundColor === color)).map(n => n.textContent)
 })
 
 /// A ticket's four tabs, at each size.
@@ -362,7 +364,7 @@ const ticketPages = async colorScheme => {
       await tab('brief')
       await ticket.getByText('A link to a tab still wins').waitFor()
       assert.deepEqual(await strip(), tabsAt, 'the tabs hold still as one is picked')
-      assert.equal((await boxOf(ticket.getByText('Intent'))).x, edge)
+      assert.equal((await boxOf(ticket.getByText('Intent'))).x, edge + 16, "a section's name is level with the words in its card")
       // A met criterion and an empty section are quieter, and no smaller.
       for (const line of ['A reload keeps the tab', 'A link to a tab still wins', 'Nothing.']) {
         assert.deepEqual(await ticket.getByText(line, { exact: true }).evaluate(n => [getComputedStyle(n).fontSize, getComputedStyle(n).lineHeight]), look === 'android' ? ['16px', '24px'] : ['17px', '22px'], line)

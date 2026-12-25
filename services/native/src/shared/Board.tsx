@@ -35,6 +35,7 @@ import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticket
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
+import { headOf } from './group'
 import { look } from './look'
 import { box, title as titled, words as say } from './plain'
 import { Text } from './text'
@@ -276,7 +277,7 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
-const make = (t: Theme) => ({ ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
+const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   top: { paddingHorizontal: t.edge, paddingVertical: space['2'] },
   said: { ...t.type.detail, paddingHorizontal: t.edge, paddingBottom: space['2'], color: t.textMuted },
@@ -285,8 +286,6 @@ const make = (t: Theme) => ({ ripple: t.ripple ? { color: t.ripple } : undefined
   muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
   // Opaque: the rows pass under the head at the top.
   head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingBottom: space['2'], backgroundColor: t.bgPanel },
-  headText: { ...t.type.group, color: t.textMuted },
-  headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // In its part of the group's card.
   line: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
   pending: { opacity: 0.6 },

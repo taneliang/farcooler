@@ -2,10 +2,12 @@
 /// no words to give is an alert instead (ask.tsx).
 
 import type { ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import { StyleSheet, TextInput, View } from 'react-native'
 
+import { useAnswerSize } from '../shared/Action'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
+import { KitButton } from './kit-button'
 
 export interface Question {
   title: string
@@ -32,7 +34,7 @@ export interface FormField { label: string; value: string; onChange(value: strin
 export function Form({ field, ...ask }: Question & { field?: FormField }): ReactNode {
   const t = useTheme()
   const off = !!ask.disabled || !!ask.busy
-  const button = { minHeight: t.touch, borderRadius: t.radius.control }
+  const size = useAnswerSize(ask.primary === null ? [ask.dismiss] : [ask.dismiss, ask.primary])
   return (
     <>
       <Text style={[t.type.title, { color: t.text }]} accessibilityRole="header">{ask.title}</Text>
@@ -49,15 +51,11 @@ export function Form({ field, ...ask }: Question & { field?: FormField }): React
       )}
       {!!ask.failed && <Text style={[t.type.detail, { color: t.dangerText }]} accessibilityRole="alert">{ask.failed}</Text>}
       <View style={styles.answers}>
-        <Pressable testID={`${ask.id}-dismiss`} onPress={ask.onClose} accessibilityRole="button" style={({ pressed }) => [styles.button, button, { backgroundColor: pressed ? t.bgPressed : t.fill }]}>
-          <Text style={[t.type.button, { color: t.text }]}>{ask.dismiss}</Text>
-        </Pressable>
+        <KitButton id={`${ask.id}-dismiss`} variant="secondary" label={ask.dismiss} answer={size} onPress={ask.onClose} />
         {/* One that ends something isn't the filled button a hand goes to. */}
         {ask.primary !== null && (
-          <Pressable testID={`${ask.id}-primary`} onPress={ask.onSubmit} disabled={off} accessibilityRole="button" accessibilityLabel={ask.primary} aria-disabled={off} aria-busy={!!ask.busy}
-            style={({ pressed }) => [styles.button, button, { backgroundColor: ask.destructive ? t.fill : t.accent, opacity: off ? 0.45 : pressed ? 0.7 : 1 }]}>
-            {ask.busy ? <ActivityIndicator color={ask.destructive ? t.dangerText : t.onAccent} /> : <Text style={[t.type.button, { color: ask.destructive ? t.dangerText : t.onAccent }]}>{ask.primary}</Text>}
-          </Pressable>
+          <KitButton id={`${ask.id}-primary`} variant={ask.destructive ? 'secondary' : 'primary'} destructive={ask.destructive} label={ask.primary} answer={size}
+            disabled={off} busy={ask.busy} onPress={ask.onSubmit} />
         )}
       </View>
     </>
@@ -68,6 +66,5 @@ const styles = StyleSheet.create({
   labeled: { gap: space['2'] },
   field: { paddingHorizontal: space['3'], borderWidth: StyleSheet.hairlineWidth },
   long: { paddingVertical: space['3'], textAlignVertical: 'top' },
-  answers: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space['2'], paddingTop: space['1'] },
-  button: { minWidth: 96, paddingHorizontal: space['4'], paddingVertical: space['2'], alignItems: 'center', justifyContent: 'center' },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%', maxWidth: 480 },
 })

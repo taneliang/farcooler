@@ -13,7 +13,7 @@ import '../components/rnw/sheet'
 import { createContext, useCallback, useContext, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 
 import { Ticket as Screen, TerminalDialog as SharedDialog, type ActivityListProps, type TicketDialogProps, type TicketKit, type TicketProps as ScreenProps } from '@farcooler/screens/Ticket'
-import { Button, Dialog, Field, IconButton, Icon, Menu, Skeleton, StatusGlyph, Tabs } from '../../ui'
+import { Button, Dialog, Field, IconButton, Icon, Menu, Select, Skeleton, StatusGlyph, Tabs } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
 import { Composer } from './Composer'
 import type { Viewing } from './Files'
@@ -73,11 +73,9 @@ const KIT: TicketKit = Object.freeze({
   Menu: ({ label, entries, onSelect }: ComponentProps<TicketKit['Menu']>) => <Menu trigger={<IconButton icon="ellipsis" label={label} />} entries={[...entries]} onSelect={onSelect} />,
   Dialog: Asking,
   Picker: ({ label, items, value, disabled, onChange }: ComponentProps<TicketKit['Picker']>) => (
-    <select aria-label={label} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
-      {items.map(each => <option key={each.id} value={each.id} disabled={each.unavailable}>{each.label}</option>)}
-    </select>
+    <Select hideLabel label={label} value={value} disabled={disabled} onChange={onChange} items={items.map(each => ({ id: each.id, label: each.label, disabled: each.unavailable }))} />
   ),
-  Button: ({ label, name, tip, ghost, retry, onPress, ...props }: ComponentProps<TicketKit['Button']>) => (
+  Button: ({ label, name, tip, ghost, retry, large: _, onPress, ...props }: ComponentProps<TicketKit['Button']>) => (
     <Button {...props} variant={ghost ? 'ghost' : 'secondary'} icon={retry ? 'rotate-ccw' : undefined} aria-label={name} title={tip} onClick={onPress}>{label}</Button>
   ),
   Back: ({ label, onPress }: ComponentProps<TicketKit['Back']>) => <IconButton icon="arrow-left" label={label} onClick={onPress} />,

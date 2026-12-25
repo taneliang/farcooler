@@ -38,14 +38,15 @@
 /// selectors; it holds no timer and no connection.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
-import { Linking, Pressable, StyleSheet, TextInput, useWindowDimensions, View, type Text as PlainText } from 'react-native'
+import { Linking, Pressable, StyleSheet, TextInput, View, type Text as PlainText } from 'react-native'
 
 import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
-import { inPairs, lineUnder, partOf } from './group'
+import { Action, tip, useAnswerSize, type AnswerSize } from './Action'
+import { headOf, lineUnder, partOf } from './group'
 import { look, type Web } from './look'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
@@ -122,11 +123,6 @@ export interface NeedsNote {
   /// The button's words (Connect, Reconnect), when there is something to do.
   action?: string
   run?(): void
-}
-
-/// A tooltip, which react-native-web has no prop for: set on the element itself.
-const tip = (text: string | undefined) => (node: unknown): void => {
-  if (WEB && node) (node as HTMLElement).title = text ?? ''
 }
 
 /// Follow a pull request's link as a click on it would: a new tab, with no opener and no referrer.
@@ -291,7 +287,7 @@ export function Needs(props: NeedsProps): ReactNode {
           <View {...look(s.note, { c: 'g-needs-note', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>
             <Text {...look(s.noteText)}>{why}</Text>
             {back && back.id !== open && (
-              <Action variant="ghost" data={{ back: back.id }} label={back.title} s={s} onPress={() => {
+              <Action variant="ghost" data={{ back: back.id }} label={back.title} onPress={() => {
                 show(back.id)
                 // Its words are waiting in the field: go on writing.
                 if (store.read().ui.replies[back.id] !== undefined) setReplying(back.id)
@@ -305,7 +301,7 @@ export function Needs(props: NeedsProps): ReactNode {
           <View key={note.runner} {...look(s.note, { c: 'g-needs-runner', role: 'status', data: { runner: note.runner } })}>
             {/* The text a span of its own, as the web's note had it: a Text in a Text. */}
             <Text {...look(s.noteText)}><Text>{note.text}</Text></Text>
-            {note.action && note.run && <Action variant="ghost" label={note.action} s={s} onPress={note.run} />}
+            {note.action && note.run && <Action variant="ghost" label={note.action} onPress={note.run} />}
           </View>
         ))}
       </kit.Notes>}
@@ -430,38 +426,6 @@ function GroupHead(props: { group: string; title: string; s: Styles }): ReactNod
   )
 }
 
-/// A button: on the web the system's (`ui-button`, components.css), natively the platform's own: a small one in a note, or
-/// `answer`, full-size. The box round a native one clips Android's ripple to its shape.
-function Action(props: { label: string; variant: 'primary' | 'secondary' | 'ghost'; destructive?: boolean; shortcut?: string; disabled?: boolean; data?: Web['data']; answer?: 'half' | 'whole'; link?: boolean; s: Styles; onPress(): void }): ReactNode {
-  const { s, variant } = props
-  if (WEB) {
-    // role="button" makes react-native-web draw a <button>, and on one it turns
-    // aria-disabled into the native disabled attribute too: dimmed by
-    // components.css's :disabled, and no Tab stop, as ui/Button's was (needs-part checks it).
-    return (
-      <View ref={tip(props.shortcut)} {...look(undefined, {
-        c: 'ui-button', role: 'button', onClick: props.onPress, 'aria-keyshortcuts': props.shortcut, 'aria-disabled': props.disabled || undefined,
-        data: { ui: 'button', variant, destructive: props.destructive || undefined, ...props.data },
-      })}>
-        <Text {...look(undefined, { c: 'ui-button-label' })}>{props.label}</Text>
-      </View>
-    )
-  }
-  const { answer } = props
-  return (
-    <View style={[answer ? s.answer : s.button, answer && s[answer], s[variant], props.disabled && s.disabled]}>
-      <Pressable onPress={props.onPress} disabled={props.disabled} android_ripple={variant === 'primary' ? s.primaryRipple : s.ripple} accessibilityRole={props.link ? 'link' : 'button'}
-        style={({ pressed }: { pressed: boolean }) => [s.press, answer && s.answerPress, pressed && s.buttonPressed]}>
-        <Text style={[answer ? s.answerText : s.buttonText, variant === 'primary' && s.primaryText, variant === 'ghost' && s.ghostText, props.destructive && s.destructiveText]}>{props.label}</Text>
-      </Pressable>
-    </View>
-  )
-}
-
-/// The person's text size; the web's page is the browser's to size.
-const useNativeScale = (): number => useWindowDimensions().fontScale
-const useScale = WEB ? (): number => 1 : useNativeScale
-
 /// The open item: what it is and the ticket it is on, its whole text, and its
 /// answers, the recommended one filled. A key or click inside it stays inside
 /// it: Enter on a button presses the button, not the list's Enter.
@@ -492,7 +456,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
   }
   const offered = answersOf(need, props.canOpen)
   const labels = writing ? [words.send, words.cancel] : [...offered.map(a => a.title), ...(need.link ? [words.onGitHub] : []), ...(need.reply ? [words.reply] : [])]
-  const size = inPairs(labels, useScale()) ? 'half' : 'whole'
+  const size = useAnswerSize(labels)
   const paragraphs = need.body.split(/\n\s*\n/).filter(p => p.trim())
   const href = need.task && need.ticket ? props.ticketHref?.(need) : undefined
   return (
@@ -527,18 +491,18 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
               },
             } as object : { placeholderTextColor: theme.placeholder })} />
           <View {...look(s.answers, { c: 'g-need-answers' })}>
-            <Action variant="primary" label={words.send} disabled={!text.trim()} answer={size} s={s} onPress={send} />
-            <Action variant="ghost" label={words.cancel} answer={size} s={s} onPress={props.onCancelReply} />
+            <Action variant="primary" label={words.send} disabled={!text.trim()} answer={size} onPress={send} />
+            <Action variant="ghost" label={words.cancel} answer={size} onPress={props.onCancelReply} />
           </View>
         </View>
       ) : (
         <View {...look(s.answers, { c: 'g-need-answers' })}>
           {offered.map((answer, i) => (
             <Action key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} destructive={answer.destructive} label={answer.title}
-              shortcut={i < 9 ? String(i + 1) : undefined} answer={size} s={s} onPress={() => props.onAnswer(need, answer.press)} />
+              shortcut={i < 9 ? String(i + 1) : undefined} answer={size} onPress={() => props.onAnswer(need, answer.press)} />
           ))}
-          {need.link && <GitHub link={need.link} primary={!offered.some(a => a.primary)} shortcut={offered.length < 9 ? String(offered.length + 1) : undefined} words={words} size={size} s={s} />}
-          {need.reply && <Action variant="ghost" label={words.reply} shortcut="R" answer={size} s={s} onPress={props.onReply} />}
+          {need.link && <GitHub link={need.link} primary={!offered.some(a => a.primary)} shortcut={offered.length < 9 ? String(offered.length + 1) : undefined} words={words} size={size} />}
+          {need.reply && <Action variant="ghost" label={words.reply} shortcut="R" answer={size} onPress={props.onReply} />}
         </View>
       )}
     </View>
@@ -546,8 +510,8 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
 }
 
 /// The item's pull request or thread: a link, in a new tab, with no opener and no referrer.
-function GitHub(props: { link: string; primary: boolean; shortcut?: string; words: NeedsWords; size: 'half' | 'whole'; s: Styles }): ReactNode {
-  if (!WEB) return <Action variant={props.primary ? 'primary' : 'secondary'} label={props.words.onGitHub} link answer={props.size} s={props.s} onPress={() => follow(props.link)} />
+function GitHub(props: { link: string; primary: boolean; shortcut?: string; words: NeedsWords; size: AnswerSize }): ReactNode {
+  if (!WEB) return <Action variant={props.primary ? 'primary' : 'secondary'} label={props.words.onGitHub} link answer={props.size} onPress={() => follow(props.link)} />
   return (
     <Text ref={tip(props.shortcut)} {...look(undefined, {
       c: 'ui-button', href: props.link, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' }, 'aria-keyshortcuts': props.shortcut,
@@ -564,8 +528,8 @@ const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme
 
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
 const make = (t: Theme) => ({
+  ...headOf(t),
   ripple: t.ripple ? { color: t.ripple } : undefined,
-  primaryRipple: t.ripple ? { color: t.accentPressed } : undefined,
   ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
@@ -573,9 +537,6 @@ const make = (t: Theme) => ({
   muted: { ...t.type.body, color: t.textMuted },
   note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, marginHorizontal: t.edge, marginTop: space['2'], borderRadius: t.radius.group, overflow: 'hidden', paddingHorizontal: space['4'], paddingVertical: space['2'] },
   noteText: { ...t.type.detail, flexShrink: 1, color: t.text },
-  head: { flexDirection: 'row', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingTop: space['5'], paddingBottom: space['2'] },
-  headText: { ...t.type.group, color: t.textMuted },
-  headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint },
   line: { minHeight: t.list.row, paddingVertical: space['2'], flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
   pending: { opacity: 0.6 },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
@@ -595,21 +556,4 @@ const make = (t: Theme) => ({
   field: { minHeight: 96, borderWidth: StyleSheet.hairlineWidth, borderRadius: t.radius.field, padding: space['3'], fontSize: t.type.body.fontSize, textAlignVertical: 'top', color: t.text, borderColor: t.controlEdge, backgroundColor: t.fill },
   // No wider than a hand's reach on a tablet.
   answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%', maxWidth: 480 },
-  button: { borderRadius: t.radius.control, overflow: 'hidden' },
-  press: { flexGrow: 1, minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], alignItems: 'center', justifyContent: 'center' },
-  answer: { flexGrow: 1, borderRadius: t.answer.radius, overflow: 'hidden' },
-  answerPress: { minHeight: t.answer.height },
-  // Two to a line, and one left over has the line.
-  half: { flexBasis: '45%' },
-  whole: { flexBasis: '100%' },
-  buttonPressed: t.ripple ? {} : { opacity: 0.7 },
-  disabled: { opacity: 0.4 },
-  primary: { backgroundColor: t.accent },
-  secondary: { backgroundColor: t.button },
-  ghost: { backgroundColor: 'transparent' },
-  buttonText: { ...t.type.button, color: t.text },
-  answerText: { ...t.answer.type, color: t.text, textAlign: 'center' },
-  ghostText: { color: t.accentText },
-  primaryText: { color: t.onAccent },
-  destructiveText: { color: t.dangerText },
 }) })
