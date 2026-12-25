@@ -7,6 +7,7 @@ Native run 51714338837 on d4eeffb2b was red on Android's phone and tablet: "back
 - **The phone's was a real fault, from ov-2169.** iPhone had it too, by the same code. Fixed.
 - **In the run's tablet log the conversation hadn't moved by a pixel**: the check compared the questions in view under it, which had changed from a line to a card, as they should beside the Board.
 - **In the browser stand-in the tablet's conversation did jump to its questions.** Fixed: docked, it stays at its line as they change and as more arrive.
+- **At the very start of the conversation it still jumped, on all three.** Fixed, and with it two causes that showed there: rows drawn away from where their heights put them, and a slow phone.
 - **No other list is held while it is on show**, as before.
 - **Not run on an emulator, a phone or a Simulator.** The next Native run is the proof.
 
@@ -35,6 +36,16 @@ The check compares all the text, so it would fail wherever the list was.
 In the browser, docked, the conversation does move. It is on show throughout, so nothing had held it: 28 lines beside Needs you become 28 taller cards beside the
 Board, under what is being read. Why the emulator's didn't move isn't known. The fix puts the list at its row wherever the system left it, so it is right either way.
 
+## At the start of the conversation
+
+Scrolled up as far as it goes, three more things put it elsewhere:
+
+1. **No place was kept.** The top of the view is then in the padding past the last row, which counted as no row. Now it is that row's end, and how far past it.
+2. **React Native guesses at the room of rows it has taken away.** Once questions arrive before those, it goes by the average height, on a phone too. The conversation is then drawn
+   away from the sum of its rows' heights: 108 px off in the iPhone's run, as two questions came behind another tab. The list now asks where the rows are drawn (`offsetTop`) and puts the sum right by it.
+3. **A slow phone was let go too soon.** Busy making the questions, it had the 0.6 s behind it before it had laid out any. With the stand-in's page 20 times slower it was in the questions again.
+   The 0.6 s now start again whenever the content changes size, and two drawn frames are waited for after them.
+
 ## What changed
 
 - **`kept-list.tsx`**: the place is where the person left the list, and isn't read again as it hides.
@@ -48,6 +59,8 @@ Board, under what is being read. Why the emulator's didn't move isn't known. The
   - 28 questions on an Android phone and an iPhone, with more while the conversation is hidden and while it is read. With 26702b49c's two list files Android's comes back in its questions.
   - The docked conversation on an Android tablet and an iPhone Duo, with 28 questions: the Board, Landings and Needs you, more questions beside each, a message, and a ticket opened.
     Every line stays where it was. With abd8ea0d8's list the first tap on the Board puts it in the cards.
+  - The start of the conversation on an Android phone, an iPhone and a docked Android tablet, with the questions and more of them arriving, and on an Android phone 12 times slower.
+    With 3d6412240's two list files it is in the questions.
   - Needs you, the Board, Landings and a ticket on an Android tablet, as on the phones, with rows arriving meanwhile.
   - From the reviews: the Board's top ticket changing rank and group, on show and behind another tab, and a landing opened where the top of the view cuts it. The offset stays.
   - A thread's messages written on behind another tab, one of them cut by the top of the view.

@@ -3,11 +3,12 @@
 /// A row is named by its key, and an offset is from the start of the list's content, `before` of which is over the first row.
 
 /// A place in a list: a row, and how far through it (0 to 1, and `into` in points). `lines` are the rows it was among, for
-/// when its own goes, or moves away from them.
-export interface Place { line: string; through: number; into: number; lines: readonly string[] }
+/// when its own goes, or moves away from them. `past` is how far beyond the row's end it is, which only the last row's can be.
+export interface Place { line: string; through: number; into: number; past: number; lines: readonly string[] }
 
-/// The rows' heights: `known` where every one is, before it is drawn, else as each was last drawn.
-export interface Rows { lines: readonly string[]; before: number; height(line: string): number | undefined }
+/// The rows' heights: `known` where every one is, before it is drawn, else as each was last drawn. `top` is where a row
+/// that is drawn now starts, undefined for one that isn't.
+export interface Rows { lines: readonly string[]; before: number; height(line: string): number | undefined; top?(line: string): number | undefined }
 
 /// A row that was never drawn, passed in a jump, is as tall as those that were. Null until one is.
 function usual({ lines, height }: Rows): number | null {
@@ -19,20 +20,45 @@ function usual({ lines, height }: Rows): number | null {
   return count ? sum / count : null
 }
 
-/// The row at `edge` from the start of the content: the first where that is over them all. Null past the last, or with none drawn.
+/// How far each of the rows that are drawn now is from where the heights before it put it, by the one nearest to `line`. React
+/// Native keeps the room of rows it has taken away, and once others arrived before those it goes by the rows' average height,
+/// so what is after them is drawn elsewhere (ov-2170). 0 with none drawn, and where it is only rounding.
+function slip(rows: Rows, line: string, nearest: boolean): number {
+  if (!rows.top) return 0
+  const { lines } = rows, from = lines.indexOf(line)
+  for (let away = 0; away < (nearest ? lines.length : 1); away++) for (const i of away ? [from - away, from + away] : [from]) {
+    const top = i < 0 || i >= lines.length ? undefined : rows.top(lines[i])
+    if (top === undefined) continue
+    const guess = usual(rows) ?? 0
+    let sum = rows.before
+    for (let n = 0; n < i; n++) sum += rows.height(lines[n]) ?? guess
+    return Math.abs(top - sum) > 1 ? top - sum : 0
+  }
+  return 0
+}
+
+/// The row at `edge` from the start of the content: the first where that is over them all, and the end of the last where it is
+/// past them. An inverted list scrolled to its end is there, in the content's padding (ov-2170). Null with none drawn.
 export function placeAt(rows: Rows, edge: number): Place | null {
+  const place = byHeights(rows, edge)
+  const off = place && slip(rows, place.line, true)
+  return off ? byHeights(rows, edge - off) : place
+}
+
+function byHeights(rows: Rows, edge: number): Place | null {
   const guess = usual(rows)
   if (guess === null) return null
-  let at = rows.before
+  let at = rows.before, last: Place | null = null
   for (const line of rows.lines) {
     const height = rows.height(line) ?? guess
-    if (height > 0 && edge < at + height) {
-      const into = Math.max(0, edge - at)
-      return { line, through: into / height, into, lines: rows.lines }
+    if (height > 0) {
+      const into = Math.min(height, Math.max(0, edge - at))
+      last = { line, through: into / height, into, past: Math.max(0, edge - at - height), lines: rows.lines }
+      if (edge < at + height) return last
     }
     at += height
   }
-  return null
+  return last
 }
 
 /// The most of `lines` that are still in the order they were in: those that stayed, where the others came from elsewhere.
@@ -111,7 +137,7 @@ export function edgeOf(rows: Rows, place: Place): number | null {
   let at = rows.before
   for (const line of rows.lines) {
     const tall = rows.height(line) ?? guess
-    if (line === mark.line) return at + (mark.own ? place.through * tall : (mark.end ? tall : 0) + place.into)
+    if (line === mark.line) return slip(rows, line, false) + at + (mark.own ? place.through * tall : (mark.end ? tall : 0) + place.into) + place.past
     at += tall
   }
   return null

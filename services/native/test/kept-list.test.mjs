@@ -80,9 +80,40 @@ test('the line at the top of the view stays there when every row wraps to a new 
   assert.equal(edgeOf(was, place), 12 + 90)
   // Narrower: the rows grow, one arrives, and the same half line is found again.
   assert.equal(edgeOf(rows(['newest', ...lines], { newest: 20, new: 60, b: 180, c: 90, old: 120 }, 12), place), 12 + 20 + 60 + 90)
-  // Above the first row is the first row, and past the last is no place.
+  // Above the first row is the first row.
   assert.deepEqual([placeAt(was, 3).line, placeAt(was, 3).through], ['new', 0])
-  assert.equal(placeAt(was, 1000), null)
+})
+
+test('past the last row, in the padding there, is that row\'s end', () => {
+  const lines = ['new', 'b', 'old'], heights = { new: 40, b: 100, old: 60 }
+  const was = rows(lines, heights, 12)
+  for (const past of [0, 5]) {
+    const place = placeAt(was, 212 + past)
+    assert.deepEqual(place, { line: 'old', through: 1, into: 60, past, lines })
+    assert.equal(edgeOf(was, place), 212 + past)
+    // Questions come before it, older rows after it, and it is still the end of the same row, also at a new width.
+    const now = ['asked', ...lines, 'older'], tall = { ...heights, asked: 150, older: 70 }
+    assert.equal(edgeOf(rows(now, tall, 12), place), 362 + past)
+    const wrapped = resized(was, place, { width: 400, height: 60 }, { width: 200, height: 130 }, true)
+    assert.equal(edgeOf(rows(now, { ...tall, old: 130 }, 12), wrapped), 432 + past)
+  }
+  // The last row there that draws anything.
+  assert.equal(placeAt(rows([...lines, 'none'], { ...heights, none: 0 }, 12), 212).line, 'old')
+})
+
+test('where React Native guessed at the room of rows it took away, a row is where it is drawn', () => {
+  const lines = ['asked', 'a', 'b', 'c', 'd'], heights = { asked: 150, a: 20, b: 20, c: 50, d: 50 }
+  // The room for a and b is 100 and not 40: c and d are drawn 60 further on.
+  const now = { ...rows(lines, heights, 12), top: line => ({ asked: 12, c: 262, d: 312 })[line] }
+  const place = placeAt(now, 272)
+  assert.deepEqual([place.line, place.into], ['c', 10])
+  assert.equal(edgeOf(now, place), 272)
+  // One read before that is drawn where it was: each time by the rows round it.
+  assert.equal(edgeOf(now, placeAt(rows(lines.slice(1), heights, 12), 62)), 272)
+  assert.deepEqual([placeAt(now, 362).line, placeAt(now, 362).past], ['d', 0], 'the end of the last')
+  assert.equal(edgeOf(now, placeAt(now, 20)), 20)
+  // Heights with fractions, of which the system says whole ones, are gone by.
+  assert.equal(edgeOf({ ...now, top: line => ({ c: 202.6 })[line] }, place), 212)
 })
 
 test('a row that has gone is stood for by the next one, or the end of the one before, and the list doesn\'t scroll', () => {
@@ -144,7 +175,7 @@ test('a row being read that opens, closes or grows stays under its title, and on
 
 test('a place is known once every row before it is drawn, also one that draws nothing', () => {
   const lines = ['question', 'a', 'b', 'c']
-  const place = { line: 'b', through: 0, into: 0, lines: ['a', 'b', 'c'] }
+  const place = { line: 'b', through: 0, into: 0, past: 0, lines: ['a', 'b', 'c'] }
   assert.equal(drawnTo(rows(lines, { a: 50, b: 50, c: 50 }), place), false, 'a question has come, and is not laid out')
   assert.equal(drawnTo(rows(lines, { question: 0, a: 50 }), place), true)
   assert.equal(drawnTo(rows(lines, { question: 200, a: 50, b: 50 }), place), true, 'what is after it says nothing')

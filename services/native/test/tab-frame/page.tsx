@@ -236,7 +236,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     out.pane.sort((a, b) => ASKS.indexOf(a.split(' ')[0]) - ASKS.indexOf(b.split(' ')[0]))
     return out
   }
-  /// Every line of the thread in view and where it is, as scripts/parts-walk.mjs reads them on an emulator, and how many questions the thread has, and how many of them are cards.
+  /// Every line of the thread in view and where it is, as scripts/parts-walk.mjs reads them on an emulator, whether that is its very start, how many questions the thread has, and how many of them are cards.
   const said = (): object | null => {
     const list = listOf('thread')
     if (!list) return null
@@ -244,6 +244,8 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     const all = [...list.querySelectorAll('[dir="auto"]')].filter(each => !each.parentElement!.closest('[dir="auto"]')).map(each => ({ text: each.textContent!.slice(0, 40), box: each.getBoundingClientRect() }))
     return {
       lines: all.filter(({ box }) => box.height && box.bottom > top && box.top < bottom).sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left).map(({ text, box }) => `${text} @ ${Math.round(box.top)}`),
+      // Scrolled as far up as it goes: its list is drawn from the foot.
+      atEnd: Math.abs(list.scrollTop + list.clientHeight - list.scrollHeight) <= 1,
       questions: all.filter(({ text }) => /Approve the draft/.test(text)).length,
       cards: all.filter(({ text }) => text === 'Approve').length,
     }

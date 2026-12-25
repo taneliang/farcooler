@@ -11,6 +11,8 @@
 /// - It is never read as the list hides (ov-2170). An offset means something only among rows that are laid out, and React
 ///   Native lays out none in a hidden list. The first visit to the Board brings the questions as the thread hides: among
 ///   those, the same offset was the middle of the questions.
+/// - Where a row is, is the heights before it, put right by where the rows round it are drawn (`top`): React Native only guesses
+///   at the room of rows it has taken away, once others have arrived before them.
 /// - The same while the rows wrap to a new width, as the window turns (ov-1981).
 /// - At rest, at its start, there is nothing to hold: what arrives there is seen.
 ///
@@ -25,7 +27,8 @@ import { useCovered } from './header'
 import { drawnTo, edgeOf, placeAt, resized, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
 import { useOnShow } from './on-show'
 
-/// How long after a turn or a return the rows go on being laid out.
+/// How long after a turn or a return the rows go on being laid out, from the last that was. Two frames drawn after it are
+/// waited for too: a slow phone, busy making rows, is late with this timer, and says how tall they are only after it (ov-2170).
 const SETTLE_MS = 600
 
 type Event = NativeSyntheticEvent<NativeScrollEvent>
@@ -54,16 +57,19 @@ export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'key
 export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
   const list = useRef<FlatList<string>>(null)
   const drawn = useRef(new Map<string, Drawn>()).current
+  const cells = useRef(new Map<string, { offsetTop: number }>()).current
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
-  const now = useRef({ rows: null as unknown as Rows, covered: 0, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, onRow })
+  const now = useRef({ rows: null as unknown as Rows, covered: 0, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
   const covered = useCovered()
   const at = now.current
   at.covered = covered
   at.inverted = !!rest.inverted
   at.onRow = onRow
   const known = useMemo(() => tops && new Map(lines.map((line, i) => [line, tops[i + 1] - tops[i]])), [lines, tops])
-  at.rows = { lines, before, height: line => known ? known.get(line) : drawn.get(line)?.height }
+  at.rows = { lines, before, height: line => known ? known.get(line) : drawn.get(line)?.height,
+    // As it is laid out this moment, which `onLayout` doesn't say in a browser. 0 is one that isn't shown, or the first, whose place is known.
+    top: line => cells.get(line)?.offsetTop || undefined }
 
   /// The place at an offset: the row at the top of the view, below what covers it. An inverted list's top is its far edge.
   const take = useCallback((offset: number) => {
@@ -85,14 +91,19 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
   }, [at])
   const release = useCallback(() => {
     if (at.holding) clearTimeout(at.holding)
-    at.holding = null
+    if (at.frame !== null) cancelAnimationFrame(at.frame)
+    at.holding = at.frame = null
   }, [at])
   useEffect(() => release, [release])
   const hold = useCallback(() => {
     release()
     at.holding = setTimeout(() => {
-      settle()
-      at.holding = null
+      at.frame = requestAnimationFrame(() => {
+        at.frame = requestAnimationFrame(() => {
+          settle()
+          at.holding = at.frame = null
+        })
+      })
     }, SETTLE_MS)
     settle()
   }, [at, release, settle])
@@ -140,7 +151,12 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
   }
   // The list's own box round each row, whose place is within all the rows.
   const [Cell] = useState(() => function Cell({ item, cellKey: _key, index: _index, onLayout: heard, ...box }: ViewProps & { item: string; cellKey: string; index: number }): ReactNode {
-    return <View {...box} onLayout={event => {
+    const cell = useCallback((view: { offsetTop: number } | null) => {
+      if (!view) return
+      cells.set(item, view)
+      return () => { cells.delete(item) }
+    }, [item])
+    return <View {...box} ref={cell} onLayout={event => {
       const { y, width, height } = event.nativeEvent.layout
       // A row that draws nothing has a width. One with none is in a browser's hidden list.
       const was = drawn.get(item)
@@ -165,7 +181,7 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
     <FlatList scrollEventThrottle={16} {...rest} ref={list} data={lines} keyExtractor={keyOf} renderItem={renderItem} {...(tops ? { getItemLayout: itemLayout } : { CellRendererComponent: Cell })}
       // iOS takes a place above the first row, where a list rests under the header, only with this.
       scrollToOverflowEnabled={!rest.inverted}
-      onLayout={laidOut} onContentSizeChange={(wide, tall) => { at.total = tall; settle(); onContentSizeChange?.(wide, tall) }}
+      onLayout={laidOut} onContentSizeChange={(wide, tall) => { at.total = tall; if (at.holding) hold(); onContentSizeChange?.(wide, tall) }}
       onScrollBeginDrag={event => { at.moving = true; release(); onScrollBeginDrag?.(event) }}
       onScroll={event => { scrolled(event); onScroll?.(event) }}
       // Where it stopped, which a list that asks for fewer scrolls isn't sure to hear.

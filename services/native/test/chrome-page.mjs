@@ -12,8 +12,8 @@ export const CHROME = process.env.CHROME ?? 'google-chrome'
 
 /// Opens `file` and answers what `until(messages)` first returns that isn't
 /// undefined. `answer(action, args)` is a native action's result;
-/// undefined leaves the page waiting for one.
-export async function openPage(file, { names, props, answer = () => null, until, seconds = 60 }) {
+/// undefined leaves the page waiting for one. `slow` is how many times slower the page runs, as on a slow phone.
+export async function openPage(file, { names, props, answer = () => null, until, seconds = 60, slow = 1 }) {
   const profile = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'chrome-page-'))
   // Files may read files, as Expo's own web view allows, and call this computer,
   // which newer Chromes ask about first: what stops a load here is the page's policy alone.
@@ -62,6 +62,7 @@ export async function openPage(file, { names, props, answer = () => null, until,
       Promise.all([
         send('Runtime.enable'),
         send('Page.enable'),
+        ...slow > 1 ? [send('Emulation.setCPUThrottlingRate', { rate: slow })] : [],
         send('Runtime.addBinding', { name: '__native' }),
         // No injected object: Android's web view may not have it in time (src/dom/page-policy.ts).
         send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.ReactNativeWebView = { postMessage: m => window.__native(m) }' }),

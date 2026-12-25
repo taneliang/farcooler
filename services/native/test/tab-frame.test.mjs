@@ -93,6 +93,15 @@ const beside = (first, tab) => ({ first, places: true, questions: true, steps: [
   { list: 'thread', to: 3000 }, { tap: tab('Board') }, { asked: 2 }, { tap: tab('Landings') }, { asked: 1 }, { tap: tab('Needs') }, { asked: 1 }, { arrives: true }, { tap: tab('Board') }, { ticket: WORKED }, { tap: tab('Needs') },
 ] })
 const BESIDE = { android: beside(TABLET, name => `nav-${name}`), ios: beside(DUO, name => `bar-${name}Tab`) }
+/// The conversation at its very start, where the top of the view is in the padding past its first message: 99999 is past any
+/// end. On a phone the Board brings the questions, and more come while it is hidden. Docked, they change form, and more come.
+const START = 99999
+const begun = (first, tab, docked) => ({ first, places: true, questions: true, steps: docked
+  ? [{ list: 'thread', to: START }, { tap: tab('Board') }, { asked: 2 }, { tap: tab('Landings') }, { tap: tab('Needs') }, { asked: 1 }]
+  : [{ list: 'thread', to: START }, { tap: tab('Board') }, { tap: 'bar-Orchestrator' }, { tap: tab('Needs') }, { asked: 2 }, { tap: 'bar-Orchestrator' }] })
+const BEGUN = {
+  android: begun(PHONE, name => `bar-${name}Tab`), ios: begun(IPHONE, name => `bar-${name}Tab`), tablet: begun(TABLET, name => `nav-${name}`, true),
+}
 /// The Board being read, and the ticket at the top of it changes rank, then the next one there changes group. Then one that was being
 /// read changes group behind another tab.
 const moved = (first, under) => ({ first, places: true, steps: [{ tap: 'bar-BoardTab' }, { list: 'board', to: 900 }, { moves: 'rank', under }, { moves: 'group', under }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { moves: 'rank', under }, { tap: 'bar-NeedsTab' }, { moves: 'group', under }, { tap: 'bar-BoardTab' }] })
@@ -118,22 +127,31 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/tab-frame/page.tsx', '--dev', 'true'], built, { share: true, env: { ...process.env, EXPO_OVERRIDE_METRO_CONFIG: 'test/tab-frame/metro.config.js' } })
   // A build for release would have the web's name for the system written into it, and page.tsx gives it another: hence `--dev true`.
   let pages = 0
-  const seenOn = async (os, runs) => {
+  const seenOn = async (os, runs, slow) => {
     const page = join(built, `${os}-${++pages}.html`)
     writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>${encodeURIComponent(JSON.stringify({ os, runs }))}</title><body><script src="page.js"></script>`)
-    const seen = await openPage(page, { until: heard => heard.find(({ type }) => type === 'ran' || type === 'failed'), seconds: 240 })
+    const seen = await openPage(page, { until: heard => heard.find(({ type }) => type === 'ran' || type === 'failed'), seconds: 240, slow })
     assert.ok(seen.runs, seen.why)
     return seen.runs
   }
+  // On a phone so slow that the time a list is held for passes before the questions are laid out.
+  const slowly = { ...BEGUN.android, steps: BEGUN.android.steps.slice(0, 3) }
   // Side by side, each in a browser of its own.
-  const [android, ios, askedAndroid, askedIos, ...placed] = await Promise.all([
+  const [android, ios, askedAndroid, askedIos, slow, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
-    seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BESIDE.ios]),
+    seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, docked`, BESIDE[os].steps, all.at(-1), true]])
+  const starts = [['android', BEGUN.android, askedAndroid[2]], ['ios', BEGUN.ios, askedIos[1]], ['a tablet', BEGUN.tablet, askedAndroid[3], true], ['a slow phone', slowly, slow[0]]]
+  questioned.push(...starts.map(([what, { steps }, run, docked]) => [`${what}, at the start`, steps, run, docked]))
   for (const [what, steps, run] of questioned) run.forEach(({ died, tab, made, said }, n) => t.diagnostic(`${what}, after ${n ? JSON.stringify(steps[n - 1]) : 'the first draw'}: ${died ?? tab}, made ${made}, ${JSON.stringify(said)}`))
-  for (const each of questioned) conversation(...each)
+  for (const [what, steps, run, docked] of questioned) conversation(what, steps, run, docked, what.endsWith('at the start') ? 20 : 28)
+  // The oldest message is whole in view, with the padding over it.
+  for (const [what, , run] of starts) {
+    assert.equal(run[0].said.atEnd, false, what)
+    for (const { said } of run.slice(1)) if (said) assert.ok(said.atEnd, `${what}: at the start of the conversation`)
+  }
   // Cards beside the Board, and lines beside Needs you: what is under the conversation did change its height.
   for (const [os, all] of [['android', askedAndroid], ['ios', askedIos]]) assert.ok(all.at(-1)[2].said.cards > 20 && all.at(-1)[6].said.cards === 0, `${os}, docked: the questions change form`)
   for (const [i, os] of ['ios', 'android'].entries()) places(t, os, placed[i][0], PLACES.steps, PLACES_SEEN)
@@ -297,8 +315,9 @@ function opens(t, os, run) {
   assert.deepEqual([now[0], /one more paragraph/.test(now[1])], [was[0], true], `${os}: a message grows at its end, and what was read of it stays`)
 }
 
-/// Every line of the conversation is where it was, whatever its questions did under it while another tab showed.
-function conversation(what, steps, run, docked = false) {
+/// Every line of the conversation is where it was, whatever its questions did under it while another tab showed. More than `drawn`
+/// questions are there: from the start of a long conversation React Native draws only the nearest of them.
+function conversation(what, steps, run, docked, drawn) {
   let was = run[1].said.lines
   assert.ok(was.length > 3 && was.every(line => !line.includes('Approve')), `${what}: the conversation, and no question: ${was.join('\n')}`)
   assert.notDeepEqual(was, run[0].said.lines, `${what}: it scrolled`)
@@ -309,7 +328,7 @@ function conversation(what, steps, run, docked = false) {
     assert.ok(said || !docked, `${what}: docked, it is on show`)
     if (said) assert.deepEqual(said.lines, was, `${what}, after ${JSON.stringify(steps[n])}`)
   })
-  assert.ok(run.at(-1).said.questions > 28, `${what}: the questions are there: ${run.at(-1).said.questions}`)
+  assert.ok(run.at(-1).said.questions > drawn, `${what}: the questions are there: ${run.at(-1).said.questions}`)
 }
 
 /// A question is whole once in the window, on the page where its ticket shows, and one answer is filled, whichever
