@@ -34,7 +34,8 @@ import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import type { BoardListProps } from './Board'
 import { headOf, lineUnder, partOf, wordsAt } from './group'
 import { look } from './look'
-import { box, title as titled, words as say } from './plain'
+import { useLarge } from './large'
+import { box, lines as allOf, title as titled, words as say } from './plain'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { useTouch } from './touch'
@@ -113,6 +114,8 @@ interface Shared {
   t: Theme
   s: Styles
   narrow: boolean
+  /// The person's text is large (large.ts).
+  large: boolean
   fits: Fits
   age(ms: number): string
   onChanges(commit: Commit): void
@@ -128,6 +131,7 @@ export function Landings(props: LandingsProps): ReactNode {
   const s = stylesFor(t)
   const touch = useTouch()
   const narrow = !!props.narrow
+  const large = useLarge()
   const [width, setWidth] = useState(0)
   const fits = useFits(narrow, width)
   useTopic({ kind: 'landings', workspace })
@@ -144,8 +148,8 @@ export function Landings(props: LandingsProps): ReactNode {
     actions.open(id, !openedOf(id)(store.read()))
   }, [actions, store])
   const shared = useMemo<Shared>(() => ({
-    words, kit, t, s, narrow, fits, age, onChanges, onToggle: toggle, onRepair: (landing, repair) => setAsked({ landing, repair }),
-  }), [words, kit, t, s, narrow, fits, age, onChanges, toggle])
+    words, kit, t, s, narrow, large, fits, age, onChanges, onToggle: toggle, onRepair: (landing, repair) => setAsked({ landing, repair }),
+  }), [words, kit, t, s, narrow, large, fits, age, onChanges, toggle])
   const row = useCallback((i: number, active: boolean) => {
     const line = lines[i]
     if (!line.startsWith('head:')) return <LandingRow id={idOf(line)} active={active} shared={shared}
@@ -213,7 +217,7 @@ function Body(props: { topicKey: string; empty: boolean; more: boolean; words: L
 const GroupHead = memo(function GroupHead(props: { id: string; title: string; count: number | null; s: Styles }): ReactNode {
   const { s } = props
   return box(s.head, { className: 'g-landings-head', 'data-group': props.id, role: 'presentation' },
-    say(s.headText, undefined, props.title),
+    allOf(s.headText, undefined, props.title),
     props.count !== null && say(s.headCount, { className: 'g-group-count' }, props.count))
 })
 
@@ -244,7 +248,7 @@ const keptLine = (s: Styles): ReactNode => createElement(Text, { style: [s.note,
 /// One landing: the gate's card, or a row, opened or not. It renders when its own landing, its opening or its last
 /// repair changes, and at no other time.
 const LandingRow = memo(function LandingRow({ id, active, first, last, shared }: { id: string; active: boolean; first?: boolean; last?: boolean; shared: Shared }): ReactNode {
-  const { words, kit, t, s, narrow, fits } = shared
+  const { words, kit, t, s, narrow, large, fits } = shared
   const landing = useSelector(useMemo(() => landingRowOf(id), [id]))
   const opened = useSelector(useMemo(() => openedOf(id), [id]))
   const repairing = useSelector(useMemo(() => repairingOf(id), [id]))
@@ -256,29 +260,33 @@ const LandingRow = memo(function LandingRow({ id, active, first, last, shared }:
   const stop = active ? 0 : -1
   // Faint words are too quiet on an opened row's fill, as on the web.
   const quiet = opened && s.quiet
-  const under = narrow ? s.underNarrow : s.under
+  const under = narrow || large ? s.underNarrow : s.under
   const reasoned = !!note && !steps && !time
   const reason = reasoned && !opened
   const more = meta && say([s.meta, quiet], { className: 'g-landing-meta' }, meta)
-  const why = reason && say(s.note, { className: 'g-landing-note', title: note }, note)
-  const line = press([s.line, !landing.retry && !landing.repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
+  const why = reason && (large ? allOf : say)(s.note, { className: 'g-landing-note', title: note }, note)
+  const when = steps ? <Age since={landing.since} age={shared.age} style={[s.time, quiet]} /> : !!time && say([s.time, quiet], { className: 'g-landing-time' }, time)
+  const retry = landing.retry && <kit.Button retry label={words.retry} hint={words.retryHint} stop={stop} busy={repairing?.sending} onPress={() => void actions.repair(at, null, words.unconfirmed)} />
+  const line = press([s.line, (large || !landing.retry) && !landing.repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
     [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => shared.onToggle(id),
     <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
-    (WEB || !narrow) && say([s.id, quiet], { className: 'g-key' }, landing.key),
-    // On a phone what is said beside a title is on a line under it.
-    !WEB && narrow ? box(s.words, undefined, titled(s.titleOwn, undefined, title), (more || reasoned) && box(s.sub, undefined, more, why || (reasoned && keptLine(s))))
-      : !WEB && reason ? besideReason(s, title, fits.title) : titled(s.title, { className: 'g-title', title }, title),
-    (WEB || !narrow) && more,
-    rounds && (fits.rounds || (opened && !narrow)) && say([s.meta, quiet], { className: 'g-landing-meta g-landing-rounds' }, rounds),
-    (WEB || !narrow) && why,
-    steps ? <Age since={landing.since} age={shared.age} style={[s.time, quiet]} /> : !!time && say([s.time, quiet], { className: 'g-landing-time' }, time))
+    (WEB || !(narrow || large)) && say([s.id, quiet], { className: 'g-key' }, landing.key),
+    // On a phone what is said beside a title is on a line under it. In large text everything is.
+    large ? box(s.words, undefined, allOf(s.titleOwn, undefined, title), more, opened && rounds && allOf([s.meta, quiet], undefined, rounds), why, when)
+      : !WEB && narrow ? box(s.words, undefined, titled(s.titleOwn, undefined, title), (more || reasoned) && box(s.sub, undefined, more, why || (reasoned && keptLine(s))))
+        : !WEB && reason ? besideReason(s, title, fits.title) : titled(s.title, { className: 'g-title', title }, title),
+    !large && (WEB || !narrow) && more,
+    !large && rounds && (fits.rounds || (opened && !narrow)) && say([s.meta, quiet], { className: 'g-landing-meta g-landing-rounds' }, rounds),
+    !large && (WEB || !narrow) && why,
+    !large && when)
   const row = box([!!steps && s.gate, opened && s.openedFoot, opened && !steps && s.opened], {
     className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
   },
     box(s.top, { className: 'g-landing-top' },
       line,
-      landing.retry && <kit.Button retry label={words.retry} hint={words.retryHint} stop={stop} busy={repairing?.sending} onPress={() => void actions.repair(at, null, words.unconfirmed)} />,
+      !large && retry,
       landing.repairs && <Repairs landing={landing} stop={stop} shared={shared} />),
+    large && retry && box([under, s.acts], undefined, retry),
     steps && box([s.steps, under], { as: 'ol', className: 'g-gate-steps', 'aria-label': words.steps },
       ...steps.map(step => box(s.step, { as: 'li', 'data-now': step.now || undefined, 'aria-current': step.now ? 'step' : undefined },
         <kit.Glyph status={step.glyph} progress={step.glyph === 'run' ? 0.5 : undefined} tip={false} />,
@@ -295,10 +303,10 @@ const LandingRow = memo(function LandingRow({ id, active, first, last, shared }:
 
 /// One ticket's commit, which opens the ticket's changes; `several` says which ticket it is.
 function CommitLine({ commit, several, stop, shared }: { commit: Commit; several: boolean; stop: 0 | -1; shared: Shared }): ReactNode {
-  const { s, narrow, words } = shared
-  return press([s.commit], s, { className: 'g-commit', tabIndex: stop, title: words.openChanges }, undefined, () => shared.onChanges(commit),
+  const { s, narrow, large, words } = shared
+  return press([s.commit, large && s.commitLarge], s, { className: 'g-commit', tabIndex: stop, title: words.openChanges }, undefined, () => shared.onChanges(commit),
     say(s.sha, { as: 'code' }, commit.sha),
-    say(s.commitTitle, { className: 'g-commit-title' }, several ? `${commit.key} ${commit.title}` : commit.title),
+    (large ? allOf : say)(large ? s.commitWords : s.commitTitle, { className: 'g-commit-title' }, several ? `${commit.key} ${commit.title}` : commit.title),
     several && commit.rounds && (WEB || !narrow) && say([s.meta, s.quiet], { className: 'g-landing-meta g-landing-rounds' }, commit.rounds))
 }
 
@@ -400,5 +408,8 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   commit: { flexDirection: 'row', alignItems: 'center', gap: space['3'], minHeight: t.touch },
   sha: { ...t.type.mono, color: t.textMuted },
   commitTitle: { ...t.type.detail, flex: 1, color: t.textMuted },
+  // Its sha is over its title.
+  commitLarge: { flexDirection: 'column', alignItems: 'flex-start', gap: 0, paddingVertical: space['2'] },
+  commitWords: { ...t.type.detail, color: t.textMuted },
   acts: { flexDirection: 'row', gap: space['2'], paddingTop: space['1'] },
 }) })

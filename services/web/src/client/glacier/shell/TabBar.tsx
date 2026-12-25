@@ -9,7 +9,7 @@ import type { Screen } from '../route/route'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needCount } from '@farcooler/glacier-core/select/agents'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
-import { SCREEN_ICONS, TAB_ICONS } from '@farcooler/screens/icons'
+import { SCREEN_ICONS } from '@farcooler/screens/icons'
 import { MoreSheet } from './MoreSheet'
 import type { ShellWords } from './words'
 
@@ -45,7 +45,7 @@ export function TabBar(props: {
         </a>
       ))}
       <button type="button" className="g-tab" aria-haspopup="dialog" aria-expanded={more} aria-current={props.screen === 'plan' ? 'page' : undefined} onClick={() => setMore(true)}>
-        <Icon of={TAB_ICONS.more} />
+        <Icon of="more" />
         <span>{props.words.more}</span>
       </button>
       <MoreSheet words={props.words} open={more} onClose={() => setMore(false)} workspace={props.workspace} runner={props.runner}

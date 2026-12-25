@@ -2,15 +2,18 @@
 
 import { useEffect, useMemo } from 'react'
 
+import { FcDevice } from '../../modules/fc-device'
 import { remoteParts } from '../account/native'
 import type { CoreValue } from '../core/CoreProvider'
-import { nativeGlacier } from '../glacier'
+import { nativeGlacier, type Felt } from '../glacier'
 import { notices, told } from '../notices/native'
 import { fixtureRunner, type Projected } from '../runner'
 import { remoteSource } from '../runner/remote'
 import { runnerSource, type RunnerSource } from '../runner/source'
 import type { Remote } from './runner-in-use'
 import { note } from './test-log'
+
+const felt = (what: Felt): void => FcDevice.feel?.(what)
 
 export function useConnection(core: CoreValue, address: string | null, remote: Remote | null, projected: Projected) {
   // A real runner when the app was opened with one's address or the owner picked one, else the stand-in. Main's key starts this over for another.
@@ -21,7 +24,7 @@ export function useConnection(core: CoreValue, address: string | null, remote: R
     if (address) return runnerSource(address, { core, host: core.runner, fetch: (url, init) => fetch(url, init), after, log })
     return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, log, notices, told, renews: remote.renews }) : null
   }, [address, at, core])
-  const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
+  const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected), felt), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
   useEffect(() => {
     if (!source) return

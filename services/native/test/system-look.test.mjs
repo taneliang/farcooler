@@ -203,7 +203,7 @@ test('what the app puts over a ticket is inside the box that keeps clear of the 
 /// The screens iOS's header is drawn over, and where each is written.
 const UNDER = {
   Board: ['src/shared/Board.tsx', 'Board', 'src/screens/board-kit.tsx'],
-  Home: ['src/screens/Home.tsx', 'Home'], Runner: ['src/screens/Runner.tsx', 'Runner'], Needs: ['src/shared/Needs.tsx', 'Needs', 'src/screens/needs-kit.tsx'],
+  Home: ['src/screens/Home.tsx', 'Home'], Plan: ['src/screens/Plan.tsx', 'Plan'], Runner: ['src/screens/Runner.tsx', 'Runner'], Needs: ['src/shared/Needs.tsx', 'Needs', 'src/screens/needs-kit.tsx'],
   Landings: ['src/shared/Landings.tsx', 'Landings', 'src/screens/landings-kit.tsx'], Account: ['src/screens/Account.tsx', 'Account'],
   Device: ['src/screens/Updates.tsx', 'ThisDevice'],
 }
@@ -244,7 +244,7 @@ function outside(source, name) {
     if (['ScrollView', 'KeptList'].includes(tag)) return /contentInsetAdjustmentBehavior="automatic"/.test(open.getText(file)) ? lists.push(tag) : stray()
     if (tag === 'kit.List') return lists.push(tag)
     if (['BelowHeader', 'kit.Notes', 'kit.Loading', 'kit.Question'].includes(tag)) return
-    if (tag === 'View' && /look\(s\.center\b/.test(open.getText(file))) return
+    if (tag === 'View' && /look\(s\.center\b|styles\.center\b/.test(open.getText(file))) return
     if (functions.has(tag)) component(functions.get(tag))
     else if (!['View', 'Minutes'].includes(tag)) return stray()
     if (ts.isJsxElement(node)) node.children.forEach(child => draws(child, fn))
@@ -382,6 +382,26 @@ test('that check sees Needs you\'s notes when they are put above the list with n
   const { strays } = outside(bare, 'Needs')
   // An answer refused, a question answered elsewhere, and the runners' own.
   for (const note of ['{why}', '{words.gone}', 'props.notes?.map']) assert.ok(strays.some(stray => stray.includes(note)), `${note} in ${strays.join('\n')}`)
+})
+
+// Metro looks for every ending of `.ts` before any of `.tsx`: a base `text.ts` was drawn over `text.ios.tsx` (ov-2095).
+test('a file with one system\'s own beside it has their ending, or Metro takes it over them', () => {
+  const files = readdirSync(join(app, 'src'), { recursive: true }).map(String)
+  const own = files.filter(file => /\.(ios|android|native|web)\.tsx?$/.test(file))
+  assert.ok(own.length > 10)
+  for (const file of own) {
+    const [, name, , ending] = file.match(/^(.*)\.(ios|android|native|web)\.(tsx?)$/)
+    const other = `${name}.${ending === 'ts' ? 'tsx' : 'ts'}`
+    assert.ok(!files.includes(other), `${other} beside ${file}`)
+  }
+})
+
+// So with Reduce Transparency on, iOS makes everything see-through in the app solid itself.
+test('only the system\'s own bars are see-through', () => {
+  const files = readdirSync(join(app, 'src'), { recursive: true }).map(String).filter(file => /\.tsx?$/.test(file) && !file.startsWith('dom/'))
+  const blurs = files.filter(file => /BlurEffect:|BlurView|GlassView|backdropFilter|expo-blur|expo-glass/.test(read(join('src', file))))
+  assert.deepEqual(blurs.sort(), ['screens/header.tsx', 'wiring/tabs.tsx'])
+  assert.doesNotMatch(read('package.json'), /blur|glass-effect/)
 })
 
 test('every size on iOS is a text style of iOS\'s, and the screens draw with the Text that says so', () => {

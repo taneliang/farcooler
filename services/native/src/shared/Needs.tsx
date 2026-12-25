@@ -48,6 +48,7 @@ import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { Action, tip, useAnswerSize, type AnswerSize } from './Action'
 import { headOf, lineUnder, partOf } from './group'
 import { look, type Web } from './look'
+import { useLarge } from './large'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { WEB } from './web'
@@ -380,14 +381,21 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   const need = useSelector(useCallback(needOf(props.id), [props.id]))
   const t = useTheme()
   const s = stylesFor(t)
+  const large = useLarge()
   if (!need) return null
+  const title = props.open ? large ? s.openTitleOwn : s.openTitle : large ? s.titleOwn : s.title
+  const words = (
+    <>
+      <Text {...look(title, { c: 'g-title' })} numberOfLines={props.open || large || WEB ? undefined : 2}>{need.title}</Text>
+      {need.meta && <Text {...look(s.meta, { c: 'g-need-meta' })}>{need.meta}</Text>}
+      <Age ages={props.words.ages} since={need.since} clock={props.clock} s={s} />
+    </>
+  )
   const parts = (
     <>
       <props.kit.Glyph status={need.glyph} />
       {WEB && <Text {...look(undefined, { c: 'g-key' })}>{need.key}</Text>}
-      <Text {...look(props.open ? s.openTitle : s.title, { c: 'g-title' })} numberOfLines={props.open || WEB ? undefined : 2}>{need.title}</Text>
-      {need.meta && <Text {...look(s.meta, { c: 'g-need-meta' })}>{need.meta}</Text>}
-      <Age ages={props.words.ages} since={need.since} clock={props.clock} s={s} />
+      {large ? <View style={s.words}>{words}</View> : words}
     </>
   )
   // On the web the list has the keyboard, so a line is no button of its own.
@@ -542,6 +550,9 @@ const make = (t: Theme) => ({
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   title: { ...t.type.body, flex: 1, color: t.text },
   openTitle: { ...t.type.heading, flex: 1, color: t.text },
+  words: { flex: 1, minWidth: 0 },
+  titleOwn: { ...t.type.body, color: t.text },
+  openTitleOwn: { ...t.type.heading, color: t.text },
   meta: { ...t.type.meta, color: t.textMuted },
   age: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // Clear of the card after it, and of one before it.

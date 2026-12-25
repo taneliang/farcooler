@@ -2,8 +2,8 @@
 /// phone, a 72 px rail at the side from 744 px or on a phone's side, and the
 /// 232 px sidebar from 1280 px, by the same rules as the web's (glacier-core's
 /// select/layout.ts). Its items are the
-/// screens that are ported, the orchestrator (as Home) where it isn't docked,
-/// and More, the app's own list. Each has its icon (shared/icons.ts, ov-2090):
+/// screens that are ported, the orchestrator where it isn't docked,
+/// and Home, the app's own. Each has its icon (shared/icons.ts, ov-2090):
 /// over its name at the foot and on the rail, with its count at the icon's
 /// corner, and beside its name in the sidebar.
 

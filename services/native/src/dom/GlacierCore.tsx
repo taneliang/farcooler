@@ -28,7 +28,7 @@ import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from
 import { useEffect, useRef, type Ref } from 'react'
 
 import init, {
-  boardFailure, connect, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierNeeds, glacierPlan, glacierRows,
+  boardFailure, connect, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierNeeds, glacierPlan, glacierPlanWords, glacierRows,
   glacierRowsFollow, glacierTicketWords, glacierWords, reviewApprovalResult, reviewFailure, terminalInputChange, terminalKeyAction, workFailure, type WebRunner,
 } from 'fc-web'
 import WASM from 'fc-web-bytes'
@@ -327,6 +327,8 @@ const PURE: Partial<Record<CoreCall, (arg: string) => string>> = {
   glacierBoardWords: () => glacierBoardWords(),
   glacierLandings: arg => glacierLandings(arg),
   glacierLandingsWords: () => glacierLandingsWords(),
+  glacierPlan: arg => glacierPlan(arg),
+  glacierPlanWords: () => glacierPlanWords(),
   glacierTicketWords: () => glacierTicketWords(),
   terminalRules: () => JSON.stringify(readRules({ inputChange: terminalInputChange, keyAction: terminalKeyAction }, name => workFailure(name, '', ''))),
 }

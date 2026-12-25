@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+// Every screen of the app (ov-2095) in its own React Native tree, through
+// react-native-web (`npx expo export --platform web`), in headless Chromium, on
+// the stand-in runner: at a phone's width, light and dark, with a picture of each
+// from its top and from its end. With `--text largest` the words are as large as
+// the phone's largest setting makes them (src/shared/text.web.tsx).
+//
+// It fails where a screen is wider than the page, where words are cut that
+// nothing says may be, or where something throws. What a phone's own bars do
+// with large text, and its fields, only a phone can show.
+//
+//   node scripts/every-screen.mjs EXPORT_DIR --out DIR [--look android] [--text largest] [--only REGEX]
+
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { extname, join, resolve } from 'node:path'
+
+// The web client's own browser: this package has none.
+const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright-core')
+const said = (name, or) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or
+const dir = resolve(process.argv[2])
+const out = resolve(said('--out'))
+const look = said('--look', 'ios'), text = said('--text', 'usual'), only = new RegExp(said('--only', ''))
+mkdirSync(out, { recursive: true })
+/// `useWindowDimensions().fontScale` at that setting, which react-native-web always says is 1.
+const scale = text !== 'largest' ? 1 : look === 'android' ? 2 : 3.1
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf' }
+let scaled = 0
+const server = createServer((req, res) => {
+  let path = join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname))
+  if (!path.startsWith(dir) || !extname(path) || !existsSync(path)) path = join(dir, 'index.html')
+  const body = readFileSync(path)
+  res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' })
+    .end(extname(path) === '.js' ? body.toString().replace(/\bfontScale:1\b/g, () => { scaled++; return `fontScale:${scale}` }) : body)
+}).listen(0, '127.0.0.1')
+await new Promise(done => server.once('listening', done))
+const origin = `http://127.0.0.1:${server.address().port}`
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+const failures = []
+
+/// The words of each that say it is drawn, and what to press first.
+const SCREENS = {
+  home: { at: 'home', has: 'home-list' }, plan: { at: 'plan', has: 'plan-list' }, needs: { at: 'needs' }, board: { at: 'board', has: 'board-list' }, landings: { at: 'landings', has: 'landings-list' },
+  'landings-opened': { at: 'landings', has: 'landings-list', press: page => page.getByRole('button', { name: /^Failed · ov-1958/ }).tap() },
+  ...Object.fromEntries(['activity', 'terminal', 'brief', 'changes'].map(tab => [`ticket-${tab}`, { at: 'ticket/t-1951', has: `ticket-tab-${tab}`, press: page => page.getByTestId(`ticket-tab-${tab}`).tap() }])),
+  'ticket-start': { at: 'ticket/t-1949', has: 'ticket-tab-activity' },
+  'ticket-menu': { at: 'ticket/t-1951', has: 'ticket-tab-activity', press: page => page.getByRole('button', { name: /^More/ }).first().tap({ timeout: 5000 }) },
+  orchestrator: { at: 'needs', press: page => page.getByTestId('nav-orchestrator').tap() },
+  runner: { at: 'runner' }, account: { at: 'account' }, device: { at: 'home', has: 'home-list', press: page => page.getByTestId('home-Device').tap() },
+}
+
+/// Words cut off where nothing says they may be (`numberOfLines` draws an ellipsis), and what is past the page's side.
+const faults = page => page.evaluate(() => {
+  const wide = innerWidth
+  const shown = [...document.querySelectorAll('body *')].filter(n => !n.closest('.xterm, svg') && n.checkVisibility({ visibilityProperty: true }))
+  const name = n => `${n.dataset.testid ?? n.tagName.toLowerCase()} "${n.textContent.slice(0, 40)}"`
+  // On the words, or on those they are in.
+  const ellipsis = n => { for (let up = n; up && getComputedStyle(up).display !== 'flex'; up = up.parentElement) if (getComputedStyle(up).textOverflow === 'ellipsis' || getComputedStyle(up).webkitLineClamp !== 'none') return true; return false }
+  // Something in a box that scrolls sideways, as a line of code, may be past its side.
+  const scrolls = n => { for (let up = n.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowX) && up.scrollWidth > up.clientWidth) return true; return false }
+  const past = shown.filter(n => { const r = n.getBoundingClientRect(); return r.width && (r.right > wide + 1 || r.left < -1) && !scrolls(n) && !(n.parentElement && getComputedStyle(n).display === 'inline' && ellipsis(n.parentElement)) }).map(n => `past the side: ${name(n)}`)
+  const cut = shown.filter(n => {
+    if (n.childElementCount || !n.textContent.trim() || n.closest('[aria-hidden="true"]')) return false
+    if (ellipsis(n)) return false
+    // In a box that hides what is past it: its words must end inside.
+    const range = document.createRange(); range.selectNodeContents(n)
+    const words = range.getBoundingClientRect()
+    for (let up = n; up && up !== document.body; up = up.parentElement) {
+      const its = getComputedStyle(up)
+      if (/auto|scroll/.test(its.overflowY + its.overflowX)) return false
+      const box = up.getBoundingClientRect()
+      if (/hidden|clip/.test(its.overflowX) && (words.right > box.right + 2 || words.bottom > box.bottom + words.height / 4 + 2)) return true
+    }
+    return false
+  }).map(n => `cut: ${name(n)}`)
+  return [...new Set([...past, ...cut])].slice(0, 8)
+})
+/// The page's own list or scroll view, to its end.
+const toEnd = page => page.evaluate(() => {
+  const tall = [...document.querySelectorAll('body *')].filter(n => n.checkVisibility() && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 8 && n.clientHeight > 200)
+  for (const n of tall) n.scrollTop = n.scrollHeight
+  return tall.length
+})
+
+async function screens(colorScheme) {
+  const [width, height] = look === 'android' ? [360, 800] : [390, 844]
+  for (const [name, { at, has, press }] of Object.entries(SCREENS)) {
+    if (!only.test(name)) continue
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+    try {
+      const page = await context.newPage()
+      const errors = []
+      page.on('pageerror', error => errors.push(error.message))
+      await page.addInitScript(([look, text]) => { localStorage.setItem('fc.look', look); localStorage.setItem('fc.text', text) }, [look, text])
+      await page.goto(`${origin}/${at}`)
+      await page.getByTestId(has ?? 'nav-Needs').first().waitFor({ timeout: 30_000 })
+      await page.waitForTimeout(400)
+      if (press) { await press(page); await page.waitForTimeout(500) }
+      const file = `${look}-${text}-${name}-${colorScheme}`
+      await page.screenshot({ path: join(out, `${file}.png`) })
+      const found = await faults(page)
+      if (await toEnd(page)) {
+        await page.waitForTimeout(300)
+        await page.screenshot({ path: join(out, `${file}-end.png`) })
+        found.push(...await faults(page))
+      }
+      assert.deepEqual([...new Set(found), ...errors], [])
+      console.log(`ok   ${name}, ${colorScheme}`)
+    } catch (error) {
+      failures.push(name)
+      console.log(`FAIL ${name}, ${colorScheme}: ${String(error.message).split('\n').filter(line => !/^[\s+\[\]-]*$/.test(line)).slice(0, 12).join('\n     ')}`)
+    } finally { await context.close() }
+  }
+}
+await Promise.all([screens('light'), screens('dark')])
+await browser.close()
+server.close()
+if (!scaled) { console.error('react-native-web says its fontScale another way now'); process.exit(1) }
+if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }
+console.log('every-screen: passed')

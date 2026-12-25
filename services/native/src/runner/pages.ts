@@ -9,6 +9,7 @@
 /// Only type imports: the Node tests load this file as it is.
 
 import type { CoreCall } from '../core/bridge'
+import type { Felt } from '../glacier'
 
 export type PageCall = Extract<CoreCall, `page${string}`>
 export const TERMINAL_CALLS: readonly PageCall[] = ['pageTerminals', 'pageAttach', 'pageWrite', 'pageResize', 'pageDetach', 'pageWriter']
@@ -58,6 +59,19 @@ export function bridgedPages(deps: {
     },
   }
 }
+
+/// The same, with an approval felt as an answer to a question is (glacier.ts, ov-2095).
+export const feltPages = (pages: PageRunner, feel: (what: Felt) => void): PageRunner => ({
+  get link() { return pages.link },
+  onLink: pages.onLink,
+  listen: pages.listen,
+  async ask(call, body) {
+    if (call === 'pageApprove') feel('answered')
+    const said = await pages.ask(call, body)
+    if (call === 'pageApprove' && !('out' in said)) feel('refused')
+    return said
+  },
+})
 
 export interface PagePort {
   ask(call: string, body: string): Promise<Said>

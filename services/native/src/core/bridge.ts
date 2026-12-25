@@ -20,7 +20,7 @@
 /// ticket's embedded pages ask the runner (ov-2072, runner/pages.ts).
 /// `linkCrash` sends one of the phone's own crash reports (ov-2103, faults/send.ts).
 export const CORE_CALLS = [
-  'glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'glacierLandings', 'glacierLandingsWords', 'glacierTicketWords', 'terminalRules',
+  'glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'glacierLandings', 'glacierLandingsWords', 'glacierPlan', 'glacierPlanWords', 'glacierTicketWords', 'terminalRules',
   'linkDial', 'linkRead', 'linkFollow', 'linkOlder', 'linkWrite', 'linkPiece', 'linkSend', 'linkRepairs', 'linkRepair', 'linkClose', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll', 'linkCrash',
   'pageTerminals', 'pageAttach', 'pageWrite', 'pageResize', 'pageDetach', 'pageWriter', 'pageLeave', 'pageReview', 'pageApprove',
 ] as const

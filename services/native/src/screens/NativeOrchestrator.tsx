@@ -46,6 +46,7 @@ import { inCard, localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
 import { useLayout } from '../shared/Frame'
 import { lineUnder, partOf } from '../shared/group'
+import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSpins } from './Connection'
@@ -53,7 +54,7 @@ import { KeptList } from './kept-list'
 import { KitButton } from './kit-button'
 import { LineGlyph } from './needs-kit'
 import { Spinner } from './spinner'
-import { FileLines, LineRow, MessageBox, NotSent, Prose, Question, RoundButton, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
+import { FileLines, LineRow, LineWords, MessageBox, NotSent, Prose, Question, RoundButton, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
 
 export interface NativeOrchestratorProps {
   words: ThreadWords
@@ -220,6 +221,7 @@ const Line = memo(function Line({ line, first, last, shared }: { line: string; f
 function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
   const row = useSelector(useMemo(() => rowOf(id), [id]))
   const open = useSelector(useCallback(state => state.ui.opened[id] === true, [id]))
+  const large = useLarge()
   const { styles, theme } = shared
   if (!row) return null
   if (row.kind === 'turn') return <Turn row={row} styles={styles} />
@@ -228,7 +230,7 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
     const line = (
       <View style={styles.tool}>
         <View style={[styles.toolMark, { backgroundColor: row.state === 'run' ? 'transparent' : mark, borderColor: mark }]} />
-        <Text style={styles.toolText} numberOfLines={open ? undefined : 1}>{row.text}</Text>
+        <Text style={styles.toolText} numberOfLines={open ? undefined : large ? 3 : 1}>{row.text}</Text>
         {row.detail && <Icon of="chevron-down" over={open} like={styles.toolText} color={theme.textFaint} />}
       </View>
     )
@@ -273,10 +275,7 @@ function AgentLine({ id, first, last, shared }: CardLine): ReactNode {
   return (
     <LineRow first={first} last={last} onPress={() => agent.ticket && shared.onOpenTicket(agent.ticket)} styles={styles} theme={shared.theme}>
       <LineGlyph status={glyph} progress={agent.progress} />
-      <View style={styles.flex}>
-        <Text style={styles.text} numberOfLines={2}>{line}</Text>
-        <Text style={styles.muted} numberOfLines={1}>{agent.label}</Text>
-      </View>
+      <LineWords words={line} lines={2} sub={agent.label} styles={styles} />
     </LineRow>
   )
 }
@@ -289,11 +288,7 @@ function LandingLine({ id, first, last, shared }: CardLine): ReactNode {
   return (
     <LineRow first={first} last={last} hint={shared.words.openLanding} onPress={() => shared.onOpenLanding(landing.id)} styles={styles} theme={shared.theme}>
       <LineGlyph status={landing.failed ? 'fail' : 'done'} />
-      <View style={styles.flex}>
-        <Text style={styles.text} numberOfLines={2}>{landing.text}</Text>
-        {landing.detail && <Text style={styles.muted} numberOfLines={1}>{landing.detail}</Text>}
-      </View>
-      <Text style={[styles.time, styles.beside]}>{landing.time}</Text>
+      <LineWords words={landing.text} lines={2} sub={landing.detail} end={landing.time} styles={styles} />
     </LineRow>
   )
 }

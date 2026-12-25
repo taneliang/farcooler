@@ -15,6 +15,8 @@ export interface Projected {
   needs: string
   board: string
   landings: string
+  /// `glacierPlan` of `planRead`.
+  plan?: string
 }
 
 export function fixtureRunner(projected: Projected): MemoryRunner {
@@ -23,6 +25,7 @@ export function fixtureRunner(projected: Projected): MemoryRunner {
   runner.push({ kind: 'needs' }, changes(projected.needs))
   runner.push({ kind: 'board', workspace: WORKSPACE }, changes(projected.board))
   runner.push({ kind: 'landings', workspace: WORKSPACE }, changes(projected.landings))
+  runner.push({ kind: 'plan', workspace: WORKSPACE }, changes(projected.plan ?? '{}'))
   const builder = builderAgent() as { ticket: string }
   runner.push({ kind: 'agents', workspace: WORKSPACE }, { agent: { put: [orchestratorAgent(), builder] } } as Changes)
   runner.push({ kind: 'ticketAgents', ticket: builder.ticket }, { agent: { put: [builder] } } as Changes)

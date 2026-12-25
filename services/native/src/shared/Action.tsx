@@ -85,7 +85,8 @@ const make = (t: Theme) => ({
   ripple: t.ripple ? { color: t.ripple } : undefined,
   primaryRipple: t.ripple ? { color: t.accentPressed } : undefined,
   ...StyleSheet.create({
-    button: { borderRadius: t.radius.control, overflow: 'hidden' },
+    // Its words take another line before it is wider than its place.
+    button: { maxWidth: '100%', borderRadius: t.radius.control, overflow: 'hidden' },
     press: { flexGrow: 1, flexDirection: 'row', gap: space['2'], minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: space['2'], alignItems: 'center', justifyContent: 'center' },
     answer: { flexGrow: 1, borderRadius: t.answer.radius, overflow: 'hidden' },
     answerPress: { minHeight: t.answer.height },

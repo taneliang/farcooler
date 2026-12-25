@@ -27,7 +27,7 @@ const note = (what, detail) => fetch(`http://127.0.0.1:${process.env.LOCAL_PORT}
 
 const [w, h] = tablet !== s.turned ? [800, 1280].sort((a, b) => tablet && !s.turned ? a - b : b - a) : s.turned ? [914, 411] : [411, 914]
 const docked = () => tablet || s.turned
-const tabs = () => note('parts: tabs', { selected: s.tab, docked: docked(), made: s.made, room: docked() ? null : { x: 0, y: 0, width: w, height: h - 80 }, home: 'Home', board: 'Board' })
+const tabs = () => note('parts: tabs', { selected: s.tab, docked: docked(), made: s.made, room: docked() ? null : { x: 0, y: 0, width: w, height: h - 80 }, home: 'Orchestrator', board: 'Board' })
 const rows = async () => {
   s.changes += 3
   const native = s.screen === 'rows-native'
@@ -41,7 +41,7 @@ const BAR = 48
 const MOVES = { moved: 7, pixel: 1, two: 2 }
 const box = () => { const [a, , c, e] = pane(), d = docked() && fault !== 'under' ? e - BAR : e; return [a + 10, d - 50, c - 60, d - 10] }
 const shown = () => s.screen === 'tabs' && (docked() || s.tab === 'Orchestrator' || fault === 'over')
-const labels = () => s.screen !== 'tabs' ? {} : docked() ? { Board: [4, 80, 68, 130] } : { Home: [0, h - 30, 80, h - 10], Board: [160, h - 30, 240, h - 10] }
+const labels = () => s.screen !== 'tabs' ? {} : docked() ? { Board: [4, 80, 68, 130] } : { Orchestrator: [0, h - 30, 80, h - 10], Board: [160, h - 30, 240, h - 10] }
 /// Docked, the thread starts at its questions, each a line beside Needs you and a card beside the Board. Four swipes pass them.
 const asking = () => docked() && (s.top < 1400 || fault === 'asking')
 /// How far down the thread's line `i` is.
@@ -71,10 +71,10 @@ if (link) {
   s.focus = shown() && hit(box()) && !(docked() && tap[1] >= h - BAR)
   const to = Object.entries(labels()).find(([, at]) => hit(at))?.[0]
   if (to) {
-    if (to === (docked() ? 'Board' : 'Home') && MOVES[fault]) s.top += MOVES[fault]
-    if (to === (docked() ? 'Board' : 'Home') && fault === 'uneven') s.uneven = 1
-    if (to === 'Home' && fault === 'forgot') s.typed = ''
-    s.tab = to === 'Home' ? 'Orchestrator' : to
+    if (to === (docked() ? 'Board' : 'Orchestrator') && MOVES[fault]) s.top += MOVES[fault]
+    if (to === (docked() ? 'Board' : 'Orchestrator') && fault === 'uneven') s.uneven = 1
+    if (to === 'Orchestrator' && fault === 'forgot') s.typed = ''
+    s.tab = to
     await tabs()
   }
 } else if (swipe) {

@@ -353,7 +353,7 @@ async function attachAndSend(f, where, box, said) {
 const launch = f => f.step('tap', 'open the app', async () => { await page.goto(`${front}/`); await nav('Needs').waitFor({ timeout: 40_000 }) }, { timeout: 45_000 })
 /// The app's own screens to a runner of the account, from the More list.
 async function toRunner(f, label) {
-  await go(f, 'Home', 'More in the tab bar')
+  await go(f, 'Home', 'Home in the tab bar')
   await f.tap('Account', button(/^Account/), [see(`${label} in the list`, page.getByTestId(`account-runner-${label}`), 15_000)])
   await f.tap(`${label} in the list`, page.getByTestId(`account-runner-${label}`), [see(`${label} connected`, text(/^Connected\. Workspaces/), 45_000)])
   f.note('observe', `it lands on: ${await words()}`)
@@ -444,7 +444,7 @@ try {
   // ---------------------------------------------------------------- Talk to the orchestrator, and attach a file
   await run('Talk to the orchestrator', 'orchestrator', async f => {
     const box = seen(pane().locator('textarea'))
-    await go(f, 'orchestrator', 'Home (the orchestrator) in the tab bar', [see('its box', box)])
+    await go(f, 'orchestrator', 'Orchestrator in the tab bar', [see('its box', box)])
     f.note('observe', `the pane: ${await words(pane())}`)
     const said = 'What needs me today?'
     // The stand-in model says "ok" to everything, so a reply is one more of them.
@@ -458,7 +458,7 @@ try {
     f.note('observe', `its model heard it: ${claude.heard(said)}`)
   })
   await run('Attach a file to a message', 'attach', async f => {
-    await go(f, 'orchestrator', 'Home (the orchestrator) in the tab bar')
+    await go(f, 'orchestrator', 'Orchestrator in the tab bar')
     await attachAndSend(f, pane(), 'pane', 'The Board after a landing')
     // A ticket's box takes them too, while an agent works on it.
     await go(f, 'Board')
@@ -566,7 +566,7 @@ try {
     await f.tap('the second workspace', page.getByTestId(`workspace-${side.id}`), [see('its Board', theirs)])
     expect(`its Board in ${f.taps - before} taps, without the first’s tickets, under “${await named('board')}”`, f.taps - before === 2 && !await ours.isVisible() && await named('board') !== first)
     const second = await named('board')
-    await go(f, 'orchestrator', 'Home (the orchestrator) in the tab bar', [see('its orchestrator’s pane', name('pane'))])
+    await go(f, 'orchestrator', 'Orchestrator in the tab bar', [see('its orchestrator’s pane', name('pane'))])
     expect(`the orchestrator is the same workspace’s: “${await named('pane')}”`, await named('pane') === second)
     f.note('observe', `the pane: ${await words(pane())}`)
     // From the pane's own name and back: the Board follows.
@@ -578,7 +578,7 @@ try {
     await f.tap('the second workspace', page.getByTestId(`workspace-${side.id}`), [see('its Board', theirs)])
     await launch(f)
     await go(f, 'Board', undefined, [see('the second’s Board, after the app started again', theirs, 45_000)])
-    await go(f, 'Home', 'More in the tab bar')
+    await go(f, 'Home', 'Home in the tab bar')
     await f.tap('the runner', button(/^studio/), [see('its workspaces', text(/^Connected\. Workspaces/))])
     const said = await text(/^Connected\. Workspaces/).innerText()
     expect(`the runner’s page says ${said}`, !/Main, Main/.test(said))
@@ -590,7 +590,7 @@ try {
 
   // ---------------------------------------------------------------- Add a runner, and another device
   await run('Add a runner', 'add-runner', async f => {
-    await go(f, 'Home', 'More in the tab bar')
+    await go(f, 'Home', 'Home in the tab bar')
     await f.tap('Account', button(/^Account/))
     await sleep(500)
     f.note('dead-end', `nothing here adds one: ${JSON.stringify(await offered())}`)
@@ -603,7 +603,7 @@ try {
   })
   await run('Go back to the first runner', 'switch', async f => { await toRunner(f, 'studio') })
   await run('Add a browser (let another device in)', 'add-device', async f => {
-    await go(f, 'Home', 'More in the tab bar')
+    await go(f, 'Home', 'Home in the tab bar')
     const more = await offered()
     await f.tap('Account', button(/^Account/))
     await sleep(500)

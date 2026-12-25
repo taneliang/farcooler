@@ -94,7 +94,7 @@ export function usePlace(dock: number | null, launch: boolean) {
   /// A ticket, on the tab showing where it has them, else on the Board's. Back is then to that tab.
   const openTicket = useCallback((params: Screens['Ticket']): void => {
     if (!nav.isReady()) return
-    const on = tab.current === 'NeedsTab' || tab.current === 'LandingsTab' ? tab.current : 'BoardTab'
+    const on = tab.current && tab.current !== 'Orchestrator' ? tab.current : 'BoardTab'
     open.current = leaving.current = false
     nav.navigate(on, { screen: 'Ticket', params, initial: false })
   }, [nav])

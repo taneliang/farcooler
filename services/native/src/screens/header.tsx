@@ -39,7 +39,7 @@ export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
 
 /// The screens that scroll under iOS's header: a scroll view that starts at the page's top, which iOS insets by the
 /// header itself (`contentInsetAdjustmentBehavior`). Whatever else one draws goes in `BelowHeader`, or it is hidden.
-export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings', 'Runner', 'Account', 'Device'])
+export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings', 'Plan', 'Runner', 'Account', 'Device'])
 
 /// How much of a screen's scroll view is under the header at rest: none with something of the app's above it (`Clear`), or
 /// with no header, as in the orchestrator's pane.

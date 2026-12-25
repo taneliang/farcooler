@@ -24,6 +24,8 @@ export const ICONS = {
   bell: { web: 'bell', ios: 'bell', android: 'notifications' },
   check: { web: 'check', ios: 'checkmark', android: 'check' },
   'chevron-down': { web: 'chevron-down', ios: 'chevron.down', android: 'keyboard_arrow_down' },
+  /// A row that opens a page, on iOS.
+  'chevron-right': { web: 'chevron-right', ios: 'chevron.forward', android: 'chevron_right' },
   'chevrons-up-down': { web: 'chevrons-up-down', ios: 'chevron.up.chevron.down', android: 'unfold_more' },
   circle: { web: 'circle', ios: 'circle', android: 'circle' },
   command: { web: 'command', ios: 'command', android: 'keyboard_command_key' },
@@ -40,7 +42,7 @@ export const ICONS = {
   keyboard: { web: 'keyboard', ios: 'keyboard', android: 'keyboard' },
   link: { web: 'link', ios: 'link', android: 'link' },
   'message-square': { web: 'message-square', ios: 'bubble.left', android: 'chat_bubble' },
-  /// The More tab.
+  /// The web's More tab.
   more: { web: 'ellipsis', ios: 'ellipsis', android: 'more_horiz' },
   'panel-left': { web: 'panel-left', ios: 'sidebar.left', android: 'left_panel_open' },
   'panel-right': { web: 'panel-right', ios: 'sidebar.right', android: 'right_panel_open' },
@@ -52,10 +54,12 @@ export const ICONS = {
   search: { web: 'search', ios: 'magnifyingglass', android: 'search' },
   server: { web: 'server', ios: 'server.rack', android: 'dns' },
   'settings-2': { web: 'settings-2', ios: 'gearshape', android: 'settings' },
+  smartphone: { web: 'smartphone', ios: 'iphone', android: 'smartphone' },
   sparkle: { web: 'sparkle', ios: 'sparkle', android: 'auto_awesome' },
   /// Stop.
   square: { web: 'square', ios: 'stop.fill', android: 'stop-fill' },
   'square-terminal': { web: 'square-terminal', ios: 'terminal', android: 'terminal' },
+  user: { web: 'circle-user', ios: 'person.crop.circle', android: 'account_circle' },
   workflow: { web: 'workflow', ios: 'arrow.triangle.branch', android: 'account_tree' },
   x: { web: 'x', ios: 'xmark', android: 'close' },
 } as const satisfies Record<string, Sources>
@@ -65,13 +69,13 @@ export type IconName = keyof typeof ICONS
 /// The style of the text beside an icon, which the icon follows.
 export interface Beside { fontSize?: number; fontWeight?: string | number; lineHeight?: number; color?: ColorValue }
 
-/// Each screen's icon, in the navigation and everything else that names it. `home` is the orchestrator.
+/// Each screen's icon, in the navigation and everything else that names it. `home` is the web's, the orchestrator.
 export const SCREEN_ICONS = {
   home: 'message-square', needs: 'inbox', board: 'kanban', plan: 'route', landings: 'git-merge',
 } as const satisfies Record<string, IconName>
 
-/// The five tabs. Android's tab bar takes only pictures, so scripts/icons.mjs draws these as files too.
+/// The app's five tabs. Android's tab bar takes only pictures, so scripts/icons.mjs draws these as files too.
 export const TAB_ICONS = {
-  home: SCREEN_ICONS.home, needs: SCREEN_ICONS.needs, board: SCREEN_ICONS.board, landings: SCREEN_ICONS.landings, more: 'more',
+  orchestrator: SCREEN_ICONS.home, home: 'house', needs: SCREEN_ICONS.needs, board: SCREEN_ICONS.board, landings: SCREEN_ICONS.landings,
 } as const satisfies Record<string, IconName>
 export type TabName = keyof typeof TAB_ICONS

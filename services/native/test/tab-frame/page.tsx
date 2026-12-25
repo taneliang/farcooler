@@ -44,7 +44,7 @@ interface Size { width: number; height: number; insets: Insets }
 /// `cutAt`: from there the thread goes on until its first long message in view is cut at this height, however tall the questions under it are.
 type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
 
-const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', more: 'More', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
+const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
 
 /// Each list of a run of `places`, by what it is on the page.
@@ -103,7 +103,7 @@ const grow = (): void => {
 const thread = { openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
 
 const ticketWords = {
-  tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: '', message: '', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '', refused: {},
+  tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', loading: 'Loading', empty: '', message: '', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '', refused: {},
   terminal: { none: '', unread: '', unsent: '', bar: '', typing: '' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: { cancel: 'Cancel', dismiss: 'Close' }, rename: { title: 'Rename Terminal', save: 'Rename', label: 'Name' }, close: { title: 'Close Terminal', save: 'Close' }, done: 'Done', open: 'Open',
 }
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
@@ -131,7 +131,7 @@ const page = (name: keyof Screens): ReactNode => (
     )}
   </Stack.Screen>
 )
-const pagesWith = (ticket: ReactNode): TabPages => ({ NeedsTab: <>{page('Needs')}{ticket}</>, BoardTab: <>{page('Board')}{ticket}</>, LandingsTab: <>{page('Landings')}{ticket}</>, MoreTab: page('Home') })
+const pagesWith = (ticket: ReactNode): TabPages => ({ HomeTab: page('Home'), NeedsTab: <>{page('Needs')}{ticket}</>, BoardTab: <>{page('Board')}{ticket}</>, LandingsTab: <>{page('Landings')}{ticket}</> })
 
 /// The questions, read whatever page is up, as the app does for its notifications (notices/Watch.tsx).
 function Asked(): null {
@@ -302,7 +302,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
   dialogs.observe(document.body, { childList: true, subtree: true })
   const look = (): object => ({
     died, box: box('pane-box'), pane: box('g-pane'), thread: threadBox(), typed: (find('pane-box') as HTMLTextAreaElement | null)?.value ?? null, made, left: back.left,
-    tab: ['Orchestrator', 'NeedsTab', 'BoardTab', 'LandingsTab', 'MoreTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
+    tab: ['Orchestrator', 'HomeTab', 'NeedsTab', 'BoardTab', 'LandingsTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
     terminal: { ...embedded.terminal }, drew, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
     ...(places && { lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }),

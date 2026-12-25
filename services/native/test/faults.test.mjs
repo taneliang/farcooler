@@ -336,10 +336,10 @@ test('the Account screen says what happened and whether it was sent', () => {
     title: 'The “Board” screen couldn’t be shown: TypeError', happened: '3 times, last on day 1', standing: 'Sent to your runner on day 2, which filed it as ov-9.',
   })
   // Every screen the app holds (App.tsx), each in the sentence.
-  const said = Object.fromEntries(['Home', 'Needs', 'Board', 'Landings', 'Ticket', 'Device', 'Runner', 'Account', 'Orchestrator']
+  const said = Object.fromEntries(['Home', 'Plan', 'Needs', 'Board', 'Landings', 'Ticket', 'Device', 'Runner', 'Account', 'Orchestrator']
     .map(screen => [screen, saysFault({ ...item, report: errorReport(new TypeError('x'), BUILD, screen) }, when).title.replace(' screen couldn’t be shown: TypeError', '')]))
   assert.deepEqual(said, {
-    Home: 'The “More”', Needs: 'The “Needs you”', Board: 'The “Board”', Landings: 'The “Landings”', Ticket: 'The ticket', Device: 'The “This device”', Runner: 'The runner', Account: 'The “Account”', Orchestrator: 'The orchestrator',
+    Home: 'The “Home”', Plan: 'The “Plan”', Needs: 'The “Needs you”', Board: 'The “Board”', Landings: 'The “Landings”', Ticket: 'The ticket', Device: 'The “This device”', Runner: 'The runner', Account: 'The “Account”', Orchestrator: 'The orchestrator',
   })
   assert.match(saysFault({ ...item, times: 4, sent: 3, sentAt: 2 }, when).standing, /It has happened again since\.$/)
   assert.equal(saysFault({ ...item, refused: true }, when).standing, 'Your runner didn’t take it.')

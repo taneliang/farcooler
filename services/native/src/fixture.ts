@@ -101,6 +101,24 @@ export function landingsRead(now: number): { workspace: string; today: string; l
     ],
   }
 }
+/// One `plan.sections` read (crates/client's glacier_plan.rs): what runs, what is next, an initiative and a ruling.
+export function planRead(now: number): object {
+  const ticket = (n: number, title: string, more: object) => ({ task: `t-${n}`, key: `ov-${n}`, title, ...more })
+  return {
+    workspace: WORKSPACE, edit: false, keep: false, reorder: false,
+    running: { used: 2, slots: 4, tickets: [
+      ticket(1951, 'Board: keep the tab across a reload', { status: 'in_progress', role: 'builder', step: 3, steps: 4, doing: 'running the tests', since: now - 38 * MINUTE, stepSince: now - 9 * MINUTE, run: { stage: '"Build"', phase: 'Running' } }),
+      ticket(1955, "Landings: show the gate's repairs", { status: 'landing', landing: true, step: 4, steps: 4, checking: 'Tests', since: now - 90 * MINUTE, stepSince: now - 14 * MINUTE, run: { stage: '"Land"', phase: 'Running' } }),
+    ] },
+    next: { total: 3, tickets: [
+      ticket(1949, 'Plan: move to Glacier', { asks: true, question: 'Keep the old Plan screen for one more release?', status: 'needs_decision' }),
+      ticket(1954, TITLES[1], { status: 'todo', forSlot: true, step: 1 }),
+      ticket(1953, TITLES[2], { status: 'todo', after: ['ov-1954'] }),
+    ] },
+    initiatives: { initiatives: [{ id: 'i-1', name: 'The app looks native', done: 14, total: 17, next: 'Home, motion and touch', outcome: 'Each platform’s own look.' }] },
+    rulings: { total: 1, rulings: [{ id: 'r-1', number: 160, keys: ['R-160'], decision: 'Screens are shared between the app and the web', why: 'One screen is fixed once', at: now - 26 * 60 * MINUTE }] },
+  }
+}
 /// What the failed one's ⋯ menu offers.
 export const LANDING_REPAIRS = [
   { item: 'a', kind: 'resolve', guard: 'g', label: 'Resolve Step · ov-1958', confirm: 'The step’s result is read again from what it left.', destructive: false, reasonLabel: null },

@@ -37,6 +37,7 @@ import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import { headOf } from './group'
 import { look } from './look'
+import { isLarge } from './large'
 import { box, title as titled, words as say } from './plain'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
@@ -141,9 +142,9 @@ export function Board(props: BoardProps): ReactNode {
       const line = lines[i]
       // A head's count, so that a count changing draws its head and no ticket.
       const count = isHead(line) ? counts[line.slice('head:'.length)] ?? 0 : undefined
-      return <BoardRow line={line} active={isActive} count={count} narrow={narrow} age={props.age} onOpen={props.onOpen} kit={kit} s={s} />
+      return <BoardRow line={line} active={isActive} count={count} narrow={narrow} large={heights.large} age={props.age} onOpen={props.onOpen} kit={kit} s={s} />
     },
-    [lines, counts, narrow, props.age, props.onOpen, kit, s],
+    [lines, counts, narrow, heights.large, props.age, props.onOpen, kit, s],
   )
   // Where the tab's next page starts, once its first has arrived.
   const next = useSelector(state => (paged && state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
@@ -200,11 +201,14 @@ export function Board(props: BoardProps): ReactNode {
 }
 
 /// The rows' heights, all known before they are drawn. A row always has room for two lines of its title: at the web's
-/// own size, and natively at the person's.
-const useWebHeights = (row: number, _theme: Theme): { row: number; head: number } => ({ row, head: row })
-const useNativeHeights = (row: number, { type, list }: Theme): { row: number; head: number } => {
+/// own size, and natively at the person's, where large text has the age on a line under them (large.ts).
+interface Heights { row: number; head: number; large: boolean }
+const useWebHeights = (row: number, _theme: Theme): Heights => ({ row, head: row, large: false })
+const useNativeHeights = (row: number, { type, list }: Theme): Heights => {
   const { fontScale } = useWindowDimensions()
-  return { row: Math.max(row, Math.ceil(2 * type.body.lineHeight * fontScale) + 16) + list.gap, head: Math.max(48, Math.ceil(type.group.lineHeight * fontScale) + 28) }
+  const large = isLarge(fontScale)
+  const words = 2 * type.body.lineHeight + (large ? type.meta.lineHeight : 0)
+  return { row: Math.max(row, Math.ceil(words * fontScale) + 16) + list.gap, head: Math.max(48, Math.ceil(type.group.lineHeight * fontScale) + 28), large }
 }
 const useHeights = WEB ? useWebHeights : useNativeHeights
 
@@ -230,7 +234,7 @@ function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emp
 /// drawn 34 times for a first paint, so each component and hook in it counts
 /// (ov-1834).
 const BoardRow = memo(function BoardRow(props: {
-  line: BoardLine; active: boolean; count?: number; narrow: boolean; age(ms: number): string; onOpen(ticket: string): void; kit: BoardKit; s: Styles
+  line: BoardLine; active: boolean; count?: number; narrow: boolean; large: boolean; age(ms: number): string; onOpen(ticket: string): void; kit: BoardKit; s: Styles
 }): ReactNode {
   const { line, s, kit } = props
   const head = isHead(line)
@@ -247,7 +251,7 @@ const BoardRow = memo(function BoardRow(props: {
   const open = (): void => props.onOpen(ticket.id)
   // The row's title is the glyph's tooltip already.
   const glyph = ticket.glyph ? <kit.Glyph status={ticket.glyph} label={ticket.detail} tip={!ticket.detail} /> : box(s.noGlyph)
-  const title = titled(s.title, { className: 'ui-row-title' }, ticket.title)
+  const title = titled(props.large ? s.titleOwn : s.title, { className: 'ui-row-title' }, ticket.title)
   const age = <Age since={ticket.since} age={props.age} s={s} />
   if (WEB) {
     return box(undefined, {
@@ -260,8 +264,8 @@ const BoardRow = memo(function BoardRow(props: {
       style={({ pressed }: { pressed: boolean }) => [s.line, ticket.pending && s.pending, pressed && s.pressed]}>
       {glyph}
       {!props.narrow && say(s.id, undefined, ticket.key)}
-      {title}
-      {age}
+      {props.large ? box(s.words, undefined, title, age) : title}
+      {!props.large && age}
     </Pressable>
   )
 })
@@ -293,5 +297,7 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   noGlyph: { width: 10 },
   id: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   title: { ...t.type.body, flex: 1, color: t.text },
+  words: { flex: 1, minWidth: 0 },
+  titleOwn: { ...t.type.body, color: t.text },
   age: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
 }) })

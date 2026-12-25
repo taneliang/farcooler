@@ -49,12 +49,12 @@ const [A, B] = ['t-1949', 't-1940']
 const asks = (first, needs, board) => ({ first, asks: true, steps: [{ ticket: A }, { tap: board }, { ticket: B }, { tap: needs }, { tap: board }, { pop: true }, { tap: needs }, { pop: true }] })
 const ASKS = { android: asks(TABLET, 'nav-Needs', 'nav-Board'), ios: asks(DUO, 'bar-NeedsTab', 'bar-BoardTab') }
 /// A ticket kept on the Board's tab, which an agent writes on while More shows.
-const READ = { asks: true, steps: [{ ticket: A }, { tap: 'bar-MoreTab' }, { news: A }, { tap: 'bar-BoardTab' }] }
+const READ = { asks: true, steps: [{ ticket: A }, { tap: 'bar-HomeTab' }, { news: A }, { tap: 'bar-BoardTab' }] }
 const READS = { android: { first: PHONE, ...READ }, ios: { first: IPHONE, ...READ } }
 /// A ticket whose agent runs, with its Terminal open on the Board's tab: More and back, then the same terminal opened on
 /// Needs you's tab too, closed there, and back.
 const WORKED = 't-1951'
-const TERMINAL = { asks: true, steps: [{ ticket: WORKED, on: 'terminal' }, { tap: 'bar-MoreTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' }, { ticket: WORKED, on: 'terminal' }, { pop: true }, { tap: 'bar-BoardTab' }] }
+const TERMINAL = { asks: true, steps: [{ ticket: WORKED, on: 'terminal' }, { tap: 'bar-HomeTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' }, { ticket: WORKED, on: 'terminal' }, { pop: true }, { tap: 'bar-BoardTab' }] }
 const TERMINALS = { android: { first: PHONE, ...TERMINAL }, ios: { first: IPHONE, ...TERMINAL } }
 /// Its ⋯ menu, then Rename with a name typed, and a notification tapped meanwhile that opens Needs you. Back there, the
 /// device turned and turned back, the sheet closed, and Rename again; then Close. Last, Rename closed by its route, as a swipe or Back closes it.
@@ -69,7 +69,7 @@ const PLACES = { places: true, steps: [
   { list: 'thread', to: 1500 }, { tap: 'bar-NeedsTab' }, { tap: 'bar-Orchestrator' }, { tap: 'bar-NeedsTab' },
   { list: 'needs', to: 900 }, { tap: 'bar-BoardTab' }, { list: 'board', to: 900 }, { tap: 'bar-LandingsTab' }, { list: 'landings', to: 900 }, { arrives: true },
   { tap: 'bar-Orchestrator' }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-LandingsTab' },
-  { ticket: WORKED }, { list: 'ticket', to: 300 }, { tap: 'bar-MoreTab' }, { arrives: true }, { tap: 'bar-LandingsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' },
+  { ticket: WORKED }, { list: 'ticket', to: 300 }, { tap: 'bar-HomeTab' }, { arrives: true }, { tap: 'bar-LandingsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' },
   // Rows over the ones being read, on every list behind another tab or under a ticket (ov-2169).
   { arrives: ['needs', 'board', 'landings'] }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-LandingsTab' }, { pop: true },
   // Twice in a row, as another place taken on the way would show.
@@ -115,7 +115,7 @@ const MOVED = { android: moved(PHONE, HEADER.android), ios: moved(IPHONE, HEADER
 const opened = (first, under) => ({ first, places: true, questions: true, steps: [
   { tap: 'bar-LandingsTab' }, { list: 'landings', to: 325 }, { press: 'landings', under }, { press: 'landings', under },
   { tap: 'bar-NeedsTab' }, { list: 'needs', to: 600 }, { press: 'needs', under },
-  { tap: 'bar-Orchestrator' }, { list: 'thread', to: 5960, cutAt: under }, { tap: 'bar-MoreTab' }, { grows: true }, { tap: 'bar-Orchestrator' },
+  { tap: 'bar-Orchestrator' }, { list: 'thread', to: 5960, cutAt: under }, { tap: 'bar-HomeTab' }, { grows: true }, { tap: 'bar-Orchestrator' },
 ] })
 const OPENED = { android: opened(PHONE, HEADER.android), ios: opened(IPHONE, HEADER.ios) }
 
@@ -207,7 +207,7 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     const held = attached => ({ streams: 1, attached, writer: true, size: 'phone' }), free = attached => ({ streams: 0, attached, writer: false, size: 'desktop' })
     t.diagnostic(`${os}, terminal: ${JSON.stringify(run.map(({ tab, terminal }) => [tab, terminal]))}`)
     assert.deepEqual(run.map(({ died, tab, terminal }) => [died, tab, terminal]), [
-      [null, 'Orchestrator', free(0)], [null, 'BoardTab', held(1)], [null, 'MoreTab', free(1)], [null, 'BoardTab', held(2)],
+      [null, 'Orchestrator', free(0)], [null, 'BoardTab', held(1)], [null, 'HomeTab', free(1)], [null, 'BoardTab', held(2)],
       [null, 'NeedsTab', free(2)], [null, 'NeedsTab', held(3)], [null, 'NeedsTab', free(3)], [null, 'BoardTab', held(4)],
     ], os)
   }
@@ -232,7 +232,7 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     t.diagnostic(`${os}, read: ${JSON.stringify(run.map(({ tab, read }) => [tab, read]))}`)
     const opened = `${A} opened`
     assert.deepEqual(run.map(({ died, tab, read }) => [died, tab, read]), [
-      [null, 'Orchestrator', []], [null, 'BoardTab', [opened]], [null, 'MoreTab', [opened]], [null, 'MoreTab', [opened]], [null, 'BoardTab', [opened, `${A} news`]],
+      [null, 'Orchestrator', []], [null, 'BoardTab', [opened]], [null, 'HomeTab', [opened]], [null, 'HomeTab', [opened]], [null, 'BoardTab', [opened, `${A} news`]],
     ], os)
   }
   for (const [os, run] of [['android', android.at(-1)], ['ios', ios.at(-1)]]) questions(t, os, run)
@@ -256,7 +256,7 @@ function check(t, os, all, runs, tabs, then) {
       assert.deepEqual([seen.bar !== null, seen.rail !== null], [!ours, ours], said)
       // Each tab has its name, five at most, and the orchestrator's goes while it is docked.
       const names = seen.tabs.map(name => name.replace(/, \d+$/, ''))
-      assert.deepEqual(names, [...docked ? [] : ['Home'], 'Needs you', 'Board', 'Landings', 'More'], said)
+      assert.deepEqual(names, [...docked ? [] : ['Orchestrator'], 'Home', 'Needs you', 'Board', 'Landings'], said)
       // One header at a time says where this is, and the docked pane's own.
       assert.equal(seen.header.length, docked ? 2 : 1, said)
       assert.equal(seen.header.includes('Orchestrator'), docked || seen.tab === 'Orchestrator', said)

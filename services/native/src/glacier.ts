@@ -3,6 +3,7 @@
 /// under protocol/, store/, sync/ and select/ runs unchanged on Hermes; only
 /// screens/ and components/ draw the DOM.
 
+import type { Sends } from '@farcooler/glacier-core/protocol/messages'
 import type { Transport } from '@farcooler/glacier-core/protocol/transport'
 import type { Glacier } from '@farcooler/glacier-core/select/hooks'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
@@ -10,10 +11,26 @@ import { Actions } from '@farcooler/glacier-core/sync/actions'
 import { Clock } from '@farcooler/glacier-core/sync/clock'
 import { Sync } from '@farcooler/glacier-core/sync/sync'
 
-export function nativeGlacier(transport: Transport): Glacier & { connected(live: boolean): void; dispose(): void } {
+/// What the phone's own haptics say (modules/fc-device, ov-2095): an answer was pressed, or the runner didn't take one.
+export type Felt = 'answered' | 'refused'
+
+/// Every answer to a question goes through here, wherever it is pressed, so each is felt. It is, as its item leaves the
+/// list, which is before the runner has it; one that then comes back is felt too.
+class FeltActions extends Actions {
+  constructor(store: Store, transport: Transport, private readonly feel: (what: Felt) => void) { super(store, transport) }
+
+  override async answer(need: string, press: Sends): Promise<boolean> {
+    this.feel('answered')
+    const taken = await super.answer(need, press)
+    if (!taken) this.feel('refused')
+    return taken
+  }
+}
+
+export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}): Glacier & { connected(live: boolean): void; dispose(): void } {
   const store = new Store(initialState())
   const sync = new Sync(store, transport)
-  const actions = new Actions(store, transport)
+  const actions = new FeltActions(store, transport, feel)
   const clock = new Clock()
   /// Whether the runner is connected, each time that moves. While it isn't, what was read stays (`Sync.connected`).
   /// Once it is, again or for the first time: an answer that didn't reach it is back on its list, and the

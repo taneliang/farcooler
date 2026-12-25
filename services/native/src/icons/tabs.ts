@@ -9,11 +9,11 @@ import { ICONS, TAB_ICONS, type TabName } from '../shared/icons'
 
 /// Drawn by scripts/icons.mjs, at each of Android's densities: outlined, and filled.
 const PICTURES: Readonly<Record<TabName, readonly [off: ImageSourcePropType, on: ImageSourcePropType]>> = {
+  orchestrator: [require('./tabs/orchestrator.png'), require('./tabs/orchestrator-on.png')],
   home: [require('./tabs/home.png'), require('./tabs/home-on.png')],
   needs: [require('./tabs/needs.png'), require('./tabs/needs-on.png')],
   board: [require('./tabs/board.png'), require('./tabs/board-on.png')],
   landings: [require('./tabs/landings.png'), require('./tabs/landings-on.png')],
-  more: [require('./tabs/more.png'), require('./tabs/more-on.png')],
 }
 
 export const tabBarIcon = (tab: TabName): NonNullable<NativeBottomTabNavigationOptions['tabBarIcon']> =>

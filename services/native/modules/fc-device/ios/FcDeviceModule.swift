@@ -1,6 +1,9 @@
 import CryptoKit
 import ExpoModulesCore
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 /// The device module on Apple platforms (ov-1945, ov-2053): passkeys through
 /// Apple's own sheet (Passkeys.swift), and a session key that never leaves the
@@ -86,6 +89,19 @@ public class FcDeviceModule: Module {
     Function("forgetNoticeKey") { (fingerprint: String) in NoticeKeys.forget(fingerprint) }
     /// Every one: the person signed out.
     Function("forgetNoticeKeys") { () in NoticeKeys.forgetAll() }
+
+    /// An answer pressed, and one refused (ov-2095). UIKit plays them only where the person's settings and the device do.
+    Function("feel") { (what: String) -> Void in
+      #if os(iOS)
+      DispatchQueue.main.async {
+        if what == "refused" {
+          UINotificationFeedbackGenerator().notificationOccurred(.error)
+        } else {
+          UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
+      }
+      #endif
+    }
 
     AsyncFunction("passkeyCreate") { (requestJson: String) async throws -> String in
       return try await Passkeys.create(requestJson)

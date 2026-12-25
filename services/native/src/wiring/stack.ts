@@ -21,6 +21,7 @@ export type Screens = {
   Needs: undefined
   Board: undefined
   Landings: undefined
+  Plan: undefined
   /// The ticket by its id, the tab showing, and the agent it is about, by its terminal.
   Ticket: { id: string; tab?: string; agent?: string }
   /// This device's update (screens/Updates.tsx). A test build's has its checks too, and a link that opens it.

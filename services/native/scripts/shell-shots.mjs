@@ -545,7 +545,7 @@ const menus = () => test('⋯ opens the files and renames the terminal', async (
 
 const onItsSide = () => test('a phone on its side has the rail, with the orchestrator in it', async () => {
   const { context, page } = await open(594, 368)
-  const nav = await boxOf(page.getByTestId('nav-Needs'))
+  const nav = await boxOf(page.getByTestId('nav-Home'))
   assert.ok(nav.x < 72 && nav.height >= 44 && nav.y < 120)
   await page.getByTestId('nav-orchestrator').tap()
   assert.deepEqual((await frame(page)).pane, { left: 72, width: 594 - 72 })
@@ -607,6 +607,10 @@ const duo = () => test('iPhone Duo: nothing is under the system\'s column, and f
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 21, left, right } })
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(900)
+    // The export reads the edges on a resize, while a 0.05 s transition may still be taking them there (safe-area-context's
+    // web part), and can keep what it read. Read again once they are still. A phone hands them to the app.
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')))
+    await page.waitForTimeout(100)
   }
   /// What is drawn outside the edges, the scrims and grounds aside: words, fields and buttons.
   const under = (width, height, left, right) => page.evaluate(([from, to, foot]) => [...document.querySelectorAll('#root *, [role="dialog"] *')].flatMap(n => {

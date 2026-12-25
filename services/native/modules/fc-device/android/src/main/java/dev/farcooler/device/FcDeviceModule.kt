@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.view.HapticFeedbackConstants
 import androidx.activity.OnBackPressedCallback
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
@@ -102,6 +103,19 @@ class FcDeviceModule : Module() {
           val field = ReactActivity::class.java.getDeclaredField("mBackPressedCallback").apply { isAccessible = true }
           (field.get(activity) as OnBackPressedCallback).isEnabled = !leaves
         }
+      }
+    }
+
+    /// An answer pressed, and one refused (ov-2095). By the view, so Android plays them only while the person has touch
+    /// feedback on, and the app needs no permission to vibrate. Before Android 11 there are no such two.
+    Function("feel") { what: String ->
+      val activity = appContext.currentActivity
+      activity?.runOnUiThread {
+        val named = Build.VERSION.SDK_INT >= 30
+        activity.window.decorView.performHapticFeedback(
+          if (what == "refused") { if (named) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS }
+          else if (named) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+        )
       }
     }
 

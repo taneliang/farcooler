@@ -7,19 +7,22 @@ import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Bridge } from '../core/bridge'
 import type { RuleTable } from '../core/terminal-rules'
-import { boardRead, landingsRead, needsList } from '../fixture'
+import { boardRead, landingsRead, needsList, planRead } from '../fixture'
 import { loadIcons } from '../icons/Icon'
 import type { Projected } from '../runner'
+import type { HomeWords } from '../screens/Home'
+import type { PlanWords } from '../screens/Plan'
 import type { BoardWords } from '../shared/Board'
 import type { LandingsWords } from '../shared/Landings'
 import { note } from './test-log'
 
 /// What the core said, before anything draws: the frame's words (Needs
-/// you's among them), the Board's, Landings', and the stand-in runner's lists as items.
+/// you's among them), the Board's, Landings', the Plan's, and the stand-in runner's lists as items.
 export interface Loaded {
-  words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; tabBar: string; switchWorkspace: string; page: string; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
+  words: { screens: Record<'home' | 'needs' | 'board' | 'plan' | 'landings', string>; tabBar: string; switchWorkspace: string; page: string; needs: NeedsWords; homePage: HomeWords; orchestrator: string; pane: string; thread: ThreadWords }
   boardWords: BoardWords
   landingsWords: LandingsWords
+  planWords: PlanWords
   projected: Projected
   ticketWords: TicketWords
   /// The core's decisions for the embedded terminal.
@@ -28,12 +31,12 @@ export interface Loaded {
 
 async function load(core: Bridge): Promise<Loaded> {
   const now = Date.now()
-  const [words, needs, board, landings, boardWords, landingsWords, ticketWords, rules] = await Promise.all([
-    core.words(), core.needs(JSON.stringify(needsList(now))), core.board(JSON.stringify(boardRead(now))), core.landings(JSON.stringify(landingsRead(now))),
-    core.boardWords(), core.landingsWords(), core.call('glacierTicketWords'), core.call('terminalRules'),
+  const [words, needs, board, landings, plan, boardWords, landingsWords, planWords, ticketWords, rules] = await Promise.all([
+    core.words(), core.needs(JSON.stringify(needsList(now))), core.board(JSON.stringify(boardRead(now))), core.landings(JSON.stringify(landingsRead(now))), core.call('glacierPlan', JSON.stringify(planRead(now))),
+    core.boardWords(), core.landingsWords(), core.call('glacierPlanWords'), core.call('glacierTicketWords'), core.call('terminalRules'),
   ])
   const parsed = JSON.parse(words) as Loaded['words']
-  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, landingsWords: JSON.parse(landingsWords) as LandingsWords, projected: { needs, board, landings }, ticketWords: JSON.parse(ticketWords) as TicketWords, rules: JSON.parse(rules) as RuleTable }
+  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, landingsWords: JSON.parse(landingsWords) as LandingsWords, planWords: JSON.parse(planWords) as PlanWords, projected: { needs, board, landings, plan }, ticketWords: JSON.parse(ticketWords) as TicketWords, rules: JSON.parse(rules) as RuleTable }
 }
 
 /// Null until the core has answered. Throws what it failed with.

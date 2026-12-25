@@ -27,13 +27,14 @@ import { needCount } from '@farcooler/glacier-core/select/agents'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { tabBarIcon } from '../icons/tabs'
 import { HEADER, headerOf } from '../screens/header'
+import { stackMotion, tabMotion, useStill } from '../screens/motion'
 import { useTheme } from '../shared/theme'
 import { TABS_CAN_GO, type Tabs } from './place'
 import { Stack } from './stack'
 import { ROOTS, TABS, tabsFor, tabTitles, type PageTab, type TabId } from './tab-names'
 import { createTabNavigator } from './tab-navigator'
 
-export interface TabWords { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; tabBar: string; orchestrator: string }
+export interface TabWords { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; tabBar: string; orchestrator: string }
 /// The pages of each tab: `Stack.Screen`s, the first of them the tab's own.
 export type TabPages = Record<PageTab, ReactNode>
 
@@ -57,6 +58,7 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, onRoom, onPres
   onPress(): void
 }): ReactNode {
   const t = useTheme()
+  const still = useStill()
   const count = useSelector(needCount)
   const titles = tabTitles(words)
   const page = (tab: TabId): ReactNode => tab === 'Orchestrator' ? (
@@ -64,11 +66,11 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, onRoom, onPres
       <Conversation.Screen name="Conversation">{() => <Room bar={!ours} onRoom={onRoom} />}</Conversation.Screen>
     </Conversation.Navigator>
   ) : (
-    <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => headerOf(route.name)} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
+    <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
   )
   return (
     <Tab.Navigator initialRouteName={docked ? 'NeedsTab' : 'Orchestrator'} screenListeners={{ tabPress: onPress }} screenOptions={{
-      headerShown: false, lazy: true,
+      headerShown: false, lazy: true, ...tabMotion(still),
       tabBarActiveTintColor: t.accentText, tabBarControllerMode: MODE, tabBarBlurEffect: 'systemDefault',
       // Material's own roles, which its bar here doesn't take by itself. On iOS a color would turn the system's material off.
       ...(!IOS && { tabBarInactiveTintColor: t.textMuted, tabBarActiveIndicatorColor: t.accentSoft, tabBarLabelVisibilityMode: 'labeled' }),

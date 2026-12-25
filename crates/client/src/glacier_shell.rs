@@ -296,6 +296,15 @@ pub fn words() -> Value {
         "count": "{n} waiting",
         "thread": crate::glacier_thread::words(),
         "needs": needs_words(),
+        "homePage": home_words(),
+    })
+}
+
+/// The app's Home (ov-2095): what waits, who is at work, and the way to the rest. `all` has a count.
+fn home_words() -> Value {
+    json!({
+        "label": "Home", "atWork": "At work", "idle": "No agent is at work.", "all": "Show all {n}",
+        "reading": "Reading…",
     })
 }
 

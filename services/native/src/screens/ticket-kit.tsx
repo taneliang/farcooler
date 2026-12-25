@@ -9,9 +9,10 @@
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
+import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
@@ -107,8 +108,14 @@ function Mark({ of, like }: Props<'Icon'>): ReactNode {
   return <View style={marks.column}><Icon of={of} like={like} /></View>
 }
 
+/// In large text what is over the tabs has a third of the page, and scrolls in it.
+function Over({ children }: Props<'Over'>): ReactNode {
+  const { height } = useWindowDimensions()
+  return useLarge() ? <ScrollView style={[marks.over, { maxHeight: Math.round(height * 0.3) }]} testID="ticket-over">{children}</ScrollView> : children
+}
+
 export const ticketKit: TicketKit = {
-  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark,
+  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
   // The navigator draws Back.
   Back: () => null,
   Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief">{children}</ScrollView>,
@@ -117,6 +124,7 @@ export const ticketKit: TicketKit = {
 const marks = StyleSheet.create({
   /// As wide as a glyph's box, so the words after either line up; a larger icon stands out of it evenly.
   column: { width: 16, alignItems: 'center' },
+  over: { flexGrow: 0, flexShrink: 0 },
   page: { paddingBottom: space['6'] },
 })
 

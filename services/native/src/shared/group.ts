@@ -5,6 +5,7 @@
 
 import { StyleSheet } from 'react-native'
 
+import { isLarge } from './large'
 import { space, type Theme } from './theme'
 
 /// The status dot's width.
@@ -26,8 +27,8 @@ const make = (t: Theme) => {
     middle: part(false, false), first: part(true, false), last: part(false, true), only: part(true, true),
     line: { position: 'absolute', bottom: 0, left: wordsAt(DOT), right: 0, height: StyleSheet.hairlineWidth, backgroundColor: t.border },
     head: { flexDirection: 'row', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingTop: space['5'], paddingBottom: space['2'] },
-    headText: { ...t.type.group, color: t.textMuted },
-    headCount: { ...t.type.meta, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
+    headText: { ...t.type.group, flexShrink: 1, color: t.textMuted },
+    headCount: { ...t.type.meta, flexShrink: 0, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
   })
 }
 type Group = ReturnType<typeof make>
@@ -44,4 +45,4 @@ export const headOf = (t: Theme): Pick<Group, 'head' | 'headText' | 'headCount'>
 /// The longest answer that has half the card's width, in characters: all of it is on one line there.
 const SHORT = 12
 /// Whether a question's answers go two to a line. If any is long, or the person's text is large, each has a line of its own.
-export const inPairs = (labels: readonly string[], fontScale: number): boolean => fontScale <= 1.3 && labels.every(label => label.length <= SHORT)
+export const inPairs = (labels: readonly string[], fontScale: number): boolean => !isLarge(fontScale) && labels.every(label => label.length <= SHORT)

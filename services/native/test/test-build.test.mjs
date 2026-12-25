@@ -78,9 +78,9 @@ test('a link to a check names no screen in a normal build', () => {
   /// The pages a link opens, down from its tab.
   const pages = (path, checks = []) => { const out = []; for (let state = at(path, checks); state; state = state.routes.at(-1).state) out.push(state.routes.map(route => route.name)); return out }
   // Each opens on its tab, with the tab's first page under it for Back (ov-2091).
-  assert.deepEqual(['needs', 'board', 'ticket/t-1', 'landings', 'runner', 'account'].map(path => pages(path)), [
+  assert.deepEqual(['needs', 'board', 'ticket/t-1', 'landings', 'home', 'plan', 'runner', 'account'].map(path => pages(path)), [
     [['NeedsTab'], ['Needs']], [['BoardTab'], ['Board']], [['BoardTab'], ['Board', 'Ticket']], [['LandingsTab'], ['Landings']],
-    [['MoreTab'], ['Home', 'Runner']], [['MoreTab'], ['Home', 'Account']],
+    [['HomeTab'], ['Home']], [['HomeTab'], ['Home', 'Plan']], [['HomeTab'], ['Home', 'Runner']], [['HomeTab'], ['Home', 'Account']],
   ])
   // With no page named the app opens where it does by itself: the orchestrator, or Needs you beside it.
   assert.equal(at('', []), undefined)

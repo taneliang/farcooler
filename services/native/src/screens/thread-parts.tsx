@@ -17,6 +17,7 @@ import { Icon } from '../icons/Icon'
 import { useAnswerSize } from '../shared/Action'
 import { lineUnder, partOf } from '../shared/group'
 import type { IconName } from '../shared/icons'
+import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
@@ -157,6 +158,23 @@ export function LineRow({ first, last, hint, onPress, styles, theme, children }:
   )
 }
 
+/// A line's words, which are cut after `lines` of them, what is said under them, and what is at its end. In large text
+/// none of it is cut, and the end goes under the words.
+export function LineWords({ words, lines, sub, end, styles }: { words: string; lines: number; sub?: string; end?: string; styles: Styles }): ReactNode {
+  const large = useLarge()
+  const ends = !!end && <Text style={[styles.time, styles.beside]}>{end}</Text>
+  return (
+    <>
+      <View style={styles.flex}>
+        <Text style={styles.text} numberOfLines={large ? undefined : lines}>{words}</Text>
+        {!!sub && <Text style={styles.muted} numberOfLines={large ? undefined : 1}>{sub}</Text>}
+        {large && ends}
+      </View>
+      {!large && ends}
+    </>
+  )
+}
+
 const PAD = 12
 /// A thread's own padding, and what its list (kept-list.tsx) is told of it.
 export const threadPad = { contentContainerStyle: { paddingVertical: PAD }, before: PAD }
@@ -201,6 +219,7 @@ export function Question({ id, first = true, last = true, shared }: { id: string
   const [answering, setAnswering] = useState<string | null>(null)
   useEffect(() => { if (refusal) setAnswering(null) }, [refusal])
   const { styles, onPlace, onPrimary } = shared
+  const large = useLarge()
   const holds = primary && !!need && !shared.openOnNeeds(need)
   useEffect(() => {
     if (!holds) return
@@ -216,8 +235,7 @@ export function Question({ id, first = true, last = true, shared }: { id: string
     return (
       <LineRow first={first} last={last} onPress={() => shared.onOpenNeeds(need)} styles={styles} theme={shared.theme}>
         <LineGlyph status="ask" />
-        <Text style={[styles.text, styles.flex]} numberOfLines={1}>{need.who}: {need.text}</Text>
-        <Text style={[styles.time, styles.beside]}>{shared.openWhere?.(need) ?? shared.words.openOnNeeds}</Text>
+        <LineWords words={`${need.who}: ${need.text}`} lines={1} end={shared.openWhere?.(need) ?? shared.words.openOnNeeds} styles={styles} />
       </LineRow>
     )
   }
@@ -232,7 +250,7 @@ export function Question({ id, first = true, last = true, shared }: { id: string
     <View style={[partOf(shared.theme, true, true), styles.card]} accessibilityLabel={need.who ?? `${need.about} ${need.key}`}>
       <View style={styles.cardHead}>
         <LineGlyph status="ask" />
-        <Text style={[styles.muted, styles.beside, styles.flex]} numberOfLines={1}>{need.who ?? `${need.about} ${need.key}`}</Text>
+        <Text style={[styles.muted, styles.beside, styles.flex]} numberOfLines={large ? undefined : 1}>{need.who ?? `${need.about} ${need.key}`}</Text>
         <Text style={[styles.time, styles.beside]}>{shared.age(need.since)}</Text>
       </View>
       {need.text.split(/\n\s*\n/).filter(part => part.trim()).map((part, i) => <Text key={i} style={i ? styles.text : styles.asked}>{part}</Text>)}

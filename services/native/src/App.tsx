@@ -1,6 +1,6 @@
 /// The app (ov-1945, ov-1963): the system's own tabs (ov-2091, wiring/tabs.tsx) over
-/// Needs you, the Board, Landings and More, each a native stack, with a test build's
-/// checks (test-setup/) under More. The first three are screens the web draws too (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071;
+/// Home, Needs you, the Board and Landings, each a native stack, with a test build's
+/// checks (test-setup/) under Home. The last three are screens the web draws too (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071;
 /// shared/Landings.tsx, ov-2073).
 ///
 /// The orchestrator pane is the main surface (ov-1981, R-159). The frame is the
@@ -64,6 +64,7 @@ import { checkScreens } from './wiring/screens/checks'
 import { homeScreen } from './wiring/screens/home'
 import { landingsScreen } from './wiring/screens/landings'
 import { needsScreen, useNeedsClock } from './wiring/screens/needs'
+import { planScreen } from './wiring/screens/plan'
 import { runnerScreen } from './wiring/screens/runner'
 import { sheetScreen } from './wiring/screens/sheet'
 import { ticketScreen } from './wiring/screens/ticket'
@@ -138,16 +139,19 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
     </UnderHeader></InSides>
   </>
   const tabPages: TabPages = {
-    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
-    BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}{sheetScreen(app)}</>,
-    LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
-    MoreTab: <>
+    HomeTab: <>
       {homeScreen(app)}
+      {ticketScreen(app)}
+      {planScreen(app)}
       {runnerScreen(app)}
       {accountScreen(app)}
       {!testSetup && <Stack.Screen name="Device" component={ThisDevice} options={{ title: 'This device' }} />}
       {checkScreens()}
+      {sheetScreen(app)}
     </>,
+    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
+    BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}{sheetScreen(app)}</>,
+    LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
   }
   return (
     <GlacierContext.Provider value={glacier}>

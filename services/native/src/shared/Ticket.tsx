@@ -32,7 +32,7 @@
 ///
 /// Every word is the core's: the entities' own, and `words`.
 
-import { createElement, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode } from 'react'
+import { Fragment, createElement, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import type { Entity, Press, Topic } from '@farcooler/glacier-core/protocol/messages'
@@ -49,6 +49,7 @@ import type { Launch, Refusal, State } from '@farcooler/glacier-core/store/store
 import { lineUnder, headOf, partOf, wordsAt } from './group'
 import type { Beside, IconName } from './icons'
 import { look } from './look'
+import { useLarge } from './large'
 import { box, lines, words as say } from './plain'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
@@ -133,6 +134,8 @@ export interface TicketKit {
   /// `like` is the style of the words beside it, which it follows; the web's follows them by its stylesheet.
   Icon: ComponentType<{ of: IconName; like: Beside }>
   Loading: ComponentType<{ label: string }>
+  /// What the title and state over the tabs are in, in the app: large text would leave the tab under them no room.
+  Over?: ComponentType<{ children: ReactNode }>
   /// The symbol over an empty place's words, where the platform has one there.
   EmptyMark?: ComponentType<{ of: IconName }>
 }
@@ -212,6 +215,7 @@ export function Ticket(props: TicketProps): ReactNode {
   useTopic(counted)
   const files = useSelector(useMemo(() => changedFiles(ticket), [ticket]))
   const wide = useBeside() && !phone
+  const Over = kit.Over ?? Fragment
 
   // On show: read on every device, as far as the runner's clock had it.
   const seen = page?.seen
@@ -283,6 +287,7 @@ export function Ticket(props: TicketProps): ReactNode {
     if (id === 'rename' || id === 'close') return agent && setDialog({ what: id, agent })
     if (page) void props.onMenu(id as MenuAction, page).then(done => { if (id === 'copy') setCopied(n => (done ? n + 1 : 0)) })
   }
+  const state = page && <Minutes><StateLine page={page} agent={agent} age={props.age} kit={kit} s={s} /></Minutes>
   const controls = <>
     {copied > 0 && <Text key={copied} {...look(s.muted, { c: 'g-copied', role: 'status' })}>{words.copied}</Text>}
     {running && view.working && page?.control && <kit.Button ghost tip={words.stopTip} label={words.stop} onPress={() => void stop()} />}
@@ -293,8 +298,8 @@ export function Ticket(props: TicketProps): ReactNode {
       {WEB && <Head {...props} title={page?.key ?? ''}>{controls}</Head>}
       {!page ? <kit.Loading label={words.loading} /> : <>
         {WEB ? <Text {...look(undefined, { c: 'g-ticket-title', role: 'heading', 'aria-level': 2 })}>{page.title}</Text>
-          : <View style={s.top}><Text style={s.title} accessibilityRole="header">{page.title}</Text>{controls}</View>}
-        <Minutes><StateLine page={page} agent={agent} age={props.age} kit={kit} s={s} /></Minutes>
+          : <Over><View style={s.top}><Text style={s.title} accessibilityRole="header">{page.title}</Text>{controls}</View>{state}</Over>}
+        {WEB && state}
         {notStopped && notStopped.terminal === terminal && view.working && <Text {...look([s.failed, s.notStopped], { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{notStopped.words}</Text>}
         <View {...look(s.tabs, { c: 'g-ticket-tabs' })}><kit.Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></View>
         <View {...look(s.body, { c: 'g-ticket-body', role: 'tabpanel', 'aria-label': tabs.find(each => each.id === lit)?.label ?? tabs[0]?.label })}>
@@ -624,6 +629,7 @@ const Row = memo(function Row(props: {
   terminal: string | null; thread?: ThreadWords; kit: TicketKit; s: Styles
 }): ReactNode {
   const { active, kit, s } = props
+  const large = useLarge()
   const row = useSelector(useMemo(() => rowOf(props.id), [props.id]))
   const part = usePart(props.before, props.after, s)
   if (!row) return null
@@ -635,11 +641,14 @@ const Row = memo(function Row(props: {
   }
   const open = props.isOpen(row)
   const answer = answerOf(row)
+  const age = row.at !== undefined && <Age key="age" at={row.at} age={props.age} s={s} />
+  // In large text its age is under it, and a line of it would be a word: three say which call it was.
+  const tool = <Text key="tool" style={large ? s.toolWords : s.tool} numberOfLines={open ? undefined : large ? 3 : 1}>{row.verb && `${row.verb} `}<Text style={row.verb ? s.code : undefined}>{row.text}</Text></Text>
   const parts = [
     row.state === 'fail' ? <kit.Glyph key="mark" status="fail" /> : <kit.Icon key="mark" of={row.icon ?? 'square-terminal'} like={s.callMark} />,
     WEB ? createElement('span', { key: 'tool', className: 'g-act-tool', title: row.text }, row.verb && `${row.verb} `, row.verb ? createElement('code', null, row.text) : row.text)
-      : <Text key="tool" style={s.tool} numberOfLines={open ? undefined : 1}>{row.verb && `${row.verb} `}<Text style={row.verb ? s.code : undefined}>{row.text}</Text></Text>,
-    row.at !== undefined && <Age key="age" at={row.at} age={props.age} s={s} />,
+      : large ? <View key="words" style={s.fill}>{tool}{age}</View> : tool,
+    !large && age,
   ]
   const line = !answer ? box(s.act, { className: 'g-act' }, ...parts)
     : WEB ? createElement('button', { type: 'button', className: 'g-act', tabIndex: -1, 'aria-expanded': open, onClick: () => props.toggle(row.id) }, ...parts)
@@ -652,15 +661,18 @@ const Row = memo(function Row(props: {
 const Note = memo(function Note(props: { id: string; before?: string; after?: string; active: boolean; age(ms: number): string; kit: TicketKit; s: Styles }): ReactNode {
   const { kit, s } = props
   const note = useSelector(useMemo(() => noteOf(props.id), [props.id]))
+  const large = useLarge()
   const part = usePart(props.before, props.after, s)
   if (!note) return null
+  const age = <Age key="age" at={note.at} age={props.age} s={s} />
   return box(part?.style, { className: 'g-act-line', 'data-kind': 'note', 'data-quiet': note.quiet || undefined, 'data-active': props.active },
     box(s.act, { className: 'g-act' },
       note.quiet ? box(s.noMark) : note.done ? <kit.Glyph key="mark" status="done" /> : <kit.Icon key="mark" of="message-square" like={s.mark} />,
       box(s.fill, { className: 'g-act-note' },
         text('p', note.quiet ? s.muted : s.text, undefined, note.text),
-        note.by && say(s.time, { className: 'g-act-by' }, note.by)),
-      <Age key="age" at={note.at} age={props.age} s={s} />),
+        note.by && say(s.time, { className: 'g-act-by' }, note.by),
+        large && age),
+      !large && age),
     part?.under && <View style={part.under} />)
 })
 
@@ -723,6 +735,7 @@ const make = (t: Theme) => {
     // Beside `tool`, fainter.
     callMark: { ...t.type.detail, ...beside, color: t.textFaint },
     tool: { ...t.type.detail, ...beside, flex: 1, color: t.textMuted },
+    toolWords: { ...t.type.detail, ...beside, color: t.textMuted },
     code: { fontFamily: t.type.mono.fontFamily, fontSize: t.type.mono.fontSize, color: t.text },
     output: { ...t.type.monoSmall, marginLeft: wordsAt(MARK), marginRight: space['4'], marginBottom: space['3'], padding: space['3'], borderRadius: t.radius.code, backgroundColor: t.fill, color: t.textMuted },
   }) }

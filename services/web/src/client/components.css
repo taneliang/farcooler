@@ -18,6 +18,8 @@
 .ui-icon { flex: none; width: var(--icon-beside); height: var(--icon-beside); fill: none; stroke: currentColor; stroke-width: var(--icon-line); stroke-linecap: round; stroke-linejoin: round; }
 .ui-spinner { flex: none; display: inline-block; width: var(--spinner); height: var(--spinner); border: var(--stroke) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ui-spin var(--dur-spin) linear infinite; }
 @keyframes ui-spin { to { transform: rotate(1turn); } }
+/* Reduce Motion: a spinner stands still, and fades down and up instead. */
+@keyframes ui-breathe { 50% { opacity: var(--opacity-disabled); } }
 .ui-linking { flex: none; display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); color: var(--text-faint); }
 .ui-keys { flex: none; color: var(--text-faint); font-size: var(--fs-sm); }
 
@@ -221,5 +223,5 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 
 @media (prefers-reduced-motion: reduce) {
   .ui-button, .ui-icon-button, .ui-tab, .ui-row, .ui-sidebar-item, .ui-select, .ui-input { transition: none; }
-  .ui-spinner { animation-duration: var(--dur-pulse-slow); }
+  .ui-spinner, button:where(:not([data-ui]))[aria-busy="true"]::before { animation: ui-breathe var(--dur-pulse-slow) ease-in-out infinite; }
 }

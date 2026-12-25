@@ -6,7 +6,7 @@
 /// loading is the spinner. The Board's and Landings' kits draw with both too.
 
 import { useCallback, useImperativeHandle, useMemo, type ComponentProps, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { SCREEN_ICONS, type IconName } from '../shared/icons'
@@ -44,7 +44,7 @@ export function Glyph({ status, progress }: { status: string; progress?: number 
 /// How wide it is beside words that can wrap, where it is centred on their first line.
 export const LINE_MARK = 16
 export function LineGlyph(props: ComponentProps<typeof Glyph>): ReactNode {
-  return <View style={[styles.line, { height: useTheme().type.body.lineHeight }]}><Glyph {...props} /></View>
+  return <View style={[styles.line, { height: useTheme().type.body.lineHeight * Math.max(1, useWindowDimensions().fontScale) }]}><Glyph {...props} /></View>
 }
 
 /// Nothing while the connection has failed: the line over the screen says why, and Connect or the next try brings this back.

@@ -12,17 +12,17 @@ const tab = (of: PageTab, screens: Record<string, string>): Paths[PageTab] => ({
 
 export function linkPaths(checks: readonly { name: string; path: string }[]): Paths {
   return {
+    HomeTab: tab('HomeTab', { Home: 'home', Plan: 'plan', Runner: 'runner', Account: 'account', ...Object.fromEntries(checks.map(check => [check.name, check.path])) }),
     NeedsTab: tab('NeedsTab', { Needs: 'needs' }),
     BoardTab: tab('BoardTab', { Board: 'board', Ticket: 'ticket/:id' }),
     LandingsTab: tab('LandingsTab', { Landings: 'landings' }),
-    MoreTab: tab('MoreTab', { Home: 'more', Runner: 'runner', Account: 'account', ...Object.fromEntries(checks.map(check => [check.name, check.path])) }),
   }
 }
 
 /// The same, to write the address of where the app is: a ticket opens on the tab it was opened from, and its address is one.
 export function addressPaths(checks: readonly { name: string; path: string }[]): Paths {
   const paths = linkPaths(checks)
-  for (const each of ['NeedsTab', 'LandingsTab'] as const) paths[each].screens.Ticket = paths.BoardTab.screens.Ticket
+  for (const each of ['HomeTab', 'NeedsTab', 'LandingsTab'] as const) paths[each].screens.Ticket = paths.BoardTab.screens.Ticket
   return paths
 }
 

@@ -19,7 +19,7 @@ widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
 The tab bar and the headers are the system's own (ov-2091;
 [the report](../../reports/ov-2091/README.md)). `src/wiring/tabs.tsx` has the five
 tabs, each with a stack of its own; `tab-names.ts` names them, and five is the
-most there can be, so a new screen goes under More. The orchestrator's tab is
+most there can be, so a new screen gets a row on Home (ov-2095). The orchestrator's tab is
 empty: `shell.tsx` lays the one pane in the room the bars leave there, or docks it
 beside the tabs. `place.ts` says where the app is and moves it: use its `go` and
 `openTicket`, since a screen is inside its tab. A page whose title shrinks on iOS
@@ -52,6 +52,7 @@ to every ground.
     npx expo export --platform web --output-dir DIR
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
+    node scripts/every-screen.mjs DIR --out SHOTS --text largest    every screen at the largest text, light and dark: nothing cut or past the side
     npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
     scripts/ios-shell-shots.sh build TESTS                               on Simulators (a Mac): first its UI test, scripts/ios-frame
     scripts/ios-shell-shots.sh shoot <test build's .app> TESTS SHOTS     upright and on their sides, iPhone Duo first

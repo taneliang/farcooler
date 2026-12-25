@@ -14,7 +14,7 @@ const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
 /// What scrolls and is no list of rows: a page of settings, a sheet or dialog, a row of attached files.
 const SCROLLS = [
-  'src/screens/Account.tsx', 'src/screens/Home.tsx', 'src/screens/Runner.tsx', 'src/screens/Updates.tsx',
+  'src/screens/Account.tsx', 'src/screens/Runner.tsx', 'src/screens/Updates.tsx',
   'src/screens/attaching.tsx', 'src/screens/sheet-box.tsx', 'src/screens/sheet-page.tsx', 'src/screens/ticket-kit.tsx',
 ]
 /// The test build's own, which no one else has: a list timed beside ours, and its checks.
@@ -53,8 +53,8 @@ test('every list in the app is the one that keeps its place', () => {
   const read = file => readFileSync(join(app, file), 'utf8')
   assert.ok(files.includes(THE_LIST) && strays(THE_LIST, read(THE_LIST)).includes('FlatList'))
   for (const file of files) if (file !== THE_LIST) assert.deepEqual(strays(file, read(file)), [], `${file}: draw a list of rows with KeptList (${THE_LIST}). What isn't one goes in SCROLLS here`)
-  // The five it was made for.
-  for (const [file, count] of [['needs-kit', 1], ['board-kit', 1], ['landings-kit', 1], ['ticket-kit', 1], ['NativeOrchestrator', 1]]) {
+  // The five it was made for, and the app's own two since.
+  for (const [file, count] of [['needs-kit', 1], ['board-kit', 1], ['landings-kit', 1], ['ticket-kit', 1], ['NativeOrchestrator', 1], ['Home', 1], ['Plan', 1]]) {
     assert.equal(read(`src/screens/${file}.tsx`).match(/<KeptList\b/g)?.length, count, file)
   }
 })

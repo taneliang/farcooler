@@ -13,6 +13,7 @@ import { material } from '../src/shared/theme-material.ts'
 import { space } from '../src/shared/tokens.ts'
 
 const { inPairs, lineUnder, partOf } = load('src/shared/group.ts', {
+  './large': { isLarge: load('src/shared/large.ts', { 'react-native': {}, './web': { WEB: false } }).isLarge },
   'react-native': { StyleSheet: { create: styles => styles, hairlineWidth: 0.5 } }, './theme': { space },
 })
 const { android } = JSON.parse(readFileSync(join(resolve(import.meta.dirname, '..'), 'src/shared/system-values.json'), 'utf8'))
