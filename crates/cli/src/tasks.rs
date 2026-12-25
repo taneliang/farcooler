@@ -1701,6 +1701,7 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "no_wait_line" => "a ticket waits on a person only with a wait line: the reason, who decides, and the choices. ask with `farcooler task ask <ticket> --body <reason> --decider <who> --option <choice>`, which moves it",
         "gate_newer_commit" => "that answer was for an older commit than the one the run waits with now, so nothing was done. answer it from Needs you",
         "gate_branch_moved" => "the ticket's branch has a newer commit than the one its run waits with, so nothing was done. send it back to have the new one checked",
+        "gate_branch_ahead" => "the ticket's branch has a newer commit than the one its run waits with, so nothing was done. reply on the ticket to say what to do with the newer one",
         "gate_moved_on" => "the run no longer waits for that answer, so nothing was done",
         "gate_not_yours" => "that run waits for someone else's answer, so nothing was done",
         "gate_ends_run" => "only the owner, a Maintainer or the workspace's lead can end or restart a run, so nothing was done",

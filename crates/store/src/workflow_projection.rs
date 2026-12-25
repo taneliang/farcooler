@@ -159,7 +159,7 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
 /// Write the wait line of the stop `item` made, unless the card's latest question is already that stop's.
 /// Whether it wrote one.
 fn ask(tx: &Transaction<'_>, task: &[u8], item: &Item) -> Result<bool> {
-    let Some(crate::wait_line::Stop { line, key: stop, commit }) = crate::wait_line::of_run(item) else { return Ok(false) };
+    let Some(crate::wait_line::Stop { line, key: stop, commit, .. }) = crate::wait_line::of_run(item) else { return Ok(false) };
     let asked: Option<Option<String>> = tx.query_row("SELECT json_extract(extra,'$.stop') FROM task_notes WHERE task_id=?1 AND kind=?2
         ORDER BY at DESC, rowid DESC LIMIT 1", params![task, NoteKind::Question.as_str()], |r| r.get(0)).optional()?;
     if asked.flatten().as_deref() == Some(stop.as_str()) { return Ok(false); }
@@ -169,6 +169,27 @@ fn ask(tx: &Transaction<'_>, task: &[u8], item: &Item) -> Result<bool> {
     crate::tasks::insert_note(tx, id, NoteKind::Question, Actor::Runner, &line.reason, &extra, None)
         .map_err(|e| WorkflowError::Board(e.to_string()))?;
     Ok(true)
+}
+/// Ask again every stop of `state` whose card carries another key for it, or none: a question an earlier release wrote,
+/// whose buttons name a stop this one doesn't know (ov-2171). Only a command asks otherwise, and a board at rest gets
+/// none. Returns how many it asked.
+pub(crate) fn ask_waiting_again(tx: &Transaction<'_>, state: &State) -> Result<usize> {
+    let mut asked = 0;
+    for (name, item) in &state.items {
+        let lead = item.follows.as_ref().and_then(|l| state.items.get(l));
+        if (item.definition.is_ticket() && lead.is_none()) || place(lead.unwrap_or(item)).0 != TaskStatus::NeedsDecision { continue; }
+        let Some(stop) = crate::wait_line::of_run(lead.unwrap_or(item)) else { continue };
+        let task: Option<Vec<u8>> = tx.query_row("SELECT o.task_id FROM workflow_owned_items o JOIN tasks t ON t.id=o.task_id
+            WHERE o.workspace=?1 AND o.item=?2 AND t.status=?3", params![state.workspace, name, TaskStatus::NeedsDecision.as_str()],
+            |r| r.get(0)).optional()?;
+        let Some(task) = task else { continue };
+        // The engine's own last question, past any somebody else asked since: that one is not to be asked over at every start.
+        let last: Option<String> = tx.query_row("SELECT json_extract(extra,'$.stop') FROM task_notes WHERE task_id=?1 AND kind=?2 AND actor=?3
+            AND json_extract(extra,'$.stop') IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1",
+            params![task, NoteKind::Question.as_str(), Actor::Runner.to_string()], |r| r.get(0)).optional()?;
+        if last.as_deref() != Some(stop.key.as_str()) && ask(tx, &task, lead.unwrap_or(item))? { asked += 1; }
+    }
+    Ok(asked)
 }
 /// What the daemon registers to hear of engine moves.
 pub type BoardListener = std::sync::Arc<dyn Fn(&[BoardMove]) + Send + Sync>;

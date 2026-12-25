@@ -229,6 +229,17 @@ impl Store {
         ).optional()?;
         raw.map(|s| serde_json::from_str(&s)).transpose().map_err(Into::into)
     }
+    /// Ask `workspace`'s waiting stops again where their cards carry another release's question (ov-2171), for the
+    /// runner to call as it starts. Returns how many it asked.
+    pub fn workflow_ask_waiting_again(&self, workspace: &str) -> Result<usize> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let raw: Option<String> = tx.query_row("SELECT state FROM workflow_states WHERE workspace=?1", [workspace], |r| r.get(0)).optional()?;
+        let Some(raw) = raw else { return Ok(0) };
+        let asked = crate::workflow_projection::ask_waiting_again(&tx, &serde_json::from_str(&raw)?)?;
+        tx.commit()?;
+        Ok(asked)
+    }
     /// Failed runs whose last failure starts with `prefix`.
     pub fn workflow_failures_with_prefix(&self, prefix: &str) -> Result<Vec<WorkflowFailure>> {
         self.workflow_failures_where(prefix, "instr(json_extract(i.value, '$.failure'), ?1) = 1

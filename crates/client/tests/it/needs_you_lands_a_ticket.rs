@@ -132,7 +132,9 @@ async fn lands_from_needs_you(device: &'static str) {
     let ticket = store.create_task(workspace, "Add a result file", Actor::User).unwrap();
 
     // A workflow whose last step before landing is the owner's own word, published as the runner publishes one.
-    let bundle = lt::template("ticket-push", &config, &["true".to_string()], &[lt::Extra::Person("owner".into())], &Options::default()).unwrap();
+    let mut bundle = lt::template("ticket-push", &config, &["true".to_string()], &[lt::Extra::Person("owner".into())], &Options::default()).unwrap();
+    // No disk floor: these builds are one tiny commit, and the host's free space must not hold them (ov-1693).
+    bundle.definition.machine = Some(farcooler_workflow::machine::Machine { disk_floor_gib: Some(0), disk_margin_gib: Some(0), ..Default::default() });
     let receipt = store.workflow_wire_write(&workspace.to_string(), "publish", "publish", farcooler_store::workflow_publication::Write::Publish {
         expected_pin: None, definition: &bundle.definition, adapter: Some(&bundle.adapter), notifications: None,
         revision: store.workflow_state(&workspace.to_string()).unwrap().map_or(0, |s| s.revision) }).unwrap();

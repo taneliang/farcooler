@@ -173,9 +173,18 @@ pub const CANCEL_RUN: &str = "Cancel";
 /// Whether an option ends the run, so a button for it says so.
 pub fn ends_the_run(option: &str) -> bool { matches!(option, DECLINE | CANCEL_RUN) }
 
-/// One stop a run made for a person: its line, a key naming this stop alone, and the commit a gate asks about.
+/// One stop a run made for a person: its line, a key naming this stop alone, where in the run it stopped (what the
+/// key starts with), and the commit a gate asks about.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stop { pub line: WaitLine, pub key: String, pub commit: Option<String> }
+pub struct Stop { pub line: WaitLine, pub key: String, place: String, pub commit: Option<String> }
+
+impl Stop {
+    /// Whether `question` is the engine asking about this same stop, though in an earlier key: before another workflow
+    /// was published, or by a release whose key was the place alone.
+    pub fn was_asked_by(&self, question: &TaskNote) -> bool {
+        stop_of(question).and_then(|key| key.strip_prefix(self.place.as_str())).is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+    }
+}
 
 /// The wait line of a run the engine stops for a person, and a key naming that one stop (ov-1977). The
 /// projection puts a run that failed, waits on an approval, is uncertain, or waits on a person's review in
@@ -221,9 +230,9 @@ pub fn of_run(item: &farcooler_workflow::Item) -> Option<Stop> {
         _ => return None,
     };
     // The workflow too, as the engine's own commands name it: publishing another can change what a yes here starts.
-    let key = format!("{}:{}:{}:{}:{}:{:?}:{}:{}:{}", item.run, item.stage, item.iteration, item.attempt, item.retries, item.phase,
-        item.candidate.as_deref().unwrap_or_default(), item.pin, item.policy_pin);
-    Some(Stop { line: WaitLine { reason, decider, options: options.iter().map(|o| o.to_string()).collect() }, key, commit })
+    let place = format!("{}:{}:{}:{}:{}:{:?}", item.run, item.stage, item.iteration, item.attempt, item.retries, item.phase);
+    let key = format!("{place}:{}:{}:{}", item.candidate.as_deref().unwrap_or_default(), item.pin, item.policy_pin);
+    Some(Stop { line: WaitLine { reason, decider, options: options.iter().map(|o| o.to_string()).collect() }, key, place, commit })
 }
 
 #[cfg(test)]

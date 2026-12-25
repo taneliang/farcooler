@@ -82,6 +82,14 @@ impl Runtime {
         rustix::fs::flock(&writer, rustix::fs::FlockOperation::NonBlockingLockExclusive)
             .map_err(|_| Error::Refused("workflow service already owned"))?;
         store.workflow_upgrade_sol_62()?;
+        // Before anything reads a card: a button drawn from an earlier release's question would be refused (ov-2171).
+        for workspace in store.workflow_workspaces()? {
+            match store.workflow_ask_waiting_again(&workspace) {
+                Ok(0) => {}
+                Ok(asked) => tracing::info!(%workspace, asked, "asked waiting runs' questions again"),
+                Err(error) => tracing::warn!(%error, %workspace, "could not ask waiting runs' questions again"),
+            }
+        }
         let (send,inbox) = mpsc::channel(32);
         let size = machine_limits::this_machine(&root);
         Ok(Self { exec:Exec { yielding:crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root,store,service_mode:true,resource:String::new(),base:"0".repeat(40),coding:None,launched:None, clock: crate::clock::system(), runner_interrupted:Default::default(),host:None,seeding:Default::default(),tree_locks:Default::default(),finished_trees:Default::default(),

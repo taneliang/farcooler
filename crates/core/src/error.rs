@@ -442,6 +442,7 @@ const SENTENCES: &[(&str, &str)] = &[
     // An answer to a run waiting on a person, which runs the engine's action or does nothing (ov-2171).
     ("gate_newer_commit", "There's a newer commit than the one you answered, so nothing was done. Look at the new one, then answer again."),
     ("gate_branch_moved", "The ticket's branch has a newer commit than the one this run waits with, so nothing was done. Send it back to have the new one checked."),
+    ("gate_branch_ahead", "The ticket's branch has a newer commit than the one this run waits with, so nothing was done. Reply to say what to do with the newer one."),
     ("gate_moved_on", "This run has moved on since you read it, so nothing was done."),
     ("gate_not_yours", "This run waits on someone else's answer, so nothing was done."),
     ("gate_ends_run", "Only the owner, a Maintainer or this workspace's lead can end or restart a run, so nothing was done."),

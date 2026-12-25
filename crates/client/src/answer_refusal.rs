@@ -23,7 +23,7 @@ pub struct Failure {
 }
 
 /// Why an answer to a run waiting on a person did nothing (the runner's `wait_answer`, ov-2171).
-const GATE: [&str; 7] = ["gate_newer_commit", "gate_branch_moved", "gate_moved_on", "gate_not_yours", "gate_ends_run", "gate_no_commit", "gate_refused"];
+const GATE: [&str; 8] = ["gate_newer_commit", "gate_branch_moved", "gate_branch_ahead", "gate_moved_on", "gate_not_yours", "gate_ends_run", "gate_no_commit", "gate_refused"];
 
 /// The sentences for `GATE` by the runner's word, for an app that holds its words rather than asking for each.
 pub fn gate_sentences() -> serde_json::Value {

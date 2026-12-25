@@ -67,7 +67,7 @@ impl Rpc {
                 Bound::NoCode => return Err(conflict("gate_no_commit")),
             }
             if matches!(answer.option, wait_line::ACCEPT | wait_line::APPROVE) && let Some(commit) = &stop.commit {
-                still_at(run, commit).await?;
+                still_at(run, commit, &stop).await?;
             }
             let principal = admission.principal();
             // Who they are is what the daemon reads of the caller, on their note as on the engine's receipt.
@@ -124,12 +124,14 @@ fn not_a_person(error: DomainError) -> DomainError {
 }
 
 /// Refuse a yes to `commit` once the run's own branch has moved past it, as the review itself offers no Approve then:
-/// what lands is `commit`, without the newer work. A tree that is gone has nothing newer in it.
-async fn still_at(run: &Item, commit: &str) -> Result<()> {
+/// what lands is `commit`, without the newer work. A tree that is gone has nothing newer in it. The refusal names what the
+/// card offers: Send back at a review, a reply at an approval, which the engine can't send back from a landing step.
+async fn still_at(run: &Item, commit: &str, stop: &Stop) -> Result<()> {
     let Some(tree) = run.tree.as_ref().map(|t| std::path::Path::new(&t.path)).filter(|path| path.exists()) else { return Ok(()) };
     let head = crate::git::git(tree, &["rev-parse", "HEAD"]).await?;
     if !head.ok { return Err(conflict("gate_refused")); }
-    if head.stdout.trim().eq_ignore_ascii_case(commit) { Ok(()) } else { Err(conflict("gate_branch_moved")) }
+    if head.stdout.trim().eq_ignore_ascii_case(commit) { return Ok(()); }
+    Err(conflict(if stop.line.options.iter().any(|o| o == wait_line::SEND_BACK) { "gate_branch_moved" } else { "gate_branch_ahead" }))
 }
 
 /// The run `key`'s card waits with: its own, or the one it follows (ov-970).
@@ -167,8 +169,10 @@ fn action(option: &str, mutation: Mutation, item: &str, run: &Item, said: Option
 
 /// What this person has replied on the card since the run stopped here, if anything: why they decide as they do.
 fn replies(notes: &[TaskNote], stop: &Stop, person: Actor) -> Option<String> {
-    let asked = notes.iter().rposition(|n| wait_line::stop_of(n) == Some(stop.key.as_str()))?;
-    let said = notes[asked + 1..].iter().filter(|n| n.kind == NoteKind::Answer && n.actor == person)
+    // From the first time it was asked: the same stop is asked again after somebody else's question or an upgrade.
+    // A bare option is a press an earlier release kept as a note, not a reason.
+    let asked = notes.iter().position(|n| stop.was_asked_by(n))?;
+    let said = notes[asked + 1..].iter().filter(|n| n.kind == NoteKind::Answer && n.actor == person && Answer::read(&n.body).is_none())
         .map(|n| n.body.trim()).collect::<Vec<_>>().join("\n\n");
     let said: String = said.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
     let mut end = said.len().min(REASON_BYTES);

@@ -48,7 +48,7 @@ fn a_stops_button_names_the_commit_and_the_stop_and_nothing_else_reads_as_one() 
     let commit = "0123456789abcdef0123456789abcdef01234567";
     let extra = json!({ "decider": "owner", "options": [ACCEPT, SEND_BACK], "stop": "run:3", "commit": commit });
     let asked = store.add_note(card.id, NoteKind::Question, Actor::Runner, "The run waits.", extra.clone()).unwrap();
-    let stop = |key: &str, commit: Option<&str>| Stop { line: of_note(&asked).unwrap(), key: key.into(), commit: commit.map(Into::into) };
+    let stop = |key: &str, commit: Option<&str>| Stop { line: of_note(&asked).unwrap(), key: key.into(), place: key.into(), commit: commit.map(Into::into) };
     let said = offered(&asked);
     assert_eq!(said.iter().map(|(_, title)| title.as_str()).collect::<Vec<_>>(), [ACCEPT, SEND_BACK]);
     let accept = Answer::read(&said[0].0).unwrap();

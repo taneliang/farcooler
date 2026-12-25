@@ -65,6 +65,51 @@ impl Stopped {
         b
     }
     async fn at_approval(principal: &str) -> Self { Self::new(Definition::tracker(principal)).await }
+    /// A run built on `FIRST` and reviewed, whose landing waits for the owner's approval.
+    async fn at_landing_approval() -> Self {
+        let mut definition = Definition::coding();
+        definition.stages[4].progression = farcooler_workflow::Progression::AwaitApproval { principal: "owner".into() };
+        let b = Self::new(definition).await;
+        while b.item().phase != Phase::WaitingApproval { b.passes(FIRST); }
+        b
+    }
+    /// The runner stops and starts again on the same board.
+    fn restart(self) -> Self {
+        let Self { _dir, svc, repo, workspace, card, runtime, steps } = self;
+        drop(runtime);
+        let runtime = Runtime::open_service(&svc.root_dir().join("workflow"), svc.store.clone()).unwrap();
+        Self { _dir, svc, repo, workspace, card, runtime, steps }
+    }
+    /// Make the card's question the one a release before ov-2171 wrote: the shorter key, and no commit.
+    fn asked_by_an_earlier_release(&self) {
+        let asked = self.notes(NoteKind::Question).pop().unwrap();
+        let item = self.item();
+        let mut extra = asked.extra.clone();
+        extra["stop"] = format!("{}:{}:{}:{}:{}:{:?}", item.run, item.stage, item.iteration, item.attempt, item.retries, item.phase).into();
+        extra.as_object_mut().unwrap().remove("commit");
+        let db = rusqlite::Connection::open(self.svc.root_dir().join("farcooler.db")).unwrap();
+        // Notes are append-only, and this one was written before the test began.
+        let guards: Vec<(String, String)> = db.prepare("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name='task_notes'").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|row| row.unwrap()).collect();
+        for (name, _) in &guards { db.execute_batch(&format!("DROP TRIGGER {name}")).unwrap(); }
+        assert_eq!(db.execute("UPDATE task_notes SET extra=?2 WHERE id=?1", rusqlite::params![asked.id.as_bytes().as_slice(), extra.to_string()]).unwrap(), 1);
+        for (_, sql) in &guards { db.execute_batch(sql).unwrap(); }
+    }
+    /// Give the run `commit` to decide about and a tree whose branch is past it.
+    fn branch_moved_past(&self, commit: &str) {
+        let tree = self.svc.root_dir().join("moved-tree");
+        std::fs::create_dir(&tree).unwrap();
+        for args in [&["init", "--quiet"][..], &["-c", "user.name=T", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+            "commit", "--quiet", "--allow-empty", "-m", "newer"][..]] {
+            assert!(std::process::Command::new("git").current_dir(&tree).args(args).status().unwrap().success());
+        }
+        let mut state = self.state();
+        let item = state.items.get_mut(&self.card.key).unwrap();
+        item.candidate = Some(commit.into());
+        item.tree = Some(farcooler_workflow::RunTree { name: "t".into(), branch: "t".into(), path: tree.to_str().unwrap().into(), base: SECOND.into(), adopted: false });
+        self.svc.store.workflow_state_for_tests(&state).unwrap();
+        self.svc.store.workflow_ask_waiting_again(&self.workspace.to_string()).unwrap();
+    }
 
     fn state(&self) -> State { self.svc.store.workflow_state(&self.workspace.to_string()).unwrap().unwrap() }
     fn item(&self) -> farcooler_workflow::Item { self.state().items[&self.card.key].clone() }
@@ -206,12 +251,13 @@ async fn every_option_of_a_wait_line_runs_its_action() {
         ("review", "Accept", "Review"), ("review", "Send back", "Review"),
         ("failed", "Retry", "Retry"), ("failed", "Send back", "SendBack"), ("failed", "Decline", "Cancel"),
         ("limit", "Re-scope", "Rescope"), ("limit", "Split", "Rescope"), ("limit", "Decline", "Cancel"),
+        ("landing", "Approve", "Approve"), ("landing", "Decline", "Cancel"),
         ("approval", "Approve", "Approve"), ("approval", "Decline", "Cancel"),
         ("uncertain", "Resolve", "Resolve"), ("uncertain", "Cancel", "Cancel"),
     ] {
         let mut b = match stop {
             "review" => Stopped::at_review("owner").await, "failed" => Stopped::failed().await, "limit" => Stopped::at_its_limit(Some("- Say what changed.")).await,
-            "approval" => Stopped::at_approval("owner").await, _ => Stopped::uncertain().await,
+            "approval" => Stopped::at_approval("owner").await, "landing" => Stopped::at_landing_approval().await, _ => Stopped::uncertain().await,
         };
         let (at, owner, before, words) = (format!("{option} at {stop}"), b.owner(), b.item(), b.button(option));
         if stop == "uncertain" && option == "Resolve" {
@@ -356,4 +402,70 @@ async fn a_button_drawn_under_another_workflow_is_for_another_stop() {
     let mut repoliced = item;
     repoliced.policy_pin = Definition::coding().pin();
     assert_eq!(bound(&repoliced), wait_line::Bound::MovedOn);
+}
+
+/// A run already waiting when the runner is upgraded: its question has the older release's key and no commit, so its
+/// buttons would name a stop this release doesn't know. Starting asks again, once, and the person's replies still count.
+#[tokio::test]
+async fn a_stop_an_earlier_release_asked_about_is_answered_after_the_upgrade() {
+    for (stop, option) in [("review", "Accept"), ("review", "Send back"), ("failed", "Retry"), ("landing", "Approve")] {
+        let mut b = match stop { "review" => Stopped::at_review("owner").await, "failed" => Stopped::failed().await, _ => Stopped::at_landing_approval().await };
+        b.asked_by_an_earlier_release();
+        let owner = b.owner();
+        b.answer(&owner, "Name the file.").await.unwrap();
+        // The older release took a bare option as a note, and did nothing with it: the owner's own cards (ov-2144).
+        b.svc.store.add_note(b.card.id, NoteKind::Answer, Actor::User, option, serde_json::json!({})).unwrap();
+        let b = b.restart();
+        assert_eq!(b.notes(NoteKind::Question).len(), 2, "{stop}: asked again");
+        assert!(b.listed());
+        let mut b = b.restart();
+        assert_eq!(b.notes(NoteKind::Question).len(), 2, "{stop}: once");
+        let (owner, before, words) = (b.owner(), b.item(), b.button(option));
+        b.answer(&owner, &words).await.unwrap_or_else(|why| panic!("{option} at {stop}: {why}"));
+        let after = b.item();
+        assert_ne!((&after.run, &after.phase, after.stage), (&before.run, &before.phase, before.stage), "{option} at {stop}");
+        if option == "Send back" {
+            let sent = b.runtime.events(&b.workspace.to_string()).unwrap().into_iter().find(|e| e.source == "wire:owner").unwrap();
+            assert_eq!(serde_json::to_value(&sent.command).unwrap()["Review"]["reason"], "Name the file.", "the reply is why, not the old press");
+        }
+    }
+}
+
+/// A start asks only what an earlier release did: a question somebody else has open on the card stays the one it shows.
+#[tokio::test]
+async fn a_start_leaves_a_stop_it_knows_as_it_was_asked() {
+    let b = Stopped::at_review("owner").await;
+    b.svc.store.add_note(b.card.id, NoteKind::Question, Actor::Manager, "OK to rename the helper?", serde_json::json!({ "options": ["Yes", "No"] })).unwrap();
+    let b = b.restart();
+    let asked = b.notes(NoteKind::Question);
+    assert_eq!((asked.len(), asked[1].actor), (2, Actor::Manager));
+}
+
+/// The engine asks its stop again after somebody else's question. What the person said before that is still why.
+#[tokio::test]
+async fn a_reply_from_before_the_stop_was_asked_again_is_still_the_reason() {
+    let mut b = Stopped::at_review("owner").await;
+    let owner = b.owner();
+    b.answer(&owner, "Name the file.").await.unwrap();
+    b.svc.store.add_note(b.card.id, NoteKind::Question, Actor::Manager, "OK to rename the helper?", serde_json::json!({ "options": ["Yes", "No"] })).unwrap();
+    // Any command the board takes asks what still waits.
+    b.apply(Grant::Controller, Command::Enqueue { item: "another".into(), policy_pin: "policy".into(), resource: "other".into(),
+        dependencies: Default::default(), initial_candidate: Some("candidate".into()), definition: Definition::tracker("owner") });
+    assert_eq!(b.notes(NoteKind::Question).len(), 3);
+    let back = b.button("Send back");
+    b.answer(&owner, &back).await.unwrap();
+    assert!(serde_json::to_string(&b.item()).unwrap().contains("Name the file."), "{:?}", b.item());
+}
+
+/// A yes the branch has moved past is refused in words the card can act on: Send back at a review, a reply at an approval.
+#[tokio::test]
+async fn an_approval_the_branch_moved_past_names_an_answer_its_card_has() {
+    for (mut b, why, back) in [(Stopped::at_review("owner").await, "gate_branch_moved", true), (Stopped::at_landing_approval().await, "gate_branch_ahead", false)] {
+        b.branch_moved_past(FIRST);
+        let asked = b.notes(NoteKind::Question).pop().unwrap();
+        assert_eq!(wait_line::offered(&asked).iter().any(|(_, title)| title == "Send back"), back);
+        let (owner, yes) = (b.owner(), b.button(if back { "Accept" } else { "Approve" }));
+        b.does_nothing(&owner, &yes, Some(why), why).await;
+        assert_eq!(farcooler_core::error::sentence(why).unwrap().contains("Send it back"), back);
+    }
 }
