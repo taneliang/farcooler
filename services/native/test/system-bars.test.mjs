@@ -213,6 +213,12 @@ test('our own rail says each tab\'s name, how many wait, and which is chosen', (
   assert.deepEqual(props.children.map(({ props }) => [props.accessibilityRole, props.accessibilityLabel, props.accessibilityState.selected]), [
     ['tab', 'Home', false], ['tab', 'Needs you, 3', false], ['tab', 'Board', true], ['tab', 'Landings', false],
   ])
+  // A name of one word stays whole on one line, and the long one doesn't grow past the rail.
+  const rail = AppNav({ items: [{ id: 'orchestrator', icon: 'orchestrator', label: plain.orchestrator }, ...items], current: 'Board', nav: 'rail', label: plain.tabBar, onGo() {} })
+  const names = rail.props.children.map(({ props }) => props.children[1].props)
+  assert.deepEqual(names.map(name => [name.children, name.numberOfLines, !!name.adjustsFontSizeToFit, name.maxFontSizeMultiplier]), [
+    ['Orchestrator', 1, true, 1], ['Home', 1, true, 1.3], ['Needs you', 2, false, 1.3], ['Board', 1, true, 1.3], ['Landings', 1, true, 1.3],
+  ])
 })
 
 test('where the app is, by the navigator\'s own state', () => {

@@ -31,6 +31,8 @@ The Board still cuts a title after two lines, since its rows are all one height.
 - **Plan had no screen in the app**, so I added a small one that only shows it. ov-2074 is to replace it.
 - **Home shows three questions**, then "Show all" opens Needs you.
 - **The runner's row shows its whole status**, however many lines it takes, since what to do next comes at its end. So do the other rows that lead to a page. Questions, agents and the Plan's rows still end after two lines.
+- **Every row's words start on one edge**, on Home and the Plan, whether it has a status dot, an icon or neither. What is at a Plan row's end is on its title's baseline.
+- **"Orchestrator" doesn't grow under its icon** where the bar or rail is ours. The rail is 72 px, and a larger name broke in the middle of the word. The other names there still grow.
 - **The haptic comes with the press**, not when the runner has the answer. The question leaves the screen at once, so a later one would belong to nothing.
 - **Swiping back still follows your finger** with Reduce Motion on, and the system's spinners still turn, as in the systems' own apps.
 - **On the web only one thing changes**: with Reduce Motion on, its spinner stands still and fades. On a phone's browser, the orchestrator's tab is still called Home there.
@@ -39,7 +41,7 @@ The Board still cuts a title after two lines, since its rows are all one height.
 
 | Check | Result |
 |---|---|
-| Every screen, new `every-screen.mjs`: both looks, light and dark, usual and largest text | 128 views pass: nothing cut without an ellipsis, nothing past the side, and no ellipsis in Home's rows that lead to a page |
+| Every screen, new `every-screen.mjs`: both looks, light and dark, usual and largest text | 160 views pass, with Home and the Plan also on a phone's side and at 1280: nothing cut without an ellipsis, nothing past the side, no ellipsis in Home's rows that lead to a page, no tab's name broken, one edge for rows' words, and row ends on their titles' baselines |
 | The runner's row at 390, 768, 1024 and 1280, both looks, light and dark | Its whole status shows |
 | Reduce Transparency | The app draws no blur or glass of its own, and a test keeps it so. Only the system's bars are see-through, and the system makes those solid |
 | The app's tests | 435 pass, 6 skipped |
@@ -58,7 +60,7 @@ The Board still cuts a title after two lines, since its rows are all one height.
 
 1. **The haptics**: that both apps build with them, and how an answer and a refusal feel.
 2. **Largest text on an iPhone**, now that the text styles' own curves are in. ov-2086 takes the Simulator's pictures.
-3. "Orchestrator" under its icon on a narrow Android phone. It fits here with little to spare.
+3. "Orchestrator" under its icon on a narrow Android phone. It fits here with little to spare. In our own rail it shrinks to fit if the phone's font is wider; in the system's bar that is the system's to do.
 4. Reduce Motion: the cross-fade on iOS, and no animation on Android.
 5. Reduce Transparency: the header and tab bar turning solid over a scrolled list.
 6. VoiceOver and TalkBack reading Home's rows.

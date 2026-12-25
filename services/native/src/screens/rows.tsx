@@ -14,8 +14,15 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { LINE_MARK, LineGlyph } from './needs-kit'
 
-/// An icon's width before a row's words.
+/// An icon's width before a row's words, and how far it grows with the text.
 const ICON = 24
+const GROWS = 1.3
+/// It is centred where a status dot would be, and stands out of that evenly, so every row's words start on one edge.
+/// The box is as wide as the icon: Android cuts off what is past an icon's own.
+const iconBox = (fontScale: number): { width: number; marginHorizontal: number } => {
+  const width = Math.ceil(ICON * Math.min(GROWS, Math.max(1, fontScale)))
+  return { width, marginHorizontal: (LINE_MARK - width) / 2 }
+}
 
 export function Head({ title, note }: { title: string; note?: string | number }): ReactNode {
   const s = headOf(useTheme())
@@ -35,7 +42,7 @@ export interface RowProps {
   warns?: string
   /// Its words are all shown, however many lines they take. Otherwise its title and `sub` end after two.
   whole?: boolean
-  /// What is before the words: a status dot, or an icon.
+  /// What is before the words: a status dot, or an icon. With neither, the words still start where the other rows' do.
   glyph?: { status: string; progress?: number }
   icon?: IconName
   /// At the row's end: words, or an age that moves with the time.
@@ -54,36 +61,39 @@ export function Row({ id, title, sub, warns, whole, glyph, icon, end, since, ope
   const large = useLarge()
   const most = large || whole ? undefined : 2
   const { fontScale } = useWindowDimensions()
+  const tall = !!(sub || warns || large)
   const ends = end !== undefined ? <Text style={[t.type.meta, styles.end, !large && styles.beside, { color: t.textMuted }]}>{end}</Text> : !!since && <Since at={since} />
   const parts = (
     <>
-      {glyph && <LineGlyph {...glyph} />}
-      {!glyph && icon && <View style={[styles.icon, large && { height: t.type.body.lineHeight * fontScale }]}><Icon of={icon} like={t.type.body} color={t.textMuted} maxFontSizeMultiplier={1.3} /></View>}
-      <View style={styles.words}>
-        <Text style={[t.type.body, { color: t.text }]} numberOfLines={most}>{title}</Text>
-        {!!sub && <Text style={[t.type.detail, { color: t.textMuted }]} numberOfLines={most}>{sub}</Text>}
-        {!!warns && <Text style={[t.type.detail, { color: t.text }]}>{warns}</Text>}
-        {large && ends}
+      {glyph ? <LineGlyph {...glyph} /> : !icon && <View style={styles.none} />}
+      {!glyph && icon && <View style={[styles.icon, iconBox(fontScale), large && { height: t.type.body.lineHeight * fontScale }]}><Icon of={icon} like={t.type.body} color={t.textMuted} maxFontSizeMultiplier={GROWS} /></View>}
+      <View style={[styles.told, tall && styles.level]}>
+        <View style={styles.words}>
+          <Text style={[t.type.body, { color: t.text }]} numberOfLines={most}>{title}</Text>
+          {!!sub && <Text style={[t.type.detail, { color: t.textMuted }]} numberOfLines={most}>{sub}</Text>}
+          {!!warns && <Text style={[t.type.detail, { color: t.text }]}>{warns}</Text>}
+          {large && ends}
+        </View>
+        {!large && ends}
       </View>
-      {!large && ends}
       {/* Material's rows have none. */}
       {opens && !t.ripple && <View style={styles.chevron}><Icon of="chevron-right" like={t.type.detail} color={t.textFaint} maxFontSizeMultiplier={1.3} /></View>}
     </>
   )
-  const line = [styles.line, { minHeight: t.list.row }, !!(sub || warns || large) && styles.top]
+  const line = [styles.line, { minHeight: t.list.row }, tall && styles.top]
   return (
     <View style={partOf(t, first, last)}>
       {onPress ? (
         <Pressable testID={id} onPress={onPress} accessibilityRole="button" android_ripple={t.ripple ? { color: t.ripple } : undefined}
           style={({ pressed }) => [line, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>{parts}</Pressable>
       ) : <View testID={id} accessible style={line}>{parts}</View>}
-      <Under last={last} mark={glyph ? LINE_MARK : icon ? ICON : 0} />
+      <Under last={last} />
     </View>
   )
 }
 
-function Under({ last, mark }: { last: boolean; mark: number }): ReactNode {
-  const style = lineUnder(useTheme(), last, mark)
+function Under({ last }: { last: boolean }): ReactNode {
+  const style = lineUnder(useTheme(), last, LINE_MARK)
   return style && <View style={style} />
 }
 
@@ -102,7 +112,11 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'], paddingVertical: space['2'] },
   // A mark is level with the title, and not between it and the words under it.
   top: { alignItems: 'flex-start' },
-  icon: { width: ICON, alignItems: 'center', justifyContent: 'center' },
+  none: { width: LINE_MARK },
+  icon: { alignItems: 'center', justifyContent: 'center' },
+  // The words, and what is at the row's end: smaller, so it goes on the title's first baseline where the row has more under it.
+  told: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space['3'] },
+  level: { alignItems: 'baseline' },
   words: { flex: 1 },
   chevron: { alignSelf: 'center' },
   end: { fontVariant: ['tabular-nums'] },

@@ -7,7 +7,7 @@
 /// over its name at the foot and on the rail, with its count at the icon's
 /// corner, and beside its name in the sidebar.
 
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -18,6 +18,12 @@ import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 
 export interface NavItem { id: string; icon: TabName; label: string; count?: number }
+
+/// A name under its icon. One of two words takes two lines, and one of a single word stays on one, whole: a long one, as
+/// "Orchestrator", has the rail's width at the usual size, so it doesn't grow, and gives way where a phone's font is wider.
+const LONG = 9
+const under = (label: string): Pick<ComponentProps<typeof Text>, 'numberOfLines' | 'adjustsFontSizeToFit' | 'maxFontSizeMultiplier'> =>
+  label.includes(' ') ? { numberOfLines: 2, maxFontSizeMultiplier: 1.3 } : { numberOfLines: 1, adjustsFontSizeToFit: true, maxFontSizeMultiplier: label.length > LONG ? 1 : 1.3 }
 
 export function AppNav({ items, current, nav, label, onGo }: {
   items: readonly NavItem[]
@@ -44,7 +50,7 @@ export function AppNav({ items, current, nav, label, onGo }: {
             accessibilityLabel={item.count ? `${item.label}, ${item.count}` : item.label}
             style={({ pressed }) => [foot ? styles.tab : full ? styles.row : styles.item, { borderRadius: t.radius.control }, (on || pressed) && { backgroundColor: t.bgSelected }]}>
             {full ? icon : <View>{icon}{count}</View>}
-            <Text numberOfLines={full ? 1 : 2} maxFontSizeMultiplier={1.3} style={[full ? [t.type.detail, styles.rowLabel] : [t.type.small, styles.label], { color: on ? t.text : t.textMuted }]}>{item.label}</Text>
+            <Text {...(full ? { numberOfLines: 1, maxFontSizeMultiplier: 1.3 } : under(item.label))} style={[full ? [t.type.detail, styles.rowLabel] : [t.type.small, styles.label], { color: on ? t.text : t.textMuted }]}>{item.label}</Text>
             {full && count}
           </Pressable>
         )
@@ -59,7 +65,7 @@ const styles = StyleSheet.create({
   tab: { flex: 1, minHeight: 48, marginVertical: 4, alignItems: 'center', justifyContent: 'center' },
   item: { minHeight: 52, marginHorizontal: 2, alignItems: 'center', justifyContent: 'center' },
   row: { minHeight: 44, marginHorizontal: 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // One weight, lit or not: bold, "Needs you" filled the rail's 64 px edge to edge. Larger text wraps.
+  // One weight, lit or not: bold, "Needs you" filled the rail's 64 px edge to edge.
   label: { textAlign: 'center' },
   // What an icon over a name goes by: 24 px, as each system's own tab bar has it.
   over: { fontSize: 20 },

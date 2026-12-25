@@ -7,7 +7,9 @@
 //
 // It fails where a screen is wider than the page, where words are cut that
 // nothing says may be, where a row of Home's that leads to a page ends in an
-// ellipsis, or where something throws. What a phone's own bars do with large
+// ellipsis, where a tab's name breaks inside a word, where the words of Home's or
+// the Plan's rows start on more than one edge, where what is at the end of a Plan's
+// row is off its title's baseline, or where something throws. What a phone's own bars do with large
 // text, and its fields, only a phone can show.
 //
 //   node scripts/every-screen.mjs EXPORT_DIR --out DIR [--look android] [--text largest] [--only REGEX]
@@ -50,6 +52,8 @@ const SCREENS = {
   'ticket-start': { at: 'ticket/t-1949', has: 'ticket-tab-activity' },
   'ticket-menu': { at: 'ticket/t-1951', has: 'ticket-tab-activity', press: page => page.getByRole('button', { name: /^More/ }).first().tap({ timeout: 5000 }) },
   orchestrator: { at: 'needs', press: page => page.getByTestId('nav-orchestrator').tap() },
+  // A phone on its side, and a computer's width: our own rail, and the sidebar.
+  ...Object.fromEntries(['home', 'plan'].flatMap(at => [['side', [667, 375]], ['wide', [1280, 800]]].map(([name, size]) => [`${at}-${name}`, { at, has: `${at}-list`, size }]))),
   runner: { at: 'runner' }, account: { at: 'account' }, device: { at: 'home', has: 'home-list', press: page => page.getByTestId('home-Device').tap() },
 }
 
@@ -79,7 +83,23 @@ const faults = page => page.evaluate(() => {
   }).map(n => `cut: ${name(n)}`)
   // What Home says of the runner ends with what to do next, so an ellipsis there is a fault too.
   const short = shown.filter(n => !n.childElementCount && n.closest('[data-testid^="home-"]:not([data-testid="home-list"], [data-testid^="home-need-"], [data-testid^="home-agent-"])') && (n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 2) && ellipsis(n)).map(n => `cut short: ${name(n)}`)
-  return [...new Set([...past, ...cut, ...short])].slice(0, 8)
+  const range = document.createRange()
+  const broken = shown.filter(n => !n.childElementCount && n.closest('[data-testid^="nav-"]')).flatMap(n => [...n.textContent.matchAll(/\S+/g)].filter(word => {
+    range.setStart(n.firstChild, word.index); range.setEnd(n.firstChild, word.index + word[0].length)
+    return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size > 1 || n.scrollWidth > n.clientWidth
+  }).map(word => `a name that doesn't fit: ${word[0]}`))
+  // Each row's title is its first words, and what is at its end is on the title's first line, past it.
+  const rows = shown.filter(n => /^(home-|plan-row-)/.test(n.dataset.testid ?? '') && n.dataset.testid !== 'home-list')
+    .map(row => ({ row, words: [...row.querySelectorAll('[dir="auto"]:not([aria-hidden="true"])')].filter(n => !n.parentElement.closest('[dir="auto"]')) }))
+  const edges = new Set(rows.map(({ words }) => Math.round(words[0].getBoundingClientRect().left)))
+  const uneven = edges.size > 1 ? [`rows' words start at ${[...edges].join(' and ')}`] : []
+  const baseline = n => { const mark = document.createElement('span'); mark.style.cssText = 'display:inline-block;width:0;height:0'; n.prepend(mark); const { bottom } = mark.getBoundingClientRect(); mark.remove(); return bottom }
+  const off = rows.filter(({ row }) => row.dataset.testid.startsWith('plan-row-')).flatMap(({ row, words }) => {
+    const end = words.find(n => n.getBoundingClientRect().left >= words[0].getBoundingClientRect().right)
+    const by = end ? baseline(end) - baseline(words[0]) : 0
+    return Math.abs(by) > 0.6 ? [`${by.toFixed(1)} px off its title's baseline: ${name(row)}`] : []
+  })
+  return [...new Set([...past, ...cut, ...short, ...broken, ...uneven, ...off])].slice(0, 8)
 })
 /// The page's own list or scroll view, to its end.
 const toEnd = page => page.evaluate(() => {
@@ -89,8 +109,8 @@ const toEnd = page => page.evaluate(() => {
 })
 
 async function screens(colorScheme) {
-  const [width, height] = look === 'android' ? [360, 800] : [390, 844]
-  for (const [name, { at, has, press }] of Object.entries(SCREENS)) {
+  const phone = look === 'android' ? [360, 800] : [390, 844]
+  for (const [name, { at, has, press, size: [width, height] = phone }] of Object.entries(SCREENS)) {
     if (!only.test(name)) continue
     const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
     try {
