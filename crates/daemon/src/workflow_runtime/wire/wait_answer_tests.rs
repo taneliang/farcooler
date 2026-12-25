@@ -151,8 +151,7 @@ impl Stopped {
     /// Whether Needs you lists the card.
     fn listed(&self) -> bool {
         let card = self.svc.store.get_task(self.card.id).unwrap();
-        let notes: Vec<_> = self.svc.store.notes_for(card.id, None).unwrap().into_iter()
-            .filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer)).collect();
+        let notes = self.svc.store.questions_and_answers(card.id).unwrap();
         card.status == TaskStatus::NeedsDecision && wait_line::waiting_question(card.status_since, &notes).is_some()
     }
     /// `words` answered on the card, handed to the engine as often as they get that far. `Err` is the refusal's word.
@@ -468,4 +467,22 @@ async fn an_approval_the_branch_moved_past_names_an_answer_its_card_has() {
         b.does_nothing(&owner, &yes, Some(why), why).await;
         assert_eq!(farcooler_core::error::sentence(why).unwrap().contains("Send it back"), back);
     }
+}
+
+/// What a person says to a stop, and the option the engine takes, are kept as said to that stop, so neither settles a
+/// question of the ticket's own (`wait_line::waiting_question`). An answer to somebody else's question isn't.
+#[tokio::test]
+async fn an_answer_says_which_stop_it_was_given_to() {
+    let mut b = Stopped::at_review("owner").await;
+    let owner = b.owner();
+    let stop = b.notes(NoteKind::Question).pop().unwrap().extra["stop"].clone();
+    assert!(stop.is_string());
+    b.answer(&owner, "Name the file.").await.unwrap();
+    b.svc.store.add_note(b.card.id, NoteKind::Question, Actor::Manager, "OK to rename the helper?", serde_json::json!({ "options": ["Yes", "No"] })).unwrap();
+    b.answer(&owner, "Yes").await.unwrap();
+    assert!(b.listed(), "the gate still waits");
+    let accept = wait_line::offered(&b.notes(NoteKind::Question)[0])[0].0.clone();
+    b.answer(&owner, &accept).await.unwrap();
+    let said: Vec<_> = b.notes(NoteKind::Answer).into_iter().map(|n| (n.body, n.extra.get("stop").cloned())).collect();
+    assert_eq!(said, [("Name the file.".to_string(), Some(stop.clone())), ("Yes".into(), None), ("Accept".into(), Some(stop))]);
 }

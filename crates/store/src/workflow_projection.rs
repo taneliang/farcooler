@@ -139,7 +139,10 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
         // A run that stops for a person says why, who decides and between what (ov-1977), before its card arrives.
         // A run that goes from one such stop to the next asks again and moves nothing: still news, because the
         // answer to the last question took the card off Needs you (ov-2039).
-        let asked = status == TaskStatus::NeedsDecision && !ticket && ask(tx, &task, lead.unwrap_or(item))?;
+        // A ticket at rest has no run to ask for, though its line was the run's a step ago.
+        let at_rest = item.definition.is_ticket() && lead.is_none();
+        let asked = status == TaskStatus::NeedsDecision
+            && if at_rest { let_go.contains(name.as_str()) } else { ask(tx, &task, lead.unwrap_or(item))? };
         if (differs || asked) && let Ok(id) = uuid::Uuid::from_slice(&task) {
             told.push(BoardMove { task: id, from: have.as_deref().and_then(TaskStatus::parse), to: status, asked });
         }
@@ -160,8 +163,10 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
 /// Whether it wrote one.
 fn ask(tx: &Transaction<'_>, task: &[u8], item: &Item) -> Result<bool> {
     let Some(crate::wait_line::Stop { line, key: stop, commit, .. }) = crate::wait_line::of_run(item) else { return Ok(false) };
-    let asked: Option<Option<String>> = tx.query_row("SELECT json_extract(extra,'$.stop') FROM task_notes WHERE task_id=?1 AND kind=?2
-        ORDER BY at DESC, rowid DESC LIMIT 1", params![task, NoteKind::Question.as_str()], |r| r.get(0)).optional()?;
+    // Its own latest, by actor: another's question with this `stop` in it is not the engine asking.
+    let asked: Option<Option<String>> = tx.query_row("SELECT CASE WHEN actor=?3 THEN json_extract(extra,'$.stop') END FROM task_notes
+        WHERE task_id=?1 AND kind=?2 ORDER BY at DESC, rowid DESC LIMIT 1",
+        params![task, NoteKind::Question.as_str(), Actor::Runner.to_string()], |r| r.get(0)).optional()?;
     if asked.flatten().as_deref() == Some(stop.as_str()) { return Ok(false); }
     let id = uuid::Uuid::from_slice(task).map_err(|e| WorkflowError::Board(e.to_string()))?;
     let mut extra = serde_json::json!({ "decider": line.decider, "options": line.options, "stop": stop });
@@ -216,8 +221,8 @@ pub(crate) fn start_load_event(tx: &Transaction<'_>, input: &farcooler_workflow:
 }
 /// Called with the workspace after every accepted workflow command (ov-1040).
 pub type CommitListener = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
-/// A card the engine moved, or asked a new question on where it was (`asked`): what the board must tell its
-/// open clients.
+/// A card the engine moved, or whose question it changed where it was (`asked`): a new stop's, or none any more
+/// because the run that asked let the ticket go. What the board must tell its open clients.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoardMove { pub task: uuid::Uuid, pub from: Option<TaskStatus>, pub to: TaskStatus, pub asked: bool }
 /// A card to move: its id, where the run puts it, and what the board has now.

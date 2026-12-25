@@ -54,7 +54,7 @@ use std::sync::Arc;
 
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::{self as pb, Request, request, result};
-use farcooler_store::models::{NoteKind, TaskStatus};
+use farcooler_store::models::TaskStatus;
 
 use crate::service::Service;
 use crate::watch::Watcher;
@@ -316,8 +316,7 @@ pub(crate) async fn thread_reply(
     if task.status != TaskStatus::NeedsDecision {
         return Err(refuse("thread_link"));
     }
-    let notes: Vec<_> =
-        svc.store.notes_for(task.id, None)?.into_iter().filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer)).collect();
+    let notes = svc.store.questions_and_answers(task.id)?;
     // `Some(None)` is a card waiting on no question; `None` is one already answered.
     let Some(waiting) = crate::needs_you::waiting_question(task.status_since, &notes) else { return Err(refuse("already_answered")) };
     let note = waiting.ok_or(refuse("thread_link"))?;
@@ -356,8 +355,7 @@ pub(crate) async fn thread_reply(
     let mut flight = Flight::take(note.id).ok_or(refuse("already_answered"))?;
     // Read the card again now that the question is held: a send that waited on `gh` above
     // while another posted and finished passed the same check, and must not post again.
-    let notes: Vec<_> =
-        svc.store.notes_for(task.id, None)?.into_iter().filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer)).collect();
+    let notes = svc.store.questions_and_answers(task.id)?;
     let task_now = svc.store.get_task(task.id)?;
     if crate::needs_you::waiting_question(task_now.status_since, &notes).flatten().map(|n| n.id) != Some(note.id) {
         return Err(refuse("already_answered"));

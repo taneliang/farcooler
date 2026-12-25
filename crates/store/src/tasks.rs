@@ -287,11 +287,14 @@ fn open_tasks_sql() -> String {
 /// The same, for `row_to_task_note`.
 const NOTE_COLUMNS: &str = "id, task_id, kind, actor, at, body, extra, supersedes";
 
-/// A task's QUESTION and ANSWER notes, oldest first: what
+/// A task's QUESTION and ANSWER notes, oldest first, without the stops of a
+/// run it no longer has (`wait_line::STOP_IS_OVER`): what
 /// `wait_line::waiting_question` reads.
 pub(crate) fn questions_and_answers(conn: &Connection, task: Uuid) -> rusqlite::Result<Vec<TaskNote>> {
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT {NOTE_COLUMNS} FROM task_notes WHERE task_id = ?1 AND kind IN (?2, ?3) ORDER BY at, rowid"
+        "SELECT {NOTE_COLUMNS} FROM task_notes n WHERE task_id = ?1 AND kind IN (?2, ?3) AND NOT {}
+          ORDER BY at, rowid",
+        crate::wait_line::STOP_IS_OVER
     ))?;
     let args = params![uuid_blob(task), NoteKind::Question.as_str(), NoteKind::Answer.as_str()];
     stmt.query_map(args, row_to_task_note)?.collect()
@@ -808,6 +811,12 @@ impl Store {
             .query_map(params![uuid_blob(task), kind.map(NoteKind::as_str)], row_to_task_note)
             .map_err(map_err)?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(map_err)
+    }
+
+    /// The QUESTION and ANSWER notes that say what a task waits on
+    /// (`wait_line::waiting_question`), oldest first.
+    pub fn questions_and_answers(&self, task: Uuid) -> Result<Vec<TaskNote>> {
+        questions_and_answers(&self.conn(), task).map_err(map_err)
     }
 
     /// Up to `limit` of a task's notes older than `before`, newest first, and

@@ -529,3 +529,108 @@ fn a_run_waiting_on_its_provider_keeps_its_column() {
     assert!(waiting.items[&b.task.key].outage_wait().is_some());
     assert_eq!(seen(&b), ("in_progress".into(), Some("building".into())));
 }
+
+/// Apply `command` as the controller, at the board's revision now.
+fn control(b: &Board, id: &str, command: Command) {
+    let revision = b.store.workflow_state(&b.ws.to_string()).unwrap().map_or(0, |s| s.revision);
+    b.store.workflow_apply(&input(b, id, revision, Grant::Controller, command)).unwrap().result.unwrap();
+}
+/// The question `task` waits on in Needs you: `None` when it isn't listed.
+fn waits_on(b: &Board, task: uuid::Uuid) -> Option<Option<crate::models::TaskNote>> {
+    let card = b.store.get_task(task).unwrap();
+    if card.status != TaskStatus::NeedsDecision { return None; }
+    let waits = crate::wait_line::waiting_question(card.status_since, &b.store.questions_and_answers(task).unwrap()).map(|q| q.cloned());
+    let row = b.store.board_summary(b.ws).unwrap().1.into_iter().find(|r| r.id == task).unwrap();
+    assert_eq!(row.answered, waits.is_none(), "the board and Needs you agree");
+    waits
+}
+fn add(b: &Board, task: uuid::Uuid, kind: crate::models::NoteKind, actor: Actor, body: &str, extra: serde_json::Value) {
+    b.store.add_note(task, kind, actor, body, extra).unwrap();
+}
+
+/// ov-2171: a gate held and resumed is the same stop, however long ago it was asked. Somebody else's question,
+/// asked and answered since, leaves it waiting.
+#[test]
+fn a_gate_resumed_long_after_it_was_asked_still_waits_once_another_question_is_answered() {
+    use crate::models::NoteKind::{Answer, Question};
+    let b = board();
+    let mut definition = Definition::coding();
+    definition.stages[3].kind = StageKind::Review(Reviewer::Person("owner".into()));
+    enqueue(&b, definition);
+    pass(&b, 1); pass(&b, 2); pass(&b, 3); // provision, build, check
+    let stop = waits_on(&b, b.task.id).flatten().expect("the gate asks");
+    assert!(crate::wait_line::stop_of(&stop).is_some());
+
+    control(&b, "hold", Command::Hold { item: b.task.key.clone() });
+    assert_eq!(seen(&b).0, "todo");
+    assert!(waits_on(&b, b.task.id).is_none());
+    control(&b, "resume", Command::ResumeTicket { item: b.task.key.clone() });
+    // It was held for a minute: the card came back that long after the stop was asked.
+    b.store.conn().execute_batch("DROP TRIGGER engine_task_execution_fence").unwrap();
+    b.store.conn().execute("UPDATE tasks SET status_since = status_since + 60000 WHERE id=?1", [b.task.id.as_bytes().as_slice()]).unwrap();
+    assert_eq!(waits_on(&b, b.task.id).flatten().map(|q| q.id), Some(stop.id), "the same stop");
+
+    add(&b, b.task.id, Question, Actor::Manager, "OK to rename the helper?", serde_json::json!({ "options": ["Yes", "No"] }));
+    assert_eq!(waits_on(&b, b.task.id).flatten().map(|q| q.actor), Some(Actor::Manager));
+    add(&b, b.task.id, Answer, Actor::User, "Yes", serde_json::json!({}));
+    assert_eq!(b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap().items[&b.task.key].phase, Phase::WaitingReview);
+    assert_eq!(waits_on(&b, b.task.id).flatten().map(|q| q.id), Some(stop.id), "the gate still waits, so the card stays");
+}
+
+/// ov-2171: a run's stop counts only while the run has the card. A follower handed back at rest in the decision
+/// column waits on its own question or on nothing, never on the ended run's.
+#[test]
+fn a_follower_handed_back_in_the_decision_column_no_longer_waits_on_the_ended_run() {
+    use crate::models::NoteKind::{Answer, Question};
+    use std::sync::{Arc, Mutex};
+    for (answered_before, command) in [(true, "cancel"), (false, "cancel"), (true, "decline")] {
+        let b = board();
+        let (lead, follower) = (&b.task, &b.other);
+        let definition = Definition::ticket();
+        let policy_pin = b.store.workflow_ticket_bundle(&definition).unwrap();
+        for ticket in [lead, follower] {
+            control(&b, &format!("track-{}", ticket.key), Command::Enqueue { item: ticket.key.clone(), policy_pin: policy_pin.clone(),
+                resource: format!("own-{}", ticket.key), dependencies: BTreeSet::new(), initial_candidate: Some(definition.pin()), definition: definition.clone() });
+        }
+        add(&b, follower.id, Question, Actor::Manager, "Which library?", serde_json::json!({ "decider": "owner", "options": ["serde", "toml"] }));
+        control(&b, "decision", Command::Move { item: follower.key.clone(), to: "decision".into() });
+        if answered_before { add(&b, follower.id, Answer, Actor::User, "serde", serde_json::json!({})); }
+        assert_eq!(waits_on(&b, follower.id).is_none(), answered_before);
+
+        control(&b, "start", Command::Start { start_load: None, item: lead.key.clone(), definition: Definition::coding(), policy_pin: "policy-1".into(),
+            resource: "own-run".into(), dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(), tree: None,
+            with: vec![follower.key.clone()] });
+        while b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap().items[&lead.key].phase != Phase::Failed {
+            let state = b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
+            let item = &state.items[&lead.key];
+            let effect = item.pending.clone().expect("a stage is in flight");
+            let claim = b.store.workflow_claim_effect(&state.workspace, &effect, "fixture-runtime", state.revision, state.epoch, 1000, 2000).unwrap().unwrap();
+            assert!(b.store.workflow_admit_effect(&claim, 1001).unwrap());
+            let grant = Grant::Operation { effect: effect.clone(), run: item.run.clone(), fence: item.fence };
+            b.store.workflow_apply(&input(&b, &format!("fail-{}", state.revision), state.revision, grant, Command::Observe { item: lead.key.clone(),
+                effect, run: item.run.clone(), fence: item.fence, outcome: Outcome::SafeFailure })).unwrap().result.unwrap();
+        }
+        let stop = waits_on(&b, follower.id).flatten().expect("the run's stop is on its follower's card too");
+        let key = crate::wait_line::stop_of(&stop).expect("the engine asked it").to_string();
+        // What `task.note` keeps of words said to the stop, and of the option that ended it.
+        for body in ["Not worth it.", "Decline"] { add(&b, follower.id, Answer, Actor::User, body, serde_json::json!({ "stop": key })); }
+        assert_eq!(waits_on(&b, follower.id).flatten().map(|q| q.id), Some(stop.id), "words don't end the run");
+
+        let told: Arc<Mutex<Vec<crate::BoardMove>>> = Default::default();
+        let sink = told.clone();
+        b.store.set_workflow_board_listener(Some(Arc::new(move |m| sink.lock().unwrap().extend_from_slice(m))));
+        control(&b, "end", if command == "cancel" { Command::Cancel { item: lead.key.clone(), reason: None } }
+            else { Command::Cancel { item: lead.key.clone(), reason: Some("Not worth it.".into()) } });
+        assert_eq!(b.store.get_task(follower.id).unwrap().status, TaskStatus::NeedsDecision, "handed back where it was");
+        let here = TaskStatus::NeedsDecision;
+        assert!(told.lock().unwrap().contains(&crate::BoardMove { task: follower.id, from: Some(here), to: here, asked: true }),
+            "open boards and Needs you hear it: {told:?}");
+        let left = waits_on(&b, follower.id);
+        let shown = |b: &Board| b.store.open_tickets(b.ws).unwrap().into_iter().find(|t| t.id == follower.id).unwrap().question;
+        assert_eq!(shown(&b), "Which library?", "the plan reads its own question, not the run's");
+        if answered_before { assert_eq!(left, None, "its question was answered, and no run waits"); continue; }
+        assert_eq!(left.flatten().map(|q| q.body), Some("Which library?".to_string()), "words for the run didn't answer its own question");
+        add(&b, follower.id, Answer, Actor::User, "serde", serde_json::json!({}));
+        assert_eq!(waits_on(&b, follower.id), None, "a person's answer settles it");
+    }
+}

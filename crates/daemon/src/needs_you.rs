@@ -28,7 +28,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use farcooler_agent_core::event::PermissionOption;
 use farcooler_protocol::v1::{self as pb, AgentActivity, NeedsYouKind};
-use farcooler_store::models::{self, NoteKind, TaskStatus};
+use farcooler_store::models::{self, TaskStatus};
 use farcooler_store::TaskScope;
 pub(crate) use farcooler_store::wait_line::waiting_question;
 use uuid::Uuid;
@@ -244,13 +244,7 @@ pub async fn gather(
         }
     }
     for task in tasks.values().filter(|t| t.status == TaskStatus::NeedsDecision) {
-        let notes = svc
-            .store
-            .notes_for(task.id, None)?
-            .into_iter()
-            .filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer))
-            .collect();
-        inputs.notes.insert(task.id, notes);
+        inputs.notes.insert(task.id, svc.store.questions_and_answers(task.id)?);
     }
     for task in tasks.values().filter(|t| t.status == TaskStatus::NeedsDecision) {
         let escalates = inputs.notes.get(&task.id).is_some_and(|n| n.iter().any(|n| n.extra.get("thread").is_some()));

@@ -19,6 +19,7 @@ use crate::plan_agents::AgentView;
 use crate::plan_read::StatusCounts;
 use crate::rulings::{Ruling, rulings_standing};
 use crate::tasks::{BOARD_ORDER, BOARD_ORDER_JOIN, now_millis};
+use crate::wait_line::STOP_IS_OVER;
 
 /// A ticket that is neither finished nor in the backlog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,7 +61,7 @@ impl Store {
             .prepare_cached(&format!(
                 "SELECT tasks.id, tasks.key, tasks.title, tasks.status, tasks.status_since,
                         CASE WHEN tasks.status = 'needs_decision' THEN COALESCE((
-                            SELECT body FROM task_notes n WHERE n.task_id = tasks.id AND n.kind = 'question'
+                            SELECT body FROM task_notes n WHERE n.task_id = tasks.id AND n.kind = 'question' AND NOT {STOP_IS_OVER}
                              ORDER BY n.rowid DESC LIMIT 1), '') ELSE '' END
                    FROM tasks {BOARD_ORDER_JOIN}
                   WHERE tasks.workspace_id = ?1 AND tasks.status IN ('needs_decision', 'todo', 'in_progress', 'in_review')

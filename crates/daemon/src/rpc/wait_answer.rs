@@ -42,7 +42,7 @@ impl Rpc {
         let notes: Vec<TaskNote> = store.notes_for(card.id, None)?.into_iter()
             .filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer)).collect();
         let waits = card.status == TaskStatus::NeedsDecision
-            && wait_line::waiting_question(card.status_since, &notes).flatten().is_some_and(|q| wait_line::stop_of(q).is_some());
+            && wait_line::waiting_question(card.status_since, &store.questions_and_answers(card.id)?).flatten().is_some_and(|q| wait_line::stop_of(q).is_some());
         let Some(answer) = Answer::read(&p.body) else { return if waits { self.members_reply(p).await } else { Ok(None) } };
         if !waits && !(answer.is_coded() && notes.iter().any(|n| wait_line::stop_of(n).is_some())) { return Ok(None); }
 
@@ -109,9 +109,10 @@ impl Rpc {
 
     /// Record an answer the engine has taken, in the words a person reads, with the commit it was for.
     fn answered(&self, card: &Uuid, answer: &Answer, stop: &Stop, actor: Actor) -> Result<pb::TaskNote> {
-        let extra = stop.commit.as_ref().map_or_else(String::new, |commit| serde_json::json!({ "commit": commit }).to_string());
+        let mut extra = serde_json::json!({ "stop": stop.key });
+        if let Some(commit) = &stop.commit { extra["commit"] = commit.as_str().into(); }
         let note = pb::TaskNoteAppend { task_id: crate::wire::id_bytes(*card), kind: pb::TaskNoteKind::Answer as i32, body: answer.option.into(),
-            extra_json: extra, supersedes: None, actor: actor.to_string() };
+            extra_json: extra.to_string(), supersedes: None, actor: actor.to_string() };
         // The action is done whatever becomes of its note, so a write that fails is tried once more.
         crate::task_ops::note(&self.service, &self.watcher, &note).or_else(|_| crate::task_ops::note(&self.service, &self.watcher, &note))
             .inspect_err(|error| tracing::warn!(%error, "an answer ran and its note was not written"))

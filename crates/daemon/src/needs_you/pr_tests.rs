@@ -6,6 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use super::super::*;
 use super::{item_id, pull_request_of, QUESTION_WIDTH};
 use crate::pr_review::ReviewRequest;
+use farcooler_store::models::NoteKind;
 
 const NOW_S: u64 = 2_000_000_000;
 

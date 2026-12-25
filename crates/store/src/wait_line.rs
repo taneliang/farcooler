@@ -51,7 +51,7 @@ pub fn refuse_without(store: &crate::Store, task: uuid::Uuid, to: TaskStatus) ->
     // before it; only an answer after the latest question settles it.
     // An engine's stop is its run's, not a line a card may be moved on by hand with.
     let latest = notes.iter().rposition(|n| n.kind == NoteKind::Question && stop_of(n).is_none());
-    let open = latest.filter(|&q| !notes[q + 1..].iter().any(|n| n.kind == NoteKind::Answer && n.actor.is_person()));
+    let open = latest.filter(|&q| !notes[q + 1..].iter().any(is_a_persons_answer));
     match open.map(|q| &notes[q]).and_then(of_note) {
         Some(_) => Ok(()),
         None => Err(DomainError::Conflict { what: "no_wait_line" }),
@@ -62,13 +62,28 @@ pub fn refuse_without(store: &crate::Store, task: uuid::Uuid, to: TaskStatus) ->
 /// agent or the orchestrator, which the runner records under its own actor
 /// (ov-630).
 fn is_a_persons_answer(note: &TaskNote) -> bool {
-    note.kind == NoteKind::Answer && note.actor.is_person()
+    note.kind == NoteKind::Answer && note.actor.is_person() && !answers_a_stop(note)
 }
+
+/// Whether an ANSWER was given to a run's stop, which `stop` in its `extra` names: `task.note` writes it on words
+/// said while the card shows one, and on the record of an option the engine took. It settles nothing else, so a
+/// question the ticket had open before a run took it is still open once that run ends.
+fn answers_a_stop(note: &TaskNote) -> bool { note.extra.get("stop").is_some() }
+
+/// A QUESTION, as the row `n` of `task_notes`, that is the stop of a run its card no longer has: SQL, for every read
+/// that picks a card's question. The engine writes a stop's question on every card its run carries, and a ticket
+/// handed back at rest keeps the note, not the wait. While a run has the card, the engine's latest stop on it is the
+/// one that run makes, because every command that changes it asks (`workflow_projection::project`).
+pub(crate) const STOP_IS_OVER: &str = "(n.kind = 'question' AND n.actor = 'runner' AND json_extract(n.extra, '$.stop') IS NOT NULL
+    AND (NOT EXISTS (SELECT 1 FROM workflow_owned_items o WHERE o.task_id = n.task_id)
+        OR EXISTS (SELECT 1 FROM engine_stage_tickets r WHERE r.task_id = n.task_id)))";
 
 /// Whether a task in Needs Decision since `status_since` is still waiting on
 /// its decision, and on which question: `Some(Some(q))` for its latest
 /// QUESTION, `Some(None)` for none asked, `None` once answered. `notes` are
-/// its QUESTION and ANSWER notes, oldest first.
+/// its QUESTION and ANSWER notes, oldest first, as `Store::questions_and_answers`
+/// reads them: without the stops of a run the card no longer has, so any stop
+/// among them says a run still waits.
 ///
 /// **A run's own stop is never answered by a note** (ov-2171): only its run moving settles it, which moves the card
 /// or asks the next stop's question. A person's option on it runs the engine's action (the daemon's `wait_answer`),
@@ -87,12 +102,8 @@ pub fn waiting_question(status_since: i64, notes: &[TaskNote]) -> Option<Option<
         None => notes.iter().any(|n| is_a_persons_answer(n) && n.at >= status_since),
     };
     if !answered { return Some(asked.map(|q| &notes[q])); }
-    notes.iter().rfind(|n| stop_of(n).is_some() && n.at >= status_since - ASKED_BEFORE_MS).map(Some)
+    notes.iter().rfind(|n| stop_of(n).is_some()).map(Some)
 }
-
-/// A stop's question is written just before its card arrives, in the same transaction, so it can read as older than
-/// the card's place in the column by as long as that transaction took.
-const ASKED_BEFORE_MS: i64 = 5_000;
 
 /// The run's stop a QUESTION asks about, when the engine itself asked it. `runner` is an actor no caller can claim,
 /// so another's question with a `stop` of its own is an ordinary question.

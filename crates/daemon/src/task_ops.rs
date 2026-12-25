@@ -716,6 +716,16 @@ pub fn note_from(svc: &Service, watcher: &Watcher, req: &pb::TaskNoteAppend, sea
     if kind == NoteKind::Answer && actor == Actor::User {
         (actor, in_pane) = answer_actor(&svc.store, seat, &mut extra)?;
     }
+    // Words said to a run's stop name it, so they never settle the ticket's own question (`wait_line`, ov-2171).
+    if kind == NoteKind::Answer && let Some(map) = extra.as_object_mut() && !map.contains_key("stop") {
+        let card = svc.store.get_task(id)?;
+        if card.status == TaskStatus::NeedsDecision
+            && let Some(stop) = farcooler_store::wait_line::waiting_question(card.status_since, &svc.store.questions_and_answers(id)?)
+                .flatten().and_then(farcooler_store::wait_line::stop_of)
+        {
+            map.insert("stop".into(), stop.into());
+        }
+    }
     // Whose card a person's answer settled, when it wasn't theirs (ov-737).
     crate::answered_for::stamp(&svc.store, id, kind, actor, &mut extra)?;
     let (written, queued) = svc.store.add_note_waking(id, kind, actor, &req.body, extra, supersedes, in_pane)?;

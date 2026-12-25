@@ -379,12 +379,7 @@ impl Watcher {
         if (pending.asked || pending.moved.contains(&TaskStatus::NeedsDecision))
             && task.status == TaskStatus::NeedsDecision
         {
-            let notes: Vec<TaskNote> = store
-                .notes_for(task.id, None)
-                .ok()?
-                .into_iter()
-                .filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer))
-                .collect();
+            let notes = store.questions_and_answers(task.id).ok()?;
             if let Some(question) = crate::needs_you::waiting_question(task.status_since, &notes) {
                 let asked = question.map(|q| q.body.trim()).filter(|b| !b.is_empty());
                 found.push(Composed {

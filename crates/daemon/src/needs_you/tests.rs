@@ -2,7 +2,7 @@
 use super::*;
 use crate::people::Person;
 use farcooler_protocol::v1::TerminalIntent;
-use farcooler_store::models::{Actor, PaneMode, TerminalRole};
+use farcooler_store::models::{Actor, NoteKind, PaneMode, TerminalRole};
 use std::time::Duration;
 
 const MINUTE: i64 = 60_000;
