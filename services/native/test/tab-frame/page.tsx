@@ -42,7 +42,13 @@ import { terminalRunner } from './embedded'
 interface Size { width: number; height: number; insets: Insets }
 /// `link`: a ticket opened before anything the turn put off has run, as a link opens one.
 /// `cutAt`: from there the thread goes on until its first long message in view is cut at this height, however tall the questions under it are.
-type Step = { turn: Size; link?: string } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
+/// `stray`: what React Native does by itself in a turn, at a moment of its choosing (ov-2180, `strays`). `then`: turned on to another
+/// size `apart` ms later, before the list is still.
+type Step = { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: string } | { pick: string } | { go: string } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
+
+/// A scroll that nobody made, to the list's start. `early`: with the size the list had, once its rows have the new one. `held`: while the
+/// list is held. `late`: once it has been let go, which is what an iPhone's list was lost by. `twice`: that, and again a moment later.
+type Stray = 'early' | 'held' | 'late' | 'twice'
 
 const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
@@ -292,6 +298,26 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     pressed = { list: name, title, from: titleAt(row, title) }
     row.querySelector<HTMLElement>('[role="button"]')!.click()
   }
+  /// The thread's list goes to its start, as the system may put it there, and says so.
+  const strays = async (stray: Stray, width: number): Promise<void> => {
+    const list = listOf('thread') as HTMLElement
+    const jump = (): void => { list.scrollTop = 0; list.dispatchEvent(new Event('scroll')) }
+    const wait = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
+    if (stray === 'early') {
+      Object.defineProperty(list, 'offsetWidth', { configurable: true, value: width })
+      jump()
+      delete (list as { offsetWidth?: number }).offsetWidth
+    } else if (stray === 'held') {
+      await wait(200)
+      jump()
+    } else {
+      // Held for 0.6 s after the last row is laid out (kept-list.tsx), then let go. Not a count of looks: a busy machine's are slow.
+      await settle(look, 2)
+      await wait(600)
+      jump()
+      if (stray === 'twice') { await wait(300); jump() }
+    }
+  }
   /// Each list on show: the row at the top of its view, under a group's head that stays there, and how far it is from the top.
   const lists = (): object => Object.fromEntries((Object.keys(LISTS) as ListName[]).flatMap(name => {
     const list = listOf(name)
@@ -338,15 +364,30 @@ async function run({ first, steps, asks = false, places = false, questions = fal
   // The first draw is the pane's: its box is there once the room is known.
   for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
   const seen = [await settle(look, places ? 7 : 3, whole, start ? SLOW_MS : undefined)]
+  let turned = false
   for (step of steps) {
     drew = 0
     if ('turn' in step) {
+      const width = (listOf('thread') as HTMLElement | undefined)?.offsetWidth ?? 0
       flushSync(() => turn(step.turn))
+      if (step.then) {
+        await new Promise(done => setTimeout(done, step.apart))
+        flushSync(() => turn(step.then!))
+      }
+      if (step.stray) {
+        // Undocked, the thread is on its tab again a moment later.
+        for (const end = Date.now() + 5_000; !listOf('thread') && Date.now() < end;) await new Promise(done => setTimeout(done, 0))
+        await strays(step.stray, width)
+      }
       if (step.link) flushSync(() => at.nav.navigate('BoardTab', { screen: 'Ticket', params: { id: step.link! }, initial: false }))
+      turned = true
     } else if ('pop' in step) at.nav.goBack()
     else if ('tap' in step) find(step.tap)?.click()
     else if ('scroll' in step) find(`scroll-${step.scroll}`)!.scrollTop = step.to
     else if ('list' in step) {
+      // It is scrolled here with no finger, which a list doesn't believe for 2 s from a turn (kept-list.tsx).
+      if (turned) await new Promise(done => setTimeout(done, 3000))
+      turned = false
       listOf(step.list)!.scrollTop = step.to
       if (step.cutAt !== undefined) {
         await settle(look, 3)

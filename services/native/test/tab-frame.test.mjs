@@ -129,6 +129,16 @@ const TURNED = {
   android: [turned(PHONE, PHONE_TURNED, HEADER.android), turned(PHONE, FOLD, HEADER.android)],
 }
 
+/// The same, with what else can come in a turn, in each order (ov-2180): a scroll of React Native's own before the list hears of its new
+/// size, while it is held and after, and another turn, or a fold, before it is still.
+const strayed = (first, other, under, third) => ({ first, places: true, questions: true, steps: [
+  { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' }, { list: 'thread', to: START }, { list: 'thread', to: 5960, cutAt: under },
+  ...[0, 100, 700].flatMap(apart => [{ turn: other, then: first, apart }, { turn: other, then: third, apart }, { turn: first }]),
+  ...['early', 'held', 'late', 'twice'].flatMap(stray => [{ turn: other, stray }, { turn: first, stray }]),
+  { turn: other, then: third, apart: 100, stray: 'late' }, { turn: first, stray: 'late' },
+] })
+const STRAYED = { ios: strayed(IPHONE, IPHONE_TURNED, HEADER.ios, DUO), android: strayed(PHONE, PHONE_TURNED, HEADER.android, FOLD) }
+
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 test('the tabs around the orchestrator, turned and tapped, on each system\'s rules', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-tab-frame-'))
@@ -147,10 +157,10 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   // On a phone so slow that the time a list is held for passes before the questions are laid out.
   const slowly = { ...BEGUN.android, steps: BEGUN.android.steps.slice(0, 3) }
   // Side by side, each in a browser of its own.
-  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, ...placed] = await Promise.all([
+  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
-    seenOn('ios', TURNED.ios), seenOn('android', TURNED.android),
+    seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, docked`, BESIDE[os].steps, all.at(-1), true]])
@@ -172,6 +182,7 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   for (const [i, os] of ['ios', 'android'].entries()) stays(t, os, placed[i][1])
   for (const [i, os] of ['ios', 'android'].entries()) opens(t, os, placed[i][2])
   for (const [os, all] of [['ios', turnedIos], ['android', turnedAndroid]]) all.forEach((run, i) => turns(t, `${os}, turned ${i}`, run, TURNED[os][i].steps))
+  for (const [os, [run]] of [['ios', strayedIos], ['android', strayedAndroid]]) turns(t, `${os}, strayed`, run, STRAYED[os].steps)
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -356,7 +367,7 @@ function turns(t, what, run, steps) {
     if (step?.list) [upright, message] = [said.lines, lists.thread.split(',')[0]]
     if (!step?.turn) return
     assert.equal(lists.thread.split(',')[0], message, after)
-    if (step.turn === steps.findLast(each => each.turn).turn) assert.deepEqual(said.lines, upright, after)
+    if ((step.then ?? step.turn) === steps.findLast(each => each.turn).turn) assert.deepEqual(said.lines, upright, after)
   })
 }
 
