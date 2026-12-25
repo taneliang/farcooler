@@ -8,7 +8,8 @@
 // tabs  the system's tab bar around the app's own orchestrator
 //       (src/wiring/tabs.tsx, ov-2091; it says where it is by
 //       src/test-setup/TabsCheck.tsx): words are typed, the thread is scrolled,
-//       and another tab and back leaves both exactly where they were. Turned
+//       and another tab and back leaves both exactly where they were, with the
+//       questions that the Board brings, or draws another way, under them. Turned
 //       and turned back, the pane is still the first one made, with its words.
 //       Where the pane is docked the bar is our own, at the side (ov-2120).
 // rows  the Board's 600 live rows, by our FlatList and by Compose's LazyColumn
@@ -192,9 +193,19 @@ async function main(out, form) {
     if (/mInputShown=true|mIsInputViewShown=true/.test(shell('dumpsys input_method'))) shell('input keyevent KEYCODE_BACK')
     await sleep(settle)
     const [x1, y1, x2, y2] = start.box, x = (x1 + x2) >> 1, y = part => Math.round(y1 + (y2 - y1) * part)
-    for (let i = 0; i < 3; i++) shell(`input swipe ${x} ${y(0.3)} ${x} ${y(0.65)} 600`)
+    const up = () => shell(`input swipe ${x} ${y(0.3)} ${x} ${y(0.65)} 600`)
+    for (let i = 0; i < 3; i++) up()
     await sleep(settle)
-    const was = await look('the pane, scrolled', paneOf)
+    let was = await look('the pane, scrolled', paneOf)
+    // On into the conversation. Docked, a question is a line beside Needs you and a card beside the Board, so one in view
+    // would differ after the switch wherever the thread is (ov-2170). They stay under what is compared, and change there.
+    const asks = () => was.lines.some(line => /^\S+ asks: /.test(line))
+    for (let i = 0; i < 6 && asks(); i++) {
+      up()
+      await sleep(settle)
+      was = await look('the pane, scrolled on', paneOf)
+    }
+    if (asks()) throw new Error(`nine swipes, and the thread still shows a question that the Board draws another way:\n${was.lines.join('\n')}`)
     if (was.typed !== 'half a thought') throw new Error(`typed, and the box says "${was.typed}", tapped at ${middle}${was.focused ? '' : '; it has no focus, so something over it may have had the tap'}`)
     if (was.lines.join() === start.lines.join()) throw new Error('the thread did not scroll, so keeping its place says nothing')
     shot('tabs')

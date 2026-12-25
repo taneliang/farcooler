@@ -88,7 +88,8 @@ Chrome at a phone's, an Android tablet's and an iPad's heights, and holds it to
 tabs in Chrome, over a stand-in with each system's rules for them (ov-2120). A
 hidden list isn't told that it is, on either system, and may lose its place. So
 every list is `KeptList` (`src/screens/kept-list.tsx`, ov-2169), which finds out
-and comes back at its row. `test/kept-list.test.mjs` fails for a list that isn't
+and comes back at its row, and stays there on show as rows before it change
+(ov-2170). `test/kept-list.test.mjs` fails for a list that isn't
 one. A landing check runs both tests for a change to the app's source.
 `test/system-bars.test.mjs` holds what each system is asked for, and that every
 tab and header has a name.

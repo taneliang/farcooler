@@ -138,6 +138,15 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
     const { said, failures } = await walk({ fault: 'covered' }, '2')
     assert.match(failures.join(), /^tabs: on its side, the pane: not on the screen in 2 s\n  on the screen, com\.android\.launcher3: Clock\n/, said)
   })
+  test('says that the thread never left its questions, which the Board draws another way', async () => {
+    const { said, failures } = await walk({ tablet: true, fault: 'asking' })
+    assert.equal(failures.length, 1, said)
+    assert.match(failures[0], /^tabs: nine swipes, and the thread still shows a question .*\n(.*\n)*ov-1 asks: Approve\? @/)
+  })
+  test('fails a docked thread that moved', async () => {
+    const { said, failures } = await walk({ tablet: true, fault: 'moved' })
+    assert.match(failures.join(), /^tabs: back from the Board, the thread moved/, said)
+  })
   test('says that a box under the system\'s bar never had the tap', async () => {
     const { said, failures } = await walk({ tablet: true, fault: 'under' })
     assert.equal(failures.length, 1, said)

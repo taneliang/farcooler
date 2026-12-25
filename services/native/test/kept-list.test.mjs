@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import ts from 'typescript'
 
-import { edgeOf, placeAt } from '../src/screens/kept-place.ts'
+import { drawnTo, edgeOf, placeAt } from '../src/screens/kept-place.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
@@ -93,6 +93,14 @@ test('a row that has gone is stood for by the next one, or the end of the one be
   assert.equal(edgeOf(rows(['x', 'a', 'd'], { ...heights, x: 30 }), place), 80)
   assert.equal(edgeOf(rows(['a'], heights), place), 50)
   assert.equal(edgeOf(rows(['x'], { x: 30 }), place), null)
+})
+
+test('a place is known once every row before it is drawn, also one that draws nothing', () => {
+  const lines = ['question', 'a', 'b', 'c']
+  const place = { line: 'b', through: 0, lines: ['a', 'b', 'c'] }
+  assert.equal(drawnTo(rows(lines, { a: 50, b: 50, c: 50 }), place), false, 'a question has come, and is not laid out')
+  assert.equal(drawnTo(rows(lines, { question: 0, a: 50 }), place), true)
+  assert.equal(drawnTo(rows(lines, { question: 200, a: 50, b: 50 }), place), true, 'what is after it says nothing')
 })
 
 test('rows never drawn, passed in a jump, are taken to be as tall as the others', () => {

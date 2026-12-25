@@ -31,6 +31,15 @@ export function placeAt(rows: Rows, edge: number): Place | null {
   return null
 }
 
+/// Whether every row before `place` has been drawn, so where it is now is known and no guess.
+export function drawnTo({ lines, height }: Rows, { line: to }: Place): boolean {
+  for (const line of lines) {
+    if (line === to) return true
+    if (height(line) === undefined) return false
+  }
+  return true
+}
+
 /// How far from the start of the content `place` is now. When its row has gone, the next of its old neighbours still here
 /// is where it was, or the end of the one before. Null when none of them is left.
 export function edgeOf(rows: Rows, place: Place): number | null {

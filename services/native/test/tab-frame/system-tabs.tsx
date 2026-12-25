@@ -16,7 +16,7 @@
 
 import { HeaderHeightContext } from '@react-navigation/elements'
 import { createNavigatorFactory, TabRouter, useNavigationBuilder } from '@react-navigation/native'
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -45,13 +45,16 @@ function Tabs({ children, screenOptions, screenListeners, initialRouteName }: an
     selected.current = chosen
   }, [keys.join(), chosen])
   const { options } = descriptors[chosen]
+  // React Navigation makes a `lazy` tab's page as it is first shown, and keeps it: what a page asks the runner for isn't asked before (ov-2170).
+  const [loaded, setLoaded] = useState([chosen])
+  if (!loaded.includes(chosen)) setLoaded([...loaded, chosen])
   const insets = useSafeAreaInsets()
   const edges = { ...insets, bottom: IOS ? BAR : 0 }
   return render(
     <Edges.Provider value={edges}><View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
         {state.routes.map(({ key, name }: { key: string; name: string }) => (
-          <View key={key} testID={`tab-${name}`} style={key === chosen && (IOS || first.includes(key)) ? { flex: 1 } : { display: 'none' }}>{descriptors[key].render()}</View>
+          <View key={key} testID={`tab-${name}`} style={key === chosen && (IOS || first.includes(key)) ? { flex: 1 } : { display: 'none' }}>{(key === chosen || loaded.includes(key) || descriptors[key].options.lazy === false) && descriptors[key].render()}</View>
         ))}
       </View>
       {options.tabBarStyle?.display !== 'none' && (

@@ -76,6 +76,16 @@ const PLACES = { places: true, steps: [
   { tap: 'bar-NeedsTab' }, { arrives: ['landings', 'board'] }, { tap: 'bar-LandingsTab' }, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' },
 ] }
 const PLACED = { android: { first: PHONE, ...PLACES }, ios: { first: IPHONE, ...PLACES } }
+/// The conversation, scrolled up past its questions, as scripts/parts-walk.mjs does on an emulator (ov-2170). On a phone the
+/// Board is what first asks for them, so 28 cards arrive as the thread is hidden, and more come while it is hidden and
+/// while it is read. Docked, the thread stays on show, and each question is a line beside Needs you and a card beside the Board.
+const asked = (to, away, back, needs) => [{ list: 'thread', to }, { tap: away }, { tap: back }, { tap: needs }, { asked: 2 }, { tap: back }, { asked: 2 }, { tap: away }, { asked: 1 }, { tap: back }]
+const UNDOCKED = { places: true, questions: true, steps: asked(1000, 'bar-BoardTab', 'bar-Orchestrator', 'bar-NeedsTab') }
+const DOCKED = (needs, board) => ({ places: true, questions: true, steps: [{ list: 'thread', to: 2000 }, { tap: board }, { asked: 2 }, { tap: needs }, { asked: 1 }, { tap: board }, { tap: needs }] })
+const QUESTIONED = {
+  android: [{ first: PHONE, ...UNDOCKED }, { first: TABLET, ...DOCKED('nav-Needs', 'nav-Board') }],
+  ios: [{ first: IPHONE, ...UNDOCKED }, { first: DUO, ...DOCKED('bar-NeedsTab', 'bar-BoardTab') }],
+}
 /// How tall each system's header is there, the clock's strip included, and the docked orchestrator's own under the clock.
 const HEADER = { android: 88, ios: 100 }, HEAD = { android: 64, ios: 44 }
 
@@ -95,10 +105,14 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     return seen.runs
   }
   // Side by side, each in a browser of its own.
-  const [android, ios, ...placed] = await Promise.all([
+  const [android, ios, askedAndroid, askedIos, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
+    seenOn('android', QUESTIONED.android), seenOn('ios', QUESTIONED.ios),
     seenOn('ios', [PLACED.ios]), seenOn('android', [PLACED.android]),
   ])
+  const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, runs]) => runs.map((run, i) => [`${os}, ${QUESTIONED[os][i].first.width} wide`, QUESTIONED[os][i].steps, run]))
+  for (const [what, steps, run] of questioned) run.forEach(({ died, tab, made, said }, n) => t.diagnostic(`${what}, after ${n ? JSON.stringify(steps[n - 1]) : 'the first draw'}: ${died ?? tab}, made ${made}, ${JSON.stringify(said)}`))
+  for (const each of questioned) conversation(...each)
   for (const [i, os] of ['ios', 'android'].entries()) places(t, os, placed[i][0])
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
@@ -225,6 +239,18 @@ function places(t, os, run) {
   const seen = [[3, 'thread'], [11, 'thread'], [12, 'needs'], [13, 'board'], [14, 'landings'], [19, 'ticket'], [20, 'board'], [21, 'thread'],
     [23, 'needs'], [24, 'board'], [25, 'ticket'], [26, 'landings'], [27, 'needs'], [29, 'landings'], [30, 'board'], [31, 'needs']]
   for (const [n, name] of seen) assert.equal(run[n].lists[name], left[name], `${os}, after step ${n}`)
+}
+
+/// Every line of the conversation is where it was, whatever its questions did under it.
+function conversation(what, steps, run) {
+  const was = run[1].said.lines
+  assert.ok(was.length > 3 && was.every(line => !line.includes('Approve')), `${what}: the conversation, and no question: ${was.join('\n')}`)
+  assert.notDeepEqual(was, run[0].said.lines, `${what}: it scrolled`)
+  run.slice(1).forEach(({ died, made, said }, n) => {
+    assert.deepEqual([died, made], [null, 1], what)
+    if (said) assert.deepEqual(said.lines, was, `${what}, after ${JSON.stringify(steps[n])}`)
+  })
+  assert.ok(run.at(-1).said.questions > 28, `${what}: the questions are there: ${run.at(-1).said.questions}`)
 }
 
 /// A question is whole once in the window, on the page where its ticket shows, and one answer is filled, whichever
