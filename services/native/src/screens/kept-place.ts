@@ -2,8 +2,9 @@
 ///
 /// A row is named by its key, and an offset is from the start of the list's content, `before` of which is over the first row.
 
-/// A place in a list: a row, and how far through it (0 to 1). `lines` are the rows it was among, for when its own goes.
-export interface Place { line: string; through: number; lines: readonly string[] }
+/// A place in a list: a row, and how far through it (0 to 1, and `into` in points). `lines` are the rows it was among, for
+/// when its own goes, or moves away from them.
+export interface Place { line: string; through: number; into: number; lines: readonly string[] }
 
 /// The rows' heights: `known` where every one is, before it is drawn, else as each was last drawn.
 export interface Rows { lines: readonly string[]; before: number; height(line: string): number | undefined }
@@ -25,36 +26,72 @@ export function placeAt(rows: Rows, edge: number): Place | null {
   let at = rows.before
   for (const line of rows.lines) {
     const height = rows.height(line) ?? guess
-    if (height > 0 && edge < at + height) return { line, through: Math.max(0, edge - at) / height, lines: rows.lines }
+    if (height > 0 && edge < at + height) {
+      const into = Math.max(0, edge - at)
+      return { line, through: into / height, into, lines: rows.lines }
+    }
     at += height
   }
   return null
 }
 
+/// The most of `lines` that are still in the order they were in: those that stayed, where the others came from elsewhere.
+function stayed(lines: readonly string[], now: Map<string, number>): string[] {
+  // The longest rising run of where they are now: `ends[n]` is the lowest end of one of n + 1 rows, `under` the row before each.
+  const at = lines.flatMap(line => now.get(line) ?? []), ends: number[] = [], under: number[] = []
+  at.forEach((place, i) => {
+    let low = 0, high = ends.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (at[ends[middle]] < place) low = middle + 1
+      else high = middle
+    }
+    under[i] = low ? ends[low - 1] : -1
+    ends[low] = i
+  })
+  const here = lines.filter(line => now.has(line)), kept: string[] = []
+  for (let i = ends.at(-1) ?? -1; i >= 0; i = under[i]) kept.push(here[i])
+  return kept.reverse()
+}
+
+/// The row that says where `place` is now. Its own, while that is where it was among the others. One that has gone, or has
+/// itself moved among them (a ticket that changes group), is stood for by the next that stayed, else by the `end` of the one
+/// before: what was read round it is still there. Null with none of them left.
+function markOf({ lines }: Rows, { line, lines: were }: Place): { line: string; own?: true; end?: true } | null {
+  if (lines === were) return { line, own: true }
+  const now = new Map(lines.map((each, i) => [each, i]))
+  const others = stayed(were.filter(each => each !== line), now)
+  // Where it could as well be the other row that moved, as when two change places, the list stays still.
+  if (now.has(line) && (!others.length || stayed(were, now).length > others.length)) return { line, own: true }
+  const was = new Map(were.map((each, i) => [each, i])), from = was.get(line) ?? -1
+  const next = others.find(each => was.get(each)! > from)
+  if (next !== undefined) return { line: next }
+  return others.length ? { line: others.at(-1)!, end: true } : null
+}
+
 /// Whether every row before `place` has been drawn, so where it is now is known and no guess.
-export function drawnTo({ lines, height }: Rows, { line: to }: Place): boolean {
-  for (const line of lines) {
-    if (line === to) return true
-    if (height(line) === undefined) return false
+export function drawnTo(rows: Rows, place: Place): boolean {
+  const mark = markOf(rows, place)
+  if (!mark) return true
+  for (const line of rows.lines) {
+    if (line === mark.line && !mark.end) return true
+    if (rows.height(line) === undefined) return false
+    if (line === mark.line) return true
   }
   return true
 }
 
-/// How far from the start of the content `place` is now. When its row has gone, the next of its old neighbours still here
-/// is where it was, or the end of the one before. Null when none of them is left.
+/// Where `place` is now, from the start of the content. Stood for by another row, it is as far into that as it was into its own,
+/// so a list whose row went from under the reader doesn't scroll. Null with none of its rows left.
 export function edgeOf(rows: Rows, place: Place): number | null {
+  const mark = markOf(rows, place)
+  if (!mark) return null
   const guess = usual(rows) ?? 0
-  const tops = new Map<string, number>()
   let at = rows.before
   for (const line of rows.lines) {
-    tops.set(line, at)
-    at += rows.height(line) ?? guess
+    const tall = rows.height(line) ?? guess
+    if (line === mark.line) return at + (mark.own ? place.through * tall : (mark.end ? tall : 0) + place.into)
+    at += tall
   }
-  const tall = (line: string): number => rows.height(line) ?? guess
-  const own = tops.get(place.line)
-  if (own !== undefined) return own + place.through * tall(place.line)
-  const was = place.lines.indexOf(place.line)
-  for (const line of place.lines.slice(was + 1)) if (tops.has(line)) return tops.get(line)!
-  for (const line of place.lines.slice(0, Math.max(0, was)).reverse()) if (tops.has(line)) return tops.get(line)! + tall(line)
   return null
 }

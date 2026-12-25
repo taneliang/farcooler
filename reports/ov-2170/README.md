@@ -37,9 +37,12 @@ Beside this, a docked list is never hidden, so nothing in our code held it as it
 
 - **`kept-list.tsx`**: the place is where the person left the list, and isn't read again as it hides.
 - **It is also held on show**, when a row before the one being read comes, goes or changes height. Not under a finger, and not at the list's start, where what is new is seen.
+- **A row being read that itself moves isn't followed.** A ticket that changes group or rank took the whole Board with it in this change's first version, from 900 to 2990 on an Android phone.
+  Now the list stays with the rows round it that are still in place, on show and on a return. A row that has gone is treated the same way, so the list doesn't scroll at all.
 - **After a return it is held until 0.6 s after the last new row is laid out**, not 0.6 s after the return. A slow phone makes 28 cards a few at a time.
 - **`tab-frame.test.mjs`**: the stand-in makes a tab's page when it is first shown, and doesn't hold a list still by itself, as a browser does. New runs on an Android phone and tablet, an iPhone
   and an iPhone Duo have 28 questions, with more arriving while the conversation is hidden and while it is read. Every line has to stay where it was.
+  On an Android phone and an iPhone, the Board's ticket at the top of the view also changes rank and group, on show and behind another tab, and the Board has to stay at its offset.
 - **`parts-walk.mjs`** scrolls on until no question is in view, then compares every line exactly, as before. It fails if it can't get past them.
 
 ## What to look for in the next Native run

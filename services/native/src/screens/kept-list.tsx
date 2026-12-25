@@ -5,6 +5,8 @@
 ///   shows again it is put back by its row, so what arrived doesn't move what was being read.
 /// - The same on show, once a row before the one being read comes, goes or changes its height: neither system holds the list
 ///   still then. Docked, every question in the orchestrator's thread is a line beside Needs you and a card beside the Board.
+/// - A row being read that itself moves, as a ticket that changes group, isn't followed there: the list stays with the rows
+///   round it that are still in place, on show and on a return.
 /// - The place is where the person left the list, and is never read again from its offset as it hides (ov-2170). An offset
 ///   means something only among rows that are laid out, and React Native lays out none in a hidden list. The first visit to
 ///   the Board brings the questions as the thread hides: among those, the same offset was the middle of the questions.

@@ -85,19 +85,38 @@ test('the line at the top of the view stays there when every row wraps to a new 
   assert.equal(placeAt(was, 1000), null)
 })
 
-test('a row that has gone is stood for by the next one, or the end of the one before', () => {
+test('a row that has gone is stood for by the next one, or the end of the one before, and the list doesn\'t scroll', () => {
   const heights = { a: 50, b: 50, c: 50, d: 50 }
   const place = placeAt(rows(['a', 'b', 'c', 'd'], heights), 60)
   assert.equal(place.line, 'b')
-  assert.equal(edgeOf(rows(['a', 'c', 'd'], heights), place), 50)
-  assert.equal(edgeOf(rows(['x', 'a', 'd'], { ...heights, x: 30 }), place), 80)
-  assert.equal(edgeOf(rows(['a'], heights), place), 50)
+  assert.equal(edgeOf(rows(['a', 'c', 'd'], heights), place), 60)
+  assert.equal(edgeOf(rows(['x', 'a', 'd'], { ...heights, x: 30 }), place), 90)
+  assert.equal(edgeOf(rows(['a'], heights), place), 60)
   assert.equal(edgeOf(rows(['x'], { x: 30 }), place), null)
+})
+
+test('a row that itself moved isn\'t followed: the rows round it that stayed say where the place is', () => {
+  const lines = ['a', 'b', 'c', 'd', 'e', 'f']
+  const heights = { a: 50, b: 50, c: 50, d: 50, e: 50, f: 50, x: 30 }
+  const place = placeAt(rows(lines, heights), 110)
+  const at = now => edgeOf(rows(now, heights), place)
+  assert.equal(place.line, 'c')
+  assert.equal(at(['a', 'b', 'd', 'e', 'f', 'c']), 110, 'to the end')
+  assert.equal(at(['a', 'b', 'd', 'c', 'e', 'f']), 110, 'one down')
+  assert.equal(at(['c', 'a', 'b', 'd', 'e', 'f']), 160, 'to the start, over the rest')
+  assert.equal(at(['x', 'a', 'b', 'd', 'e', 'f', 'c']), 140, 'and another came before it')
+  assert.equal(at(['a', 'b', 'e', 'f', 'd', 'c']), 110, 'with the next one')
+  // Another row's move is still held against, wherever that was.
+  assert.equal(at(['b', 'c', 'd', 'e', 'f', 'a']), 60, 'one before it went after it')
+  assert.equal(at(['d', 'a', 'b', 'c', 'e', 'f']), 160, 'the next one went before it')
+  assert.equal(at(['f', 'a', 'b', 'c', 'd', 'e']), 160, 'the last one went before it')
+  // Where it went needn't be laid out for the place to be known.
+  assert.equal(drawnTo(rows(['a', 'b', 'd', 'e', 'f', 'c'], { a: 50, b: 50 }), place), true)
 })
 
 test('a place is known once every row before it is drawn, also one that draws nothing', () => {
   const lines = ['question', 'a', 'b', 'c']
-  const place = { line: 'b', through: 0, lines: ['a', 'b', 'c'] }
+  const place = { line: 'b', through: 0, into: 0, lines: ['a', 'b', 'c'] }
   assert.equal(drawnTo(rows(lines, { a: 50, b: 50, c: 50 }), place), false, 'a question has come, and is not laid out')
   assert.equal(drawnTo(rows(lines, { question: 0, a: 50 }), place), true)
   assert.equal(drawnTo(rows(lines, { question: 200, a: 50, b: 50 }), place), true, 'what is after it says nothing')

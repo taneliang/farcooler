@@ -86,8 +86,13 @@ const QUESTIONED = {
   android: [{ first: PHONE, ...UNDOCKED }, { first: TABLET, ...DOCKED('nav-Needs', 'nav-Board') }],
   ios: [{ first: IPHONE, ...UNDOCKED }, { first: DUO, ...DOCKED('bar-NeedsTab', 'bar-BoardTab') }],
 }
+/// The Board being read, and the ticket at the top of it changes rank, then the next one there changes group. Then one that was being
+/// read changes group behind another tab.
+const moved = (first, under) => ({ first, places: true, steps: [{ tap: 'bar-BoardTab' }, { list: 'board', to: 900 }, { moves: 'rank', under }, { moves: 'group', under }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { moves: 'rank', under }, { tap: 'bar-NeedsTab' }, { moves: 'group', under }, { tap: 'bar-BoardTab' }] })
 /// How tall each system's header is there, the clock's strip included, and the docked orchestrator's own under the clock.
 const HEADER = { android: 88, ios: 100 }, HEAD = { android: 64, ios: 44 }
+
+const MOVED = { android: moved(PHONE, HEADER.android), ios: moved(IPHONE, HEADER.ios) }
 
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 test('the tabs around the orchestrator, turned and tapped, on each system\'s rules', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
@@ -108,12 +113,13 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   const [android, ios, askedAndroid, askedIos, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', QUESTIONED.android), seenOn('ios', QUESTIONED.ios),
-    seenOn('ios', [PLACED.ios]), seenOn('android', [PLACED.android]),
+    seenOn('ios', [PLACED.ios, MOVED.ios]), seenOn('android', [PLACED.android, MOVED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, runs]) => runs.map((run, i) => [`${os}, ${QUESTIONED[os][i].first.width} wide`, QUESTIONED[os][i].steps, run]))
   for (const [what, steps, run] of questioned) run.forEach(({ died, tab, made, said }, n) => t.diagnostic(`${what}, after ${n ? JSON.stringify(steps[n - 1]) : 'the first draw'}: ${died ?? tab}, made ${made}, ${JSON.stringify(said)}`))
   for (const each of questioned) conversation(...each)
   for (const [i, os] of ['ios', 'android'].entries()) places(t, os, placed[i][0])
+  for (const [i, os] of ['ios', 'android'].entries()) stays(t, os, placed[i][1])
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -239,6 +245,20 @@ function places(t, os, run) {
   const seen = [[3, 'thread'], [11, 'thread'], [12, 'needs'], [13, 'board'], [14, 'landings'], [19, 'ticket'], [20, 'board'], [21, 'thread'],
     [23, 'needs'], [24, 'board'], [25, 'ticket'], [26, 'landings'], [27, 'needs'], [29, 'landings'], [30, 'board'], [31, 'needs']]
   for (const [n, name] of seen) assert.equal(run[n].lists[name], left[name], `${os}, after step ${n}`)
+}
+
+/// The Board stays at its offset as the ticket being read moves: the tickets round it are still there, and it isn't followed.
+function stays(t, os, run) {
+  const was = run[2].boardAt
+  run.forEach(({ died, made, tab, reading, boardAt, lists }, n) => {
+    const step = MOVED[os].steps[n - 1]
+    const said = `${os}, moved, after ${n ? JSON.stringify(step) : 'the first draw'}: ${tab}, ticket ${reading}, at ${boardAt}, ${JSON.stringify(lists)}`
+    t.diagnostic(said)
+    assert.deepEqual([died, made], [null, 1], said)
+    if (n > 1 && tab === 'BoardTab') assert.equal(boardAt, was, said)
+    if (n > 1 && tab === 'BoardTab') assert.doesNotMatch(lists.board, new RegExp(`^Ticket ${reading},`), said)
+  })
+  assert.ok(was > 0 && new Set(run.map(({ reading }) => reading)).size > 3, `${os}: it scrolled, and one ticket after another moved`)
 }
 
 /// Every line of the conversation is where it was, whatever its questions did under it.
