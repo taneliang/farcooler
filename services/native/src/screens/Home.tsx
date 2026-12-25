@@ -83,7 +83,8 @@ export function Home({ workspace, words, needs, ways, onNeeds, onTicket }: HomeP
       case 'agent': return <AgentRow id={id} {...place} onTicket={onTicket} />
       default: {
         const way = ways.find(each => each.id === id)!
-        return <Row id={`home-${id}`} icon={way.icon} title={way.title} sub={way.about} opens {...place} onPress={way.go} />
+        // The runner's says what to do next, at its end.
+        return <Row id={`home-${id}`} icon={way.icon} title={way.title} sub={way.about} whole opens {...place} onPress={way.go} />
       }
     }
   }, [lines, needs, words, count, agents.length, asks.length, ways, onNeeds, onTicket])

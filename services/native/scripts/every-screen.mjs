@@ -6,8 +6,9 @@
 // the phone's largest setting makes them (src/shared/text.web.tsx).
 //
 // It fails where a screen is wider than the page, where words are cut that
-// nothing says may be, or where something throws. What a phone's own bars do
-// with large text, and its fields, only a phone can show.
+// nothing says may be, where a row of Home's that leads to a page ends in an
+// ellipsis, or where something throws. What a phone's own bars do with large
+// text, and its fields, only a phone can show.
 //
 //   node scripts/every-screen.mjs EXPORT_DIR --out DIR [--look android] [--text largest] [--only REGEX]
 
@@ -76,7 +77,9 @@ const faults = page => page.evaluate(() => {
     }
     return false
   }).map(n => `cut: ${name(n)}`)
-  return [...new Set([...past, ...cut])].slice(0, 8)
+  // What Home says of the runner ends with what to do next, so an ellipsis there is a fault too.
+  const short = shown.filter(n => !n.childElementCount && n.closest('[data-testid^="home-"]:not([data-testid="home-list"], [data-testid^="home-need-"], [data-testid^="home-agent-"])') && (n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 2) && ellipsis(n)).map(n => `cut short: ${name(n)}`)
+  return [...new Set([...past, ...cut, ...short])].slice(0, 8)
 })
 /// The page's own list or scroll view, to its end.
 const toEnd = page => page.evaluate(() => {

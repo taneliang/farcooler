@@ -33,6 +33,8 @@ export interface RowProps {
   /// A line under the title, and one more, in the color of what needs looking at.
   sub?: ReactNode
   warns?: string
+  /// Its words are all shown, however many lines they take. Otherwise its title and `sub` end after two.
+  whole?: boolean
   /// What is before the words: a status dot, or an icon.
   glyph?: { status: string; progress?: number }
   icon?: IconName
@@ -47,9 +49,10 @@ export interface RowProps {
   onPress?(): void
 }
 
-export function Row({ id, title, sub, warns, glyph, icon, end, since, opens, first, last, onPress }: RowProps): ReactNode {
+export function Row({ id, title, sub, warns, whole, glyph, icon, end, since, opens, first, last, onPress }: RowProps): ReactNode {
   const t = useTheme()
   const large = useLarge()
+  const most = large || whole ? undefined : 2
   const { fontScale } = useWindowDimensions()
   const ends = end !== undefined ? <Text style={[t.type.meta, styles.end, !large && styles.beside, { color: t.textMuted }]}>{end}</Text> : !!since && <Since at={since} />
   const parts = (
@@ -57,8 +60,8 @@ export function Row({ id, title, sub, warns, glyph, icon, end, since, opens, fir
       {glyph && <LineGlyph {...glyph} />}
       {!glyph && icon && <View style={[styles.icon, large && { height: t.type.body.lineHeight * fontScale }]}><Icon of={icon} like={t.type.body} color={t.textMuted} maxFontSizeMultiplier={1.3} /></View>}
       <View style={styles.words}>
-        <Text style={[t.type.body, { color: t.text }]} numberOfLines={large ? undefined : 2}>{title}</Text>
-        {!!sub && <Text style={[t.type.detail, { color: t.textMuted }]} numberOfLines={large ? undefined : 2}>{sub}</Text>}
+        <Text style={[t.type.body, { color: t.text }]} numberOfLines={most}>{title}</Text>
+        {!!sub && <Text style={[t.type.detail, { color: t.textMuted }]} numberOfLines={most}>{sub}</Text>}
         {!!warns && <Text style={[t.type.detail, { color: t.text }]}>{warns}</Text>}
         {large && ends}
       </View>

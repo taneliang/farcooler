@@ -30,6 +30,7 @@ The Board still cuts a title after two lines, since its rows are all one height.
 - **Five tabs: Orchestrator, Home, Needs you, Board, Landings.** The orchestrator's tab was called Home, so it takes its own name. The app still opens on it.
 - **Plan had no screen in the app**, so I added a small one that only shows it. ov-2074 is to replace it.
 - **Home shows three questions**, then "Show all" opens Needs you.
+- **The runner's row shows its whole status**, however many lines it takes, since what to do next comes at its end. So do the other rows that lead to a page. Questions, agents and the Plan's rows still end after two lines.
 - **The haptic comes with the press**, not when the runner has the answer. The question leaves the screen at once, so a later one would belong to nothing.
 - **Swiping back still follows your finger** with Reduce Motion on, and the system's spinners still turn, as in the systems' own apps.
 - **On the web only one thing changes**: with Reduce Motion on, its spinner stands still and fades. On a phone's browser, the orchestrator's tab is still called Home there.
@@ -38,7 +39,8 @@ The Board still cuts a title after two lines, since its rows are all one height.
 
 | Check | Result |
 |---|---|
-| Every screen, new `every-screen.mjs`: both looks, light and dark, usual and largest text | 128 views pass: nothing cut without an ellipsis, nothing past the side |
+| Every screen, new `every-screen.mjs`: both looks, light and dark, usual and largest text | 128 views pass: nothing cut without an ellipsis, nothing past the side, and no ellipsis in Home's rows that lead to a page |
+| The runner's row at 390, 768, 1024 and 1280, both looks, light and dark | Its whole status shows |
 | Reduce Transparency | The app draws no blur or glass of its own, and a test keeps it so. Only the system's bars are see-through, and the system makes those solid |
 | The app's tests | 435 pass, 6 skipped |
 | `shell-shots.mjs`, both looks | 61 cases each pass |
