@@ -68,6 +68,8 @@ READERS = {
     "crates/core/src/session_log/projector/fixtures/": "client core daemon",
     "crates/daemon/Cargo.toml": EVERY,
     "crates/daemon/assets/": "daemon",
+    "crates/daemon/src/attest/roots/": "daemon",
+    "crates/daemon/src/attest/testdata/": "daemon",
     "crates/daemon/src/watch/answer_wake/stand_in.pl": "daemon",
     "crates/daemon/src/workflow_runtime/fixtures/": "daemon",
     "crates/daemon/tests/fixtures/": "daemon",
@@ -97,6 +99,8 @@ READERS = {
     "services/relay/test/fixtures/ceremony-reply.json": "ceremony",
     "services/relay/test/fixtures/device-proof.json": "client",
     "services/relay/test/fixtures/runner-proof.json": "daemon",
+    "services/web/src/apple-apps.json": "protocol",  # apple_apps.rs compiles it (ov-2167).
+    "services/web/src/apple-association.ts": "protocol",  # apple_apps.rs checks its team against it.
     "services/web/src/client/index.html": "cli",  # join.rs checks its line against the page's warning (ov-2040).
     "services/web/test/fixtures/core-needs.json": "client",  # glacier_shell.rs writes and reads it (ov-1933).
     "test/fixtures/ci/": "daemon",

@@ -1,14 +1,25 @@
 // One of the app's exported DOM pages in headless Chrome, as a file:// page,
 // the way the app shows it (ov-2046): what the page posts to the native side
 // reaches `heard`, and `props` are what it is handed first.
-import { spawn } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 export const CHROME = process.env.CHROME ?? 'google-chrome'
+
+/// Whether Chrome's own sandbox can't start here: in the engine's view of a step, root isn't in the
+/// user namespace, so Chrome's setuid helper is nobody's, and a namespace inside it may be refused.
+/// The view confines Chrome there, and the pages are this repo's own. Anywhere else Chrome keeps its sandbox.
+export function confinedAlready(uidMap = readUidMap(), nests = () => spawnSync('unshare', ['-Ur', 'true']).status === 0) {
+  const ranges = uidMap.trim().split('\n').filter(Boolean)
+  return ranges.length > 0 && !ranges.some(r => Number(r.trim().split(/\s+/)[0]) === 0) && !nests()
+}
+function readUidMap() {
+  try { return readFileSync('/proc/self/uid_map', 'utf8') } catch { return '' } // Not Linux.
+}
 
 /// Opens `file` and answers what `until(messages)` first returns that isn't
 /// undefined. `answer(action, args)` is a native action's result;
@@ -17,7 +28,7 @@ export async function openPage(file, { names, props, answer = () => null, until,
   const profile = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'chrome-page-'))
   // Files may read files, as Expo's own web view allows, and call this computer,
   // which newer Chromes ask about first: what stops a load here is the page's policy alone.
-  const browser = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--allow-file-access-from-files', '--disable-features=LocalNetworkAccessChecks', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const browser = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--allow-file-access-from-files', '--disable-features=LocalNetworkAccessChecks', ...confinedAlready() ? ['--no-sandbox'] : [], 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
   let wsUrl
   try {
     wsUrl = await new Promise((resolve, reject) => {
