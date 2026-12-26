@@ -761,9 +761,9 @@ keys, and `farcooler client revoke` removes the device and its keys.
 
 The Far Cooler app asks for your passkey once for each runner. Its key is made in
 the phone's own secure hardware and can't be copied off, so once the runner has
-Apple's or Google's word for that, the key **lasts until you revoke it**. A phone
+Apple's or Google's word for that, the key **lasts until you revoke it**, however long the phone goes unused. A phone
 that can't show it, or a runner that can't reach a check it needs, keeps the
-7-day key instead, and the app offers to renew it.
+7-day key instead, which also ends after 3 days unused, and the app offers to renew it.
 
 **If you lose a phone,** open **Settings** > **Devices** in any browser and choose
 **Revoke** beside it, under Phones. That takes it off every runner you're connected

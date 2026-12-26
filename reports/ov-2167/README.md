@@ -38,8 +38,23 @@ most.
 
 ## A phone already set up
 
-It moves over at its next connection, with no prompt. If the proof fails, the connection is unaffected, the key keeps its seven days,
+It moves over at its next connection, with no prompt, or with one if its key had ended: at seven days, or after three days
+unused (ov-2144). A key that lasts never ends for being unused. If the proof fails, the connection is unaffected, the key keeps its seven days,
 and the app tries again on a connection six hours later.
+
+## What the rebase onto ov-2144 changed
+
+ov-2144 landed first and changed how a session key ends, in the same files. Both are kept, as the owner approved each:
+
+| | Ends at |
+|---|---|
+| A browser's key, and a phone's before it is kept | Sign Out, 3 days unused, 7 days, or Revoke |
+| A phone's kept key | Sign Out in the app, Revoke, or its device's removal. No end and no unused limit |
+
+- The three-day check skips a kept key, and so does taking an idle key's line out.
+- `client.keep_session` refuses a key that has gone idle, even if its line is still there. It ended, as a browser's would have.
+- A kept key's uses are noted while its connection is open, as ov-2144 does for every key, so Devices' last use stays right.
+- One test has both kinds side by side: four days unused refuses the browser's and serves the phone's, and Sign Out ends each.
 
 ## Choices
 

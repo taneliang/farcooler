@@ -57,32 +57,64 @@ async fn a_proven_key_lasts_until_it_is_revoked_and_its_own_connection_may_ask()
     assert!(session_lines(&r).is_empty(), "and a proof made before brings nothing back");
 }
 
-/// ov-2144's idle end is a browser's: a kept key nobody used for a year is
-/// served, and noted as used. One that went idle before it was kept has ended,
-/// and no proof brings it back.
+/// `browser_key(n)`'s line as it was enrolled four days ago, past ov-2144's three unused.
+fn four_days_old(n: u8) -> String {
+    let enrolled = now_millis() / 1000 - 4 * 24 * 60 * 60;
+    fence::render_session_key(&super::super::session_keys::tests::browser_key(n), "Chrome", WEB, Scope::Control, enrolled + fence::SESSION_KEY_LIFE_SECS).unwrap()
+}
+
+/// ov-2144 beside ov-2167: four days unused refuses a browser's key and serves
+/// a phone's kept one, and Sign Out, which revokes a key over its own
+/// connection, ends each.
 #[tokio::test]
-async fn a_kept_key_never_goes_idle_and_an_idle_key_is_not_kept() {
+async fn four_days_unused_ends_a_browsers_key_and_not_a_phones_and_sign_out_ends_each() {
     let _offer = offering().await;
     let r = browser().await;
-    let now = now_millis() / 1000;
-    let ago = now - 365 * 24 * 60 * 60;
-    let ends = now - fence::SESSION_KEY_IDLE_SECS - 60 + fence::SESSION_KEY_LIFE_SECS;
-    let line = |n| fence::render_session_key(&super::super::session_keys::tests::browser_key(n), "Phone", WEB, Scope::Control, ends).unwrap();
-    let kept = fence::hold_session_key(&read_back(&line(40)).unwrap(), Scope::Control, Held { platform: Platform::Ios, since: ago, phone: PHONE }).unwrap();
-    let print = |line: &str| read_back(line).unwrap().fingerprint;
+    let (browsers, phones) = (four_days_old(40), four_days_old(41));
+    let held = Held { platform: Platform::Ios, since: now_millis() / 1000 - 4 * 24 * 60 * 60, phone: PHONE };
+    let phones = fence::hold_session_key(&read_back(&phones).unwrap(), Scope::Control, held).unwrap();
     let mut lines: Vec<String> = entries(&r).into_iter().map(|e| e.line).collect();
-    lines.extend([kept.clone(), line(41)]);
+    lines.extend([browsers.clone(), phones.clone()]);
     write(&r, &lines);
-    let name = crate::client_last_used::key_name(WEB, &print(&kept));
-    crate::client_last_used::note(r.svc.root_dir(), &name, ago * 1000);
+    let [browsers, phones] = [browsers, phones].map(|line| read_back(&line).unwrap().fingerprint);
+    let login = |fingerprint: &str| factory(&r.svc, Some(WEB), Scope::Control).admit_session_key(Some(word(fingerprint).into()));
 
-    let admitted = factory(&r.svc, Some(WEB), Scope::Control).admit_session_key(Some(word(&print(&kept)).into()));
-    assert_eq!(refusal(call(&admitted.expect("not idle"), list()).await), "(served)");
-    assert!(crate::client_last_used::all(r.svc.root_dir())[&name] >= now * 1000, "Devices says when");
-    super::super::remove_idle_key(r.svc.authorized_keys(), r.svc.root_dir(), WEB, &print(&kept));
-    assert_eq!(session_lines(&r).len(), 2, "nor is its line taken for an idle one's");
+    assert!(login(&browsers).is_none(), "the browser's went idle");
+    let phone = login(&phones).expect("the phone's didn't");
+    assert_eq!(refusal(call(&phone, list()).await), "(served)");
+    let used = crate::client_last_used::key_used_secs(r.svc.root_dir(), WEB, word(&phones));
+    assert!(used > held.since, "and Devices says when it was used");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while session_lines(&r).len() > 1 && std::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(session_lines(&r).iter().map(|e| e.fingerprint.as_str()).collect::<Vec<_>>(), [phones.as_str()], "only the idle line went");
+    super::super::remove_idle_key(r.svc.authorized_keys(), r.svc.root_dir(), WEB, &phones);
+    assert_eq!(session_lines(&r).len(), 1, "a kept key's line is never an idle one's");
 
-    is(keep_on(&r, &r.conn(WEB), &print(&line(41)), Ok([9; 16])).await, &DomainError::NotFound);
+    // The browser's next key, from its next touch. Then both sign out.
+    let next = enrolled(&r, &r.conn(WEB), 42, "").await.fingerprint;
+    for fingerprint in [&next, &phones] {
+        let own = login(fingerprint).expect("live until it signs out");
+        call(&own, revoke(WEB, fingerprint)).await.expect("its own key");
+        assert!(login(fingerprint).is_none(), "ended by Sign Out");
+    }
+    assert!(session_lines(&r).is_empty());
+}
+
+/// Before it is kept, a phone's key follows a browser's rules: one that went
+/// idle has ended, and a proof doesn't bring it back while its line waits for
+/// the login that takes it out.
+#[tokio::test]
+async fn a_key_that_went_idle_is_not_kept() {
+    let _offer = offering().await;
+    let r = browser().await;
+    let mut lines: Vec<String> = entries(&r).into_iter().map(|e| e.line).collect();
+    let line = four_days_old(40);
+    lines.push(line.clone());
+    write(&r, &lines);
+    is(keep_on(&r, &r.conn(WEB), &read_back(&line).unwrap().fingerprint, Ok(PHONE)).await, &DomainError::NotFound);
+    assert_eq!(session_lines(&r)[0].line, line);
 }
 
 /// Acceptance: a browser's key, and a phone's with no proof, keep their end.

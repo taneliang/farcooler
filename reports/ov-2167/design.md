@@ -19,6 +19,10 @@ Enrolling doesn't change: the same passkey signature, by the same rules, writes 
 line's own key is in a phone's secure hardware. No new way to add a key exists, and who may enroll is untouched. A phone
 that can't prove it, and every browser, keeps the seven-day line it has.
 
+**After ov-2144**, which landed later: a session key nobody used for three days ends too. That is the same browser's risk, so
+a kept key never goes idle, and every other key does. A key that has gone idle has ended and can't be kept, even while its
+line is still there: the phone asks for its passkey once, and the new key is kept.
+
 ## What proves it
 
 The runner checks an attestation against Apple's or Google's root, pinned in the build. A browser can get neither.
