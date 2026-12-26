@@ -210,6 +210,48 @@ async fn a_failed_group_releases_its_landing_tree_and_reports_the_bytes() {
 
 }
 
+/// The open-file check reads the whole tree, so there is time to save a file or take a lock before the files go.
+async fn a_change_during_the_open_file_check_keeps_the_tree(change: &str, why: &str) {
+    let (dir, mut runtime) = lander("gate-fail").await;
+    // `lsof`, asked for the tree: its last argument. It finds nothing open, but the tree is changed by then.
+    let program = dir.path().join("lsof");
+    std::fs::write(&program, format!("#!/bin/sh\nfor tree; do :; done\n\
+        case \"$tree\" in */tree-*) [ -e \"$tree/.git\" ] && {{ {change}; }} >/dev/null 2>&1;; esac\nexit 1\n")).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    runtime.seams.cleanup_test_probe = Some(build_cleanup::CleanupTestProbe { program, walking: Default::default() });
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Failed)).await;
+    let group = group_of(&state);
+    let tree = runtime.item_tree("w", &group);
+    let result = runtime.store.workflow_cleanups("w").unwrap().into_iter()
+        .filter(|record| record.effect.item == group && record.effect.directory.is_none())
+        .find_map(|record| record.result.filter(|result| result.retained_tree.is_some()))
+        .expect("the tree is kept, and the board says so");
+    assert!(result.retry && result.bytes_freed == 0, "{result:?}");
+    assert_eq!(result.skipped, [why]);
+    assert!(tree.join(".git").is_file() && has_every_tracked_file(&tree).await, "no file of the tree went");
+    if change.contains("OWNERS-EDIT") {
+        assert_eq!(std::fs::read_to_string(tree.join("OWNERS-EDIT.txt")).unwrap(), "keep\n");
+    }
+}
+async fn has_every_tracked_file(tree: &Path) -> bool {
+    adapters::git(tree, &["ls-files", "--deleted"]).await.unwrap().is_empty()
+}
+
+#[tokio::test]
+async fn a_file_saved_during_the_open_file_check_keeps_the_landing_tree() {
+    a_change_during_the_open_file_check_keeps_the_tree("echo keep > \"$tree/OWNERS-EDIT.txt\"",
+        "landing worktree has local changes or Git could not verify it").await;
+}
+
+#[tokio::test]
+async fn a_lock_taken_during_the_open_file_check_keeps_the_landing_tree() {
+    a_change_during_the_open_file_check_keeps_the_tree("git -C \"$tree\" worktree lock \"$tree\"",
+        "landing worktree is locked in Git").await;
+}
+
 /// The fold tree of a group that is still working stays, and so does a run's tree under the old name while the run
 /// is live. An unowned old-name tree stays too: recovery cannot guess its policy or ownership.
 /// Unknown leftovers from earlier deletion implementations also remain.
