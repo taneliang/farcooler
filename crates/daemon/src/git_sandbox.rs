@@ -187,14 +187,15 @@ pub(crate) fn moves_between_folders() -> bool {
     {
         static MOVES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         imp::abi() < 1 || imp::abi() > 1 && *MOVES.get_or_init(|| {
-            let tried = std::thread::spawn(|| -> io::Result<()> {
-                let dir = tempfile::tempdir()?;
+            // Made and removed out here: the thread that is held to this folder can't remove it from the one it is in.
+            let Ok(dir) = tempfile::tempdir() else { return false };
+            let tried = std::thread::scope(|scope| scope.spawn(|| -> io::Result<()> {
                 let at = dir.path().canonicalize()?;
                 for name in ["from", "to"] { std::fs::create_dir(at.join(name))?; }
                 std::fs::write(at.join("from/file"), "")?;
                 imp::apply(&imp::compile(None, Some(&crate::git_writes::Writes::within(&[&at]))).map_err(io::Error::other)?)?;
                 std::fs::rename(at.join("from/file"), at.join("to/file"))
-            }).join();
+            }).join());
             matches!(tried, Ok(Ok(())))
         })
     }
