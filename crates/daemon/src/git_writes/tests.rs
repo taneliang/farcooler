@@ -410,3 +410,39 @@ async fn a_push_on_this_machine_writes_through_no_link_in_the_repository_it_goes
     std::fs::write(to.join("hooks/post-receive"), "").unwrap();
     assert!(Writes::push(Writes::none(), &to).is_none());
 }
+
+/// The owner's pull request remote may be a path through a link, to another disk say, and any path git finds a repository
+/// from (ov-2188). Nothing here moves a file between folders, so it is shown in a step's view too.
+#[tokio::test]
+async fn a_push_is_granted_the_repository_its_path_leads_to_through_a_link_or_as_git_finds_it() {
+    let f = Fixture::new().await;
+    let disk = f.base.join("disk");
+    std::fs::create_dir(&disk).unwrap();
+    let bare = disk.join("remote.git");
+    let cloned = std::process::Command::new("git").args(["clone", "-q", "--bare"]).args([&f.repo(), &bare]).status().unwrap();
+    assert!(cloned.success());
+    symlink(&disk, f.base.join("link")).unwrap();
+    symlink(f.repo(), disk.join("checkout")).unwrap();
+    f.fold().await;
+    let link = f.base.join("link");
+    let common = f.repo().join(".git");
+    for (to, at, folders) in [(bare.clone(), &bare, 1), (link.join("remote.git"), &bare, 1), (link.join("remote.git/"), &bare, 1),
+        (link.join("remote"), &bare, 1), (link.join("checkout"), &common, 2), (f.tree(), &common, 2)] {
+        assert_eq!(super::receiver(&to).as_ref(), Some(at), "{to:?}");
+        let writes = Writes::none().and_receiver(&to, Some(at));
+        assert_eq!(writes.folders.len(), folders, "{to:?}");
+        let mut made = std::process::Command::new("mkdir");
+        made.arg(at.join("objects/incoming"));
+        writes.confine(&mut made).unwrap();
+        assert!(made.status().unwrap().success(), "{to:?}");
+        std::fs::remove_dir(at.join("objects/incoming")).unwrap();
+    }
+    // Neither a folder that is no repository nor one that isn't there.
+    for to in [disk, f.base.join("gone")] {
+        assert_eq!(super::receiver(&to), None);
+        assert!(Writes::none().and_receiver(&to, None).folders.is_empty());
+    }
+    // Its hooks are looked for where it is.
+    std::fs::write(bare.join("hooks/post-receive"), "").unwrap();
+    assert!(Writes::push(Writes::none(), &link.join("remote")).is_none());
+}

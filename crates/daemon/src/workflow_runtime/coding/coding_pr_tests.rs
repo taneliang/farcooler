@@ -199,6 +199,24 @@ async fn a_ticket_gets_one_pull_request_that_is_made_ready_and_waited_on() {
     assert_eq!(calls(&f).iter().filter(|c| c[1] == "merge").count(), 0);
 }
 
+/// The owner's remote may be a path through a link, to another disk say (ov-2188).
+#[tokio::test]
+async fn a_pull_request_goes_to_a_remote_whose_path_leads_through_a_link() {
+    let (dir, runtime, f) = hub("pass", "merge").await;
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(f.remote.parent().unwrap(), &link).unwrap();
+    let (root, mut config) = (runtime.root.clone(), runtime.coding.clone().unwrap());
+    drop(runtime);
+    config.pull_request.as_mut().unwrap().remote = Some(link.join("github-remote.git").to_string_lossy().into_owned());
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    let mut runtime = Runtime::open(&root).unwrap();
+    let definition = per_ticket_pull_request(&runtime, false, 5000);
+    enqueue_item(&mut runtime, "w", "one", definition);
+    let state = until(&mut runtime, |s| matches!(phase_of(s, "one"), Some(Phase::Done | Phase::Failed | Phase::Uncertain))).await;
+    assert_eq!(phase_of(&state, "one"), Some(Phase::Done), "{:?}", state.items.get("one"));
+    adapters::git(&f.remote, &["rev-parse", "--verify", &format!("refs/heads/{}", head_of("one"))]).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_pull_request_that_is_already_ready_is_not_made_ready_again() {
     let (_dir_f, mut runtime_f, f) = hub("pass", "merge").await;

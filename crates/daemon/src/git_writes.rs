@@ -85,10 +85,15 @@ impl Writes {
     /// where `to` has hooks. They are the owner's programs, which may write anywhere, and who can put one there can have
     /// it run (ov-2165), so a limit would break the owner's and stop nobody. `None` too where a limit would refuse every
     /// push: what receives one moves the objects from a folder of its own once they are checked.
+    ///
+    /// `to` is the owner's to configure, and may lead through a link, to another disk say: what it leads to now is granted,
+    /// so one that is changed later moves nothing.
     pub(crate) fn push(from: Self, to: &Path) -> Option<Self> {
-        let hooks = std::fs::read_dir(to.join("hooks")).into_iter().flatten().flatten()
+        let at = receiver(to);
+        let store = at.as_deref().unwrap_or(to);
+        let hooks = std::fs::read_dir(store.join("hooks")).into_iter().flatten().flatten()
             .any(|hook| !hook.file_name().as_encoded_bytes().ends_with(b".sample"));
-        let config = std::fs::read_to_string(to.join("config")).unwrap_or_default().to_ascii_lowercase();
+        let config = std::fs::read_to_string(store.join("config")).unwrap_or_default().to_ascii_lowercase();
         let named = config.lines().any(|line| ["hookspath", "[hook", "[include"].iter().any(|word| line.trim_start().starts_with(word)));
         if hooks || named {
             say_once(to, "a push to this repository runs its hooks, so what it may write isn't limited");
@@ -99,10 +104,22 @@ impl Writes {
                 so what a push to this repository may write isn't limited");
             return None;
         }
-        #[cfg(target_os = "linux")]
-        let from = { let mut from = from; from.folders.extend(imp::tree(to, false)); from };
-        Some(from)
+        Some(from.and_receiver(to, at.as_deref()))
     }
+    /// These, and the repository `at` that a push to `to` reaches, with the checkout it is in: one may be set to follow
+    /// a push.
+    #[cfg(target_os = "linux")]
+    fn and_receiver(mut self, to: &Path, at: Option<&Path>) -> Self {
+        let Some(at) = at else {
+            tracing::warn!(path = %to.display(), "there is no git repository here to push to");
+            return self;
+        };
+        self.folders.extend(imp::tree(at, false));
+        if let Some(top) = to.canonicalize().ok().filter(|top| top != at && top.join(".git").exists()) { self.folders.extend(imp::tree(&top, false)); }
+        self
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn and_receiver(self, _to: &Path, _at: Option<&Path>) -> Self { self }
 
     /// Keep the writes of `cmd`, and of all it starts, to these. For a git that must start programs of its own; the others
     /// get this with their exec allowlist (`Launch::git`). Nothing on a host that can't, which its log has said.
@@ -115,6 +132,22 @@ impl Drop for Writes {
         // Refused, as it should be, when git put its worktree there.
         if let Some((parent, name)) = &self.made { let _ = parent.remove_empty(name); }
     }
+}
+
+/// The real path of the common git folder that a push to `to` reaches: found as git finds it, which also tries `to` with a
+/// `.git` in it or after it.
+fn receiver(to: &Path) -> Option<PathBuf> {
+    // Without a slash at its end, as git takes it.
+    let to: PathBuf = to.components().collect();
+    let named = |file: &Path, start: &str| Some(PathBuf::from(std::fs::read_to_string(file).ok()?.strip_prefix(start)?.trim_end()));
+    ["/.git", "", ".git/.git", ".git"].iter().find_map(|end| {
+        let mut path = to.clone().into_os_string();
+        path.push(end);
+        let mut at = PathBuf::from(path).canonicalize().ok()?;
+        if at.is_file() { at = at.parent()?.join(named(&at, "gitdir:")?.to_str()?.trim_start()).canonicalize().ok()?; }
+        let common = match named(&at.join("commondir"), "") { Some(common) => at.join(common).canonicalize().ok()?, None => at.clone() };
+        (at.join("HEAD").symlink_metadata().is_ok() && common.join("objects").is_dir() && common.join("refs").is_dir()).then_some(common)
+    })
 }
 
 /// Say `what` of `path` in the log, once for as long as the daemon runs: a git may be started every second.

@@ -835,7 +835,13 @@ impl Exec {
                 let prepared = async {
                     // A missing engine tree is infrastructure damage. Restore the exact folded commit,
                     // never re-fold members against a newer base or recreate a person's named tree.
-                    if matches!(kind, StageKind::Run) && !binding.effect.members.is_empty() && !tree.try_exists()? {
+                    // An empty folder is a missing tree: the daemon makes one just before `worktree add` starts, for git to
+                    // be let write there, and may end in between (`crate::git_writes`).
+                    let group_gate = matches!(kind, StageKind::Run) && !binding.effect.members.is_empty();
+                    if group_gate && binding.effect.tree.is_none() && std::fs::remove_dir(&tree).is_ok() {
+                        tracing::warn!(tree = %tree.display(), "a landing gate's tree was an empty folder; restoring it");
+                    }
+                    if group_gate && !tree.try_exists()? {
                         let candidate = binding.effect.candidate.as_deref().filter(|c| sha(c))
                             .ok_or(Error::Refused("missing gate candidate"))?;
                         self.git_recorded(binding, &self.repository(), &["worktree", "prune"]).await?;

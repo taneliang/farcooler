@@ -190,3 +190,27 @@ exec /usr/bin/git "$@"
         assert_eq!(outbox(&runtime, StageKind::Build), 3, "no member rework");
     }
 }
+
+/// A gate restores its missing tree. The daemon makes that tree's folder before git starts (`crate::git_writes`), so one
+/// that ends in between leaves it empty, and recovery has the gate run again: it is a missing tree still (ov-2188).
+#[tokio::test]
+async fn a_gate_restores_a_tree_that_a_stopped_daemon_left_as_an_empty_folder() {
+    for left_empty in [true, false] {
+        let (_dir, mut runtime) = lander("pass").await;
+        let definition = batched_push(&runtime, "any", 5000);
+        at_join(&mut runtime, "one", &definition).await;
+        command(&runtime, Command::Queue { item: "one".into() });
+        for time in 2..4 { runtime.pump(time).await.unwrap(); }
+        let binding = admitted(&runtime).await;
+        assert_eq!(binding.effect.kind, EffectKind::Execute(StageKind::Run));
+        let tree = runtime.tree(&binding);
+        std::fs::remove_dir_all(&tree).unwrap();
+        if left_empty { std::fs::create_dir(&tree).unwrap(); }
+        let root = runtime.root.clone(); drop(runtime);
+        let mut runtime = Runtime::open(&root).unwrap();
+        runtime.pump(200).await.unwrap();
+        let state = until(&mut runtime, |s| matches!(phase_of(s, "one"), Some(Phase::Done | Phase::Failed | Phase::Uncertain))).await;
+        assert_eq!(phase_of(&state, "one"), Some(Phase::Done), "left empty: {left_empty}");
+        assert_eq!((outbox(&runtime, StageKind::Fold), outbox(&runtime, StageKind::Run)), (1, 2), "one more gate, on the same fold");
+    }
+}
