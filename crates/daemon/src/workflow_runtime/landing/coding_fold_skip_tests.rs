@@ -207,7 +207,7 @@ async fn a_fold_writes_nothing_through_a_log_that_a_step_made_a_link() {
             std::fs::create_dir(&repo).unwrap();
             let g = stacked_repository(&repo);
             g(&["checkout", "-qb", "t"]);
-            edit(&repo, "two", "two-t"); g(&["commit", "-qam", "touch /tmp/a-steps-own-line"]);
+            edit(&repo, "two", "two-t"); g(&["commit", "-qam", "touch a-steps-own-line"]);
             let t = g(&["rev-parse", "t"]);
             g(&["checkout", "-q", "main"]);
             crate::workflow_runtime::coding::adapters::git(&repo, &["worktree", "add", "-b", "wf-fold", tree.to_str().unwrap(), "main"]).await.unwrap();

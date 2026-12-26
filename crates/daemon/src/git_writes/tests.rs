@@ -11,7 +11,7 @@ struct Fixture {
     ticket: String,
 }
 
-const SUBJECT: &str = "touch /tmp/a-steps-own-line";
+const SUBJECT: &str = "touch a-steps-own-line";
 
 async fn ok(cwd: &Path, args: &[&str]) -> String {
     let out = git(cwd, args).await.unwrap();
