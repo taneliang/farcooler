@@ -1118,10 +1118,12 @@ async fn workflow_coding_a_named_tree_git_never_made_fails_the_step_with_a_sente
 /// named and nothing is settled; with nothing there the step fails, a retry makes the tree, and a cancel ends.
 #[tokio::test]
 async fn workflow_coding_resolve_settles_an_uncertain_provision_that_made_nothing() {
-    for cancelled in [false, true] {
+    for (cancelled, adopted) in [(false, false), (true, false), (false, true)] {
         let (dir, mut runtime, workspace) = rerun_fixture().await;
         let base = runtime.base.clone();
-        rerun_start(&runtime, &workspace, rerun_tree(dir.path(), "stuck", &base));
+        // An adopted branch is there before the run, so only its tree is looked for.
+        if adopted { adapters::git(&runtime.repository(), &["branch", "stuck"]).await.unwrap(); }
+        rerun_start(&runtime, &workspace, RunTree { adopted, ..rerun_tree(dir.path(), "stuck", &base) });
         let state = runtime.state(&workspace).unwrap().unwrap();
         let stored = runtime.store.workflow_outbox(&workspace).unwrap().into_iter().find(|s| s.active).unwrap();
         let claim = runtime.store.workflow_claim_effect(&workspace, &stored.effect.id, "old-daemon", state.revision, state.epoch, 2, 10).unwrap().unwrap();

@@ -392,8 +392,8 @@ pub(in crate::workflow_runtime) async fn what_is_there(repository: &Path, path: 
     let shown = path.display();
     match path.symlink_metadata() {
         // An empty one is what the daemon makes before git starts, for git to be let write there (`crate::git_writes`), and
-        // is left where the daemon ended then. Removed only if it is empty.
-        Ok(meta) if meta.is_dir() && made.is_some() && std::fs::remove_dir(path).is_ok() => {}
+        // is left where the daemon ended then, for an adopted branch's tree too. Removed only if it is empty.
+        Ok(meta) if meta.is_dir() && std::fs::remove_dir(path).is_ok() => {}
         Ok(meta) if meta.is_dir() => return Some(format!("there is a directory at {shown}")),
         Ok(_) => return Some(format!("something is still at {shown}")),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -516,6 +516,24 @@ mod tests {
         let (changed, rest) = error.split_once("left them as they are: ").and_then(|(_, r)| r.split_once(". ")).expect(&error);
         let still = rest.strip_prefix("Changed while its gate was running, and not since: ").and_then(|r| r.split_once(". ")).map_or("", |l| l.0);
         (changed.into(), still.into())
+    }
+
+    /// The daemon makes a tree's folder before git starts, for an adopted branch (no branch `made`) as for a fresh one, and
+    /// may end in between (ov-2188). What anyone put in it stays.
+    #[tokio::test]
+    async fn an_empty_folder_where_a_tree_goes_is_nothing_made_for_an_adopted_branch_too() {
+        let (dir, away) = (repo(), tempfile::tempdir().unwrap());
+        let tree = away.path().join("tree");
+        for made in [None, Some("fresh")] {
+            std::fs::create_dir(&tree).unwrap();
+            assert_eq!(what_is_there(dir.path(), &tree, made).await, None, "{made:?}");
+            assert!(!tree.exists(), "{made:?}: gone, so the next try can make it");
+            std::fs::create_dir(&tree).unwrap();
+            std::fs::write(tree.join("mine"), "").unwrap();
+            assert!(what_is_there(dir.path(), &tree, made).await.is_some_and(|said| said.contains("there is a directory at")), "{made:?}");
+            assert!(tree.join("mine").exists(), "{made:?}");
+            std::fs::remove_dir_all(&tree).unwrap();
+        }
     }
 
     #[tokio::test]

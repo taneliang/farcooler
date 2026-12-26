@@ -476,7 +476,11 @@ new runner.
   shared `.git` can't lead git's writes to another file of yours. From 5.13 most
   of this holds, and from 5.19 also for a push to a repository on the same
   machine. Without Landlock git runs with no such limit. The runner's log says
-  which of these applies.
+  which of these applies. To keep a
+  repository's `.git`, or a folder in it, on another disk, use a bind mount and
+  not a link. The runner's git writes through no link inside `.git`. Through a
+  `.git` that is itself a link it writes only to a repository you added whose
+  folder has another name, such as `store.git`. The log says when it refuses.
 - **systemd with user sessions**, for the daemon to survive logout. Almost every
   modern distribution has this.
 - **OpenSSH 8.4 or newer, for a browser to connect.** A browser's SSH key is a

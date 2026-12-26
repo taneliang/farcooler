@@ -23,6 +23,9 @@
 //! step's to write, and could name the home folder. So the common folder must be a `.git`, or in one, and it must record
 //! this tree as its own (`git_exclude::belongs_to`): a step can then only name a `.git` it could write in any case. One
 //! by another name, such as the `.bare` some keep their worktrees around, must be on the daemon's record ([`on_record`]).
+//! Where the tree's `.git` is a link, the same is asked of the folder it leads to, and only that folder is granted. So a
+//! store by another name works from behind a link once it is on record. Another folder's `.git` doesn't, on record or not:
+//! it is that folder's, and a step could link its tree to any repository of the owner's.
 //!
 //! **An older kernel.** Before Linux 6.2 Landlock can't refuse to cut a file short by its path; git does that only to a
 //! file it has open, which is refused. Before Linux 5.19 it refuses every move between folders, which a repository that
@@ -163,7 +166,7 @@ mod imp {
     use std::path::{Path, PathBuf};
     use std::sync::PoisonError;
 
-    use rustix::fs::OFlags;
+    use rustix::fs::{FileType, OFlags};
 
     use super::{KEPT, ON_RECORD, WRITES_TREE, Writes, say_once};
     use crate::beneath::Folder;
@@ -286,19 +289,22 @@ mod imp {
             if folder.join(dot_git).symlink_metadata().is_ok() { return Some((Some(folder), folder.join(dot_git))); }
             bare(folder).then(|| (None, folder.to_path_buf()))
         })?;
-        let git_dir = match top.map(Folder::holding) {
-            Some(holder) => {
-                let holder = holder.ok()?;
-                if holder.is_folder(dot_git) { git_dir } else {
-                    let text = read(&holder, dot_git)?;
-                    top?.join(OsStr::from_bytes(text.strip_prefix(b"gitdir:")?.trim_ascii())).canonicalize().ok()?
-                }
+        let found = match top {
+            Some(top) => led_to(top),
+            None => Ok(git_dir.clone()),
+        }.and_then(|git_dir| {
+            let at = match read(&Folder::holding(&git_dir)?, OsStr::new("commondir")) {
+                Some(text) => git_dir.join(OsStr::from_bytes(text.trim_ascii_end())).canonicalize()?,
+                None => git_dir.clone(),
+            };
+            Ok((git_dir, at))
+        });
+        let (git_dir, at) = match found {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::warn!(from = %cwd.display(), git_dir = %git_dir.display(), %error, "git may not write in this repository");
+                return None;
             }
-            None => git_dir,
-        };
-        let at = match read(&Folder::holding(&git_dir).ok()?, OsStr::new("commondir")) {
-            Some(text) => git_dir.join(OsStr::from_bytes(text.trim_ascii_end())).canonicalize().ok()?,
-            None => git_dir.clone(),
         };
         // The daemon named the repository's folder itself, as it does a bare one.
         if top.is_none() && at == git_dir && at == cwd { return Some(Repository { top: None, common: open(&at, linked)?, at }); }
@@ -307,13 +313,18 @@ mod imp {
             let record = ON_RECORD.read().unwrap_or_else(PoisonError::into_inner).clone();
             if record.contains(&at) || record.iter().any(|path| path.canonicalize().is_ok_and(|real| real == at)) { Folder::holding(&at) }
             else { Err(std::io::Error::other("it is neither a .git nor on this runner's record")) }
-        } else if let Some(top) = top { crate::git_exclude::proven(top, &git_dir, &at) } else if at == git_dir { Folder::holding(&at) } else {
+        } else if let Some(top) = top {
+            crate::git_exclude::proven(top, &git_dir, &at).map_err(|error| {
+                let link = top.join(dot_git).is_symlink();
+                if link { std::io::Error::other("its .git is a link to another folder's .git, so work from that folder") } else { error }
+            })
+        } else if at == git_dir { Folder::holding(&at) } else {
             Err(std::io::Error::other("it is another folder's"))
         };
         match common {
             Ok(common) => {
                 for name in ["objects", "refs", "logs", "worktrees", "lfs"].map(OsStr::new) {
-                    if common.kind(name).is_ok_and(|kind| kind == rustix::fs::FileType::Symlink) {
+                    if common.kind(name).is_ok_and(|kind| kind == FileType::Symlink) {
                         say_once(&at.join(name), "this is a link in a repository, and the runner's git writes through none");
                     }
                 }
@@ -322,6 +333,24 @@ mod imp {
             Err(error) => {
                 tracing::warn!(from = %cwd.display(), repository = %at.display(), %error, "git may not write in this repository");
                 None
+            }
+        }
+    }
+
+    /// The real path of the git folder that the `.git` in `top` is, links to, or names. Where it leads is a step's to
+    /// choose, so this grants nothing: [`repository`] opens the path anew, through no link, once it is shown to be right.
+    fn led_to(top: &Path) -> std::io::Result<PathBuf> {
+        let (holder, name) = (Folder::holding(top)?, OsStr::new(".git"));
+        match holder.kind(name)? {
+            FileType::Directory => Ok(top.join(name)),
+            FileType::Symlink => {
+                let real = top.join(name).canonicalize()?;
+                if real.is_dir() { Ok(real) } else { Err(std::io::Error::other("its .git is a link to something that isn't a folder")) }
+            }
+            _ => {
+                let text = read(&holder, name).ok_or_else(|| std::io::Error::other("its .git can't be read"))?;
+                let named = text.strip_prefix(b"gitdir:").ok_or_else(|| std::io::Error::other("its .git names no git folder"))?;
+                top.join(OsStr::from_bytes(named.trim_ascii())).canonicalize()
             }
         }
     }

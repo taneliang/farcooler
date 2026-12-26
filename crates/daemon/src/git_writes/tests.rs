@@ -250,6 +250,58 @@ async fn a_repository_by_another_name_is_written_once_it_is_on_record() {
     ok(&base, &["worktree", "remove", tree.to_str().unwrap()]).await;
 }
 
+/// The owner keeps the repository on another disk, with `.git` a link to it. The folder it leads to is written once it is
+/// on record, and nothing else a link can lead to is.
+#[tokio::test]
+async fn a_repository_whose_git_folder_is_a_link_is_written_once_it_is_on_record() {
+    let f = Fixture::new().await;
+    let (repo, dot_git, store) = (f.repo(), f.repo().join(".git"), f.base.join("store.git"));
+    std::fs::rename(&dot_git, &store).unwrap();
+    symlink(&store, &dot_git).unwrap();
+    let answered = crate::git::validate_repository(&repo).await.unwrap();
+    assert_eq!(answered, store);
+    let tree = f.tree();
+    let add = ["worktree", "add", "-q", "-b", "one", tree.to_str().unwrap(), "main"];
+    assert!(!git(&repo, &add).await.unwrap().ok, "a step could link its tree to any folder made to look like one");
+    assert!(!tree.exists());
+
+    super::on_record(&answered);
+    std::fs::create_dir_all(tree.parent().unwrap()).unwrap();
+    crate::git::create_worktree(&repo, "one", "main", &tree).await.unwrap();
+    ok(&tree, &["cherry-pick", &f.ticket]).await;
+    ok(&tree, &["reset", "--hard", "main"]).await;
+    ok(&repo, &["worktree", "remove", tree.to_str().unwrap()]).await;
+    ok(&repo, &["reset", "--hard", "ticket"]).await;
+    // A link inside it is followed no more than in any other.
+    std::fs::remove_file(store.join("logs/HEAD")).unwrap();
+    symlink(f.base.join("bashrc"), store.join("logs/HEAD")).unwrap();
+    assert!(!git(&repo, &["reset", "--hard", "main~0"]).await.unwrap().ok);
+    assert_eq!(f.owners(), "# the owner's\n");
+
+    // To another checkout's own `.git`, which is on record as any repository of the owner's is, and to nothing.
+    let log = f.base.join("log");
+    let granted = || {
+        let to = std::sync::Mutex::new(std::fs::File::create(&log).unwrap());
+        let _logging = tracing::subscriber::set_default(tracing_subscriber::fmt().with_writer(to).with_ansi(false).finish());
+        // Another test's thread may have reached these callsites first, with no subscriber.
+        tracing::callsite::rebuild_interest_cache();
+        Writes::of(&repo, &["reset", "--hard"]).folders.len()
+    };
+    let said = || std::fs::read_to_string(&log).unwrap();
+    assert_eq!(granted(), 2, "the store, and the checkout");
+    let other = f.base.join("other/.git");
+    std::fs::create_dir(other.parent().unwrap()).unwrap();
+    std::fs::rename(&store, &other).unwrap();
+    super::on_record(&other);
+    assert_eq!(granted(), 0, "it leads nowhere");
+    assert!(said().contains("git may not write in this repository"), "{}", said());
+    std::fs::remove_file(&dot_git).unwrap();
+    symlink(&other, &dot_git).unwrap();
+    assert_eq!(granted(), 0, "that is the other checkout's");
+    assert!(said().contains("a link to another folder's .git"), "{}", said());
+    assert_eq!(Writes::of(other.parent().unwrap(), &["reset", "--hard"]).folders.len(), 2);
+}
+
 /// The repository on one filesystem and its worktree on another. `/dev/shm` is one of its own on any Linux.
 #[tokio::test]
 async fn a_repository_and_its_worktree_may_be_on_different_disks() {
