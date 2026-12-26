@@ -28,8 +28,15 @@ use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 /// Open `dirs`, a relative path of directories, beneath `root`, making the
 /// missing ones when `create` is set, and never through a link.
 pub(crate) fn open_dir_beneath(root: &Path, dirs: &Path, create: bool) -> std::io::Result<OwnedFd> {
-    let mut at = rustix::fs::open(root, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
-    for component in dirs.components() {
+    open_with(root, dirs, create, dir_flags())
+}
+
+/// [`open_dir_beneath`], the last one opened with `last`.
+fn open_with(root: &Path, dirs: &Path, create: bool, last: OFlags) -> std::io::Result<OwnedFd> {
+    let mut dirs = dirs.components().peekable();
+    let first = if dirs.peek().is_some() { way_flags() } else { last };
+    let mut at = rustix::fs::open(root, first.difference(OFlags::NOFOLLOW), Mode::empty())?;
+    while let Some(component) = dirs.next() {
         let Component::Normal(name) = component else {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a plain relative path"));
         };
@@ -39,7 +46,8 @@ pub(crate) fn open_dir_beneath(root: &Path, dirs: &Path, create: bool) -> std::i
                 Err(e) => return Err(e.into()),
             }
         }
-        at = rustix::fs::openat(&at, name, dir_flags(), Mode::empty())?;
+        let flags = if dirs.peek().is_some() { way_flags() } else { last };
+        at = rustix::fs::openat(&at, name, flags, Mode::empty())?;
     }
     Ok(at)
 }
@@ -57,6 +65,18 @@ fn dir_flags() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW
 }
 
+/// A directory on the way to another, never through a link. It is only searched, as a path does: `/home` may well be one
+/// that others can enter and not list, and opening that to read is refused (ov-2140).
+fn way_flags() -> OFlags {
+    #[cfg(target_os = "linux")]
+    let search = OFlags::PATH;
+    #[cfg(target_os = "macos")]
+    let search = OFlags::from_bits_retain(libc::O_SEARCH as _);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let search = OFlags::RDONLY;
+    search | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW
+}
+
 /// A folder a step can write, held open while the daemon works in it.
 ///
 /// The daemon runs outside any view, where every folder of the owner's can be written. A step that is still running, or a
@@ -67,9 +87,12 @@ pub(crate) struct Folder(OwnedFd);
 
 impl Folder {
     /// The folder at `path`, an absolute one that names no link on the way. A caller with such a path has the canonical one.
-    pub(crate) fn at(path: &Path) -> std::io::Result<Self> {
+    pub(crate) fn at(path: &Path) -> std::io::Result<Self> { Self::from_root(path, dir_flags()) }
+    /// [`Folder::at`], for one that only names are looked up in or removed from: it need not be one that can be listed.
+    pub(crate) fn holding(path: &Path) -> std::io::Result<Self> { Self::from_root(path, way_flags()) }
+    fn from_root(path: &Path, last: OFlags) -> std::io::Result<Self> {
         let within = path.strip_prefix("/").map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "not an absolute path"))?;
-        open_dir_beneath(Path::new("/"), within, false).map(Self)
+        open_with(Path::new("/"), within, false, last).map(Self)
     }
     pub(crate) fn fd(&self) -> &OwnedFd { &self.0 }
     pub(crate) fn folder(&self, name: &OsStr) -> std::io::Result<Self> {
@@ -117,7 +140,7 @@ impl Folder {
 /// `std::fs::remove_dir_all` for an absolute path a step may have changed the way to: no link on it is followed.
 pub(crate) fn remove_folder(path: &Path) -> std::io::Result<()> {
     let (parent, name) = split(path)?;
-    let parent = Folder::at(parent)?;
+    let parent = Folder::holding(parent)?;
     if !parent.is_folder(name) {
         parent.kind(name)?;
         return Err(std::io::Error::from(std::io::ErrorKind::NotADirectory));
@@ -170,6 +193,26 @@ mod tests {
         assert!(!base.join("tree/target").exists() && base.join("owners/deps/login").exists());
         assert_eq!(remove_folder(&base.join("tree/target")).unwrap_err().kind(), std::io::ErrorKind::NotFound);
         assert!(Folder::at(&base.join("tree/../owners")).is_err() && Folder::at(Path::new("tree")).is_err());
+    }
+
+    /// `/home` at 0711 is root's to list, and everyone's to pass through.
+    #[test]
+    fn a_folder_beneath_one_that_can_only_be_entered_is_opened_and_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        for folder in ["home/me/tree/target", "home/old"] { std::fs::create_dir_all(base.join(folder)).unwrap(); }
+        let mode = |mode| std::fs::set_permissions(base.join("home"), std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o311);
+        let listed = std::fs::read_dir(base.join("home")).is_ok();
+        let opened = Folder::at(&base.join("home/me")).and_then(|me| me.names());
+        // The second one is in the folder itself.
+        let removed = ["home/me/tree", "home/old"].map(|path| remove_folder(&base.join(path)));
+        mode(0o755);
+        assert!(!listed, "this user can list any folder, so nothing is tested");
+        assert_eq!(opened.unwrap(), ["tree"]);
+        for removed in removed { removed.unwrap(); }
+        assert!(!base.join("home/me/tree").exists() && !base.join("home/old").exists());
     }
 
     #[test]

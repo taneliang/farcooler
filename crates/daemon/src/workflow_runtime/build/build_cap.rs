@@ -113,6 +113,13 @@ pub(in crate::workflow_runtime) fn stopped_outside_reason(size: u64, outside: u6
         worktree for the step's next attempt, a retry or a send-back.", gb(size), gb(cap), gb(outside))
 }
 
+/// Why a step was stopped: its build folder is over the cap, and its target is there and couldn't be opened to clear it.
+pub(in crate::workflow_runtime) fn stopped_unopened_reason(size: u64, cap: u64, why: &str) -> String {
+    format!("The build folder ($FARCOOLER_BUILD_DIR) reached {} GB, over this machine's {} GB target_cap_gb, and the runner \
+        couldn't open its target to clear it ({why}), so it stopped the step. The work stays in the worktree for the step's \
+        next attempt, a retry or a send-back.", gb(size), gb(cap))
+}
+
 /// Why a step was stopped: its build folder stayed over the cap while something used its target, which couldn't be
 /// cleared from under it.
 pub(in crate::workflow_runtime) fn stopped_in_use_reason(size: u64, cap: u64, user: &str) -> String {
@@ -222,6 +229,8 @@ pub(in crate::workflow_runtime) enum Look {
     /// Over the cap at the first size with the second outside the target, so clearing it can't help, or still over the
     /// cap once it was cleared: the step is to stop.
     OverOutside(u64, u64),
+    /// Over the cap with a target that is there and couldn't be opened, and why: it isn't cleared, and the step is to stop.
+    OverUnopened(u64, String),
 }
 
 /// Measure `dir`, and hold it to `cap`: trim, clear or say it is over. `None` when it can't be read.
@@ -230,14 +239,19 @@ pub(in crate::workflow_runtime) fn look(dir: &Path, cap: u64) -> Option<Look> {
     if size.saturating_mul(TRIM_AT.1) <= cap.saturating_mul(TRIM_AT.0) { return Some(Look::Fine(size)); }
     // Opened once: the step is still running, and can put a link in the target's place, or in that of a folder in it, at
     // any moment. What is trimmed and cleared is this one, through no link.
-    let target = Folder::at(&dir.join("target")).ok();
-    if let Some(target) = &target { trim_incremental(target); }
+    let target = Folder::at(&dir.join("target"));
+    if let Ok(target) = &target { trim_incremental(target); }
     let trimmed = measure(dir)?;
     if trimmed <= cap { return Some(if trimmed < size { Look::Trimmed(size, trimmed) } else { Look::Fine(trimmed) }); }
     // Clearing the target can't bring back what is outside it: stop, and leave the target the build still needs.
     let outside = |total: u64| total.saturating_sub(measure(&dir.join("target")).unwrap_or(0));
     if outside(trimmed) > cap { return Some(Look::OverOutside(trimmed, outside(trimmed))); }
-    match target.as_ref().map_or(Clear::Done, |target| clear_if_idle(dir, target)) {
+    let clear = match &target {
+        Ok(target) => clear_if_idle(dir, target),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Clear::Done,
+        Err(error) => return Some(Look::OverUnopened(trimmed, error.to_string())),
+    };
+    match clear {
         Clear::Done => {}
         Clear::CargoBuilding => return Some(Look::Over(trimmed)),
         Clear::InUse(user) if trimmed.saturating_mul(WAIT_TO.1) <= cap.saturating_mul(WAIT_TO.0) =>
@@ -343,6 +357,7 @@ impl Exec {
                     }
                     Some(Look::Over(size)) => (size, Some(stopped_reason(size, cap))),
                     Some(Look::OverInUse(size, user)) => (size, Some(stopped_in_use_reason(size, cap, &user))),
+                    Some(Look::OverUnopened(size, why)) => (size, Some(stopped_unopened_reason(size, cap, &why))),
                     Some(Look::OverOutside(size, outside)) => (size, Some(stopped_outside_reason(size, outside, cap))),
                 };
                 exec.live_builds.measured(&dir_owned, size);

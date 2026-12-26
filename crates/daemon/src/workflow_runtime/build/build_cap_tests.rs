@@ -63,6 +63,36 @@ fn over_the_cap_with_cargo_idle_the_target_is_cleared() {
     assert!(target.join("debug/.cargo-lock").is_file() && target.join("debug/.cargo-build-lock").is_file());
 }
 
+/// The build folders may be beneath one the runner can enter and not list, as `/home` is at 0711: the target is cleared.
+#[test]
+fn a_target_beneath_a_folder_that_can_only_be_entered_is_cleared() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap().join("home");
+    let target = target(&home.join("me/build"), MB, 8 * MB);
+    let mode = |mode| std::fs::set_permissions(&home, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o311);
+    let listed = std::fs::read_dir(&home).is_ok();
+    let looked = look(&home.join("me/build"), 4 * MB);
+    mode(0o755);
+    assert!(!listed, "this user can list any folder, so nothing is tested");
+    assert!(matches!(looked, Some(Look::Cleared(..))), "{looked:?}");
+    assert!(!target.join("debug/deps").exists());
+}
+
+/// A target that is there and can't be opened wasn't cleared, and the step is told so.
+#[test]
+fn a_target_that_cant_be_opened_is_not_taken_for_a_cleared_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let target = target(&base.join("real/build"), MB, 8 * MB);
+    std::os::unix::fs::symlink("real", base.join("led")).unwrap();
+    let looked = look(&base.join("led/build"), 4 * MB);
+    let Some(Look::OverUnopened(size, why)) = looked else { panic!("{looked:?}") };
+    assert!(size > 8 * MB && !why.is_empty() && target.join("debug/deps/libserde.rlib").exists());
+    assert!(stopped_unopened_reason(size, 4 * MB, &why).contains(&why));
+}
+
 /// The step is running while its target is cleared, and owns every folder in it. One it swaps for a link after the look
 /// at it leads the runner, which sees the owner's whole home, to nothing: only what was in the target goes (ov-2140).
 #[test]

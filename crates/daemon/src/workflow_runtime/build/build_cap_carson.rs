@@ -95,7 +95,7 @@ fn build_cap_carson_four_real_builds_keep_the_disk_above_the_floor() {
                     clears += 1; biggest = biggest.max(from); live.measured(&dirs[n], to);
                     println!("{:>5.0}s build {n} cleared between commands: {} -> {} GiB", began.elapsed().as_secs_f64(), gib(from), gib(to));
                 }
-                Some(Look::Over(size) | Look::OverOutside(size, _) | Look::OverInUse(size, _)) => {
+                Some(Look::Over(size) | Look::OverOutside(size, _) | Look::OverInUse(size, _) | Look::OverUnopened(size, _)) => {
                     stops += 1; biggest = biggest.max(size);
                     if let Some(mut running) = child[n].take() { let _ = running.kill(); let _ = running.wait(); }
                     println!("{:>5.0}s build {n} stopped over its cap at {} GiB", began.elapsed().as_secs_f64(), gib(size));
