@@ -2147,6 +2147,13 @@ impl Service {
         let install_id = paths::load_or_create_install_id_in(&root)?;
         let store = Arc::new(open(&root.join(DATABASE))?);
 
+        // Where the runner's git may write, whatever a worktree says its repository is.
+        for root in store.list_repository_roots()? {
+            for repository in store.list_repositories_for_root(root.id)? {
+                crate::git_writes::on_record(Path::new(&repository.canonical_git_dir));
+            }
+        }
+
         // The daemon identity is stable per install, so tags written by a prior
         // run of this same daemon remain provable after a restart.
         let host_id = stable_host_id(&install_id);
@@ -2646,6 +2653,7 @@ impl Service {
             &git_dir.to_string_lossy(),
             &remote,
         )?;
+        crate::git_writes::on_record(&git_dir);
 
         // Unlike the reconcile call below, this is NOT best-effort: Main's
         // prefix is derived from the name as registered, here. `?` propagates

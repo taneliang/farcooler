@@ -158,7 +158,7 @@ impl Exec {
         let log = self.root.join("receipts").join(format!("{}.remote-{tag}.output", digest(&binding.effect)));
         if tag == "poll" { let _ = std::fs::remove_file(&log); }
         durable(&log, b"")?;
-        let exit = match crate::effect_runner::configured(&private, &argv, &environment, &log, Duration::from_secs(60), cancel.clone()).await {
+        let exit = match self.branch_git(&private, &self.remote()?, false, &argv, &environment, &log, Duration::from_secs(60), cancel.clone()).await {
             Ok(exit) => exit,
             Err(error) if error.kind() == std::io::ErrorKind::TimedOut => return Ok(Seen::Unknown),
             Err(error) => return Err(error.into()),
@@ -185,7 +185,7 @@ impl Exec {
             // Only over what was seen: an empty expectation means the branch is not there yet.
             format!("--force-with-lease={reference}:{}", before.unwrap_or("")),
             remote.into(), format!("{candidate}:{reference}")];
-        Ok(crate::effect_runner::configured(&private, &argv, &environment, log, Duration::from_secs(60), cancel).await?)
+        Ok(self.branch_git(&private, remote, true, &argv, &environment, log, Duration::from_secs(60), cancel).await?)
     }
     /// Put the candidate on the remote as the head branch. A branch that already has it is left alone.
     async fn push_branch(&self, binding: &Binding, cancel: tokio::sync::watch::Receiver<bool>) -> Result<Outcome> {

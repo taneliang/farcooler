@@ -1,6 +1,7 @@
 //! The landing transport: a trusted-local bare repository, or a network remote reached with the runner
 //! user's own git and ssh setup (ov-1026).
 use super::*;
+use crate::git_writes::Writes;
 
 /// Said when a ticket can't start because the landing remote didn't answer (ov-1059).
 pub(crate) const UNREAD_TARGET: &str = "The landing remote couldn’t be read, so the ticket wasn’t started: it would have started from this repository’s own main, which may be far behind. Check that this runner can reach the remote, then start it again.";
@@ -215,8 +216,13 @@ impl Exec {
         let path = self.root.join("landing.git");
         if !path.join("HEAD").is_file() {
             let (program, environment) = self.git_environment().await?;
-            let output = tokio::process::Command::new(program).current_dir(&self.root).env_clear().envs(&environment)
-                .args(["init", "--bare", "--quiet", "--template="]).arg(&path).stdin(std::process::Stdio::null()).output().await?;
+            let mut init = tokio::process::Command::new(program);
+            init.current_dir(&self.root).env_clear().envs(&environment)
+                .args(["init", "--bare", "--quiet", "--template="]).arg(&path).stdin(std::process::Stdio::null());
+            // Made first, as git may write only in it.
+            match std::fs::create_dir(&path) { Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error.into()), _ => {} }
+            Writes::within(&[&path]).confine(init.as_std_mut())?;
+            let output = init.output().await?;
             // Another read starting at the same moment may be making it: wait for it to finish, which is as good.
             if !output.status.success() {
                 for _ in 0..40 {
@@ -259,8 +265,11 @@ impl Exec {
         tracing::info!(?agent, "the landing remote's SSH agent");
         if let Some(socket) = agent { environment.insert("SSH_AUTH_SOCK".into(), socket); }
         let program = git.program.to_string_lossy().into_owned();
-        let output = tokio::process::Command::new(&program).current_dir(&private).env_clear().envs(&environment)
-            .args(["config", "--list", "--show-scope", "--includes", "-z"]).stdin(std::process::Stdio::null()).output().await?;
+        let mut listing = tokio::process::Command::new(&program);
+        listing.current_dir(&private).env_clear().envs(&environment)
+            .args(["config", "--list", "--show-scope", "--includes", "-z"]).stdin(std::process::Stdio::null());
+        Writes::none().confine(listing.as_std_mut())?;
+        let output = listing.output().await?;
         if !output.status.success() { return Err(Error::Refused("the landing config could not be read")); }
         // Each setting is `<scope> NUL <key> LF <value> NUL`; one with no value is only its key, and is true.
         let listing = String::from_utf8_lossy(&output.stdout);
@@ -289,6 +298,10 @@ impl Exec {
     }
     /// Run git against the network landing remote `url`, in the private landing repository. Its exit, `None`
     /// when it ran out of time or could not start.
+    ///
+    /// What it may write isn't limited (ov-2188). It starts the owner's ssh or `gh`, with whatever a `ProxyCommand` or a
+    /// `ControlPath` of theirs names, and those write where they were set up to. No step can write this repository, so
+    /// none can put a link in it; what git wrote through one is what a limit is for.
     pub(in crate::workflow_runtime) async fn remote_git(&self, url: &str, args: &[String], log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>)
         -> Result<(Vec<String>, std::collections::BTreeMap<String, String>, Option<i32>)>
     {
@@ -341,6 +354,7 @@ impl Exec {
         let mut check = tokio::process::Command::new(program);
         check.current_dir(self.repository()).env_clear().envs(environment).env("GIT_NO_REPLACE_OBJECTS", "1")
             .args(["cat-file", "--batch-check"]);
+        Writes::none().confine(check.as_std_mut())?;
         let checked = fed(check, known.into_bytes()).await?;
         if !checked.status.success() { return Ok(Err(format!("git cat-file: {}", said(&checked.stderr)))); }
         // `<sha> commit <size>` for one it holds, `<sha> missing` for one it doesn't.
@@ -351,6 +365,8 @@ impl Exec {
         if !packed.status.success() { return Ok(Err(format!("git pack-objects: {}", said(&packed.stderr)))); }
         let mut index = tokio::process::Command::new(program);
         index.current_dir(self.repository()).env_clear().envs(environment).args(["index-pack", "--stdin"]);
+        // Every step writes the shared repository, and could put a link where a pack goes.
+        Writes::of(&self.repository(), &["index-pack"]).confine(index.as_std_mut())?;
         let indexed = fed(index, packed.stdout).await?;
         if !indexed.status.success() { return Ok(Err(format!("git index-pack: {}", said(&indexed.stderr)))); }
         if adapters::git(&self.repository(), &["cat-file", "-e", &format!("{head}^{{commit}}")]).await.is_err() {
@@ -367,6 +383,7 @@ impl Exec {
         environment.insert("GIT_NO_REPLACE_OBJECTS".into(), "1".into());
         let mut command = tokio::process::Command::new(program);
         command.current_dir(&private).env_clear().envs(&environment).args(args);
+        Writes::within(&[&private]).confine(command.as_std_mut())?;
         Ok(fed(command, input).await?)
     }
     /// Git in the private landing repository alone, with no credentials and no replace objects: what it answers is
@@ -381,8 +398,11 @@ impl Exec {
         let (program, mut environment) = self.transfer_environment().await?;
         environment.insert("GIT_DIR".into(), private.to_string_lossy().into_owned());
         environment.insert("GIT_NO_REPLACE_OBJECTS".into(), "1".into());
-        Ok(tokio::process::Command::new(program).current_dir(&private).env_clear().envs(&environment)
-            .args(args).stdin(std::process::Stdio::null()).kill_on_drop(true).output().await?)
+        let mut command = tokio::process::Command::new(program);
+        command.current_dir(&private).env_clear().envs(&environment)
+            .args(args).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        Writes::within(&[&private]).confine(command.as_std_mut())?;
+        Ok(command.output().await?)
     }
     /// Put `candidate` and its history in the private landing repository, so a push from there can send it. What
     /// arrived is read there: a transfer the shared config redirected stages nothing.
@@ -446,7 +466,29 @@ impl Exec {
         let _ = std::fs::remove_file(log);
         durable(log, b"")?;
         // All of the history, the first time: as long as Provision's first download may take.
-        Ok(crate::effect_runner::configured(&private, &argv, &environment, log, SEED_WAIT, cancel).await?)
+        Ok(self.branch_git(&private, remote, false, &argv, &environment, log, SEED_WAIT, cancel).await?)
+    }
+    /// Run git in the private landing repository, which is `private`, for a pull request branch at `remote`. Where that is
+    /// a folder on this machine, it may write in the private repository, and there too if it `sends`; hooks there lift
+    /// that (`Writes::push`). For one on the network, see [`Self::remote_git`].
+    #[allow(clippy::too_many_arguments)] // Those of `configured`, and what decides the limit.
+    pub(in crate::workflow_runtime) async fn branch_git(&self, private: &Path, remote: &str, sends: bool, argv: &[String],
+        environment: &std::collections::BTreeMap<String, String>, log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>)
+        -> std::io::Result<Option<i32>>
+    {
+        let writes = Path::new(remote).is_absolute().then(|| Writes::within(&[private]))
+            .and_then(|own| if sends { Writes::push(own, Path::new(remote)) } else { Some(own) });
+        crate::effect_runner::configured_with(private, argv, environment, log, limit, cancel,
+            |command| writes.as_ref().map_or(Ok(()), |writes| writes.confine(command))).await
+    }
+    /// Push from the shared repository to the one at `to`, on this machine. It may write in those two (`Writes::push`).
+    pub(in crate::workflow_runtime) async fn local_push(&self, to: &Path, argv: &[String],
+        environment: &std::collections::BTreeMap<String, String>, log: &Path, cancel: tokio::sync::watch::Receiver<bool>)
+        -> std::io::Result<Option<i32>>
+    {
+        let writes = Writes::push(Writes::of(&self.repository(), &["push"]), to);
+        crate::effect_runner::configured_with(&self.repository(), argv, environment, log, Duration::from_secs(60), cancel,
+            |command| writes.as_ref().map_or(Ok(()), |writes| writes.confine(command))).await
     }
     /// The fetch runs in the private repository, whose config is the engine's; the shared one only serves objects,
     /// which runs no hook.
@@ -751,8 +793,7 @@ impl Exec {
                 "--no-follow-tags".into(), "--recurse-submodules=no".into(), "--signed=false".into(),
                 identity.repository.to_string_lossy().into_owned(), target];
             durable(&log, b"")?;
-            let exit = crate::effect_runner::configured(&self.repository(), &argv, &environment, &log,
-                Duration::from_secs(60), cancelled).await?;
+            let exit = self.local_push(&identity.repository, &argv, &environment, &log, cancelled).await?;
             (argv, environment, exit)
         };
         durable(&self.root.join("receipts").join(format!("{}.push-process.json", digest(&binding.effect))),

@@ -395,8 +395,12 @@ async fn default_branch(git: &Path, repository: &Path) -> String {
 }
 
 async fn run(git: &Path, repository: &Path, args: &[&str]) -> Option<String> {
-    let out = tokio::process::Command::new(git).arg("-C").arg(repository).args(["-c", "core.hooksPath=/dev/null"]).args(args)
-        .stdin(std::process::Stdio::null()).kill_on_drop(true).output().await.ok()?;
+    let mut command = tokio::process::Command::new(git);
+    command.arg("-C").arg(repository).args(["-c", "core.hooksPath=/dev/null"]).args(args)
+        .stdin(std::process::Stdio::null()).kill_on_drop(true);
+    // It only reads.
+    crate::git_writes::Writes::none().confine(command.as_std_mut()).ok()?;
+    let out = command.output().await.ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }
 

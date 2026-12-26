@@ -1133,12 +1133,13 @@ async fn workflow_coding_resolve_settles_an_uncertain_provision_that_made_nothin
         }
         runtime.pump(5).await.unwrap();
         assert_eq!(runtime.state(&workspace).unwrap().unwrap().items["ticket"].phase, Phase::Uncertain, "stuck, as on the board");
-        std::fs::create_dir_all(dir.path().join("stuck")).unwrap();
+        std::fs::create_dir_all(dir.path().join("stuck/partly")).unwrap();
         let held = runtime.resolve_provision(&runtime.controller(), &workspace, "ticket").await;
         assert!(matches!(&held, Err(Error::Domain(why)) if why.to_string().contains("there is a directory at")), "{held:?}");
         runtime.pump(6).await.unwrap();
         assert_eq!(runtime.state(&workspace).unwrap().unwrap().items["ticket"].phase, Phase::Uncertain, "a refused word settles nothing");
-        std::fs::remove_dir(dir.path().join("stuck")).unwrap();
+        // An empty one is what a runner that ended before git started leaves (ov-2188): nothing was made.
+        std::fs::remove_dir(dir.path().join("stuck/partly")).unwrap();
         runtime.resolve_provision(&runtime.controller(), &workspace, "ticket").await.unwrap();
         runtime.pump(7).await.unwrap();
         let item = runtime.state(&workspace).unwrap().unwrap().items["ticket"].clone();

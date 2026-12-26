@@ -391,6 +391,9 @@ pub(in crate::workflow_runtime) async fn unmade(repository: &Path, path: &Path, 
 pub(in crate::workflow_runtime) async fn what_is_there(repository: &Path, path: &Path, made: Option<&str>) -> Option<String> {
     let shown = path.display();
     match path.symlink_metadata() {
+        // An empty one is what the daemon makes before git starts, for git to be let write there (`crate::git_writes`), and
+        // is left where the daemon ended then. Removed only if it is empty.
+        Ok(meta) if meta.is_dir() && made.is_some() && std::fs::remove_dir(path).is_ok() => {}
         Ok(meta) if meta.is_dir() => return Some(format!("there is a directory at {shown}")),
         Ok(_) => return Some(format!("something is still at {shown}")),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

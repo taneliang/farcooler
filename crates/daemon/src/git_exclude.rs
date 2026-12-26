@@ -32,7 +32,7 @@ use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path};
+use std::path::Path;
 
 use rustix::fs::{FileType, FlockOperation, Mode, OFlags};
 
@@ -247,15 +247,17 @@ fn core_worktree(config: &str) -> std::io::Result<Option<String>> {
 /// Open an absolute, resolved directory one component at a time from `/`,
 /// refusing a link at any of them.
 fn open_beneath_root(path: &Path) -> std::io::Result<OwnedFd> {
-    let mut at = rustix::fs::open("/", OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
-    for component in path.components() {
-        match component {
-            Component::RootDir => {}
-            Component::Normal(name) => at = rustix::fs::openat(&at, name, dir_flags(), Mode::empty())?,
-            _ => return Err(refused("not a resolved absolute path")),
-        }
-    }
-    Ok(at)
+    crate::beneath::Folder::at(path).map(OwnedFd::from)
+}
+
+/// The common git dir at `common`, a resolved path, opened through no link,
+/// if it is `worktree`'s own by [`belongs_to`]. What a git of the daemon's
+/// may write in is granted on it (`crate::git_writes`).
+#[cfg(target_os = "linux")]
+pub(crate) fn proven(worktree: &Path, git_dir: &Path, common: &Path) -> std::io::Result<crate::beneath::Folder> {
+    let common = crate::beneath::Folder::holding(common)?;
+    belongs_to(worktree, git_dir, common.fd())?;
+    Ok(common)
 }
 
 /// A directory, never through a link.

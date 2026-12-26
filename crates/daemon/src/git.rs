@@ -20,8 +20,12 @@ use std::time::Duration;
 use farcooler_core::{DomainError, Result};
 use tokio::process::Command;
 
+use crate::git_writes::Writes;
+
 mod provision_lock;
 mod worktree_metadata;
+#[cfg(target_os = "linux")]
+pub(crate) use worktree_metadata::subcommand;
 pub(crate) use provision_lock::{PROVISION_WRITERS, inherit_process_lock, try_process_lock, wait_provision_lock};
 
 /// How long any single git invocation may take before it is killed.
@@ -230,6 +234,12 @@ fn unguarded() -> bool {
     UNGUARDED.with(std::cell::Cell::get)
 }
 
+/// Whether a test on this thread runs its gits with no sandbox, or a stand-in for git.
+#[cfg(test)]
+pub(crate) fn unsandboxed() -> bool {
+    UNSANDBOXED.with(std::cell::Cell::get) || PROGRAM.with(|p| p.borrow().is_some())
+}
+
 /// `git_bytes`, with the program and the timeout named.
 ///
 /// Two gits, both under `crate::git_guard`'s pins and inside the one
@@ -277,7 +287,9 @@ async fn spawn_bounded(
     pins: Option<&[crate::git_guard::Pin]>,
     index: Option<&Path>,
 ) -> Result<Spawned> {
-    let mut cmd = launch.command()?;
+    // The listing of a guarded call only reads. Held until the git has ended.
+    let writes = if std::ptr::eq(args, crate::git_guard::LISTING) { Writes::none() } else { Writes::of(cwd, args) };
+    let mut cmd = launch.git(&writes)?;
     crate::git_guard::prepare(&mut cmd, pins, cwd);
     if let Some(index) = index {
         cmd.env("GIT_INDEX_FILE", index);

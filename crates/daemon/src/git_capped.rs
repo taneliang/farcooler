@@ -32,7 +32,7 @@ pub async fn git_capped(deadline: Instant, cwd: &Path, args: &[&str], cap: usize
 pub async fn git_capped_ok(deadline: Instant, cwd: &Path, args: &[&str], cap: usize, ok: &[i32]) -> Option<Capped> {
     let launch = crate::git::git_launch().ok()?;
     let pins = timeout_at(deadline, crate::git::guard_pins(cwd)).await.ok()?.ok()?;
-    let mut cmd = launch.command().ok()?;
+    let mut cmd = launch.git(&crate::git_writes::Writes::none()).ok()?;
     crate::git_guard::apply(&mut cmd, &pins);
     crate::git_guard::pin_work_tree(&mut cmd, cwd);
     if let Some(path) = crate::git_lfs::path(crate::git_guard::child_path()) {

@@ -92,13 +92,15 @@ impl Runtime {
         }
         let (send,inbox) = mpsc::channel(32);
         let size = machine_limits::this_machine(&root);
-        Ok(Self { exec:Exec { yielding:crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root,store,service_mode:true,resource:String::new(),base:"0".repeat(40),coding:None,launched:None, clock: crate::clock::system(), runner_interrupted:Default::default(),host:None,seeding:Default::default(),tree_locks:Default::default(),finished_trees:Default::default(),
+        let runtime = Self { exec:Exec { yielding:crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root,store,service_mode:true,resource:String::new(),base:"0".repeat(40),coding:None,launched:None, clock: crate::clock::system(), runner_interrupted:Default::default(),host:None,seeding:Default::default(),tree_locks:Default::default(),finished_trees:Default::default(),
             disk_usage:Default::default(), holds:Default::default(), live_builds:Default::default(), seeds:Default::default(), #[cfg(test)] seams: super::test_support::ExecSeams::new(), open_file_checks:None },
             notice_wake:None,configuration_locks:Default::default(),shutdown:None,
             instance:Uuid::now_v7(),
             last_occupancy:None,trees_recovered:false,next_join_refresh:None,next_main_check:None,last_main_look:None,cleanup_started:None,cancel_refused:Default::default(),landed_unread:Default::default(),recovery:Default::default(),restart_pacing:Default::default(),limit_resume:Default::default(),scheduling:Default::default(),inbox,send,next_lease:None,next_cleanup:None,orphan_cleanup_retries:Default::default(),next_process_log_prune:None,next_scratch_sweep:None,continuous:false,
             #[cfg(test)] sweeps:0, #[cfg(test)] fail_observe:Default::default(), #[cfg(test)] drained:0,
-            _writer:writer,_repository_writer:None,_landing_writer:None })
+            _writer:writer,_repository_writer:None,_landing_writer:None };
+        runtime.keep_from_gits();
+        Ok(runtime)
     }
     fn validate_workspace_repository(&self, workspace: &str, config: &CodingConfig) -> Result<()> {
         if !self.service_mode { return Ok(()); }

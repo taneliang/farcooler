@@ -374,6 +374,9 @@ fn common_git_dir(repository: &Path) -> Option<(PathBuf, bool)> {
     }
 }
 
+/// `path`, and where else a disk that is mounted twice shows it.
+fn at_every_path(path: &Path) -> Vec<PathBuf> { crate::view_check::everywhere(path).unwrap_or_else(|_| vec![path.into()]) }
+
 /// Links the owner put in place of the folder of worktrees, or of one in it, and where each leads: a bigger disk, say. A
 /// step can't have made one, as the data folder is read-only to it, and so is where one leads.
 fn moved_worktrees(base: &Path, home: &Path) -> Vec<(PathBuf, PathBuf)> {
@@ -707,6 +710,17 @@ pub(in crate::workflow_runtime) struct Step<'a> {
 }
 
 impl Exec {
+    /// Name the home folder, the engine's data and what steps can't read or change to the limit on what the daemon's own
+    /// gits may write. At the runner's start too, as a step may have outlived the last one.
+    pub(in crate::workflow_runtime) fn keep_from_gits(&self) {
+        if !cfg!(target_os = "linux") { return; }
+        let Ok(home) = self.user_home() else { return };
+        let home = std::fs::canonicalize(&home).unwrap_or(home);
+        let data = self.data_root().unwrap_or_else(|| self.root.clone());
+        let places = sign_ins(&home).into_iter().chain(READ_ONLY.iter().map(|path| home.join(path))).chain(started_from(&home, variable))
+            .chain([std::fs::canonicalize(&data).unwrap_or(data), home.clone()]);
+        crate::git_writes::keep_from_gits(places.flat_map(|path| at_every_path(&path)).collect(), Vec::new());
+    }
     /// The view `step` runs in, with `environment` made to match it; `None` where there is nothing to hide, or macOS.
     pub(in crate::workflow_runtime) async fn agent_view(&self, step: Step<'_>, environment: &mut BTreeMap<String, String>) -> Result<Option<AgentView>> {
         if !cfg!(target_os = "linux") {
@@ -777,6 +791,7 @@ impl Exec {
             if let Some(real) = std::fs::canonicalize(&folder).ok().filter(|real| real.is_dir() && !home.starts_with(real)) { places.push((real, Sees::Empty)); }
         }
         let mut places = outermost(places);
+        self.keep_from_gits();
         let runner = runner();
         places.extend(runner.iter().map(|path| (path.clone(), Sees::ReadOnly)));
         // Worktrees the owner keeps on another disk are as much the engine's.
@@ -794,6 +809,7 @@ impl Exec {
         // for fails the step below.
         let in_hidden = |path: &Path| crate::view_check::everywhere(path).is_ok_and(|all| all.iter().any(|at| hidden.iter().any(|h| at.starts_with(h))));
         let tree = named(step.tree);
+        crate::git_writes::keep_from_gits(Vec::new(), programs.folders.iter().flat_map(|path| at_every_path(path)).collect());
         places.extend(programs.read_only(&home, &tree).into_iter().filter(|path| !in_hidden(path)).map(|path| (path, Sees::ReadOnly)));
         let mut copies = BTreeMap::new();
         for path in copied() {

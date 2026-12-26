@@ -42,17 +42,22 @@ pub(super) enum Access {
     Walks,
 }
 
+/// The subcommand `args` name, read past git's own options (`-c k=v`, `-C dir`), and what follows it.
+pub(crate) fn subcommand<'a, 'b>(args: &'b [&'a str]) -> Option<(&'a str, &'b [&'a str])> {
+    let mut at = 0;
+    loop {
+        match *args.get(at)? {
+            "-c" | "-C" => at += 2,
+            option if option.starts_with('-') => at += 1,
+            sub => return Some((sub, &args[at + 1..])),
+        }
+    }
+}
+
 /// How a git with `args` touches worktree metadata, read past git's own options (`-c k=v`, `-C dir`).
 pub(super) fn access(args: &[&str]) -> Option<Access> {
-    let mut rest = args.iter().copied();
-    let sub = loop {
-        match rest.next()? {
-            "-c" | "-C" => { rest.next()?; }
-            option if option.starts_with('-') => {}
-            sub => break sub,
-        }
-    };
-    match (sub, rest.find(|a| !a.starts_with('-'))) {
+    let (sub, rest) = subcommand(args)?;
+    match (sub, rest.iter().copied().find(|a| !a.starts_with('-'))) {
         ("worktree", Some("add")) => Some(Access::Writes),
         ("worktree", Some("list")) | ("branch", _) => Some(Access::Walks),
         ("for-each-ref", _) if args.iter().any(|a| a.contains("%(worktreepath)")) => Some(Access::Walks),

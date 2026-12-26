@@ -260,6 +260,7 @@ fn repairs(store: &Store, prefixes: &Prefixes) -> Result<Vec<Repair>, String> {
         let git_dir = PathBuf::from(&repository.canonical_git_dir);
         let checkout = git_dir.parent().map_or_else(|| git_dir.clone(), Path::to_path_buf);
         let records = worktree_records(&git_dir, prefixes);
+        crate::git_writes::on_record(&git_dir);
         if paths.is_empty() && records.is_empty() { continue; }
         let (worktrees, missing) = paths.into_iter().partition(|p| p.join(".git").exists());
         out.push(Repair { checkout, worktrees, missing, records, ok: None, output: String::new() });

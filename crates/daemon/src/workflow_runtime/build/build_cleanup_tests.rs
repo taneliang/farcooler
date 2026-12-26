@@ -1061,7 +1061,9 @@ async fn startup_reclaims_unrecorded_private_output_and_keeps_live_group_output(
     let separate = runtime.root.join(format!("tree-wf1-{}", "c".repeat(64)));
     let separate_git = dir.path().join("separate.git");
     std::fs::create_dir(&separate).unwrap();
-    adapters::git(&separate, &["init", "--separate-git-dir", separate_git.to_str().unwrap()]).await.unwrap();
+    // By git itself: the runner's may not write a repository that isn't a `.git`, until it is on record.
+    assert!(std::process::Command::new("git").args(["init", "-q", "--separate-git-dir"]).args([&separate_git, &separate]).status().unwrap().success());
+    crate::git_writes::on_record(&separate_git.canonicalize().unwrap());
     adapters::git(&separate, &["-c", "commit.gpgsign=false", "-c", "user.name=Test",
         "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "standalone checkout"]).await.unwrap();
     let separate_output = separate.join(layouts[0].0);

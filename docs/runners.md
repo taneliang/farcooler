@@ -471,6 +471,12 @@ new runner.
   the rest) are empty, and your ssh agent and Docker are out of reach. Without
   it, a step on a runner that is signed in to GitHub or has an ssh key fails and
   says to install it.
+- **Linux 6.2 or newer, with Landlock on,** for workflows. It keeps the runner's
+  own git to the repository it works in, so a link that an agent puts in the
+  shared `.git` can't lead git's writes to another file of yours. From 5.13 most
+  of this holds, and from 5.19 also for a push to a repository on the same
+  machine. Without Landlock git runs with no such limit. The runner's log says
+  which of these applies.
 - **systemd with user sessions**, for the daemon to survive logout. Almost every
   modern distribution has this.
 - **OpenSSH 8.4 or newer, for a browser to connect.** A browser's SSH key is a

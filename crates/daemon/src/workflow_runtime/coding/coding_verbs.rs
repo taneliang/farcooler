@@ -7,6 +7,7 @@
 //! (`SafeFailure` runs the step anew), but an attempted push is never repeated and stays uncertain.
 //! A durable pre-send record lets a push interrupted during preflight resume safely.
 use super::*;
+use crate::git_writes::Writes;
 use super::coding::{sha, wait_times};
 use farcooler_workflow::{FailedStep, LandingCi};
 
@@ -494,7 +495,10 @@ impl Exec {
         let argv = vec![program, "fetch".into(), "--quiet".into(), "--no-tags".into(), "--no-recurse-submodules".into(),
             identity.repository.to_string_lossy().into_owned(), format!("+{}:{local}", identity.target)];
         durable(log, b"")?;
-        let exit = crate::effect_runner::configured(&self.repository(), &argv, &environment, log, wait, cancel.clone()).await?;
+        // Every step writes the shared repository, and could put a link where this one writes `FETCH_HEAD`.
+        let writes = Writes::of(&self.repository(), &["fetch"]);
+        let exit = crate::effect_runner::configured_with(&self.repository(), &argv, &environment, log, wait, cancel.clone(),
+            |command| writes.confine(command)).await?;
         if exit != Some(0) {
             return Ok(Err(super::coding_landing::how_ended(&argv[1..], wait, &Ok(exit), &self.bytes(log).unwrap_or_default())));
         }
@@ -1015,8 +1019,9 @@ impl Exec {
                 "--no-follow-tags".into(), "--recurse-submodules=no".into(), "--signed=false".into(),
                 identity.repository.to_string_lossy().into_owned(), super::coding_landing::push_target(&candidate, &identity.target)];
             durable(&log, b"")?;
+            let writes = Writes::push(Writes::of(&self.repository(), &["push"]), &identity.repository);
             let exit = crate::effect_runner::configured_with_git_lock(&self.repository(), &argv, &environment, &log,
-                Duration::from_secs(60), cancel, &writer).await?;
+                Duration::from_secs(60), cancel, &writer, writes.as_ref()).await?;
             (argv, environment, exit)
         };
         let output = self.bytes(&log)?;

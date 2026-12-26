@@ -63,9 +63,15 @@
 //! review for no gain. A sandbox that compiled but fails to apply in the
 //! child is a different thing: that git doesn't start.
 //!
-//! **What it doesn't do**: it stops programs, not writes. git itself can
-//! still be steered to read or write where its config says (`core.worktree`,
-//! pinned in `crate::git_guard`), and those reads are what the pins are for.
+//! **Writes**: on Linux the same ruleset keeps a git's writes to the
+//! repository it works in (`crate::git_writes`), wherever a link in it leads.
+//! The log says, once, what an older kernel does instead ([`writes_on`]).
+//! gh's aren't kept, as it writes in folders of its own, and on a Mac none
+//! are.
+//!
+//! **What it doesn't do**: it stops no read. git can still be steered to read
+//! where its config says (`core.worktree`, pinned in `crate::git_guard`), and
+//! that is what the pins are for.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -125,19 +131,22 @@ impl Sandbox {
     }
 
     /// Make `cmd`'s child, and everything it starts, unable to execute
-    /// anything but [`Sandbox::allowed`].
+    /// anything but [`Sandbox::allowed`], and with `writes`, on Linux, to
+    /// write anywhere else.
     ///
     /// On Linux the ruleset is built here, per spawn, because a Landlock rule
     /// holds the inode a path named when it was made: a package upgrade that
     /// replaces `/usr/bin/ssh` would leave a cached rule allowing the old file.
     /// Building one is a few syscalls. A ruleset that can't be built here
     /// (the kernel said yes at [`Sandbox::new`]) fails the spawn.
-    pub fn confine(&self, cmd: &mut std::process::Command) -> io::Result<()> {
+    pub fn confine(&self, cmd: &mut std::process::Command, writes: Option<&crate::git_writes::Writes>) -> io::Result<()> {
         use std::os::unix::process::CommandExt;
         #[cfg(target_os = "macos")]
-        let compiled = self.compiled.clone();
-        #[cfg(not(target_os = "macos"))]
-        let compiled = imp::compile(&self.allowed).map_err(io::Error::other)?;
+        let compiled = { let _ = writes; self.compiled.clone() };
+        #[cfg(target_os = "linux")]
+        let compiled = imp::compile(Some(&self.allowed), writes).map_err(io::Error::other)?;
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let compiled = { let _ = writes; imp::compile(&self.allowed).map_err(io::Error::other)? };
         // SAFETY: the closure runs in the child between fork and exec, and
         // does only what is safe there: one or two syscalls on memory and
         // descriptors the parent prepared, and no allocation.
@@ -145,6 +154,79 @@ impl Sandbox {
             cmd.pre_exec(move || imp::apply(&compiled));
         }
         Ok(())
+    }
+}
+
+/// Keep what `cmd`'s child, and everything it starts, may write to `writes`,
+/// and leave what it may execute alone (`Writes::confine`). Linux only, and
+/// where Landlock works, as for the allowlist.
+#[cfg(target_os = "linux")]
+pub(crate) fn confine_writes(cmd: &mut std::process::Command, writes: &crate::git_writes::Writes) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    if imp::abi() < 1 {
+        say_writes(0);
+        return Ok(());
+    }
+    let compiled = imp::compile(None, Some(writes)).map_err(io::Error::other)?;
+    // SAFETY: as in `Sandbox::confine`.
+    unsafe {
+        cmd.pre_exec(move || imp::apply(&compiled));
+    }
+    Ok(())
+}
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn confine_writes(_cmd: &mut std::process::Command, _writes: &crate::git_writes::Writes) -> io::Result<()> {
+    Ok(())
+}
+
+/// Whether a program that is held to a folder may still move a file from one folder in it to another. Landlock's first
+/// version refuses that always, and so does a sandbox this process is in itself that never spoke of moves, such as a
+/// step's view. Tried once, on a thread of its own: Landlock holds the thread that asks, for good.
+pub(crate) fn moves_between_folders() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        static MOVES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        imp::abi() < 1 || imp::abi() > 1 && *MOVES.get_or_init(|| {
+            let tried = std::thread::spawn(|| -> io::Result<()> {
+                let dir = tempfile::tempdir()?;
+                let at = dir.path().canonicalize()?;
+                for name in ["from", "to"] { std::fs::create_dir(at.join(name))?; }
+                std::fs::write(at.join("from/file"), "")?;
+                imp::apply(&imp::compile(None, Some(&crate::git_writes::Writes::within(&[&at]))).map_err(io::Error::other)?)?;
+                std::fs::rename(at.join("from/file"), at.join("to/file"))
+            }).join();
+            matches!(tried, Ok(Ok(())))
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
+/// What Landlock can refuse a git that writes, by the version (`abi`) the
+/// kernel has, and what the log says where that isn't all of it.
+#[cfg(target_os = "linux")]
+fn writes_on(abi: i32) -> (landlock::ABI, Option<&'static str>) {
+    use landlock::ABI;
+    // A file can be cut short in two ways: open, which every version refuses
+    // as a write, and by its path, which git never does.
+    const PART: &str = "this kernel is older than Linux 6.2, so Landlock can't refuse to cut a file short by its path; \
+        everything else that the runner's git writes is kept to its repository";
+    match abi {
+        ..1 => (ABI::Unsupported, Some("this kernel has no Landlock, or it is off, so the runner's git isn't kept to its repository: a link \
+            that an agent puts in the shared .git can lead its writes to any file of yours. git runs all the same. \
+            Linux 6.2 or newer with Landlock on closes this")),
+        1 => (ABI::V1, Some(PART)),
+        2 => (ABI::V2, Some(PART)),
+        _ => (ABI::V3, None),
+    }
+}
+
+/// Say once what [`writes_on`] has to say of this kernel.
+#[cfg(target_os = "linux")]
+fn say_writes(abi: i32) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    if let Some(what) = writes_on(abi).1 {
+        SAID.call_once(|| tracing::warn!(abi, "{what}"));
     }
 }
 
@@ -513,14 +595,17 @@ mod imp {
 }
 
 /// Landlock: a ruleset handling `EXECUTE`, with that right granted on each
-/// allowed file, built in the daemon and applied in the child.
+/// allowed file, and for a git every right that writes, granted beneath the
+/// folders it may write in. Built in the daemon and applied in the child.
 #[cfg(target_os = "linux")]
 mod imp {
     use std::io;
     use std::os::fd::{AsRawFd, OwnedFd};
     use std::path::PathBuf;
 
-    use landlock::{AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr};
+    use landlock::{AccessFs, BitFlags, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr};
+
+    use crate::git_writes::Writes;
 
     pub struct Compiled {
         ruleset: OwnedFd,
@@ -529,15 +614,47 @@ mod imp {
     /// Whether this kernel enforces Landlock at all, asked by building an
     /// empty ruleset.
     pub fn check(_allowed: &[PathBuf]) -> Result<(), String> {
-        compile(&[]).map(|_| ())
+        compile(Some(&[]), None).map(|_| ())
     }
 
-    pub fn compile(allowed: &[PathBuf]) -> Result<Compiled, String> {
+    /// The version of Landlock this kernel has: 0 for none.
+    pub fn abi() -> i32 {
+        #[cfg(test)]
+        if let Some(abi) = super::ABI_HERE.with(std::cell::Cell::get) {
+            return abi;
+        }
+        static ABI: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+        // SAFETY: with no attributes and this one flag, the call only answers.
+        *ABI.get_or_init(|| unsafe { libc::syscall(libc::SYS_landlock_create_ruleset, std::ptr::null::<u8>(), 0usize, 1u32) }.max(0) as i32)
+    }
+
+    /// `None` for either leaves that alone. To write is to change a file's
+    /// content or cut it short, and to make, remove, rename or link one.
+    pub fn compile(allowed: Option<&[PathBuf]>, writes: Option<&Writes>) -> Result<Compiled, String> {
+        let write = AccessFs::from_write(super::writes_on(abi()).0);
+        let mut handled = BitFlags::<AccessFs>::empty();
+        if allowed.is_some() {
+            handled |= AccessFs::Execute;
+        }
+        if writes.is_some() {
+            handled |= write;
+        }
         let mut ruleset = Ruleset::default()
-            .handle_access(AccessFs::Execute)
+            .handle_access(handled)
             .and_then(|r| r.create())
             .map_err(|e| format!("Landlock refused a ruleset: {e}"))?;
-        for path in allowed {
+        if let Some(writes) = writes {
+            super::say_writes(abi());
+            let null = PathFd::new("/dev/null").map_err(|e| format!("/dev/null couldn't be opened: {e}"))?;
+            let change = write & (AccessFs::WriteFile | AccessFs::Truncate);
+            ruleset = ruleset
+                .add_rule(PathBeneath::new(null, change))
+                .and_then(|r| r.add_rules(writes.files.iter().map(|at| Ok::<_, landlock::RulesetError>(PathBeneath::new(at, change)))))
+                .and_then(|r| r.add_rules(writes.folders.iter().map(|at| Ok::<_, landlock::RulesetError>(PathBeneath::new(at, write)))))
+                .and_then(|r| r.add_rules(writes.above.iter().map(|at| Ok::<_, landlock::RulesetError>(PathBeneath::new(at, AccessFs::RemoveDir)))))
+                .map_err(|e| format!("Landlock refused a folder to write in: {e}"))?;
+        }
+        for path in allowed.unwrap_or_default() {
             // A path gone since the list was made (an upgrade mid-flight) is
             // left out, which refuses it: closed, not open.
             let Ok(fd) = PathFd::new(path) else { continue };
@@ -589,9 +706,29 @@ mod imp {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+thread_local! {
+    /// The version of Landlock this thread's gits take the kernel to have.
+    pub(crate) static ABI_HERE: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_kernel_that_lacks_a_right_is_said_with_what_happens_instead() {
+        use landlock::{ABI, AccessFs};
+        assert_eq!(writes_on(0).0, ABI::Unsupported);
+        assert!(writes_on(0).1.unwrap().contains("git runs all the same"));
+        for old in [1, 2] {
+            let (abi, said) = writes_on(old);
+            assert!(said.unwrap().contains("older than Linux 6.2"));
+            assert!(!AccessFs::from_write(abi).contains(AccessFs::Truncate) && AccessFs::from_write(abi).contains(AccessFs::WriteFile));
+        }
+        for new in [3, 8, 99] { assert_eq!(writes_on(new), (ABI::V3, None)); }
+    }
 
     #[test]
     fn path_keeps_only_absolute_entries() {
@@ -985,7 +1122,7 @@ mod alone {
         assert!(git.arg("--version").output().unwrap().status.success(), "git itself runs");
 
         let mut shell = std::process::Command::new("/bin/sh");
-        sandbox.confine(&mut shell).unwrap();
+        sandbox.confine(&mut shell, None).unwrap();
         let refused = shell.args(["-c", "true"]).output();
         assert!(refused.is_err() || !refused.unwrap().status.success(), "/bin/sh is refused");
 

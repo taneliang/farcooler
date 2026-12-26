@@ -40,6 +40,7 @@ pub mod git_guard;
 pub mod git_launch;
 pub mod git_lfs;
 pub mod git_sandbox;
+pub mod git_writes;
 pub mod session_agent;
 pub mod hook_asks;
 pub mod hostwalk;

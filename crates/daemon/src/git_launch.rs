@@ -22,12 +22,28 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// A command for `program`, confined to its allowlist.
-    pub fn command(&self) -> Result<std::process::Command> {
+    /// A command for `program`, confined to its allowlist. It may write anywhere, as gh does in its own folders: a git
+    /// is started by [`Launch::git`].
+    pub fn command(&self) -> Result<std::process::Command> { self.confined(None) }
+
+    /// A command for `program`, a git, confined to its allowlist and to `writes`.
+    /// The second also where the first can't be, as for a git that is a script.
+    pub fn git(&self, writes: &crate::git_writes::Writes) -> Result<std::process::Command> { self.confined(Some(writes)) }
+
+    fn confined(&self, writes: Option<&crate::git_writes::Writes>) -> Result<std::process::Command> {
         let mut cmd = std::process::Command::new(&self.program);
         if let Some(sandbox) = &self.sandbox {
-            sandbox.confine(&mut cmd).map_err(|e| {
+            sandbox.confine(&mut cmd, writes).map_err(|e| {
                 tracing::warn!(error = %e, "could not confine git to its exec allowlist");
+                DomainError::OperationFailed
+            })?;
+            return Ok(cmd);
+        }
+        #[cfg(test)]
+        if crate::git::unsandboxed() { return Ok(cmd); }
+        if let Some(writes) = writes {
+            writes.confine(&mut cmd).map_err(|e| {
+                tracing::warn!(error = %e, "could not limit what git may write");
                 DomainError::OperationFailed
             })?;
         }

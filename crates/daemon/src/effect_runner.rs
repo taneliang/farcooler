@@ -111,14 +111,27 @@ pub(crate) async fn configured(tree: &Path, argv: &[String], environment: &std::
     owned(tree, argv, environment, log, limit, cancel, None).await.map_err(|failure| failure.error)
 }
 
-/// For a trusted-local Git push, its receive-pack inherits the sender's lock.
+/// For a trusted-local Git push, its receive-pack inherits the sender's lock. It may write only what `writes` says.
+#[allow(clippy::too_many_arguments)] // As `configured`, with the lock and the limit.
 pub(crate) async fn configured_with_git_lock(tree: &Path, argv: &[String], environment: &std::collections::BTreeMap<String, String>,
-    log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>, lock: &std::fs::File) -> std::io::Result<Option<i32>>
+    log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>, lock: &std::fs::File,
+    writes: Option<&crate::git_writes::Writes>) -> std::io::Result<Option<i32>>
+{
+    configured_with(tree, argv, environment, log, limit, cancel, |command| {
+        crate::git::inherit_process_lock(command, lock);
+        writes.map_or(Ok(()), |writes| writes.confine(command))
+    }).await
+}
+
+/// `configured`, with `prepare` run on the command before it starts.
+pub(crate) async fn configured_with(tree: &Path, argv: &[String], environment: &std::collections::BTreeMap<String, String>,
+    log: &Path, limit: Duration, cancel: tokio::sync::watch::Receiver<bool>,
+    prepare: impl FnOnce(&mut std::process::Command) -> std::io::Result<()>) -> std::io::Result<Option<i32>>
 {
     let program = argv.first().ok_or_else(|| std::io::Error::other("empty argv"))?;
     let mut command = Command::new(program);
     command.args(&argv[1..]).env_clear().envs(environment);
-    crate::git::inherit_process_lock(command.as_std_mut(), lock);
+    prepare(command.as_std_mut())?;
     supervise(command, tree, log, limit, Some(cancel), None, None).await
         .map(|exit| exit.code).map_err(|failure| failure.error)
 }

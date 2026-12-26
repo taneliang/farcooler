@@ -656,7 +656,9 @@ async fn workflow_runtime_a_tree_made_under_the_old_name_is_kept_until_made_agai
     let tree = runtime.item_tree("w", "coding");
     let legacy = runtime.root.join(format!("tree-{}", digest(&("w", "coding"))));
     assert_ne!(tree, legacy, "a new tree has the new name");
-    adapters::git(&runtime.root.join("repo"), &["worktree", "move", tree.to_str().unwrap(), legacy.to_str().unwrap()]).await.unwrap();
+    // Not the runner's git, which moves no worktree and so may not.
+    assert!(std::process::Command::new("git").arg("-C").arg(runtime.root.join("repo")).args(["worktree", "move"]).args([&tree, &legacy])
+        .status().unwrap().success());
     assert_eq!(runtime.item_tree("w", "coding"), legacy);
     assert_eq!(finish(&mut runtime, "w").await.items["coding"].phase, Phase::Done);
     assert!(!tree.exists(), "no second tree was made");

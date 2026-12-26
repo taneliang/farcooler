@@ -192,3 +192,36 @@ async fn a_shared_layer_table_conflict_reaches_the_group_gate_without_rebuilds()
     assert_eq!(outbox(&runtime, StageKind::Build), 3, "each member built just once");
     assert!(dir.path().join("marker").exists(), "the settled layer table reached the group gate");
 }
+
+/// Every step writes the shared `.git`. One that links the fold branch's log, or the tree's own, to a file of the
+/// owner's doesn't have the fold write there (ov-2188): not the pick, whose subject an agent chose, nor the reset.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_fold_writes_nothing_through_a_log_that_a_step_made_a_link() {
+    let (_dir, runtime, binding) = binding().await;
+    for log in ["logs/refs/heads/wf-fold", "worktrees/fold/logs/HEAD"] {
+        for held in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let base = dir.path().canonicalize().unwrap();
+            let (repo, tree, owners) = (base.join("repo"), base.join("fold"), base.join("bashrc"));
+            std::fs::create_dir(&repo).unwrap();
+            let g = stacked_repository(&repo);
+            g(&["checkout", "-qb", "t"]);
+            edit(&repo, "two", "two-t"); g(&["commit", "-qam", "touch /tmp/a-steps-own-line"]);
+            let t = g(&["rev-parse", "t"]);
+            g(&["checkout", "-q", "main"]);
+            crate::workflow_runtime::coding::adapters::git(&repo, &["worktree", "add", "-b", "wf-fold", tree.to_str().unwrap(), "main"]).await.unwrap();
+            std::fs::write(&owners, "# the owner's\n").unwrap();
+            let link = repo.join(".git").join(log);
+            std::fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink(&owners, &link).unwrap();
+            crate::git::UNSANDBOXED.with(|off| off.set(!held));
+            let picked = runtime.pick_member(Some(&binding), &tree, &member("t", &t)).await;
+            let reset = crate::workflow_runtime::coding::adapters::git(&tree, &["reset", "--hard", &t]).await;
+            crate::git::UNSANDBOXED.with(|off| off.set(false));
+            let text = std::fs::read_to_string(&owners).unwrap();
+            if held { assert_eq!(text, "# the owner's\n", "{log}: {reset:?}"); }
+            else { assert!(text.contains("a-steps-own-line") && picked.is_ok(), "the control, {log}: {text}"); }
+        }
+    }
+}

@@ -137,6 +137,10 @@ impl Folder {
     }
 }
 
+impl From<Folder> for OwnedFd {
+    fn from(folder: Folder) -> Self { folder.0 }
+}
+
 /// `std::fs::remove_dir_all` for an absolute path a step may have changed the way to: no link on it is followed.
 pub(crate) fn remove_folder(path: &Path) -> std::io::Result<()> {
     let (parent, name) = split(path)?;

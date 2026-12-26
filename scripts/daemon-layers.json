@@ -74,6 +74,7 @@
    "session_agent",
    "git_lfs",
    "git_sandbox",
+   "git_writes",
    "hostwalk",
    "read_only_folders",
    "reconcile",

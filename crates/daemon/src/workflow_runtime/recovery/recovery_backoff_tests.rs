@@ -179,7 +179,7 @@ exec "$REAL_GIT" "$@"
             }
         };
         wait_for("ready").await;
-        assert_eq!(tree.is_dir(), intact);
+        assert_eq!(tree.join(".git").exists(), intact);
         runner.kill().await.unwrap();
 
         let mut runtime = Runtime::open(&root).unwrap();

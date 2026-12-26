@@ -79,7 +79,7 @@ impl Exec {
                     "--signed=false".into(), identity.repository.to_string_lossy().into_owned(), refspec];
                 let _ = std::fs::remove_file(log("push"));
                 durable(&log("push"), b"")?;
-                crate::effect_runner::configured(&self.repository(), &argv, &environment, &log("push"), Duration::from_secs(60), cancel.clone()).await?;
+                self.local_push(&identity.repository, &argv, &environment, &log("push"), cancel.clone()).await?;
             }
         }
         if *cancel.borrow() { return Ok(Outcome::Interrupted); }
@@ -169,7 +169,7 @@ impl Exec {
                 let argv = vec![program, "push".into(), "--porcelain".into(), identity.repository.to_string_lossy().into_owned(), refspec];
                 let _ = std::fs::remove_file(log("push"));
                 durable(&log("push"), b"")?;
-                crate::effect_runner::configured(&self.repository(), &argv, &environment, &log("push"), Duration::from_secs(60), cancel).await?;
+                self.local_push(&identity.repository, &argv, &environment, &log("push"), cancel).await?;
             }
         }
         Ok(self.branch_on_remote(&identity, &reference, &log("after")).await? == OnRemote::Absent)

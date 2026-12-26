@@ -34,7 +34,7 @@ fn git_at(at: &Path) -> Launch {
 /// Run `program` confined to `launch`'s list; whether it ran.
 fn runs(launch: &Launch, program: &Path) -> bool {
     let mut cmd = std::process::Command::new(program);
-    launch.sandbox.as_ref().expect("an exec sandbox on this host").confine(&mut cmd).unwrap();
+    launch.sandbox.as_ref().expect("an exec sandbox on this host").confine(&mut cmd, None).unwrap();
     cmd.arg("hello").output().is_ok_and(|o| o.status.success())
 }
 
