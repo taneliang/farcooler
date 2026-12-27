@@ -67,6 +67,8 @@ export const SCREEN = '\x1b[32m✓\x1b[0m board › keeps its tab across a reloa
 
 /// `web_review`'s answers, in its own shapes: the changes with a verdict to give, and the worktree's top folder.
 export function reviewed(request: { view: string; path?: string; position?: { file?: string }; edit?: { action: string } }): object {
+  // A line longer than a phone is wide, which scrolls sideways (ov-2194).
+  if (request.view === 'file') return { title: '', path: request.path ?? '', root: 'ov-1951-keep-tab', refresh: 'Refresh', parent: { label: 'Up', path: '' }, entries: [], text: '# Board\n\nThe Board keeps the tab you left it on, across a reload, and a link that names a tab still wins over the kept one.\n' }
   if (request.view !== 'changes') return { title: '', path: request.path ?? '', root: 'ov-1951-keep-tab', refresh: 'Refresh', entries: [{ label: 'src', kind: 'Folder', view: 'directory', path: 'src' }, { label: 'README.md', kind: 'File', view: 'file', path: 'README.md' }] }
   const position = { comparison: 'branch', candidate: 'c1', file: request.position?.file || 'src/client/board/route.ts', from: 0, line: '' }
   const line = (id: string, sign: string, kind: string, text: string, n: number) => ({ id, label: `Line ${n}`, kind, sign, text, noNewline: false, newNumber: n, position: { ...position, line: id }, comments: [] })
@@ -77,6 +79,7 @@ export function reviewed(request: { view: string; path?: string; position?: { fi
     files: ['src/client/board/route.ts', 'test/board.test.ts'].map(path => ({ path, stats: '+9 −2', position: { ...position, file: path } })),
     diff: { hunks: [{ header: '@@ tabOf @@', lines: [
       line('a', ' ', '', 'export function tabOf(url: URL): string {', 1), line('b', '+', 'added', "  return url.searchParams.get('tab') ?? kept()", 2), line('c', ' ', '', '}', 3),
+      line('d', '+', 'added', "export const kept = (): string | null => sessionStorage.getItem('fc.board.tab') ?? localStorage.getItem('fc.board.tab')", 4),
     ] }] },
     ...(verdict ? { said: verdict === 'approve' ? 'Approved.' : 'Changes requested.' } : { verdict: { approve: 'Approve', request: 'Request changes', field: 'What should change', send: 'Send', cancel: 'Cancel' } }),
   }

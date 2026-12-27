@@ -1,0 +1,36 @@
+/* Changes grows with the phone's text size (ov-2194). Only the app has this
+   file: the website's review is the browser's to size.
+
+   `--font-scale` is the phone's (iOS's text size, Android's font scale), from
+   GlacierChanges. Words and buttons stop at twice the usual size. Code stops at
+   1.75, about 25 characters of a line across a phone, and the line numbers at
+   1.5, so they leave the line its room. The sizes are tokens.css's, times those
+   (test/changes-text.test.mjs holds them to it). */
+
+.g-changes[data-grows] {
+  --grow: clamp(0.8, var(--font-scale), 2);
+  --grow-code: clamp(0.8, var(--font-scale), 1.75);
+  --grow-number: clamp(0.8, var(--font-scale), 1.5);
+  --fs-sm: calc(12px * var(--grow));
+  --fs-body: calc(13px * var(--grow));
+  --fs-lg: calc(15px * var(--grow));
+  --fs-xl: calc(20px * var(--grow));
+  /* iOS zooms the page for anything typed into under 16px. */
+  --fs-input: calc(16px * max(1, var(--grow)));
+  --lh-body: calc(20px * var(--grow));
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+.g-changes[data-grows] textarea { font-size: var(--fs-input); line-height: var(--lh-tight); }
+
+/* Code keeps its lines, and scrolls sideways. */
+.g-changes[data-grows] .review-preview { white-space: pre; overflow: auto; overflow-wrap: normal; font-size: calc(13px * var(--grow-code)); line-height: var(--lh-prose); }
+/* One column, as wide as the longest line, so every line's color reaches its end. What isn't a line stays in sight,
+   as wide as the diff's box. */
+.g-changes[data-grows] .review-diff { display: grid; grid-template-columns: minmax(100%, max-content); overflow-x: auto; container-type: inline-size; }
+.g-changes[data-grows] .review-diff > :not(.review-line) { position: sticky; left: 0; min-width: 0; width: 100cqw; }
+.g-changes[data-grows] .review-diff > .review-note { width: calc(100cqw - 2 * var(--sp-3)); left: var(--sp-3); }
+.g-changes[data-grows] .review-diff > button { width: auto; max-width: calc(100cqw - 2 * var(--sp-2)); justify-self: start; left: var(--sp-2); }
+.g-changes[data-grows] .review-line { grid-template-columns: minmax(calc(var(--column-gutter) * var(--grow-number)), auto) var(--column-sign) minmax(0, 1fr); font-size: calc(13px * var(--grow-code)); line-height: var(--lh-prose); }
+.g-changes[data-grows] .review-line code { font-size: inherit; white-space: pre; overflow-wrap: normal; }
+.g-changes[data-grows] .review-number { font-size: calc(12px * var(--grow-number)); }

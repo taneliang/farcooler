@@ -1,6 +1,7 @@
 /// The one wrapper a DOM component is drawn through (ov-2046; lock.ts says
 /// what the lock is). `lockedPage(Component)` takes the component's own props
-/// and a `style`; no caller can set a web view option.
+/// and a `style`; no caller can set a web view option. The one a component is
+/// locked with is `textZoom` (ov-2194), in pages.tsx.
 ///
 /// A component drawn without it shows nothing: Expo's own web view isn't in
 /// the bundle (metro.config.js), and page.tsx draws only what came packed.
@@ -21,7 +22,7 @@ import { Platform, type StyleProp, type ViewStyle } from 'react-native'
 import { PageError } from '../faults/report'
 import { pack } from './lock'
 
-export function lockedPage<P extends { dom?: DOMProps }>(Page: ComponentType<P>): (props: Omit<P, 'dom'> & { style?: StyleProp<ViewStyle> }) => ReactNode {
+export function lockedPage<P extends { dom?: DOMProps }>(Page: ComponentType<P>, view: { textZoom?: number } = {}): (props: Omit<P, 'dom'> & { style?: StyleProp<ViewStyle> }) => ReactNode {
   return function LockedPage({ style, ref, ...props }: Omit<P, 'dom'> & { style?: StyleProp<ViewStyle>; ref?: unknown }) {
     const [broken, setBroken] = useState<PageError | null>(null)
     const pageFailed = useCallback(async (name: unknown, offsets: unknown) => setBroken(new PageError(name, offsets)), [])
@@ -29,7 +30,7 @@ export function lockedPage<P extends { dom?: DOMProps }>(Page: ComponentType<P>)
     const data: Record<string, unknown> = {}
     const actions: Record<string, unknown> = {}
     for (const [name, value] of Object.entries(props)) (typeof value === 'function' ? actions : data)[name] = value
-    const dom: DOMProps = { style, matchContents: false, useExpoDOMWebView: false }
+    const dom: DOMProps = { ...view, style, matchContents: false, useExpoDOMWebView: false }
     if (Platform.OS === 'web') return createElement(Page as ComponentType<Record<string, unknown>>, { ...props, ref, dom })
     return createElement(Page as ComponentType<Record<string, unknown>>, { ...actions, pageFailed, ref, packed: pack(data), dom })
   }

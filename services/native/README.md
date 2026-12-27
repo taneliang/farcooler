@@ -48,6 +48,8 @@ which `node scripts/native-theme.mjs` (in `services/web`) writes from
 with `src/shared/text`, not React Native's `Text`, and in a size of `theme.type`,
 so iOS grows them by its own styles. `test/system-look.test.mjs` holds the accent
 to every ground.
+Changes is a web page, so it takes the phone's text size from `changes-text.css`
+(`src/dom/`), and its code scrolls sideways (ov-2194).
 
     npx expo export --platform web --output-dir DIR
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window

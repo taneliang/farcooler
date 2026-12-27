@@ -5,7 +5,7 @@
 /// the page (above-keyboard.tsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { StyleSheet } from 'react-native'
+import { StyleSheet, useWindowDimensions } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -117,7 +117,7 @@ function Changes({ runner, onTab, onPrimary, ...props }: {
   const toTab = useCallback(async (tab: 'files' | 'changes') => onTab(tab), [onTab])
   const primary = useCallback(async (held: boolean) => onPrimary(held), [onPrimary])
   useEffect(() => () => onPrimary(false), [onPrimary])
-  return <ChangesPage {...props} edge={useTheme().edge} primary={primary} link={useLink(runner)} kept={first} keep={keep} ask={port.ask} toTab={toTab} style={styles.page} />
+  return <ChangesPage {...props} edge={useTheme().edge} scale={useWindowDimensions().fontScale} primary={primary} link={useLink(runner)} kept={first} keep={keep} ask={port.ask} toTab={toTab} style={styles.page} />
 }
 
 const styles = StyleSheet.create({ page: { flex: 1 } })

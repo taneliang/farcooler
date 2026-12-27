@@ -8,9 +8,10 @@
 /// outlives the page (`kept`, `keep`).
 
 import type { DOMProps } from 'expo/dom'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 
 import { pageBox } from './embedded-css'
+import './changes-text.css'
 import { mountReview, type ReviewLinks, type ReviewRoute } from '@farcooler/web-client/review-screen'
 import type { Said } from '../runner/pages'
 
@@ -24,6 +25,8 @@ export interface ChangesPageProps {
   narrow: boolean
   /// How far in from the page's sides its content is, as the native page's is.
   edge: number
+  /// How large the phone's text is, 1 as it comes (changes-text.css).
+  scale: number
   link: number | null
   /// The core's sentence for a connection that went.
   closed: string
@@ -116,7 +119,7 @@ export default function GlacierChanges(props: ChangesPageProps) {
 
   return (
     <div className="g-ticket-page" data-phone={narrow || undefined} style={pageBox(props.edge)}>
-      <div className="g-changes" ref={host} />
+      <div className="g-changes" data-grows style={{ '--font-scale': props.scale } as CSSProperties} ref={host} />
     </div>
   )
 }

@@ -7,7 +7,8 @@
 //
 // It fails where a screen is wider than the page, where words are cut that
 // nothing says may be, where a row of Home's that leads to a page ends in an
-// ellipsis, where a tab's name breaks inside a word, where the words of Home's or
+// ellipsis, where Changes' words aren't the size the setting asks for, its code
+// doesn't scroll sideways or wraps (ov-2194), where a tab's name breaks inside a word, where the words of Home's or
 // the Plan's rows start on more than one edge, where what is at the end of a Plan's
 // row is off its title's baseline, or where something throws. What a phone's own bars do with large
 // text, and its fields, only a phone can show.
@@ -49,6 +50,7 @@ const SCREENS = {
   home: { at: 'home', has: 'home-list' }, plan: { at: 'plan', has: 'plan-list' }, needs: { at: 'needs' }, board: { at: 'board', has: 'board-list' }, landings: { at: 'landings', has: 'landings-list' },
   'landings-opened': { at: 'landings', has: 'landings-list', press: page => page.getByRole('button', { name: /^Failed · ov-1958/ }).tap() },
   ...Object.fromEntries(['activity', 'terminal', 'brief', 'changes'].map(tab => [`ticket-${tab}`, { at: 'ticket/t-1951', has: `ticket-tab-${tab}`, press: page => page.getByTestId(`ticket-tab-${tab}`).tap() }])),
+  'ticket-file': { at: 'ticket/t-1951', has: 'ticket-tab-changes', press: async page => { await page.getByTestId('ticket-tab-changes').tap(); await page.getByRole('button', { name: 'Files', exact: true }).tap(); await page.getByRole('button', { name: 'README.md' }).tap() } },
   'ticket-start': { at: 'ticket/t-1949', has: 'ticket-tab-activity' },
   'ticket-menu': { at: 'ticket/t-1951', has: 'ticket-tab-activity', press: page => page.getByRole('button', { name: /^More/ }).first().tap({ timeout: 5000 }) },
   orchestrator: { at: 'needs', press: page => page.getByTestId('nav-orchestrator').tap() },
@@ -101,6 +103,20 @@ const faults = page => page.evaluate(() => {
   })
   return [...new Set([...past, ...cut, ...short, ...broken, ...uneven, ...off])].slice(0, 8)
 })
+/// Changes' own page (ov-2194): the size of its words and code, and that code keeps its lines and scrolls sideways.
+const changesFaults = page => page.evaluate(([words, code]) => {
+  const found = []
+  const changes = document.querySelector('.g-changes')
+  const sized = (selector, size) => [...changes.querySelectorAll(selector)].forEach(n => { const is = parseFloat(getComputedStyle(n).fontSize); if (Math.abs(is - size) > 0.1) found.push(`${selector} is ${is} px, not ${size}: "${n.textContent.slice(0, 40)}"`) })
+  sized('button:not(.review-number)', 13 * words)
+  sized('.review-line code, .review-preview', 13 * code)
+  if (!changes.querySelector('button')) found.push('Changes drew nothing')
+  if (changes.scrollWidth > changes.clientWidth) found.push('the whole of Changes scrolls sideways')
+  for (const n of changes.querySelectorAll('button')) if (n.scrollWidth > n.clientWidth + 1) found.push(`cut: button "${n.textContent.slice(0, 40)}"`)
+  for (const n of changes.querySelectorAll('.review-diff, .review-preview')) if (n.scrollWidth <= n.clientWidth || !/auto|scroll/.test(getComputedStyle(n).overflowX)) found.push('code doesn\'t scroll sideways')
+  for (const n of changes.querySelectorAll('.review-line code')) if (n.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(n).lineHeight)) found.push(`a line of code wraps: "${n.textContent.slice(0, 40)}"`)
+  return found
+}, [Math.min(scale, 2), Math.min(scale, 1.75)])
 /// The page's own list or scroll view, to its end.
 const toEnd = page => page.evaluate(() => {
   const tall = [...document.querySelectorAll('body *')].filter(n => n.checkVisibility() && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 8 && n.clientHeight > 200)
@@ -125,6 +141,7 @@ async function screens(colorScheme) {
       const file = `${look}-${text}-${name}-${colorScheme}`
       await page.screenshot({ path: join(out, `${file}.png`) })
       const found = await faults(page)
+      if (name === 'ticket-changes' || name === 'ticket-file') found.push(...await changesFaults(page))
       if (await toEnd(page)) {
         await page.waitForTimeout(300)
         await page.screenshot({ path: join(out, `${file}-end.png`) })

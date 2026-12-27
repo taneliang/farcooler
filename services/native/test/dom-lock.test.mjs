@@ -129,7 +129,7 @@ function openings(files) {
       if (!components.includes(join(dirname(file), from).replace(/\.[jt]sx?$/, '')) || /^type\b/.test(what)) continue
       const name = /^\w+/.exec(what)?.[0]
       const uses = name && code.replace(whole, '').match(new RegExp(`\\b${name}\\b`, 'g'))?.length
-      if (!name || uses !== 1 || !new RegExp(`\\blockedPage\\(${name}\\)`).test(code)) found.push(`${file}: draws ${from} without lockedPage`)
+      if (!name || uses !== 1 || !new RegExp(`\\blockedPage\\(${name}(, \\{ textZoom: 100 \\})?\\)`).test(code)) found.push(`${file}: draws ${from} without lockedPage`)
     }
     for (const [, from] of code.matchAll(/(?:require|import)\(\s*['"](\.[^'"]*)['"]\s*\)/g)) {
       if (components.includes(join(dirname(file), from).replace(/\.[jt]sx?$/, ''))) found.push(`${file}: loads ${from} without lockedPage`)
