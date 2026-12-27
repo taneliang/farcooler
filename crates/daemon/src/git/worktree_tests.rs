@@ -115,3 +115,18 @@ async fn forked_by_follows_a_relative_gitdir() {
 
     assert_eq!(forked_by(&side).as_deref(), Some("install-a"));
 }
+
+/// The gits the daemon starts take the metadata hold (ov-1526, ov-1346): without it, provisions started together
+/// lose a `worktree add` to git reading a sibling's half-made `commondir`. A slow machine can't fail this.
+#[tokio::test]
+async fn a_listing_git_does_not_run_while_an_add_holds_the_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, _side) = a_linked_worktree(dir.path()).await;
+    let add = worktree_metadata::hold(&["worktree", "add"]).await;
+    let listing = git(&repo, &["worktree", "list"]);
+    tokio::pin!(listing);
+    let early = tokio::time::timeout(std::time::Duration::from_secs(1), &mut listing).await;
+    assert!(early.is_err(), "the listing ran beside an add");
+    drop(add);
+    assert!(listing.await.unwrap().ok);
+}
