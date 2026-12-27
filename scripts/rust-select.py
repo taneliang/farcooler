@@ -89,6 +89,7 @@ READERS = {
     "scripts/heavy_lock.py": "daemon",
     "scripts/machine_budget.py": "daemon",
     "scripts/machine_limits.py": "daemon",
+    "scripts/tmp-sweep.py": "daemon",  # tmp_sweep.rs embeds it (ov-1913).
     "scripts/install-linux-runner.sh": "cli",
     "scripts/install-mac-runner.sh": "cli",
     "scripts/version.sh": EVERY,  # protocol/build.rs runs it.
