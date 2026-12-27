@@ -190,13 +190,154 @@ async fn only_the_bridge_holding_the_runs_secret_is_sent_a_launch() {
         socket: dir.path().join("no-socket"),
         store: SessionStore::new(dir.path().join("web-sessions.json")),
         secret,
+        page: dir.path().join("page.html"),
+        in_a_view: |_| false,
     });
+    serve(listener, bridge);
+    assert_eq!(running_bridge(&store).await, Some(port));
+    assert!(!hello(port, "not-the-secret").await, "the proof is of this run's secret");
+}
+
+fn serve(listener: tokio::net::TcpListener, bridge: Arc<Bridge>) {
     tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else { return };
             tokio::spawn(handle(bridge.clone(), stream));
         }
     });
-    assert_eq!(running_bridge(&store).await, Some(port));
-    assert!(!hello(port, "not-the-secret").await, "the proof is of this run's secret");
+}
+
+#[cfg(target_os = "linux")]
+/// A bridge on a port of its own, keeping its tokens in `dir`.
+async fn bridge_in(dir: &std::path::Path, in_a_view: fn(i32) -> bool) -> Arc<Bridge> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let store = SessionStore::new(dir.join("web-sessions.json"));
+    let secret = store.begin(port).unwrap();
+    let bridge = Arc::new(Bridge {
+        port,
+        assets: dir.into(),
+        files: ShellFiles { script: String::new(), style: String::new(), manifest: String::new() },
+        label: "test".into(),
+        socket: dir.join("no-socket"),
+        store,
+        secret,
+        page: dir.join("page.html"),
+        in_a_view,
+    });
+    serve(listener, bridge.clone());
+    bridge
+}
+
+#[cfg(target_os = "linux")]
+fn session_request(port: u16, body: &str) -> String {
+    format!(
+        "POST /local/session HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+#[cfg(target_os = "linux")]
+/// The status line the bridge answers `request` with.
+async fn status(port: u16, request: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = [0u8; 12];
+    stream.read_exact(&mut answer).await.unwrap();
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+#[cfg(target_os = "linux")]
+fn upgrade_request(port: u16, session: &str) -> String {
+    format!(
+        "GET /wire HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nUpgrade: websocket\r\n\
+         Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Protocol: farcooler.v1, fc.{session}\r\n\r\n"
+    )
+}
+
+/// A client in a step's view holds real tokens and gets nothing for them, and uses nothing up (ov-2186).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_client_in_a_steps_view_is_refused_with_a_valid_token() {
+    fn this_process(pid: i32) -> bool {
+        pid == std::process::id() as i32
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let bridge = bridge_in(dir.path(), this_process).await;
+    let port = bridge.port;
+    let launch = bridge.store.mint_launch().unwrap();
+    let session = bridge.store.add_session().unwrap();
+    for body in [serde_json::json!({ "launch": launch }), serde_json::json!({ "session": session })] {
+        assert_eq!(status(port, &session_request(port, &body.to_string())).await, "HTTP/1.1 403");
+    }
+    assert_eq!(status(port, &upgrade_request(port, &session)).await, "HTTP/1.1 403");
+    assert!(bridge.store.redeem_launch(&launch), "a refused client used up nothing");
+
+    // The same requests from outside a view are served, and a used launch takes its page with it.
+    let outside = bridge_in(dir.path(), |_| false).await;
+    let port = outside.port;
+    let launch = outside.store.mint_launch().unwrap();
+    std::fs::write(&outside.page, "page").unwrap();
+    let body = serde_json::json!({ "launch": launch }).to_string();
+    assert_eq!(status(port, &session_request(port, &body)).await, "HTTP/1.1 200");
+    assert!(!outside.page.exists());
+    let session = outside.store.add_session().unwrap();
+    assert_eq!(status(port, &upgrade_request(port, &session)).await, "HTTP/1.1 101");
+}
+
+/// The same with a real view and the kernel's own answer. Skipped where bwrap can't make one.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_client_under_bwrap_is_refused_with_a_valid_token() {
+    let works = std::process::Command::new("bwrap").args(["--unshare-user", "--dev-bind", "/", "/", "--", "/bin/true"]).output();
+    if !works.is_ok_and(|out| out.status.success()) {
+        eprintln!("bwrap can't run here; skipped");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let bridge = bridge_in(dir.path(), farcooler_daemon::step_caller::in_a_view).await;
+    let port = bridge.port;
+    let body = serde_json::json!({ "launch": bridge.store.mint_launch().unwrap() }).to_string();
+    let script = format!("exec 3<>/dev/tcp/127.0.0.1/{port}; printf %s \"$0\" >&3; head -c 12 <&3");
+    let request = session_request(port, &body);
+    let asked = |command: Vec<String>| {
+        let (script, request) = (script.clone(), request.clone());
+        tokio::task::spawn_blocking(move || {
+            let mut words = command.into_iter().chain(["/bin/bash".into(), "-c".into(), script, request]);
+            let out = std::process::Command::new(words.next().unwrap()).args(words).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        })
+    };
+    let view = ["bwrap", "--unshare-user", "--dev-bind", "/", "/", "--"].map(String::from).to_vec();
+    assert_eq!(asked(view).await.unwrap(), "HTTP/1.1 403");
+    assert_eq!(asked(vec!["/usr/bin/env".into()]).await.unwrap(), "HTTP/1.1 200");
+}
+
+/// The browser is given a file only its owner reads, and no program it is opened with is given the token.
+#[test]
+fn the_launch_token_is_in_no_arguments_or_environment() {
+    use crate::local_web_open::{openers, page_path, write_page};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let page = dir.path().join("web-open").join("page.html");
+    let token = "ab".repeat(32);
+    let url = launch_url(4000, &token);
+    write_page(&page, "stale").unwrap();
+    write_page(&page, &url).unwrap();
+    assert!(std::fs::read_to_string(&page).unwrap().contains(&format!("content=\"0;url={url}\"")));
+    assert_eq!(std::fs::metadata(&page).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::metadata(page.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+    for (macos, wsl) in [(true, false), (false, true), (false, false)] {
+        for command in openers(&page, macos, wsl) {
+            let words = command.get_args().map(std::ffi::OsStr::to_os_string).chain(command.get_envs().filter_map(|(_, v)| v.map(Into::into)));
+            assert!(words.into_iter().all(|word| !word.to_string_lossy().contains(&token)), "{command:?}");
+        }
+    }
+    // Where a step's view shows nothing: the user's run folder, or the one the daemon hides.
+    let chosen = page_path(dir.path());
+    // SAFETY: takes nothing and returns this process's user.
+    let run = std::path::PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() }));
+    assert!(chosen.parent() == Some(&run) || chosen.parent() == Some(&dir.path().join("web-open")), "{}", chosen.display());
 }

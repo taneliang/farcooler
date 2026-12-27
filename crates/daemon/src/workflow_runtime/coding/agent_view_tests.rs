@@ -321,7 +321,7 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     std::fs::rename(&runtime.root, data.join("workflow")).unwrap();
     runtime.exec.root = data.join("workflow");
     runtime.exec.service_mode = true;
-    for (path, text) in [("data/farcooler.db", LOGIN), ("data/farcooler.db.bak-1", LOGIN), ("data/runner-key", LOGIN), ("data/push.json", LOGIN),
+    for (path, text) in [("data/farcooler.db", LOGIN), ("data/farcooler.db.bak-1", LOGIN), ("data/runner-key", LOGIN), ("data/push.json", LOGIN), ("data/web-open/farcooler-web-0.html", LOGIN),
         ("data/farcooler.db-journal", LOGIN), ("data/farcooler.db-wal", LOGIN), ("data/farcooler.db-shm", LOGIN), ("data/farcooler.db.bak-2", LOGIN), ("data/hooks.json", "{}"), ("data/worktrees/other", "x"), (".local/share/claude/versions/2/claude", "x"), (".local/share/claude/versions/2/beside", "x"),
         (".dotfiles/config.fish", "x")] {
         std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
@@ -344,7 +344,7 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     let plan = std::fs::read_to_string(&view.args).unwrap();
     assert!(plan.contains("farcooler.db.bak-2") && !plan.contains("farcooler.db-journal"), "{plan}");
     for gone in ["farcooler.db-journal", "farcooler.db.bak-2"] { std::fs::remove_file(data.join(gone)).unwrap(); }
-    let read = said(&run(&view.wrap(&sh("echo mine > ./mine; cat ~/data/farcooler.db ~/data/farcooler.db-wal ~/data/farcooler.db-shm ~/data/farcooler.db.bak-1 ~/data/runner-key ~/data/push.json; cat ~/data/hooks.json")), &tree, &agent));
+    let read = said(&run(&view.wrap(&sh("echo mine > ./mine; cat ~/data/farcooler.db ~/data/farcooler.db-wal ~/data/farcooler.db-shm ~/data/farcooler.db.bak-1 ~/data/runner-key ~/data/push.json ~/data/web-open/*; cat ~/data/hooks.json")), &tree, &agent));
     assert!(tree.join("mine").exists() && read.contains("{}") && !read.contains(LOGIN), "{read}");
     for path in ["data/farcooler.db", "data/hooks.json", "data/new", "data/worktrees/other", "data/workflow/new", ".cargo/bin/ps", ".local/bin/new", ".local/bin/claude",
         ".local/share/claude/versions/2/beside", ".local/share/fish/vendor_conf.d", ".config/fish/config.fish", ".dotfiles/config.fish"] {

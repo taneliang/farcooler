@@ -21,7 +21,7 @@ use farcooler_protocol::method::Method;
 const SAID: &str = "An engine step can't do this. It would run or type something outside the step's own view, where the \
     owner's sign-ins are. Ask the orchestrator, or do it from your own terminal.";
 
-pub(crate) use crate::process_reads::in_a_view;
+pub use crate::process_reads::in_a_view;
 
 /// Whether this process is in a view the runner whose data folder is `root` made.
 pub fn in_a_view_of(root: &std::path::Path) -> bool {

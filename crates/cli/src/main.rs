@@ -22,6 +22,8 @@ mod agent_rows;
 mod conversation_check;
 mod browser;
 mod local_web;
+mod local_web_open;
+mod local_web_peer;
 mod local_web_store;
 mod join;
 mod daemon_link;

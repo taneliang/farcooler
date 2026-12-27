@@ -19,6 +19,10 @@
 //!   token. A token is had only by trading a single-use launch token, which
 //!   this command prints and opens for the person who ran it. Tokens are kept
 //!   hashed, in a `0600` file beside the daemon's socket.
+//! - **A token isn't enough from an engine step.** The browser is opened on a
+//!   redirect file, so the launch token is in no process's arguments
+//!   (local_web_open.rs), and a client that runs in a step's view gets no
+//!   session and no channel, whatever it holds (local_web_peer.rs).
 //! - **The origin is only ours while we hold the port.** While no bridge
 //!   holds it, another OS user can, and serve their own page on this same
 //!   origin: it reads whatever the page kept in storage, and can register a
@@ -45,6 +49,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::protocol::{Message, Role};
 
 use crate::Fallible;
+use crate::local_web_open::{open_browser, page_path};
 use crate::local_web_store::{SessionStore, hex_digest};
 
 /// The subprotocol the page asks for, beside its `fc.<token>` entry.
@@ -76,6 +81,11 @@ pub struct Bridge {
     pub store: SessionStore,
     /// This run's secret, which `/local/hello` proves it holds.
     pub secret: String,
+    /// The redirect page the browser was opened on, removed once a launch
+    /// token is used.
+    pub page: PathBuf,
+    /// Whether a pid is in an engine step's view.
+    pub in_a_view: fn(i32) -> bool,
 }
 
 /// The shell's three named files, from the build's version.json.
@@ -175,13 +185,14 @@ pub async fn web(remote: Option<&str>, args: Args) -> Fallible {
     let files = shell_files(&version).ok_or("The web client’s version.json doesn’t name its files.")?;
     let runtime = farcooler_daemon_contracts::paths::ensure_runtime_dir()?;
     let store = SessionStore::new(runtime.join("web-sessions.json"));
+    let page = page_path(&runtime);
 
     if let Some(port) = running_bridge(&store).await {
         let url = launch_url(port, &store.mint_launch()?);
         eprintln!("Far Cooler is already open on this computer.");
         println!("{url}");
         if !args.no_open {
-            open_browser(&url);
+            open_browser(&page, &url);
         }
         return Ok(());
     }
@@ -199,12 +210,14 @@ pub async fn web(remote: Option<&str>, args: Args) -> Fallible {
         socket: farcooler_daemon_contracts::paths::socket_path()?,
         store,
         secret,
+        page,
+        in_a_view: farcooler_daemon::step_caller::in_a_view,
     });
     let url = launch_url(port, &bridge.store.mint_launch()?);
     eprintln!("Far Cooler is open at http://127.0.0.1:{port}. Keep this running while you use it.");
     println!("{url}");
     if !args.no_open {
-        open_browser(&url);
+        open_browser(&bridge.page, &url);
     }
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
@@ -223,6 +236,7 @@ pub async fn web(remote: Option<&str>, args: Args) -> Fallible {
     // The port is anyone's from here, so nothing this run gave opens anything.
     // A run that dies without this is ended by the next one's begin.
     drop(listener);
+    let _ = std::fs::remove_file(&bridge.page);
     bridge.store.end(&bridge.secret)?;
     Ok(())
 }
@@ -267,32 +281,6 @@ fn host_label() -> String {
     let name = if rc == 0 { String::from_utf8_lossy(buf.split(|b| *b == 0).next().unwrap_or(&[])).into_owned() } else { String::new() };
     let short = name.split('.').next().unwrap_or("").trim().to_string();
     if short.is_empty() { "This Computer".into() } else { short }
-}
-
-/// Open `url` in the person's browser: the Windows one under WSL, whose
-/// localhost reaches this distro's loopback.
-fn open_browser(url: &str) {
-    let wsl = std::env::var_os("WSL_DISTRO_NAME").is_some();
-    let tries: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
-        &[("open", &[])]
-    } else if wsl {
-        &[("wslview", &[]), ("cmd.exe", &["/c", "start", ""])]
-    } else {
-        &[("xdg-open", &[])]
-    };
-    for (program, lead) in tries {
-        let spawned = std::process::Command::new(program)
-            .args(*lead)
-            .arg(url)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        if spawned.is_ok() {
-            return;
-        }
-    }
-    eprintln!("Open the address above in your browser.");
 }
 
 /// Whether the server on `port` is the bridge holding `secret`: it answers a
@@ -512,6 +500,22 @@ async fn read_body(stream: &mut TcpStream, head: &Head, mut body: Vec<u8>) -> Op
     Some(body)
 }
 
+/// Whether the client on `stream` is one no token admits (local_web_peer.rs).
+async fn from_a_step(bridge: &Bridge, stream: &TcpStream) -> bool {
+    let (Ok(client), Ok(server)) = (stream.peer_addr(), stream.local_addr()) else { return true };
+    let in_a_view = bridge.in_a_view;
+    let refused = tokio::task::spawn_blocking(move || crate::local_web_peer::refused(client, server, in_a_view))
+        .await
+        .unwrap_or(true);
+    if refused {
+        eprintln!(
+            "farcooler web: refused a client that runs in its own user namespace or can’t be seen: an engine step, \
+             a sandboxed browser such as Flatpak’s, or an ssh forward."
+        );
+    }
+    refused
+}
+
 /// Trade a launch token for a session token, or say whether a kept session
 /// token still holds. JSON only, so a form on another page can't send it.
 async fn session(bridge: &Bridge, mut stream: TcpStream, head: &Head, rest: Vec<u8>) -> std::io::Result<()> {
@@ -519,9 +523,18 @@ async fn session(bridge: &Bridge, mut stream: TcpStream, head: &Head, rest: Vec<
         return respond(&mut stream, 415, &[], b"").await;
     }
     let Some(body) = read_body(&mut stream, head, rest).await else { return respond(&mut stream, 400, &[], b"").await };
+    // Before the token is looked at, so a step uses up nothing.
+    if from_a_step(bridge, &stream).await {
+        return respond(&mut stream, 403, &[], b"").await;
+    }
     let asked: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
     let granted = if let Some(launch) = asked["launch"].as_str() {
-        if bridge.store.redeem_launch(launch) { bridge.store.add_session().ok() } else { None }
+        if bridge.store.redeem_launch(launch) {
+            let _ = std::fs::remove_file(&bridge.page);
+            bridge.store.add_session().ok()
+        } else {
+            None
+        }
     } else if let Some(kept) = asked["session"].as_str() {
         bridge.store.session_ok(kept).then(|| kept.to_string())
     } else {
@@ -544,6 +557,9 @@ async fn wire(bridge: Arc<Bridge>, mut stream: TcpStream, head: Head, rest: Vec<
     match offered_token(&head) {
         Some(token) if bridge.store.session_ok(&token) => {}
         _ => return respond(&mut stream, 403, &[], b"").await,
+    }
+    if from_a_step(&bridge, &stream).await {
+        return respond(&mut stream, 403, &[], b"").await;
     }
     let accept = tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
     let upgraded = format!(

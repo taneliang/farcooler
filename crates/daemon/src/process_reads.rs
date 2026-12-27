@@ -437,7 +437,7 @@ fn read_parent(_pid: i32) -> Option<i32> { None }
 /// Whether the process `pid` is in a step's view (`workflow_runtime::coding::agent_view`, ov-2140): in another user
 /// namespace than this process. One that can't be read, or is gone, is taken for one.
 #[cfg(target_os = "linux")]
-pub(crate) fn in_a_view(pid: i32) -> bool {
+pub fn in_a_view(pid: i32) -> bool {
     let namespace = |of: &str| std::fs::read_link(format!("/proc/{of}/ns/user")).ok();
     // Without the daemon's own, there is nothing to tell a caller by.
     let Some(own) = namespace("self") else { return false };
@@ -449,7 +449,7 @@ pub(crate) fn in_a_view(pid: i32) -> bool {
 }
 /// There is no view on macOS.
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn in_a_view(_pid: i32) -> bool { false }
+pub fn in_a_view(_pid: i32) -> bool { false }
 
 #[cfg(test)]
 mod tests {

@@ -446,12 +446,13 @@ fn make_missing_program_folders(home: &Path, also: &[PathBuf]) {
 }
 
 /// What in the daemon's data folder no step needs: the database, which says what the engine runs, with its copies, the
-/// runner's key and push token, and the other people's logins. Its log is in [`logs`]. A rollback journal, which SQLite keeps
-/// beside a database only while it writes, is left out: it is gone again by the time a mount could be made over it.
+/// runner's key and push token, the page `farcooler web` opens its browser on, and the other people's logins. Its log is in
+/// [`logs`]. A rollback journal, which SQLite keeps beside a database only while it writes, is left out: it is gone again by
+/// the time a mount could be made over it.
 fn kept_from_steps(data: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(data).into_iter().flatten().flatten().filter(|entry| {
         let name = entry.file_name().to_string_lossy().into_owned();
-        name.starts_with("farcooler.db") && !["-journal", "-wal", "-shm"].iter().any(|end| name.ends_with(end)) || ["runner-key", "push.json", "claude", "codex"].contains(&name.as_str())
+        name.starts_with("farcooler.db") && !["-journal", "-wal", "-shm"].iter().any(|end| name.ends_with(end)) || ["runner-key", "push.json", "claude", "codex", farcooler_daemon_contracts::paths::WEB_OPEN].contains(&name.as_str())
     }).filter_map(|entry| std::fs::canonicalize(entry.path()).ok()).collect()
 }
 
@@ -776,6 +777,11 @@ impl Exec {
         let started = if mine { started_from(&home, variable) } else { Vec::new() };
         if mine { make_missing_program_folders(&home, &started); }
         let mut places: Vec<(PathBuf, Sees)> = vec![(base.clone(), Sees::ReadOnly), (root.clone(), Sees::ReadOnly), (views.clone(), Sees::Empty)];
+        // Made before `farcooler web` writes in it, as for wrangler above.
+        if base != root {
+            use std::os::unix::fs::DirBuilderExt;
+            let _ = std::fs::DirBuilder::new().mode(0o700).create(base.join(farcooler_daemon_contracts::paths::WEB_OPEN));
+        }
         let (kept, mut lasting) = if base == root { Default::default() } else { (kept_from_steps(&base), logs(&base)?) };
         places.extend(sign_ins(&home).into_iter().chain(kept).chain(lasting.iter().cloned()).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
         let test_runs = home.join(".cache/fct");

@@ -14,6 +14,11 @@ use farcooler_core::{DomainError, Result};
 /// short.
 pub const MAX_SOCKET_PATH: usize = 103;
 
+/// The folder in the runtime folder where `farcooler web` writes the page that
+/// carries its launch token, where the computer has no `/run/user` folder. No
+/// engine step's view shows it (ov-2186).
+pub const WEB_OPEN: &str = "web-open";
+
 /// `~/Library/Application Support/com.farcooler.FarCooler` on macOS, for a
 /// release build.
 pub fn runtime_dir() -> Result<PathBuf> {
