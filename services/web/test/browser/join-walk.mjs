@@ -501,9 +501,9 @@ export async function revokeWalk(stub) {
   const bPasskey = (await b.textContent('#offer-fingerprint')).split(': ')[1]
 
   // By Enter, not runCommand's click: only the keyboard makes focus on a heading visible.
-  const palette = a.locator('.ui-palette-input')
   await a.keyboard.press('ControlOrMeta+k')
-  await palette.waitFor(wait)
+  // Typed once the box has the focus: with its first letters lost to the page behind, Enter opens Devices, at its top.
+  await a.locator('.ui-palette-input:focus').waitFor(wait)
   await a.keyboard.type('Add a Device')
   await a.getByRole('option', { name: /^Add a Device/ }).first().waitFor(wait)
   await a.keyboard.press('Enter')

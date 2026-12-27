@@ -154,7 +154,8 @@ export async function runCommand(page, name) {
   await page.keyboard.press(`${mod}+k`)
   // The palette's own dialog: the command may open another.
   const dialog = page.getByRole('dialog').filter({ has: page.locator('.ui-palette-input') })
-  await dialog.waitFor()
+  // Typed once the box has the focus, so no key is lost to the page behind it.
+  await dialog.locator('.ui-palette-input:focus').waitFor()
   await page.keyboard.type(name)
   await dialog.getByRole('option', { name: new RegExp(`^${name}`) }).first().click()
   await page.locator('.ui-palette-input').waitFor({ state: 'detached' })
