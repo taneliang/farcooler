@@ -28,9 +28,9 @@ export interface TerminalRules {
 /// Whether someone is using what has the focus: an open dialog or menu, or a field. A dialog on its way out
 /// (`data-closed`) isn't in use, though the focus is still in it: a command chosen there may have opened the terminal.
 function holdsFocus(at: Element): boolean {
-  const layer = at.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"]')
+  const layer = at.closest(['dialog', '[role="dialog"]', '[role="alertdialog"]', '[role="menu"]'].join(','))
   if (layer) return !layer.hasAttribute('data-closed')
-  return at.matches('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
+  return at.matches(['input', 'textarea', 'select', '[contenteditable=""]', '[contenteditable="true"]'].join(','))
 }
 
 export class PaneView {
