@@ -66,11 +66,11 @@ async fn dec6_gate_output_fails_with_the_step_and_its_log_not_the_selection() {
     let group = runtime.state("w").unwrap().unwrap().items["breaker"].grouped_in.clone().unwrap();
     let state = until(&mut runtime, |s| s.items.get(&group).is_some_and(|g| g.group_failure.is_some())).await;
     let group = &state.items[&group];
-    let said = "rust step `cargo nextest run --profile ci --workspace` failed, \
-        log /tmp/lane-gate-logs-d6/rust-41234567.log (FAIL (exit 100))";
-    assert_eq!(group.group_failure.as_ref().unwrap().first_line, said);
+    let log = "/tmp/lane-gate-logs-d6/rust-41234567.log"; // tmp-exempt: recorded in the fixture
+    let said = &format!("rust step `cargo nextest run --profile ci --workspace` failed, log {log} (FAIL (exit 100))");
+    assert_eq!(group.group_failure.as_ref().unwrap().first_line, *said);
     let reason = group.reason.as_deref().unwrap();
-    assert!(reason.contains(said) && !reason.contains("Rust selection") && !reason.contains("Cargo.lock"), "{reason}");
+    assert!(reason.contains(said.as_str()) && !reason.contains("Rust selection") && !reason.contains("Cargo.lock"), "{reason}");
 }
 
 #[test]
@@ -79,6 +79,7 @@ fn a_failing_step_is_named_however_lane_gate_said_it() {
     let gate = std::path::Path::new("/receipts/gate.output");
     let nov14 = include_str!("../../../../../test/fixtures/landing-gate/nov14-group1781.output");
     let said = failing_step(nov14, gate).unwrap();
+    // tmp-exempt: recorded in the fixture
     assert!(said.starts_with("wire step `") && said.contains("log /tmp/lane-gate-logs-xmgr7ajq/wire-20908377.log"), "{said}");
     assert!(said.ends_with("more failed"), "{said}");
     let quick = "  run  ./scripts/a.py\n  FAILED, log /l/wire-1.log\n    error: no\n";
