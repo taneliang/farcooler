@@ -77,8 +77,9 @@ id that is also in git's record of the worktree, and all three must match. A per
 kept, even where the engine's was and on the same branch. So is one the engine made before it wrote such records;
 remove that in the app.
 
-Git does the removing, with `git worktree remove` and no `--force`, and what it refuses is kept whole. If the runner
-stops while git is deleting, part of the folder can be left. The log names it from then on, and a person can delete it.
+If a file can't be deleted, the worktree stays listed and the reason names the file. Fix it, and remove the worktree
+again; the engine tries again by itself an hour later. The same holds if the runner stops while deleting. A folder
+that isn't git's worktree of that repository, such as a separate clone at the same path, is never deleted.
 
 ## What needs you
 

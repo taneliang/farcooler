@@ -8,8 +8,8 @@
 //! nothing, since a person can make another worktree there. With no record the folder is kept.
 //!
 //! It goes when every ticket that used it ended at least a day ago, everything in it is committed or can be made again,
-//! and nothing runs in it. Then `git worktree remove`, without `--force`, does all the deleting. The branch stays.
-//! Otherwise it is kept and the log says why, once per reason.
+//! and nothing runs in it. Then it is deleted as a person's removal is (`crate::worktree_removal`), and the branch
+//! stays. Otherwise it is kept and the log says why, once per reason.
 use super::build_cleanup::{CLEANUP_MAINTENANCE_INTERVAL, CLEANUP_RETRY_INTERVAL, build_folders};
 use super::fold_trees::{landing_tree_bytes, swiftpm};
 use super::*;
@@ -24,9 +24,6 @@ const KEPT_FOR_MS: i64 = 24 * 60 * 60 * 1000;
 const ROUND: Duration = Duration::from_secs(60);
 /// How long to wait for a worktree being made in the same repository.
 const REPOSITORY_WAIT: Duration = Duration::from_secs(30);
-/// Git deletes the files itself, and one killed partway leaves the rest behind. A big `node_modules` on a busy disk
-/// takes longer than [`crate::git::GIT_TIMEOUT`].
-const REMOVAL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// Folders that tools make and make again, which git is told to ignore.
 const MADE_AGAIN: &[&str] = &["node_modules", "target", "dist", "build", ".build", "DerivedData", ".gradle", ".kotlin",
@@ -150,9 +147,9 @@ impl Exec {
         }).await.map_err(|_| Error::Refused("finished worktree lookup failed"))?
     }
 
-    /// Look, then look again once nothing else can take the tree, then have git remove it. Returns its size.
+    /// Look, then look again once nothing else can take the tree, then remove it. Returns its size.
     async fn remove_finished_tree(&self, tree: &Finished, now_ms: i64) -> Kept<u64> {
-        let _tree = self.tree_lock(&tree.path).try_write_owned().map_err(|_| "a run is using it")?;
+        let tree_held = self.tree_lock(&tree.path).try_write_owned().map_err(|_| "a run is using it")?;
         let host = self.host.as_ref().ok_or("this runner has no worktrees of its own")?;
         let board = Uuid::parse_str(&tree.workspace).map_err(unread)?;
         let repository = self.store.get_workspace(board).map_err(unread)?.repository_id;
@@ -165,16 +162,14 @@ impl Exec {
         // Every folder is read, so it comes last of what can be slow, and before the repository is held.
         self.check_open_files(&tree.path).await?;
 
-        let _repository = tokio::time::timeout(REPOSITORY_WAIT, host.lock(repository).lock_owned()).await
+        let repository_held = tokio::time::timeout(REPOSITORY_WAIT, host.lock(repository).lock_owned()).await
             .map_err(|_| "its repository is busy")?;
         // The ticket may have been reopened, or somebody may have started work there, while it was looked at.
         if !self.finished_trees(now_ms).await.map_err(unread)?.contains(tree) { return Err("its ticket was reopened".into()); }
         self.look(tree, repository, &git_dir).await?;
-        let path = tree.path.to_string_lossy();
-        match crate::git::git_with(&git_dir, &["worktree", "remove", "--", &*path], &[], REMOVAL_TIMEOUT).await {
-            Ok(output) if output.ok => Ok(bytes),
-            Ok(output) => Err(format!("git refused to remove it: {}", output.stderr.trim())),
-            Err(error) => Err(format!("git did not finish removing it, and may have deleted part of it: {error}")),
+        match crate::worktree_removal::remove(&git_dir, &git_dir, &tree.path, (tree_held, repository_held)).await {
+            Ok(()) => Ok(bytes),
+            Err(error) => Err(error.to_string()),
         }
     }
 
@@ -211,8 +206,13 @@ impl Exec {
                 return Err(format!("{key} is still open and names it"));
             }
         }
-        // Leaves out Far Cooler's own untracked hooks files. Git counts those, and refuses the removal.
-        if crate::change_set::working_tree(path).await.map_err(unread)?.is_dirty() { return Err("it has changes that aren't committed".into()); }
+        // Leaves out Far Cooler's own untracked hooks files, unless one holds more than our registrations.
+        let (status, hidden) = crate::change_set::working_tree_and_hidden(path).await.map_err(unread)?;
+        let socket = self.host.as_ref().and_then(|host| host.dir.parent()).map(crate::hook_ingress::HookIngress::socket_path);
+        if status.is_dirty() || socket.is_some_and(|socket| crate::service::holds_an_unseen_hook_file(path, &hidden, &socket)) {
+            return Err("it has changes that aren't committed".into());
+        }
+        if has_submodules(path).await? { return Err("it has submodules, which can hold commits nothing else does".into()); }
         let ignored = crate::git::git_bytes(path, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])
             .await.map_err(unread)?;
         if !ignored.ok { return Err("git could not list its ignored files".into()); }
@@ -233,6 +233,18 @@ impl Exec {
             None => Ok(()),
         }
     }
+}
+
+/// Whether a submodule is checked out in `tree`, or has a repository in git's record of it.
+async fn has_submodules(tree: &Path) -> Kept<bool> {
+    let record = crate::git::git(tree, &["rev-parse", "--absolute-git-dir"]).await.map_err(unread)?;
+    let staged = crate::git::git_bytes(tree, &["ls-files", "-z", "--stage"]).await.map_err(unread)?;
+    if !record.ok || !staged.ok { return Err("git could not be asked about submodules".into()); }
+    let holds = |folder: &Path| folder.read_dir().is_ok_and(|mut inside| inside.next().is_some());
+    Ok(holds(&Path::new(record.stdout.trim()).join("modules")) || staged.stdout.split(|b| *b == 0)
+        .filter(|entry| entry.starts_with(b"160000 "))
+        .filter_map(|entry| entry.split(|b| *b == b'\t').nth(1))
+        .any(|name| holds(&tree.join(std::ffi::OsStr::from_bytes(name)))))
 }
 
 /// What may go with a worktree though git doesn't have it.

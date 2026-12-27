@@ -211,3 +211,140 @@ async fn a_wrong_flag_does_not_defeat_the_path_backstop() {
 // dependency this task was told not to chase. The guard is exercised
 // instead by direct code inspection against `remove_root`'s identical
 // check, which this was copied from.
+
+// ---- a removal that fails, and what is never deleted (ov-2142) ----
+
+/// A repository with a clean worktree `side` on `feat/side`, and its row.
+async fn with_side() -> (crate::test_support::ScratchDir, std::sync::Arc<Service>, Uuid, PathBuf, models::Worktree) {
+    let (dir, svc, repo) = crate::test_support::fixture().await;
+    let side = dir.path().join("side");
+    git::git(&dir.path().join("repo"), &["worktree", "add", "-q", "-b", "feat/side", side.to_str().unwrap()]).await.unwrap();
+    crate::reconcile::repository(&svc, repo).await.unwrap();
+    let ws = svc.store.list_worktrees_for_repository(repo).unwrap().into_iter().find(|w| !w.is_main_checkout).unwrap();
+    (dir, svc, repo, side, ws)
+}
+
+/// A repository of its own at `path`, with one commit. (The daemon's git makes no clones.)
+async fn own_repo(path: &Path) {
+    std::fs::create_dir(path).unwrap();
+    for args in [&["init", "-q", "-b", "main", "."][..], &["config", "user.email", "t@example.com"], &["config", "user.name", "t"],
+        &["config", "commit.gpgsign", "false"], &["commit", "-q", "--allow-empty", "-m", "base"]] {
+        assert!(git::git(path, args).await.unwrap().ok, "{args:?}");
+    }
+}
+
+async fn is_listed(dir: &Path) -> bool {
+    git::list_worktrees(&dir.join("repo")).await.unwrap().iter().any(|w| w.path.ends_with("/side"))
+}
+
+/// What the runner says to a removal it refuses, with the row checked to be there still.
+async fn refusal(svc: &Service, ws: &models::Worktree) -> String {
+    let said = svc.remove_worktree(ws.id).await.expect_err("refused").to_string();
+    assert!(svc.store.get_worktree(ws.id).is_ok(), "the row stays: {said}");
+    said
+}
+
+/// ov-1965's: git, stopped by a file it couldn't delete, forgot the worktree and left the folder.
+#[tokio::test]
+async fn a_removal_that_fails_names_the_file_keeps_the_row_and_works_again() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() { return; }
+    let (dir, svc, repo, side, ws) = with_side().await;
+    let held = side.join("built/held");
+    std::fs::create_dir_all(&held).unwrap();
+    std::fs::write(held.join("output"), "x").unwrap();
+    let mode = |mode| std::fs::set_permissions(&held, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+
+    let said = refusal(&svc, &ws).await;
+    assert!(said.contains("built/held/output"), "{said}");
+    assert!(side.join(".git").is_file() && is_listed(dir.path()).await, "git still lists it");
+    crate::reconcile::repository(&svc, repo).await.unwrap();
+    assert!(svc.store.get_worktree(ws.id).is_ok(), "a reconcile pass keeps the row too");
+    assert!(refusal(&svc, &ws).await.contains("built/held/output"), "and so does a second try");
+
+    mode(0o700);
+    svc.remove_worktree(ws.id).await.unwrap();
+    assert!(!side.exists() && !is_listed(dir.path()).await);
+    assert!(svc.store.get_worktree(ws.id).is_err());
+}
+
+/// The files go, but the folder itself can't: `.git` is put back, so it can still be removed.
+#[tokio::test]
+async fn a_folder_that_cant_itself_be_deleted_is_not_done_and_works_again() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() { return; }
+    let (dir, svc, _repo, side, ws) = with_side().await;
+    let mode = |mode| std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    let said = svc.remove_worktree(ws.id).await;
+    mode(0o700);
+    let said = said.expect_err("the folder is still there").to_string();
+    assert!(said.contains("could not delete") && side.join(".git").is_file(), "{said}");
+    assert!(svc.store.get_worktree(ws.id).is_ok() && is_listed(dir.path()).await);
+    svc.remove_worktree(ws.id).await.unwrap();
+    assert!(!side.exists());
+}
+
+#[tokio::test]
+async fn a_separate_repository_at_the_path_is_never_deleted() {
+    let (dir, svc, _repo, side, ws) = with_side().await;
+    std::fs::remove_dir_all(&side).unwrap();
+    own_repo(&side).await;
+    std::fs::write(side.join("mine"), "x").unwrap();
+
+    // While git's old record still names the path, and once that record is gone.
+    for listed in [true, false] {
+        assert_eq!(is_listed(dir.path()).await, listed);
+        let said = refusal(&svc, &ws).await;
+        assert!(said.to_lowercase().contains("nothing in it was deleted"), "{said}");
+        assert!(side.join(".git").is_dir() && side.join("mine").is_file());
+        if listed { std::fs::remove_dir_all(dir.path().join("repo/.git/worktrees/side")).unwrap(); }
+    }
+}
+
+#[tokio::test]
+async fn another_repositorys_worktree_at_the_path_is_never_deleted() {
+    let (dir, svc, _repo, side, ws) = with_side().await;
+    std::fs::remove_dir_all(&side).unwrap();
+    let other = dir.path().join("other");
+    own_repo(&other).await;
+    assert!(git::git(&other, &["worktree", "add", "-q", "-b", "theirs", side.to_str().unwrap()]).await.unwrap().ok);
+
+    let said = refusal(&svc, &ws).await;
+    assert!(said.contains("Nothing in it was deleted"), "{said}");
+    assert!(side.join(".git").is_file());
+}
+
+#[tokio::test]
+async fn a_folder_that_lost_its_git_file_is_left_for_a_person_and_then_removed() {
+    let (dir, svc, _repo, side, ws) = with_side().await;
+    std::fs::remove_file(side.join(".git")).unwrap();
+    std::fs::write(side.join("left"), "x").unwrap();
+    let said = refusal(&svc, &ws).await;
+    assert!(said.contains(".git file") && side.join("left").is_file(), "{said}");
+
+    std::fs::remove_dir_all(&side).unwrap();
+    svc.remove_worktree(ws.id).await.unwrap();
+    assert!(!is_listed(dir.path()).await && svc.store.get_worktree(ws.id).is_err());
+}
+
+#[tokio::test]
+async fn a_locked_worktree_keeps_every_file() {
+    let (dir, svc, _repo, side, ws) = with_side().await;
+    std::fs::write(side.join("kept"), "x").unwrap();
+    git::git(&dir.path().join("repo"), &["worktree", "lock", side.to_str().unwrap()]).await.unwrap();
+    assert!(refusal(&svc, &ws).await.contains("locked"));
+    assert!(side.join("kept").is_file());
+}
+
+#[tokio::test]
+async fn a_link_in_the_worktree_is_deleted_and_not_followed() {
+    let (dir, svc, _repo, side, ws) = with_side().await;
+    let outside = dir.path().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("mine"), "x").unwrap();
+    std::os::unix::fs::symlink(&outside, side.join("link")).unwrap();
+    svc.remove_worktree(ws.id).await.unwrap();
+    assert!(!side.exists() && outside.join("mine").is_file());
+}

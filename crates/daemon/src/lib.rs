@@ -13,6 +13,7 @@ pub mod answered_for;
 pub mod agent_supervisor;
 pub mod chat_migration;
 pub(crate) mod beneath;
+pub(crate) mod worktree_removal;
 pub(crate) mod boot_session;
 mod check_in_target;
 pub mod change_set;

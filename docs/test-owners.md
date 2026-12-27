@@ -16,6 +16,7 @@ Paths are under `crates/` unless they start with `services/` or `scripts/`.
 | --- | --- | --- |
 | What counts as uncommitted work: a dirty tree, a tree already gone, Far Cooler's own files | daemon service (`removal_needs_confirmation`, `git::is_dirty`) | `daemon/src/service_remove_worktree_tests.rs`, the removal tests in `daemon/src/service.rs`, the hooks-file tests in `daemon/src/git.rs` |
 | Removing a dirty tree needs its name typed: none or a wrong one is refused, the right one removes it | daemon RPC (`worktree.remove`) | `removal_rpc_preserves_the_dirty_worktree_confirmation` in `daemon/src/rpc_scope_tests.rs` |
+| A removal that fails keeps its row, names the file and can be asked again; a folder that isn't git's worktree of the repository is never deleted | daemon (`worktree_removal`) | `daemon/src/service_remove_worktree_tests.rs` |
 
 Wiring tests above the owner:
 

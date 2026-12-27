@@ -255,14 +255,13 @@ async fn a_worktree_made_on_an_older_branch_goes_and_one_a_run_found_there_stays
     }
 }
 
-/// The engine asks without `--force`, so git's own refusal holds, whatever the engine's checks made of it.
+/// Git won't remove one of these without `--force`, and the engine doesn't either.
 #[tokio::test]
-async fn what_git_refuses_to_remove_is_kept_whole_and_gits_reason_is_logged() {
+async fn one_with_a_submodule_is_kept_whole() {
     let done = done().await;
-    // Git won't remove a worktree with a submodule checked out, and nothing before it asks about one.
     let record = adapters::git(&done.tree, &["rev-parse", "--absolute-git-dir"]).await.unwrap();
     std::fs::create_dir_all(Path::new(&record).join("modules/dep")).unwrap();
-    done.is_kept("git refused to remove it: fatal: working trees containing submodules").await;
+    done.is_kept("it has submodules").await;
 }
 
 /// Git would stop partway at it.

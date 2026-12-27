@@ -1454,7 +1454,7 @@ async fn holds_an_unseen_skill_file(worktree: &Path) -> bool {
 /// same `git status` that `removal_needs_confirmation` reads dirtiness from:
 /// one git process and one snapshot for both. `socket` is this runner's hook
 /// socket, the mark every entry of ours carries.
-fn holds_an_unseen_hook_file(worktree: &Path, hidden: &[crate::change_set::FileChange], socket: &Path) -> bool {
+pub(crate) fn holds_an_unseen_hook_file(worktree: &Path, hidden: &[crate::change_set::FileChange], socket: &Path) -> bool {
     use crate::hook_install::holds_only_ours;
     for file in hidden {
         let relative = file.path.as_str();
@@ -3208,6 +3208,8 @@ impl Service {
     /// here" is a lie. That check is what makes closing the terminals safe, and
     /// it comes first for that reason.
     ///
+    /// One that fails partway keeps its row and can be asked again (`crate::worktree_removal`).
+    ///
     /// It never deletes the branch: git history and anything pushed survive
     /// untouched. A dirty worktree still requires the caller to have
     /// confirmed, decided by `removal_needs_confirmation`.
@@ -3292,23 +3294,13 @@ impl Service {
         // Released before the repository's lock: nothing here takes a seat lock while holding that one.
         drop(seats);
 
-        let lock = self.repo_lock(repo.id);
-        let _guard = lock.lock().await;
+        // Owned, so it stays held while the files go even if the caller stops waiting.
+        let held = self.repo_lock(repo.id).lock_owned().await;
+        let git_dir = PathBuf::from(&repo.canonical_git_dir);
+        crate::worktree_removal::remove(&repo_path, &git_dir, Path::new(&ws.worktree_path), held).await?;
 
-        let dest = PathBuf::from(&ws.worktree_path);
-
-        let out = git::git(
-            &repo_path,
-            &["worktree", "remove", "--force", &dest.to_string_lossy()],
-        )
-        .await?;
-
-        if !out.ok {
-            tracing::warn!(stderr = %out.stderr, "worktree remove failed");
-            return Err(DomainError::OperationFailed);
-        }
-
-        // The worktree row goes with the directory; the BRANCH stays.
+        // The worktree row goes with the directory; the BRANCH stays. Read again, as deleting can take minutes.
+        let ws = self.store.get_worktree(id)?;
         self.store.delete_worktree(id, ws.resource_version)
     }
 
