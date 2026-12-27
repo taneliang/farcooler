@@ -996,13 +996,15 @@ impl Exec {
         let evidence = Evidence { candidate, manifest, receipt, policy_pin: binding.effect.policy_pin.clone() };
         Ok(if unchanged { Outcome::Passed(evidence) } else {
             // Read the digest-verified log, never a renderer's guess at a receipt path. The command
-            // gate is the job; the earliest error line is its failure context.
+            // gate is the job; the failing step, else the earliest error line, is its failure context.
             let log = self.bytes(&self.process_log(binding))?;
             let output = String::from_utf8_lossy(&log);
-            let first = output.lines().find(|line| {
+            let step = super::gate_failure::failing_step(&output, &self.process_log(binding));
+            let said = || output.lines().filter(|l| !super::gate_failure::preamble(l));
+            let first = step.as_deref().or_else(|| said().find(|line| {
                 let lower = line.to_ascii_lowercase();
                 lower.contains("error") || lower.contains("failed") || lower.contains("failure")
-            }).or_else(|| output.lines().find(|l| !l.trim().is_empty()))
+            })).or_else(|| said().find(|l| !l.trim().is_empty()))
                 .unwrap_or("The gate changed its candidate or exited unsuccessfully.");
             let plain = |s: &str, limit| s.chars().filter(|c| !c.is_control()).take(limit).collect::<String>();
             let failure = farcooler_workflow::GroupFailure {
@@ -1385,7 +1387,7 @@ pub(in crate::workflow_runtime) fn gate_diagnostics(output: &str) -> String {
         else { failed = false; }
     }
     if lines.is_empty() {
-        let all: Vec<_> = output.lines().collect();
+        let all: Vec<_> = output.lines().filter(|l| !super::gate_failure::preamble(l)).collect();
         for (n, line) in all.iter().enumerate() {
             let lower = line.to_ascii_lowercase();
             if lower.contains("error") || lower.contains("failed") || lower.contains("failure") {

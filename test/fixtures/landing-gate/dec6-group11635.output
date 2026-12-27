@@ -1,0 +1,26 @@
+lane-gate: local landing Rust selection: full: M Cargo.lock; M crates/core/src/error.rs; M crates/daemon/src/workflow_runtime/landing/coding_red_base_tests.rs; M crates/daemon/src/effect_failure.rs
+lane-gate: landing families: ['rust', 'web']; workers: 4
+lane-gate: Rust impact: every crate
+lane-gate: Rust coverage: full suite (M Cargo.lock; M crates/core/src/error.rs; M crates/daemon/src/workflow_runtime/landing/coding_red_base_tests.rs; M crates/daemon/src/effect_failure.rs)
+
+[web]
+  run  npm test
+
+[rust]
+  run  cargo nextest run --profile ci --workspace
+  run  npm run build
+  run  cargo nextest run --profile ci --workspace
+  FAILED, log /tmp/lane-gate-logs-d6/rust-41234567.log
+    test result: FAILED. 1 failed
+
+## lane-gate summary
+
+Branch HEAD 0123456ab against origin/main; logs in /tmp/lane-gate-logs-d6
+
+| Job | Command | Result | Secs | Tests |
+| --- | --- | --- | --- | --- |
+| rust | cargo nextest run --profile ci --workspace | FAIL (exit 100) | 395 | 7021 nextest |
+| web | npm test | pass | 30 |  |
+
+lane-gate: FAILED
+landing-gate: FAIL (exit 1)

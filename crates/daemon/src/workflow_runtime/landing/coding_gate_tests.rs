@@ -49,6 +49,46 @@ async fn nov14_gate_output_ejects_the_planted_breaker_and_lands_the_healthy_batc
     assert!(!runtime.state("w").unwrap().unwrap().items["breaker"].back_edges.contains_key("join"));
 }
 
+/// ov-1683: the selection line comes first and names files called `error`; the failure comes far later.
+#[tokio::test]
+async fn dec6_gate_output_fails_with_the_step_and_its_log_not_the_selection() {
+    let (dir, runtime) = lander("named-breaker").await;
+    let fixture = dir.path().join("dec6.output");
+    std::fs::write(&fixture, include_bytes!("../../../../../test/fixtures/landing-gate/dec6-group11635.output")).unwrap();
+    let mut config = runtime.coding.clone().unwrap();
+    config.checks[1].environment.insert("FAILURE_FIXTURE".into(), fixture.to_string_lossy().into_owned());
+    std::fs::write(runtime.root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    let root = runtime.root.clone(); drop(runtime);
+    let mut runtime = Runtime::open(&root).unwrap();
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "breaker", &definition).await;
+    command(&runtime, Command::Queue { item: "breaker".into() });
+    let group = runtime.state("w").unwrap().unwrap().items["breaker"].grouped_in.clone().unwrap();
+    let state = until(&mut runtime, |s| s.items.get(&group).is_some_and(|g| g.group_failure.is_some())).await;
+    let group = &state.items[&group];
+    let said = "rust step `cargo nextest run --profile ci --workspace` failed, \
+        log /tmp/lane-gate-logs-d6/rust-41234567.log (FAIL (exit 100))";
+    assert_eq!(group.group_failure.as_ref().unwrap().first_line, said);
+    let reason = group.reason.as_deref().unwrap();
+    assert!(reason.contains(said) && !reason.contains("Rust selection") && !reason.contains("Cargo.lock"), "{reason}");
+}
+
+#[test]
+fn a_failing_step_is_named_however_lane_gate_said_it() {
+    use super::gate_failure::failing_step;
+    let gate = std::path::Path::new("/receipts/gate.output");
+    let nov14 = include_str!("../../../../../test/fixtures/landing-gate/nov14-group1781.output");
+    let said = failing_step(nov14, gate).unwrap();
+    assert!(said.starts_with("wire step `") && said.contains("log /tmp/lane-gate-logs-xmgr7ajq/wire-20908377.log"), "{said}");
+    assert!(said.ends_with("more failed"), "{said}");
+    let quick = "  run  ./scripts/a.py\n  FAILED, log /l/wire-1.log\n    error: no\n";
+    assert_eq!(failing_step(quick, gate).unwrap(), "step `./scripts/a.py` failed, log /l/wire-1.log");
+    let unstarted = "## lane-gate summary\n\n| lane-gate | (the gate itself) | FAIL: OSError: gone |  |  |\n";
+    assert_eq!(failing_step(unstarted, gate).unwrap(),
+        "lane-gate step `(the gate itself)` failed, log /receipts/gate.output (FAIL: OSError: gone)");
+    assert_eq!(failing_step("starting gate\nerror: first gate failure\n", gate), None);
+}
+
 #[test]
 fn recorded_gate_diagnostics_exclude_the_changed_file_header_and_match_whole_paths() {
     let raw = include_str!("../../../../../test/fixtures/landing-gate/nov14-group1781.output");

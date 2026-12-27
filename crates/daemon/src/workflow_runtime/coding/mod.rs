@@ -15,6 +15,7 @@ pub(super) mod script_hooks;
 pub(super) mod pinned_config;
 pub(super) mod coding_review_policy;
 pub(super) mod coding_execute;
+pub(super) mod gate_failure;
 pub(super) mod verdict_shots;
 pub(super) mod command_runner;
 pub(super) mod ticket_brief;

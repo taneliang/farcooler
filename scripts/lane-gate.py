@@ -1765,8 +1765,8 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         if getattr(args, "landing", False):
             landing_policy.record_timing(logdir, j, s, result, started, time.monotonic())
         if not ok:
-            # Quick checks end side by side, so a review's failure is printed whole, its step's name with it.
-            head = f"  run  {s.label()}\n" if getattr(args, "quick_only", False) else ""
+            # Steps run side by side, so a failure is printed whole, its step's name with it (ov-1683).
+            head = f"  run  {s.label()}\n" if getattr(args, "quick_only", False) or getattr(args, "landing", False) else ""
             failed = True
             if stop_event:
                 stop_event.set()
