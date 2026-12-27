@@ -35,6 +35,7 @@ import { brotliDecompressSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 
+import { trace, traced, tracePeers, traceWorkers } from './dial-trace.mjs'
 import { openScreen, terminalRows } from './frame-steps.mjs'
 import { startJoinStub } from './join-stub.mjs'
 import { finish, flag, shots as shotsDir } from './journey.mjs'
@@ -381,6 +382,9 @@ export async function launch({ prf = false, dir = profile } = {}) {
       window.reportViolation({ directive: e.effectiveDirective, blocked: e.blockedURI, sample: e.sample, source: `${e.sourceFile}:${e.lineNumber}` }),
     )
   })
+  await context.exposeFunction('fcTrace', what => trace('page', what))
+  await context.addInitScript(tracePeers)
+  await traceWorkers(context)
   await context.addInitScript(refusable)
   await context.addInitScript(alone)
   const page = context.pages()[0] ?? (await context.newPage())
@@ -595,6 +599,8 @@ export async function appWalk(walk, { joining: admits = false } = {}) {
         }).catch(() => 'closed')),
       ).catch(() => [])
       const where = e.stack?.split('\n').find(line => /-(part|walk|steps)\.mjs:/.test(line))?.trim() ?? ''
+      console.log(`every dial, from both ends:\n${traced().join('\n')}`)
+      if (runner?.log && existsSync(runner.log)) console.log(`the end of sshd's log:\n${readFileSync(runner.log, 'utf8').split('\n').slice(-60).join('\n')}`)
       failures.push(`the walk stopped: ${String(e.message).split('\n')[0]} ${where}; on screen: ${shown.join(' || ')}`)
     }
 

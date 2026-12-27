@@ -65,6 +65,8 @@ Shared by the parts, and never run alone:
 | --- | --- |
 | `journey.mjs` | The runner of stages and parts |
 | `app-host.mjs` | The built client under production's CSP, in front of real sshds. It fails a part on any CSP violation or page error |
+| `dial-trace.mjs` | Both ends of every dial, on one clock (ov-2191): the page, the relay, the stand-in runner and its connection to sshd. A part of `app-host.mjs` that stops prints it, with the end of sshd's log, so "studio didn't answer" comes with where it was lost |
+| `stand-in-voice.mjs` | The stand-in runner's end of a data channel, in a worker: in a page, Chromium can call a new channel `connecting` for good, and refuse to send on it (ov-2191). `test/stand-in-voice.test.ts` runs its orders |
 | `local-host.mjs` | The same client through `farcooler web`. It fails a part on any request that leaves the computer |
 | `workday-steps.mjs` | One workday's steps, for `workday` and `local-core` |
 | `join-walk.mjs`, `join-stub.mjs` | Joining's steps, for `join` and `revoke`, and the relay's join routes |

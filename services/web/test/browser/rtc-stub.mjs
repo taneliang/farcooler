@@ -23,6 +23,9 @@ import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
 import { WebSocket, WebSocketServer } from 'ws'
 
+import { trace } from './dial-trace.mjs'
+import { channelKeeper, channelWorker } from './stand-in-voice.mjs'
+
 const ACCOUNT = 'acct-test'
 const TEAM = { id: 'team-personal', personal: true, role: 'admin' }
 const hex = () => randomBytes(16).toString('hex')
@@ -88,6 +91,7 @@ export const iceFor = urls =>
 /// `keepMs` after it closes, and handed to the next that names it (ov-1898),
 /// as crates/rtc's `keep.rs` does. `keepMs` 0 is a runner older than that.
 function standInPage() {
+  const did = (id, what) => void globalThis.standInDid(`${id.slice(0, 6)} ${what}`)
   const sessions = new Map()
   /// Kept connections to sshd, by their token in hex.
   const kept = new Map()
@@ -109,7 +113,7 @@ function standInPage() {
     const sshd = new WebSocket(splice)
     sshd.binaryType = 'arraybuffer'
     const stream = { token, channel: null, out: [], from: 0, arrived: 0, told: 0, waiting: [], expiry: null }
-    const say = bytes => stream.channel?.readyState === 'open' && stream.channel.send(bytes)
+    const say = bytes => stream.channel?.send(bytes)
     const end = () => {
       clearTimeout(stream.expiry)
       kept.delete(hexOf(token))
@@ -168,6 +172,7 @@ function standInPage() {
   }
   globalThis.fromRelay = async (runner, splice, message, policy, restarts, graceMs, keepMs) => {
     const id = message.session
+    did(id, `hears ${message.type}`)
     let s = sessions.get(id)
     if (!s) sessions.set(id, (s = { runner, early: [], signal: id }))
     const send = m => globalThis.toRelay(runner, { session: s.signal, ...m })
@@ -208,6 +213,7 @@ function standInPage() {
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState
         globalThis.standInSaw(`state ${state}`)
+        did(id, state)
         if (state === 'connected') {
           clearTimeout(failing)
           failing = null
@@ -222,31 +228,24 @@ function standInPage() {
         if (state === 'disconnected') failing ??= setTimeout(failed, 25_000)
         if (state === 'failed') failed()
       }
-      pc.ondatachannel = ({ channel }) => {
-        if (channel.label !== 'ssh') return channel.close()
+      pc.ondatachannel = ({ channel: offered }) => {
+        const { label, protocol } = offered
+        did(id, `channel offered, ${protocol || 'bare'}`)
+        if (label !== 'ssh') return offered.close()
         s.spliced = true
-        channel.binaryType = 'arraybuffer'
-        if (keepMs && channel.protocol === 'fc-keep.1') {
-          // The HELLO is the runner's first word. A real runner has the
-          // channel's open-ack on the wire before it can say anything
-          // (rtc-datachannel's accept queues it first); Chromium sends what
-          // is sent from `ondatachannel` ahead of it, and the browser that
-          // opened the channel drops that message, about 1 channel in 100
-          // (ov-1960): the page then takes the stream for a runner that keeps
-          // nothing, and signs in on unframed bytes. A round trip through
-          // the connection's network thread lets the ack out first.
-          let gone = () => {}
+        const channel = globalThis.takeChannel(offered, what => did(id, what))
+        if (keepMs && protocol === 'fc-keep.1') {
+          // The HELLO is the runner's first word.
+          const gone = keepStream(splice, keepMs).carry(channel)
           channel.onclose = () => (gone(), pc.close())
-          void pc.getStats().then(() => {
-            if (channel.readyState === 'open') gone = keepStream(splice, keepMs).carry(channel)
-          })
           return
         }
-        if (keepMs && channel.protocol === 'fc-resume.1') {
+        if (keepMs && protocol === 'fc-resume.1') {
           channel.onclose = () => pc.close()
           channel.onmessage = e => {
             const bytes = new Uint8Array(e.data)
             const stream = kept.get(hexOf(bytes.subarray(1, 33)))
+            did(id, stream ? 'takes a kept stream up' : 'holds no such stream')
             if (!stream) return channel.send(frame(0x13))
             globalThis.standInSaw('resumed')
             const gone = stream.carry(channel, countOf(bytes.subarray(33)))
@@ -260,7 +259,6 @@ function standInPage() {
         channel.onmessage = e => (sshd.readyState === 1 ? sshd.send(e.data) : waiting.push(e.data))
         sshd.onopen = () => waiting.splice(0).forEach(bytes => sshd.send(bytes))
         sshd.onmessage = e => {
-          if (channel.readyState !== 'open') return
           for (let at = 0; at < e.data.byteLength; at += 16384) channel.send(e.data.slice(at, at + 16384))
         }
         sshd.onclose = () => channel.close()
@@ -329,6 +327,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
       const session = sessions.get(message.session)
       if (!session || session.runner !== runner || session.ended) return
       session.queue.push({ seq: ++session.seq, message })
+      trace('relay', `${session.id.slice(0, 6)} queues the runner's ${message.type} ${message.reason ?? ''}`)
       if (message.type === 'end') session.ended = true
       session.wake()
     })
@@ -338,15 +337,23 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
   function splice(runner, ws) {
     const tcp = createConnection({ host: '127.0.0.1', port: runner.port })
     const path = { dead: false }
+    let at = ''
+    let heard = false
+    tcp.on('connect', () => trace('splice', `${(at = `:${tcp.localPort}`)} connected to sshd`))
+    tcp.on('data', () => heard || ((heard = true), trace('splice', `${at} sshd spoke first`)))
     runner.paths.add(path)
     runner.sockets.add(tcp)
     tcp.on('data', data => later(() => !path.dead && ws.readyState === WebSocket.OPEN && ws.send(data)))
     tcp.on('close', () => {
+      trace('splice', `${at} closed`)
       runner.sockets.delete(tcp)
       runner.paths.delete(path)
       later(() => !path.dead && ws.close())
     })
-    tcp.on('error', () => ws.close())
+    tcp.on('error', e => {
+      trace('splice', `${at} ${e.message}`)
+      ws.close()
+    })
     ws.on('message', data => later(() => !path.dead && tcp.write(data)))
     ws.on('close', () => tcp.destroy())
   }
@@ -363,6 +370,11 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
         if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
       })
       await page.exposeFunction('standInSaw', what => void (seen[what] = (seen[what] ?? 0) + 1))
+      await page.exposeFunction('standInDid', what => trace('runner', what))
+      await page.evaluate(`{
+        const source = ${JSON.stringify(`(${channelWorker})(self)`)}
+        globalThis.takeChannel = (${channelKeeper})(new Worker(URL.createObjectURL(new Blob([source]))))
+      }`)
       await page.evaluate(standInPage)
       return { browser, page }
     })()
@@ -398,6 +410,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
       seen.opens++
       const session = { id: hex(), runner, device, queue: [], seq: 0, ended: false, waiters: new Set(), wake: () => [...session.waiters].forEach(w => w()) }
       sessions.set(session.id, session)
+      trace('relay', `${session.id.slice(0, 6)} opened`)
       runner.socket.send(JSON.stringify({ session: session.id, type: 'ice_servers', ...iceFor(ice.runner()) }))
       return json({ session: session.id, ice_servers: { session: session.id, type: 'ice_servers', ...iceFor(ice.browser()) } })
     }
@@ -405,6 +418,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
     const session = sessions.get(message?.session)
     if (!session || session.runner !== runner) return json({ error: 'not found' }, 404)
     if (session.ended) return json({ error: 'ended' }, 410)
+    trace('relay', `${session.id.slice(0, 6)} passes on the page's ${message.type} ${message.reason ?? ''}`)
     if (message.type === 'offer') seen.offers++
     if (message.type === 'offer' && message.restart) seen.restarts++
     runner.socket.send(JSON.stringify(message.type === 'offer' ? { ...message, device: { id: device.id, account: ACCOUNT, fingerprints: [device.fingerprint] } } : message))
@@ -437,7 +451,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
       const page = await peerPage()
       const client = (runner.client = new WebSocket(`${url.replace('http', 'ws')}/v1/rtc/runner`, { headers: { authorization: `Bearer ${runner.token}` } }))
       client.on('message', data => {
-        void page.evaluate(([name, splice, message, policy, restarts, graceMs, keepMs]) => globalThis.fromRelay(name, splice, message, policy, restarts, graceMs, keepMs), [name, `${url.replace('http', 'ws')}/splice/${name}`, JSON.parse(String(data)), standInPolicy(), standInRestarts(), standInGraceMs(), standInKeepMs()]).catch(() => {})
+        void page.evaluate(([name, splice, message, policy, restarts, graceMs, keepMs]) => globalThis.fromRelay(name, splice, message, policy, restarts, graceMs, keepMs), [name, `${url.replace('http', 'ws')}/splice/${name}`, JSON.parse(String(data)), standInPolicy(), standInRestarts(), standInGraceMs(), standInKeepMs()]).catch(e => trace('runner', `threw: ${e.message.split('\n')[0]}`))
       })
       await new Promise((resolve, reject) => {
         client.once('error', reject)
