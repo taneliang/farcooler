@@ -84,9 +84,7 @@ pub(super) fn sorted(next: &mut State, id: &str, item: &mut Item, input: &Input,
             item.pending = None;
             item.phase = Phase::Failed;
         } else {
-            let fits = room(next, spawn);
-            take_route(item, id, input, ("conflict", Some(evidence)), Target::Step(step), None,
-                Out { room: fits, effects, spawn })?;
+            go_on_without(item, id, input, &step, evidence, effects)?;
         }
     } else {
         // A published non-splitting conflict policy still decides as written.
@@ -98,6 +96,23 @@ pub(super) fn sorted(next: &mut State, id: &str, item: &mut Item, input: &Input,
         }
     }
     Ok(())
+}
+
+/// Run a group again from `step` once members have left it (ov-1477). It spends none of the step's back edges:
+/// each such run has fewer members than the one before, so the original batch size bounds it. The template
+/// publishes the fold with no back edge at all.
+pub(super) fn go_on_without(item: &mut Item, id: &str, input: &Input, step: &str, evidence: &Evidence,
+    effects: &mut Vec<Effect>) -> Result<(), Refusal>
+{
+    item.pending = None;
+    item.ci_retry = None;
+    item.brief = None;
+    item.last_evidence = Some(evidence.clone());
+    item.stage = item.definition.stages.iter().position(|s| s.id == step).ok_or(Refusal::Definition)?;
+    item.candidate = None;
+    item.attempt = 1;
+    item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
+    enter(item, id, input, effects)
 }
 
 /// Every file any returned member conflicted in: the group's own account of a fold, never one ticket's brief.

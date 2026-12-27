@@ -1317,7 +1317,9 @@ fn rebuild_brief(runtime: &Runtime, item: &str) -> String {
 #[tokio::test]
 async fn a_fold_sends_each_conflicting_ticket_back_with_only_its_own_conflict() {
     let (dir, mut runtime) = lander("pass").await;
-    let definition = batched_push(&runtime, "any", 5000);
+    let mut definition = batched_push(&runtime, "any", 5000);
+    // As the template publishes it: the healthy two go on with no back edge to spend.
+    definition.groups.get_mut("landing").unwrap().steps[1].limit = 0;
     at_join(&mut runtime, "ahead", &definition).await;
     let adapter = Adapter::of(dir.path());
     for (item, file) in [("first", "shared.txt"), ("on-main", "moved.txt"), ("pair", "shared.txt"), ("clean", "clean.txt")] {

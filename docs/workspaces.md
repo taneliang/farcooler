@@ -346,13 +346,20 @@ Every surface moves together when a string changes sides.
 When a landing fold cannot cherry-pick a candidate, it diagnoses every member
 against the landing base and the healthy members already applied. With a split
 conflict route, only conflicting tickets return to Build in their existing
-worktrees; the healthy batch retries together. Other published conflict routes
-still apply, and a group that ends before a push returns its tickets to Build.
-The build brief
-names the landing base and conflicting files from the fold receipt and asks for
-a rebase, tests, and a commit. This return spends neither the join's back-edge
-allowance nor a review rework iteration; repeated landing races do not exhaust a
-reviewed ticket. A busy build resource still queues the ticket normally.
+worktrees; the healthy batch retries together. That retry spends none of the
+fold's back edges, whatever its limit. Other published conflict routes still
+apply, and a group that ends before a push returns its tickets to Build.
+
+A ticket with nothing left to land, because its commits are already on the
+target, is not sent back. It passes its join at the fold, and closes there as
+landed when the join is its last step.
+
+Each returned ticket's build brief lists only the files its own commits conflict
+in, and says whether they conflict with main or with which earlier ticket. It
+names the landing base and asks for a rebase, tests, and a commit. This return
+spends neither the join's back-edge allowance nor a review rework iteration;
+repeated landing races do not exhaust a reviewed ticket, but 10 fold returns in
+a row fail it. A busy build resource still queues the ticket normally.
 
 After a rebase, the workflow runs its configured checks and review again, even
 when the rebase was conflict-free. Review evidence is pinned to the candidate

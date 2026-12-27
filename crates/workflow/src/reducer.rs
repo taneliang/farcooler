@@ -457,8 +457,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                     item.pending = None; item.last_evidence = Some(evidence.clone());
                                     item.phase = Phase::Failed;
                                 } else {
-                                    take_route(&mut item, id, input, ("conflict", Some(evidence)), Target::Step(step), None,
-                                        Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
+                                    group_fold::go_on_without(&mut item, id, input, &step, evidence, &mut effects)?;
                                 }
                             } else {
                                 route(&mut item, id, input, "conflict", Some(evidence),
@@ -506,14 +505,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                     item.pending = None; item.last_evidence = Some(evidence.clone());
                                     item.phase = Phase::Failed;
                                 } else {
-                                    // Removing at least one member bounds this retry by the original batch size.
-                                    // Like a half split, it spends no review/back-edge budget.
-                                    item.pending = None; item.ci_retry = None;
-                                    item.last_evidence = Some(evidence.clone());
-                                    item.stage = item.definition.stages.iter().position(|s| s.id == step).ok_or(Refusal::Definition)?;
-                                    item.candidate = None; item.attempt = 1;
-                                    item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
-                                    enter(&mut item, id, input, &mut effects)?;
+                                    group_fold::go_on_without(&mut item, id, input, &step, evidence, &mut effects)?;
                                 }
                             } else {
                                 route(&mut item, id, input, "rejected", Some(evidence),
@@ -1353,8 +1345,7 @@ fn take_route(item: &mut Item, id: &str, input: &Input, answer: (&str, Option<&E
     if review_round::ends(item, &target) { return review_round::go_back(item, id, input, None, out); }
     leave(item, id, input, answer, target, brief, out)
 }
-/// Leave the step by a route. A diagnosed fold conflict retries the whole healthy batch
-/// through the split's back edge, spending the same published retry budget.
+/// Leave the step by a route.
 fn leave(item: &mut Item, id: &str, input: &Input, answer: (&str, Option<&Evidence>),
     mut target: Target, brief: Option<&str>, out: Out) -> Result<(), Refusal>
 {

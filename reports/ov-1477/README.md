@@ -47,6 +47,10 @@ exist on their base.
 Each conflict stops at the member's first commit that doesn't apply, so the
 brief lists that commit's files. Later commits may conflict in others.
 
+The restart spends none of the fold's back edges. The template publishes the
+fold with none, so spending one failed the group and sent the healthy tickets
+back too. Each restart has fewer members than the one before, which bounds it.
+
 ## The send-back limit
 
 A fold return spends no send-back, back edge, iteration or review round. It

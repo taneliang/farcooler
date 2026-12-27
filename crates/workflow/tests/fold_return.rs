@@ -1,5 +1,6 @@
 //! A ticket returned by a fold conflict lands first and spends no send-back (ov-1542). Private fixtures only.
 use farcooler_workflow::*;
+use farcooler_workflow::templates::{Gate, Pins, Plan, Template, build};
 use std::collections::{BTreeMap, BTreeSet};
 
 
@@ -307,5 +308,108 @@ fn a_ticket_that_conflicts_every_time_fails_past_its_own_limit_naming_the_files(
     assert_eq!(ticket.phase, Phase::Failed);
     let reason = ticket.failed_reason().unwrap();
     assert!(reason.contains("coding_native.rs") && reason.contains("state.rs"), "{reason}");
+    assert_eq!(digest(&log.state), log.replay_digest());
+}
+
+/// Stubbed pins, so the shipped template builds without a host.
+struct Fixture;
+impl Pins for Fixture {
+    fn operation(&self, version: &str, argument: &str) -> OperationSpec {
+        OperationSpec { adapter_version: version.into(), arguments: vec![argument.into()], environment: BTreeMap::new() }
+    }
+    fn wait(&self, version: &str, argument: &str, _: u64, _: u64) -> OperationSpec { self.operation(version, argument) }
+    fn landing_resource(&self) -> String { "ref:origin:main".into() }
+    fn landing_target(&self) -> String { "refs/heads/main".into() }
+    fn ci_subject(&self) -> String { "owner/repo".into() }
+}
+/// The batched push as it ships, its fold publishing `limit` back edges (0 as built).
+fn shipped(limit: u8) -> Definition {
+    let mut d = build(&Plan::new(Template::BatchedPush, vec![Gate::Command(0)]), &Fixture).unwrap();
+    let fold = d.groups.get_mut("landing").unwrap().steps.iter_mut().find(|s| s.kind == StageKind::Fold).unwrap();
+    assert_eq!(fold.limit, 0, "the template publishes no back edge for the fold");
+    fold.limit = limit;
+    d
+}
+/// The named tickets waiting in one group that has just taken the landing target.
+fn batch(log: &mut Log, definition: &Definition, names: &[&str]) -> String {
+    for name in std::iter::once(&"holder").chain(names) {
+        log.enqueue(name, definition.clone());
+        while log.state.items[*name].phase != Phase::WaitingJoin { log.pass(name); }
+        log.queue(name);
+    }
+    let group = log.group_of(names[0]);
+    let holder = log.group_of("holder");
+    sort(log, &holder, &["holder"]);
+    assert_eq!(log.state.items[&group].phase, Phase::Running);
+    group
+}
+fn sort(log: &mut Log, group: &str, returned: &[&str]) {
+    walk_to(log, group, "fold");
+    let e = log.evidence(group);
+    let returns = returned.iter().map(|m| FoldReturn { item: m.to_string(), files: vec![format!("{m}.rs")], with: vec![] }).collect();
+    log.outcome(group, Outcome::FoldSorted { evidence: e, returns, landed: vec![] });
+}
+/// The group goes on with `healthy` from its base, having spent nothing of theirs or its own.
+fn goes_on(log: &Log, group: &str, healthy: &[&str]) {
+    let item = &log.state.items[group];
+    assert_eq!(item.phase, Phase::Running, "{:?}", item.reason);
+    assert_eq!(log.stage(group), "base");
+    assert_eq!(item.members.iter().map(|m| m.item.as_str()).collect::<Vec<_>>(), healthy);
+    assert!(item.back_edges.is_empty(), "{:?}", item.back_edges);
+    for name in healthy {
+        let ticket = &log.state.items[*name];
+        assert_eq!((ticket.phase.clone(), ticket.grouped_in.as_deref()), (Phase::Joined, Some(group)));
+        assert!(ticket.back_edges.is_empty(), "{name}: {:?}", ticket.back_edges);
+    }
+}
+fn sent_back(log: &Log, name: &str) {
+    let ticket = &log.state.items[name];
+    assert_eq!((log.stage(name), ticket.grouped_in.clone()), ("build".into(), None));
+    assert!(ticket.brief.as_deref().unwrap().contains(&format!("{name}.rs")), "{:?}", ticket.brief);
+}
+
+#[test]
+fn the_shipped_template_lands_the_two_that_apply_and_sends_back_the_two_that_do_not() {
+    let mut log = Log::new();
+    let group = batch(&mut log, &shipped(0), &["first", "on-main", "pair", "clean"]);
+    sort(&mut log, &group, &["on-main", "pair"]);
+    goes_on(&log, &group, &["first", "clean"]);
+    sent_back(&log, "on-main");
+    sent_back(&log, "pair");
+    while log.state.items.get(&group).is_some_and(|g| g.phase == Phase::Running) {
+        let e = Evidence { candidate: "f".repeat(40), ..log.evidence(&group) };
+        log.outcome(&group, Outcome::Passed(e));
+    }
+    for name in ["first", "clean"] {
+        let phase = log.state.items.get(name).map(|i| i.phase.clone()).unwrap_or_else(|| log.state.archive[name].phase.clone());
+        assert_eq!(phase, Phase::Done, "{name}");
+    }
+    assert_eq!(digest(&log.state), log.replay_digest());
+}
+
+#[test]
+fn a_fold_that_returns_more_often_than_its_limit_still_goes_on() {
+    for limit in [0, 1] {
+        let mut log = Log::new();
+        let group = batch(&mut log, &shipped(limit), &["a", "b", "c", "d"]);
+        for (returned, healthy) in [("a", &["b", "c", "d"][..]), ("b", &["c", "d"]), ("c", &["d"])] {
+            sort(&mut log, &group, &[returned]);
+            goes_on(&log, &group, healthy);
+            sent_back(&log, returned);
+        }
+        assert_eq!(digest(&log.state), log.replay_digest());
+    }
+}
+
+#[test]
+fn a_named_conflict_restarts_the_others_without_a_back_edge() {
+    // The older fold report, which names its members but gives them one list of files.
+    let mut log = Log::new();
+    let group = batch(&mut log, &shipped(0), &["a", "b", "c"]);
+    for (returned, healthy) in [("a", &["b", "c"][..]), ("b", &["c"])] {
+        conflict_in(&mut log, &group, &[returned], &[&format!("{returned}.rs")]);
+        goes_on(&log, &group, healthy);
+        sent_back(&log, returned);
+    }
     assert_eq!(digest(&log.state), log.replay_digest());
 }
