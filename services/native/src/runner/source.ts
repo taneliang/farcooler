@@ -12,7 +12,7 @@
 /// same code against a real runner.
 
 import { PushTransport } from '@farcooler/glacier-core/protocol/push'
-import { connectRunner, type LinkCalls, type Space, type Status } from './link'
+import { connectRunner, type LinkCalls, type Presence, type Space, type Status } from './link'
 import type { RemoteHost } from './remote'
 import { localWire, type WireAt, type Wires } from './wire'
 
@@ -54,6 +54,7 @@ export interface SourceDeps {
   host: Host
   fetch: Parameters<typeof localWire>[1]
   after(run: () => void, ms: number): () => void
+  presence?: Presence
   log?(what: string, detail: object): void
 }
 
@@ -77,7 +78,7 @@ export function runnerSource(address: string, deps: SourceDeps): RunnerSource {
   void localWire(address, deps.fetch).then(at => {
     if (over) return
     deps.host.at = at
-    connection = connectRunner({ core: deps.core, connect: link => transport.connect(link), after: deps.after, log: deps.log })
+    connection = connectRunner({ core: deps.core, connect: link => transport.connect(link), after: deps.after, presence: deps.presence, log: deps.log })
     set(connection.status)
     connection.onStatus(() => set(connection!.status))
   }, e => {

@@ -11,6 +11,7 @@ import { fixtureRunner, type Projected } from '../runner'
 import { remoteSource } from '../runner/remote'
 import { runnerSource, type RunnerSource } from '../runner/source'
 import type { Remote } from './runner-in-use'
+import { presence } from './presence'
 import { note } from './test-log'
 
 const felt = (what: Felt): void => FcDevice.feel?.(what)
@@ -21,8 +22,8 @@ export function useConnection(core: CoreValue, address: string | null, remote: R
   const source = useMemo((): RunnerSource | null => {
     const after = (run: () => void, ms: number) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }
     const log = note ?? undefined
-    if (address) return runnerSource(address, { core, host: core.runner, fetch: (url, init) => fetch(url, init), after, log })
-    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, log, notices, told, renews: remote.renews }) : null
+    if (address) return runnerSource(address, { core, host: core.runner, fetch: (url, init) => fetch(url, init), after, presence, log })
+    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, presence, log, notices, told, renews: remote.renews }) : null
   }, [address, at, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected), felt), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])

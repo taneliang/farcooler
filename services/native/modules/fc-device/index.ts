@@ -44,7 +44,8 @@ interface Native {
   /// first, kept until the first `count` are forgotten. `onCrash` says there is another. Android has none yet.
   crashes?(): string
   forgetCrashes?(count: number): void
-  addListener?(event: 'onCrash', heard: () => void): { remove(): void }
+  /// `onNetwork` says the phone has a network again after having none (ov-2116).
+  addListener?(event: 'onCrash' | 'onNetwork', heard: () => void): { remove(): void }
   /// On Android, whether Back would leave the app: then it is left to the system, which shows what is behind the app
   /// under the finger (predictive back, ov-2091). iOS has no Back.
   backLeaves?(leaves: boolean): void

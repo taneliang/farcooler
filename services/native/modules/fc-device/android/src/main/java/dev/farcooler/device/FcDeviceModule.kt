@@ -44,8 +44,17 @@ private val HARDWARE = setOf("strongbox", "tee", "hardware")
 ///   emulator has no other.
 /// - `signBytes` is the one way to ask it for a signature.
 class FcDeviceModule : Module() {
+  private var network: NetworkReturn? = null
+
   override fun definition() = ModuleDefinition {
     Name("FcDevice")
+
+    Events("onNetwork")
+    OnCreate {
+      network = appContext.reactContext?.let { context -> NetworkReturn(context) { sendEvent("onNetwork", emptyMap<String, Any?>()) } }
+      network?.start()
+    }
+    OnDestroy { network?.stop() }
 
     // What a DOM component's web view sits in (ov-2046).
     View(PageFrame::class) {}

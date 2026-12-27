@@ -16,14 +16,18 @@ import UIKit
 ///   not in a device build.
 /// - `signBytes` is the one way to ask it for a signature.
 public class FcDeviceModule: Module {
+  private let network = NetworkReturn()
+
   public func definition() -> ModuleDefinition {
     Name("FcDevice")
 
     /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).
-    Events("onCrash")
+    Events("onCrash", "onNetwork")
     OnCreate {
       Crashes.shared.start { [weak self] in self?.sendEvent("onCrash", [:]) }
+      self.network.start { [weak self] in self?.sendEvent("onNetwork", [:]) }
     }
+    OnDestroy { self.network.stop() }
     Function("crashes") { () -> String in Crashes.shared.kept() }
     Function("forgetCrashes") { (count: Int) in Crashes.shared.forget(count) }
 

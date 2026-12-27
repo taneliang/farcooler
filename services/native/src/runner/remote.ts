@@ -48,7 +48,7 @@ import type { Answer } from '../account/relay'
 import { type DeviceModule, sessionKey } from '../signin/device'
 import { type BridgeSigners, bridgeSigners } from '../signin/bridge-signers'
 import { fingerprintOf, loginName } from '../signin/fingerprint'
-import { connectRunner, type Dialed, type LinkCalls } from './link'
+import { connectRunner, type Dialed, type LinkCalls, type Presence } from './link'
 import { needsHeard, type NeedsRead } from '../notices/shown'
 import type { Host, RunnerSource, SourceStatus } from './source'
 
@@ -336,7 +336,7 @@ const LEAVE_MS = 3000
 /// Glacier's push link to the account's runner `id`, starting now. `ask`: the
 /// person just chose it, so its first dial may show the passkey's sheet.
 /// `renews`: they chose to renew its key, so that dial takes the passkey for a new one.
-export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; notices?: NeedsRead; renews?: boolean }): RunnerSource & { again(): void; renew(): Promise<void>; leave(): Promise<void> } {
+export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; presence?: Presence; notices?: NeedsRead; renews?: boolean }): RunnerSource & { again(): void; renew(): Promise<void>; leave(): Promise<void> } {
   const transport = new PushTransport({ after: deps.after })
   const { told } = deps
   // A relay that doesn't answer holds no renewal up: it is told again the next time anything is.
@@ -345,7 +345,7 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
   let asked = ask
   let renews = deps.renews === true
   const connection = connectRunner({
-    core: deps.core, connect: link => transport.connect(deps.notices ? needsHeard(link, id, deps.notices) : link), after: deps.after, log: deps.log,
+    core: deps.core, connect: link => transport.connect(deps.notices ? needsHeard(link, id, deps.notices) : link), after: deps.after, presence: deps.presence, log: deps.log,
     async dial() {
       const may = asked
       asked = false

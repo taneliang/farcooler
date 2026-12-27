@@ -7,8 +7,10 @@
 /// and events' JSON crosses into Hermes. The bytes on the wire are wire.ts's.
 ///
 /// The connection dials, connects the transport, and when the runner is lost
-/// dials again, a second, then four, up to thirty: the transport resets
+/// dials again, a second, then two, then four, up to thirty: the transport resets
 /// every open topic on the new link, so each is read again from a snapshot.
+/// Coming back to the app, and the network returning, cut that wait short, and
+/// nothing is dialed while the app is in the background (ov-2116, `Presence`).
 ///
 /// The Node tests load this file as it is.
 
@@ -95,6 +97,14 @@ export interface Connection {
   dispose(): void
 }
 
+/// Whether the app is in front, and what makes a wait to dial again pointless (wiring/presence.ts).
+export interface Presence {
+  /// In the background: nothing is dialed.
+  away(): boolean
+  /// `listener` hears the app come back from the background, and the network return. Returns the function that stops it.
+  onBack(listener: () => void): () => void
+}
+
 export interface ConnectionDeps {
   core: LinkCalls
   /// The transport's `connect`: the first link, and each that replaces a lost one.
@@ -105,6 +115,8 @@ export interface ConnectionDeps {
   /// Whether a dial that failed with `why` waits for the person instead of being tried again.
   stops?(why: string): boolean
   remembered?: Remembered
+  /// The app's place and the network's return; always in front, and told of neither, when not said.
+  presence?: Presence
   /// What happened to the connection, for the local test setup's log.
   log?(what: string, detail: object): void
 }
@@ -131,9 +143,14 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   let over = false
   /// Counts the dials begun and the sessions swapped in, so a dial that a swap overtook changes nothing.
   let turn = 0
+  /// A dial came due in the background, and waits for the app to be back.
+  let due = false
+  /// The app came back, or the network did, during a dial: if that one fails, the next follows at once.
+  let hurry = false
 
   const again = (why: string): void => {
     if (over) return
+    if (hurry) return void dial(why)
     const retryMs = Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS)
     set({ state: 'lost', why, retryMs })
     cancel = deps.after(() => void dial(why), retryMs)
@@ -142,6 +159,8 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   const close = (link: number): void => void deps.core.call('linkClose', JSON.stringify({ link })).catch(() => {})
   const take = (dialed: Dialed): void => {
     failures = 0
+    due = false
+    hurry = false
     currentId = dialed.link
     workspaces = dialed.workspaces
     const named = (id: string | null | undefined): id is string => workspaces.some(each => each.id === id)
@@ -157,6 +176,9 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   const dial = async (why?: string): Promise<void> => {
     cancel = null
     if (over) return
+    due = deps.presence?.away() ?? false
+    if (due) return
+    hurry = false
     const mine = ++turn
     set({ state: 'dialing', tries: failures + 1, ...(why === undefined ? {} : { why }) })
     let dialed: Dialed
@@ -174,6 +196,22 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     take(dialed)
   }
 
+  /// Dial without waiting, and start the delays over. A runner that waits for the person (`stopped`) is left to them.
+  const wake = (): void => {
+    if (over) return
+    // A dial under way isn't overtaken: two logins would contend for the phone's key.
+    if (status.state === 'dialing' && !due) {
+      failures = 0
+      hurry = true
+      return
+    }
+    if (status.state !== 'lost' && !due) return
+    failures = 0
+    cancel?.()
+    void dial(status.state === 'lost' ? status.why : undefined)
+  }
+
+  const unheard = deps.presence?.onBack(wake)
   void dial()
   return {
     get status() { return status },
@@ -226,6 +264,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     },
     dispose() {
       over = true
+      unheard?.()
       cancel?.()
       if (currentId >= 0) close(currentId)
       current = null
