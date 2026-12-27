@@ -816,7 +816,7 @@ impl Store {
     /// The QUESTION and ANSWER notes that say what a task waits on
     /// (`wait_line::waiting_question`), oldest first.
     pub fn questions_and_answers(&self, task: Uuid) -> Result<Vec<TaskNote>> {
-        questions_and_answers(&self.conn(), task).map_err(map_err)
+        questions_and_answers(&self.read(), task).map_err(map_err)
     }
 
     /// Up to `limit` of a task's notes older than `before`, newest first, and
