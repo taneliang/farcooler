@@ -224,16 +224,21 @@ async fn a_kept_stream_is_not_kept_past_what_ended_it_before() {
 /// The lifetime counts from the login, not from the last page.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn taking_a_stream_up_does_not_make_it_younger() {
+    // The second page must ask before the stream's lifetime is out, and a
+    // connection alone takes well over a second here, so leave it seconds.
+    const LIFETIME: Duration = Duration::from_secs(8);
+    const AWAY: Duration = Duration::from_secs(3);
     let (sshd, _, open) = counting_echo().await;
-    let rig = Rig::new(sshd, |c| c.lifetime = Duration::from_secs(4));
+    let rig = Rig::new(sshd, |c| c.lifetime = LIFETIME);
     let born = std::time::Instant::now();
     let (page, token) = first_page(&rig, "a").await;
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(AWAY).await;
     leaves(&page).await;
     let (mut page, answer) = next_page(&rig, "b", common::FINGERPRINT, &token, 0).await;
     assert_eq!(answer, resumed(0));
     assert_eq!(page.ended(OPEN).await.as_deref(), Some("lifetime"));
-    assert!(born.elapsed() < Duration::from_millis(5500), "it lived {:?}", born.elapsed());
+    // Counted from the second page, it could not have ended before this.
+    assert!(born.elapsed() < AWAY + LIFETIME, "it lived {:?}", born.elapsed());
     until("sshd's connection stayed", OPEN, || open.load(Ordering::SeqCst) == 0).await;
 }
 
