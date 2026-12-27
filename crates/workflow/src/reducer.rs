@@ -38,6 +38,8 @@ mod group_fold;
 mod person_pass;
 #[path = "publication.rs"]
 mod publication;
+#[path = "never_land.rs"]
+mod never_land;
 use person_pass::{carried_pass, carry_pass, note_returns, Carry};
 use group_fold::{conflict_brief, consolidate_groups, has_room, restart_group};
 use resource_reducer::ready;
@@ -67,31 +69,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
             controller(input)?;
             next.set_red_main_fix(item, *enabled)?;
         }
-        Command::SetNeverLand { item: id, enabled } => {
+        Command::SetNeverLand { item, enabled } => {
             controller(input)?;
-            if !valid_id(id) { return Err(Refusal::Invalid); }
-            if !enabled {
-                next.never_land.remove(id);
-                // A ticket whose record left the board keeps only its name in the set.
-                if let Some(item) = next.items.get_mut(id) { item.never_lands = false; }
-            } else {
-                let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
-                let refused = |why: String| Err(Refusal::TicketControl(why));
-                if item.group_of.is_some() { return refused("A landing group can't be marked never to land. Mark its tickets.".into()); }
-                if let Some(lead) = &item.follows { return refused(format!("This ticket goes where {lead}'s run goes. Mark {lead}.")); }
-                if item.phase == Phase::Done { return refused("This ticket is already done.".into()); }
-                let steps = &item.definition.stages;
-                if !item.definition.is_ticket() && (steps.iter().take(item.stage).any(|s| lands(&s.kind))
-                    || item.pending.is_some() && steps.get(item.stage).is_some_and(|s| starts_a_landing(&s.kind)))
-                {
-                    return refused("This run has already started landing.".into());
-                }
-                if item.phase == Phase::Joined { group_fold::pull(&mut next, id, &mut item, input, &mut effects)?; }
-                item.never_lands = true;
-                item.queue_hold = None;
-                next.items.insert(id.clone(), item);
-                next.never_land.insert(id.clone());
-            }
+            never_land::set(&mut next, item, *enabled, input, &mut effects)?;
         }
         Command::MainGreen { item, sha } => {
             controller(input)?;
