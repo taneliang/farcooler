@@ -11,7 +11,7 @@ import type { Asked, Device, Granted, Signed } from '../src/client/device'
 import { type AppList, passkeyOrigins } from '../src/client/passkey-origins'
 import { admits, checkRecord, type Expect, PIN_VERSION, type PinRecord, pinKey, preparePins, provenKey, raised, rawSignature, savePins, verifyAssertion, vouchedRunners } from '../src/client/pins'
 import { claimOf, RestoringLogin } from '../src/client/restore-login'
-import { RETIRED_MAX, taking, together } from '../src/client/retired'
+import { noted, RETIRED_MAX, taking, together } from '../src/client/retired'
 import { b64url, copyOf, deriveKeys, openCopy, restore, type RestoreDeps, sealCopy, syncCopy, type Vault } from '../src/client/vault'
 import { sha, type SoftPasskey, softPasskey as softPasskeyFor, utf8 } from './soft-passkey'
 
@@ -542,6 +542,25 @@ describe('a retired host key', () => {
     expect(keysOf(await signIn(passkey, [await sealedFor(passkey, device)], [old], PRF))).toEqual([NEW, BUILD.host_key])
     // Later pins keep the time the key was retired.
     expect(taking(device, [ROTATED], merge, 5000, true).retired).toEqual({ [STUDIO.host_key]: 900 })
+  })
+
+  it('is recorded across Add Again for a runner that came from a sealed copy with no pin time', async () => {
+    const passkey = await softPasskey()
+    const oldCopy = await sealedFor(passkey, deviceWith(passkey, [STUDIO, BUILD]))
+    const restored = await signIn(passkey, [oldCopy], [], PRF)
+    expect(restored.pinnedAt?.[pinKey('r1', STUDIO.host_key)]).toBeUndefined()
+    // Add Again, as app.ts `addAgain` does it.
+    const { runners: _, ...dropped } = { ...restored, pinnedAt: noted(restored) }
+    expect(dropped.pinnedAt).toEqual({ [pinKey('r1', STUDIO.host_key)]: 0, [pinKey('r2', BUILD.host_key)]: 0 })
+    const { left, ...kept } = taking(dropped, [ROTATED], merge, 900, true)
+    expect(left).toEqual([])
+    const device: Device = { ...dropped, ...kept }
+    expect((await preparePins(device, RP, 1000))!.statement.retired).toEqual({ [STUDIO.host_key]: 900 })
+    expect(copyOf(device).retired).toEqual({ [STUDIO.host_key]: 900 })
+    // Sign Out, then sign in from the old copy beside the new statement.
+    expect(keysOf(await signIn(passkey, [oldCopy], [await sign(passkey, device)], PRF))).toEqual([BUILD.host_key, NEW])
+    // A time already held is kept.
+    expect(noted(deviceWith(passkey, [STUDIO], { [pinKey('r1', STUDIO.host_key)]: 100 }))).toEqual({ [pinKey('r1', STUDIO.host_key)]: 100 })
   })
 
   it('is refused by a restore told of it, whatever the relay hands back', async () => {

@@ -47,6 +47,16 @@ export function together(...lists: (Retired | undefined)[]): Retired | undefined
   return Object.fromEntries([...all].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, RETIRED_MAX))
 }
 
+/// `device`'s pin times with one for every runner it holds, for Add Again to
+/// keep as it drops them: `taking` retires a replaced key only if it can still
+/// see it. A runner from a sealed copy, or from before ov-1597, has none, and
+/// gets 0 (unknown), so an old pin is not made to look new.
+export function noted(device: Device): Record<string, number> {
+  const pinnedAt = { ...device.pinnedAt }
+  for (const r of device.runners ?? []) if (r.host_key) pinnedAt[pinKey(r.id, r.host_key)] ??= 0
+  return pinnedAt
+}
+
 export interface Taken {
   runners: Granted[]
   pinnedAt: Record<string, number>

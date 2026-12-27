@@ -64,6 +64,7 @@ import { mountTicketTerminal, type TicketTerminal } from './ticket-terminal'
 import { links } from './readable-links'
 import { workspaceHref, WorkspaceHistory, type Route } from './workspace-history'
 import { listPins } from './pins'
+import { noted } from './retired'
 import { registerDevice } from './sealed'
 import { registerScreen } from './register-screen'
 import { Reconnector, recheckOnReturn } from './reconnect'
@@ -1128,6 +1129,7 @@ async function addAgain(session: Session): Promise<void> {
   turn = Promise.resolve()
   stopNeeds()
   dropSecret()
+  session.device.pinnedAt = noted(session.device)
   delete session.device.runners
   delete session.device.offer
   delete session.device.offerShownAt
