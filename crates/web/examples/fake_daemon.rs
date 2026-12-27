@@ -358,8 +358,6 @@ fn load(out: Arc<Mutex<std::io::Stdout>>, id: Uuid) {
     });
 }
 
-/// A pane's process: a replay, then an echo of what the control session hands
-/// it, until the channel closes (stdin ends).
 /// What pane `n` has echoed, on a runner that keeps history.
 fn history(typed_log: &Path, n: u8) -> PathBuf {
     typed_log.with_file_name(format!("h{n}"))
@@ -381,6 +379,8 @@ fn enroll_session(typed_log: &Path, key: &str) -> farcooler_protocol::v1::Client
     }
 }
 
+/// A pane's process: a replay, then an echo of what the control session hands
+/// it, until the channel closes (stdin ends).
 fn pane(typed_log: &Path, n: u8, out: Arc<Mutex<std::io::Stdout>>) {
     let path = socket(typed_log, n);
     let _ = std::fs::remove_file(&path);
