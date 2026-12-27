@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
+import signal
 import sys
 import tempfile
 import time
@@ -177,6 +178,34 @@ class CompilerCacheTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unexpected"):
                 cache.clear_stale_socket(path)
             self.assertEqual(path.read_text(), "preserve")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "a stopped holder is only seen on Linux")
+    def test_a_session_held_by_a_stopped_process_is_not_waited_for(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "session.lock"
+            holder = subprocess.Popen([sys.executable, "-c", "import fcntl, sys; f = open(sys.argv[1], 'a'); "
+                                       "fcntl.flock(f, fcntl.LOCK_EX); print(flush=True); sys.stdin.read()", str(path)],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            try:
+                holder.stdout.readline()
+                os.kill(holder.pid, signal.SIGSTOP)
+                os.waitpid(holder.pid, os.WUNTRACED)
+                said = []
+                with patch.dict(os.environ, {cache.SWITCH: "1"}), \
+                        patch.object(cache, "environment", return_value={"RUSTC_WRAPPER": "unused"}), \
+                        patch.object(cache, "ROOT", path.parent), \
+                        patch.object(cache, "print", lambda line, **_: said.append(line), create=True):
+                    with cache.session(path.parent):
+                        self.assertNotIn(cache.SWITCH, os.environ)  # so no step asks for the cache
+                    self.assertEqual(os.environ[cache.SWITCH], "1")
+                self.assertEqual(len(said), 1)
+                self.assertIn(f"PID {holder.pid} holds", said[0])
+                os.kill(holder.pid, signal.SIGCONT)
+                holder.communicate(timeout=30)
+                self.assertEqual(holder.returncode, 0)
+            finally:
+                holder.kill()
+                holder.wait()
 
     def test_machine_lock_precedes_cache_lock(self):
         events = []

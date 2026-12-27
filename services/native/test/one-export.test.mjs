@@ -22,13 +22,14 @@ const EXPO = `
 const { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require('fs')
 const args = process.argv.slice(2)
 const note = what => appendFileSync(process.env.EXPO_NOTES, JSON.stringify({ what, pid: process.pid, app: process.cwd(), args }) + '\\n')
+const to = args[args.indexOf('--output-dir') + 1]
+mkdirSync(to, { recursive: true })
+writeFileSync(to + '/early.txt', 'written before any pause')
 note('start')
 if (args.includes('touch')) writeFileSync('src.txt', 'changed meanwhile')
 const look = setInterval(() => {
   if (process.env.EXPO_UNTIL && !existsSync(process.env.EXPO_UNTIL)) return
   clearInterval(look)
-  const to = args[args.indexOf('--output-dir') + 1]
-  mkdirSync(to, { recursive: true })
   writeFileSync(to + '/out.txt', JSON.stringify({ src: readFileSync('src.txt', 'utf8'), test: process.env.FC_TEST_BUILD, other: process.env.FC_OTHER, core: !!process.env.FC_WEB_DIR }))
   note('end')
 }, 20)
@@ -61,10 +62,11 @@ const env = (t, more = {}) => ({ PATH: process.env.PATH, EXPO_NOTES: t.notes, ..
 
 /// The same call from a process of its own, as another test file or another agent makes it; `inside` is what to run it in.
 function elsewhere(t, more, opts = {}, inside = []) {
-  const script = `import(${JSON.stringify(join(real, 'scripts/one-export.mjs'))}).then(m => m.expoExport(${JSON.stringify(ANDROID)}, ${JSON.stringify(out())}, ${JSON.stringify({ ...t.opts, ...opts, env: env(t, more) })}))`
+  const to = out()
+  const script = `import(${JSON.stringify(join(real, 'scripts/one-export.mjs'))}).then(m => m.expoExport(${JSON.stringify(ANDROID)}, ${JSON.stringify(to)}, ${JSON.stringify({ ...t.opts, ...opts, env: env(t, more) })}))`
   const [command, ...args] = [...inside, process.execPath, '-e', script]
   const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] })
-  const ran = { child, said: '' }
+  const ran = { child, to, said: '' }
   child.stderr.setEncoding('utf8').on('data', d => { ran.said += d })
   ran.ended = new Promise(done => child.once('close', done))
   return ran
@@ -134,6 +136,83 @@ test('an export whose caller was killed still holds the turn until it ends', asy
   writeFileSync(go, '')
   assert.equal(await next.ended, 0, next.said)
   assert.deepEqual(t.heard().map(n => n.what), ['start', 'end', 'start', 'end'])
+})
+
+const linux = process.platform !== 'linux' && 'a stopped holder is only seen on Linux'
+const state = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '')[0]
+
+/// An export under way, stopped as the engine pauses an agent for a landing check: its caller and expo. Each is
+/// continued and ended when the test is done, however it went.
+async function paused(context, t, more, opts, stop = true) {
+  const go = join(scratch, `go-paused-${++outs}`)
+  const before = t.exports()
+  const first = elsewhere(t, { ...more, EXPO_UNTIL: go }, opts)
+  await until('the export to pause', () => t.exports() === before + 1)
+  const pids = [first.child.pid, t.heard().filter(n => n.what === 'start').at(-1).pid]
+  const signal = name => pids.forEach(pid => { try { process.kill(pid, name) } catch (error) { if (error.code !== 'ESRCH') throw error } })
+  context.after(() => { writeFileSync(go, ''); signal('SIGCONT'); first.child.kill() })
+  const pause = async () => {
+    signal('SIGSTOP')
+    await until('both stopped', () => pids.every(pid => state(pid) === 'T'))
+  }
+  if (stop) await pause()
+  const resume = async () => {
+    writeFileSync(go, '')
+    signal('SIGCONT')
+    assert.equal(await first.ended, 0, first.said)
+  }
+  return { first, pids, pause, resume }
+}
+const PASSED = /not waiting for expo export --platform android in .+ \(process \d+\), which is stopped \(paused\): running beside it; next: /g
+const whole = dir => { assert.equal(readFileSync(join(dir, 'early.txt'), 'utf8'), 'written before any pause'); return wrote(dir).src }
+
+for (const changed of [false, true]) {
+  test(`a stopped export is not waited for, and neither damages the other's output${changed ? ', of a tree that changed' : ''}`, { skip: linux, timeout: 60_000 }, async context => {
+    const t = tree()
+    const held = await paused(context, t, {}, { share: true })
+    if (changed) writeFileSync(join(t.app, 'src.txt'), 'second')
+    const second = elsewhere(t, {}, { share: true })
+    assert.equal(await second.ended, 0, second.said)
+    assert.equal(second.said.match(PASSED)?.length, 1, second.said)
+    assert.equal(state(held.pids[1]), 'T')
+    await held.resume()
+    const src = changed ? 'second' : 'first'
+    assert.deepEqual([whole(second.to), whole(held.first.to)], [src, src])
+    // What is kept is whole too, and no half-made one is left.
+    const third = out()
+    await expoExport(ANDROID, third, { ...t.opts, share: true, env: env(t) })
+    assert.equal(whole(third), src)
+    assert.equal(t.exports(), 2)
+    assert.deepEqual(readdirSync(t.opts.store).filter(f => f.endsWith('.part')), [])
+  })
+}
+
+test('an export already waiting goes on once the holder is stopped', { skip: linux, timeout: 60_000 }, async context => {
+  const t = tree()
+  const held = await paused(context, t, {}, {}, false)
+  const second = elsewhere(t, {})
+  await until('the second waiting', () => second.said.includes('waiting for '))
+  await held.pause()
+  assert.equal(await second.ended, 0, second.said)
+  assert.equal(second.said.match(PASSED)?.length, 1, second.said)
+  await held.resume()
+})
+
+test('the exports that pass a stopped one still run one at a time, on a spare turn', { skip: linux, timeout: 60_000 }, async context => {
+  const t = tree()
+  t.opts.lock = [t.opts.lock, `${t.opts.lock}-spare`]
+  writeFileSync(t.opts.lock[1], '', { mode: 0o444 })
+  const held = await paused(context, t)
+  const go = join(scratch, 'go-spare')
+  const second = elsewhere(t, { EXPO_UNTIL: go })
+  await until('the second export', () => t.exports() === 2)
+  const third = elsewhere(t, {})
+  await until('the third waiting', () => third.said.includes('waiting for '))
+  assert.equal(t.exports(), 2)
+  assert.match(second.said, /which is stopped \(paused\): taking a spare turn; next: /)
+  writeFileSync(go, '')
+  assert.deepEqual(await Promise.all([second.ended, third.ended]), [0, 0], second.said + third.said)
+  await held.resume()
 })
 
 test('a turn is given back by an export that fails, and the failure says why', async () => {

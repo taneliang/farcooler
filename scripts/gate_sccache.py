@@ -16,6 +16,7 @@ import stat
 import subprocess
 import time
 
+import heavy_lock
 import machine_limits
 
 SWITCH = "FARCOOLER_GATE_SCCACHE"
@@ -66,6 +67,22 @@ def environment():
             "SCCACHE_IDLE_TIMEOUT": "0", "SCCACHE_NO_DAEMON": "1"}
 
 
+def lock_or_pass(lock):
+    """Take the session lock. False, without it, when its holder is stopped (ov-2193): the engine pauses builders for
+    a landing check, so waiting for one that holds it would never end. /proc/locks names the holder on Linux only."""
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            pid = heavy_lock.flock_holder(lock.name)
+            if pid is not None and heavy_lock.pid_stopped(pid):
+                print(f"sccache: PID {pid} holds the cache's session and is stopped (paused): building without the cache",
+                    flush=True)
+                return False
+            time.sleep(1)
+
+
 @contextlib.contextmanager
 def session(logdir):
     """One foreground-owned server, serialized even for --no-lock gates."""
@@ -80,7 +97,14 @@ def session(logdir):
     env["TMPDIR"] = str(ROOT / "tmp")
     binary = settings["RUSTC_WRAPPER"]
     with open(ROOT / "session.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not lock_or_pass(lock):
+            # The server's socket is the paused session's, so this check's steps go without: environment() is empty.
+            chosen = os.environ.pop(SWITCH)
+            try:
+                yield
+            finally:
+                os.environ[SWITCH] = chosen
+            return
         (ROOT / "config").write_text("")
         socket = ROOT / "server.sock"
         clear_stale_socket(socket)
