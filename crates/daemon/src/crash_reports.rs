@@ -156,13 +156,21 @@ pub fn checked(report: &pb::CrashReport) -> Result<()> {
     Ok(())
 }
 
+/// The names of ours that have spaces in them: what each build of the app is
+/// called (services/native `app.json`, `app.config.js`).
+const OWN_NAMES: [&str; 4] = ["Far Cooler", "Far Cooler Canary", "Far Cooler Preview", "Far Cooler Test"];
+
 /// A binary's file name: `FarCooler`, `libc++abi.dylib`, `Far Cooler Canary`.
-/// ASCII letters, digits, `.`, `_`, `+` and `-`, in at most three words one
-/// space apart, 1 to 64.
+/// Other than ours (`OWN_NAMES`), one word of ASCII letters, digits, `+` and
+/// at most four `.`, `_` and `-`, two of them hyphens, 1 to 64: enough for
+/// `libsystem_sim_platform_host.dylib`, and no room for a sentence.
 pub fn binary_name(text: &str) -> bool {
-    (1..=64).contains(&text.len())
-        && text.split(' ').count() <= 3
-        && text.split(' ').all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-')))
+    let joiners = text.chars().filter(|c| matches!(c, '.' | '_' | '-')).count();
+    OWN_NAMES.contains(&text)
+        || ((1..=64).contains(&text.len())
+            && joiners <= 4
+            && text.matches('-').count() <= 2
+            && text.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-')))
 }
 
 /// One to `most` numbers with dots between, `26.1`, each of one to six digits.
@@ -190,7 +198,8 @@ pub fn app_build(text: &str) -> bool {
 
 /// The OS: nothing, or a system's name, its version and for Apple's its build:
 /// `iPhone OS 26.1 (23B85)` as MetricKit says it, `iPadOS 26.1` or
-/// `Android 15` as the app does. An Android preview's version is one word,
+/// `Android 15` as the app does. A security update between releases may add
+/// its letter, `iOS 26.3.1 (a)`. An Android preview's version is one word,
 /// `Android Baklava`.
 pub fn os_name(text: &str) -> bool {
     if text.is_empty() {
@@ -202,19 +211,29 @@ pub fn os_name(text: &str) -> bool {
     let Some(rest) = ["iPhone OS ", "iOS ", "iPadOS ", "macOS "].iter().find_map(|name| text.strip_prefix(name)) else {
         return false;
     };
-    match rest.split_once(" (") {
-        Some((version, build)) => dotted(version, 3) && build.strip_suffix(')').is_some_and(apple_build),
-        None => dotted(rest, 3),
+    match rest.rsplit_once(" (") {
+        Some((version, build)) if build.strip_suffix(')').is_some_and(apple_build) => apple_version(version),
+        _ => apple_version(rest),
     }
 }
 
-/// An Apple build: `23B85`, `25A5349a`.
+/// `26.3.1`, or with a security update's letter, `26.3.1 (a)`.
+fn apple_version(text: &str) -> bool {
+    let number = match text.split_once(" (") {
+        Some((number, letter)) if matches!(letter.as_bytes(), [b'a'..=b'z', b')']) => number,
+        _ => text,
+    };
+    dotted(number, 3)
+}
+
+/// An Apple build: `23B85`, `25A5349a`, and a security update's `23D771330a`,
+/// with six digits after the letter.
 fn apple_build(text: &str) -> bool {
     let text = text.strip_suffix(|c: char| c.is_ascii_lowercase()).unwrap_or(text);
     let Some(at) = text.find(|c: char| c.is_ascii_uppercase()) else { return false };
     let (major, minor) = (&text[..at], &text[at + 1..]);
     let digits = |t: &str, most: usize| (1..=most).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit());
-    digits(major, 2) && digits(minor, 5)
+    digits(major, 2) && digits(minor, 6)
 }
 
 /// What makes two reports one: the kind, the exception, and the frames'
