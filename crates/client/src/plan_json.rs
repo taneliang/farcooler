@@ -126,6 +126,27 @@ pub async fn read_workflow_view(
     }
 }
 
+/// How often [`read_anew`] asks. A runner takes half a second to answer with an earlier read, so this is ten seconds
+/// or more of a slow disk. Counted, not timed: a browser has no clock here to wait on, and the answers pace it.
+const NEW_READ_ASKS: usize = 20;
+
+/// A read of the workflow to send a command from again, after one was refused as `Stale` (ov-2162).
+///
+/// While a new read takes long the runner answers with an earlier one, which says its `age_ms`. That can be the very
+/// snapshot the refused command was made from, so it is asked again until a read has no age. `None` when none came:
+/// nothing was sent, and the person is told the runner is slow, not that the board changed. A runner that never sends
+/// an age always answers with a new read.
+pub async fn read_anew<E>(mut read: impl AsyncFnMut() -> Result<Value, E>) -> Result<Option<Value>, E> {
+    for _ in 0..NEW_READ_ASKS {
+        let snapshot = read().await?;
+        if snapshot.get("age_ms").is_none() { return Ok(Some(snapshot)); }
+    }
+    Ok(None)
+}
+
+/// What a person is told when [`read_anew`] had no new read.
+pub const STILL_READING: &str = "The runner is still reading the board, so this wasn’t done. Try again in a moment.";
+
 pub(crate) struct WorkflowPages {
     workspace: uuid::Uuid,
     view: Option<String>,

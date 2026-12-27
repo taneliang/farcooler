@@ -54,7 +54,9 @@ impl Session {
         let mut done: Vec<String> = Vec::new();
         let mut tries = 0;
         loop {
-            let raw = self.engine_state(workspace).await?;
+            let Some(raw) = self.engine_state_for(workspace, tries).await? else {
+                return Ok(repairs::retried(&done, Some(Outcome::no(crate::plan_json::STILL_READING, None))));
+            };
             let (ticket, command) = match repairs::retry(workspace, &raw, landing, &done)? {
                 Retry::Send(commands) => match commands.into_iter().next() { Some(first) => first, None => return Ok(repairs::retried(&done, None)) },
                 Retry::Nothing(why) if done.is_empty() => return Ok(Outcome::no(why, None)),

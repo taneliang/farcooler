@@ -433,7 +433,12 @@ async fn run_routine(transport:&mut impl RoutineTransport, workspace:Uuid, cmd:&
         _ => None,
     };
     for attempt in 0..=3 {
-        let snapshot = transport.read(workspace, target).await?;
+        let snapshot = match attempt {
+            0 => transport.read(workspace, target).await?,
+            // The board it was refused against must not be the one it is made from again.
+            _ => farcooler_client::plan_json::read_anew(async || transport.read(workspace, target).await).await?
+                .ok_or(farcooler_client::plan_json::STILL_READING)?,
+        };
         let mut prepared = cmd.clone();
         prepared.prepare_routine(&snapshot)?;
         let (_, action) = prepared.action()?;
@@ -1110,15 +1115,22 @@ mod routine_tests {
     use super::*;
     use clap::Parser;
     #[derive(Default)]
-    struct Racing { actions: Vec<Action>, stale: usize }
+    struct Racing { actions: Vec<Action>, stale: usize,
+        /// How many reads after the first refusal answer with the board as it was before it (ov-2162).
+        earlier: usize }
     impl RoutineTransport for Racing {
         async fn read(&mut self, _:Uuid, _:Option<RoutineTarget<'_>>) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-            Ok(serde_json::json!({
-                "state":{"revision":self.actions.len(),"epoch":1,"source_sequences":{"wire:owner":4,"wire:member:alice":u64::MAX},
+            let mut revision = self.actions.len();
+            let earlier = revision > 0 && self.earlier > 0;
+            if earlier { self.earlier -= 1; revision -= 1; }
+            let mut snapshot = serde_json::json!({
+                "state":{"revision":revision,"epoch":1,"source_sequences":{"wire:owner":4,"wire:member:alice":u64::MAX},
                     "items":{"ov-1":{"run":"r","pin":"p"}}},
                 "context":{"capabilities":{"decision_principal":"owner"}},
                 "configuration":{"pin":"current"}
-            }))
+            });
+            if earlier { snapshot["age_ms"] = 600.into(); }
+            Ok(snapshot)
         }
         async fn write(&mut self, _:Uuid, action:&Action) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
             self.actions.push(action.clone());
@@ -1179,6 +1191,14 @@ mod routine_tests {
                 assert!(ids.insert(&mutation.id));
             }
         }
+        // A runner whose disk is slow answers with the board it was refused on: it is asked again, and nothing is sent.
+        let mut racing=Racing { stale:1, earlier:6, ..Default::default() };
+        run_routine(&mut racing,Uuid::parse_str(ws).unwrap(),&cmd).await.unwrap();
+        let revisions:Vec<_>=racing.actions.iter().map(|a| { let Action::Queue { mutation, .. }=a else { panic!() }; mutation.revision }).collect();
+        assert_eq!(revisions,[0,1]);
+        let mut racing=Racing { stale:1, earlier:usize::MAX, ..Default::default() };
+        let said=run_routine(&mut racing,Uuid::parse_str(ws).unwrap(),&cmd).await.unwrap_err().to_string();
+        assert_eq!((said.as_str(),racing.actions.len()),(farcooler_client::plan_json::STILL_READING,1));
         for verb in ["approve","review"] { assert!(crate::Cli::try_parse_from(["farcooler","workflow",verb,ws,"ov-1"]).is_err()); }
     }
 }

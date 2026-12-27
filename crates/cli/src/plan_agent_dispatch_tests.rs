@@ -258,6 +258,12 @@ async fn a_start_the_board_moved_under_is_sent_again_once() {
     let said = say(&mut link, "--role builder --ticket ov-2").await.unwrap_err().to_string();
     assert_eq!(starts(&link).len(), 2, "one retry");
     assert!(said.starts_with("The engine didn't start ov-2: the board moved while it was starting."), "{said}");
+    // A runner with only an earlier read to give is not sent the same start again (ov-2162).
+    let mut link = with_engine(&[("ov-2", "ticket/v1", "WaitingApproval")]);
+    link.refuse_start = Some(json!("Stale"));
+    link.engine.as_mut().unwrap()["age_ms"] = json!(600);
+    let said = say(&mut link, "--role builder --ticket ov-2").await.unwrap_err().to_string();
+    assert_eq!((said.as_str(), starts(&link).len()), (farcooler_client::plan_json::STILL_READING, 1));
 }
 
 /// ov-966: the published workflow with a build step that lists the models it may run with.

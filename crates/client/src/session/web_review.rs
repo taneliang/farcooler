@@ -237,8 +237,13 @@ impl Session {
         let column = if to == pb::TaskStatus::Done { "done" } else { "doing" };
         // The engine takes a command against one revision of the whole board, so a stale answer is read again, as
         // `engine_act` does, and sent only while the ticket is still in review.
-        for _ in 0..3 {
-            let (state, auth) = engine_page::decode(workspace, &self.read_workflow(workspace).await?)?;
+        for tries in 0..3 {
+            let raw = match tries {
+                0 => Some(self.read_workflow(workspace).await?),
+                _ => crate::plan_json::read_anew(async || self.read_workflow(workspace).await).await?,
+            };
+            let Some(raw) = raw else { break };
+            let (state, auth) = engine_page::decode(workspace, &raw)?;
             let Some(item) = state.items.get(key).filter(|i| {
                 at_rest(i) && i.definition.stages.get(i.stage).is_some_and(|s| s.id == "review")
             }) else {

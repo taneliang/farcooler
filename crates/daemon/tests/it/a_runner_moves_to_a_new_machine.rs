@@ -108,16 +108,10 @@ async fn start_a_ticket(link: &mut Link, ws: Uuid, key: &str) {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
     assert!(common::wait_until(deadline, std::time::Duration::from_millis(50), async || item(&call(link, ws, Action::Get).await, key).is_object()).await,
         "the runner never tracked {key}");
-    let got = call(link, ws, Action::Get).await;
-    let it = item(&got, key);
-    ok(&call(link, ws, Action::Move { mutation: at(&got, &format!("{key}-move")), item: key.into(), run: it["run"].as_str().unwrap().into(),
-        pin: it["pin"].as_str().unwrap().into(), to: "todo".into() }).await);
-    let got = call(link, ws, Action::Get).await;
-    let it = item(&got, key);
-    ok(&call(link, ws, Action::Start { mutation: at(&got, &format!("{key}-start")), item: key.into(), run: it["run"].as_str().unwrap().into(),
-        pin: it["pin"].as_str().unwrap().into(), start_pin: got["configuration"]["pin"].as_str().unwrap().into(),
-        models: Default::default(), with: vec![],
-        worktree: Some(NamedTree { name: format!("{key}-result"), branch: format!("{key}-result"), adopt: false }) }).await);
+    command(link, ws, key, "move", |_, mutation, item, run, pin| Action::Move { mutation, item, run, pin, to: "todo".into() }).await;
+    command(link, ws, key, "start", |got, mutation, item, run, pin| Action::Start { mutation, item, run, pin,
+        start_pin: got["configuration"]["pin"].as_str().unwrap().into(), models: Default::default(), with: vec![],
+        worktree: Some(NamedTree { name: format!("{key}-result"), branch: format!("{key}-result"), adopt: false }) }).await;
 }
 
 /// Waits until `key` is waiting on the owner's review, and answers it as it then stands.
@@ -143,21 +137,29 @@ async fn reaches(link: &mut Link, ws: Uuid, key: &str, phase: &str) -> serde_jso
     it
 }
 
-/// Sends `key` the command `build` makes from its run and pin.
-async fn command(link: &mut Link, ws: Uuid, key: &str, id: &str, build: impl FnOnce(Mutation, String, String, String) -> Action) {
-    let got = call(link, ws, Action::Get).await;
-    let it = item(&got, key);
-    let action = build(at(&got, &format!("{key}-{id}")), key.into(), it["run"].as_str().unwrap().into(), it["pin"].as_str().unwrap().into());
-    ok(&call(link, ws, action).await);
+/// Sends `key` the command `build` makes from a read of the board, its run and its pin. A command is taken against one
+/// revision of the whole board, and the engine goes on moving it between the read and the command: the ticket resumed
+/// just before this one takes its next step. So a stale answer is read and sent again, as every client does (ov-2162).
+async fn command(link: &mut Link, ws: Uuid, key: &str, id: &str,
+    build: impl Fn(&serde_json::Value, Mutation, String, String, String) -> Action)
+{
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    for attempt in 0.. {
+        let got = call(link, ws, Action::Get).await;
+        let it = item(&got, key);
+        let action = build(&got, at(&got, &format!("{key}-{id}-{attempt}")), key.into(), it["run"].as_str().unwrap().into(), it["pin"].as_str().unwrap().into());
+        let receipt = call(link, ws, action).await;
+        if receipt.pointer("/receipt/result/Err").and_then(|e| e.as_str()) != Some("Stale") || tokio::time::Instant::now() > deadline {
+            return ok(&receipt);
+        }
+    }
 }
 
 /// Passes `key`'s review, queues it for landing and waits until it has landed.
 async fn review_and_land(link: &mut Link, ws: Uuid, key: &str) {
-    let got = awaits_review(link, ws, key).await;
-    let it = item(&got, key);
-    ok(&call(link, ws, Action::Review { mutation: at(&got, &format!("{key}-review")), item: key.into(), run: it["run"].as_str().unwrap().into(),
-        pin: it["pin"].as_str().unwrap().into(), evidence: serde_json::from_value(it["last_evidence"].clone()).unwrap(), passed: true,
-        reason: None }).await);
+    awaits_review(link, ws, key).await;
+    command(link, ws, key, "review", |got, mutation, item, run, pin| Action::Review { mutation, item, run, pin,
+        evidence: serde_json::from_value(got["state"]["items"][key]["last_evidence"].clone()).unwrap(), passed: true, reason: None }).await;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
     let mut queued = false;
     let landed = common::wait_until(deadline, std::time::Duration::from_millis(100), async || {
@@ -166,8 +168,7 @@ async fn review_and_land(link: &mut Link, ws: Uuid, key: &str) {
         if got["state"]["archive"].get(key).is_some() || it["phase"] == "Done" { return true; }
         assert!(it["phase"] != "Failed", "{key} failed: {}", it["failure"]);
         if it["phase"] == "WaitingJoin" && !queued {
-            ok(&call(link, ws, Action::Queue { mutation: at(&got, &format!("{key}-queue")), item: key.into(),
-                run: it["run"].as_str().unwrap().into(), pin: it["pin"].as_str().unwrap().into() }).await);
+            command(link, ws, key, "queue", |_, mutation, item, run, pin| Action::Queue { mutation, item, run, pin }).await;
             queued = true;
         }
         false
@@ -276,7 +277,7 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     host.service.track_tickets(None).await;
     start_a_ticket(&mut link, ws, &held.key).await;
     awaits_review(&mut link, ws, &held.key).await;
-    command(&mut link, ws, &held.key, "hold", |mutation, item, run, pin| Action::Hold { mutation, item, run, pin }).await;
+    command(&mut link, ws, &held.key, "hold", |_, mutation, item, run, pin| Action::Hold { mutation, item, run, pin }).await;
     let held_before = reaches(&mut link, ws, &held.key, "Held").await;
     std::fs::write(old_home.join("fail-the-build"), "").unwrap();
     let failed = host.service.store.create_task(ws, "Failed before the move", farcooler_store::models::Actor::User).unwrap();
@@ -423,8 +424,8 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     // A held run resumed, and a failed one retried, move onto the moved workflow where they were: neither restarts,
     // and each works in its moved worktree. The failed build passes once the new home's marker is gone.
     std::fs::remove_file(new_home.join("fail-the-build")).unwrap();
-    command(&mut link, ws, &held.key, "resume", |mutation, item, run, pin| Action::ResumeTicket { mutation, item, run, pin }).await;
-    command(&mut link, ws, &failed.key, "retry", |mutation, item, run, pin| Action::Retry { mutation, item, run, pin }).await;
+    command(&mut link, ws, &held.key, "resume", |_, mutation, item, run, pin| Action::ResumeTicket { mutation, item, run, pin }).await;
+    command(&mut link, ws, &failed.key, "retry", |_, mutation, item, run, pin| Action::Retry { mutation, item, run, pin }).await;
     for (key, before) in [(&held.key, &held_before), (&failed.key, &failed_before)] {
         let after = item(&awaits_review(&mut link, ws, key).await, key);
         assert_eq!(after["policy_pin"], done.workflows[0].to_pin.as_str(), "{after}");

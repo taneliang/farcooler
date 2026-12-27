@@ -255,7 +255,13 @@ pub(super) async fn through_engine<L: DispatchLink>(
     let with: Vec<String> = rest.iter().map(|t| t.key.clone()).collect();
     let mut retried = false;
     loop {
-        let now = if !retried { None } else { match snapshot(link, workspace).await { Seen::Held(s) => Some(s), _ => None } };
+        let now = if !retried { None } else {
+            match farcooler_client::plan_json::read_anew(async || crate::workflow::read_snapshot(link, workspace, true).await).await {
+                Ok(Some(raw)) => read(raw).flatten(),
+                Ok(None) => return Err(farcooler_client::plan_json::STILL_READING.into()),
+                Err(_) => None,
+            }
+        };
         let seen = now.as_ref().unwrap_or(&seen);
         let (Hold::AtRest { run, pin }, Some(start_pin)) = (seen.hold(&lead.key), seen.published.clone()) else {
             return Err(format!("{} changed under the engine while it started. Look at the board and dispatch again.", lead.key).into());

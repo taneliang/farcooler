@@ -13,6 +13,13 @@ impl Session {
         self.engine_command(workspace, &Action::Get).await
     }
 
+    /// The state to send a command from again, after `tries` were refused as stale: the first may come from an earlier
+    /// read, and the rest never do. `None` if the runner has no new read to give yet.
+    pub(super) async fn engine_state_for(&self, workspace: Uuid, tries: u32) -> Result<Option<serde_json::Value>, SessionError> {
+        if tries == 0 { return self.engine_state(workspace).await.map(Some); }
+        crate::plan_json::read_anew(async || self.engine_state(workspace).await).await
+    }
+
     pub(super) async fn engine_command(&self, workspace: Uuid, action: &Action) -> Result<serde_json::Value, SessionError> {
         self.workflow_wire(workspace, serde_json::to_string(action).map_err(|e| protocol(&e.to_string()))?).await
     }
@@ -25,8 +32,10 @@ impl Session {
         // read and the write, so a stale answer is read again, and sent only if this row hasn't changed.
         let mut tries = 0;
         loop {
+            let Some(raw) = self.engine_state_for(workspace, tries).await? else {
+                return Ok(Outcome::no(crate::plan_json::STILL_READING, None));
+            };
             tries += 1;
-            let raw = self.engine_state(workspace).await?;
             let Some(command) = page::command(workspace, &raw, &selection)? else {
                 return Ok(Outcome::no(page::CHANGED, None));
             };
@@ -36,3 +45,7 @@ impl Session {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;
