@@ -208,8 +208,8 @@ impl Exec {
         }
         // Leaves out Far Cooler's own untracked hooks files, unless one holds more than our registrations.
         let (status, hidden) = crate::change_set::working_tree_and_hidden(path).await.map_err(unread)?;
-        let socket = self.host.as_ref().and_then(|host| host.dir.parent()).map(crate::hook_ingress::HookIngress::socket_path);
-        if status.is_dirty() || socket.is_some_and(|socket| crate::service::holds_an_unseen_hook_file(path, &hidden, &socket)) {
+        let runtime = self.host.as_ref().and_then(|host| host.dir.parent());
+        if status.is_dirty() || runtime.is_some_and(|dir| crate::service::holds_an_unseen_hook_file(path, &hidden, dir)) {
             return Err("it has changes that aren't committed".into());
         }
         if has_submodules(path).await? { return Err("it has submodules, which can hold commits nothing else does".into()); }

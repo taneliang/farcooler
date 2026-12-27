@@ -80,7 +80,8 @@
    "reconcile",
    "repo_grep",
    "stack",
-   "worktree_files"
+   "worktree_files",
+   "worktree_removal"
   ],
   "access": [
    "access_migration",

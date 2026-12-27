@@ -1452,10 +1452,10 @@ async fn holds_an_unseen_skill_file(worktree: &Path) -> bool {
 ///
 /// `hidden` is what `change_set::working_tree_and_hidden` took out of the
 /// same `git status` that `removal_needs_confirmation` reads dirtiness from:
-/// one git process and one snapshot for both. `socket` is this runner's hook
-/// socket, the mark every entry of ours carries.
-pub(crate) fn holds_an_unseen_hook_file(worktree: &Path, hidden: &[crate::change_set::FileChange], socket: &Path) -> bool {
-    use crate::hook_install::holds_only_ours;
+/// one git process and one snapshot for both. `runtime_dir` is this runner's,
+/// whose hook socket is the mark every entry of ours carries.
+pub(crate) fn holds_an_unseen_hook_file(worktree: &Path, hidden: &[crate::change_set::FileChange], runtime_dir: &Path) -> bool {
+    use crate::hook_install::holds_only_runners;
     for file in hidden {
         let relative = file.path.as_str();
         // Through a link, the file lives somewhere removal doesn't reach.
@@ -1463,7 +1463,7 @@ pub(crate) fn holds_an_unseen_hook_file(worktree: &Path, hidden: &[crate::change
             continue;
         }
         match std::fs::read(worktree.join(relative)) {
-            Ok(bytes) if holds_only_ours(&String::from_utf8_lossy(&bytes), socket) => {}
+            Ok(bytes) if holds_only_runners(&String::from_utf8_lossy(&bytes), runtime_dir) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             _ => return true,
         }
@@ -3181,7 +3181,7 @@ impl Service {
         };
         // What `git::is_dirty` subtracts: an untracked hooks file holding
         // anything besides our registrations.
-        if holds_an_unseen_hook_file(worktree, &hidden, &hook_ingress::HookIngress::socket_path(&self.root)) {
+        if holds_an_unseen_hook_file(worktree, &hidden, &self.root) {
             return Ok(true);
         }
         // `git::is_dirty`'s answer, from the same snapshot.
