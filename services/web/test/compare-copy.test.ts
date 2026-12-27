@@ -25,13 +25,32 @@ describe('compareWords', () => {
 })
 
 describe('retiredNotice', () => {
-  it('names the other device as the one with the old key, for one runner and for several', () => {
-    expect(retiredNotice(['studio'], 'device')).toBe('studio wasn’t added: the other device has an old host key for it. Select Add a New Runner and run the command on studio.')
-    expect(retiredNotice(['studio', 'carson'], 'device')).toBe('studio and carson weren’t added: the other device has old host keys for them. Select Add a New Runner and run the command on each.')
-    expect(retiredNotice(['studio', 'carson', 'a-much-longer-runner-name.local'], 'device')).toContain('studio, carson, and a-much-longer-runner-name.local weren’t added')
+  const listed = (name: string) => ({ name, listed: true })
+  const unlisted = (name: string) => ({ name, listed: false })
+  const said = 'studio wasn’t added: the other device has an old host key for it.'
+
+  it('sends a runner the account lists to its Set Up, not to Add a New Runner', () => {
+    expect(retiredNotice([listed('studio')], 'device')).toBe(`${said} Select Set Up beside studio and run its command there.`)
+    const several = retiredNotice([listed('studio'), listed('carson')], 'device')
+    expect(several).toBe('studio and carson weren’t added: the other device has old host keys for them. Select Set Up beside studio and carson, one at a time, and run each command on its runner.')
+  })
+
+  it('sends a runner the account doesn’t list to Add a New Runner', () => {
+    expect(retiredNotice([unlisted('studio')], 'device')).toBe(`${said} Select Add a New Runner and run the command on studio.`)
+    expect(retiredNotice([unlisted('studio'), unlisted('carson')], 'device')).toContain('Select Add a New Runner and run the command on each.')
+  })
+
+  it('gives each of a listed and an unlisted runner its own way in', () => {
+    expect(retiredNotice([listed('studio'), unlisted('carson'), unlisted('a-much-longer-runner-name.local')], 'device')).toBe(
+      'studio, carson, and a-much-longer-runner-name.local weren’t added: the other device has old host keys for them. Select Set Up beside studio and run its command there. Select Add a New Runner and run the command on carson and a-much-longer-runner-name.local.',
+    )
+  })
+
+  it('names no control when the account’s list couldn’t be read', () => {
+    expect(retiredNotice([{ name: 'studio', listed: null }], 'device')).toBe(`${said} Set it up in this browser with a command run on it.`)
   })
 
   it('doesn’t speak of another device for a pasted reply', () => {
-    expect(retiredNotice(['studio'], 'cli')).toContain('the reply you pasted has an old host key for it')
+    expect(retiredNotice([listed('studio')], 'cli')).toContain('the reply you pasted has an old host key for it')
   })
 })

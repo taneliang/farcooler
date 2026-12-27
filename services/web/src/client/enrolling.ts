@@ -124,7 +124,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
   }
 
   /// The account's runners this browser doesn't open, or null when unreadable.
-  function listUnenrolled(session: S) {
+  function listUnenrolled(session: Pick<S, 'device'>) {
     return unenrolledRunners({ call: relayRaw, unenrolled: unenrolledIn }, session.device.account, session.device.runners ?? [])
   }
 
@@ -577,8 +577,25 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     const { left, ...kept } = taking(device, granted, mergeRunners, vouched.now, vouched.own)
     Object.assign(device, kept)
     const gone = left.filter(r => !kept.runners.some(held => held.id === r.id && !refused(kept.retired, held.host_key, kept.pinnedAt[pinKey(held.id, held.host_key)] ?? 0)))
+    const mine = ++leftOut
     if (!gone.length) return shell.notices.clear('retired')
-    shell.notices.say('retired', { title: retiredNotice(gone.map(r => r.label), vouched.from), sticky: true })
+    void sayLeftOut(device, gone, vouched.from, mine)
+  }
+
+  /// Which reply's left-out runners are being said.
+  let leftOut = 0
+
+  /// Say which runners were left out, and the way to each, which depends on
+  /// whether the account lists it.
+  async function sayLeftOut(device: Device, gone: Granted[], from: ReplyFrom, mine: number): Promise<void> {
+    const listed = await listUnenrolled({ device }).catch(() => null)
+    const runners = await Promise.all(gone.map(async r => {
+      if (!listed) return { name: r.label, listed: null }
+      const found = await Promise.all(listed.map(runner => isTarget(r, targetOf(runner))))
+      return { name: r.label, listed: found.includes(true) }
+    }))
+    if (mine !== leftOut) return
+    shell.notices.say('retired', { title: retiredNotice(runners, from), sticky: true })
   }
 
   /// What the passkey will be asked to vouch for once `runners` are kept, and

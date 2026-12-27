@@ -227,13 +227,31 @@ export function compareWords(grantedBy: string | null, from: ReplyFrom = 'device
   }
 }
 
-/// Said when a reply's runners `names` weren't added, their host keys retired
-/// (retired.ts, ov-2156), and this browser holds no newer key for them.
-export function retiredNotice(names: string[], from: ReplyFrom): string {
-  const one = names.length === 1
-  const list = new Intl.ListFormat('en').format(names)
+/// A runner a reply granted and the browser left out. `listed` is whether the
+/// account lists it, so the screen offers its Set Up; null when the list
+/// couldn't be read.
+export interface LeftOut {
+  name: string
+  listed: boolean | null
+}
+
+/// Said when a reply's `runners` weren't added, their host keys retired
+/// (retired.ts, ov-2156), and this browser holds no newer key for them. A
+/// runner the account lists is opened with its Set Up: Add a New Runner is
+/// only for one it doesn't.
+export function retiredNotice(runners: LeftOut[], from: ReplyFrom): string {
+  const one = runners.length === 1
+  const and = new Intl.ListFormat('en')
   const source = from === 'cli' ? 'the reply you pasted has' : 'the other device has'
-  return `${list} ${one ? 'wasn’t' : 'weren’t'} added: ${source} ${one ? 'an old host key for it' : 'old host keys for them'}. Select Add a New Runner and run the command on ${one ? list : 'each'}.` // platform copy: a host key this browser saw replaced (ov-2156)
+  const listed = runners.filter(r => r.listed === true).map(r => r.name)
+  const unlisted = runners.filter(r => r.listed === false).map(r => r.name)
+  const next: string[] = []
+  if (listed.length === 1) next.push(`Select Set Up beside ${listed[0]} and run its command there.`) // platform copy: a host key this browser saw replaced (ov-2156)
+  else if (listed.length) next.push(`Select Set Up beside ${and.format(listed)}, one at a time, and run each command on its runner.`) // platform copy: a host key this browser saw replaced (ov-2156)
+  if (unlisted.length) next.push(`Select Add a New Runner and run the command on ${unlisted.length > 1 && unlisted.length === runners.length ? 'each' : and.format(unlisted)}.`) // platform copy: a host key this browser saw replaced (ov-2156)
+  // The list couldn't be read, so no control can be named.
+  if (!next.length) next.push(`Set ${one ? 'it' : 'each'} up in this browser with a command run on ${one ? 'it' : 'that runner'}.`) // platform copy: a host key this browser saw replaced (ov-2156)
+  return `${and.format(runners.map(r => r.name))} ${one ? 'wasn’t' : 'weren’t'} added: ${source} ${one ? 'an old host key for it' : 'old host keys for them'}. ${next.join(' ')}`
 }
 
 /// Who the reply being compared came from.
