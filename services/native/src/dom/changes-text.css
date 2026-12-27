@@ -27,7 +27,7 @@
 .g-changes[data-grows] .review-preview { white-space: pre; overflow: auto; overflow-wrap: normal; font-size: calc(13px * var(--grow-code)); line-height: var(--lh-prose); }
 /* One column, as wide as the longest line, so every line's color reaches its end. What isn't a line stays in sight,
    as wide as the diff's box. */
-.g-changes[data-grows] .review-diff { display: grid; grid-template-columns: minmax(100%, max-content); overflow-x: auto; container-type: inline-size; }
+.g-changes[data-grows] .review-diff { display: grid; grid-template-columns: minmax(max-content, 1fr); overflow-x: auto; container-type: inline-size; }
 .g-changes[data-grows] .review-diff > :not(.review-line) { position: sticky; left: 0; min-width: 0; width: 100cqw; }
 .g-changes[data-grows] .review-diff > .review-note { width: calc(100cqw - 2 * var(--sp-3)); left: var(--sp-3); }
 .g-changes[data-grows] .review-diff > button { width: auto; max-width: calc(100cqw - 2 * var(--sp-2)); justify-self: start; left: var(--sp-2); }
