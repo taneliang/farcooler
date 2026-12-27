@@ -61,7 +61,10 @@ button.danger { color: var(--danger-text); }
 .account-section > p { margin: 0 0 var(--sp-2); }
 .account-sheet li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
 /* The runner the connect email's link named (ov-1611). */
-.account-section li.account-marked { outline: var(--focus-w) solid var(--accent); outline-offset: var(--focus-offset); }
+/* A fill, not an outline: that is keyboard focus's, and the Rename field's would merge with it. */
+.account-section li.account-marked { margin-inline: calc(-1 * var(--sp-3)); padding-inline: var(--sp-3); border-radius: var(--r-lg); background: var(--bg-selected); }
+/* The fill's edges stand in for the hairlines above and below it. */
+.account-section li.account-marked, .account-section li.account-marked + li { border-top-color: transparent; }
 .account-row-words { flex: 1 1 var(--column-label); min-width: 0; display: flex; flex-direction: column; gap: var(--sp-0); }
 .account-row-words strong { font-weight: var(--w-strong); overflow-wrap: anywhere; }
 .account-row-words span { color: var(--text-muted); font-size: var(--fs-body); overflow-wrap: anywhere; }
