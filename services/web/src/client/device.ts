@@ -21,6 +21,7 @@
 
 import { type Assertion, type PinFloor, raised, verifyAssertion } from './pins'
 import { type Ask, asking } from './passkey-ask'
+import type { Retired } from './retired'
 import { lastRefusal, noting } from './passkey-errors'
 import type { KeyStore, SessionKey } from './session-key'
 import { alsoAllowed, answeredBy, same, setAlsoAllowed, SwitchedPasskey } from './other-passkeys'
@@ -76,6 +77,8 @@ export interface Device {
   /// newest pin for a runner wins on another browser (ov-1597). Absent for
   /// pins kept before then.
   pinnedAt?: Record<string, number>
+  /// Host keys its runners were moved off (retired.ts, ov-2156).
+  retired?: Retired
 }
 
 const DB = 'farcooler'

@@ -11,7 +11,8 @@ import type { Asked, Device, Granted, Signed } from '../src/client/device'
 import { type AppList, passkeyOrigins } from '../src/client/passkey-origins'
 import { admits, checkRecord, type Expect, PIN_VERSION, type PinRecord, pinKey, preparePins, provenKey, raised, rawSignature, savePins, verifyAssertion, vouchedRunners } from '../src/client/pins'
 import { claimOf, RestoringLogin } from '../src/client/restore-login'
-import { b64url, deriveKeys, restore, type RestoreDeps, sealCopy, type Vault } from '../src/client/vault'
+import { RETIRED_MAX, taking, together } from '../src/client/retired'
+import { b64url, copyOf, deriveKeys, openCopy, restore, type RestoreDeps, sealCopy, syncCopy, type Vault } from '../src/client/vault'
 import { sha, type SoftPasskey, softPasskey as softPasskeyFor, utf8 } from './soft-passkey'
 
 const RP = 'app.canary.farcooler.com'
@@ -479,5 +480,155 @@ describe('a login that restores', () => {
     expect(claimOf(records, ACCOUNT, 'elsewhere')).toBeNull()
     expect(claimOf(records, 'user_ELSE', null)).toBeNull()
     expect(claimOf([{ ...records[0], statement: 'not json' }], ACCOUNT, null)).toBeNull()
+  })
+})
+
+// ov-2156 (reports/ov-1953 W-3): Sign Out clears the floor, so the rotation is
+// recorded in what the passkey signs and in the sealed copy.
+describe('a retired host key', () => {
+  const NEW = 'SHA256:rotatedhostkey'
+  const ROTATED: Granted = { ...STUDIO, host_key: NEW }
+  const PRF = new Uint8Array(32).fill(5)
+  const merge = (known: Granted[], added: Granted[]) => [...known.filter(k => !added.some(a => a.id === k.id)), ...added]
+
+  /// A browser that held the old key and then took the new one.
+  const rotated = (passkey: SoftPasskey, runners = [STUDIO, BUILD]): Device => {
+    const before = deviceWith(passkey, runners, { [pinKey('r1', STUDIO.host_key)]: 100, [pinKey('r2', BUILD.host_key)]: 100 })
+    const { left, ...kept } = taking(before, [ROTATED], merge, 900, true)
+    expect(left).toEqual([])
+    return { ...before, ...kept }
+  }
+  const sign = async (passkey: SoftPasskey, device: Device) => {
+    const prepared = (await preparePins(device, RP, 1000))!
+    return recordOf(prepared.text, await passkey.sign(prepared.challenge), b64url(passkey.id))
+  }
+  const sealedFor = async (passkey: SoftPasskey, device: Device): Promise<Vault> => ({
+    credential: b64url(passkey.id),
+    uv: false,
+    sealed: await sealCopy((await deriveKeys(PRF)).vaultKey, ACCOUNT, passkey.id, copyOf(device)),
+  })
+  /// Sign Out, then sign in: no device and no floor, only what the relay hands back.
+  const signIn = async (passkey: SoftPasskey, vaults: Vault[], pins: PinRecord[], prf: Uint8Array | null) => {
+    const done = await restore({ ask: askedOf(passkey, prf) }, ACCOUNT, HANDLE, vaults, pins, RP, {})
+    if (!done.ok) throw new Error(done.word)
+    return done.device
+  }
+  const keysOf = (device: Device) => device.runners!.map(r => r.host_key)
+
+  it('goes into the signed statement and the sealed copy when a runner’s key changes', async () => {
+    const passkey = await softPasskey()
+    const device = rotated(passkey)
+    expect(device.retired).toEqual({ [STUDIO.host_key]: 900 })
+    expect((await preparePins(device, RP, 1000))!.statement.retired).toEqual({ [STUDIO.host_key]: 900 })
+    expect(copyOf(device).retired).toEqual({ [STUDIO.host_key]: 900 })
+  })
+
+  it('is refused after Sign Out from the old statement, though the newer one no longer names the runner', async () => {
+    const passkey = await softPasskey()
+    const old = await vouched(passkey, [STUDIO, BUILD])
+    // The runner can't be dialed now, so only the retirement speaks for it.
+    const device = rotated(passkey)
+    const newer = await sign(passkey, { ...device, runners: [{ ...ROTATED, why: 'pending' }, BUILD] })
+    expect(keysOf(await signIn(passkey, [], [old, newer], null))).toEqual([BUILD.host_key])
+    expect(keysOf(await signIn(passkey, [], [newer, old], null))).toEqual([BUILD.host_key])
+    // Nothing else tells this browser: without the newer statement it can't know.
+    expect(keysOf(await signIn(passkey, [], [old], null))).toEqual([STUDIO.host_key, BUILD.host_key])
+  })
+
+  it('is refused after Sign Out from an old sealed copy and the old statement', async () => {
+    const passkey = await softPasskey()
+    const oldCopy = await sealedFor(passkey, deviceWith(passkey, [STUDIO, BUILD]))
+    const old = await vouched(passkey, [STUDIO], { [pinKey('r1', STUDIO.host_key)]: 100 })
+    const newer = await sign(passkey, rotated(passkey))
+    const got = await signIn(passkey, [oldCopy], [old, newer], PRF)
+    expect(got.runners!.map(r => [r.id, r.host_key])).toEqual([['r2', BUILD.host_key], ['r1', NEW]])
+    expect(got.retired).toEqual({ [STUDIO.host_key]: 900 })
+    // The next statement this browser signs carries it on.
+    expect((await preparePins(got, RP, 2000))!.statement.retired).toEqual({ [STUDIO.host_key]: 900 })
+  })
+
+  it('is refused from the old statement by the sealed copy alone', async () => {
+    const passkey = await softPasskey()
+    const copy = await sealedFor(passkey, rotated(passkey, [STUDIO]))
+    const old = await vouched(passkey, [STUDIO], { [pinKey('r1', STUDIO.host_key)]: 100 })
+    expect(keysOf(await signIn(passkey, [copy], [old], PRF))).toEqual([NEW])
+  })
+
+  it('comes back only from the runner’s own join, and that survives Sign Out', async () => {
+    const passkey = await softPasskey()
+    const device = rotated(passkey)
+    // Another device still holding the old key: not taken.
+    const stale = taking(device, [STUDIO], merge, 2000, false)
+    expect(stale.left).toEqual([STUDIO])
+    expect(stale.runners.find(r => r.id === 'r1')!.host_key).toBe(NEW)
+    // The runner itself shows that key again, its code matched.
+    const own = taking(device, [STUDIO], merge, 2000, true)
+    expect(own.left).toEqual([])
+    const back: Device = { ...device, ...own }
+    expect(back.retired).toEqual({ [STUDIO.host_key]: 900, [NEW]: 2000 })
+    const statement = await sign(passkey, back)
+    expect(keysOf(await signIn(passkey, [], [statement], null)).sort()).toEqual([BUILD.host_key, STUDIO.host_key])
+    expect(keysOf(await signIn(passkey, [await sealedFor(passkey, back)], [], PRF)).sort()).toEqual([BUILD.host_key, STUDIO.host_key])
+  })
+
+  it('has its older statement replaced at the relay, and a statement that retires is not', async () => {
+    const passkey = await softPasskey()
+    const device = rotated(passkey)
+    const old = await vouched(passkey, [STUDIO, BUILD])
+    const saved = async (next: Device, kept: PinRecord[]) => {
+      let replaces: string[] = []
+      const prepared = (await preparePins(next, RP, 2000))!
+      await savePins(async (route, body) => {
+        if (route === 'web/pins') return { status: 200, body: { pins: kept } }
+        replaces = (body as { replaces: string[] }).replaces
+        return { status: 200, body: {} }
+      }, next, RP, prepared, await passkey.sign(prepared.challenge))
+      return replaces
+    }
+    expect(await saved(device, [old])).toEqual([old.id])
+    // A browser that never heard of the rotation leaves the record of it be.
+    expect(await saved(deviceWith(passkey, [ROTATED, BUILD], { [pinKey('r1', NEW)]: 5000, [pinKey('r2', BUILD.host_key)]: 5000 }), [await sign(passkey, device)])).toEqual([])
+  })
+
+  it('leaves this browser’s device at a sync with a copy that retired it', async () => {
+    const passkey = await softPasskey()
+    const { vaultKey } = await deriveKeys(PRF)
+    let kept = await sealedFor(passkey, rotated(passkey))
+    const stale = deviceWith(passkey, [STUDIO, BUILD])
+    const call = async (route: string, body: unknown) => {
+      if (route === 'web/vault') return { status: 200, body: { vaults: [kept] } }
+      kept = { ...kept, sealed: (body as { sealed: string }).sealed }
+      return { status: 200, body: {} }
+    }
+    expect(await syncCopy(call, vaultKey, stale, false)).toBe('saved')
+    expect(stale.runners!.map(r => [r.id, r.host_key]).sort()).toEqual([['r1', NEW], ['r2', BUILD.host_key]])
+    expect(stale.retired).toEqual({ [STUDIO.host_key]: 900 })
+    expect((await openCopy(vaultKey, ACCOUNT, passkey.id, kept.sealed))!.retired).toEqual({ [STUDIO.host_key]: 900 })
+  })
+
+  it('keeps a runner another browser took back, though this one’s time for that key is older', async () => {
+    const passkey = await softPasskey()
+    const { vaultKey } = await deriveKeys(PRF)
+    const device = rotated(passkey)
+    const back: Device = { ...device, ...taking(device, [STUDIO], merge, 2000, true) }
+    let kept = await sealedFor(passkey, back)
+    // Holds the key from the first time, and knows it was replaced.
+    const here: Device = { ...deviceWith(passkey, [STUDIO, BUILD], { [pinKey('r1', STUDIO.host_key)]: 100 }), retired: { [STUDIO.host_key]: 900 } }
+    const call = async (route: string, body: unknown) => {
+      if (route === 'web/vault') return { status: 200, body: { vaults: [kept] } }
+      kept = { ...kept, sealed: (body as { sealed: string }).sealed }
+      return { status: 200, body: {} }
+    }
+    expect(await syncCopy(call, vaultKey, here, false)).toBe('saved')
+    expect(here.runners!.map(r => [r.id, r.host_key]).sort()).toEqual([['r1', STUDIO.host_key], ['r2', BUILD.host_key]])
+    expect(here.pinnedAt![pinKey('r1', STUDIO.host_key)]).toBe(2000)
+  })
+
+  it('keeps only the newest, so a statement stays within the relay’s size', () => {
+    const many = Object.fromEntries(Array.from({ length: RETIRED_MAX + 3 }, (_, i) => [`SHA256:k${i}`, i]))
+    const kept = together(many, { 'SHA256:k0': 9000 })!
+    expect(Object.keys(kept)).toHaveLength(RETIRED_MAX)
+    expect(kept['SHA256:k0']).toBe(9000)
+    expect(kept['SHA256:k1']).toBeUndefined()
   })
 })

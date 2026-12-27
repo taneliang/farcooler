@@ -13,12 +13,12 @@ import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type Repl
 import { type Device, type Granted, saveDevice } from './device'
 import { anyHeardToday, clearDoor, type Door, isTarget, loadDoor, saveDoor, type Target } from './doors'
 import { approvalSession, askForKey, type Asking, keepKey, letInBy, type Vouch } from './join-session'
-import { pinKey } from './pins'
 import { drawCode } from './qr'
+import { taking } from './retired'
 import { say } from './say'
 import { comparisonButtons, type Opened, waitForReply } from './sealed'
 import type { SessionKeys } from './session-key'
-import type { ShellScreen } from './shell/store'
+import { shell, type ShellScreen } from './shell/store'
 
 export interface EnrollingSession {
   device: Device
@@ -51,9 +51,11 @@ export interface EnrollingPage<S extends EnrollingSession> {
 }
 
 /// The passkey's pin statement for a reply about to be kept (`vouch`), and the
-/// pin times keeping it sets, the same the statement carries.
+/// time and source keeping it uses, so the device holds what the statement says.
 interface Vouched {
-  pinnedAt: Record<string, number>
+  now: number
+  /// The runner's own join: it may present a retired key again (retired.ts).
+  own: boolean
   sign: () => Promise<Vouch | null>
   /// The session key asked for with it, once made.
   asking: Promise<Asking | null>
@@ -524,7 +526,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       }
       if (answer?.status === 200) waiting = { ceremony, asking }
     }
-    const added = opened.runners.find(r => r.why === '')
+    const added = taking(session.device, opened.runners, mergeRunners, vouched.now, vouched.own).runners.find(a => a.why === '' && opened.runners.some(r => r.id === a.id && r.host_key === a.host_key))
     justAdded = added?.id ?? null
     if (waiting && added) connecting(added.label)
     await finishTaken(session, { granted_by: opened.granted_by, runners: opened.runners }, signing, vouched, waiting)
@@ -549,8 +551,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       confirmJoin(session, taken.granted_by, taken.runners, vouched)
       return
     }
-    device.pinnedAt = { ...device.pinnedAt, ...vouched.pinnedAt }
-    device.runners = mergeRunners(device.runners ?? [], taken.runners)
+    keepGranted(device, taken.runners, vouched)
     await saveDevice(device)
     await keepCopy(session)
     // One passkey prompt at a time: signing in may ask for the next.
@@ -568,28 +569,33 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     return mergeRunners(session.device.runners ?? [], runners).some(r => r.why === '')
   }
 
-  /// The pin times `device` keeps once `runners` are kept: a host key it
-  /// didn't hold for a runner is pinned `now`, one it did keeps its time.
-  function pinTimes(device: Device, runners: Granted[], now: number): Record<string, number> {
-    const times = { ...device.pinnedAt }
-    for (const r of runners) times[pinKey(r.id, r.host_key)] ??= now
-    return times
+  /// Merge a confirmed reply's runners into `device`. One whose key this
+  /// browser saw replaced is left out, and said (retired.ts, ov-2156).
+  function keepGranted(device: Device, granted: Granted[], vouched: Vouched): void {
+    const { left, ...kept } = taking(device, granted, mergeRunners, vouched.now, vouched.own)
+    Object.assign(device, kept)
+    if (!left.length) return shell.notices.clear('retired')
+    const names = left.map(r => r.label).join(', ')
+    shell.notices.say('retired', { title: `${names} wasn’t added: that device has a host key the runner replaced. Select Add a New Runner and run the command on ${names}.`, sticky: true }) // platform copy: a host key this browser saw replaced (ov-2156)
   }
 
   /// What the passkey will be asked to vouch for once `runners` are kept, and
-  /// the pin times keeping them sets.
+  /// when and from whom keeping them is.
   ///
   /// A runner that ran the command itself (`from`) can enroll this browser's
   /// session key with that touch (join-session.ts). Nothing else hands it to a
   /// runner, so after another device's approval signing in asks for its own.
   function vouchFor(session: S, { runners, granted_by }: Pick<Opened, 'runners' | 'granted_by'>, from: ReplyFrom): Vouched {
     const { device } = session
-    const pinnedAt = pinTimes(device, runners, Date.now())
+    const now = Date.now()
+    // An answer to a copied code may be another device's (compare).
+    const own = from === 'runner' && !copied && !granted_by
     const added = runners.find(r => r.why === '')
     const asking = from === 'runner' && !granted_by && added && device.offer
       ? askForKey(session.keys, (JSON.parse(device.offer) as { ceremony: string }).ceremony, added).catch(() => null)
       : Promise.resolve(null)
-    return { pinnedAt, asking, sign: vouch(session, { ...device, pinnedAt, runners: mergeRunners(device.runners ?? [], runners) }, asking) }
+    const { left: _, ...draft } = taking(device, runners, mergeRunners, now, own)
+    return { now, own, asking, sign: vouch(session, { ...device, ...draft }, asking) }
   }
 
   function mergeRunners(known: Granted[], added: Granted[]): Granted[] {
@@ -614,8 +620,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     show('join')
     $<HTMLButtonElement>('join-yes').onclick = async () => {
       const signing = vouched.sign()
-      session.device.pinnedAt = { ...session.device.pinnedAt, ...vouched.pinnedAt }
-      session.device.runners = mergeRunners(session.device.runners ?? [], runners)
+      keepGranted(session.device, runners, vouched)
       await saveDevice(session.device)
       await keepCopy(session)
       await signing

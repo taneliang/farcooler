@@ -54,8 +54,8 @@ async function owned(platform) {
   device.signBytes = (alias, data) => { asked.push(['session', alias]); return signBytes(alias, data) }
   const passkey = await makePasskey(device, { rpId: RP, userId: await userHandle(ACCOUNT.id), name: 'owner', challenge: random(32) })
   /// The statement a browser had this passkey sign for `hostKey`, as the relay keeps it.
-  const vouch = async (hostKey, at, runner = {}) => {
-    const prepared = await preparePins({ account: ACCOUNT.id, passkey, runners: [{ id: 'r1', label: 'studio', user: USER, host_key: hostKey, token: '', why: '', ...runner }], pinnedAt: { [pinKey(runner.id ?? 'r1', hostKey)]: at } }, RP, at)
+  const vouch = async (hostKey, at, runner = {}, retired) => {
+    const prepared = await preparePins({ account: ACCOUNT.id, passkey, runners: [{ id: 'r1', label: 'studio', user: USER, host_key: hostKey, token: '', why: '', ...runner }], pinnedAt: { [pinKey(runner.id ?? 'r1', hostKey)]: at }, retired }, RP, at)
     const signed = await passkeyAssert({ ...device, passkeyGet }, RP, passkey.id)(prepared.challenge)
     return { id: `s${at}`, credential: toB64url(passkey.id), statement: prepared.text, authenticatorData: toB64url(signed.authenticatorData), clientDataJSON: toB64url(signed.clientDataJSON), signature: toB64url(signed.signature) }
   }
@@ -324,6 +324,23 @@ test('C-2: a pin the passkey didn\'t sign is refused, and an older one can\'t co
   await after.usePasskey()
   assert.equal(after.runner('r1'), null, 'left out, not trusted')
   assert.ok(store.get('fc.pin-floor').includes(NEW))
+})
+
+test('ov-2156: a retired host key stays retired on a phone that never held it, and leaves one that did', async () => {
+  const NEW = `SHA256:${'n'.repeat(43)}`
+  // Signed by the browser that changed r1's key: r2 alone is pinned in it, and r1's old key is named.
+  const rotation = vouch => vouch(NEW, 2000, { id: 'r2', label: 'build-box' }, { [HOST_KEY]: 2000 })
+  const fresh = await setup({ pins: async ({ vouch }) => [await rotation(vouch), await vouch(HOST_KEY, 1000)] })
+  assert.deepEqual(fresh.phone.runners.map(r => r.id), ['r2'])
+  const { vouch, relayPins, phone, newPhone } = await setup()
+  relayPins.unshift(await rotation(vouch))
+  await phone.refresh()
+  assert.deepEqual(phone.runners.map(r => r.id), ['r2'])
+  // The relay withholds the rotation: the phone remembers it, through starting again too.
+  relayPins.splice(0, relayPins.length, await vouch(HOST_KEY, 1000))
+  await phone.refresh()
+  await newPhone().refresh()
+  assert.deepEqual(newPhone().runners.map(r => r.id), ['r2'])
 })
 
 test('another account\'s passkey, no saved statement and an unreachable relay each have their word', async () => {

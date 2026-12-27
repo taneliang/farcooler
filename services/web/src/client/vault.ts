@@ -26,9 +26,13 @@
 /// back after a wipe, or on another browser with the same synced passkey,
 /// from the statements its passkey signed (pins.ts, ov-1597): `restore`
 /// takes either.
+///
+/// Both name the host keys runners were moved off (retired.ts, ov-2156), so an
+/// older one beside them brings none of those back.
 
 import type { Asked, Device, Granted } from './device'
 import { admits, type PinFloor, type PinRecord, pinKey, provenKey, vouchedRunners } from './pins'
+import { isRetired, latest, refused, type Retired, together } from './retired'
 
 /// What the passkey's PRF is asked to evaluate. The browser hashes it with its
 /// own WebAuthn prefix before the authenticator sees it.
@@ -83,10 +87,26 @@ export interface Copy {
   spki: string
   registered: boolean
   runners: Granted[]
+  /// Host keys runners were moved off (retired.ts).
+  retired?: Retired
+  /// When each runner holding one of those again took it back, by `pinKey`.
+  pinnedAt?: Record<string, number>
 }
 
 export function copyOf(device: Device): Copy {
-  return { v: 1, spki: b64url(device.passkey?.spki ?? new Uint8Array()), registered: !!device.registered, runners: device.runners ?? [] }
+  const runners = device.runners ?? []
+  const back = runners.flatMap(r => {
+    const key = pinKey(r.id, r.host_key)
+    return device.retired && Object.hasOwn(device.retired, r.host_key) && device.pinnedAt?.[key] ? [[key, device.pinnedAt[key]] as const] : []
+  })
+  return {
+    v: 1,
+    spki: b64url(device.passkey?.spki ?? new Uint8Array()),
+    registered: !!device.registered,
+    runners,
+    ...(device.retired && { retired: device.retired }),
+    ...(back.length && { pinnedAt: Object.fromEntries(back) }),
+  }
 }
 
 /// Binds a copy to its account and passkey: the relay can't hand one account's
@@ -128,6 +148,8 @@ function isCopy(copy: Copy): boolean {
     copy?.v === 1 &&
     text(copy.spki) &&
     typeof copy.registered === 'boolean' &&
+    (copy.retired === undefined || isRetired(copy.retired)) &&
+    (copy.pinnedAt === undefined || isRetired(copy.pinnedAt)) &&
     Array.isArray(copy.runners) &&
     copy.runners.every(r => r && text(r.id) && text(r.label) && text(r.user) && text(r.host_key) && text(r.token) && text(r.why))
   )
@@ -195,6 +217,9 @@ export async function syncCopy(call: VaultCall, key: CryptoKey, device: Device, 
     // A copy with another public key cannot describe this device.
     if (copy && copy.spki !== copyOf(snapshot).spki) return 'refused'
     const merged = copyOf(snapshot)
+    const retired = together(snapshot.retired, copy?.retired)
+    const times: Record<string, number> = Object.fromEntries(latest(copy?.pinnedAt, snapshot.pinnedAt))
+    const gone = (r: Granted) => refused(retired, r.host_key, times[pinKey(r.id, r.host_key)] ?? 0)
     const hashes = await runnerHashes(merged.runners)
     let missingRunner = false
     if (copy) {
@@ -207,9 +232,11 @@ export async function syncCopy(call: VaultCall, key: CryptoKey, device: Device, 
           const differs = (await runnerHashes([remote]))[remote.id] !== hashes[here.id]
           // Without a baseline, differing grants cannot be ordered safely.
           // Refuse the save rather than roll back another browser's host pin.
-          if (changed && differs && !snapshot.vaultRunnerHashes?.[here.id]) return 'refused'
+          // A retired key loses to the other side, whichever changed.
+          const retiredSide = gone(here) || gone(remote)
+          if (changed && differs && !retiredSide && !snapshot.vaultRunnerHashes?.[here.id]) return 'refused'
           const locallyChanged = changed && snapshot.vaultRunnerHashes?.[here.id] !== hashes[here.id]
-          merged.runners.push(locallyChanged ? here : remote)
+          merged.runners.push(retiredSide ? (gone(here) ? remote : here) : locallyChanged ? here : remote)
           local.delete(remote.id)
         }
       }
@@ -217,15 +244,28 @@ export async function syncCopy(call: VaultCall, key: CryptoKey, device: Device, 
       merged.runners.push(...local.values())
       merged.registered ||= copy.registered
     }
+    if (retired) merged.retired = retired
+    merged.runners = merged.runners.filter(r => !gone(r))
+    const back = Object.entries(times).filter(([key]) => merged.runners.some(r => key === pinKey(r.id, r.host_key) && retired && Object.hasOwn(retired, r.host_key)))
+    if (back.length) merged.pinnedAt = Object.fromEntries(back)
     const remember = async () => {
       // Learn missing runners, but never replace an existing local host pin
-      // merely because another browser changed the shared copy.
-      const original = snapshot.runners ?? []
+      // merely because another browser changed the shared copy, unless that
+      // pin's key is retired.
+      const original = (snapshot.runners ?? []).filter(r => !gone(r))
       const imported = merged.runners.filter(r => !original.some(local => local.id === r.id))
       snapshot.runners = [...original, ...imported]
       snapshot.registered = merged.registered
-      const here = device.runners ?? []
+      // The live device may have taken a key back while the relay answered.
+      const known = latest(times, device.pinnedAt)
+      const here = (device.runners ?? []).filter(r => !refused(retired, r.host_key, known.get(pinKey(r.id, r.host_key)) ?? 0))
       device.runners = [...here, ...imported.filter(r => !here.some(local => local.id === r.id))]
+      if (retired) {
+        snapshot.retired = retired
+        device.retired = together(device.retired, retired)
+        snapshot.pinnedAt = Object.fromEntries(latest(snapshot.pinnedAt, merged.pinnedAt))
+        device.pinnedAt = Object.fromEntries(latest(device.pinnedAt, merged.pinnedAt))
+      }
       device.registered ||= merged.registered
       device.vaulted = await digest(snapshot)
       device.vaultRunnerHashes = await runnerHashes(snapshot.runners)
@@ -345,14 +385,24 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
       // The copy is authenticated by its key, so its public key is the
       // passkey's. A runner the copy lacks, vouched for since (a browser
       // without PRF enrolled it), is added; a pin the copy holds is kept.
-      const vouched = await vouchedRunners(statements, { account, credential, spki: device.passkey!.spki, rpId, floor })
+      const expect = { account, credential, spki: device.passkey!.spki, rpId, retired: copy.retired }
+      const vouched = await vouchedRunners(statements, { ...expect, floor })
+      const times = await vouchedRunners(statements, expect)
+      const retired = together(copy.retired, times?.retired)
+      const at = (r: Granted) => times?.pinnedAt[pinKey(r.id, r.host_key)] ?? copy.pinnedAt?.[pinKey(r.id, r.host_key)] ?? 0
+      // A key a later statement, or the copy, retires is left out of an older
+      // copy (ov-2156), and it stays out after Sign Out, which clears the floor.
+      if (retired) {
+        device.retired = retired
+        device.runners = device.runners!.filter(r => !refused(retired, r.host_key, at(r)))
+        for (const r of device.runners) {
+          if (Object.hasOwn(retired, r.host_key)) device.pinnedAt = { ...device.pinnedAt, [pinKey(r.id, r.host_key)]: at(r) }
+        }
+      }
       // An older copy than this browser has seen (ov-1952): a pin the floor
       // has moved past is left out, unless a statement vouches that key as
       // newer. The runner then costs an enrollment, not a rotated key's trust.
-      if (floor) {
-        const times = await vouchedRunners(statements, { account, credential, spki: device.passkey!.spki, rpId })
-        device.runners = device.runners!.filter(r => admits(floor, r.id, r.host_key, times?.pinnedAt[pinKey(r.id, r.host_key)] ?? 0))
-      }
+      if (floor) device.runners = device.runners!.filter(r => admits(floor, r.id, r.host_key, at(r)))
       for (const runner of vouched?.runners ?? []) {
         if (device.runners!.some(r => r.id === runner.id)) continue
         device.runners!.push(runner)
@@ -375,6 +425,7 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
     passkey: { id: answer.id, spki },
     runners: vouched.runners,
     pinnedAt: vouched.pinnedAt,
+    ...(vouched.retired && { retired: vouched.retired }),
   }
   if (keys) device.prfUv = answer.prf!.uv
   // A copy this passkey couldn't open may be another browser's, sealed under

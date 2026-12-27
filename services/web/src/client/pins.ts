@@ -30,12 +30,17 @@
 /// key. It can't forge or swap a pin. A browser whose site storage is gone
 /// wholesale has no floor to hold the relay to.
 ///
+/// A host key a runner was moved off is named in every statement signed since,
+/// and refused from any of them (retired.ts, ov-2156): Sign Out clears the
+/// floor, not the statements.
+///
 /// Phones still enroll every browser and runner the way they did, and this
 /// adds no way to: a statement only repeats what a compared code already let
 /// this passkey's browser keep.
 
 import type { Device, Granted, Signed } from './device'
 import { passkeyOrigins } from './passkey-origins'
+import { isRetired, pinKey, refused, type Retired, together } from './retired'
 import { b64url, fromB64url } from './vault'
 
 export const PIN_VERSION = 'farcooler-pin-v1'
@@ -63,6 +68,8 @@ export interface PinStatement {
   /// base64url SHA-256 of the session-key request the same touch signs for
   /// (join-session.ts), when there is one. Only the runner reads it.
   session?: string
+  /// Host keys runners were moved off (retired.ts).
+  retired?: Retired
 }
 
 /// One statement as the relay keeps and lists it: the exact text signed, and
@@ -107,8 +114,7 @@ export function raised(floor: PinFloor | undefined, device: Device): PinFloor {
   return out
 }
 
-/// The key `Device.pinnedAt` notes a pin's time under.
-export const pinKey = (id: string, hostKey: string) => `${id} ${hostKey}`
+export { pinKey }
 
 /// The statement for every runner `device` can dial, signed with its passkey,
 /// or null when there is nothing to vouch for. Prepared ahead of the click
@@ -116,7 +122,7 @@ export const pinKey = (id: string, hostKey: string) => `${id} ${hostKey}`
 /// `request` is a session-key request to sign with it (join-session.ts).
 export async function preparePins(device: Device, rpId: string, now: number, request?: string): Promise<Prepared | null> {
   const passkey = device.passkey
-  const runners = (device.runners ?? []).filter(r => r.why === '')
+  const runners = (device.runners ?? []).filter(r => r.why === '' && !refused(device.retired, r.host_key, device.pinnedAt?.[pinKey(r.id, r.host_key)] ?? 0))
   if (!passkey || !runners.length) return null
   const statement: PinStatement = {
     v: PIN_VERSION,
@@ -127,6 +133,7 @@ export async function preparePins(device: Device, rpId: string, now: number, req
     issued: now,
     runners: runners.map(r => ({ id: r.id, label: r.label, user: r.user, host_key: r.host_key, at: device.pinnedAt?.[pinKey(r.id, r.host_key)] ?? 0 })),
     ...(request && { session: b64url(await sha256(new TextEncoder().encode(request))) }),
+    ...(device.retired && { retired: device.retired }),
   }
   const text = JSON.stringify(statement)
   return { statement, text, challenge: await sha256(new TextEncoder().encode(text)) }
@@ -166,9 +173,13 @@ export async function savePins(call: PinCall, device: Device, rpId: string, prep
   return 'refused'
 }
 
-/// Whether `newer` holds every pin of `older`, each at least as new.
+/// Whether `newer` holds every pin of `older`, each at least as new or retired
+/// since, and every key `older` retires.
 function covers(newer: PinStatement, older: PinStatement): boolean {
-  return older.runners.every(old => newer.runners.some(pin => pin.id === old.id && pin.host_key === old.host_key && pin.at >= old.at))
+  return (
+    Object.entries(older.retired ?? {}).every(([key, at]) => (newer.retired?.[key] ?? -1) >= at) &&
+    older.runners.every(old => refused(newer.retired, old.host_key, old.at) || newer.runners.some(pin => pin.id === old.id && pin.host_key === old.host_key && pin.at >= old.at))
+  )
 }
 
 /// The account's statements as the relay lists them, or null when it can't say.
@@ -192,6 +203,8 @@ export interface Expect {
   rpId: string
   /// The newest pins this browser has held: older ones are left out.
   floor?: PinFloor
+  /// Keys already known retired: left out, as those the statements retire are.
+  retired?: Retired
   /// Where the passkey may have signed: `passkeyOrigins(rpId)` when not said.
   origins?: string[]
 }
@@ -229,6 +242,7 @@ function isStatement(s: PinStatement): boolean {
     text(s.credential) &&
     text(s.spki) &&
     time(s.issued) &&
+    (s.retired === undefined || isRetired(s.retired)) &&
     Array.isArray(s.runners) &&
     s.runners.every(r => r && text(r.id) && r.id !== '' && text(r.label) && text(r.user) && text(r.host_key) && r.host_key !== '' && time(r.at))
   )
@@ -263,21 +277,25 @@ export async function provenKey(records: PinRecord[], credential: string, rpId: 
 
 /// Every pin the statements under `expect.credential` vouch for, the newest per
 /// runner (by `at`, then `issued`), as runners this browser can dial. The
-/// token isn't read to dial any more (ov-1536), so it is empty.
-export async function vouchedRunners(records: PinRecord[], expect: Expect): Promise<{ runners: Granted[]; pinnedAt: Record<string, number> } | null> {
-  const newest = new Map<string, { pin: Pin; issued: number }>()
-  let any = false
+/// token isn't read to dial any more (ov-1536), so it is empty. A key any of
+/// them retires, or `expect` does, vouches for nothing.
+export async function vouchedRunners(records: PinRecord[], expect: Expect): Promise<{ runners: Granted[]; pinnedAt: Record<string, number>; retired?: Retired } | null> {
+  const statements: PinStatement[] = []
   for (const record of records) {
     if (record.credential !== expect.credential) continue
     const statement = await checkRecord(record, expect)
-    if (!statement) continue
-    any = true
+    if (statement) statements.push(statement)
+  }
+  if (!statements.length) return null
+  const retired = together(expect.retired, ...statements.map(s => s.retired))
+  const newest = new Map<string, { pin: Pin; issued: number }>()
+  for (const statement of statements) {
     for (const pin of statement.runners) {
+      if (refused(retired, pin.host_key, pin.at)) continue
       const held = newest.get(pin.id)
       if (!held || pin.at > held.pin.at || (pin.at === held.pin.at && statement.issued > held.issued)) newest.set(pin.id, { pin, issued: statement.issued })
     }
   }
-  if (!any) return null
   const runners: Granted[] = []
   const pinnedAt: Record<string, number> = Object.create(null)
   for (const { pin } of newest.values()) {
@@ -285,7 +303,7 @@ export async function vouchedRunners(records: PinRecord[], expect: Expect): Prom
     runners.push({ id: pin.id, label: pin.label, user: pin.user, host_key: pin.host_key, token: '', why: '' })
     pinnedAt[pinKey(pin.id, pin.host_key)] = pin.at
   }
-  return { runners, pinnedAt }
+  return { runners, pinnedAt, ...(retired && { retired }) }
 }
 
 // MARK: The assertion

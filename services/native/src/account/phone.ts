@@ -32,6 +32,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 
 import type { Device, Granted } from '@farcooler/web-client/device'
 import { admits, listPins, type PinFloor, type PinRecord, pinKey, raised, vouchedRunners } from '@farcooler/web-client/pins'
+import { refused } from '@farcooler/web-client/retired'
 import { userHandle } from '@farcooler/web-client/user-handle'
 import { b64url, restore } from '@farcooler/web-client/vault'
 
@@ -175,7 +176,7 @@ export class Phone {
     const kept = this.parsed(PHONE)
     if (!kept || kept.account !== this.account.id) return null
     try {
-      return { account: kept.account, passkey: { id: fromB64(kept.passkey.id), spki: fromB64(kept.passkey.spki) }, runners: kept.runners, pinnedAt: kept.pinnedAt }
+      return { account: kept.account, passkey: { id: fromB64(kept.passkey.id), spki: fromB64(kept.passkey.spki) }, runners: kept.runners, pinnedAt: kept.pinnedAt, retired: kept.retired }
     } catch {
       return null
     }
@@ -192,7 +193,7 @@ export class Phone {
     this.deps.kept.set(FLOOR, JSON.stringify({ ...this.parsed(FLOOR), [this.account.id]: raised(this.floor(), device) }))
     this.device = device
     this.deps.kept.set(PHONE, JSON.stringify({
-      account: device.account, passkey: { id: toB64(device.passkey!.id), spki: toB64(device.passkey!.spki) }, runners: device.runners, pinnedAt: device.pinnedAt,
+      account: device.account, passkey: { id: toB64(device.passkey!.id), spki: toB64(device.passkey!.spki) }, runners: device.runners, pinnedAt: device.pinnedAt, retired: device.retired,
     }))
     this.list()
     this.changed()
@@ -235,17 +236,19 @@ export class Phone {
   /// The passkey's statements read again, with no touch: its key is proven
   /// already, so a runner a browser enrolled since, or a host key it pinned
   /// since, is taken as before, and an older one refused. Nothing is dropped
-  /// for a statement the relay didn't send.
+  /// for a statement the relay didn't send, only for a key one retires
+  /// (ov-2156).
   async refresh(): Promise<void> {
     const device = this.device
     if (!device?.passkey) return
     const pins = await this.statements()
     const floor = this.floor()
-    const vouched = await vouchedRunners(pins, { account: this.account.id, credential: b64url(device.passkey.id), spki: device.passkey.spki, rpId: this.deps.rpId, floor, origins: this.deps.origins })
+    const vouched = await vouchedRunners(pins, { account: this.account.id, credential: b64url(device.passkey.id), spki: device.passkey.spki, rpId: this.deps.rpId, floor, retired: device.retired, origins: this.deps.origins })
     if (!vouched || this.device !== device) return
-    const runners: Granted[] = [...device.runners ?? []]
     const pinnedAt = { ...device.pinnedAt }
-    let moved = false
+    const runners: Granted[] = (device.runners ?? []).filter(r => !refused(vouched.retired, r.host_key, pinnedAt[pinKey(r.id, r.host_key)] ?? 0))
+    // A retirement is kept even where it drops nothing, for a later refresh with that statement withheld.
+    let moved = runners.length !== (device.runners ?? []).length || JSON.stringify(vouched.retired) !== JSON.stringify(device.retired)
     for (const runner of vouched.runners) {
       const key = pinKey(runner.id, runner.host_key)
       const at = runners.findIndex(r => r.id === runner.id)
@@ -257,7 +260,7 @@ export class Phone {
       pinnedAt[key] = vouched.pinnedAt[key] ?? 0
       moved = true
     }
-    if (moved) this.save({ ...device, runners, pinnedAt })
+    if (moved) this.save({ ...device, runners, pinnedAt, retired: vouched.retired })
   }
 
   private async statements(): Promise<PinRecord[]> {
