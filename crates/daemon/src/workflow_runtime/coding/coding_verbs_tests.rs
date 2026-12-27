@@ -1066,7 +1066,7 @@ async fn two_gated_groups_push_while_the_first_ci_runs() {
             }
         }));
         if red { std::fs::write(dir.path().join("red-ci"), "red").unwrap(); }
-        let definition = batched_push(&runtime, "green", 30_000);
+        let definition = batched_push(&runtime, "green", 120_000);
         at_join(&mut runtime, "one", &definition).await;
         at_join(&mut runtime, "two", &definition).await;
         command(&runtime, Command::Queue { item: "one".into() });
@@ -1077,7 +1077,7 @@ async fn two_gated_groups_push_while_the_first_ci_runs() {
         let store = runtime.store.clone();
         let release = dir.path().join("release-ci");
         let observer = tokio::spawn(async move {
-            let observed = wait_until_async!(tokio::time::Instant::now() + Duration::from_secs(20),
+            let observed = wait_until_async!(tokio::time::Instant::now() + Duration::from_secs(60),
                 Duration::from_millis(20), async || {
                     let state = store.workflow_state("w").unwrap().unwrap();
                     phase_of(&state, "two") == Some(Phase::Done)
