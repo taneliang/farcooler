@@ -10,6 +10,10 @@
 //! It goes when every ticket that used it ended at least a day ago, everything in it is committed or can be made again,
 //! and nothing runs in it. Then it is deleted as a person's removal is (`crate::worktree_removal`), and the branch
 //! stays. Otherwise it is kept and the log says why, once per reason.
+//!
+//! A removal can stop partway, and what it leaves looks like a tree with uncommitted deletions. So before the first
+//! delete the sweep records that this one passed every check ([`Begun`]). The next look puts the missing files back from
+//! git, which overwrites nothing, and checks the tree as it would any other (ov-2142).
 use super::build_cleanup::{CLEANUP_MAINTENANCE_INTERVAL, CLEANUP_RETRY_INTERVAL, build_folders};
 use super::fold_trees::{landing_tree_bytes, swiftpm};
 use super::*;
@@ -22,6 +26,8 @@ use tokio::time::Instant;
 const KEPT_FOR_MS: i64 = 24 * 60 * 60 * 1000;
 /// Looking at a tree can take seconds. A round stops starting on more after this, so build cleanup isn't held up.
 const ROUND: Duration = Duration::from_secs(60);
+/// Long enough to write a large tree's files back.
+const RESTORE_WAIT: Duration = Duration::from_secs(300);
 /// How long to wait for a worktree being made in the same repository.
 const REPOSITORY_WAIT: Duration = Duration::from_secs(30);
 
@@ -50,6 +56,20 @@ struct Finished {
     named: bool,
     /// The records of the runs that made a folder at this path: more than one if it was removed and made again.
     made: Vec<Made>,
+    /// When the last of those tickets ended. A reopened ticket ends again at another time.
+    ended: i64,
+}
+
+/// A removal the sweep began, having passed every check. Good for the folder, commit and ticket endings it names.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct Begun {
+    made: Made,
+    commit: String,
+    ended: i64,
+    /// The repositories inside it that passed. Half of one would pass no check again.
+    nested: Vec<PathBuf>,
+    /// The missing files have been put back since: any deleted from here on are somebody else's.
+    restored: bool,
 }
 
 /// What a run writes down about the folder it just made.
@@ -69,6 +89,51 @@ fn unread(error: impl std::fmt::Display) -> String { format!("it could not be ch
 impl Exec {
     fn made_record(&self, workspace: &str, effect: &str) -> PathBuf {
         self.root.join("receipts").join(format!("{}.made.json", digest(&(workspace, effect))))
+    }
+
+    fn begun_record(&self, tree: &Finished) -> PathBuf {
+        self.root.join("receipts").join(format!("{}.removing.json", digest(&(&tree.workspace, &tree.path))))
+    }
+
+    /// Written whole or not at all, and on disk when this returns.
+    fn note_begun(&self, tree: &Finished, begun: &Begun) -> Kept<()> {
+        let record = self.begun_record(tree);
+        let new = record.with_extension("new");
+        let _ = std::fs::remove_file(&new);
+        durable(&new, &serde_json::to_vec(begun).map_err(unread)?).map_err(unread)?;
+        std::fs::rename(&new, &record).map_err(unread)?;
+        record.parent().map_or(Ok(()), |parent| File::open(parent)?.sync_all()).map_err(unread)
+    }
+
+    /// The removal the sweep began here, if it is still about this folder and these tickets as they ended.
+    fn begun(&self, tree: &Finished) -> Option<Begun> {
+        let begun: Begun = serde_json::from_slice(&std::fs::read(self.begun_record(tree)).ok()?).ok()?;
+        let inode = tree.path.symlink_metadata().ok().filter(|meta| meta.is_dir())?.ino();
+        (begun.ended == tree.ended && begun.made.path == tree.path && begun.made.inode == inode && tree.made.contains(&begun.made))
+            .then_some(begun)
+    }
+
+    /// Put back what a removal the sweep began had deleted, so the tree can be checked like any other. Returns the
+    /// repositories inside it that had passed. Nothing that is there is written over.
+    async fn restore(&self, tree: &Finished) -> Kept<Vec<PathBuf>> {
+        let Some(mut begun) = self.begun(tree) else { return Ok(Vec::new()) };
+        if begun.restored { return Ok(begun.nested); }
+        let path = &tree.path;
+        if self.private_tree_in_use(path).map_err(unread)? { return Err("a run is using it".into()); }
+        let head = crate::git::git(path, &["rev-parse", "HEAD"]).await.map_err(unread)?;
+        if crate::git::made_mark(path).await.as_ref() != Some(&begun.made.id) || !head.ok || head.stdout.trim() != begun.commit {
+            return Ok(Vec::new());
+        }
+        // Without `--force` this writes only the files that are missing. It fails for one that is there and was changed,
+        // which the look that follows says, so whether any is still missing is asked instead.
+        let put = crate::git::git_with(path, &["checkout-index", "--all", "--quiet"], &[], RESTORE_WAIT).await.map_err(unread)?;
+        let missing = crate::git::git_bytes(path, &["ls-files", "-z", "--deleted"]).await.map_err(unread)?;
+        if !missing.ok || !missing.stdout.is_empty() {
+            return Err(format!("a removal stopped partway, and git could not put its files back: {}", put.stderr.trim()));
+        }
+        begun.restored = true;
+        self.note_begun(tree, &begun)?;
+        Ok(begun.nested)
     }
 
     /// Record that this run made the folder `tree`, just now. Best effort: a folder with no record is kept for good,
@@ -140,7 +205,8 @@ impl Exec {
                 // One that can't be read is as good as none: the folder is kept.
                 let made = runs.iter().filter_map(|run| std::fs::read(exec.made_record(&run.workspace, &run.effect)).ok())
                     .filter_map(|text| serde_json::from_slice(&text).ok()).collect();
-                Some(Finished { path, made, workspace: runs[0].workspace.clone(), named: runs.iter().any(|run| run.tree.is_some()),
+                let ended = runs.iter().filter_map(|run| run.status.as_ref().map(|(_, since)| *since)).max()?;
+                Some(Finished { path, made, ended, workspace: runs[0].workspace.clone(), named: runs.iter().any(|run| run.tree.is_some()),
                     items: runs.iter().map(|run| run.item.clone()).collect(),
                     branches: runs.iter().filter_map(|run| Some(run.tree.as_ref()?.branch.clone())).collect() })
             }).collect())
@@ -155,10 +221,19 @@ impl Exec {
         let repository = self.store.get_workspace(board).map_err(unread)?.repository_id;
         let git_dir = PathBuf::from(self.store.get_repository(repository).map_err(unread)?.canonical_git_dir);
 
+        // All that a removal stopped just short of the end leaves: the folder, empty.
+        if self.begun(tree).is_some() && tree.path.read_dir().is_ok_and(|mut inside| inside.next().is_none()) {
+            let repository_held = tokio::time::timeout(REPOSITORY_WAIT, host.lock(repository).lock_owned()).await
+                .map_err(|_| "its repository is busy")?;
+            self.delete(tree, &git_dir, (tree_held, repository_held)).await?;
+            return Ok(0);
+        }
+        let passed = self.restore(tree).await?;
         self.look(tree, repository, &git_dir).await?;
         let path = tree.path.clone();
         let (bytes, nested) = tokio::task::spawn_blocking(move || inventory(&path)).await.map_err(unread)??;
-        swiftpm::check_nested_repositories(&nested).await?;
+        let unpassed: Vec<PathBuf> = nested.iter().filter(|repo| !passed.contains(repo)).cloned().collect();
+        swiftpm::check_nested_repositories(&unpassed).await?;
         // Every folder is read, so it comes last of what can be slow, and before the repository is held.
         self.check_open_files(&tree.path).await?;
 
@@ -167,10 +242,21 @@ impl Exec {
         // The ticket may have been reopened, or somebody may have started work there, while it was looked at.
         if !self.finished_trees(now_ms).await.map_err(unread)?.contains(tree) { return Err("its ticket was reopened".into()); }
         self.look(tree, repository, &git_dir).await?;
-        match crate::worktree_removal::remove(&git_dir, &git_dir, &tree.path, (tree_held, repository_held)).await {
-            Ok(()) => Ok(bytes),
-            Err(error) => Err(error.to_string()),
-        }
+        let inode = tree.path.symlink_metadata().map_err(unread)?.ino();
+        let mark = crate::git::made_mark(&tree.path).await;
+        let made = tree.made.iter().find(|made| made.inode == inode && mark.as_ref() == Some(&made.id))
+            .ok_or("it changed while it was looked at")?.clone();
+        let head = crate::git::git(&tree.path, &["rev-parse", "HEAD"]).await.map_err(unread)?;
+        if !head.ok { return Err("git could not say what commit it is on".into()); }
+        self.note_begun(tree, &Begun { made, commit: head.stdout.trim().into(), ended: tree.ended, nested, restored: false })?;
+        self.delete(tree, &git_dir, (tree_held, repository_held)).await?;
+        Ok(bytes)
+    }
+
+    async fn delete<H: Send + 'static>(&self, tree: &Finished, git_dir: &Path, held: H) -> Kept<()> {
+        crate::worktree_removal::remove(git_dir, git_dir, &tree.path, held).await.map_err(|error| error.to_string())?;
+        let _ = std::fs::remove_file(self.begun_record(tree));
+        Ok(())
     }
 
     /// Everything about the tree that is quick to ask.

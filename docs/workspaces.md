@@ -78,7 +78,9 @@ kept, even where the engine's was and on the same branch. So is one the engine m
 remove that in the app.
 
 If a file can't be deleted, the worktree stays listed and the reason names the file. Fix it, and remove the worktree
-again; the engine tries again by itself an hour later. The same holds if the runner stops while deleting. A folder
+again. When the engine was removing it, it also tries again by itself an hour later: it puts the missing files back
+from git, runs the same checks, and removes it, so anything changed there since keeps it. The same holds if the
+runner stops while deleting. A folder
 that isn't git's worktree of that repository, such as a separate clone at the same path, is never deleted.
 
 ## What needs you

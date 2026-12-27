@@ -287,6 +287,94 @@ async fn one_an_older_removal_left_without_its_git_file_is_kept_and_named() {
     assert!(done.tree.join("web/node_modules/dep/index.js").exists());
 }
 
+/// Sweep while the folder of worktrees is read-only: every file goes, and then the tree's own folder won't.
+async fn stopped_partway(done: &Done) {
+    use std::os::unix::fs::PermissionsExt;
+    let holding = done.tree.parent().unwrap();
+    let mode = |mode| std::fs::set_permissions(holding, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    done.sweep(done.a_day_later(0)).await;
+    mode(0o700);
+    assert!(done.why().contains("could not delete"), "{}", done.why());
+    assert_eq!(std::fs::read_dir(&done.tree).unwrap().count(), 1, "only .git is left");
+    done.runtime.finished_trees.0.lock().unwrap().kept.clear();
+}
+
+async fn tracked(done: &Done) -> PathBuf {
+    let files = adapters::git(&done.tree, &["ls-files"]).await.unwrap();
+    done.tree.join(files.lines().next().expect("the fixture tracks a file"))
+}
+
+#[tokio::test]
+async fn a_removal_that_stopped_partway_is_finished_by_a_later_sweep() {
+    if rustix::process::geteuid().is_root() { return; }
+    let done = done().await;
+    stopped_partway(&done).await;
+    assert!(done.is_listed().await);
+    done.sweep(done.a_day_later(3_600_000)).await;
+    assert!(!done.tree.exists() && !done.is_listed().await, "{}", done.why());
+}
+
+/// The runner stopped after `.git` went and before the folder did.
+#[tokio::test]
+async fn an_empty_folder_left_by_a_removal_goes() {
+    if rustix::process::geteuid().is_root() { return; }
+    let done = done().await;
+    stopped_partway(&done).await;
+    std::fs::remove_file(done.tree.join(".git")).unwrap();
+    done.sweep(done.a_day_later(0)).await;
+    assert!(!done.tree.exists() && !done.is_listed().await, "{}", done.why());
+}
+
+#[tokio::test]
+async fn what_somebody_did_to_a_half_removed_tree_is_kept() {
+    if rustix::process::geteuid().is_root() { return; }
+    for edit in [true, false] {
+        let done = done().await;
+        let file = tracked(&done).await;
+        stopped_partway(&done).await;
+        let mine = if edit { file.clone() } else { done.tree.join("notes.txt") };
+        std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+        std::fs::write(&mine, "mine").unwrap();
+        done.sweep(done.a_day_later(0)).await;
+        assert!(done.why().contains("changes that aren't committed"), "{}", done.why());
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "mine");
+        assert!(file.exists(), "the rest was put back");
+        // The files are back, so one deleted now is a person's doing, and stays deleted.
+        if edit { continue; }
+        std::fs::remove_file(&mine).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        done.runtime.finished_trees.0.lock().unwrap().kept.clear();
+        done.sweep(done.a_day_later(0)).await;
+        assert!(done.why().contains("changes that aren't committed") && !file.exists(), "{}", done.why());
+    }
+}
+
+#[tokio::test]
+async fn files_a_person_deleted_before_any_removal_keep_the_tree() {
+    let done = done().await;
+    let file = tracked(&done).await;
+    std::fs::remove_file(&file).unwrap();
+    done.is_kept("changes that aren't committed").await;
+    assert!(!file.exists());
+}
+
+/// Half a repository passes no check, so one that passed before the removal began isn't asked again.
+#[tokio::test]
+async fn a_half_deleted_repository_inside_does_not_stop_the_rest() {
+    if rustix::process::geteuid().is_root() { return; }
+    let done = done().await;
+    let nested = done.tree.join("web/node_modules/dep");
+    stopped_partway(&done).await;
+    std::fs::create_dir_all(nested.join(".git")).unwrap();
+    let record = done.runtime.begun_record(&done.runtime.finished_trees(done.a_day_later(0)).await.unwrap()[0]);
+    let mut begun: Begun = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    begun.nested = vec![nested];
+    std::fs::write(&record, serde_json::to_vec(&begun).unwrap()).unwrap();
+    done.sweep(done.a_day_later(0)).await;
+    assert!(!done.tree.exists(), "{}", done.why());
+}
+
 #[tokio::test]
 async fn the_runner_looks_once_an_hour_and_a_fixture_never_does() {
     let mut done = done().await;
