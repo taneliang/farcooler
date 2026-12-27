@@ -7,7 +7,9 @@
 /// the call to Cloudflare's credential endpoint and nowhere else: not into a
 /// reply, not into a message to a runner, not into a log line. What a browser
 /// and a runner get is the short-lived username and credential that call
-/// returns, good for `TURN_TTL_S` and for nothing after.
+/// returns, which expire after `TURN_TTL_S`. Cloudflare checks expiry after
+/// the fact: a new allocation with an expired credential can succeed briefly
+/// before Cloudflare closes it, unbilled (ov-1603, reports/ov-1603).
 ///
 /// **Without the key, STUN only, and said so.** A relay with no key (a
 /// self-hoster, or a channel the orchestrator hasn't keyed yet) still lets two
