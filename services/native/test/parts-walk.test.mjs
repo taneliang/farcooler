@@ -69,20 +69,29 @@ test('a crash is the app\'s own, the last one, in Java or below it', () => {
   assert.equal(crashOf('', 'a.b'), null)
 })
 
-test('a thread one pixel off, every line alike, is rounding, and anything more has moved', () => {
-  // Native run 51767655909's phone (ov-2176): the header stays, and so do the edges that the thread's box cuts.
-  const pane = (by, one = by, thread = [0, 210, 1080, 1895]) => {
-    const cut = y => Math.min(1895, Math.max(210, y))
-    const spots = [['Orchestrator', 101, 172, 0], ['Nothing new', 1787, 1913, by], ['Anything else?', 1661, 1724, one], ['What landed overnight?', 338, 401, by], ['Nothing new', 149, 275, by]]
-      .map(([text, top, bottom, move]) => ({ text, box: text === 'Orchestrator' ? [42, top, 341, bottom] : [42, cut(top + move), 1038, cut(bottom + move)] }))
-    return { thread, spots, lines: spots.map(({ text, box }) => `${text} @ ${box}`) }
+test('a line one pixel off is rounding, and two, or other lines, are not', () => {
+  const seen = spots => ({ spots, lines: spots.map(({ text, box }) => `${text} @ ${box}`) })
+  // Native run 52040564164's phone (ov-2192): the header stays, and so does the top of the lowest line.
+  const was = seen([
+    { text: 'Orchestrator', box: [42, 101, 341, 172] }, { text: 'What landed overnight?', box: [559, 1895, 996, 1923] },
+    { text: 'Nothing new', box: [42, 1734, 1038, 1860] }, { text: 'Anything else?', box: [726, 1608, 996, 1671] },
+  ])
+  const now = seen([
+    { text: 'Orchestrator', box: [42, 101, 341, 172] }, { text: 'What landed overnight?', box: [559, 1895, 996, 1924] },
+    { text: 'Nothing new', box: [42, 1735, 1038, 1861] }, { text: 'Anything else?', box: [726, 1609, 996, 1672] },
+  ])
+  assert.equal(samePlace(was, now), true)
+  const moved = (by, side, only) => seen(was.spots.map(({ text, box }, i) => ({ text, box: box.map((edge, s) => (only ?? i) === i && (side ?? s) === s ? edge + by : edge) })))
+  for (const side of [0, 1, 2, 3]) {
+    for (const by of [1, -1]) assert.equal(samePlace(was, moved(by, side, 2)), true, `edge ${side} by ${by}`)
+    for (const by of [2, -2]) assert.equal(samePlace(was, moved(by, side, 2)), false, `edge ${side} by ${by}`)
   }
-  for (const by of [0, 1, -1]) assert.equal(samePlace(pane(0), pane(by)), true, `${by}`)
-  for (const by of [2, -2, 7]) assert.equal(samePlace(pane(0), pane(by)), false, `${by}`)
-  assert.equal(samePlace(pane(0), pane(1, 0)), false, 'a line that stayed')
-  assert.equal(samePlace(pane(0), pane(0, 1)), false, 'a line that moved alone')
-  assert.equal(samePlace(pane(0, 0, null), pane(1, 1, null)), false, 'no thread to say what is in it')
-  assert.equal(samePlace(pane(0), { ...pane(1), spots: pane(1).spots.slice(1) }), false, 'a line that is gone')
+  for (const by of [0, 1, -1]) assert.equal(samePlace(was, moved(by)), true, `all by ${by}`)
+  for (const by of [2, -2, 7]) assert.equal(samePlace(was, moved(by)), false, `all by ${by}`)
+  const [first, second, ...rest] = was.spots
+  assert.equal(samePlace(was, seen([first, { ...second, text: 'What landed today?' }, ...rest])), false, 'a line that changed')
+  assert.equal(samePlace(was, seen([first, ...rest])), false, 'a line that is gone')
+  assert.equal(samePlace(was, seen([...was.spots, { text: 'made 1', box: [0, 0, 80, 33] }])), false, 'a line that is new')
 })
 
 const bin = join(scratch, 'bin')
@@ -122,7 +131,7 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
     })
   }
   for (const [fault, why] of [
-    ['moved', /^tabs: back from the Board, the thread moved/], ['two', /^tabs: back from the Board, the thread moved/], ['uneven', /^tabs: back from the Board, the thread moved/], ['forgot', /^tabs: back from the Board, the box says "Message the orchestrator"/], ['remade', /^tabs: on its side, the box says "Message the orchestrator"/],
+    ['moved', /^tabs: back from the Board, the thread moved/], ['two', /^tabs: back from the Board, the thread moved/], ['forgot', /^tabs: back from the Board, the box says "Message the orchestrator"/], ['remade', /^tabs: on its side, the box says "Message the orchestrator"/],
     ['over', /^tabs: the pane is still over the Board/], ['stuck', /^tabs: the thread did not scroll/],
     ['many', /^rows-native: 600 rows at once, more than 120/], ['redraws', /^rows-native: one ticket's change drew 1 to 90 rows/],
   ]) {
@@ -135,10 +144,12 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
     })
   }
 
-  test('passes a thread that comes back one pixel off', async () => {
-    const { code, said } = await walk({ fault: 'pixel' })
-    assert.equal(code, 0, said)
-  })
+  for (const fault of ['pixel', 'uneven']) {
+    test(`passes a thread that comes back ${fault === 'pixel' ? 'one pixel off' : 'with one line one pixel off'}`, async () => {
+      const { code, said } = await walk({ fault })
+      assert.equal(code, 0, said)
+    })
+  }
 
   test('passes parts that work when adb is slow', async () => {
     const { code, said } = await walk({ fault: 'slow' })

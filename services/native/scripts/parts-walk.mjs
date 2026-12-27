@@ -66,23 +66,13 @@ export function paneOf(xml) {
   return { box: pane.box, typed: box.text, focused: box.focused, thread: nodes.find(node => node.id === 'pane-thread')?.box ?? null, spots, lines: spots.map(({ text, box }) => `${text} @ ${box}`) }
 }
 
-/// Whether two looks at the pane have the same lines in the same places. The thread may be one pixel off, as a place in points
-/// is rounded to pixels (ov-2176): every line of it by the same one, but for an edge that the thread's own box cuts.
+/// Whether two looks at the pane have the same lines in the same places: the same words in the same order, and no edge more
+/// than one pixel off, as a place in points is rounded to pixels (ov-2176, ov-2192). Every comparison of place is this one.
 export function samePlace(was, now) {
-  if (was.lines.join('\n') === now.lines.join('\n')) return true
-  const { thread } = was
-  if (!thread || `${thread}` !== `${now.thread}` || was.spots.length !== now.spots.length) return false
-  const moves = new Set()
-  for (const [i, { text, box }] of was.spots.entries()) {
+  return was.spots.length === now.spots.length && was.spots.every(({ text, box }, i) => {
     const to = now.spots[i]
-    if (text !== to.text || box[0] !== to.box[0] || box[2] !== to.box[2]) return false
-    const inThread = box[1] >= thread[1] && box[3] <= thread[3]
-    for (const edge of [1, 3]) {
-      if (!inThread && box[edge] !== to.box[edge]) return false
-      if (inThread && !(box[edge] === thread[edge] && to.box[edge] === thread[edge])) moves.add(to.box[edge] - box[edge])
-    }
-  }
-  return moves.size === 1 && Math.abs([...moves][0]) <= 1
+    return text === to.text && box.every((edge, side) => Math.abs(to.box[side] - edge) <= 1)
+  })
 }
 
 /// The middle of the lowest thing on the screen that says `text`: the bar's own label, under any page that says it too.
@@ -227,7 +217,7 @@ async function main(out, form) {
     }
     if (asks()) throw new Error(`nine swipes, and the thread still shows a question that the Board draws another way:\n${was.lines.join('\n')}`)
     if (was.typed !== 'half a thought') throw new Error(`typed, and the box says "${was.typed}", tapped at ${middle}${was.focused ? '' : '; it has no focus, so something over it may have had the tap'}`)
-    if (was.lines.join() === start.lines.join()) throw new Error('the thread did not scroll, so keeping its place says nothing')
+    if (samePlace(start, was)) throw new Error('the thread did not scroll, so keeping its place says nothing')
     shot('tabs')
     /// The same words, and unless the window turned, the same lines in the same places.
     const same = async (when, places) => {

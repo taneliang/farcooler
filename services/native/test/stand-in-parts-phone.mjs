@@ -7,7 +7,7 @@
 //   PHONE_IS     JSON: `tablet`, and `fault`, one thing wrong:
 //     moved, forgot   another tab and back moves the thread, or empties the box
 //     pixel, two      as moved, by one pixel, which is rounding, or by two
-//     uneven          another tab and back moves one line of the thread by a pixel
+//     uneven          another tab and back moves one line of the thread by a pixel, which is rounding too
 //     remade          a turn makes the pane again
 //     over            the pane stays over the Board
 //     asking          the thread never leaves its questions
