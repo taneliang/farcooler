@@ -20,7 +20,7 @@ fn ignore_build_output(runtime: &Runtime) {
 
 // A real checkout and mirror in the layout SwiftPM uses. Use a local donor
 // repository so the landing fixture and its dependency are both offline.
-const SWIFTPM_CACHE: &str = r#"
+pub(in crate::workflow_runtime) const SWIFTPM_CACHE: &str = r#"
 import json, os, pathlib, subprocess, sys
 cache = pathlib.Path(sys.argv[1]) / 'apps/macos/.build'
 mirror = cache / 'repositories/Fixture-1234abcd'

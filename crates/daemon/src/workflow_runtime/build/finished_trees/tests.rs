@@ -1,6 +1,7 @@
 //! Each test runs a card's ticket to done in a worktree the engine made, then sweeps at a time it names.
 use super::*;
 use crate::workflow_runtime::coding_tests::{configured, rerun_command, rerun_tree};
+use crate::workflow_runtime::landing::fold_trees_tests::SWIFTPM_CACHE;
 use crate::workflow_runtime::tests::finish;
 use farcooler_protocol::v1::TerminalIntent;
 use farcooler_store::models::{Actor, TaskStatus};
@@ -359,20 +360,82 @@ async fn files_a_person_deleted_before_any_removal_keep_the_tree() {
     assert!(!file.exists());
 }
 
+/// A SwiftPM checkout and its mirror in an ignored `.build`, with the pins committed, as a build leaves them.
+async fn swiftpm_pair(done: &Done) -> (PathBuf, PathBuf) {
+    let exclude = done.runtime.repository().join(".git/info/exclude");
+    let mut rules = std::fs::read_to_string(&exclude).unwrap();
+    rules.push_str(".build/\n");
+    std::fs::write(exclude, rules).unwrap();
+    let script = done._dir.path().join("swiftpm-cache.py");
+    std::fs::write(&script, SWIFTPM_CACHE).unwrap();
+    assert!(std::process::Command::new("/usr/bin/python3").arg(script).arg(&done.tree).status().unwrap().success());
+    adapters::git(&done.tree, &["add", "apps/macos/Package.resolved"]).await.unwrap();
+    commit_in(&done.tree, "pins").await;
+    let cache = done.tree.join("apps/macos/.build");
+    (cache.join("checkouts/Fixture"), cache.join("repositories/Fixture-1234abcd"))
+}
+
+async fn commit_in(repo: &Path, message: &str) {
+    adapters::git(repo, &["-c", "user.name=Person", "-c", "user.email=person@example.invalid", "-c", "commit.gpgsign=false",
+        "commit", "--quiet", "--allow-empty", "-m", message]).await.unwrap();
+}
+
+/// What a sweep leaves when the runner stops right after [`Exec::note_begun`]: the record, and every file.
+async fn begun_and_stopped(done: &Done, repositories: &[&PathBuf]) {
+    let tree = done.runtime.finished_trees(done.a_day_later(0)).await.unwrap().remove(0);
+    let inode = tree.path.symlink_metadata().unwrap().ino();
+    let made = tree.made.iter().find(|made| made.inode == inode).unwrap().clone();
+    let nested = repositories.iter().map(|repo| ((*repo).clone(), contents(repo).unwrap())).collect();
+    done.runtime.note_begun(&tree, &Begun { made, commit: done.commit().await, ended: tree.ended, nested, restored: false })
+        .unwrap();
+}
+
 /// Half a repository passes no check, so one that passed before the removal began isn't asked again.
 #[tokio::test]
 async fn a_half_deleted_repository_inside_does_not_stop_the_rest() {
-    if rustix::process::geteuid().is_root() { return; }
-    let done = done().await;
-    let nested = done.tree.join("web/node_modules/dep");
-    stopped_partway(&done).await;
-    std::fs::create_dir_all(nested.join(".git")).unwrap();
-    let record = done.runtime.begun_record(&done.runtime.finished_trees(done.a_day_later(0)).await.unwrap()[0]);
-    let mut begun: Begun = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
-    begun.nested = vec![nested];
-    std::fs::write(&record, serde_json::to_vec(&begun).unwrap()).unwrap();
-    done.sweep(done.a_day_later(0)).await;
-    assert!(!done.tree.exists(), "{}", done.why());
+    for lost in [".git/index", ".git/HEAD", ".git"] {
+        let done = done().await;
+        let (checkout, mirror) = swiftpm_pair(&done).await;
+        begun_and_stopped(&done, &[&checkout, &mirror]).await;
+        let lost = checkout.join(lost);
+        if lost.is_dir() { std::fs::remove_dir_all(lost).unwrap() } else { std::fs::remove_file(lost).unwrap() }
+        std::fs::remove_file(mirror.join("config")).unwrap();
+        done.sweep(done.a_day_later(0)).await;
+        assert!(!done.tree.exists(), "{}", done.why());
+    }
+}
+
+/// What a person does in a repository inside, after a removal stopped short of it, is not the removal's leftover.
+#[tokio::test]
+async fn work_in_a_nested_repository_after_a_stopped_removal_is_kept() {
+    for work in ["commit", "edit", "another", "no longer a repository"] {
+        let done = done().await;
+        let (checkout, mirror) = swiftpm_pair(&done).await;
+        begun_and_stopped(&done, &[&checkout, &mirror]).await;
+        let patch = checkout.join("patch.txt");
+        match work {
+            "commit" => {
+                std::fs::write(&patch, "mine").unwrap();
+                adapters::git(&checkout, &["add", "patch.txt"]).await.unwrap();
+                commit_in(&checkout, "patch").await;
+            }
+            "edit" => std::fs::write(&patch, "mine").unwrap(),
+            "another" => {
+                std::fs::remove_dir_all(&checkout).unwrap();
+                std::fs::create_dir(&checkout).unwrap();
+                adapters::git(&checkout, &["init", "--quiet"]).await.unwrap();
+                std::fs::write(&patch, "mine").unwrap();
+            }
+            _ => {
+                std::fs::remove_dir_all(checkout.join(".git")).unwrap();
+                std::fs::write(&patch, "mine").unwrap();
+            }
+        }
+        done.sweep(done.a_day_later(0)).await;
+        let reason = if work == "no longer a repository" { "has been changed since" } else { "unverified Git metadata" };
+        assert!(done.why().contains(reason), "{work}: {}", done.why());
+        assert_eq!(std::fs::read_to_string(&patch).unwrap(), "mine", "{work}");
+    }
 }
 
 #[tokio::test]

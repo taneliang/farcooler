@@ -66,11 +66,17 @@ struct Begun {
     made: Made,
     commit: String,
     ended: i64,
-    /// The repositories inside it that passed. Half of one would pass no check again.
-    nested: Vec<PathBuf>,
+    /// The repositories inside it that passed, and what each held then. Half of one would pass no check again.
+    nested: Nested,
     /// The missing files have been put back since: any deleted from here on are somebody else's.
     restored: bool,
 }
+
+type Nested = BTreeMap<PathBuf, Contents>;
+
+/// One digest for each thing in a repository: a folder by its inode, anything else also by its length and when it was
+/// last written. A removal only takes from this set. A commit, an edit or another repository adds to it.
+type Contents = BTreeSet<String>;
 
 /// What a run writes down about the folder it just made.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -115,14 +121,14 @@ impl Exec {
 
     /// Put back what a removal the sweep began had deleted, so the tree can be checked like any other. Returns the
     /// repositories inside it that had passed. Nothing that is there is written over.
-    async fn restore(&self, tree: &Finished) -> Kept<Vec<PathBuf>> {
-        let Some(mut begun) = self.begun(tree) else { return Ok(Vec::new()) };
+    async fn restore(&self, tree: &Finished) -> Kept<Nested> {
+        let Some(mut begun) = self.begun(tree) else { return Ok(Nested::new()) };
         if begun.restored { return Ok(begun.nested); }
         let path = &tree.path;
         if self.private_tree_in_use(path).map_err(unread)? { return Err("a run is using it".into()); }
         let head = crate::git::git(path, &["rev-parse", "HEAD"]).await.map_err(unread)?;
         if crate::git::made_mark(path).await.as_ref() != Some(&begun.made.id) || !head.ok || head.stdout.trim() != begun.commit {
-            return Ok(Vec::new());
+            return Ok(Nested::new());
         }
         // Without `--force` this writes only the files that are missing. It fails for one that is there and was changed,
         // which the look that follows says, so whether any is still missing is asked instead.
@@ -231,9 +237,18 @@ impl Exec {
         let passed = self.restore(tree).await?;
         self.look(tree, repository, &git_dir).await?;
         let path = tree.path.clone();
-        let (bytes, nested) = tokio::task::spawn_blocking(move || inventory(&path)).await.map_err(unread)??;
-        let unpassed: Vec<PathBuf> = nested.iter().filter(|repo| !passed.contains(repo)).cloned().collect();
+        let (bytes, found, left) = tokio::task::spawn_blocking(move || {
+            let (bytes, found) = inventory(&path)?;
+            let left = left_by_removal(&passed, &found)?;
+            Ok::<_, String>((bytes, found, left))
+        }).await.map_err(unread)??;
+        let unpassed: Vec<PathBuf> = found.iter().filter(|repo| !left.contains(repo)).cloned().collect();
         swiftpm::check_nested_repositories(&unpassed).await?;
+        // Read after the check, as asking git can write a repository's index.
+        let repositories: BTreeSet<PathBuf> = found.into_iter().chain(left).collect();
+        let nested = tokio::task::spawn_blocking(move || repositories.into_iter()
+            .map(|repo| contents(&repo).map(|held| (repo, held))).collect::<std::io::Result<Nested>>())
+            .await.map_err(unread)?.map_err(unread)?;
         // Every folder is read, so it comes last of what can be slow, and before the repository is held.
         self.check_open_files(&tree.path).await?;
 
@@ -387,6 +402,45 @@ fn inventory(tree: &Path) -> Kept<(u64, Vec<PathBuf>)> {
     let device = tree.symlink_metadata().map_err(unread)?.dev();
     let bytes = landing_tree_bytes(tree, device, true, Some(&mut nested)).map_err(unread)?;
     Ok((bytes, nested))
+}
+
+/// Of the repositories that passed before a removal began, those that are only what it left of them: whole or in
+/// part, with nothing new or written since. Any other is asked again like one never seen, or keeps the tree if it no
+/// longer looks like a repository (`found`), as nothing could ask it.
+fn left_by_removal(passed: &Nested, found: &[PathBuf]) -> Kept<Vec<PathBuf>> {
+    let mut left = Vec::new();
+    for (repo, held) in passed {
+        match repo.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            meta => meta.map_err(unread)?,
+        };
+        if contents(repo).map_err(unread)?.is_subset(held) {
+            left.push(repo.clone());
+        } else if !found.contains(repo) {
+            return Err(format!("a removal stopped partway, and {} has been changed since", repo.display()));
+        }
+    }
+    Ok(left)
+}
+
+/// What is at and under `repo` now. Links aren't followed.
+fn contents(repo: &Path) -> std::io::Result<Contents> {
+    fn read(path: &Path, name: &Path, into: &mut Contents) -> std::io::Result<()> {
+        let meta = path.symlink_metadata()?;
+        // A folder's length and time change as what is in it is deleted.
+        let written = (!meta.is_dir()).then(|| (meta.len(), meta.mtime(), meta.mtime_nsec()));
+        into.insert(digest(&(name.as_os_str().as_bytes(), meta.ino(), written)));
+        if meta.is_dir() {
+            for entry in std::fs::read_dir(path)? {
+                let entry = entry?;
+                read(&entry.path(), &name.join(entry.file_name()), into)?;
+            }
+        }
+        Ok(())
+    }
+    let mut held = Contents::new();
+    read(repo, Path::new(""), &mut held)?;
+    Ok(held)
 }
 
 /// The first folder under `tree` that has something in it this user may not delete, so deleting would stop partway.
