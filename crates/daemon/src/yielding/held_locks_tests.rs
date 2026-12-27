@@ -6,12 +6,30 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
 /// Lock `file` in a group of its own, touch `<file>.<role>` once it is held, and hold it until `<file>.release`.
+/// At `<file>.forget` it leaves the lock to a child and closes its own file: /proc/locks still names it as the holder,
+/// but no look can name the file. At `<file>.recall` it opens the file again.
 fn locker(file: &Path, role: &str, before: &str) -> Build {
     let script = format!("{before} open my $f, '>>', $ARGV[0] or die; flock($f, 2) or die; open my $t, '>', \"$ARGV[0].$ARGV[1]\" or die; \
-        select(undef, undef, undef, 0.01) until -e \"$ARGV[0].release\"; close $f; sleep 60");
+        sub nap {{ select(undef, undef, undef, 0.01) }} sub mark {{ open my $m, '>', \"$ARGV[0].$_[0]\" or die }} \
+        until (-e \"$ARGV[0].release\") {{ if (-e \"$ARGV[0].forget\") {{ \
+            if (fork) {{ close $f; mark('forgot'); nap() until -e \"$ARGV[0].recall\"; open my $g, '<', $ARGV[0] or die; mark('recalled'); sleep 60 }} \
+            nap() until -e \"$ARGV[0].release\"; exit }} nap() }} close $f; sleep 60");
     Build(Command::new("perl").args(["-e", &script]).arg(file).arg(role).stdout(Stdio::null()).process_group(0).spawn().unwrap())
 }
 fn beside(file: &Path, end: &str) -> PathBuf { PathBuf::from(format!("{}.{end}", file.display())) }
+/// Whether /proc/locks lists this process as waiting for a lock.
+fn waits(child: &Build) -> bool {
+    std::fs::read_to_string("/proc/locks").unwrap().lines()
+        .any(|line| line.contains("->") && line.split_whitespace().any(|field| field == child.id().to_string()))
+}
+fn ask_holder(file: &Path, ask: &str, done: &str) {
+    std::fs::write(beside(file, ask), "").unwrap();
+    wait_for(|| beside(file, done).exists());
+}
+fn named(holder: &Build, file: &Path, waiter: &Build) -> String {
+    format!("The engine let ov-1's step run on during this check: its process {} held a lock on {}, which process {} was \
+        waiting for.", holder.id(), file.canonicalize().unwrap().display(), waiter.id())
+}
 fn stopped(child: &Build) -> bool { states(child).iter().all(|state| state.starts_with('T')) }
 
 /// What stood still on Dec 22: the seed's cargo, stopped with the lock the landing check's cargo needs.
@@ -57,13 +75,61 @@ async fn a_frozen_builder_runs_on_once_the_check_waits_for_a_lock_it_holds() {
     assert!(gate.notes().read().is_empty());
 
     let step = locker(&lock, "step", "");
-    wait_for(|| std::fs::read_to_string("/proc/locks").unwrap().lines()
-        .any(|line| line.contains("->") && line.split_whitespace().any(|field| field == step.id().to_string())));
+    wait_for(|| waits(&step));
     std::fs::write(beside(&lock, "release"), "").unwrap();
     sweep(&clock).await;
     wait_for(|| beside(&lock, "step").exists());
+    assert_eq!(gate.notes().read(), [named(&builder, &lock, &step)]);
+    drop(gate);
+}
+
+/// ov-2197: the second look of a sweep found the lock let go, couldn't name its file, and noted the event again.
+#[tokio::test]
+async fn a_later_look_that_cannot_name_the_file_adds_no_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let lock = dir.path().join("shared.lock");
+    let builder = locker(&lock, "held", "");
+    wait_for(|| beside(&lock, "held").exists());
+    let clock = TestClock::new();
+    let y = Yielding::default().on_clock(&clock);
+    let _guard = y.for_ticket("w", "ov-1").register(group(&builder));
+    let gate = admitted(&y, &clock).await.unwrap();
+    let step = locker(&lock, "step", "");
+    wait_for(|| waits(&step));
+    sweep(&clock).await;
+    let noted = [named(&builder, &lock, &step)];
+    wait_for(|| { latch_free(&y); !stopped(&builder) });
+    assert_eq!(gate.notes().read(), noted);
+
+    ask_holder(&lock, "forget", "forgot");
+    sweep(&clock).await;
+    assert_eq!(gate.notes().read(), noted);
+    std::fs::write(beside(&lock, "release"), "").unwrap();
+    wait_for(|| beside(&lock, "step").exists());
+    drop(gate);
+}
+
+#[tokio::test]
+async fn a_note_without_a_name_gets_it_when_a_later_look_finds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let lock = dir.path().join("shared.lock");
+    let builder = locker(&lock, "held", "");
+    wait_for(|| beside(&lock, "held").exists());
+    ask_holder(&lock, "forget", "forgot");
+    let step = locker(&lock, "step", "");
+    wait_for(|| waits(&step));
+    let clock = TestClock::new();
+    let y = Yielding::default().on_clock(&clock);
+    let _guard = y.for_ticket("w", "ov-1").register(group(&builder));
+    let gate = admitted(&y, &clock).await.unwrap();
     assert_eq!(gate.notes().read(), [format!("The engine let ov-1's step run on during this check: its process {} held a lock \
-        on {}, which process {} was waiting for.", builder.id(), lock.canonicalize().unwrap().display(), step.id())]);
+        on a file, which process {} was waiting for.", builder.id(), step.id())]);
+
+    ask_holder(&lock, "recall", "recalled");
+    sweep(&clock).await;
+    assert_eq!(gate.notes().read(), [named(&builder, &lock, &step)]);
+    std::fs::write(beside(&lock, "release"), "").unwrap();
+    wait_for(|| beside(&lock, "step").exists());
     drop(gate);
 }
 

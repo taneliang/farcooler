@@ -83,7 +83,18 @@ impl Builder {
 }
 
 /// A builder a gate let run on for a lock, and the sentence for the gate's record.
-struct RanOn { builder: u64, lock: String, note: String }
+struct RanOn { builder: u64, pid: i32, waiter: Option<i32>, lock: Option<String>, note: String }
+
+impl RanOn {
+    /// Whether `need` is what this note already tells: the same lock by name, or the same holder and waiter, however
+    /// much either look could name. Cargo's package-cache lock has no waiter in its note, so a look that can't name
+    /// it, and so reports its waiter, is still that note's.
+    fn covers(&self, need: &held_locks::Need) -> bool {
+        self.builder == need.builder && (need.lock.is_some() && self.lock == need.lock
+            || self.pid == need.pid && (self.waiter == need.waiter
+                || self.waiter.is_none() && need.lock.is_none() || need.waiter.is_none() && self.lock.is_none()))
+    }
+}
 
 #[derive(Default)]
 struct State {
@@ -296,11 +307,15 @@ fn let_lock_holders_run(state: &mut State, clock: &dyn Clock, groups: &[held_loc
         let Some(b) = state.builders.get_mut(&need.builder) else { continue };
         b.continue_from_gate(clock);
         for notes in state.gates.values_mut() {
-            if notes.iter().any(|ran| ran.builder == need.builder && ran.lock == need.lock) { continue; }
-            let waiter = need.waiter.map_or_else(String::new, |pid| format!(", which process {pid} was waiting for"));
-            let note = format!("The engine let {} run on during this check: its process {} held {}{waiter}.", b.name(), need.pid, need.lock);
+            let told = notes.iter().position(|ran| ran.covers(need));
+            // The first name found is kept; a note without one gets it now.
+            if told.is_some_and(|at| notes[at].lock.is_some() || need.lock.is_none()) { continue; }
+            let waiter = need.waiter.or_else(|| told.and_then(|at| notes[at].waiter));
+            let waited = waiter.map_or_else(String::new, |pid| format!(", which process {pid} was waiting for"));
+            let note = format!("The engine let {} run on during this check: its process {} held {}{waited}.", b.name(), need.pid, need.words());
             tracing::info!("{note}");
-            notes.push(RanOn { builder: need.builder, lock: need.lock.clone(), note });
+            let ran = RanOn { builder: need.builder, pid: need.pid, waiter, lock: need.lock.clone(), note };
+            match told { Some(at) => notes[at] = ran, None => notes.push(ran) }
         }
     }
     found.into_iter().map(|need| need.builder).collect()
@@ -329,7 +344,7 @@ impl ManualPauseLatch {
         }
         // No gate's end resumes a hand pause, so a landing's cargo could wait on this one for hours (ov-2068).
         if let Some(need) = held_locks::needed(&[held_locks::Group { builder: 0, group, native: true }]).first() {
-            return Err(std::io::Error::other(format!("builder's process {} holds {}", need.pid, need.lock)));
+            return Err(std::io::Error::other(format!("builder's process {} holds {}", need.pid, need.words())));
         }
         Ok(())
     }

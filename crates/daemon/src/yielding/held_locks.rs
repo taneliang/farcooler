@@ -10,10 +10,14 @@
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // native: read only where locks are listed
 pub(super) struct Group { pub builder: u64, pub group: i32, pub native: bool }
 
-/// A builder that has to run on, the process of it that holds the lock, the lock in words, and who waits for it, if
-/// that is why.
+/// A builder that has to run on, the process of it that holds the lock, the lock in words if this look could name it,
+/// and who waits for it, if that is why. A holder can let go between /proc/locks and the look at its files.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Need { pub builder: u64, pub pid: i32, pub lock: String, pub waiter: Option<i32> }
+pub(super) struct Need { pub builder: u64, pub pid: i32, pub lock: Option<String>, pub waiter: Option<i32> }
+
+impl Need {
+    pub(super) fn words(&self) -> &str { self.lock.as_deref().unwrap_or("a lock on a file") }
+}
 
 const PACKAGE_CACHE: &str = "Cargo's package-cache lock";
 
@@ -41,7 +45,7 @@ pub(super) fn needed(groups: &[Group]) -> Vec<Need> {
     let table = crate::foreground::parse(&raw);
     groups.iter().filter_map(|g| {
         let pid = table.in_group(g.group).find(|&pid| crate::proc_table::name_of(pid).as_deref() == Some("cargo"))?;
-        Some(Need { builder: g.builder, pid, lock: PACKAGE_CACHE.into(), waiter: None })
+        Some(Need { builder: g.builder, pid, lock: Some(PACKAGE_CACHE.into()), waiter: None })
     }).collect()
 }
 
@@ -79,7 +83,7 @@ fn decide(locks: &[Lock], owner: impl Fn(i32) -> Option<u64>, file: impl Fn(i32,
         let cargo = file(lock.pid, lock.inode).is_some_and(|path| path.file_name()
             .is_some_and(|name| name == ".package-cache" || name == ".package-cache-mutate"));
         if cargo && needs.iter().all(|need| need.builder != builder) {
-            needs.push(Need { builder, pid: lock.pid, lock: PACKAGE_CACHE.into(), waiter: None });
+            needs.push(Need { builder, pid: lock.pid, lock: Some(PACKAGE_CACHE.into()), waiter: None });
         }
     }
     // A builder waiting for another is no reason to run either, unless the one that waits runs on itself: then what
@@ -89,8 +93,8 @@ fn decide(locks: &[Lock], owner: impl Fn(i32) -> Option<u64>, file: impl Fn(i32,
             if needs.iter().any(|need| need.builder == builder) { return None; }
             let waiter = lock.waiters.iter().find(|&&pid| owner(pid)
                 .is_none_or(|waiting| needs.iter().any(|need| need.builder == waiting)))?;
-            let name = file(lock.pid, lock.inode).map_or_else(|| "a file".into(), |path| path.display().to_string());
-            Some(Need { builder, pid: lock.pid, lock: format!("a lock on {name}"), waiter: Some(*waiter) })
+            let name = file(lock.pid, lock.inode).map(|path| format!("a lock on {}", path.display()));
+            Some(Need { builder, pid: lock.pid, lock: name, waiter: Some(*waiter) })
         });
         match next { Some(need) => needs.push(need), None => return needs }
     }
@@ -129,7 +133,7 @@ mod tests {
         let needs = decide(&parse(LOCKS), owner, |_, _| Some("/x/some.lock".into()));
         // 1 is what 90 waits for; 2 is what 1 waits for. 3 waits only for itself, and no one for 4.
         assert_eq!(builders(&needs), [1, 2]);
-        assert_eq!((needs[0].lock.as_str(), needs[0].waiter), ("a lock on /x/some.lock", Some(90)));
+        assert_eq!((needs[0].words(), needs[0].waiter), ("a lock on /x/some.lock", Some(90)));
     }
 
     #[test]
