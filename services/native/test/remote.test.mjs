@@ -341,6 +341,21 @@ test('ov-2156: a retired host key stays retired on a phone that never held it, a
   await phone.refresh()
   await newPhone().refresh()
   assert.deepEqual(newPhone().runners.map(r => r.id), ['r2'])
+  // Find Runners Again, and Sign Out then Use Your Passkey, with only the old statement served.
+  for (const signOut of [false, true]) {
+    const again = newPhone()
+    if (signOut) again.forget()
+    await again.usePasskey()
+    assert.equal(again.runner('r1'), null)
+    assert.equal(newPhone().runner('r1'), null)
+  }
+  // And it is still known: a restore from the old statement is refused once more.
+  await newPhone().usePasskey()
+  assert.equal(newPhone().runner('r1'), null)
+  // A pin made since is the runner's own, and is taken.
+  relayPins.unshift(await vouch(HOST_KEY, 3000))
+  await newPhone().usePasskey()
+  assert.equal(newPhone().runner('r1').host_key, HOST_KEY)
 })
 
 test('another account\'s passkey, no saved statement and an unreachable relay each have their word', async () => {

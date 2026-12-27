@@ -32,7 +32,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 
 import type { Device, Granted } from '@farcooler/web-client/device'
 import { admits, listPins, type PinFloor, type PinRecord, pinKey, raised, vouchedRunners } from '@farcooler/web-client/pins'
-import { refused } from '@farcooler/web-client/retired'
+import { isRetired, refused, type Retired, together } from '@farcooler/web-client/retired'
 import { userHandle } from '@farcooler/web-client/user-handle'
 import { b64url, restore } from '@farcooler/web-client/vault'
 
@@ -83,6 +83,7 @@ export interface PhoneDeps {
 
 const PHONE = 'fc.phone'
 const FLOOR = 'fc.pin-floor'
+const RETIRED = 'fc.retired'
 const SESSIONS = 'fc.sessions'
 const CHOSEN = 'fc.runner'
 const SPACES = 'fc.spaces'
@@ -176,7 +177,7 @@ export class Phone {
     const kept = this.parsed(PHONE)
     if (!kept || kept.account !== this.account.id) return null
     try {
-      return { account: kept.account, passkey: { id: fromB64(kept.passkey.id), spki: fromB64(kept.passkey.spki) }, runners: kept.runners, pinnedAt: kept.pinnedAt, retired: kept.retired }
+      return { account: kept.account, passkey: { id: fromB64(kept.passkey.id), spki: fromB64(kept.passkey.spki) }, runners: kept.runners, pinnedAt: kept.pinnedAt, retired: this.retired() }
     } catch {
       return null
     }
@@ -188,12 +189,22 @@ export class Phone {
     return Object.assign(Object.create(null), mine)
   }
 
+  /// The host keys this phone knows its runners were moved off (retired.ts). Kept
+  /// beside the floor, through signing out: the relay may withhold what says so.
+  private retired(): Retired | undefined {
+    const all = this.parsed(RETIRED)
+    const mine = all && typeof all === 'object' && Object.hasOwn(all, this.account.id) ? all[this.account.id] : null
+    return isRetired(mine) ? together(mine) : undefined
+  }
+
   private save(device: Device): void {
     // The floor first: a pin is never held that the floor hasn't seen.
     this.deps.kept.set(FLOOR, JSON.stringify({ ...this.parsed(FLOOR), [this.account.id]: raised(this.floor(), device) }))
-    this.device = device
+    const retired = together(this.retired(), device.retired)
+    if (retired) this.deps.kept.set(RETIRED, JSON.stringify({ ...this.parsed(RETIRED), [this.account.id]: retired }))
+    this.device = { ...device, retired }
     this.deps.kept.set(PHONE, JSON.stringify({
-      account: device.account, passkey: { id: toB64(device.passkey!.id), spki: toB64(device.passkey!.spki) }, runners: device.runners, pinnedAt: device.pinnedAt, retired: device.retired,
+      account: device.account, passkey: { id: toB64(device.passkey!.id), spki: toB64(device.passkey!.spki) }, runners: device.runners, pinnedAt: device.pinnedAt,
     }))
     this.list()
     this.changed()
@@ -228,7 +239,7 @@ export class Phone {
           throw new Error(why)
         }
       },
-    }, this.account.id, handle, [], pins, this.deps.rpId, this.floor())
+    }, this.account.id, handle, [], pins, this.deps.rpId, this.floor(), this.retired())
     if (!got.ok) throw new Error(why ?? got.word)
     this.save(got.device)
   }
@@ -449,8 +460,8 @@ export class Phone {
   sessionEnded(runner: string): void { this.ended.set(runner, (this.ended.get(runner) ?? 0) + 1) }
   sessionWorked(runner: string): void { this.ended.delete(runner) }
 
-  /// Everything but the floor, which holds a relay to what this phone has seen
-  /// if the account signs in here again.
+  /// Everything but the floor and the retired keys, which hold a relay to what
+  /// this phone has seen if the account signs in here again.
   forget(): void {
     for (const id of new Set([...Object.keys(this.records()), ...this.listed.map(r => r.id)])) for (const name of bothNames(this.aliasOf(id))) this.forgetKey(name)
     this.forgetNoticeKeys()

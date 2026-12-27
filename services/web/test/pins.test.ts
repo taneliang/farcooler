@@ -523,6 +523,44 @@ describe('a retired host key', () => {
     expect(copyOf(device).retired).toEqual({ [STUDIO.host_key]: 900 })
   })
 
+  it('goes into both when Add Again is how the new key was taken, and the old statement is refused', async () => {
+    const passkey = await softPasskey()
+    const old = await vouched(passkey, [STUDIO, BUILD])
+    // Add Again (app.ts `addAgain`) drops the runners and keeps the pin times.
+    const { runners: _, ...dropped } = deviceWith(passkey, [STUDIO, BUILD], { [pinKey('r1', STUDIO.host_key)]: 100, [pinKey('r2', BUILD.host_key)]: 100 })
+    // The same key back retires nothing.
+    expect(taking(dropped, [STUDIO, BUILD], merge, 900, true).retired).toBeUndefined()
+    const { left, ...kept } = taking(dropped, [ROTATED], merge, 900, true)
+    expect(left).toEqual([])
+    const device: Device = { ...dropped, ...kept }
+    expect(device.retired).toEqual({ [STUDIO.host_key]: 900 })
+    const newer = await sign(passkey, device)
+    expect(JSON.parse(newer.statement).retired).toEqual({ [STUDIO.host_key]: 900 })
+    expect(copyOf(device).retired).toEqual({ [STUDIO.host_key]: 900 })
+    // Sign Out, then sign in.
+    expect(keysOf(await signIn(passkey, [], [old, newer], null))).toEqual([BUILD.host_key, NEW])
+    expect(keysOf(await signIn(passkey, [await sealedFor(passkey, device)], [old], PRF))).toEqual([NEW, BUILD.host_key])
+    // Later pins keep the time the key was retired.
+    expect(taking(device, [ROTATED], merge, 5000, true).retired).toEqual({ [STUDIO.host_key]: 900 })
+  })
+
+  it('is refused by a restore told of it, whatever the relay hands back', async () => {
+    const passkey = await softPasskey()
+    const known = { [STUDIO.host_key]: 900 }
+    const old = await vouched(passkey, [STUDIO, BUILD], { [pinKey('r1', STUDIO.host_key)]: 100, [pinKey('r2', BUILD.host_key)]: 100 })
+    const oldCopy = await sealedFor(passkey, deviceWith(passkey, [STUDIO, BUILD]))
+    for (const [vaults, pins, prf] of [[[], [old], null], [[oldCopy], [old], PRF], [[oldCopy], [], PRF]] as const) {
+      const done = await restore({ ask: askedOf(passkey, prf) }, ACCOUNT, HANDLE, [...vaults], [...pins], RP, {}, known)
+      if (!done.ok) throw new Error(done.word)
+      expect(keysOf(done.device)).toEqual([BUILD.host_key])
+      expect(done.device.retired).toEqual(known)
+    }
+    // A pin made since the retirement is the runner's own join, and stays.
+    const since = await vouched(passkey, [STUDIO], { [pinKey('r1', STUDIO.host_key)]: 1000 })
+    const done = await restore({ ask: askedOf(passkey, null) }, ACCOUNT, HANDLE, [], [since], RP, {}, known)
+    expect(done.ok && keysOf(done.device)).toEqual([STUDIO.host_key])
+  })
+
   it('is refused after Sign Out from the old statement, though the newer one no longer names the runner', async () => {
     const passkey = await softPasskey()
     const old = await vouched(passkey, [STUDIO, BUILD])

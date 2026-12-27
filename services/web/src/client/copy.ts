@@ -227,6 +227,15 @@ export function compareWords(grantedBy: string | null, from: ReplyFrom = 'device
   }
 }
 
+/// Said when a reply's runners `names` weren't added, their host keys retired
+/// (retired.ts, ov-2156), and this browser holds no newer key for them.
+export function retiredNotice(names: string[], from: ReplyFrom): string {
+  const one = names.length === 1
+  const list = new Intl.ListFormat('en').format(names)
+  const source = from === 'cli' ? 'the reply you pasted has' : 'the other device has'
+  return `${list} ${one ? 'wasn’t' : 'weren’t'} added: ${source} ${one ? 'an old host key for it' : 'old host keys for them'}. Select Add a New Runner and run the command on ${one ? list : 'each'}.` // platform copy: a host key this browser saw replaced (ov-2156)
+}
+
 /// Who the reply being compared came from.
 export type ReplyFrom = 'device' | 'runner' | 'cli'
 

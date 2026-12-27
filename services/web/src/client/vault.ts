@@ -344,7 +344,7 @@ export type Restored =
 /// A copy that opens is the device, with any runner the statements vouch for
 /// that it lacks. Without one, the statements are the runners, each pin
 /// checked against the passkey's own key.
-export async function restore(deps: RestoreDeps, account: string, handle: Uint8Array, vaults: Vault[], pins: PinRecord[], rpId: string, floor?: PinFloor): Promise<Restored> {
+export async function restore(deps: RestoreDeps, account: string, handle: Uint8Array, vaults: Vault[], pins: PinRecord[], rpId: string, floor?: PinFloor, known?: Retired): Promise<Restored> {
   // Verification is asked for only when every copy was sealed with it: a copy
   // sealed without it needs the output the authenticator gives without it.
   const uv = vaults.length > 0 && vaults.every(v => v.uv)
@@ -385,10 +385,10 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
       // The copy is authenticated by its key, so its public key is the
       // passkey's. A runner the copy lacks, vouched for since (a browser
       // without PRF enrolled it), is added; a pin the copy holds is kept.
-      const expect = { account, credential, spki: device.passkey!.spki, rpId, retired: copy.retired }
+      const expect = { account, credential, spki: device.passkey!.spki, rpId, retired: together(known, copy.retired) }
       const vouched = await vouchedRunners(statements, { ...expect, floor })
       const times = await vouchedRunners(statements, expect)
-      const retired = together(copy.retired, times?.retired)
+      const retired = together(known, copy.retired, times?.retired)
       const at = (r: Granted) => times?.pinnedAt[pinKey(r.id, r.host_key)] ?? copy.pinnedAt?.[pinKey(r.id, r.host_key)] ?? 0
       // A key a later statement, or the copy, retires is left out of an older
       // copy (ov-2156), and it stays out after Sign Out, which clears the floor.
@@ -418,7 +418,7 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
   // The relay names the public key; the touch just made proves which is the
   // passkey's.
   const spki = await provenKey(statements, credential, rpId, answer.challenge, answer.assertion, deps.origins)
-  const vouched = spki && (await vouchedRunners(statements, { account, credential, spki, rpId, floor, origins: deps.origins }))
+  const vouched = spki && (await vouchedRunners(statements, { account, credential, spki, rpId, floor, retired: known, origins: deps.origins }))
   if (!spki || !vouched) return { ok: false, word: failure ?? 'unverified' }
   const device: Device = {
     account,

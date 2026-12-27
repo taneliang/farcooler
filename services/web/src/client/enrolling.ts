@@ -9,12 +9,12 @@ import { cliName, fingerprint, freshnessMs, joinCommand, makeOffer, mergeRunnerG
 import { drawInvitations, drawUnenrolled, joinCommandFor, type Unenrolled, uiButton, unenrolledRunners } from './add-runner'
 import { declineInvitation, type Invitation, myInvitations } from './invitations'
 import { drawOldPaired, oldPairedRunners } from './old-paired'
-import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type ReplyFrom, sealedRefusal } from './copy'
+import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type ReplyFrom, retiredNotice, sealedRefusal } from './copy'
 import { type Device, type Granted, saveDevice } from './device'
 import { anyHeardToday, clearDoor, type Door, isTarget, loadDoor, saveDoor, type Target } from './doors'
 import { approvalSession, askForKey, type Asking, keepKey, letInBy, type Vouch } from './join-session'
 import { drawCode } from './qr'
-import { taking } from './retired'
+import { pinKey, refused, taking } from './retired'
 import { say } from './say'
 import { comparisonButtons, type Opened, waitForReply } from './sealed'
 import type { SessionKeys } from './session-key'
@@ -56,6 +56,7 @@ interface Vouched {
   now: number
   /// The runner's own join: it may present a retired key again (retired.ts).
   own: boolean
+  from: ReplyFrom
   sign: () => Promise<Vouch | null>
   /// The session key asked for with it, once made.
   asking: Promise<Asking | null>
@@ -570,13 +571,14 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
   }
 
   /// Merge a confirmed reply's runners into `device`. One whose key this
-  /// browser saw replaced is left out, and said (retired.ts, ov-2156).
+  /// browser saw replaced is left out (retired.ts, ov-2156), and said unless
+  /// the browser still holds that runner, with its newer key.
   function keepGranted(device: Device, granted: Granted[], vouched: Vouched): void {
     const { left, ...kept } = taking(device, granted, mergeRunners, vouched.now, vouched.own)
     Object.assign(device, kept)
-    if (!left.length) return shell.notices.clear('retired')
-    const names = left.map(r => r.label).join(', ')
-    shell.notices.say('retired', { title: `${names} wasn’t added: that device has a host key the runner replaced. Select Add a New Runner and run the command on ${names}.`, sticky: true }) // platform copy: a host key this browser saw replaced (ov-2156)
+    const gone = left.filter(r => !kept.runners.some(held => held.id === r.id && !refused(kept.retired, held.host_key, kept.pinnedAt[pinKey(held.id, held.host_key)] ?? 0)))
+    if (!gone.length) return shell.notices.clear('retired')
+    shell.notices.say('retired', { title: retiredNotice(gone.map(r => r.label), vouched.from), sticky: true })
   }
 
   /// What the passkey will be asked to vouch for once `runners` are kept, and
@@ -595,7 +597,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       ? askForKey(session.keys, (JSON.parse(device.offer) as { ceremony: string }).ceremony, added).catch(() => null)
       : Promise.resolve(null)
     const { left: _, ...draft } = taking(device, runners, mergeRunners, now, own)
-    return { now, own, asking, sign: vouch(session, { ...device, ...draft }, asking) }
+    return { now, own, from, asking, sign: vouch(session, { ...device, ...draft }, asking) }
   }
 
   function mergeRunners(known: Granted[], added: Granted[]): Granted[] {

@@ -56,7 +56,9 @@ export interface Taken {
 }
 
 /// What `device` keeps once a confirmed reply's `granted` runners are merged in
-/// at `now`. A runner whose host key changes retires the old one. A retired key
+/// at `now`. A runner whose host key changes retires the old one, whether the
+/// runner is still listed or Add Again dropped it (which keeps the pin times,
+/// so every other key kept for its id is the old one). A retired key
 /// is taken back only from `own`, the runner's own join, whose code was matched
 /// against its terminal: another device may still hold the key from before.
 export function taking(device: Device, granted: Granted[], merge: (known: Granted[], added: Granted[]) => Granted[], now: number, own: boolean): Taken {
@@ -76,8 +78,15 @@ export function taking(device: Device, granted: Granted[], merge: (known: Grante
   })
   const replaced: Retired = {}
   for (const r of taken) {
+    if (!r.host_key) continue
     const before = device.runners?.find(held => held.id === r.id)
-    if (before?.host_key && r.host_key && before.host_key !== r.host_key) replaced[before.host_key] = now
+    if (before?.host_key && before.host_key !== r.host_key) replaced[before.host_key] = now
+    const mine = pinKey(r.id, '')
+    for (const [key, at] of Object.entries(device.pinnedAt ?? {})) {
+      const old = key.slice(mine.length)
+      // One already retired keeps the time it was.
+      if (key.startsWith(mine) && old !== r.host_key && !refused(device.retired, old, at)) replaced[old] = now
+    }
   }
   return { runners: merge(device.runners ?? [], taken), pinnedAt, retired: together(device.retired, replaced), left }
 }
