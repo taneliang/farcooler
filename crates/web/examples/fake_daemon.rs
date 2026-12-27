@@ -53,6 +53,15 @@
 //! a number of milliseconds each `daemon.version` waits before it is answered,
 //! with everything behind it, as on a runner that queues its probe.
 //!
+//! **Session keys** (ov-1688): a file called `session-keys` beside the typed
+//! log makes it a runner that takes them (ov-1899): `client.enroll_session`
+//! writes the key's line to `authorized_keys` beside the typed log, for sshd
+//! to take at the next login. The passkey's signature is not checked.
+//!
+//! **History** (ov-1688): a file called `history` beside the typed log makes a
+//! pane keep what it echoes and send it again to whoever attaches next, after
+//! the usual replay, as the real runner sends a pane's history.
+//!
 //!   fake_daemon <typed-log> [runner]
 
 #[path = "../tests/support/mod.rs"]
@@ -351,11 +360,33 @@ fn load(out: Arc<Mutex<std::io::Stdout>>, id: Uuid) {
 
 /// A pane's process: a replay, then an echo of what the control session hands
 /// it, until the channel closes (stdin ends).
+/// What pane `n` has echoed, on a runner that keeps history.
+fn history(typed_log: &Path, n: u8) -> PathBuf {
+    typed_log.with_file_name(format!("h{n}"))
+}
+
+/// Take `key` as a session key: a line sshd reads at the next login, running
+/// this same program.
+fn enroll_session(typed_log: &Path, key: &str) -> farcooler_protocol::v1::ClientEnrollSessionResult {
+    let dir = std::env::current_dir().expect("the sshd directory");
+    let program = std::env::current_exe().expect("this program");
+    let line = format!("restrict,command=\"cd '{}' && '{}' typed\" {key}\n", dir.display(), program.display());
+    let keys = typed_log.with_file_name("authorized_keys");
+    std::fs::OpenOptions::new().append(true).open(keys).and_then(|mut f| f.write_all(line.as_bytes())).expect("authorized_keys");
+    let week = std::time::Duration::from_secs(7 * 24 * 60 * 60);
+    let expires_at = (std::time::SystemTime::now() + week).duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let fingerprint = farcooler_ceremony::fingerprint(key).expect("a public key line");
+    farcooler_protocol::v1::ClientEnrollSessionResult {
+        key: Some(farcooler_protocol::v1::BrowserSessionKey { fingerprint, expires_at, ..Default::default() }),
+    }
+}
+
 fn pane(typed_log: &Path, n: u8, out: Arc<Mutex<std::io::Stdout>>) {
     let path = socket(typed_log, n);
     let _ = std::fs::remove_file(&path);
     let listener = UnixDatagram::bind(&path).expect("a socket for the pane");
     let id = terminal(n);
+    let history = typed_log.with_file_name("history").exists().then(|| history(typed_log, n));
     std::thread::spawn(move || {
         let (mut line, mut buf) = (Vec::new(), [0u8; 1 << 12]);
         while let Ok(got) = listener.recv(&mut buf) {
@@ -371,6 +402,9 @@ fn pane(typed_log: &Path, n: u8, out: Arc<Mutex<std::io::Stdout>>) {
                     echo.push(byte);
                     line.push(byte);
                 }
+            }
+            if let Some(kept) = &history {
+                let _ = std::fs::OpenOptions::new().create(true).append(true).open(kept).and_then(|mut f| f.write_all(&echo));
             }
             let mut out = out.lock().unwrap();
             if out.write_all(&support::output_for(id, &echo)).and_then(|_| out.flush()).is_err() {
@@ -454,6 +488,7 @@ fn main() {
                             .filter(|_| typed_log.with_file_name("uploads").exists())
                             .map(str::to_string),
                     )
+                    .chain(typed_log.with_file_name("session-keys").exists().then(|| capability::SESSION_KEYS.to_string()))
                     .collect(),
                     ..Default::default()
                 }))]
@@ -503,9 +538,11 @@ fn main() {
                     let n = target(&req).expect("an attach names a terminal");
                     pane(&typed_log, n, stdout.clone());
                     mine = Some(socket(&typed_log, n));
+                    let mut replay = b"replay$ ".to_vec();
+                    replay.extend(std::fs::read(history(&typed_log, n)).unwrap_or_default());
                     vec![
                         support::answer(&req, result::Value::TerminalAttach(TerminalAttachResult::default())),
-                        support::output_for(terminal(n), b"replay$ "),
+                        support::output_for(terminal(n), &replay),
                     ]
                 }
                 ("terminal.write", Some(request::Payload::TerminalWrite(w))) => {
@@ -518,6 +555,9 @@ fn main() {
                         let _ = UnixDatagram::unbound().and_then(|s| s.send_to(&w.payload, socket(&typed_log, n)));
                     }
                     vec![support::answer(&req, result::Value::Empty(Empty {}))]
+                }
+                ("client.enroll_session", Some(request::Payload::ClientEnrollSession(p))) => {
+                    vec![support::answer(&req, result::Value::ClientEnrollSession(enroll_session(&typed_log, &p.public_key)))]
                 }
                 // The work screen reads the runner's repository, workspace and checkout lists.
                 ("repository.list", _) => vec![support::answer(

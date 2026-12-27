@@ -5,7 +5,7 @@
 //
 //   node test/browser/walk-reconnect.mjs daemon --part sleep --fake-daemon BINARY [--dist dist]
 //        [--engines chromium,webkit,firefox] [--cases a,b,c] [--no-clock]
-//        [--json FILE] [--turnsrv BINARY] [--passkey-needs-click]
+//        [--json FILE] [--turnsrv BINARY]
 //
 // Every engine signs with the same software passkey (a P-256 key made here and
 // handed to the page as `navigator.credentials`), because only Chromium has a
@@ -47,19 +47,22 @@
 //   `GRACE`. The page must move the same connection with an ICE restart: no
 //   new session, no passkey.
 //
-// --passkey-needs-click makes the software passkey refuse a sign-in with no
-// click behind it, as Safari does (walk-parts.mjs `softPasskey`). A case that
-// came back by itself then came back with no passkey at all; one that needs
-// the passkey stops at Reconnect, and a lock-* case that does is a failure.
+// No case may need a tap (ov-1688). The software passkey refuses a sign-in with
+// no click behind it, as Safari does (walk-parts.mjs `softPasskey`), and the
+// runner takes session keys (ov-1899), as a current one does. So a case that
+// shows Reconnect, or uses the passkey at all after the first sign-in, fails.
 // The dead-path cases (the splice behind a live ICE path goes silent: the
 // runner's end of the SSH is gone, as when the runner restarts) need a fresh
-// session, so they end "needed a touch" there, which is right.
+// session, which the session key signs. Every case that ends a link also
+// expects the page's line saying why.
 //
-// Every case that ends a link also expects the page's line saying why. Since
-// ov-1653 a dead link is followed by a fresh session the page makes by
-// itself, signed in with no click where the browser allows it (the software
-// passkey here does), so the dead cases end "reconnected without help" too;
-// the Reconnect click is left for when those tries give up.
+// Every case also compares the terminal before and after (xterm's own buffer):
+// its scrollback, its cursor and how far up it was scrolled. The fake runner
+// sends a pane's history again to whoever attaches next, as the real one does.
+//
+// new-network and lock-past-grace (with --turnsrv) are a change from one
+// network to another with the page awake, and a phone locked for so long that
+// the runner let the session go.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -80,7 +83,6 @@ const engineNames = (flag('--engines') ?? 'chromium,webkit,firefox').split(',')
 const only = flag('--cases')?.split(',')
 const jsonOut = flag('--json')
 const turnsrv = flag('--turnsrv') && resolve(flag('--turnsrv'))
-const needsClick = has('--passkey-needs-click')
 
 const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
 const HOST = built === 'stable' || built === 'preview' ? 'app.farcooler.com' : 'app.canary.farcooler.com'
@@ -95,6 +97,9 @@ const handle = shellHandler(path => (existsSync(join(dist, path)) ? readFileSync
 const me = execFileSync('/usr/bin/id', ['-un']).toString().trim()
 const sshd = await scratchSshd(scratch, fakeDaemon)
 const dir = sshd.dir
+// A runner that takes session keys and keeps a pane's history (fake_daemon.rs).
+writeFileSync(join(dir, 'session-keys'), '')
+writeFileSync(join(dir, 'history'), '')
 const typed = sshd.typed
 let turn = turnsrv ? await startTurn(turnsrv) : null
 const relayed = () => (turn ? [turn.urls.udp] : [])
@@ -104,9 +109,11 @@ let standInPolicy = 'all'
 /// How long the stand-in holds a connection whose ICE failed: past every
 /// lock-* case's real wait.
 const STAND_IN_GRACE_MS = 5 * 60_000
+/// The case's own, when it is shorter: the runner lets the session go.
+let standInGraceMs = STAND_IN_GRACE_MS
 /// While a lock-* case sleeps: the page's calls to the relay fail.
 let unreachable = false
-const rtc = await startRtc({ ice: { browser: relayed, runner: relayed }, standInPolicy: () => standInPolicy, standInGraceMs: () => STAND_IN_GRACE_MS })
+const rtc = await startRtc({ ice: { browser: relayed, runner: relayed }, standInPolicy: () => standInPolicy, standInGraceMs: () => standInGraceMs })
 const reach = await rtc.runner('studio', sshd.port)
 const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync)
 const passkey = await passkeyParts()
@@ -131,7 +138,8 @@ async function open(engine) {
   const endings = []
   page.on('console', m => m.text().includes('link ended') && endings.push(m.text()))
   if (process.env.SLEEP_DEBUG) page.on('console', m => console.log(`  [${engine} console ${m.type()}] ${m.text()}`))
-  await context.addInitScript(softPasskey, { ...passkey, origin, rpId: HOST, needsClick })
+  await context.addInitScript(softPasskey, { ...passkey, origin, rpId: HOST, needsClick: true, verifies: true })
+  await context.addInitScript(() => (globalThis.__fcTerminal = (host, term) => (host.__term = term)))
   // Every notice shown with nothing to click, however briefly: none may be (ov-1909).
   await context.addInitScript(() => {
     globalThis.__bareNotices = []
@@ -165,6 +173,68 @@ async function connected(s, first) {
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: SCREEN_WITHIN_MS })
   await openScreen(page, terminalRows(page).first())
   await page.waitForSelector(LIVE, { timeout: 60_000 })
+  await sessionKeyKept(page)
+}
+
+/// Wait for the browser to keep the session key the runner enrolled: a page
+/// that slept before then would have only its passkey.
+async function sessionKeyKept(page) {
+  const kept = () =>
+    page.evaluate(async () => {
+      const db = await new Promise(r => (indexedDB.open('farcooler').onsuccess = e => r(e.target.result)))
+      const key = await new Promise(r => (db.transaction('device').objectStore('device').get('session:r1').onsuccess = e => r(e.target.result)))
+      db.close()
+      return !!key
+    })
+  for (const until = Date.now() + 20_000; !(await kept()); await sleepMs(200))
+    if (Date.now() > until) throw new Error('the browser never kept a session key')
+}
+
+/// What the live terminal holds: every line of its buffer, where the cursor is
+/// in it, and how many lines above the bottom it is scrolled.
+const screenOf = page =>
+  page.evaluate(LIVE => {
+    const term = document.querySelector(LIVE)?.__term
+    if (!term) return null
+    const buffer = term.buffer.active
+    const lines = Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i).translateToString(true))
+    return { lines, cursor: [buffer.cursorX, buffer.baseY + buffer.cursorY], scrolled: buffer.baseY - buffer.viewportY }
+  }, LIVE)
+
+/// Lines of scrollback, a cursor in the middle of a line, and the view left
+/// above the bottom. Answers what the terminal then holds.
+async function arrange(page, n) {
+  await page.locator(`${LIVE} .xterm`).click({ timeout: 5000 })
+  if (!(await screenOf(page)).lines.includes('history 119'))
+    await page.evaluate(LIVE => document.querySelector(LIVE).__term.paste(Array.from({ length: 120 }, (_, i) => `history ${i}\n`).join('')), LIVE)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type(`case ${n} cursor here`)
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')
+  const column = `case ${n} cursor `.length
+  let seen
+  for (const until = Date.now() + 10_000; Date.now() < until; await sleepMs(100)) {
+    seen = await screenOf(page)
+    if (seen.lines[seen.cursor[1]] === `case ${n} cursor here` && seen.cursor[0] === column) break
+  }
+  if (seen.cursor[0] !== column) throw new Error(`the terminal never showed the cursor's line: ${JSON.stringify(seen.lines.slice(-3))} at ${seen.cursor}`)
+  await page.evaluate(LIVE => document.querySelector(LIVE).__term.scrollLines(-40), LIVE)
+  seen = await screenOf(page)
+  if (seen.scrolled !== 40 || seen.lines.length < 120) throw new Error(`no scrollback to keep: ${seen.lines.length} lines, ${seen.scrolled} scrolled`)
+  return seen
+}
+
+/// Null once the terminal holds what it did `before`; else what differs, after
+/// the replay has had time to be written and the view put back.
+async function screenKept(page, before) {
+  let now
+  for (const until = Date.now() + 10_000; Date.now() < until; await sleepMs(200)) {
+    now = await screenOf(page)
+    if (JSON.stringify(now) === JSON.stringify(before)) return null
+  }
+  if (!now) return 'no live terminal'
+  const at = before.lines.findIndex((line, i) => now.lines[i] !== line)
+  const lines = at < 0 ? `${now.lines.length} lines` : `${now.lines.length} lines, line ${at} is ${JSON.stringify(now.lines[at])}, not ${JSON.stringify(before.lines[at])}`
+  return `the terminal was not kept: ${lines} (was ${before.lines.length}); cursor ${now.cursor} (was ${before.cursor}); scrolled ${now.scrolled} (was ${before.scrolled})`
 }
 
 /// What the page is showing about the link (its toast), and whether the terminal is live.
@@ -227,6 +297,10 @@ const CASES = [
   { name: 'lid-10min', ms: T10, dead: true, offline: true },
   { name: 'lock-40s-new-network', ms: LOCK_REAL_MS, lock: true, offline: true },
   { name: 'lock-10min-new-network', ms: T10, lock: true, offline: true },
+  // Past the runner's grace: it let the session go, so a new one is made.
+  { name: 'lock-past-grace', ms: T10, lock: true, offline: true, gone: true },
+  // Wi-Fi to cellular with the page awake and in front: nothing tells it.
+  { name: 'new-network', ms: 0, lock: true, awake: true },
 ]
 
 const setVisible = (page, visible) =>
@@ -240,6 +314,7 @@ async function run(engine, s, c, n) {
   const { page, context } = s
   if (c.lock && !turn) return { engine, case: c.name, result: 'skipped', detail: 'needs --turnsrv' }
   standInPolicy = c.lock ? 'relay' : 'all'
+  standInGraceMs = c.gone ? 2000 : STAND_IN_GRACE_MS
   try {
     const out = await runCase(engine, s, c, n)
     const bare = (await state(s.page)).bare
@@ -247,12 +322,14 @@ async function run(engine, s, c, n) {
     return out
   } finally {
     standInPolicy = 'all'
+    standInGraceMs = STAND_IN_GRACE_MS
   }
 }
 
 async function runCase(engine, s, c, n) {
   const { page, context } = s
   await connected(s, false)
+  const before = await arrange(page, n)
   const out = { engine, case: c.name }
   const seen = { ...rtc.seen }
   const touches = (await state(page)).touches
@@ -261,6 +338,7 @@ async function runCase(engine, s, c, n) {
   const cdp = engine === 'chromium' ? await context.newCDPSession(page) : null
   await sleepMs(c.idle ?? Number(process.env.SLEEP_SETTLE ?? 0))
   if (c.idle) return { ...out, result: (await state(page)).link === 'up' ? 'reconnected without help' : 'lost the pane', detail: `idle ${c.idle} ms: ${(await state(page)).link}` }
+  if (c.awake) return await awakeResult(page, n, out, before, seen, touches, endings, s)
   await setVisible(page, false)
   if (c.dead) s.blackhole()
   if (c.offline) {
@@ -317,7 +395,7 @@ async function runCase(engine, s, c, n) {
   } while (waiting() && Date.now() - woke < watch)
   if (c.slow) rmSync(join(dir, 'slow'))
   const said = s.endings.slice(endings)
-  if (c.lock) return await lockResult(page, c, n, out, woke, seen, touches, said)
+  if (c.lock) return await lockResult(page, c, n, out, woke, before, seen, touches, said)
   if (c.dead && !said.some(line => whys.test(line))) return { ...out, result: 'lost the pane', detail: `no line saying why the link ended: ${JSON.stringify(said)}` }
   if (!c.dead && said.length) return { ...out, result: 'lost the pane', detail: `a live link was ended: ${said.join('; ')}` }
   if (c.slow && after.link !== 'up') return { ...out, result: 'lost the pane', detail: `a busy runner's link was given up: ${after.link}` }
@@ -332,36 +410,46 @@ async function runCase(engine, s, c, n) {
   }
   if (after.link === 'up') await page.waitForSelector(LIVE, { timeout: 15_000 }).catch(() => {})
   after = await state(page)
-  if (after.link === 'up') {
-    const ok = after.live && (await typesThrough(page, `ok${n}a`))
-    out.result = ok ? 'reconnected without help' : 'lost the pane'
-    const shown = out.notice === 'up' ? 'no notice shown' : `back by itself ${Date.now() - woke} ms after waking, past a spinner`
-    out.detail = ok ? `${shown}; input reached the runner` : `link up but pane live=${after.live}, note=${JSON.stringify(after.paneNote)}`
-  } else if (after.action) {
-    const touchesBefore = after.touches
-    const clicked = Date.now()
-    await page.locator(`${LINK} .ui-button`).first().click()
-    let end
-    for (let i = 0; i < 200; i++) {
-      await sleepMs(300)
-      end = await state(page)
-      // The SSH link is announced before the terminal has reattached.
-      if ((end.link === 'up' && end.live) || /Can’t|couldn’t|Couldn’t/.test(end.link)) break
-    }
-    const ok = end.link === 'up' && end.live && (await typesThrough(page, `ok${n}b`))
-    out.result = ok ? 'needed a touch' : 'lost the pane'
-    out.detail = `${end.touches - touchesBefore} touch(es), pane back ${Date.now() - clicked} ms after the click; end: ${end.link}; live=${end.live}${end.paneNote ? `; pane note: ${end.paneNote}` : ''}`
-  } else {
-    out.result = 'lost the pane'
-    out.detail = `no Reconnect button: ${after.link}`
-  }
-  return out
+  const lost = detail => ({ ...out, result: 'lost the pane', detail })
+  if (after.action) return lost(`needed a tap: ${after.link}`)
+  if (after.link !== 'up' || !after.live) return lost(`not back: ${after.link}; pane live=${after.live}, note=${JSON.stringify(after.paneNote)}`)
+  if (after.touches !== touches) return lost(`the passkey was used ${after.touches - touches} time(s)`)
+  const changed = await screenKept(page, before)
+  if (changed) return lost(changed)
+  if (!(await typesThrough(page, `ok${n}a`))) return lost('the pane is up, but input did not reach the runner')
+  const shown = out.notice === 'up' ? 'no notice shown' : `back by itself ${Date.now() - woke} ms after waking, past a spinner`
+  return { ...out, result: 'reconnected without help', detail: `${shown}; no passkey, terminal kept, input reached the runner` }
+}
+
+/// The network under a page that is awake and in front goes, and another
+/// comes: the page must notice and move the same connection, with no tap.
+async function awakeResult(page, n, out, before, seen, touches, endings, s) {
+  const lost = detail => ({ ...out, result: 'lost the pane', detail })
+  const changed = Date.now()
+  await turn.stop()
+  turn = await startTurn(turnsrv)
+  let after
+  do {
+    await sleepMs(100)
+    after = await state(page)
+  } while (!(rtc.seen.restarts > seen.restarts && after.link === 'up') && !after.action && Date.now() - changed < SELF_WITHIN_MS)
+  if (after.action) return lost(`needed a tap: ${after.link}`)
+  if (!(rtc.seen.restarts > seen.restarts && after.link === 'up' && after.live)) return lost(`not moved: ${after.link}, ${rtc.seen.restarts - seen.restarts} restart(s)`)
+  const kept = await screenKept(page, before)
+  if (kept) return lost(kept)
+  if (!(await typesThrough(page, `ok${n}net`))) return lost('the pane is up, but input did not reach the runner')
+  const fresh = rtc.seen.offers - seen.offers - (rtc.seen.restarts - seen.restarts)
+  if (fresh > 0) return lost(`a fresh session was made (${fresh})`)
+  if (after.touches !== touches) return lost(`the passkey was used ${after.touches - touches} time(s)`)
+  if (s.endings.length > endings) return lost(`the link was ended: ${s.endings.slice(endings).join('; ')}`)
+  return { ...out, result: 'reconnected without help', recoveredMs: Date.now() - changed, detail: `a new network while awake: moved by an ICE restart, a keystroke reached the runner ${Date.now() - changed} ms after; no passkey, terminal kept` }
 }
 
 /// A lock-* case: back by itself on the same connection, moved by an ICE
 /// restart, with no new session and no passkey; timed from waking to a
-/// keystroke the runner gets.
-async function lockResult(page, c, n, out, woke, seen, touches, said) {
+/// keystroke the runner gets. Past the runner's grace, a new session instead,
+/// still with no passkey.
+async function lockResult(page, c, n, out, woke, before, seen, touches, said) {
   const fail = detail => ({ ...out, result: 'lost the pane', detail })
   if (!out.runnerHeld) return fail(`the runner end never gave up on the page, so nothing was held: the case tested nothing (the stand-in saw ${JSON.stringify(rtc.seen)})`)
   const until = Date.now() + SELF_WITHIN_MS
@@ -374,20 +462,23 @@ async function lockResult(page, c, n, out, woke, seen, touches, said) {
   }
   if (after.action) return fail(`the page asked for Reconnect: ${after.link}; passkey refused ${after.refused} time(s)`)
   if (!(after.link === 'up' && after.live)) return fail(`not back within ${SELF_WITHIN_MS} ms: ${after.link}`)
+  const changed = await screenKept(page, before)
+  if (changed) return fail(changed)
   const tag = `ok${n}lock`
   if (!(await typesThrough(page, tag))) return fail('the pane is up, but input did not reach the runner')
   const recovered = Date.now() - woke
   const restarts = rtc.seen.restarts - seen.restarts
   const fresh = rtc.seen.offers - seen.offers - restarts
-  if (fresh > 0) return fail(`a fresh session was made (${fresh}): the held connection was not moved`)
   if (restarts < 1) return fail('no ICE restart was signaled')
   if (after.touches !== touches) return fail(`the passkey was used ${after.touches - touches} time(s)`)
-  if (said.some(line => line.includes('link ended'))) return fail(`the link was ended: ${said.join('; ')}`)
+  if (c.gone && fresh < 1) return fail('the runner had let the session go, yet no new one was made: the case tested nothing')
+  if (!c.gone && fresh > 0) return fail(`a fresh session was made (${fresh}): the held connection was not moved`)
+  if (!c.gone && said.some(line => line.includes('link ended'))) return fail(`the link was ended: ${said.join('; ')}`)
   out.noticedMs = null
   out.notice = noticed === null ? 'up' : 'spinner'
   out.recoveredMs = recovered
   out.result = 'reconnected without help'
-  out.detail = `slept ${LOCK_REAL_MS / 1000} s real (the runner held the connection), woke on a new network, and a keystroke reached the runner ${recovered} ms after waking: ${restarts} ICE restart, no new session, no passkey${noticed === null ? '' : `; a spinner from ${noticed} ms`}`
+  out.detail = `slept ${LOCK_REAL_MS / 1000} s real, woke on a new network, and a keystroke reached the runner ${recovered} ms after waking: ${restarts} ICE restart, ${c.gone ? 'refused, then a new session' : 'no new session'}, no passkey, terminal kept${noticed === null ? '' : `; a spinner from ${noticed} ms`}`
   return out
 }
 

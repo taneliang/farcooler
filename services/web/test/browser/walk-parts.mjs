@@ -240,7 +240,7 @@ export async function enroll(page, { sshd, rtc, me }) {
 ///
 /// `__tripsOnPrf`, set on the page, makes it a passkey manager that fails each
 /// prompt asking for PRF, a moment after the person picks the passkey (ov-1903).
-export function softPasskey({ spki, pkcs8, id, origin, rpId, needsClick = false }) {
+export function softPasskey({ spki, pkcs8, id, origin, rpId, needsClick = false, verifies = false }) {
   const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   globalThis.__touches = 0
   globalThis.__refused = 0
@@ -292,7 +292,8 @@ export function softPasskey({ spki, pkcs8, id, origin, rpId, needsClick = false 
         const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)))
         const authenticatorData = new Uint8Array(37)
         authenticatorData.set(rpHash)
-        authenticatorData[32] = 0x01
+        // User present; with `verifies`, verified too, as a face or fingerprint is.
+        authenticatorData[32] = verifies ? 0x05 : 0x01
         authenticatorData[36] = globalThis.__touches & 0xff
         const clientDataJSON = new TextEncoder().encode(JSON.stringify({ type: 'webauthn.get', challenge: b64url(options.publicKey.challenge), origin, crossOrigin: false }))
         const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataJSON))

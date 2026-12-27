@@ -86,6 +86,8 @@ export class PaneView {
     this.term.loadAddon(new CanvasAddon())
     this.term.loadAddon(this.fit)
     this.term.open(host)
+    // The sleep walk (test/browser/sleep-part.mjs) reads scrollback and cursor through this; nothing else sets it.
+    ;(globalThis as { __fcTerminal?: (host: HTMLElement, term: Terminal) => void }).__fcTerminal?.(host, this.term)
     // Set in the task that set xterm's own timer, so it fires after it however the browser clamps nested timers.
     this.opened = new Promise(done => window.setTimeout(done))
     if (onSize) this.term.onResize(({ cols, rows }) => onSize(cols, rows))
