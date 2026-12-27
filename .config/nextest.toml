@@ -14,6 +14,21 @@
 # guarded something the whole machine shares.
 
 nextest-version = "0.9.100"
+experimental = ["wrapper-scripts"]
+
+# Every test runs under scripts/test-guard.py (ov-1913): it gets a temp folder of
+# its own, and that folder and the test's tmux server and farcoolerd go when the
+# test ends, also at a timeout, where no `Drop` runs. A passing test that left
+# one behind fails. It goes inside the leak check's target runner, not instead
+# of it (nextest's default would ignore the runner).
+[scripts.wrapper.test-guard]
+command = { command-line = "scripts/test-guard.py", relative-to = "workspace-root" }
+target-runner = "around-wrapper"
+
+[[profile.default.scripts]]
+filter = "all()"
+platform = 'cfg(target_os = "linux")'
+run-wrapper = "test-guard"
 
 [profile.default]
 # Six, not the ten cores here. Sys time did not climb with threads (the whole

@@ -598,8 +598,8 @@ FIXTURE_CONFIG = {
 }
 
 
-def fixture(files, allow=None):
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="daemon-layers-"))
+def fixture(base, files, allow=None):
+    tmp = pathlib.Path(tempfile.mkdtemp(dir=base))
     (tmp / "scripts").mkdir()
     (tmp / CONFIG).write_text(json.dumps(FIXTURE_CONFIG))
     if allow is not None:
@@ -613,11 +613,17 @@ def fixture(files, allow=None):
 
 
 def self_test():
+    # Every fixture tree goes with this folder (ov-1913): they were never removed.
+    with tempfile.TemporaryDirectory(prefix="daemon-layers-") as base:
+        return self_test_in(base)
+
+
+def self_test_in(base):
     failed = 0
 
     def expect(name, files, allow, faults, mentions=()):
         nonlocal failed
-        tmp = fixture(files, allow)
+        tmp = fixture(base, files, allow)
         import contextlib
         import io
         out = io.StringIO()
@@ -818,7 +824,7 @@ def self_test():
     failed += bool(problems)
     print(f"  {'ok  ' if not problems else 'FAIL'} the shipped layer table is acyclic and complete" + "".join(f"\n    {p}" for p in problems))
     # Not-grown, against a real git history.
-    tmp = fixture({}, COUNTS_HEADER + "a -> b: 1\nc -> d: 2\n")
+    tmp = fixture(base, {}, COUNTS_HEADER + "a -> b: 1\nc -> d: 2\n")
     git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp, check=True, capture_output=True)
     git("init", "-q")
     git("add", COUNTS)

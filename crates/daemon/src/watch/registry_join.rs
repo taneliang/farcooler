@@ -680,7 +680,7 @@ mod tests {
         std::fs::write(&rollout, ROLLOUT).unwrap();
         let mut codex = std::process::Command::new("sh")
             .arg("-c")
-            .arg(format!("exec 3<'{}'\nsleep 30\n", rollout.display()))
+            .arg(format!("exec 3<'{}'\nexec sleep 30\n", rollout.display()))
             .spawn()
             .unwrap();
         let watcher = super::super::Watcher::new(svc.clone());
@@ -716,7 +716,7 @@ mod tests {
         let new = sessions.join("rollout-2026-10-07T12-28-45-01a117d6-f550-7013-a939-b02d182c0321.jsonl");
         std::fs::write(&old, ROLLOUT).unwrap();
         std::fs::write(&new, NEW_ROLLOUT).unwrap();
-        let mut codex = std::process::Command::new("sh").arg("-c").arg(format!("exec 3<'{}'\nsleep 30\n", new.display())).spawn().unwrap();
+        let mut codex = std::process::Command::new("sh").arg("-c").arg(format!("exec 3<'{}'\nexec sleep 30\n", new.display())).spawn().unwrap();
         let pane = PaneJoin { preset: Some("codex".into()), pid: Some(codex.id() as i32), cwd: "/nonexistent".into(), title: String::new() };
         let id = uuid::Uuid::now_v7();
         crate::session_projectors::viewed(id);

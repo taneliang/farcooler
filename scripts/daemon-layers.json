@@ -220,6 +220,7 @@
    "pane_color",
    "paste_mode",
    "pastes",
+   "tmp_sweep",
    "paths",
    "proc_cwd",
    "proc_table",

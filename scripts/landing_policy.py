@@ -237,8 +237,10 @@ SCRIPT_USERS = {
     'scripts/site-proof-tokens.json': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/site-proof.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/test-proof-setup.sh': {'wire'},  # Only test-proof.yml runs it, on GitHub; wire lints that workflow.
+    'scripts/test-guard.py': None,  # Full: nextest runs every test through it.
     'scripts/test-proof.py': {'wire'},  # ci.yml wire runs its self-test; the proof itself runs only in test-proof.yml, never in a landing.
     'scripts/test-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/tmp-sweep.py': None,  # Full: farcoolerd embeds it, and test-leak-check's self-test runs it.
     'scripts/tmux-leak-check.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/tmux-stale-sockets.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/ubuntu-defaults-test.sh': {'rust'},  # ci.yml rust-tests runs it; leaf wrapper around nextest.
@@ -425,7 +427,8 @@ LANDING_SELF_TESTS = {
     "./scripts/tmux-stale-sockets.py --self-test": ("scripts/tmux-stale-sockets.py",),
     "./scripts/test-leak-check.py --self-test": (
         "scripts/test-leak-check.py", "scripts/heavy_lock.py", "scripts/machine_limits.py",
-        "scripts/gate-flaky.py", "scripts/gate_verdict.py", "scripts/quarantine.py"),
+        "scripts/gate-flaky.py", "scripts/gate_verdict.py", "scripts/quarantine.py",
+        "scripts/test-guard.py", "scripts/tmp-sweep.py"),
 }
 # The gate's tests copy these two into fixtures and assert nothing about what they say: proto-lint and
 # daemon-layers check the real files on every run. Most daemon changes touch one, and each ran 410 s of tests.

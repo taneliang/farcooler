@@ -428,6 +428,9 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
         }
     });
 
+    // This runner's old test leftovers, at startup and daily (ov-1913).
+    tokio::spawn(farcooler_daemon::tmp_sweep::run());
+
     let server = {
         let _on = connections.enter();
         UnixListenerServer::bind(&socket)

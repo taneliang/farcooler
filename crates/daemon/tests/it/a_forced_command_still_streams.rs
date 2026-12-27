@@ -193,6 +193,15 @@ async fn the_stream_command_still_streams_on_a_key_that_forces_nothing() {
         .expect("`--stream` on a plain key delivered nothing")
         .expect("read the stream");
     assert!(read > 0, "`--stream` opened and ended without a byte");
+
+    // Waited out: killing the ssh client alone left the far side's
+    // `farcoolerd --stream` running after the test (ov-1913). On a quiet pane
+    // it ends when the pane does, so the pane's tmux server goes first.
+    drop(common::TmuxReaper::new(&runner.runtime));
+    tokio::time::timeout(Duration::from_secs(60), child.wait())
+        .await
+        .expect("`--stream` outlived its watcher")
+        .expect("wait for ssh");
 }
 
 // MARK: - a closed pane gives its channel back (ov-825)

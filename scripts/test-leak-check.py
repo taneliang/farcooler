@@ -386,6 +386,22 @@ def lint_tmp(root):
     return sorted(bad)
 
 
+# The other half of ov-1913: every nextest test runs under scripts/test-guard.py, which removes and reports
+# what it leaves, at a timeout too. `around-wrapper` keeps this script's runner; nextest's default drops it.
+GUARD_WIRING = ('command-line = "scripts/test-guard.py"', 'target-runner = "around-wrapper"', 'run-wrapper = "test-guard"')
+
+
+def guard_wiring(root):
+    """What `.config/nextest.toml` no longer says of the test guard."""
+    try:
+        with open(os.path.join(root, ".config/nextest.toml"), encoding="utf-8") as f:
+            text = re.sub(r"(?m)(^|\s)#.*$", r"\1", f.read())
+    except OSError:
+        text = ""
+    return [f".config/nextest.toml: `{line}` is gone, so tests no longer run under scripts/test-guard.py"
+            for line in GUARD_WIRING if line not in text]
+
+
 def run_lint(root, check_wiring=False):
     for line in wiring(root) if check_wiring else []:
         print(line + " (ov-541)", file=sys.stderr)
@@ -913,6 +929,14 @@ def self_test():
     if wiring(os.path.join(scratch, "mutated")):
         failures.append("the wiring check flagged the real, unmutated workflow: " + "; ".join(wiring(os.path.join(scratch, "mutated"))))
 
+    if len(guard_wiring(os.path.join(scratch, "tree"))) != len(GUARD_WIRING):
+        failures.append("the test guard's wiring check passed a tree with no nextest config")
+    if guard_wiring(here):
+        failures.append("; ".join(guard_wiring(here)))
+    for name in ("test-guard.py", "tmp-sweep.py"):
+        if subprocess.run([sys.executable, os.path.join(here, "scripts", name), "--self-test"]).returncode:
+            failures.append(f"{name} --self-test failed")
+
     shutil.rmtree(scratch, ignore_errors=True)
     if failures:
         print("test-leak-check self-test FAILED:\n  " + "\n  ".join(failures), file=sys.stderr)
@@ -925,7 +949,11 @@ def main(argv):
     if argv == ["--self-test"]:
         return self_test()
     if argv == ["--lint"]:
-        return run_lint(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."), check_wiring=True)
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        unguarded = guard_wiring(root)
+        for line in unguarded:
+            print(line + " (ov-1913)", file=sys.stderr)
+        return run_lint(root, check_wiring=True) or (1 if unguarded else 0)
     if "--" not in argv or argv.index("--") == len(argv) - 1:
         print("usage: test-leak-check.py -- <command...> | --self-test", file=sys.stderr)
         return 2
