@@ -1847,6 +1847,37 @@ if sys.argv[1:3] == ["task", "list"]:
 """
 
 
+# A stand-in for the installed CLI that only writes down who called it.
+SPY_BOARD_CLI = r"""#!/usr/bin/env python3
+import json, sys
+with open(sys.argv[0] + ".log", "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+if sys.argv[1:3] == ["task", "list"]:
+    print(json.dumps({"tasks": []}))
+"""
+
+
+@contextlib.contextmanager
+def no_board(expect):
+    """While self-tests run, a spy stands where the gate looks for the board's CLI, and any call to it fails them.
+
+    A landing's steps file cards with the installed CLI (file_cards), so a test that runs one with a made-up failing
+    test, and no board of its own first on PATH, files that on the real board (ov-1986: ov-1809 to ov-1814)."""
+    with tempfile.TemporaryDirectory(prefix="gate-no-board-") as t:
+        spy = pathlib.Path(t, "farcooler-canary")
+        spy.write_text(SPY_BOARD_CLI)
+        spy.chmod(0o755)
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = t + os.pathsep + saved
+        try:
+            yield
+        finally:
+            os.environ["PATH"] = saved
+        log = pathlib.Path(f"{spy}.log")
+        calls = [json.loads(line)[:4] for line in log.read_text().splitlines()] if log.exists() else []
+        expect("no self-test calls the installed board CLI", calls, [])
+
+
 def card_self_test(expect):
     """A landing's flaky Rust step files its card with the installed CLI, and passes (ov-1807).
 
@@ -1924,7 +1955,8 @@ def card_self_test(expect):
 def limit_self_test(expect):
     """The limit of 5 failing tests is the whole gate's, not each suite's (ov-1807).
 
-    Two families' suites, each with flaky tests that pass every rerun, run in parallel as a landing's do."""
+    Two families' suites, each with flaky tests that pass every rerun, run in parallel as a landing's do. Their cards
+    go to a stand-in board of this test's own (ov-1986)."""
     import io
     import landing_policy
     flaky_mod = load_module("gate_flaky", ROOT / "scripts" / "gate-flaky.py")
@@ -1934,8 +1966,9 @@ def limit_self_test(expect):
             for d in ("repo", "tools", "logs", "tmp"):
                 (t / d).mkdir()
             subprocess.run(["git", "init", "-q", str(t / "repo")], check=True)
-            for name in ("cargo", "cargo-nextest"):
-                (t / "tools" / name).write_text(flaky_mod.FAKE_CARGO)
+            board = t / "tools" / "farcooler-canary"
+            for name, text in (("cargo", flaky_mod.FAKE_CARGO), ("cargo-nextest", flaky_mod.FAKE_CARGO), (board.name, SPY_BOARD_CLI)):
+                (t / "tools" / name).write_text(text)
                 (t / "tools" / name).chmod(0o755)
             plans = {}
             for job, n in zip(("relay", "rust"), each):
@@ -1951,6 +1984,8 @@ def limit_self_test(expect):
             try:
                 for k in [k for k in os.environ if k.startswith(("GATE_", "FC_LEAK_"))]:
                     del os.environ[k]
+                # The gate files with the CLI on its own PATH, not the step's.
+                os.environ["PATH"] = os.pathsep.join([str(t / "tools"), os.environ["PATH"]])
                 with contextlib.redirect_stdout(io.StringIO()):
                     failed = landing_policy.run(list(plans), plans, rows, t / "repo", t / "tmp", {"github.sha": "c0ffee", "base": "HEAD"},
                                                 t / "logs", argparse.Namespace(landing=True, no_load_wait=True, strict_leaks=False,
@@ -1966,6 +2001,9 @@ def limit_self_test(expect):
             over = sum(each) > 5
             expect(f"{what}: the gate {'fails' if over else 'passes'}", failed, over)
             expect(f"{what}: their verdicts", got, want)
+            made = [json.loads(line) for line in pathlib.Path(f"{board}.log").read_text().splitlines()]
+            expect(f"{what}: a card per flake, on the test's own board",
+                   sum(c[:2] == ["task", "create"] for c in made), want["flake"])
             expect(f"{what}: the suite that went over the limit fails, and its row says why",
                    [(r[2].startswith("FAIL"), "3 not rerun" in r[2]) for r in rows if r[0] in plans and r[2] != "pass" and "FAIL" in r[2]],
                    [(True, True)] if over else [])
@@ -1976,10 +2014,19 @@ def self_test():
         fixture = load_module("gate_test_fixture", ROOT / "scripts/gate-test-fixture.py")
         return fixture.run(ROOT)
     import gate_self_tests
-    code = gate_self_tests.run_parts(gate_self_tests.self_test_parts(ROOT))
+    failures = []
+
+    def expect(what, got, want):
+        if got != want:
+            failures.append(f"{what}: got {got!r}, want {want!r}")
+    with no_board(expect):
+        code = gate_self_tests.run_parts(gate_self_tests.self_test_parts(ROOT))
+    for failure in failures:
+        print(f"lane-gate self-test: {failure}", file=sys.stderr)
+    code = code or bool(failures)
     if not code:
         print("lane-gate self-test: ok")
-    return code
+    return int(code)
 
 
 def self_test_verdicts():
@@ -1990,10 +2037,11 @@ def self_test_verdicts():
     def expect(what, got, want):
         if got != want:
             failures.append(f"{what}: got {got!r}, want {want!r}")
-    card_self_test(expect)
-    limit_self_test(expect)
-    if subprocess.call([sys.executable, str(ROOT / "scripts/gate-flaky.py"), "--self-test"]):
-        failures.append("scripts/gate-flaky.py --self-test failed")
+    with no_board(expect):
+        card_self_test(expect)
+        limit_self_test(expect)
+        if subprocess.call([sys.executable, str(ROOT / "scripts/gate-flaky.py"), "--self-test"]):
+            failures.append("scripts/gate-flaky.py --self-test failed")
     for failure in failures:
         print(f"lane-gate self-test: {failure}", file=sys.stderr)
     return 1 if failures else 0

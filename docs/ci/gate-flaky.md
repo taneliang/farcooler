@@ -108,3 +108,6 @@ once, a run with an unhandled error) through fake `cargo`, `vitest`, `npm` and b
 verdict, the reruns, the base run and the cards. The flake and a failure with no base go through a real gate
 step in `scripts/lane-gate.py --self-test`, which also runs a landing's flaky Rust step under the real leak checks
 with the candidate's CLI first on its PATH, and checks that the installed CLI gets the card and the step passes.
+A self-test that runs a landing's step files cards as a landing does, so it must put a stand-in board of its own
+first on the gate's PATH. `lane-gate.py`'s self-test fails on any call that reaches the installed CLI's place, where a
+spy stands while it runs (ov-1986: the limit test had filed its made-up tests on the real board).
