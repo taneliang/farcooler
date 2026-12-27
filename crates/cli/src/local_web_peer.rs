@@ -109,6 +109,15 @@ mod linux {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    #[test]
+    fn a_mac_has_no_view_to_refuse() {
+        let (client, server) = ("127.0.0.1:40000".parse().unwrap(), "127.0.0.1:8080".parse().unwrap());
+        assert!(!super::refused(client, server, |_| true));
+    }
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::linux::row;
