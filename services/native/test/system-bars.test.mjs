@@ -75,7 +75,7 @@ function tabsOn(OS, { isPad = false, docked = false, ours = false, count = 3, st
 
 test('iOS\'s tab bar is the system\'s, in its own material, with an icon and a name for each tab', () => {
   const { options, first, tabs } = tabsOn('ios')
-  assert.equal(first, 'Orchestrator')
+  assert.equal(first, 'NeedsTab', 'the app opens on Needs you (ov-2117)')
   assert.equal(options.tabBarControllerMode, 'tabBar')
   // A color of ours there turns the system's glass off.
   assert.deepEqual([options.tabBarStyle, options.tabBarBlurEffect], [undefined, 'systemDefault'])

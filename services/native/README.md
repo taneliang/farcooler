@@ -310,6 +310,10 @@ Under **Account** the owner signs in, uses their passkey once, and picks a
 runner. The app dials it over WebRTC through the relay, as a browser does, and
 opens on it again next time.
 
+Opening the app and connecting both land on Needs you (ov-2117). With no runner
+in use it opens on Account, to sign in. A tapped notification opens what it
+names instead.
+
 - **In the hidden page:** the WebRTC connection and fc-web's SSH session
   (`src/dom/GlacierCore.tsx`: `tunnelOpen`, `linkLogin`, `linkEnroll`, `linkKeep`). It has no
   token, key or pin of its own.

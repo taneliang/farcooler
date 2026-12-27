@@ -34,8 +34,12 @@ export function SafeAreaView({ edges, style, ...props }: ViewProps & { edges: Pa
   }]} />
 }
 
-function Tabs({ children, screenOptions, screenListeners, initialRouteName }: any): ReactNode {
-  const { state, descriptors, navigation, render } = useNavigationBuilder(TabRouter, { children, screenOptions, screenListeners, initialRouteName } as any) as any
+/// The tab a walk was launched on, as by a link, in place of the app's own.
+let launched: string | undefined
+export const launchOn = (tab: string | undefined): void => { launched = tab }
+
+function Tabs({ children, screenOptions, screenListeners, initialRouteName, backBehavior }: any): ReactNode {
+  const { state, descriptors, navigation, render } = useNavigationBuilder(TabRouter, { children, screenOptions, screenListeners, initialRouteName: launched ?? initialRouteName, backBehavior } as any) as any
   const chosen: string = state.routes[state.index].key
   const keys: string[] = state.routes.map((route: { key: string }) => route.key)
   const first = useRef(keys).current

@@ -27,6 +27,7 @@ export const testSetup: TestSetup | null = {
   scheme: 'farcooler-spike-test',
   opened,
   unasked: url => /[?&]ask=0(?:[&#]|$)/.test(url),
+  onOrchestrator: url => /:\/\/tabs(?:[?#]|$)/.test(url),
   note: (what, detail) => void note(what, detail),
   watchNeeds,
   watchThread,

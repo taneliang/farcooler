@@ -18,6 +18,7 @@ import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-a
 
 import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 import { GlacierContext, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { launchOn } from './system-tabs'
 import { appLayoutOf, edgesOf, systemEdgesOf, type Insets } from '@farcooler/glacier-core/select/layout'
 import { ORCHESTRATOR, orchestratorThread, WORKSPACE } from '../../src/fixture'
 import { readRules } from '../../src/core/terminal-rules'
@@ -223,7 +224,7 @@ async function settle(look: () => object, still: number, whole = (): boolean => 
 const SLOW_MS = 40_000
 
 /// The frame through `steps`, and what is on the screen after the first draw and after each.
-async function run({ first, steps, asks = false, places = false, questions = false, start = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean; questions?: boolean; start?: boolean }): Promise<object[]> {
+async function run({ first, steps, asks = false, places = false, questions = false, start = false, unasked = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean; questions?: boolean; start?: boolean; unasked?: boolean }): Promise<object[]> {
   const host = document.body.appendChild(document.createElement('div'))
   const find = (id: string): HTMLElement | null => host.querySelector(`[data-testid="${id}"]`)
   const shows = (id: string): boolean => (find(id)?.getClientRects().length ?? 0) > 0
@@ -360,9 +361,11 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     return TURNS.every(({ text }) => [...list.querySelectorAll('[dir="auto"]')].some(each => each.textContent === text))
   }
   const root = createRoot(host)
+  // The app opens on Needs you (ov-2117). A walk of a phone starts on the orchestrator, as one launched by its link does, unless it is `unasked`.
+  launchOn(!unasked && appLayoutOf(first.width, first.height, first.insets).dock === null ? 'Orchestrator' : undefined)
   flushSync(() => root.render(<Died><Window first={first} asks={asks} places={places} questions={questions} /></Died>))
   // The first draw is the pane's: its box is there once the room is known.
-  for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
+  for (const end = Date.now() + 10_000; !died && !shows(unasked ? 'tab-NeedsTab' : 'pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
   const seen = [await settle(look, places ? 7 : 3, whole, start ? SLOW_MS : undefined)]
   let turned = false
   for (step of steps) {

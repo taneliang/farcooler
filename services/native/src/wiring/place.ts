@@ -8,15 +8,16 @@
 ///
 /// - iOS's tab for it goes while it is docked. Android's bar can't lose the tab
 ///   it is on, nor show one added later (ov-2120), so there it stays, unseen.
-/// - Android's Back on a tab's first page goes to the first tab, and from that
-///   leaves the app, which Android then shows under the finger (predictive back).
+/// - The app opens on Needs you (ov-2117). Android's Back on a tab's first page
+///   goes there, and from there leaves the app, which Android then shows under
+///   the finger (predictive back).
 
 import { useNavigationContainerRef, type NavigatorScreenParams } from '@react-navigation/native'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BackHandler, Keyboard, Platform } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
-import { linkNamed, useOrchestratorLink } from './linking'
+import { useOrchestratorLink } from './linking'
 import type { Screens } from './stack'
 import { PAGE_TABS, placeOf, ROOTS, tabOf, type PageTab, type TabId } from './tab-names'
 
@@ -31,9 +32,9 @@ export function usePlace(dock: number | null, launch: boolean) {
   const docked = dock !== null
   const [at, setAt] = useState<ReturnType<typeof placeOf>>(null)
   const tab = useRef<TabId | null>(null)
-  /// The tab the page beside the orchestrator is on, and whether the orchestrator is what shows once it isn't docked.
+  /// The tab the page beside the orchestrator is on, and whether the orchestrator is what shows once it isn't docked: not until someone asks for it.
   const last = useRef<PageTab>('NeedsTab')
-  const open = useRef(true)
+  const open = useRef(false)
   const ready = useRef(false)
   /// Docking is taking the app off the orchestrator's tab: a move that nobody asked for.
   const leaving = useRef(false)
@@ -59,8 +60,7 @@ export function usePlace(dock: number | null, launch: boolean) {
     else if (!still && !(leaving.current && TABS_CAN_GO && now.tab === PAGE_TABS[0])) {
       leaving.current = false
       last.current = now.tab
-      // Docked as the app opened, and with no link, nobody chose this tab: turned, the app is on the orchestrator.
-      if (ready.current || !was.current || linkNamed()) open.current = false
+      open.current = false
     }
     setAt(was => was?.tab === now.tab && was.page === now.page && was.root === now.root && was.key === now.key ? was : now)
   }, [nav])
@@ -125,7 +125,7 @@ export function usePlace(dock: number | null, launch: boolean) {
     })
     return () => back.remove()
   }, [docked, root, go])
-  const leaves = root && at?.tab === (docked ? 'NeedsTab' : 'Orchestrator')
+  const leaves = root && at?.tab === 'NeedsTab'
   useEffect(() => { FcDevice.backLeaves?.(leaves) }, [leaves])
 
   return { nav, tab: at?.tab ?? null, page: at?.page, pageKey: at?.key, whole, onReady, moved, go, press, openTicket }

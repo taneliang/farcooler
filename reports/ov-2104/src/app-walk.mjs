@@ -351,11 +351,11 @@ async function attachAndSend(f, where, box, said) {
   f.note(same && claude.pictures.length > had ? 'observe' : 'dead-end', `the agent’s message had ${claude.pictures.length - had} picture(s), and ${notes} is ${same ? 'on the runner, byte for byte' : `not the same at ${at}`}`)
 }
 const launch = f => f.step('tap', 'open the app', async () => { await page.goto(`${front}/`); await nav('Needs').waitFor({ timeout: 40_000 }) }, { timeout: 45_000 })
-/// The app's own screens to a runner of the account, from the More list.
+/// The app's own screens to a runner of the account, from Home's list. Connecting lands on Needs you (ov-2117).
 async function toRunner(f, label) {
   await go(f, 'Home', 'Home in the tab bar')
   await f.tap('Account', button(/^Account/), [see(`${label} in the list`, page.getByTestId(`account-runner-${label}`), 15_000)])
-  await f.tap(`${label} in the list`, page.getByTestId(`account-runner-${label}`), [see(`${label} connected`, text(/^Connected\. Workspaces/), 45_000)])
+  await f.tap(`${label} in the list`, page.getByTestId(`account-runner-${label}`), [see(`${label}'s Needs you`, async () => { const said = await words(); return said.startsWith('Needs you') && !/Reading what/.test(said) }, 45_000)])
   f.note('observe', `it lands on: ${await words()}`)
 }
 const run = async (name, key, work) => {
@@ -407,8 +407,7 @@ try {
   await run('Sign in, before Safari has saved the runners', 'sign-in-unsaved', async f => {
     page = await newPhone()
     await launch(f)
-    f.note('observe', `it opens on: ${await words()}`)
-    await f.tap('Account', button(/^Account/))
+    f.check('it opens on signing in', await seen(page.getByTestId('account-sign-in')).isVisible(), await words())
     await f.tap('Sign In', page.getByTestId('account-sign-in'), [see('signed in', page.getByTestId('account-passkey'))], 'sign in on the account’s page in the sheet')
     await f.tap('Use Your Passkey', page.getByTestId('account-passkey'), [see('what it says', page.getByTestId('account-said'))])
     f.note('dead-end', `it says: “${await page.getByTestId('account-said').innerText()}” and offers ${JSON.stringify(await offered())}`)
@@ -418,12 +417,10 @@ try {
   page = await newPhone()
   await run('Sign in and connect', 'sign-in', async f => {
     await launch(f)
-    await f.tap('Account', button(/^Account/))
     await f.tap('Sign In', page.getByTestId('account-sign-in'), [see('signed in', page.getByTestId('account-passkey'))], 'sign in on the account’s page in the sheet')
     await f.tap('Use Your Passkey', page.getByTestId('account-passkey'), [see('the runners', page.getByTestId('account-runner-studio'))])
-    await f.tap('studio', page.getByTestId('account-runner-studio'), [see('connected', text(/^Connected\. Workspaces/), 45_000)])
-    f.note('observe', `it lands on: ${await words()}; actions ${JSON.stringify(await offered())}`)
-    await go(f, 'Needs', undefined, [see('what needs me', text(/Run the deployment checks/))])
+    await f.tap('studio', page.getByTestId('account-runner-studio'), [see('what needs me', text(/Run the deployment checks/), 45_000)])
+    f.check('connecting lands on Needs you', (await words()).startsWith('Needs you'), await words())
   })
 
   // ---------------------------------------------------------------- See what needs me and answer it
@@ -710,8 +707,8 @@ try {
   await run('Come back after a day away', 'day', async f => {
     await sleep(500)
     await launch(f)
-    f.note('observe', `it opens on: ${await words()}`)
-    await go(f, 'Needs', undefined, [see('what needs me', text(/Run the deployment checks/), 45_000)])
+    await f.wait('what needs me', text(/Run the deployment checks/), 45_000)
+    f.check('1 tap, and it opens on Needs you', f.taps === 1 && (await words()).startsWith('Needs you'), `${f.taps}: ${await words()}`)
     f.note('observe', `prompts ${prompts - f.from}`)
   })
   await run('Come back with no network', 'offline', async f => {
@@ -775,9 +772,9 @@ try {
     await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('secure:fc.sessions') ?? '{}').keys ?? {}).some(key => key.expiresAt > Date.now()), undefined, { timeout: 20_000 }).catch(() => {})
     await expire()
     await launch(f)
-    await go(f, 'Needs', undefined, [see('Connect on it', seen(main().getByTestId('connection-again')))])
+    await f.wait('Connect, on what it opens on', seen(main().getByTestId('connection-again')), 30_000)
     await f.tap('Connect', seen(main().getByTestId('connection-again')), [see('what needs me', text(/Run the deployment checks/), 45_000)])
-    f.check('3 taps and 1 prompt', f.taps === 3 && prompts - f.from === 1, `${f.taps} and ${prompts - f.from}`)
+    f.check('2 taps and 1 prompt', f.taps === 2 && prompts - f.from === 1, `${f.taps} and ${prompts - f.from}`)
   })
   console.log(`\npage errors: ${errors.length}${errors.length ? ` ${[...new Set(errors)].slice(0, 5).join(' / ')}` : ''}`)
 } catch (e) {

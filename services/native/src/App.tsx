@@ -18,8 +18,11 @@
 /// Glacier's push transport (runner/), once the owner says so: the link only asks
 /// (ov-2045, runner/choice.ts). Signed in to the account (screens/Account.tsx,
 /// ov-2022), they read the runner the owner picked there, over WebRTC
-/// (runner/remote.ts), and the app opens on it again. A notification tapped
-/// opens what it names, on its own runner (ov-2075, notices/).
+/// (runner/remote.ts), and the app opens on it again.
+///
+/// Opening the app and connecting both land on Needs you (ov-2117). With no
+/// runner in use it opens on Account, to sign in. A notification tapped opens
+/// what it names instead, on its own runner (ov-2075, notices/).
 ///
 /// A screen that fails to draw shows a sentence and a way on, and the rest of the
 /// app stays (ov-2103, faults/Held.tsx). What failed goes to the owner's runner.
@@ -49,7 +52,7 @@ import { testSetup } from './test-setup'
 import { useConnection } from './wiring/connection'
 import { useFaults, wayBack } from './wiring/faults'
 import { HeadHeight, useFrame, useNavigatorTheme } from './wiring/frame'
-import { connected, linking, SCHEME } from './wiring/linking'
+import { connected, linking, SCHEME, signedOut } from './wiring/linking'
 import { useLoaded } from './wiring/loaded'
 import { useTapped, useWanted } from './wiring/notices'
 import { useOpening } from './wiring/opening'
@@ -157,7 +160,7 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
     <GlacierContext.Provider value={glacier}>
       {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board'} pane={dock !== null || whole} wanted={wanted} onWanted={found} />}
       <Connection source={source} scheme={SCHEME}><AppLayout.Provider value={layout}>
-        <Shell frame={frame} place={place} words={words} colors={theme} linking={address || runner.remote?.ask ? connected : linking}
+        <Shell frame={frame} place={place} words={words} colors={theme} linking={address || runner.remote?.ask ? connected : runner.remote ? linking : signedOut}
           pages={tabPages} pageLayout={pageLayout} space={spaceOf(app)} onReady={() => setReady(true)} onLeave={found}
           after={TabsCheck && (room => <TabsCheck tab={tab} docked={dock !== null} room={room} words={words} />)}>
           {paneOf(app)}

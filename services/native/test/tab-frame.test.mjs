@@ -36,6 +36,8 @@ const ANDROID = [
   { first: FOLD, steps: [{ type: 'half a thought' }, { tap: 'nav-Board' }, { turn: PHONE }, { turn: FOLD }] },
   { first: PHONE, steps: [{ type: 'half a thought' }, { turn: PHONE_TURNED, link: 't-1' }, { turn: PHONE }] },
 ]
+/// Nothing tapped: opened on a phone, and docked then folded before any tab is chosen (ov-2117).
+const UNTOUCHED = { android: [{ first: PHONE, unasked: true, steps: [] }, { first: FOLD, unasked: true, steps: [{ turn: PHONE }] }], ios: [{ first: IPHONE, unasked: true, steps: [] }, { first: DUO, unasked: true, steps: [{ turn: IPHONE }] }] }
 const IOS = [
   { first: IPHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' }, { turn: IPHONE_TURNED }, { turn: IPHONE }] },
   { first: IPHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-NeedsTab' }, ...page, { tap: 'bar-BoardTab' }, { tap: 'bar-NeedsTab' }, { turn: IPHONE_TURNED }, { turn: IPHONE }] },
@@ -163,6 +165,9 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
+  for (const [os, runs] of [['android', await seenOn('android', UNTOUCHED.android)], ['ios', await seenOn('ios', UNTOUCHED.ios)]]) {
+    assert.deepEqual(runs.map(run => [...run.map(seen => seen.tab)]), [['NeedsTab'], ['NeedsTab', 'NeedsTab']], `${os}: the app opens on Needs you`)
+  }
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, docked`, BESIDE[os].steps, all.at(-1), true]])
   const starts = [['android', BEGUN.android, askedAndroid[2]], ['ios', BEGUN.ios, askedIos[1]], ['a tablet', BEGUN.tablet, askedAndroid[3], true], ['a slow phone', slowly, slow[0]]]
   questioned.push(...starts.map(([what, { steps }, run, docked]) => [`${what}, at the start`, steps, run, docked]))

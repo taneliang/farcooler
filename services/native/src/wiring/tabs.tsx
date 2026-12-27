@@ -69,7 +69,8 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, onRoom, onPres
     <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
   )
   return (
-    <Tab.Navigator initialRouteName={docked ? 'NeedsTab' : 'Orchestrator'} screenListeners={{ tabPress: onPress }} screenOptions={{
+    // The app opens on Needs you (ov-2117), and Android's Back ends there.
+    <Tab.Navigator initialRouteName="NeedsTab" backBehavior="initialRoute" screenListeners={{ tabPress: onPress }} screenOptions={{
       headerShown: false, lazy: true, ...tabMotion(still),
       tabBarActiveTintColor: t.accentText, tabBarControllerMode: MODE, tabBarBlurEffect: 'systemDefault',
       // Material's own roles, which its bar here doesn't take by itself. On iOS a color would turn the system's material off.
