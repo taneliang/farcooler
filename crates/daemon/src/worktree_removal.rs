@@ -97,7 +97,7 @@ fn delete(dest: &Path, git_dir: &Path) -> Result<()> {
         "{} is not git's worktree of this repository: its .git doesn't lead there. Nothing in it was deleted.",
         dest.display())))?;
 
-    let device = rustix::fs::fstat(folder.fd()).map_err(|error| cannot(dest, error.into()))?.st_dev;
+    let device = device_of(&folder).map_err(|error| cannot(dest, error))?;
     for inner in names.iter().filter(|name| *name != dot_git) {
         delete_entry(&folder, inner, &dest.join(inner), device).map_err(|(path, error)| cannot(&path, error))?;
     }
@@ -126,6 +126,12 @@ fn own_pointer(folder: &Folder, dest: &Path, git_dir: &Path) -> Option<Vec<u8>> 
 
 fn path_line(line: &[u8]) -> &Path { Path::new(OsStr::from_bytes(line.trim_ascii())) }
 
+/// The disk `folder` is on. `st_dev` is an i32 on macOS and a u64 on Linux.
+#[allow(clippy::unnecessary_cast)]
+fn device_of(folder: &Folder) -> std::io::Result<u64> {
+    Ok(rustix::fs::fstat(folder.fd())?.st_dev as u64)
+}
+
 /// Delete `name` in `folder` and all that is in it, or say which path would not go. No link is followed, and nothing
 /// mounted there is entered.
 fn delete_entry(folder: &Folder, name: &OsStr, path: &Path, device: u64) -> std::result::Result<(), (PathBuf, std::io::Error)> {
@@ -140,8 +146,7 @@ fn delete_entry(folder: &Folder, name: &OsStr, path: &Path, device: u64) -> std:
         Err(error) => return gone(Err(error)),
     }
     let inner = folder.folder(name).map_err(|error| (path.to_path_buf(), error))?;
-    let stat = rustix::fs::fstat(inner.fd()).map_err(|error| (path.to_path_buf(), error.into()))?;
-    if stat.st_dev != device {
+    if device_of(&inner).map_err(|error| (path.to_path_buf(), error))? != device {
         return Err((path.to_path_buf(), std::io::Error::other("another disk is mounted there")));
     }
     for child in inner.names().map_err(|error| (path.to_path_buf(), error))? {
