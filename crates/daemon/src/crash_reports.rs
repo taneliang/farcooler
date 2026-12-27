@@ -38,6 +38,7 @@ use serde_json::json;
 
 use crate::service::Service;
 use crate::watch::Watcher;
+use farcooler_transport::Peer;
 
 /// The most frames a signature carries: the phone's top frames and its
 /// first own frame.
@@ -57,7 +58,19 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 /// `crash.report`: count the report, and file or raise its card, in one
 /// store transaction (`Store::record_crash`). A send it has counted already is
 /// answered again and changes nothing.
-pub fn handle(svc: &Service, watcher: &Watcher, req: pb::Request) -> Result<result::Value> {
+///
+/// **From an enrolled owner device alone** (ov-2152): what it writes, the
+/// card says in the runner's name, so a connection that names no device (the
+/// runner's own socket, which any agent on the runner reaches) is refused.
+/// The rest is said before this: a device named from a pane, or by a caller
+/// who isn't a person, by `person_access::refuse_a_device_named_from_a_pane`;
+/// that it is enrolled by `sessions::admit_preamble`; and that it is the
+/// owner's by `people`.
+pub fn handle(svc: &Service, watcher: &Watcher, peer: &Peer, req: pb::Request) -> Result<result::Value> {
+    if peer.client_id.is_none() {
+        tracing::info!("refused: a crash report from no device");
+        return Err(DomainError::NotYours { what: "not_yours" });
+    }
     let Some(request::Payload::CrashReport(report)) = req.payload else {
         return Err(DomainError::InvalidArgument { what: "payload" });
     };
@@ -105,7 +118,9 @@ pub fn handle(svc: &Service, watcher: &Watcher, req: pb::Request) -> Result<resu
 
 /// Refuse a report that carries more than a signature, or isn't one. Every
 /// text field has a character set that can't carry a message, a path,
-/// Markdown, a newline or a bidi control, so what reaches a card is a name.
+/// Markdown, a newline or a bidi control, and the OS, version, build and
+/// binary are held to the shapes real ones have (ov-2152), so what reaches a
+/// card is a name or a number, never a sentence.
 pub fn checked(report: &pb::CrashReport) -> Result<()> {
     if !matches!(report.kind.as_str(), "crash" | "hang" | "error" | "screen") {
         return Err(DomainError::InvalidArgument { what: "kind" });
@@ -135,25 +150,71 @@ pub fn checked(report: &pb::CrashReport) -> Result<()> {
     if name.len() > 128 || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$')) {
         return Err(DomainError::InvalidArgument { what: "exception_name" });
     }
-    if !version_text(&report.app_version, 64) || !version_text(&report.app_build, 64) || !version_text(&report.os, 128) {
+    if !app_version(&report.app_version) || !app_build(&report.app_build) || !os_name(&report.os) {
         return Err(DomainError::InvalidArgument { what: "build" });
     }
     Ok(())
 }
 
-/// A binary's file name: `FarCooler`, `libc++abi.dylib`, `Far Cooler`.
-/// ASCII letters, digits, `.`, `_`, `+`, `-` and inner spaces, 1 to 128.
+/// A binary's file name: `FarCooler`, `libc++abi.dylib`, `Far Cooler Canary`.
+/// ASCII letters, digits, `.`, `_`, `+` and `-`, in at most three words one
+/// space apart, 1 to 64.
 pub fn binary_name(text: &str) -> bool {
-    (1..=128).contains(&text.len())
-        && text.trim() == text
-        && text.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-' | ' '))
+    (1..=64).contains(&text.len())
+        && text.split(' ').count() <= 3
+        && text.split(' ').all(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-')))
 }
 
-/// A version, build or OS as MetricKit says them: `1.4`, `1093`,
-/// `iPhone OS 26.1 (23B85)`. ASCII letters, digits, spaces and `.`, `_`,
-/// `(`, `)`, `,`, `-`, at most `max`.
-pub fn version_text(text: &str, max: usize) -> bool {
-    text.len() <= max && text.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '(' | ')' | ',' | '-'))
+/// One to `most` numbers with dots between, `26.1`, each of one to six digits.
+fn dotted(text: &str, most: usize) -> bool {
+    text.split('.').count() <= most && text.split('.').all(|n| (1..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The app's version: nothing, or `1.4`.
+pub fn app_version(text: &str) -> bool {
+    text.is_empty() || dotted(text, 4)
+}
+
+/// The app's build: nothing, or `1093` or `7994.12.1`, and on an over-the-air
+/// update that update's first eight hex digits, `1093-3f2a1b2c`
+/// (services/native `src/faults/native.ts`).
+pub fn app_build(text: &str) -> bool {
+    let (number, update) = match text.split_once('-') {
+        Some((number, update)) => (number, Some(update)),
+        None => (text, None),
+    };
+    let update_ok = update.is_none_or(|u| u.len() == 8 && u.bytes().all(|b| b.is_ascii_hexdigit()));
+    // A phone that can't say its build still names the update.
+    update_ok && (number.is_empty() || dotted(number, 4))
+}
+
+/// The OS: nothing, or a system's name, its version and for Apple's its build:
+/// `iPhone OS 26.1 (23B85)` as MetricKit says it, `iPadOS 26.1` or
+/// `Android 15` as the app does. An Android preview's version is one word,
+/// `Android Baklava`.
+pub fn os_name(text: &str) -> bool {
+    if text.is_empty() {
+        return true;
+    }
+    if let Some(release) = text.strip_prefix("Android ") {
+        return dotted(release, 3) || ((1..=16).contains(&release.len()) && release.bytes().all(|b| b.is_ascii_alphabetic()));
+    }
+    let Some(rest) = ["iPhone OS ", "iOS ", "iPadOS ", "macOS "].iter().find_map(|name| text.strip_prefix(name)) else {
+        return false;
+    };
+    match rest.split_once(" (") {
+        Some((version, build)) => dotted(version, 3) && build.strip_suffix(')').is_some_and(apple_build),
+        None => dotted(rest, 3),
+    }
+}
+
+/// An Apple build: `23B85`, `25A5349a`.
+fn apple_build(text: &str) -> bool {
+    let text = text.strip_suffix(|c: char| c.is_ascii_lowercase()).unwrap_or(text);
+    let Some(at) = text.find(|c: char| c.is_ascii_uppercase()) else { return false };
+    let (major, minor) = (&text[..at], &text[at + 1..]);
+    let digits = |t: &str, most: usize| (1..=most).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit());
+    digits(major, 2) && digits(minor, 5)
 }
 
 /// What makes two reports one: the kind, the exception, and the frames'

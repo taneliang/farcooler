@@ -6956,10 +6956,12 @@ message CharterWritten {
 // phone recorded, delivered by MetricKit on the launch after it. The
 // signature and nothing else: no exception message, no thread name, no call
 // tree, nothing a person typed. The owner's alone (`not_yours` from a
-// member's device, refused from a rep), and a phone sends it only to a
-// runner that says the phone is its owner's. Every text field has a strict
-// character set, refused `invalid_argument` otherwise, so nothing reads as
-// more than a name on a card. The runner keeps each signature once, with a
+// member's device, refused from a rep), and from an enrolled device alone:
+// refused on the runner's own socket and from a pane (ov-2152). A phone sends
+// it only to a runner that says the phone is its owner's. Every text field has
+// a strict character set, and the OS, version, build and binary a real shape,
+// refused `invalid_argument` otherwise, so nothing reads as more than a name
+// on a card. A repeat leaves an intent someone has edited as it is. The runner keeps each signature once, with a
 // count, and files a card for a new one on Far Cooler's own board when the
 // runner has one; past ten new signatures a day it counts and files nothing.
 // Answers `CrashRecorded`.

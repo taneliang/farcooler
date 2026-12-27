@@ -1121,7 +1121,7 @@ impl Rpc {
             "member.list" | "member.set" | "member.remove" | "member.set_own_login" | "member.set_role" | "member.events" | "rep.start" | "member.connectors" | "claude.sign_in" | "claude.sign_in_finish" | "claude.sign_in_cancel" | "claude.sign_out" | "member.set_access" | "client.set_cap" => crate::rpc_people::dispatch(svc, &self.watcher, &self.peer, self.caller_pid, self.stepped.get(), req).await, // ov-494, ov-584
             // Step-up (ov-856): `step_up_rpc`.
             "auth.challenge" | "client.set_step_up_key" | "client.approve_step_up" | "approval.ask" | "approval.list" | "approval.grant" | "approval.status" | "approval.deny" => crate::step_up_rpc::dispatch(svc, &self.peer, self.caller_pid, &self.session, self.stepped.get(), req).await,
-            "crash.report" => crate::crash_reports::handle(svc, &self.watcher, req), // ov-797
+            "crash.report" => crate::crash_reports::handle(svc, &self.watcher, &self.peer, req), // ov-797, ov-2152
             "agent.rows" | "agent.rows_follow" | "settings.set_projector" => crate::rpc_rows::dispatch(svc, req).await, // ov-366, ov-372
             "agent.image" => crate::rpc_rows::image(svc, req).await, // ov-454
             "agent.file" => crate::rpc_rows::file(svc, req).await, // ov-1509

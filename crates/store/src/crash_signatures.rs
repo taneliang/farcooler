@@ -8,6 +8,9 @@
 //! is the signature the phone sent, which is all it may send: exception
 //! type, code and signal, the faulting thread's top frames, build and OS.
 //!
+//! **A person's words stay.** A repeat raises the intent only while it is
+//! still what the runner last wrote there.
+//!
 //! **One transaction per report**: the count, a new card with its notes, and
 //! a repeat's raised intent land together or not at all, so a report that
 //! failed leaves neither a count nor a card behind.
@@ -64,6 +67,13 @@ pub(crate) fn migration_0061_crash_signatures(tx: &rusqlite::Transaction) -> rus
              places TEXT NOT NULL DEFAULT '[]'
          );",
     )
+}
+
+/// What the runner last wrote as each card's intent (ov-2152), so a repeat
+/// can tell an intent someone has edited since. A row from before has none,
+/// and its card's intent is left as it is.
+pub(crate) fn migration_crash_intent(tx: &rusqlite::Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch("ALTER TABLE crash_signatures ADD COLUMN written_intent TEXT;")
 }
 
 /// The sends counted (ov-2103): the phone's id for each, and the row it counted
@@ -142,6 +152,7 @@ impl Store {
     /// place is kept only when that Finding is written: a place turned away
     /// by the cap gets its Finding from its next report after the cap frees.
     /// A new card's first Finding keeps its report's place the same way.
+    /// A repeat rewrites the card's intent only while nobody has edited it.
     /// A send counted before is answered from its row and changes nothing.
     pub fn record_crash(&self, f: &CrashFiling<'_>) -> Result<CrashRecord> {
         self.record_crash_at(f, now_millis())
@@ -200,11 +211,7 @@ impl Store {
                     insert_note(&tx, task, NoteKind::Finding, Actor::Runner, body, &json!({}), None)?;
                     keep_place(&tx, f, &mut places)?;
                 }
-                tx.execute(
-                    "UPDATE tasks SET intent = ?2, edited_at = ?3, resource_version = resource_version + 1 WHERE id = ?1",
-                    params![uuid_blob(task), (f.intent)(count), now],
-                )
-                .map_err(map_err)?;
+                raise_intent(&tx, f, task, count, now)?;
                 Some(task)
             }
             // A new signature, or a card that was deleted: file one.
@@ -279,6 +286,29 @@ fn bump(tx: &rusqlite::Transaction, signature: &str, detail: &str, f: &CrashFili
     Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
+/// Say `count` in `task`'s intent, unless someone has edited it: only the
+/// words the runner last wrote there are written over.
+fn raise_intent(tx: &rusqlite::Transaction, f: &CrashFiling<'_>, task: Uuid, count: u32, now: i64) -> Result<()> {
+    let intent = (f.intent)(count);
+    let raised = tx
+        .execute(
+            "UPDATE tasks SET intent = ?2, edited_at = ?3, resource_version = resource_version + 1
+             WHERE id = ?1 AND intent = (SELECT written_intent FROM crash_signatures WHERE signature = ?4)",
+            params![uuid_blob(task), intent, now, f.signature],
+        )
+        .map_err(map_err)?;
+    if raised > 0 {
+        keep_intent(tx, f.signature, &intent)?;
+    }
+    Ok(())
+}
+
+/// Remember `intent` as the runner's own words on `signature`'s card.
+fn keep_intent(tx: &rusqlite::Transaction, signature: &str, intent: &str) -> Result<()> {
+    tx.execute("UPDATE crash_signatures SET written_intent = ?2 WHERE signature = ?1", params![signature, intent]).map_err(map_err)?;
+    Ok(())
+}
+
 /// Keep `f`'s place among `places`, the oldest dropped past `MAX_PLACES`.
 fn keep_place(tx: &rusqlite::Transaction, f: &CrashFiling<'_>, places: &mut Vec<String>) -> Result<()> {
     places.push(f.place.to_string());
@@ -316,6 +346,7 @@ fn file_in(tx: &rusqlite::Transaction, f: &CrashFiling<'_>, board: Uuid, count: 
         .ok_or(DomainError::NotFound)?;
     let key = next_key_under(tx, &prefix).map_err(map_err)?;
     let id = Uuid::now_v7();
+    let intent = (f.intent)(count);
     tx.execute(
         "INSERT INTO tasks
          (id, repository_id, workspace_id, key, title, status, status_since, created_at, intent, labels,
@@ -329,7 +360,7 @@ fn file_in(tx: &rusqlite::Transaction, f: &CrashFiling<'_>, board: Uuid, count: 
             f.title,
             TaskStatus::Backlog.as_str(),
             now,
-            (f.intent)(count),
+            intent,
             strings_to_json(f.labels),
         ],
     )
@@ -338,6 +369,7 @@ fn file_in(tx: &rusqlite::Transaction, f: &CrashFiling<'_>, board: Uuid, count: 
     insert_note(tx, id, NoteKind::Finding, Actor::Runner, f.finding, &json!({}), None)?;
     tx.execute("UPDATE crash_signatures SET task_id = ?2 WHERE signature = ?1", params![f.signature, uuid_blob(id)])
         .map_err(map_err)?;
+    keep_intent(tx, f.signature, &intent)?;
     Ok(id)
 }
 
@@ -536,6 +568,19 @@ mod tests {
         assert_eq!(kept.len(), MAX_PLACES);
         assert_eq!(kept.last(), names.last());
         assert_eq!(kept.first().map(String::as_str), Some("p5"));
+    }
+
+    /// **A card filed before the runner kept its words** (ov-2152) may have
+    /// been edited, so a repeat counts and leaves its intent alone.
+    #[test]
+    fn a_card_from_before_keeps_its_intent() {
+        let s = Store::open_in_memory().unwrap();
+        let board = board(&s);
+        let intent = |n: u32| format!("seen {n}");
+        let task = s.record_crash(&filing("aa", "1", Some(board), &intent)).unwrap().task.unwrap();
+        s.conn().execute("UPDATE crash_signatures SET written_intent = NULL", []).unwrap();
+        assert_eq!(s.record_crash(&filing("aa", "1", Some(board), &intent)).unwrap().count, 2);
+        assert_eq!(s.get_task(task).unwrap().intent, "seen 1");
     }
 
     /// **A failed write keeps nothing.** A card that can't be filed (its board

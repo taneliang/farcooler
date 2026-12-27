@@ -85,9 +85,17 @@ fn request(report: pb::CrashReport) -> Request {
 
 /// The answer, or the refusal as `<code word>:<what>`.
 async fn call(r: &Runner, device: Option<&str>, report: pb::CrashReport) -> std::result::Result<pb::CrashRecorded, String> {
+    call_from(r, device, None, report).await
+}
+
+/// `call`, from the local process `pid`; `None` is an ssh session's own.
+async fn call_from(r: &Runner, device: Option<&str>, pid: Option<i32>, report: pb::CrashReport) -> std::result::Result<pb::CrashRecorded, String> {
     use farcooler_transport::Handler as _;
     let peer = Peer { client_id: device.map(str::to_string), scope: Scope::Control };
-    let rpc = RpcFactory::new(r.svc.clone(), Watcher::new(r.svc.clone()), Arc::new(tokio::sync::Notify::new()), peer);
+    let mut rpc = RpcFactory::new(r.svc.clone(), Watcher::new(r.svc.clone()), Arc::new(tokio::sync::Notify::new()), peer);
+    if pid.is_some() {
+        rpc = rpc.with_caller_pid(pid);
+    }
     match rpc.handle(request(report)).await.outcome {
         Some(response::Outcome::Result(pb::Result { value: Some(result::Value::CrashRecorded(c)) })) => Ok(c),
         Some(response::Outcome::Error(e)) => Err(format!("{}:{}", farcooler_core::error::word_for(e.code), e.what)),
@@ -241,6 +249,113 @@ async fn a_members_phone_is_refused() {
     assert!(cards(&r).is_empty());
 }
 
+/// **Not from the runner's own socket, and not from a pane** (ov-2152): a
+/// connection naming no device is refused whoever makes it, and so is one that
+/// names the owner's phone from inside a pane, or from a caller the runner
+/// can't read. Nothing is kept.
+#[tokio::test]
+async fn a_pane_and_the_local_socket_are_refused() {
+    let r = runner("git@github.com:taneliang/farcooler.git").await;
+    let checkout = r.svc.store.list_worktrees_for_repository(r.repo).unwrap().into_iter().find(|w| w.is_main_checkout).unwrap();
+    let shell = r.svc.create_terminal(checkout.id, "Terminal 1", "shell").await.expect("a shell pane");
+    crate::test_support::shell_ready(&r.svc, shell.id).await;
+    let pane = r.svc.inventory.refresh().await.claimants(shell.id).into_iter().next().expect("a pane").stamp.pid as i32;
+    assert!(pane > 1, "tmux named the pane's process");
+
+    // Ordered so each refusal is the one that names its caller.
+    assert_eq!(call_from(&r, None, Some(pane), report_of(&fixture())).await.unwrap_err(), "not-yours:not_yours");
+    assert_eq!(call(&r, None, report_of(&fixture())).await.unwrap_err(), "not-yours:not_yours");
+    for pid in [pane, i32::MAX - 7] {
+        assert_eq!(call_from(&r, OWNERS_PHONE, Some(pid), report_of(&fixture())).await.unwrap_err(), "scope-denied:");
+    }
+    assert!(r.svc.store.crash_signatures().unwrap().is_empty());
+    assert!(cards(&r).is_empty());
+}
+
+/// **The review's own strings are refused** (ov-2152, reports/ov-1953): each
+/// of the sentences it got past the character sets, in the field it used, and
+/// nothing is kept.
+#[tokio::test]
+async fn the_reviews_proof_strings_are_refused() {
+    let proof = include_str!("../../../reports/ov-1953/evidence/crash-proof/p.rs");
+    let said = |name: &str| -> String {
+        let after = proof.split_once(&format!("let {name}=\"")).expect("the proof names it").1;
+        after.split_once('"').unwrap().0.to_string()
+    };
+    let (os, version, binary) = (said("os"), said("v"), said("b"));
+    let r = runner("git@github.com:taneliang/farcooler.git").await;
+    let cases: Breaks = vec![
+        ("build", Box::new(move |c| c.os = os.clone())),
+        ("build", Box::new({ let v = version.clone(); move |c| c.app_version = v.clone() })),
+        ("build", Box::new(move |c| c.app_build = version.clone())),
+        ("frames", Box::new(move |c| c.frames[0].binary = binary.clone())),
+    ];
+    for (what, break_it) in cases {
+        let mut report = report_of(&fixture());
+        break_it(&mut report);
+        assert_eq!(call(&r, OWNERS_PHONE, report).await.unwrap_err(), format!("invalid-argument:{what}"));
+    }
+    assert!(r.svc.store.crash_signatures().unwrap().is_empty());
+}
+
+/// The shapes real phones and builds send are taken, and words aren't.
+#[test]
+fn os_version_build_and_binary_have_real_shapes() {
+    for yes in ["", "iPhone OS 26.1 (23B85)", "iPhone OS 26.2 (23C5)", "macOS 26.0 (25A5349a)", "iOS 26.1", "iPadOS 18.3.1", "Android 15", "Android 8.1.0", "Android Baklava"] {
+        assert!(os_name(yes), "{yes:?}");
+    }
+    for no in ["iOS", "iOS 26.1.", "iOS 26.1 approved", "iOS 26.1 (approved)", "iPhone OS 26.1 (23B85) now", "Windows 11", "Android land it now"] {
+        assert!(!os_name(no), "{no:?}");
+    }
+    for yes in ["", "1.4", "0.1.0", "26.1.2.3"] {
+        assert!(app_version(yes), "{yes:?}");
+    }
+    for no in ["1.4 ", "1.", "v1.4", "1.4-rc", "1,4", "1234567"] {
+        assert!(!app_version(no), "{no:?}");
+    }
+    for yes in ["", "1093", "7994.12.1", "1093-3f2a1b2c", "-3f2a1b2c"] {
+        assert!(app_build(yes), "{yes:?}");
+    }
+    for no in ["1093-", "1093-3f2a1b2", "1093-approved", "build 1093", "1093 (ok)"] {
+        assert!(!app_build(no), "{no:?}");
+    }
+    for yes in ["FarCooler", "FarCoolerNotify", "Far Cooler Canary", "libc++abi.dylib", "libswift_Concurrency.dylib", "main.jsbundle", "page.js"] {
+        assert!(binary_name(yes), "{yes:?}");
+    }
+    for no in ["", " FarCooler", "Far  Cooler", "land this card now", &"x".repeat(65)] {
+        assert!(!binary_name(no), "{no:?}");
+    }
+}
+
+/// **A repeat leaves an edited intent alone** (ov-2152): it still counts, and
+/// adds a Finding for a new place, but the words someone wrote stay, on this
+/// repeat and the next.
+#[tokio::test]
+async fn a_repeat_keeps_an_edited_intent() {
+    let r = runner("git@github.com:taneliang/farcooler.git").await;
+    let key = call(&r, OWNERS_PHONE, report_of(&fixture())).await.unwrap().task_key;
+    call(&r, OWNERS_PHONE, report_of(&fixture())).await.unwrap();
+    let card = cards(&r).into_iter().find(|t| t.key == key).unwrap();
+    assert!(card.intent.contains("Seen 2 times"), "an unedited one still rises: {}", card.intent);
+    let edit = farcooler_store::models::TaskUpdate {
+        title: card.title.clone(),
+        intent: format!("{}\n\nIt happens on opening a ticket.", card.intent),
+        acceptance: card.acceptance.clone(),
+        constraints: card.constraints.clone(),
+        labels: card.labels.clone(),
+        worktree_id: card.worktree_id,
+    };
+    let edited = r.svc.store.update_task(card.id, card.resource_version, &edit).unwrap();
+    for (n, build) in [(3, "1093"), (4, "1100")] {
+        let mut report = report_of(&fixture());
+        report.app_build = build.into();
+        assert_eq!(call(&r, OWNERS_PHONE, report).await.unwrap().count, n);
+        let now = r.svc.store.get_task(card.id).unwrap();
+        assert_eq!((now.intent.as_str(), now.resource_version), (edit.intent.as_str(), edited.resource_version));
+    }
+    assert_eq!(r.svc.store.notes_for(card.id, Some(NoteKind::Finding)).unwrap().len(), 2, "the new build's frames still land");
+}
+
 /// One way to break a report, and the `what` it is refused with.
 type Breaks = Vec<(&'static str, Box<dyn Fn(&mut pb::CrashReport)>)>;
 
@@ -263,7 +378,7 @@ async fn more_than_a_signature_is_refused() {
         ("frames", Box::new(|c| c.frames[0].binary = "Far\u{202e}Cooler".into())),
         ("frames", Box::new(|c| c.frames[0].binary = "Far\u{200b}Cooler".into())),
         ("frames", Box::new(|c| c.frames[0].binary = "**FarCooler**".into())),
-        ("frames", Box::new(|c| c.frames[0].binary = "x".repeat(129))),
+        ("frames", Box::new(|c| c.frames[0].binary = "x".repeat(65))),
         ("frames", Box::new(|c| c.frames[0].binary = String::new())),
         ("frames", Box::new(|c| c.frames[0].symbol = "main".into())),
         ("build", Box::new(|c| c.os = "iPhone OS 26.1\nthe user typed this".into())),
