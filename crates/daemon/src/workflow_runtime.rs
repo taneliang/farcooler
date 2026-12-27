@@ -615,7 +615,7 @@ impl Runtime {
         self.retain_interrupted_runs()?;
         self.next_cleanup = Some(self.clock.now());
         if self.service_mode {
-            self.exec.open_file_checks.get_or_insert_with(Default::default);
+            self.exec.open_file_checks.get_or_insert_with(Default::default).stop_on(shutdown.clone());
         }
         let _holds = self.reconcile_holds();
         loop {

@@ -152,7 +152,11 @@ impl ProbeRetry {
 }
 
 #[derive(Clone, Default)]
-pub(in crate::workflow_runtime) struct OpenFileChecks(Arc<tokio::sync::Mutex<OpenFileCheckState>>);
+pub(in crate::workflow_runtime) struct OpenFileChecks {
+    state: Arc<tokio::sync::Mutex<OpenFileCheckState>>,
+    /// True, or its sender gone, once the runner is stopping.
+    stop: Option<tokio::sync::watch::Receiver<bool>>,
+}
 
 #[cfg(test)]
 #[derive(Clone)]
@@ -162,13 +166,24 @@ pub(in crate::workflow_runtime) struct CleanupTestProbe {
 }
 
 impl OpenFileChecks {
+    pub(in crate::workflow_runtime) fn stop_on(&mut self, stop: tokio::sync::watch::Receiver<bool>) {
+        self.stop = Some(stop);
+    }
+
+    async fn stopping(&self) {
+        match self.stop.clone() {
+            Some(mut stop) => { let _ = stop.wait_for(|stop| *stop).await; }
+            None => std::future::pending().await,
+        }
+    }
+
     async fn run(
         &self,
         path: &Path,
         max_backoff: Duration,
         check: impl std::future::Future<Output = std::result::Result<(), String>>,
     ) -> std::result::Result<(), ProbeRetry> {
-        let mut state = self.0.lock().await;
+        let mut state = self.state.lock().await;
         let now = tokio::time::Instant::now();
         // Forget paths that no longer appear in cleanup, with an extra
         // maintenance interval for a due retry to make it through a sweep.
@@ -179,7 +194,13 @@ impl OpenFileChecks {
             return Err(retry.clone());
         }
         if let Some(finished) = state.last_finished {
-            tokio::time::sleep_until(finished + OPEN_FILE_CHECK_INTERVAL).await;
+            // A stop waits for the cleanup round, so the round can't wait out the pacing:
+            // it keeps the folder unchecked, for the next runner to try (ov-2099).
+            tokio::select! { biased;
+                _ = self.stopping() => return Err(ProbeRetry::new(
+                    "not checked for open files: the runner is stopping".into(), CLEANUP_RETRY_INTERVAL)),
+                _ = tokio::time::sleep_until(finished + OPEN_FILE_CHECK_INTERVAL) => {}
+            }
         }
         let result = check.await;
         let finished = tokio::time::Instant::now();
@@ -870,4 +891,29 @@ async fn landing_open_file_backoff_gives_a_persistent_holder_fewer_probes() {
         tokio::time::sleep_until(retry.due).await;
     }
     checks.run(path, LANDING_PROBE_BACKOFF, async { Ok(()) }).await.unwrap();
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn a_stop_ends_the_wait_between_open_file_probes() {
+    let (stop, signal) = tokio::sync::watch::channel(false);
+    let mut checks = OpenFileChecks::default();
+    checks.stop_on(signal);
+    checks.run(Path::new("first"), CLEANUP_MAINTENANCE_INTERVAL, async { Ok(()) }).await.unwrap();
+    let started = tokio::time::Instant::now();
+    let unreached = async { panic!("probed without the pacing gap") };
+    let (waited, ()) = tokio::join!(
+        checks.run(Path::new("second"), CLEANUP_MAINTENANCE_INTERVAL, unreached),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            stop.send_replace(true);
+        },
+    );
+    assert!(waited.unwrap_err().reason.contains("stopping"));
+    assert_eq!(started.elapsed(), Duration::from_secs(1));
+    // Later ones don't wait at all, and a refusal here isn't held against the folder.
+    let unreached = async { panic!("probed without the pacing gap") };
+    assert!(checks.run(Path::new("third"), CLEANUP_MAINTENANCE_INTERVAL, unreached).await.is_err());
+    assert_eq!(started.elapsed(), Duration::from_secs(1));
+    assert!(checks.state.lock().await.blocked.is_empty());
 }
