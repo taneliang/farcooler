@@ -214,7 +214,7 @@ fn a_started_ticket_follows_its_run_from_the_column_it_was_in() {
     enqueue(&b, Definition::ticket());
     command(&b, "doing", Command::Move { item: b.task.key.clone(), to: "doing".into() }).unwrap();
     let coding = Definition::coding();
-    command(&b, "start", Command::Start { start_load: None, item: b.task.key.clone(), policy_pin: "policy-1".into(), resource: "repo".into(),
+    command(&b, "start", Command::Start { never_land: false, start_load: None, item: b.task.key.clone(), policy_pin: "policy-1".into(), resource: "repo".into(),
         dependencies: BTreeSet::new(), initial_candidate: None, definition: coding, models: Default::default(), tree: None, with: vec![] }).unwrap();
     assert_eq!(seen(&b), ("in_progress".into(), Some("building".into())));
     pass(&b, 1); pass(&b, 2); pass(&b, 3);
@@ -225,7 +225,7 @@ fn a_started_ticket_follows_its_run_from_the_column_it_was_in() {
 fn accepted_load_gated_start_appears_once_in_the_ticket_timeline() {
     let b = board();
     enqueue(&b, Definition::ticket());
-    let start = input(&b, "scheduled-start", 1, Grant::Controller, Command::Start {
+    let start = input(&b, "scheduled-start", 1, Grant::Controller, Command::Start { never_land: false,
         start_load: Some(StartLoad { sample_milli: Some(4100), below_milli: Some(6000) }),
         item: b.task.key.clone(), policy_pin: "policy-1".into(), resource: "repo".into(),
         dependencies: BTreeSet::new(), initial_candidate: None, definition: Definition::coding(),
@@ -597,7 +597,7 @@ fn a_follower_handed_back_in_the_decision_column_no_longer_waits_on_the_ended_ru
         if answered_before { add(&b, follower.id, Answer, Actor::User, "serde", serde_json::json!({})); }
         assert_eq!(waits_on(&b, follower.id).is_none(), answered_before);
 
-        control(&b, "start", Command::Start { start_load: None, item: lead.key.clone(), definition: Definition::coding(), policy_pin: "policy-1".into(),
+        control(&b, "start", Command::Start { never_land: false, start_load: None, item: lead.key.clone(), definition: Definition::coding(), policy_pin: "policy-1".into(),
             resource: "own-run".into(), dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(), tree: None,
             with: vec![follower.key.clone()] });
         while b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap().items[&lead.key].phase != Phase::Failed {

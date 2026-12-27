@@ -486,7 +486,7 @@ async fn a_remote_that_cant_be_read_at_start_stops_the_ticket_and_says_why() {
     let published = r.runtime.wire_command("w", "owner", Action::Publish { reason:None, notifications: None, adapter, expected_pin: None,
         mutation: Mutation { id: "publish".into(), revision: 0, epoch: 1, sequence: 1 }, definition: definition.clone() }).unwrap();
     assert!(published.pointer("/receipt/result/Ok").is_some(), "{published}");
-    let start = |id: &str| Action::Start { mutation: Mutation { id: id.into(), revision: 1, epoch: 1, sequence: 2 }, item: "ov-7".into(),
+    let start = |id: &str| Action::Start { never_land: false, mutation: Mutation { id: id.into(), revision: 1, epoch: 1, sequence: 2 }, item: "ov-7".into(),
         run: "r".into(), pin: "p".into(), start_pin: pin.clone(), models: Default::default(), worktree: None, with: vec![] };
     // A remote that answers: the Start goes ahead (a private tree is made at Provision).
     assert!(r.runtime.prepare_start("w", "orchestrator", &start("answered")).await.unwrap().is_none());
@@ -792,7 +792,7 @@ async fn a_start_that_names_a_worktree_pins_the_remotes_main_not_the_stale_one()
     let published = r.runtime.wire_command(&board, "owner", Action::Publish { reason:None, notifications: None, adapter, expected_pin: None,
         mutation: Mutation { id: "publish".into(), revision: 0, epoch: 1, sequence: 1 }, definition: definition.clone() }).unwrap();
     assert!(published.pointer("/receipt/result/Ok").is_some(), "{published}");
-    let start = Action::Start { mutation: Mutation { id: "named".into(), revision: 1, epoch: 1, sequence: 2 }, item: "ov-7".into(),
+    let start = Action::Start { never_land: false, mutation: Mutation { id: "named".into(), revision: 1, epoch: 1, sequence: 2 }, item: "ov-7".into(),
         run: "r".into(), pin: "p".into(), start_pin: pin, models: Default::default(),
         worktree: Some(NamedTree { name: "ov-7".into(), branch: "ov-7-work".into(), adopt: false }), with: vec![] };
     let tree = r.runtime.prepare_start(&board, "orchestrator", &start).await.unwrap().expect("a named tree");
@@ -830,7 +830,7 @@ async fn a_start_past_the_review_limit_is_refused_until_the_run_is_cancelled_the
         expected_pin: None, mutation: mutation("publish", 0), definition }).unwrap());
     let start = |state: &State, id: &str, model: &str, adopt| {
         let item = &state.items[key];
-        Action::Start { mutation: mutation(id, state.revision), item: key.into(),
+        Action::Start { never_land: false, mutation: mutation(id, state.revision), item: key.into(),
             run: item.run.clone(), pin: item.pin.clone(), start_pin: start_pin.clone(),
             worktree: Some(NamedTree { name: key.into(), branch: "dem-1-work".into(), adopt }),
             models: [("build".into(), model.into())].into(), with: Vec::new() }

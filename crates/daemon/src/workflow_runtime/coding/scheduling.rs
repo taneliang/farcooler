@@ -24,7 +24,7 @@ struct Board {
 }
 
 fn active(item: &Item) -> bool {
-    !item.definition.is_ticket() && item.group_of.is_none()
+    !item.definition.is_ticket() && item.group_of.is_none() && !item.stopped_before_landing()
         && !matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Failed | Phase::WaitingJoin | Phase::Joined | Phase::Held)
 }
 fn finished(state: &State, key: &str) -> bool {
@@ -132,7 +132,7 @@ impl Runtime {
                 let state = scan.boards[workspace].state.as_ref().unwrap();
                 let Some(item) = state.items.get(&key) else { continue };
                 // Queue follows the admitted policy, including after publication removal.
-                let queue = item.phase == Phase::WaitingJoin && (item.queue_hold.is_some()
+                let queue = item.phase == Phase::WaitingJoin && item.may_auto_queue() && (item.queue_hold.is_some()
                     || item.definition.start_policy.as_ref().is_some_and(|p| p.auto_queue));
                 if queue && ready_queues.is_some_and(|ready| !ready.contains(&(workspace.clone(), key.clone()))) { continue; }
                 let retry_key = (workspace.clone(), key.clone(), queue);
@@ -152,7 +152,7 @@ impl Runtime {
                         || file_conflict(&scan.boards, &configs, workspace, &key, policy)
                         || !self.dependencies_ready(workspace, &key, policy, state)? { continue; }
                     let ordinal = state.items.values().filter(|i| !i.definition.is_ticket() && i.group_of.is_none()).count() + state.archive.len();
-                    Command::Start { start_load: Some(farcooler_workflow::StartLoad { sample_milli: load,
+                    Command::Start { never_land: false, start_load: Some(farcooler_workflow::StartLoad { sample_milli: load,
                         below_milli: budgets.iter().filter_map(|b| match b { Budget::Load { below_milli, .. } => Some(*below_milli), _ => None }).min() }), item: key.clone(), definition: config.definition.clone(), policy_pin: config.pin.clone(),
                         resource: Exec::item_resource(workspace, &key), dependencies: policy.dependencies.get(&key).cloned().unwrap_or_default(),
                         initial_candidate: matches!(config.definition.stages[0].kind, StageKind::Tracker).then(|| config.pin.clone()),
@@ -225,7 +225,7 @@ fn file_conflict(boards: &BTreeMap<String, Board>, configs: &BTreeMap<String, Co
                  farcooler_protocol::workflow_config::AdapterConfiguration::Coding(b)) => a.repository != b.repository,
             }) { return false; }
         board.state.as_ref().is_some_and(|state| state.items.iter().any(|(other_key, item)| {
-            !item.definition.is_ticket() && item.group_of.is_none() && !matches!(item.phase, Phase::Done | Phase::Failed | Phase::Cancelled)
+            !item.definition.is_ticket() && item.group_of.is_none() && !item.stopped_before_landing() && !matches!(item.phase, Phase::Done | Phase::Failed | Phase::Cancelled)
                 && (policy.conflicts(key, other_key) || item.definition.start_policy.as_ref().is_some_and(|p|
                     p.conflicts(key, other_key) || policy.conflicts_with(key, p, other_key)))
         }))
@@ -1216,7 +1216,7 @@ mod tests {
             expected_revision: state.revision + 1, epoch: state.epoch, source: "runtime".into(),
             source_sequence: state.source_sequences.get("runtime").copied().unwrap_or(0) + 1,
             now_ms: 100, grant: Grant::Controller, landing_holds: Default::default(), busy_resources: BTreeSet::new(),
-            command: Command::Start { start_load: None, item: "a".into(), policy_pin: definition.pin(),
+            command: Command::Start { never_land: false, start_load: None, item: "a".into(), policy_pin: definition.pin(),
                 resource: Exec::item_resource("w", "a"), dependencies: definition.start_policy.as_ref().unwrap().dependencies["a"].clone(),
                 initial_candidate: None, models: Default::default(), tree: None, with: vec![], definition } };
         let base = serde_json::to_vec(&sample(d.clone())).unwrap().len();
@@ -1322,6 +1322,43 @@ mod tests {
         assert_eq!(runtime.scheduling.lock().unwrap().state_reads, 2, "external transitions invalidate the snapshot once");
     }
 
+    /// ov-1652: an `auto_queue` board queues neither a ticket marked never to land nor one taken out of its group.
+    #[tokio::test]
+    async fn ov_1652_the_start_policy_does_not_queue_a_marked_or_left_ticket() {
+        for (never_lands, left_queue) in [(true, false), (false, true), (false, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+            let mut d = coding_definition(false);
+            d.start_policy = Some(policy(Budget::Unlimited));
+            publish(&runtime, d.clone());
+            track(&runtime, &["a"]);
+            let mut state = runtime.state("w").unwrap().unwrap();
+            let item = state.items.get_mut("a").unwrap();
+            item.definition = d;
+            item.definition.stages[0].kind = StageKind::Join { group: "landing".into(), adopt: false };
+            item.stage = 0;
+            item.phase = Phase::WaitingJoin;
+            item.never_lands = never_lands;
+            item.left_queue = left_queue;
+            if never_lands {
+                state.never_land.insert("a".into());
+                // Stopped at a landing step that is not a join, it holds no start-budget slot either.
+                let mut stopped = state.items["a"].clone();
+                stopped.definition.stages[0].kind = StageKind::Land;
+                stopped.phase = Phase::Blocked;
+                assert!(!active(&stopped));
+                stopped.never_lands = false;
+                assert!(active(&stopped), "an ordinary blocked run does hold one");
+            }
+            let json = serde_json::to_string(&state).unwrap().replace('\'', "''");
+            farcooler_store::testing::exec_for_tests(&runtime.store, &format!("UPDATE workflow_states SET state='{json}' WHERE workspace='w'"));
+            let count = || farcooler_store::testing::count_rows_for_tests(&runtime.store, "workflow_receipts");
+            let before = count();
+            runtime.schedule_with_load(&["w".into()], 100, Some(0)).unwrap();
+            // The plain ticket is the control: the same board does try to queue it.
+            assert_eq!(count() != before, !never_lands && !left_queue, "never={never_lands} left={left_queue}");
+        }
+    }
     #[tokio::test]
     async fn regression_refused_start_backs_off_receipts() { refused_backoff(false).await; }
     #[tokio::test]

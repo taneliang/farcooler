@@ -1454,3 +1454,101 @@ fn gate_attribution_refuses_foreign_members_and_releases_an_empty_group() {
     assert_eq!(log.state.items["a"].brief.as_deref(), Some("error: broken.rs"));
     assert_eq!(log.replay_digest(), digest(&log.state));
 }
+
+fn never_land(log: &mut Log, item: &str, enabled: bool) -> Result<Transition, Refusal> {
+    log.try_run(Command::SetNeverLand { item: item.into(), enabled }, Grant::Controller)
+}
+
+#[test]
+fn a_ticket_marked_never_to_land_passes_its_gates_and_is_not_queued_until_unmarked() {
+    let mut log = Log::new();
+    log.enqueue("a", ticket());
+    never_land(&mut log, "a", true).unwrap();
+    while log.state.items["a"].phase != Phase::WaitingJoin { log.pass("a"); }
+    let item = &log.state.items["a"];
+    assert!(item.never_lands && item.stopped_before_landing() && !item.may_auto_queue());
+    let refused = log.try_run(Command::Queue { item: "a".into() }, Grant::Controller).unwrap_err();
+    assert!(matches!(&refused, Refusal::TicketControl(why) if why.contains("never to land")), "{refused:?}");
+    assert!(log.groups().is_empty());
+    never_land(&mut log, "a", false).unwrap();
+    assert!(log.state.items["a"].may_auto_queue());
+    log.queue("a");
+    assert_eq!(log.state.items["a"].phase, Phase::Joined);
+    assert_eq!(log.replay_digest(), digest(&log.state));
+}
+
+#[test]
+fn marking_a_queued_ticket_takes_it_out_of_its_group_until_the_push_has_started() {
+    let mut log = Log::new();
+    log.join_group("a");
+    log.queue("a");
+    let group = log.group_of("a");
+    never_land(&mut log, "a", true).unwrap();
+    assert_eq!(log.state.items["a"].phase, Phase::WaitingJoin);
+    assert!(log.state.items.get(&group).is_none_or(|g| g.members.is_empty()));
+    assert!(matches!(never_land(&mut log, &group, true).unwrap_err(), Refusal::TicketControl(why) if why.contains("landing group")));
+}
+
+#[test]
+fn a_ticket_that_left_its_group_is_left_out_until_it_is_queued_by_hand() {
+    let mut log = Log::new();
+    log.join_group("a");
+    log.queue("a");
+    log.run(Command::Leave { item: "a".into() }, Grant::Controller);
+    let item = &log.state.items["a"];
+    assert_eq!(item.phase, Phase::WaitingJoin);
+    assert!(!item.may_auto_queue());
+    log.queue("a");
+    assert!(log.state.items["a"].may_auto_queue());
+}
+
+#[test]
+fn a_landing_step_with_no_group_does_not_start_for_a_marked_ticket() {
+    let mut definition = ticket();
+    definition.groups.clear();
+    definition.stages.truncate(3);
+    let mut land = action("land"); land.kind = StageKind::Land;
+    definition.stages.push(land);
+    let mut log = Log::new();
+    log.enqueue("a", definition);
+    never_land(&mut log, "a", true).unwrap();
+    while log.state.items["a"].phase == Phase::Running { log.pass("a"); }
+    let item = &log.state.items["a"];
+    assert_eq!((item.phase.clone(), item.pending.clone(), log.stage("a")), (Phase::Blocked, None, "land".into()));
+    assert!(!owns_resource(item));
+    let advanced = log.run(Command::Advance, Grant::Controller);
+    assert!(advanced.effects.is_empty(), "{:?}", advanced.effects);
+    let unmarked = never_land(&mut log, "a", false).unwrap();
+    assert!(matches!(unmarked.effects[0].kind, EffectKind::Execute(StageKind::Land)));
+    assert_eq!(never_land(&mut log, "a", true).unwrap_err(),
+        Refusal::TicketControl("This run has already started landing.".into()));
+}
+
+#[test]
+fn the_mark_is_kept_when_a_run_is_cancelled_and_started_again() {
+    let mut log = Log::new();
+    let tracker = Definition::ticket_at("todo").unwrap();
+    let start = |log: &mut Log, never_land: bool| {
+        let item = &log.state.items["a"];
+        assert!(item.can_start());
+        log.run(Command::Start { never_land, start_load: None, item: "a".into(), definition: ticket(), policy_pin: "policy-2".into(),
+            resource: "res-a".into(), dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(),
+            tree: None, with: vec![] }, Grant::Controller);
+    };
+    log.run(Command::Enqueue { item: "a".into(), initial_candidate: Some(tracker.pin()), definition: tracker,
+        policy_pin: "policy-1".into(), resource: "res-a".into(), dependencies: BTreeSet::new() }, Grant::Controller);
+    start(&mut log, true);
+    assert!(log.state.items["a"].never_lands);
+    log.run(Command::Cancel { item: "a".into(), reason: None }, Grant::Controller);
+    while log.state.items.get("a").is_some_and(|i| i.phase == Phase::Cancelling) {
+        let i = &log.state.items["a"];
+        let (effect, run, fence, operation) = (i.pending.clone().unwrap(), i.run.clone(), i.fence, i.stopping.clone().unwrap());
+        log.run(Command::Observe { item: "a".into(), effect: effect.clone(), run: run.clone(), fence,
+            outcome: Outcome::Stopped { operation, receipt: "stopped".into() } }, Grant::Operation { effect, run, fence });
+    }
+    assert!(log.state.never_land.contains("a"));
+    log.run(Command::Reopen { item: "a".into(), definition: Definition::ticket_at("todo").unwrap(),
+        policy_pin: "policy-1".into(), resource: "res-a".into() }, Grant::Controller);
+    start(&mut log, false);
+    assert!(log.state.items["a"].never_lands);
+}

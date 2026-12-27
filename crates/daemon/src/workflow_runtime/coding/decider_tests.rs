@@ -338,7 +338,7 @@ async fn a_start_under_a_workflow_naming_a_removed_member_is_refused() {
     let revision = runtime.state("ws").unwrap().map_or(0, |s| s.revision);
     accepted(&runtime.wire_command("ws", "orchestrator", Action::Track { mutation: mutation("t", revision, 2), item: "a".into(), column: None }).unwrap());
     let state = runtime.state("ws").unwrap().unwrap(); let item = &state.items["a"];
-    let start = |id: &str, sequence| Action::Start { mutation: mutation(id, state.revision, sequence), item: "a".into(), run: item.run.clone(),
+    let start = |id: &str, sequence| Action::Start { never_land: false, mutation: mutation(id, state.revision, sequence), item: "a".into(), run: item.run.clone(),
         pin: item.pin.clone(), start_pin: pin.clone(), models: Default::default(), worktree: None, with: vec![] };
     runtime.store.remove_member("alice").unwrap();
     let refused = runtime.wire_command("ws", "orchestrator", start("s", 3));

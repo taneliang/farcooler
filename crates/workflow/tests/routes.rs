@@ -395,7 +395,7 @@ fn refuses_every_plain_restart(state: &State) {
     for command in [
         Command::Retry { item: "item".into() },
         Command::RestartReview { item: "item".into() },
-        Command::Start { start_load: None, item: "item".into(), definition, policy_pin: "policy-2".into(), resource: "run".into(),
+        Command::Start { never_land: false, start_load: None, item: "item".into(), definition, policy_pin: "policy-2".into(), resource: "run".into(),
             dependencies: Default::default(), initial_candidate: None, models: Default::default(), tree: None, with: Vec::new() },
     ] {
         assert_eq!(step(state, &input(state, command.clone(), Grant::Controller)), refused, "{command:?}");

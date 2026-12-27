@@ -28,7 +28,7 @@ impl Log {
         let ticket = Definition::ticket();
         log.try_run(Command::Enqueue { item: "ov-1".into(), policy_pin: "policy-1".into(), resource: "res".into(),
             dependencies: BTreeSet::new(), initial_candidate: Some(ticket.pin()), definition: ticket }, Grant::Controller).unwrap();
-        log.try_run(Command::Start { start_load: None, item: "ov-1".into(), policy_pin: "policy-2".into(), resource: "run".into(),
+        log.try_run(Command::Start { never_land: false, start_load: None, item: "ov-1".into(), policy_pin: "policy-2".into(), resource: "run".into(),
             dependencies: BTreeSet::new(), initial_candidate: None, definition: d, models: Default::default(),
             tree: Some(Box::new(tree())), with: vec![] }, Grant::Controller).unwrap();
         log
@@ -220,7 +220,7 @@ fn a_ticket_waiting_to_start_keeps_its_new_model_for_its_run() {
     };
     let pick = |log: &mut Log, step: Option<&str>| log.try_run(Command::SetModel { item: "ov-1".into(),
         model: "claude:opus".into(), step: step.map(Into::into) }, Grant::Controller);
-    let start = |log: &mut Log, models: &[(&str, &str)]| log.try_run(Command::Start { start_load: None, item: "ov-1".into(),
+    let start = |log: &mut Log, models: &[(&str, &str)]| log.try_run(Command::Start { never_land: false, start_load: None, item: "ov-1".into(),
         policy_pin: "policy-2".into(), resource: "run".into(), dependencies: BTreeSet::new(), initial_candidate: None,
         definition: coding(), models: models.iter().map(|(s, m)| ((*s).into(), (*m).into())).collect(),
         tree: Some(Box::new(tree())), with: vec![] }, Grant::Controller).unwrap();

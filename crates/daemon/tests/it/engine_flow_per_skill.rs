@@ -255,7 +255,7 @@ async fn the_orchestrator_pane_runs_the_skills_commands() {
     command(&skill, "start", &["--start-pin", "--run", "--pin", "--worktree", "--branch", "--command-id", "--revision", "--epoch", "--sequence"]);
     write(&mut link, ws, &out, "start", got, |fresh, mutation| {
         let item = &fresh["state"]["items"][&key];
-        Action::Start { mutation, item: key.clone(),
+        Action::Start { never_land: false, mutation, item: key.clone(),
             run: item["run"].as_str().unwrap().into(), pin: item["pin"].as_str().unwrap().into(), start_pin: fresh["configuration"]["pin"].as_str().unwrap().into(),
             models: Default::default(), with: vec![],
             worktree: Some(farcooler_protocol::workflow_commands::NamedTree { name: format!("{key}-result-file"), branch: format!("{key}-result-file"), adopt: false }) }

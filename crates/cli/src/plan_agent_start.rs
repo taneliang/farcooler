@@ -266,7 +266,7 @@ pub(super) async fn through_engine<L: DispatchLink>(
         let (Hold::AtRest { run, pin }, Some(start_pin)) = (seen.hold(&lead.key), seen.published.clone()) else {
             return Err(format!("{} changed under the engine while it started. Look at the board and dispatch again.", lead.key).into());
         };
-        let action = Action::Start {
+        let action = Action::Start { never_land: false,
             mutation: Mutation { id: format!("dispatch-{}-{}", lead.key, seen.revision), revision: seen.revision, epoch: seen.epoch, sequence: now_millis() },
             item: lead.key.clone(), run, pin, start_pin, models: models.clone(), worktree: worktree.cloned(), with: with.clone(),
         };

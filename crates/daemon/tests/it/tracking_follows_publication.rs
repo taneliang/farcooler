@@ -77,7 +77,7 @@ async fn a_board_tracks_its_cards_once_it_has_a_published_workflow() {
     // Start, which is what `agent dispatch` sends for a tracked card, takes it to a run.
     let state = workflow(&mut client, &workspace, Action::Get).await;
     let item = &state["state"]["items"][&after.key];
-    let started = Action::Start {
+    let started = Action::Start { never_land: false,
         mutation: mutation("start", state["state"]["revision"].as_u64().unwrap(), 2), item: after.key.clone(),
         run: item["run"].as_str().unwrap().into(), pin: item["pin"].as_str().unwrap().into(),
         start_pin: state["configuration"]["pin"].as_str().unwrap().into(), models: Default::default(), worktree: None, with: vec![],

@@ -291,7 +291,7 @@ async fn workflow_a_member_led_orchestrator_drives_its_own_workspace() {
     assert_eq!(runtime.track_tickets(&[(w.clone(), "ov-7".into(), "todo".into())]).unwrap(), 1);
     let state = runtime.state(&w).unwrap().unwrap(); let item = &state.items["ov-7"];
     let rpc = factory(&svc, &runtime, peer.clone(), Some(pid));
-    let (reply, _) = sent(&mut runtime, &rpc, workspace, &Action::Start { mutation: mutation("s", state.revision, 1), item: "ov-7".into(),
+    let (reply, _) = sent(&mut runtime, &rpc, workspace, &Action::Start { never_land: false, mutation: mutation("s", state.revision, 1), item: "ov-7".into(),
         run: item.run.clone(), pin: item.pin.clone(), start_pin, models: Default::default(), worktree: None, with: vec![] }).await;
     ok(&reply);
 }

@@ -293,6 +293,9 @@ impl Projection<'_> {
             self.stops.get(owner).filter(|stop| stop.run == item.run).map(|stop| stop.text.clone())
         }).or_else(|| item.reason.as_ref().filter(|_| phase == Phase::Failed).cloned());
         let reason = item.queue_hold.as_ref().map(|hold| hold.reason.clone())
+            .or_else(|| item.stopped_before_landing().then(|| style.label("Marked never to land")))
+            .or_else(|| (item.left_queue && phase == Phase::WaitingJoin)
+                .then(|| style.label("Taken out of landing until it is queued again")))
             .or_else(|| item.fold_return_note(state).map(str::to_owned))
             .or_else(|| item.pass_note().filter(|_| matches!(phase, Phase::WaitingReview | Phase::WaitingJoin | Phase::Joined))
                 .map(str::to_owned))

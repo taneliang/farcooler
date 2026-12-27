@@ -126,6 +126,7 @@ and wait for the next check-in. Inspect other refusals before retrying.
 4. **Send back.** `workflow send-back … --reason "<what to change>"` rebuilds in the same worktree with your reason. `workflow cancel` ends the run; `workflow decline … --reason "<why not>"` ends it, or a ticket at rest, as work we won't do.
    Use `workflow hold <ws> <key>` to stop the run before landing. Once the ticket reads Held, use `workflow resume-ticket <ws> <key>` to continue it.
    Use `workflow red-main-fix <ws> <key> on` to give one ticket the next free slot, ahead of all waiting work, let it keep building during landing checks and move its landing ahead of waiting groups for the same target. Plan shows the mark. Use the same command with `off` to clear it.
+   A probe, spike or research run that must not land: start it with `--never-land`, or `workflow never-land <ws> <key> on` at any time before its landing starts. It stops after its last gate and can't be queued until the mark is `off`.
    `workflow retry <ws> <key>` retries a failed step within its allowance. A review gate's send-back limit, or the third "changes requested" on a run, stops it at its review, reading `Waiting for a re-scope:` with the open items. Retry, `send-back`, `start` and a model move are refused there (ov-2029): only `workflow rescope <ws> <key>` (a re-brief: a fresh agent, the open items in its acceptance) or `workflow rescope <ws> <key> --split` (its acceptance narrowed to them) restarts it. Don't try to get past it another way.
    A run the engine stops for a person (failed, uncertain, awaiting approval or a person's review) asks on its card itself: the run's reason, who decides, and the choices. An owner's answer there maps to a verb: Retry is `workflow retry`, Send back `workflow send-back`, Decline `workflow decline`, Approve `workflow approve`, Resolve `workflow resolve`, Re-scope `workflow rescope`, Split `workflow rescope --split`.
    A provider at its limit fails the step with `usage limit until <time>`, unless the step has a fallback. It starts again by itself once the limit lifts: retry it yourself only if its card says the time couldn't be read.
@@ -192,7 +193,7 @@ it, rerun the failed job once, file a flaky card, and keep landing on the rerun'
 **The workflow engine lands.** A ticket whose run reaches its definition's landing step waits there, `WaitingJoin`, until you queue it. Its group leaves
 for its gate by itself when nothing is ahead. The group folds, gates, pushes and watches CI (a canceled run reruns once); a failed
 batch gate splits it in two. `workflow queue` puts a ticket waiting at its landing step into the group and `workflow leave` takes one
-out before the group leaves. A push whose outcome was lost: look at the target yourself, then `workflow settle … --landed true`
+out before the group leaves, and it then stays out until you queue it again. A push whose outcome was lost: look at the target yourself, then `workflow settle … --landed true`
 (or `false`). Follow active groups in Landings or with `workflow get`.
 Use `landing list` to find each engine group UUID, then pass it to `landing show`.
 ```

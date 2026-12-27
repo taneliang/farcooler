@@ -109,7 +109,7 @@ async fn start_a_ticket(link: &mut Link, ws: Uuid, key: &str) {
     assert!(common::wait_until(deadline, std::time::Duration::from_millis(50), async || item(&call(link, ws, Action::Get).await, key).is_object()).await,
         "the runner never tracked {key}");
     command(link, ws, key, "move", |_, mutation, item, run, pin| Action::Move { mutation, item, run, pin, to: "todo".into() }).await;
-    command(link, ws, key, "start", |got, mutation, item, run, pin| Action::Start { mutation, item, run, pin,
+    command(link, ws, key, "start", |got, mutation, item, run, pin| Action::Start { never_land: false, mutation, item, run, pin,
         start_pin: got["configuration"]["pin"].as_str().unwrap().into(), models: Default::default(), with: vec![],
         worktree: Some(NamedTree { name: format!("{key}-result"), branch: format!("{key}-result"), adopt: false }) }).await;
 }

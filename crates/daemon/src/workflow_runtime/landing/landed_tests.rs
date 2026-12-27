@@ -21,7 +21,7 @@ async fn a_failed_run_closes_as_landed_only_with_a_commit_on_the_target() {
     let state = runtime.state("w").unwrap().unwrap(); let item = &state.items["ov-7"];
     // Not Failed yet: the remote is not read, and the reducer is left to refuse.
     assert_eq!(runtime.landed_check("w", "ov-7", &item.run, &item.pin, &on_target).await.unwrap(), None);
-    ok(&runtime.wire_command("w", "orchestrator", Action::Start { mutation: m("start", state.revision, 2), item: "ov-7".into(),
+    ok(&runtime.wire_command("w", "orchestrator", Action::Start { never_land: false, mutation: m("start", state.revision, 2), item: "ov-7".into(),
         run: item.run.clone(), pin: item.pin.clone(), start_pin: pin, models: Default::default(), worktree: None, with: vec![] }).unwrap());
     let state = finish(&mut runtime, "w").await;
     let item = &state.items["ov-7"];
@@ -61,7 +61,7 @@ async fn a_landed_whose_caller_loses_authority_during_the_remote_read_closes_not
     ok(&runtime.wire_command(&w, "owner", Action::Publish { reason: None, notifications: None, adapter, mutation: m("publish", 0, 1), expected_pin: None, definition }).unwrap());
     assert_eq!(runtime.track_tickets(&[(w.clone(), "ov-7".into(), "todo".into())]).unwrap(), 1);
     let state = runtime.state(&w).unwrap().unwrap(); let item = &state.items["ov-7"];
-    ok(&runtime.wire_command(&w, "orchestrator", Action::Start { mutation: m("start", state.revision, 2), item: "ov-7".into(),
+    ok(&runtime.wire_command(&w, "orchestrator", Action::Start { never_land: false, mutation: m("start", state.revision, 2), item: "ov-7".into(),
         run: item.run.clone(), pin: item.pin.clone(), start_pin: pin, models: Default::default(), worktree: None, with: vec![] }).unwrap());
     assert_eq!(finish(&mut runtime, &w).await.items["ov-7"].phase, Phase::Failed);
     let state = runtime.state(&workspace.to_string()).unwrap().unwrap(); let item = &state.items["ov-7"];

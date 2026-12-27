@@ -143,7 +143,7 @@ async fn lands_from_needs_you(device: &'static str) {
     let key = ticket.key.clone();
     command(&mut link, workspace, |got, mutation| {
         let item = &got["state"]["items"][&key];
-        Action::Start { mutation, item: key.clone(), run: item["run"].as_str().unwrap().into(), pin: item["pin"].as_str().unwrap().into(),
+        Action::Start { never_land: false, mutation, item: key.clone(), run: item["run"].as_str().unwrap().into(), pin: item["pin"].as_str().unwrap().into(),
             start_pin: got["configuration"]["pin"].as_str().unwrap().into(), models: Default::default(), with: vec![],
             worktree: Some(NamedTree { name: "result-file".into(), branch: "result-file".into(), adopt: false }) }
     }).await;

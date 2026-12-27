@@ -31,7 +31,7 @@ impl Runtime {
             if self.service_mode && self.store.workflow_board_deleted(workspace)? { continue; }
             let Some(state) = self.state(workspace)? else { continue };
             let published = if self.service_mode { self.store.workflow_configuration(workspace)? } else { None };
-            for (key, item) in state.items.iter().filter(|(_, i)| i.phase == Phase::WaitingJoin
+            for (key, item) in state.items.iter().filter(|(_, i)| i.phase == Phase::WaitingJoin && i.may_auto_queue()
                 && (i.queue_hold.is_some() || i.definition.start_policy.as_ref().is_some_and(|p| p.auto_queue)))
             {
                 if self.automatic_queue_deferred(workspace, key, now_ms) { continue; }
@@ -57,7 +57,7 @@ impl Runtime {
         let result = async {
             let Some(state) = self.state(workspace)? else { return Ok(QueueCheck::Ready) };
             if revision != state.revision || epoch.is_some_and(|epoch| epoch != state.epoch) { return Ok(QueueCheck::Ready); }
-            let Some(item) = state.items.get(key).filter(|i| i.phase == Phase::WaitingJoin
+            let Some(item) = state.items.get(key).filter(|i| i.phase == Phase::WaitingJoin && !i.never_lands
                 && run.is_none_or(|(run, pin)| i.run == run && i.pin == pin)) else { return Ok(QueueCheck::Ready) };
             if self.service_mode && self.store.workflow_configuration(workspace)?
                 .is_some_and(|p| !queue_publication_is_current(&state, item, &p.pin))

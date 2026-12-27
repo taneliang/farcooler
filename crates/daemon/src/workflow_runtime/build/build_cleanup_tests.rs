@@ -172,7 +172,7 @@ fn named_start(runtime: &Runtime, workspace: &str, item: &str, path: &Path) {
     controller_command(runtime, workspace, Command::Enqueue { item: item.into(), definition: Definition::ticket(),
         policy_pin: "policy/v1".into(), resource: Exec::item_resource(workspace, item), dependencies: BTreeSet::new(),
         initial_candidate: Some("ticket".into()) });
-    controller_command(runtime, workspace, Command::Start { start_load: None, item: item.into(), definition: coding_definition(false),
+    controller_command(runtime, workspace, Command::Start { never_land: false, start_load: None, item: item.into(), definition: coding_definition(false),
         policy_pin: "policy/v1".into(), resource: Exec::item_resource(workspace, item), dependencies: BTreeSet::new(),
         initial_candidate: None, models: Default::default(), with: vec![], tree: Some(Box::new(RunTree {
             name: item.into(), branch: item.into(), path: path.to_str().unwrap().into(), base: runtime.base.clone(), adopted: false })) });
@@ -759,7 +759,7 @@ async fn build_cleanup_admits_a_new_start_while_the_open_file_check_is_slow() {
     assert_eq!(runtime.track_tickets(&[(board.clone(), "fresh".into(), "todo".into())]).unwrap(), 1);
     let state = runtime.state(&board).unwrap().unwrap();
     let fresh = &state.items["fresh"];
-    let start = Action::Start {
+    let start = Action::Start { never_land: false,
         mutation: mutation("start-during-cleanup", state.revision, 2), item: "fresh".into(),
         run: fresh.run.clone(), pin: fresh.pin.clone(),
         start_pin: runtime.store.workflow_configuration(&board).unwrap().unwrap().pin,

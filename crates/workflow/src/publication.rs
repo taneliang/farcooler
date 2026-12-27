@@ -72,6 +72,8 @@ fn start_over(mut item: Item, definition: &Definition, policy_pin: &str, why: Op
     replacement.restart = item.restart.take();
     replacement.followers = std::mem::take(&mut item.followers);
     replacement.start_load = item.start_load.take();
+    // Taken out of landing by the orchestrator, and still not queued by the board (ov-1652).
+    replacement.left_queue = item.left_queue;
     if replacement.reuse_checkout {
         replacement.brief = Some("The workflow changed. Continue from the work already on this branch.".into());
     }

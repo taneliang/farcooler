@@ -6,6 +6,12 @@ bundle, then publish it with `farcooler workflow publish <workspace> --file
 pin. Publishing remains an owner action. A proposal does not enable scheduling.
 No app update or daemon restart is needed to change the policy.
 
+A run that must never land, such as a probe or a spike, is marked with
+`farcooler workflow start … --never-land`, or `workflow never-land <workspace>
+<key> on` before its landing starts. It stops after its last gate. Neither the
+policy nor `workflow queue` queues it until the mark is `off`. A ticket taken
+out of its group with `workflow leave` also stays out until `workflow queue`.
+
 For example, these fields on a coding definition start up to three unblocked
 `todo` tickets, rotate the models listed for each agent step, and queue tickets
 that reach their landing join:

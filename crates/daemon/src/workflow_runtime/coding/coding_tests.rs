@@ -184,7 +184,7 @@ async fn check_review_limit_rescope(reviewer: Reviewer, adopted: bool) {
             item: key.clone(), initial_candidate: Some(tracker.pin()), definition: tracker,
             policy_pin: "policy/v1".into(), resource: resource.clone(), dependencies: BTreeSet::new(),
         });
-        rerun_command(&runtime, &workspace, Command::Start {
+        rerun_command(&runtime, &workspace, Command::Start { never_land: false,
             item: key.clone(), definition, tree: Some(Box::new(tree)), resource,
             policy_pin: "policy/v1".into(), initial_candidate: None, dependencies: BTreeSet::new(),
             models: Default::default(), with: vec![], start_load: None,
@@ -692,7 +692,7 @@ async fn workflow_coding_a_started_ticket_tells_its_agent_which_ticket_it_is() {
     // What the daemon's tracking does for a card: the ticket template, no run.
     assert_eq!(runtime.track_tickets(&[("w".into(), "ov-7".into(), "backlog".into())]).unwrap(), 1);
     let state = runtime.state("w").unwrap().unwrap(); let item = &state.items["ov-7"];
-    ok(&wire(&runtime, "orchestrator", Action::Start { mutation: m("start", state.revision, 2), item: "ov-7".into(),
+    ok(&wire(&runtime, "orchestrator", Action::Start { never_land: false, mutation: m("start", state.revision, 2), item: "ov-7".into(),
         run: item.run.clone(), pin: item.pin.clone(), start_pin: pin, models: Default::default(), worktree: None, with: vec![] }));
     runtime.pump(2).await.unwrap(); // Only provision; never launch a real provider.
     let binding = admitted(&runtime).await;
@@ -740,12 +740,12 @@ async fn workflow_coding_two_tickets_start_with_different_models_and_each_build_
     assert_eq!(runtime.track_tickets(&[("w".into(), "ov-7".into(), "backlog".into()), ("w".into(), "ov-8".into(), "backlog".into())]).unwrap(), 2);
     let state = runtime.state("w").unwrap().unwrap();
     let waiting = &state.items["ov-7"];
-    let refused = wire(&runtime, "orchestrator", Action::Start { mutation: m("before-upgrade-sol", state.revision, 1), item: "ov-7".into(),
+    let refused = wire(&runtime, "orchestrator", Action::Start { never_land: false, mutation: m("before-upgrade-sol", state.revision, 1), item: "ov-7".into(),
         run: waiting.run.clone(), pin: waiting.pin.clone(), start_pin: old_pin.clone(),
         models: [("build".into(), "codex:gpt-6.2-sol".into())].into(), worktree: None, with: vec![] });
     assert!(refused.pointer("/receipt/result/Err/ModelRefused").is_some(), "the previously published choices reproduce the refusal: {refused}");
     let held = &state.items["ov-8"];
-    ok(&wire(&runtime, "owner", Action::Start { mutation: m("before-upgrade", state.revision, 1), item: "ov-8".into(),
+    ok(&wire(&runtime, "owner", Action::Start { never_land: false, mutation: m("before-upgrade", state.revision, 1), item: "ov-8".into(),
         run: held.run.clone(), pin: held.pin.clone(), start_pin: old_pin.clone(), models: Default::default(), worktree: None, with: vec![] }));
     let old_state = runtime.state("w").unwrap();
     let store = runtime.store.clone();
@@ -759,12 +759,12 @@ async fn workflow_coding_two_tickets_start_with_different_models_and_each_build_
     assert_eq!(runtime.state("w").unwrap(), old_state, "existing runs and ticket pins are untouched");
     assert!(!runtime.store.workflow_bundle(&old_pin).unwrap().unwrap().definition.models["build"].contains(&"codex:gpt-6.2-sol".into()));
     let held = &old_state.as_ref().unwrap().items["ov-7"];
-    let stale = wire(&runtime, "orchestrator", Action::Start { mutation: m("old-publication", old_state.as_ref().unwrap().revision, 1), item: "ov-7".into(),
+    let stale = wire(&runtime, "orchestrator", Action::Start { never_land: false, mutation: m("old-publication", old_state.as_ref().unwrap().revision, 1), item: "ov-7".into(),
         run: held.run.clone(), pin: held.pin.clone(), start_pin: old_pin, models: Default::default(), worktree: None, with: vec![] });
     assert_eq!(stale.pointer("/receipt/result/Err").and_then(|e| e.as_str()), Some("Stale"));
     let start = |runtime: &Runtime, item: &str, models: &[(&str, &str)], sequence| {
         let state = runtime.state("w").unwrap().unwrap(); let held = &state.items[item];
-        wire(runtime, "orchestrator", Action::Start { mutation: m(&format!("start-{item}-{sequence}"), state.revision, sequence), item: item.into(),
+        wire(runtime, "orchestrator", Action::Start { never_land: false, mutation: m(&format!("start-{item}-{sequence}"), state.revision, sequence), item: item.into(),
             run: held.run.clone(), pin: held.pin.clone(), start_pin: pin.clone(),
             models: models.iter().map(|(s, m)| (s.to_string(), m.to_string())).collect(), worktree: None, with: vec![] })
     };
@@ -987,7 +987,7 @@ async fn workflow_codex_bundle_publishes_and_starts_a_codex_build() {
     assert!(!config.repository.join(".codex").exists(), "published with no hooks file in the repository");
     assert_eq!(runtime.track_tickets(&[("w".into(), "ov-7".into(), "backlog".into())]).unwrap(), 1);
     let state = runtime.state("w").unwrap().unwrap(); let held = &state.items["ov-7"];
-    let start = |model: &str, sequence| runtime.wire_command("w", "orchestrator", Action::Start { mutation: m(&format!("start-{sequence}"), state.revision, sequence), item: "ov-7".into(),
+    let start = |model: &str, sequence| runtime.wire_command("w", "orchestrator", Action::Start { never_land: false, mutation: m(&format!("start-{sequence}"), state.revision, sequence), item: "ov-7".into(),
         run: held.run.clone(), pin: held.pin.clone(), start_pin: pin.clone(), models: [("build".to_string(), model.to_string())].into(), worktree: None, with: vec![] }).unwrap();
     let refused = start("codex:gpt-4", 2);
     assert_eq!(refused.pointer("/receipt/result/Err/ModelRefused").and_then(|e| e.as_str()), Some("Model codex:gpt-4 is not listed for step build."), "{refused}");
@@ -1049,7 +1049,7 @@ async fn rerun_fixture() -> (tempfile::TempDir, Runtime, String) {
     (dir, runtime, workspace)
 }
 fn rerun_start(runtime: &Runtime, workspace: &str, tree: RunTree) {
-    rerun_command(runtime, workspace, Command::Start { start_load: None, item: "ticket".into(), definition: runtime.configured_definition().unwrap(),
+    rerun_command(runtime, workspace, Command::Start { never_land: false, start_load: None, item: "ticket".into(), definition: runtime.configured_definition().unwrap(),
         policy_pin: "p".into(), resource: Exec::item_resource(workspace, "ticket"), dependencies: BTreeSet::new(),
         initial_candidate: None, models: Default::default(), tree: Some(Box::new(tree)), with: vec![] });
 }
@@ -1174,7 +1174,7 @@ async fn workflow_coding_resolve_never_waits_on_a_provision_in_the_loop() {
     rerun_command(&runtime, &workspace, Command::Enqueue { item: "other".into(), definition: Definition::ticket(),
         policy_pin: "p".into(), resource: Exec::item_resource(&workspace, "other"), dependencies: BTreeSet::new(),
         initial_candidate: Some("other".into()) });
-    rerun_command(&runtime, &workspace, Command::Start { start_load: None, item: "other".into(), definition: runtime.configured_definition().unwrap(),
+    rerun_command(&runtime, &workspace, Command::Start { never_land: false, start_load: None, item: "other".into(), definition: runtime.configured_definition().unwrap(),
         policy_pin: "p".into(), resource: Exec::item_resource(&workspace, "other"), dependencies: BTreeSet::new(),
         initial_candidate: None, models: Default::default(), tree: Some(Box::new(rerun_tree(dir.path(), "slow", &base))), with: vec![] });
     let hung = hung_worktree_add(dir.path());

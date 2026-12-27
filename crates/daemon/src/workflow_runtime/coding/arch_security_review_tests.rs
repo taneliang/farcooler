@@ -100,7 +100,7 @@ fn start_named(runtime: &mut Runtime, dir: &std::path::Path, definition: Definit
     rerun_command(runtime, &workspace, Command::Enqueue { item: "one".into(), definition: Definition::ticket(), policy_pin: "p".into(),
         resource: resource.clone(), dependencies: Default::default(), initial_candidate: Some("one".into()) });
     let tree = rerun_tree(dir, "named", &runtime.base.clone());
-    rerun_command(runtime, &workspace, Command::Start { start_load: None, item: "one".into(), definition, policy_pin: "p".into(),
+    rerun_command(runtime, &workspace, Command::Start { never_land: false, start_load: None, item: "one".into(), definition, policy_pin: "p".into(),
         resource, dependencies: Default::default(), initial_candidate: None, models: Default::default(),
         tree: Some(Box::new(tree)), with: vec![] });
     workspace

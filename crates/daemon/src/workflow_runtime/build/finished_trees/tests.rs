@@ -48,7 +48,7 @@ async fn done_with(named: bool, older: Option<bool>) -> Done {
             runtime.store.create_worktree(repository, "work", &tree.path, false).unwrap();
         }
     }
-    rerun_command(&runtime, &workspace, Command::Start { start_load: None, item: key.clone(), definition: runtime.configured_definition().unwrap(),
+    rerun_command(&runtime, &workspace, Command::Start { never_land: false, start_load: None, item: key.clone(), definition: runtime.configured_definition().unwrap(),
         policy_pin: "p".into(), resource, dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(),
         tree: named.clone().map(Box::new), with: vec![] });
     let state = finish(&mut runtime, &workspace).await;

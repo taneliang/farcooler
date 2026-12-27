@@ -62,7 +62,7 @@ fn a_restarted_then_rejected_review_records_notes_for_the_lead_and_its_followers
     }
     let mut definition = Definition::coding();
     definition.stages[3].kind = StageKind::Review(Reviewer::Agent);
-    control(Command::Start { item: lead.key.clone(), definition, policy_pin: "policy-1".into(), resource: lead.key.clone(),
+    control(Command::Start { never_land: false, item: lead.key.clone(), definition, policy_pin: "policy-1".into(), resource: lead.key.clone(),
         dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(), tree: None,
         with: vec![first.key.clone(), second.key.clone()], start_load: None });
 
@@ -141,7 +141,7 @@ fn reviews_that_reject_one_commit_are_one_round_on_the_ticket() {
     review.limit = 3;
     let second = Stage { id: "second-review".into(), ..review.clone() };
     definition.stages.splice(2..4, [review, second]);
-    control(Command::Start { item: task.key.clone(), definition, policy_pin: "policy-1".into(), resource: task.key.clone(),
+    control(Command::Start { never_land: false, item: task.key.clone(), definition, policy_pin: "policy-1".into(), resource: task.key.clone(),
         dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(), tree: None, with: vec![], start_load: None }, 1);
     let evidence = Evidence { candidate: "candidate".into(), manifest: "manifest".into(), receipt: "step".into(), policy_pin: "policy-1".into() };
     let answer = |finding: Option<&str>| {
@@ -229,7 +229,7 @@ fn a_landing_group_review_keeps_findings_and_briefs_for_rework() {
     }
     for (index, ticket) in tickets.iter().enumerate() {
         let with = if index == 0 { vec![follower.key.clone()] } else { vec![] };
-        control(Command::Start { item: ticket.key.clone(), definition: definition.clone(), policy_pin: "policy-1".into(),
+        control(Command::Start { never_land: false, item: ticket.key.clone(), definition: definition.clone(), policy_pin: "policy-1".into(),
             resource: ticket.key.clone(), dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(),
             tree: None, with, start_load: None });
         for _ in 0..2 {
@@ -403,7 +403,7 @@ fn workflow_load_gap_recovers_only_accepted_automatic_starts() {
     assert!(store.workflow_apply(&ticket).unwrap().result.is_ok());
     assert_eq!(store.workflow_last_automatic_start_ms().unwrap(), None);
     let start = Input { id: "start".into(), source: "runtime".into(), source_sequence: 1,
-        expected_revision: 1, now_ms: 100, command: Command::Start { start_load: None, item: "item".into(),
+        expected_revision: 1, now_ms: 100, command: Command::Start { never_land: false, start_load: None, item: "item".into(),
             definition: Definition::coding(), policy_pin: "policy-1".into(), resource: "resource".into(),
             dependencies: Default::default(), initial_candidate: None, models: Default::default(),
             tree: None, with: vec![] }, ..ticket };
@@ -861,7 +861,7 @@ fn a_start_refused_for_its_resource_names_it_and_what_holds_it() {
         policy_pin: ticket_pin.clone(), resource: format!("own-{workspace}"), dependencies: BTreeSet::new(),
         initial_candidate: Some(ticket.pin()) }).is_ok());
     let tracker = Definition::tracker("owner");
-    let start = |workspace: &str, id: &str, resource: &str| apply(workspace, id, Command::Start { start_load: None, item: "ticket".into(),
+    let start = |workspace: &str, id: &str, resource: &str| apply(workspace, id, Command::Start { never_land: false, start_load: None, item: "ticket".into(),
         policy_pin: tracker.pin(), resource: resource.into(), dependencies: Default::default(), initial_candidate: Some(tracker.pin()),
         definition: tracker.clone(), models: Default::default(), tree: None, with: vec![] });
     rest("workspace");

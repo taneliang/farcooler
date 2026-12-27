@@ -191,6 +191,14 @@ pub struct Item {
     /// The current landing preflight hold, with a durable clock for escalation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_hold: Option<QueueHold>,
+    /// The run's ticket is marked never to land (ov-1652), mirrored from `State::never_land`. It stops after its last
+    /// gate: nothing queues it, and no landing step starts, until the mark is removed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub never_lands: bool,
+    /// The orchestrator took this run out of its landing group (ov-1652), so the board doesn't queue it on its own
+    /// again. Queueing it by hand clears this.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub left_queue: bool,
     /// Reruns spent on each CI step. Spent before dispatch and never refunded by a restart or Retry.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ci_reruns: BTreeMap<String, u8>,
@@ -382,6 +390,9 @@ pub struct State {
     /// The ticket addressing a red landing target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub red_main_fix: Option<String>,
+    /// Tickets marked never to land (ov-1652). Kept by name, so a cancel, a new run or a reopen keeps the mark.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub never_land: BTreeSet<String>,
     /// Published landing rules, adopted only by tickets at a join and groups that have not started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grouping: Option<Grouping>,
@@ -415,6 +426,15 @@ pub struct RunRecord {
     pub back_edges: BTreeMap<String, u8>,
 }
 impl Item {
+    /// Whether the board may queue this waiting run by itself.
+    pub fn may_auto_queue(&self) -> bool { !self.never_lands && !self.left_queue }
+
+    /// A run marked never to land that has reached its landing and stopped there.
+    pub fn stopped_before_landing(&self) -> bool {
+        self.never_lands && matches!(self.phase, Phase::WaitingJoin | Phase::Blocked)
+            && self.definition.stages.get(self.stage).is_some_and(|s| crate::definition::starts_a_landing(&s.kind))
+    }
+
     pub fn can_start(&self) -> bool {
         self.follows.is_none() && self.group_of.is_none() && self.grouped_in.is_none()
             && self.closed.is_none() && self.stopping.is_none()
@@ -844,6 +864,11 @@ impl State {
         Ok(())
     }
 
+    /// Copy each ticket's never-land mark onto its run.
+    pub(crate) fn mirror_never_land(&mut self) {
+        for (id, item) in &mut self.items { item.never_lands = self.never_land.contains(id); }
+    }
+
     pub fn is_red_main_fix_group(&self, group: &Item) -> bool {
         self.red_main_fix.as_ref().is_some_and(|id| group.members.iter().any(|member| &member.item == id))
     }
@@ -859,7 +884,7 @@ impl State {
     }
 
     pub fn empty(workspace: String, epoch: u64) -> Self {
-        Self { red_main_fix: None, grouping: None, schema: 1, workspace, epoch, revision: 0, items: BTreeMap::new(),
+        Self { red_main_fix: None, never_land: BTreeSet::new(), grouping: None, schema: 1, workspace, epoch, revision: 0, items: BTreeMap::new(),
             seen: BTreeSet::new(), source_sequences: BTreeMap::new(), archive: BTreeMap::new() }
     }
 }
@@ -932,6 +957,8 @@ pub enum Command {
     Hold { item: String },
     ResumeTicket { item: String },
     SetRedMainFix { item: String, enabled: bool },
+    /// Mark a ticket never to land, or remove the mark (ov-1652).
+    SetNeverLand { item: String, enabled: bool },
     /// A later look found CI green on the commit a landing group pushed and was judged red for (ov-1618).
     MainGreen { item: String, sha: String },
     /// Rebuild after an exhausted review, on the same checkout with fresh gate and step retry allowances.
@@ -959,7 +986,9 @@ pub enum Command {
         /// The worktree the run makes and works in (ov-967). `None` keeps the runtime's private tree.
         #[serde(default, skip_serializing_if = "Option::is_none")] tree: Option<Box<RunTree>>,
         /// Tickets at rest that follow this run instead of having runs of their own (ov-970).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")] with: Vec<String> },
+        #[serde(default, skip_serializing_if = "Vec::is_empty")] with: Vec<String>,
+        /// Mark the ticket never to land as its run starts (ov-1652). `false` leaves a mark it already has.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")] never_land: bool },
     Resolve { item: String, effect: String, run: String, fence: u64, outcome: Outcome },
     /// The orchestrator moves a queued, failed or running ticket to another of its step's listed models, in the same
     /// worktree (ov-1515). `step` left out is the step the run is at, or the build before it. A running agent of

@@ -356,7 +356,7 @@ async fn adopted(wait_for_review: bool) -> (tempfile::TempDir, Runtime, PathBuf,
     }
     let state = runtime.state(&workspace).unwrap().unwrap();
     let receipt = runtime.apply(Request { id: "start".into(), workspace: workspace.clone(), expected_revision: state.revision, sequence: 2,
-        command: Command::Start { start_load: None, item: "one".into(), definition,
+        command: Command::Start { never_land: false, start_load: None, item: "one".into(), definition,
         policy_pin: "p".into(), resource: Exec::item_resource(&workspace, "one"), dependencies: BTreeSet::new(),
         initial_candidate: None, models: Default::default(), tree: Some(Box::new(named)), with: vec![] } }, "controller", Grant::Controller, 1).unwrap();
     assert!(receipt.result.is_ok(), "{receipt:?}");

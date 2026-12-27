@@ -467,7 +467,7 @@ async fn workflow_service_a_started_ticket_runs_in_a_named_worktree_from_main_at
     assert_ne!(main,config.base);
     let existing=git(&config.repository,&["branch","--show-current"]).await.unwrap();
     let start=|id:&str,snapshot:&serde_json::Value,branch:&str| { let item=&snapshot["state"]["items"][&ticket.key];
-        Action::Start { mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),2),item:ticket.key.clone(),
+        Action::Start { never_land: false, mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),2),item:ticket.key.clone(),
             run:item["run"].as_str().unwrap().into(),pin:item["pin"].as_str().unwrap().into(),start_pin:pin.clone(),models:Default::default(),
             worktree:Some(NamedTree { name:"phones-plan".into(),branch:branch.into(),adopt:false }),with:vec![] } };
     let snapshot=get(&mut link,workspace).await;
@@ -510,7 +510,7 @@ async fn workflow_service_refuses_a_bad_or_taken_named_tree_at_start() {
     host.service.track_tickets(Some(second.id)).await;
     git(&config.repository,&["branch","clash"]).await.unwrap();
     let start=|id:&str,key:&str,snapshot:&serde_json::Value,name:&str,branch:&str| { let item=&snapshot["state"]["items"][key];
-        Action::Start { mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),2),item:key.into(),
+        Action::Start { never_land: false, mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),2),item:key.into(),
             run:item["run"].as_str().unwrap().into(),pin:item["pin"].as_str().unwrap().into(),start_pin:pin.clone(),models:Default::default(),
             worktree:Some(NamedTree { name:name.into(),branch:branch.into(),adopt:false }),with:vec![] } };
     // Names git refuses and the cheap check misses, and a branch that is the prefix of another.
@@ -552,7 +552,7 @@ async fn workflow_service_frees_a_named_tree_when_its_run_ends() {
     host.service.track_tickets(Some(first.id)).await;
     host.service.track_tickets(Some(second.id)).await;
     let start=|id:&str,key:&str,seq:u64,snapshot:&serde_json::Value| { let item=&snapshot["state"]["items"][key];
-        Action::Start { mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),seq),item:key.into(),
+        Action::Start { never_land: false, mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),seq),item:key.into(),
             run:item["run"].as_str().unwrap().into(),pin:item["pin"].as_str().unwrap().into(),start_pin:pin.clone(),models:Default::default(),
             worktree:Some(NamedTree { name:"shared".into(),branch:"e-liang/shared".into(),adopt:false }),with:vec![] } };
     // With the repository lock held the tree is recorded but never made, then the run is cancelled.
@@ -599,7 +599,7 @@ async fn workflow_service_unmakes_a_named_tree_it_could_not_record() {
     let lock=host.service.repo_lock(repository);
     let held=lock.lock().await;
     let snapshot=get(&mut link,workspace).await; let item=&snapshot["state"]["items"][&ticket.key];
-    accepted(&call(&mut link,workspace,Action::Start { mutation:mutation("start",snapshot["state"]["revision"].as_u64().unwrap(),2),item:ticket.key.clone(),
+    accepted(&call(&mut link,workspace,Action::Start { never_land: false, mutation:mutation("start",snapshot["state"]["revision"].as_u64().unwrap(),2),item:ticket.key.clone(),
         run:item["run"].as_str().unwrap().into(),pin:item["pin"].as_str().unwrap().into(),start_pin:pin.clone(),models:Default::default(),
         worktree:Some(NamedTree { name:"unrecorded".into(),branch:"e-liang/unrecorded".into(),adopt:false }),with:vec![] }).await);
     let tree=host.service.store.workflow_state(&workspace.to_string()).unwrap().unwrap().items[&ticket.key].tree.clone().unwrap();
@@ -647,7 +647,7 @@ async fn workflow_service_a_start_adopts_a_branch_with_work_and_a_closed_ticket_
     let repository=host.service.store.get_workspace(workspace).unwrap().repository_id;
     host.service.store.create_worktree(repository,"e-liang/earlier",earlier.to_str().unwrap(),false).unwrap();
     let start=|id:&str,snapshot:&serde_json::Value,branch:&str| { let item=&snapshot["state"]["items"][&ticket.key];
-        Action::Start { mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),2),item:ticket.key.clone(),
+        Action::Start { never_land: false, mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),2),item:ticket.key.clone(),
             run:item["run"].as_str().unwrap().into(),pin:item["pin"].as_str().unwrap().into(),start_pin:pin.clone(),models:Default::default(),
             worktree:Some(NamedTree { name:"adopted".into(),branch:branch.into(),adopt:true }),with:vec![] } };
     let snapshot=get(&mut link,workspace).await;
@@ -703,7 +703,7 @@ async fn workflow_service_one_run_carries_three_tickets_on_one_branch() {
     let lock=host.service.repo_lock(repository);
     let held=lock.lock().await;
     let snapshot=get(&mut link,workspace).await; let item=&snapshot["state"]["items"][&lead.key];
-    accepted(&call(&mut link,workspace,Action::Start { mutation:mutation("start",snapshot["state"]["revision"].as_u64().unwrap(),2),item:lead.key.clone(),
+    accepted(&call(&mut link,workspace,Action::Start { never_land: false, mutation:mutation("start",snapshot["state"]["revision"].as_u64().unwrap(),2),item:lead.key.clone(),
         run:item["run"].as_str().unwrap().into(),pin:item["pin"].as_str().unwrap().into(),start_pin:pin.clone(),models:Default::default(),
         worktree:Some(NamedTree { name:"small-fixes".into(),branch:"e-liang/small-fixes".into(),adopt:false }),
         with:rest.iter().map(|t| t.key.clone()).collect() }).await);
@@ -747,7 +747,7 @@ async fn workflow_service_adopt_refuses_the_landing_branch_and_trees_that_are_no
     let sequence=std::cell::Cell::new(1);
     let start=|id:&str,key:&str,snapshot:&serde_json::Value,worktree:Option<NamedTree>| { let item=&snapshot["state"]["items"][key];
         sequence.set(sequence.get()+1);
-        Action::Start { mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),sequence.get()),item:key.into(),
+        Action::Start { never_land: false, mutation:mutation(id,snapshot["state"]["revision"].as_u64().unwrap(),sequence.get()),item:key.into(),
             run:item["run"].as_str().unwrap().into(),pin:item["pin"].as_str().unwrap().into(),start_pin:pin.clone(),models:Default::default(),
             worktree,with:vec![] } };
     let adopt=|branch:&str| Some(NamedTree { name:"adopted".into(),branch:branch.into(),adopt:true });

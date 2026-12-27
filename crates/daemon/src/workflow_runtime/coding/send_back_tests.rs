@@ -21,7 +21,7 @@ async fn started_with(runtime: &mut Runtime, definition: farcooler_workflow::Def
     ok(&runtime.wire_command("w", "owner", Action::Publish { reason:None, notifications: None, adapter, mutation: m("publish", 0, 1), expected_pin: None, definition }).unwrap());
     assert_eq!(runtime.track_tickets(&[("w".into(), "ov-7".into(), "todo".into())]).unwrap(), 1);
     let state = runtime.state("w").unwrap().unwrap(); let item = &state.items["ov-7"];
-    ok(&runtime.wire_command("w", "orchestrator", Action::Start { mutation: m("start", state.revision, 2), item: "ov-7".into(),
+    ok(&runtime.wire_command("w", "orchestrator", Action::Start { never_land: false, mutation: m("start", state.revision, 2), item: "ov-7".into(),
         run: item.run.clone(), pin: item.pin.clone(), start_pin: pin, models: Default::default(), worktree: None, with: vec![] }).unwrap());
 }
 

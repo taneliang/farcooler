@@ -426,7 +426,7 @@ impl Runtime {
         let mutation = match &action {
             Action::PublicationGrant { mutation, .. } | Action::Rollback { mutation, .. } | Action::Publish { mutation, .. } | Action::Enqueue { mutation, .. }
             | Action::Review { mutation, .. } | Action::Approve { mutation, .. } | Action::Cancel { mutation, .. } | Action::Decline { mutation, .. } | Action::Retry { mutation, .. }
-            | Action::Rescope { mutation, .. } | Action::Hold { mutation, .. } | Action::ResumeTicket { mutation, .. } | Action::SetRedMainFix { mutation, .. }
+            | Action::Rescope { mutation, .. } | Action::Hold { mutation, .. } | Action::ResumeTicket { mutation, .. } | Action::SetRedMainFix { mutation, .. } | Action::SetNeverLand { mutation, .. }
             | Action::ResolveCancellation { mutation, .. } | Action::Queue { mutation, .. } | Action::Leave { mutation, .. } | Action::Settle { mutation, .. } | Action::Resolve { mutation, .. }
             | Action::Track { mutation, .. } | Action::Move { mutation, .. } | Action::Start { mutation, .. }
             | Action::SendBack { mutation, .. } | Action::SetModel { mutation, .. } | Action::Close { mutation, .. } | Action::Reopen { mutation, .. } | Action::Landed { mutation, .. } => mutation,
@@ -502,6 +502,10 @@ impl Runtime {
                 }
                 Action::SetRedMainFix { item, enabled, .. } => {
                     let input = input(Command::SetRedMainFix { item:item.clone(),enabled:*enabled }, Grant::Controller);
+                    self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
+                }
+                Action::SetNeverLand { item, enabled, .. } => {
+                    let input = input(Command::SetNeverLand { item:item.clone(),enabled:*enabled }, Grant::Controller);
                     self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                 }
                 Action::Decline { item, run, pin, reason, .. } => {
@@ -637,7 +641,7 @@ impl Runtime {
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                     }
                 }
-                Action::Start { item, run, pin, start_pin, models, worktree, with, .. } => {
+                Action::Start { item, run, pin, start_pin, models, worktree, with, never_land, .. } => {
                     let configuration = self.store.workflow_configuration(workspace)?.filter(|c| &c.pin == start_pin);
                     match configuration {
                         Some(configuration) if state.matches_start(item, run, pin) => {
@@ -651,7 +655,7 @@ impl Runtime {
                                 state.items.get(item).filter(|i| i.phase == Phase::Failed)
                                     .map(|i| i.followers.clone()).unwrap_or_default()
                             } else { with.clone() };
-                            let input = input(Command::Start { start_load: None, item:item.clone(),definition:configuration.definition,
+                            let input = input(Command::Start { never_land: *never_land, start_load: None, item:item.clone(),definition:configuration.definition,
                                 policy_pin:start_pin.clone(),resource:Exec::item_resource(workspace, item),dependencies:BTreeSet::new(),initial_candidate,models:models.clone(),tree:tree.clone().map(Box::new),with },Grant::Controller);
                             self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                         }
@@ -1191,7 +1195,7 @@ mod tests {
         let definition = coding_definition(false); let start_pin = definition.pin();
         ok(&runtime.wire_command("ws","owner",Action::Publish { reason:None, notifications:None,adapter:None,mutation:m("publish",state.revision,3),expected_pin:None,definition }).unwrap());
         let state = runtime.state("ws").unwrap().unwrap(); let item = &state.items["a"];
-        let start = |id,pin:&str| Action::Start { mutation:m(id,state.revision,4),item:"a".into(),run:item.run.clone(),pin:item.pin.clone(),start_pin:pin.into(),models:Default::default(),worktree:None,with:vec![] };
+        let start = |id,pin:&str| Action::Start { never_land: false, mutation:m(id,state.revision,4),item:"a".into(),run:item.run.clone(),pin:item.pin.clone(),start_pin:pin.into(),models:Default::default(),worktree:None,with:vec![] };
         let stale = runtime.wire_command("ws","orchestrator",start("wrong","wf1:other")).unwrap();
         assert!(stale.to_string().contains("Stale"),"{stale}");
         ok(&runtime.wire_command("ws","orchestrator",start("start",&start_pin)).unwrap());
@@ -1212,7 +1216,7 @@ mod tests {
             ok(&send(&runtime, Action::Publish { mutation: m("publish", 0, 1), expected_pin: None,
                 definition, adapter: None, notifications: None, reason: None }));
             ok(&send(&runtime, Action::Track { mutation: m("track", 0, 2), item: key.into(), column: None }));
-            let start = |id, state: &State, run: &str, pin: &str| Action::Start {
+            let start = |id, state: &State, run: &str, pin: &str| Action::Start { never_land: false,
                 mutation: m(id, state.revision, state.revision + 3), item: key.into(),
                 run: run.into(), pin: pin.into(), start_pin: start_pin.clone(), models: Default::default(),
                 worktree: None, with: vec![],

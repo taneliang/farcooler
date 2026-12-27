@@ -616,6 +616,10 @@ fn is_pr_verb(kind: &StageKind) -> bool {
 /// Steps that move the base. Nothing after one may run its group over again. A merge moves the
 /// base too, and it is a person's act on GitHub, so what waits for one is a landing.
 pub fn lands(kind: &StageKind) -> bool { matches!(kind, StageKind::Land | StageKind::Push | StageKind::AwaitPr) }
+/// The first steps of putting work on the target: a run marked never to land stops before any of them (ov-1652).
+pub fn starts_a_landing(kind: &StageKind) -> bool {
+    lands(kind) || matches!(kind, StageKind::Join { .. } | StageKind::PushBranch | StageKind::OpenPr | StageKind::PrReady)
+}
 fn needs_candidate(kind: &StageKind) -> bool {
     matches!(kind, StageKind::Check | StageKind::Review(_) | StageKind::Land | StageKind::Ci
         | StageKind::Tracker | StageKind::Evaluate(_) | StageKind::Join { .. }

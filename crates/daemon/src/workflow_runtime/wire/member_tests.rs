@@ -30,7 +30,7 @@ pub(in crate::workflow_runtime) async fn a_failed_run(workspace: Uuid) -> (tempf
         expected_pin: None, definition }).unwrap();
     assert_eq!(runtime.track_tickets(&[(w.clone(), "ov-7".into(), "todo".into())]).unwrap(), 1);
     let state = runtime.state(&w).unwrap().unwrap(); let item = &state.items["ov-7"];
-    runtime.wire_command(&w, "orchestrator", Action::Start { mutation: mutation("s", state.revision, 2), item: "ov-7".into(),
+    runtime.wire_command(&w, "orchestrator", Action::Start { never_land: false, mutation: mutation("s", state.revision, 2), item: "ov-7".into(),
         run: item.run.clone(), pin: item.pin.clone(), start_pin, models: Default::default(), worktree: None, with: vec![] }).unwrap();
     assert_eq!(super::tests::finish(&mut runtime, &w).await.items["ov-7"].phase, Phase::Failed);
     (dir, runtime)

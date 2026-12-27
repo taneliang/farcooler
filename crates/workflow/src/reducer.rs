@@ -1,4 +1,5 @@
 use crate::*;
+use crate::definition::starts_a_landing;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn step(state: &State, input: &Input) -> Result<Transition, Refusal> {
@@ -11,7 +12,7 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         dependencies: dependencies.clone(), resource: resource.into(), stage: 0, iteration: 0, attempt: 1, fence: 1,
         phase: Phase::Blocked, run: String::new(), pending: None, candidate: initial_candidate.clone(),
         restart: None, reuse_checkout: false, carried_progress: false, changed_step: None, history: Vec::new(), reason: None, landing_ci: None, last_evidence: None, stopping: None, stopped_from: None,
-        cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None,
+        cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, never_lands: false, left_queue: false,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
         members: Vec::new(), handed: Vec::new(), since_ms: 0, group_of: None, grouped_in: None,
@@ -65,6 +66,32 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
         Command::SetRedMainFix { item, enabled } => {
             controller(input)?;
             next.set_red_main_fix(item, *enabled)?;
+        }
+        Command::SetNeverLand { item: id, enabled } => {
+            controller(input)?;
+            if !valid_id(id) { return Err(Refusal::Invalid); }
+            if !enabled {
+                next.never_land.remove(id);
+                // A ticket whose record left the board keeps only its name in the set.
+                if let Some(item) = next.items.get_mut(id) { item.never_lands = false; }
+            } else {
+                let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
+                let refused = |why: String| Err(Refusal::TicketControl(why));
+                if item.group_of.is_some() { return refused("A landing group can't be marked never to land. Mark its tickets.".into()); }
+                if let Some(lead) = &item.follows { return refused(format!("This ticket goes where {lead}'s run goes. Mark {lead}.")); }
+                if item.phase == Phase::Done { return refused("This ticket is already done.".into()); }
+                let steps = &item.definition.stages;
+                if !item.definition.is_ticket() && (steps.iter().take(item.stage).any(|s| lands(&s.kind))
+                    || item.pending.is_some() && steps.get(item.stage).is_some_and(|s| starts_a_landing(&s.kind)))
+                {
+                    return refused("This run has already started landing.".into());
+                }
+                if item.phase == Phase::Joined { group_fold::pull(&mut next, id, &mut item, input, &mut effects)?; }
+                item.never_lands = true;
+                item.queue_hold = None;
+                next.items.insert(id.clone(), item);
+                next.never_land.insert(id.clone());
+            }
         }
         Command::MainGreen { item, sha } => {
             controller(input)?;
@@ -138,7 +165,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
             if ready(&next, &record, input) { enter(&mut record, item, input, &mut effects)?; }
             next.items.insert(item.clone(), record);
         }
-        Command::Start { item: id, definition, policy_pin, resource, dependencies, initial_candidate, models, tree, with, start_load } => {
+        Command::Start { never_land, item: id, definition, policy_pin, resource, dependencies, initial_candidate, models, tree, with, start_load } => {
             controller(input)?;
             let prior = next.items.remove(id);
             let archived = next.archive.remove(id);
@@ -205,6 +232,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
             item.tree = tree.as_deref().cloned();
             item.followers = with.clone();
             for follower in with { next.items.get_mut(follower).ok_or(Refusal::Missing)?.follows = Some(id.clone()); }
+            // One branch for them all: a marked ticket among them keeps the whole run from landing.
+            if *never_land || with.iter().any(|f| next.never_land.contains(f)) { next.never_land.insert(id.clone()); }
             next.items.insert(id.clone(), item);
         }
         command => {
@@ -216,7 +245,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 | Command::Resolve { item, .. } | Command::SendBack { item, .. } | Command::Close { item, .. }
                 | Command::SetModel { item, .. }
                 | Command::Land { item, .. } | Command::RepinPending { item, .. } | Command::CarryPass { item, .. } => item,
-                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::SetNeverLand { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             };
             let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
             if matches!(command, Command::Hold { .. }) && item.deciding.is_some() {
@@ -754,6 +783,10 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                         return Err(Refusal::Phase);
                     };
                     if item.phase != Phase::WaitingJoin { return Err(Refusal::Phase); }
+                    if item.never_lands {
+                        return Err(Refusal::TicketControl(format!("{id} is marked never to land. Remove the mark with `workflow never-land … {id} off` to queue it.")));
+                    }
+                    item.left_queue = false;
                     let candidate = item.candidate.clone().ok_or(Refusal::Invalid)?;
                     let (definition, policy_pin) = next.grouping.as_ref()
                         .filter(|p| p.definition.groups.contains_key(name))
@@ -777,7 +810,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 policy_pin: policy_pin.clone(), dependencies: BTreeSet::new(), resource,
                                 stage: 0, iteration: 0, attempt: 1, fence: 1, phase: Phase::Blocked,
                                 run: String::new(), pending: None, candidate: None, last_evidence: None,
-                                stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
+                                stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, never_lands: false, left_queue: false, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
                                 members: Vec::new(), handed: Vec::new(), since_ms: 0,
                                 group_of: Some(GroupOf { name: name.clone(), pin }),
                                 grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, outage: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0, rejections: Vec::new() });
@@ -826,6 +859,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 Command::Leave { .. } => {
                     controller(input)?;
                     group_fold::pull(&mut next, id, &mut item, input, &mut effects)?;
+                    item.left_queue = true;
                 }
                 Command::Retry { .. } | Command::RestartReview { .. } => {
                     controller(input)?;
@@ -921,7 +955,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     item.phase = Phase::Done;
                     item.failure = None; item.reason = None; item.brief = None; item.stopping = None;
                 }
-                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::SetNeverLand { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             }
             if !item.at_limit() { item.limit_stop = None; }
             if !matches!(item.phase, Phase::Running | Phase::Blocked | Phase::Held) { item.outage = None; }
@@ -1077,6 +1111,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
     // The runtime refreshes group rules after migration. The old rules must
     // not bind a just-migrated idle group back to its previous publication.
     if !matches!(input.command, Command::AdoptPublication { .. }) { consolidate_groups(&mut next)?; }
+    next.mirror_never_land();
     resource_reducer::advance(&mut next, input, &mut effects)?;
     if let Command::SendBack { item, .. } = &input.command {
         let restarted = next.items.get(item).ok_or(Refusal::Missing)?;
@@ -1202,7 +1237,10 @@ fn enter(item: &mut Item, id: &str, input: &Input, effects: &mut Vec<Effect>) ->
 }
 fn launch(item: &mut Item, id: &str, input: &Input, effects: &mut Vec<Effect>) -> Result<(), Refusal> {
     let kind = item.definition.stages[item.stage].kind.clone();
-    if matches!(kind, StageKind::Join { .. }) {
+    if item.never_lands && starts_a_landing(&kind) && !matches!(kind, StageKind::Join { .. }) {
+        // Stopped for good: `ready` holds it here until the mark is removed (ov-1652). A join waits as it is.
+        item.phase = Phase::Blocked;
+    } else if matches!(kind, StageKind::Join { .. }) {
         // Waits, holding nothing, for the orchestrator to queue it.
         item.phase = Phase::WaitingJoin;
     } else if matches!(kind, StageKind::Review(Reviewer::Person(_) | Reviewer::Orchestrator(_))) {

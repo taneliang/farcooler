@@ -57,6 +57,8 @@ pub enum Action {
     ResumeTicket { mutation: Mutation, item: String, run: String, pin: String },
     /// Mark or clear the ticket addressing a red landing target.
     SetRedMainFix { mutation: Mutation, item: String, enabled: bool },
+    /// Mark a ticket never to land, or remove the mark (ov-1652). Rides `workflow.hold`: it is a hold on landing.
+    SetNeverLand { mutation: Mutation, item: String, enabled: bool },
     /// Settle a step left Uncertain whose outcome can be read from the runner itself: a Provision git never finished,
     /// believed only once the runner finds nothing of the tree (ov-1220). The step then fails, and can run again.
     Resolve { mutation: Mutation, item: String, run: String, pin: String },
@@ -81,7 +83,9 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")] worktree: Option<NamedTree>,
         /// Other tickets at rest that follow this run instead of having runs of their own: one agent, one branch,
         /// one pull request for all of them, and their cards go where the run goes (ov-970).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")] with: Vec<String> },
+        #[serde(default, skip_serializing_if = "Vec::is_empty")] with: Vec<String>,
+        /// The run never lands: it stops after its last gate and is never queued (ov-1652).
+        #[serde(default, skip_serializing_if = "is_false")] never_land: bool },
     /// The orchestrator's (or a person's) proposal of a workflow change (ov-971). It publishes nothing: the daemon
     /// files it, renders its summary from the definition, and asks a person on the board. `reason` is the person's
     /// requirement in the orchestrator's words.
@@ -133,7 +137,7 @@ impl Action {
             Self::ResolveCancellation { .. } => "workflow.resolve_cancellation",
             Self::Close { .. } => "workflow.close",
             Self::Retry { .. } | Self::Rescope { .. } => "workflow.retry",
-            Self::Hold { .. } => "workflow.hold",
+            Self::Hold { .. } | Self::SetNeverLand { .. } => "workflow.hold",
             Self::ResumeTicket { .. } => "workflow.resume_ticket",
             Self::SetRedMainFix { .. } => "workflow.set_red_main_fix",
             Self::Resolve { .. } => "workflow.resolve",

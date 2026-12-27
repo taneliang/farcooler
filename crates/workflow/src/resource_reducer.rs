@@ -59,7 +59,7 @@ fn landing_hold<'a>(state: &State, item: &Item, input: &'a Input) -> Option<&'a 
 }
 
 pub(super) fn ready(state: &State, item: &Item, input: &Input) -> bool {
-    if item.deciding.is_some() || item.at_limit() { return false; }
+    if item.deciding.is_some() || item.at_limit() || item.stopped_before_landing() { return false; }
     if item.outage_wait().is_some_and(|outage| !outage.over(input.now_ms)) { return false; }
     if input.busy_resources.contains(&item.resource) || landing_hold(state, item, input).is_some() { return false; }
     item.dependencies.iter().all(|d| dependency_done(state, d))

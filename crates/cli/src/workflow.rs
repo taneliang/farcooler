@@ -123,6 +123,10 @@ pub enum WorkflowCmd {
     /// Mark or clear the ticket addressing a red landing target.
     #[command(name = "red-main-fix")]
     SetRedMainFix { workspace: String, item: String, setting: crate::workspaces::OnOff, #[command(flatten)] identity: RoutineIdentity },
+    /// Mark a ticket never to land, for a probe, spike or research run: it stops after its last gate and nothing
+    /// queues it, neither the board nor `workflow queue`, until the mark is `off`. A queued ticket leaves its group.
+    #[command(name = "never-land")]
+    NeverLand { workspace: String, item: String, setting: crate::workspaces::OnOff, #[command(flatten)] identity: RoutineIdentity },
     /// Hold a ticket run, ending its active agent and keeping it out of landing. A ticket in a landing group
     /// leaves it, any time before the group pushes, and is not queued again until resumed.
     Hold { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
@@ -135,7 +139,7 @@ pub enum WorkflowCmd {
     /// Queue a ticket waiting at its join step into the open group for that step.
     Queue { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Take a ticket out of its landing group, any time before the group pushes. A group that had started runs
-    /// again without it. A board that queues on its own may queue the ticket again; use hold to keep it out.
+    /// again without it. The board doesn't queue the ticket on its own again; `workflow queue` puts it back.
     Leave { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Settle a push whose outcome was lost, after looking at the target yourself. The runner reads the
     /// target first and refuses a word it contradicts. Pass `--landed true` if the commit is on the target.
@@ -159,6 +163,8 @@ pub enum WorkflowCmd {
         /// Another tracked ticket at rest that this run takes on as well: one agent, one branch and one pull request
         /// for all of them, and its card goes where the run goes. Repeat for more.
         #[arg(long="with",value_name="KEY")] with:Vec<String>,
+        /// The run never lands: it stops after its last gate. `workflow never-land … off` lifts that.
+        #[arg(long)] never_land:bool,
         #[command(flatten)] identity:RoutineIdentity },
     /// Send a run back to its build step, which starts again in the same worktree. The agent is told --reason.
     /// Taken while the run waits for a review, an approval or its landing group, or has failed, or while its build is
@@ -265,7 +271,7 @@ impl WorkflowCmd {
             Self::Settle { workspace,item,run,pin,landed,identity } => (workspace,Action::Settle { mutation:identity.mutation(),item,run,pin,landed }),
             Self::Track { workspace,item,column,identity } => (workspace,Action::Track { mutation:identity.mutation()?,item,column }),
             Self::Move { workspace,item,to,run,pin,identity } => (workspace,Action::Move { mutation:identity.mutation(),item,run,pin,to }),
-            Self::Start { workspace,item,start_pin,run,pin,models,worktree,branch,adopt,with,identity } => (workspace,Action::Start { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")?,start_pin:start_pin.ok_or("missing --start-pin")?,models:picks(&models)?,
+            Self::Start { workspace,item,start_pin,run,pin,models,worktree,branch,adopt,with,never_land,identity } => (workspace,Action::Start { never_land, mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")?,start_pin:start_pin.ok_or("missing --start-pin")?,models:picks(&models)?,
                 worktree:worktree.zip(branch).map(|(name,branch)| farcooler_protocol::workflow_commands::NamedTree { name,branch,adopt }),with }),
             Self::SendBack { workspace,item,run,pin,reason,identity } => {
                 if !farcooler_protocol::workflow_commands::valid_rework_reason(&reason) {
@@ -280,6 +286,9 @@ impl WorkflowCmd {
             }
             Self::Reopen { workspace,item,column,identity } => (workspace,Action::Reopen { mutation:identity.mutation(),item,column }),
             Self::SetRedMainFix { workspace, item, setting, identity } => (workspace, Action::SetRedMainFix {
+                mutation: identity.mutation()?, item, enabled: setting == crate::workspaces::OnOff::On,
+            }),
+            Self::NeverLand { workspace, item, setting, identity } => (workspace, Action::SetNeverLand {
                 mutation: identity.mutation()?, item, enabled: setting == crate::workspaces::OnOff::On,
             }),
             Self::Hold { workspace,item,run,pin,identity } => (workspace,Action::Hold { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
@@ -302,7 +311,7 @@ impl WorkflowCmd {
             Self::Close { workspace, item, continues_under, .. } => (workspace, std::iter::once(item).chain(continues_under).collect()),
             Self::Logs { workspace, item } | Self::Enqueue { workspace, item, .. } | Self::Approve { workspace, item, .. }
             | Self::Review { workspace, item, .. } | Self::Rework { workspace, item, .. } | Self::Cancel { workspace, item, .. } | Self::Decline { workspace, item, .. }
-            | Self::ResolveCancellation { workspace, item, .. } | Self::Retry { workspace, item, .. } | Self::Rescope { workspace, item, .. } | Self::SetRedMainFix { workspace, item, .. }
+            | Self::ResolveCancellation { workspace, item, .. } | Self::Retry { workspace, item, .. } | Self::Rescope { workspace, item, .. } | Self::SetRedMainFix { workspace, item, .. } | Self::NeverLand { workspace, item, .. }
             | Self::Hold { workspace, item, .. } | Self::ResumeTicket { workspace, item, .. } | Self::Resolve { workspace, item, .. }
             | Self::Queue { workspace, item, .. } | Self::Leave { workspace, item, .. } | Self::Settle { workspace, item, .. }
             | Self::Track { workspace, item, .. } | Self::Move { workspace, item, .. } | Self::SendBack { workspace, item, .. }
@@ -341,7 +350,7 @@ impl WorkflowCmd {
             | Self::Retry {item,run,pin,identity,..} | Self::Rescope {item,run,pin,identity,..} | Self::Cancel {item,run,pin,identity,..} | Self::Decline {item,run,pin,identity,..}
             | Self::SendBack {item,run,pin,identity,..} | Self::Model {item,run,pin,identity,..} => Some((item,Some((run,pin)),None,identity)),
             Self::Start {item,run,pin,start_pin,identity,..} => Some((item,Some((run,pin)),Some(start_pin),identity)),
-            Self::Track {item,identity,..} | Self::SetRedMainFix {item,identity,..} => Some((item,None,None,identity)),
+            Self::Track {item,identity,..} | Self::SetRedMainFix {item,identity,..} | Self::NeverLand {item,identity,..} => Some((item,None,None,identity)),
             _ => None,
         }
     }
