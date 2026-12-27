@@ -12,7 +12,7 @@ import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needOf, primaryQuestion, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { boxPad, tallestBox } from '../pane'
-import { blocks, type Span } from '../prose'
+import { blocks, linkOf, type Span } from '../prose'
 import { Icon } from '../icons/Icon'
 import { useAnswerSize } from '../shared/Action'
 import { lineUnder, partOf } from '../shared/group'
@@ -196,11 +196,14 @@ export function Prose({ text, styles }: { text: string; styles: Styles }): React
 
 function Inline({ spans, styles }: { spans: Span[]; styles: Styles }): ReactNode {
   return spans.map((span, i) => {
-    // Only a web address is opened: anything else the agent wrote is drawn as text.
-    const web = span.href && /^https?:\/\//.test(span.href) ? span.href : undefined
+    const link = linkOf(span)
     return (
-      <Text key={i} style={[span.code && styles.code, span.strong && styles.strong, span.em && styles.em, web && styles.link]}
-        onPress={web ? () => void Linking.openURL(web) : undefined}>{span.text}</Text>
+      <Text key={i} style={[span.code && styles.code, span.strong && styles.strong, span.em && styles.em, link && styles.link]}
+        onPress={link ? () => void Linking.openURL(link.url) : undefined}>
+        {span.text}
+        {/* The host it opens, after the words (ov-2154). */}
+        {!!link?.host && <Text style={styles.linkHost}>{` (${link.host})`}</Text>}
+      </Text>
     )
   })
 }
@@ -295,6 +298,7 @@ const make = (t: Theme) => StyleSheet.create({
   strong: { fontWeight: '600' },
   em: { fontStyle: 'italic' },
   link: { color: t.accentText, textDecorationLine: 'underline' },
+  linkHost: { color: t.textMuted },
   pre: { ...t.type.monoSmall, color: t.text, backgroundColor: t.fill, borderRadius: t.radius.code, padding: space['3'] },
   add: { color: t.diffAdd },
   del: { color: t.diffDel },

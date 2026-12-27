@@ -5,8 +5,8 @@
 /// The web thread's Prose renders the whole of CommonMark; this is enough to
 /// read a reply on a phone until the thread's renderer is shared (plan item
 /// 20, react-native-web).
-///
-/// No imports: the Node tests load this file as it is.
+
+import { hostNote, safeLink } from '@farcooler/web-client/glacier/components/prose/link'
 
 export type Span = { text: string; code?: boolean; strong?: boolean; em?: boolean; href?: string }
 export type Block =
@@ -47,7 +47,9 @@ export function blocks(text: string): Block[] {
 }
 
 /// A block's inline marks. Code is taken first, so nothing inside it is read as a mark.
-export function spans(text: string): Span[] {
+export function spans(reply: string): Span[] {
+  // A direction override (U+202D, U+202E) would draw the words after it backwards, a link's host among them (ov-2154).
+  const text = reply.replace(/[\u202d\u202e]/g, '')
   const out: Span[] = []
   const mark = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|\[([^\]]+)\]\(([^)\s]+)\)/g
   let at = 0
@@ -61,4 +63,12 @@ export function spans(text: string): Span[] {
   }
   if (at < text.length) out.push({ text: text.slice(at) })
   return out
+}
+
+/// Where a span's link goes, or null for one drawn as text: only a web address is opened. `url` is the address as
+/// the URL parser read it, so what opens is what `host` was read from, and Android and iOS can't read it another way.
+/// `host` is said after the words when they don't say it (ov-2154, the web's rule).
+export function linkOf({ text, href }: Span): { url: string; host: string | null } | null {
+  const url = href && /^https?:\/\//.test(href) ? safeLink(href) : null
+  return url && { url: url.href, host: hostNote(url, text) }
 }

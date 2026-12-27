@@ -166,7 +166,7 @@ The frame's two topics, `agents:<workspace>` and `needs`, are read from the real
 
 What it reads and sends beyond plain words (ov-1895):
 
-- A reply is Markdown. `components/prose/markdown.ts` holds the one parser and the one rule for links (`safeLink`: https, http and mailto), and the old chat uses the same file. HTML an agent wrote shows as written. No address it names is ever loaded: an image is drawn only when it names a file the agent sent, from the runner's bytes.
+- A reply is Markdown. `components/prose/markdown.ts` holds the one parser, and `link.ts` beside it the one rule for links (`safeLink`: https, http and mailto) and for the host a link shows (`hostNote`), which the app reads too; the old chat uses the same rules. HTML an agent wrote shows as written. No address it names is ever loaded: an image is drawn only when it names a file the agent sent, from the runner's bytes.
 - A call with something behind it (`detail` on its row) is a button that opens its input, its diff and its answer. In a thread at its bottom, `VirtualList` brings what opened into view but never pushes the pressed line past the top.
 - Files are named by a row and a place on it (`RowFile`), never by a path, and fetched through `Transport.file`. `sync/files.ts` asks for at most three at once, asks once however many rows draw a picture, skips those that scrolled away before their turn, and keeps 64 MB. What isn't a picture is only ever an octet stream to save.
 - Files chosen, pasted or dropped wait in `Draft.files` and go with `say`. `sync/attach.ts` holds them to the runner's own limits (`Transport.limits`). A refusal is a word; its sentence is the core's (`ThreadWords.refused`, from `conversation_words.rs`).
