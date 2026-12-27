@@ -10,9 +10,10 @@
 //!   asks. So is every other socket found in the home's dotted folders or in `/tmp` itself ([`sockets`]), as no list names
 //!   them all. The abstract ones, which have no path, the kernel keeps out of reach (`view_check`);
 //! - the daemon's data folder, with the engine's root in it, is read-only but for what a step writes there, so no step can change what the engine, which does
-//!   hold the login, runs or reads next to it (`landing.git`, another step's view). The daemon's database and keys are
-//!   empty. The folder the runner is installed in is read-only too, and what the daemon or a login runs from the home
-//!   folder ([`programs`]).
+//!   hold the login, runs or reads next to it (`landing.git`, another step's view). The daemon's database, the log
+//!   SQLite keeps its last commits in, and its keys are empty, and stay so in a step that outlives the runner ([`logs`]).
+//!   The folder the runner is installed in is read-only too, and what the daemon or a login runs from the home folder
+//!   ([`programs`]).
 //!
 //! So is the engine's folder of receipts, which it reads and writes by name after a step: a link left there would have it
 //! read a sign-in out to a ticket. Of it, a step may write the one file its receipt goes in, in place.
@@ -445,13 +446,29 @@ fn make_missing_program_folders(home: &Path, also: &[PathBuf]) {
 }
 
 /// What in the daemon's data folder no step needs: the database, which says what the engine runs, with its copies, the
-/// runner's key and push token, and the other people's logins. What SQLite keeps beside the database only while it writes
-/// is left out: it is gone again by the time a mount could be made over it, and that would keep the step from starting.
+/// runner's key and push token, and the other people's logins. Its log is in [`logs`]. A rollback journal, which SQLite keeps
+/// beside a database only while it writes, is left out: it is gone again by the time a mount could be made over it.
 fn kept_from_steps(data: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(data).into_iter().flatten().flatten().filter(|entry| {
         let name = entry.file_name().to_string_lossy().into_owned();
         name.starts_with("farcooler.db") && !["-journal", "-wal", "-shm"].iter().any(|end| name.ends_with(end)) || ["runner-key", "push.json", "claude", "codex"].contains(&name.as_str())
     }).filter_map(|entry| std::fs::canonicalize(entry.path()).ok()).collect()
+}
+
+/// The database's write-ahead log and the log's index, which hold what the database does for as long as the runner runs
+/// (ov-2162), beside where the database really is. Each is made if it isn't there: a file has to be there to be hidden, and
+/// SQLite takes an empty one for none and then writes in it. The store never removes either, not at a stop nor at the next
+/// start (`farcooler_store`'s `readers`), so a mount over it holds for a step that outlives the runner.
+fn logs(data: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
+    let database = std::fs::canonicalize(data.join(crate::service::DATABASE))
+        .or_else(|_| std::fs::canonicalize(data).map(|data| data.join(crate::service::DATABASE)))?;
+    ["-wal", "-shm"].iter().map(|end| {
+        let mut at = database.clone().into_os_string();
+        at.push(end);
+        let at = PathBuf::from(at);
+        crate::review_shells::made_if_missing(&at)?;
+        Ok(at)
+    }).collect()
 }
 
 /// `places` in the order they are mounted, each after every folder it is in. At one path, what a step may write wins over
@@ -759,8 +776,8 @@ impl Exec {
         let started = if mine { started_from(&home, variable) } else { Vec::new() };
         if mine { make_missing_program_folders(&home, &started); }
         let mut places: Vec<(PathBuf, Sees)> = vec![(base.clone(), Sees::ReadOnly), (root.clone(), Sees::ReadOnly), (views.clone(), Sees::Empty)];
-        let kept = if base == root { Vec::new() } else { kept_from_steps(&base) };
-        places.extend(sign_ins(&home).into_iter().chain(kept).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
+        let (kept, mut lasting) = if base == root { Default::default() } else { (kept_from_steps(&base), logs(&base)?) };
+        places.extend(sign_ins(&home).into_iter().chain(kept).chain(lasting.iter().cloned()).map(|path| { let sees = if path.is_dir() { Sees::Empty } else { Sees::NoFile }; (path, sees) }));
         let test_runs = home.join(".cache/fct");
         let test_runs = std::fs::canonicalize(&test_runs).unwrap_or(test_runs);
         let shared: Vec<PathBuf> = self.build_base().ok().into_iter().chain([test_runs.clone()]).collect();
@@ -822,6 +839,7 @@ impl Exec {
         for (path, sees) in &places {
             for at in crate::view_check::everywhere(path)?.into_iter().skip(1) {
                 if passing.contains(path) { passing.insert(at.clone()); }
+                if lasting.contains(path) { lasting.insert(at.clone()); }
                 if let Some(copy) = copies.get(path).cloned() { copies.insert(at.clone(), copy); }
                 elsewhere.push((at, *sees));
             }
@@ -916,7 +934,7 @@ impl Exec {
         let seen = |path: &PathBuf| places.get(&(path.components().count(), path.clone())).copied();
         may_go.retain(|path| seen(path) == Some(Sees::Pinned));
         may_go.extend(passing.into_iter().filter(|path| seen(path) == Some(Sees::Empty)));
-        let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty, &copies), may_go, read_only: all(&[Sees::ReadOnly, Sees::Copied]),
+        let plan = crate::review_shells::Plan { arguments: arguments(&places, &empty, &copies), may_go, lasting, read_only: all(&[Sees::ReadOnly, Sees::Copied]),
             hidden: all(&[Sees::Empty, Sees::EmptyShared, Sees::NoFile]).into_iter().map(|path| { let empty = !views_at.contains(&path); (path, empty) }).collect() };
         fresh(&args, &serde_json::to_vec(&plan)?, 0o600)?;
         let started = args.with_extension(crate::view_check::STARTED_FILE);

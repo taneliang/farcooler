@@ -333,10 +333,11 @@ file is, is in `reports/ov-1661.md`.
    starts it again: not a login, a reboot, an update, an SSH connection or
    another `farcooler-canary` command, which says why instead. It changes none
    of the runner's data. Don't stop it with `launchctl bootout`, which lasts
-   only until the next login. Then check that there's no
-   `farcooler.db-journal` or `farcooler.db-wal` next to the database: with
-   either there, `farcooler.db` alone isn't all of the runner's data. Undo the
-   retirement, which starts the runner and takes them in, and retire it again.
+   only until the next login. Then check that any `farcooler.db-journal` or
+   `farcooler.db-wal` next to the database is empty: with anything in either,
+   `farcooler.db` alone isn't all of the runner's data. Undo the retirement,
+   which starts the runner and takes them in, and retire it again. An empty
+   `farcooler.db-wal` is normal, and so is a `farcooler.db-shm`.
 
    Never run both runners: they share one identity. If you give up the move
    before the new runner starts, this puts the old one back:

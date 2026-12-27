@@ -77,6 +77,7 @@ impl Store {
     fn open_checked(path: &Path, refuse_unfinished: bool) -> Result<Store> {
         let existed = path.exists();
         let mut conn = Connection::open(path).map_err(map_err)?;
+        crate::readers::keep_log(&conn).map_err(map_err)?;
         if refuse_unfinished { crate::engine_fences::refuse_unfinished_cutover(&conn)?; }
         Self::init(&mut conn, existed.then_some(path))?;
         conn.execute_batch(Self::PAGE_CACHE).map_err(map_err)?;

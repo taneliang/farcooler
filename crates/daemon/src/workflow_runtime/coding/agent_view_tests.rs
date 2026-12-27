@@ -322,7 +322,7 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     runtime.exec.root = data.join("workflow");
     runtime.exec.service_mode = true;
     for (path, text) in [("data/farcooler.db", LOGIN), ("data/farcooler.db.bak-1", LOGIN), ("data/runner-key", LOGIN), ("data/push.json", LOGIN),
-        ("data/farcooler.db-journal", LOGIN), ("data/farcooler.db.bak-2", LOGIN), ("data/hooks.json", "{}"), ("data/worktrees/other", "x"), (".local/share/claude/versions/2/claude", "x"), (".local/share/claude/versions/2/beside", "x"),
+        ("data/farcooler.db-journal", LOGIN), ("data/farcooler.db-wal", LOGIN), ("data/farcooler.db-shm", LOGIN), ("data/farcooler.db.bak-2", LOGIN), ("data/hooks.json", "{}"), ("data/worktrees/other", "x"), (".local/share/claude/versions/2/claude", "x"), (".local/share/claude/versions/2/beside", "x"),
         (".dotfiles/config.fish", "x")] {
         std::fs::create_dir_all(home.join(path).parent().unwrap()).unwrap();
         std::fs::write(home.join(path), text).unwrap();
@@ -344,7 +344,7 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     let plan = std::fs::read_to_string(&view.args).unwrap();
     assert!(plan.contains("farcooler.db.bak-2") && !plan.contains("farcooler.db-journal"), "{plan}");
     for gone in ["farcooler.db-journal", "farcooler.db.bak-2"] { std::fs::remove_file(data.join(gone)).unwrap(); }
-    let read = said(&run(&view.wrap(&sh("echo mine > ./mine; cat ~/data/farcooler.db ~/data/farcooler.db.bak-1 ~/data/runner-key ~/data/push.json; cat ~/data/hooks.json")), &tree, &agent));
+    let read = said(&run(&view.wrap(&sh("echo mine > ./mine; cat ~/data/farcooler.db ~/data/farcooler.db-wal ~/data/farcooler.db-shm ~/data/farcooler.db.bak-1 ~/data/runner-key ~/data/push.json; cat ~/data/hooks.json")), &tree, &agent));
     assert!(tree.join("mine").exists() && read.contains("{}") && !read.contains(LOGIN), "{read}");
     for path in ["data/farcooler.db", "data/hooks.json", "data/new", "data/worktrees/other", "data/workflow/new", ".cargo/bin/ps", ".local/bin/new", ".local/bin/claude",
         ".local/share/claude/versions/2/beside", ".local/share/fish/vendor_conf.d", ".config/fish/config.fish", ".dotfiles/config.fish"] {
@@ -360,6 +360,79 @@ async fn a_step_cannot_write_what_the_engine_or_the_owner_runs_next() {
     let asked = run(&view.wrap(&sh("echo x > ~/.local/share/other && python3 -c 'import os,socket; socket.socket(socket.AF_UNIX).connect(os.path.expanduser(\"~/data/s\"))'")), &tree, &agent);
     assert!(asked.status.success(), "{}", said(&asked));
     drop(listener);
+}
+
+/// While the runner runs, its last commits are in a log beside the database (ov-2162), adapters' environment values among
+/// them. Both that and its index are hidden, whether they are there yet or not.
+#[test]
+fn a_running_runners_log_is_hidden_with_its_database() {
+    let data = std::fs::canonicalize(farcooler_core::scratch::dir("agent-view-log")).unwrap();
+    let files = [data.join("farcooler.db-shm"), data.join("farcooler.db-wal")];
+    assert_eq!(logs(&data).unwrap().into_iter().collect::<Vec<_>>(), files, "made for a runner that has none yet");
+    let store = farcooler_store::Store::open(data.join("farcooler.db")).unwrap();
+    store.read_beside_writes();
+    store.create_repository_root(uuid::Uuid::now_v7(), LOGIN, 1).unwrap();
+    let holds_it = |path: &Path| std::fs::read(path).unwrap().windows(LOGIN.len()).any(|at| at == LOGIN.as_bytes());
+    assert!(holds_it(&files[1]), "the log has what the database does");
+    let hidden: BTreeSet<PathBuf> = kept_from_steps(&data).into_iter().chain(logs(&data).unwrap()).collect();
+    for entry in std::fs::read_dir(&data).unwrap().flatten() {
+        assert!(hidden.contains(&entry.path()) || !holds_it(&entry.path()), "{} is seen", entry.path().display());
+    }
+    // Where the owner keeps the database on another disk, SQLite keeps its log there too.
+    let linked = std::fs::canonicalize(farcooler_core::scratch::dir("agent-view-log-linked")).unwrap();
+    std::os::unix::fs::symlink(data.join("farcooler.db"), linked.join("farcooler.db")).unwrap();
+    assert_eq!(logs(&linked).unwrap().into_iter().collect::<Vec<_>>(), files);
+}
+
+/// The same from inside: at the start, where the log went since the view was planned, and after the runner stopped and
+/// another began while the step ran on.
+#[tokio::test]
+async fn a_step_that_outlives_the_runner_never_sees_the_log() {
+    if !views_work().await { return; }
+    let (dir, mut runtime) = configured_process(false, "pass").await;
+    let home = std::fs::canonicalize(owner_home(dir.path())).unwrap();
+    runtime.seams.user_home = Some(home.clone());
+    let data = home.join("data");
+    let tree = data.join("worktrees/mine");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::rename(&runtime.root, data.join("workflow")).unwrap();
+    runtime.exec.root = data.join("workflow");
+    runtime.exec.service_mode = true;
+    let start = || {
+        let store = farcooler_store::Store::open(data.join("farcooler.db")).unwrap();
+        store.read_beside_writes();
+        store.create_repository_root(uuid::Uuid::now_v7(), &format!("/{LOGIN}/{}", uuid::Uuid::now_v7()), 1).unwrap();
+        assert!(String::from_utf8_lossy(&std::fs::read(data.join("farcooler.db-wal")).unwrap()).contains(LOGIN));
+        store
+    };
+    start().settle().unwrap();
+    let mut agent = environment(&home);
+    let view = runtime.agent_view(Step { id: "log", tree: &tree, writable: vec![], receipt: None, review: None }, &mut agent).await.unwrap().unwrap();
+    // Planned over files that are gone as it starts.
+    for end in ["wal", "shm"] { std::fs::remove_file(data.join(format!("farcooler.db-{end}"))).unwrap(); }
+    let look = "cat ~/data/farcooler.db ~/data/farcooler.db-wal ~/data/farcooler.db-shm 2>&1; echo looked";
+    let argv = view.wrap(&sh(&format!("echo started; read a; {look}; read b; {look}")));
+    let mut step = Process::new(&argv[0]).args(&argv[1..]).current_dir(&tree).env_clear().envs(&agent)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut heard = std::io::BufReader::new(step.stdout.take().unwrap());
+    let mut until = |word: &str| {
+        let mut all = Vec::new();
+        while !String::from_utf8_lossy(&all).ends_with(&format!("{word}\n")) {
+            assert!(std::io::BufRead::read_until(&mut heard, b'\n', &mut all).unwrap() > 0, "{}", String::from_utf8_lossy(&all));
+        }
+        String::from_utf8_lossy(&all).into_owned()
+    };
+    until("started");
+    let mut tell = step.stdin.take().unwrap();
+    let store = start();
+    std::io::Write::write_all(&mut tell, b"\n").unwrap();
+    assert_eq!(until("looked"), "looked\n");
+    store.settle().unwrap();
+    drop(store);
+    let _store = start();
+    std::io::Write::write_all(&mut tell, b"\n").unwrap();
+    assert_eq!(until("looked"), "looked\n");
+    assert!(step.wait().unwrap().success());
 }
 
 /// The owner's variables may move what systemd and D-Bus read. Each place is made if it isn't there, and is read-only.

@@ -34,6 +34,7 @@ mod a_tab_waits_out_an_update;
 mod a_task_notice_reaches_its_member;
 mod a_terminal_name_reaches_every_client;
 mod a_ticket_shows_its_pr_stage;
+mod a_view_waits_for_no_log;
 mod a_worktree_names_its_open_tasks;
 mod agent_rows_over_every_transport;
 mod agent_stop_over_the_socket;

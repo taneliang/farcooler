@@ -21,6 +21,7 @@ pub fn legacy_landing_active(database: &std::path::Path) -> rusqlite::Result<boo
 /// just that transition leaves the runner free to settle its other effects.
 pub fn try_legacy_landing_fence(database: &std::path::Path) -> rusqlite::Result<bool> {
     let mut conn = Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    crate::readers::keep_log(&conn)?;
     conn.busy_timeout(std::time::Duration::ZERO)?;
     let tx = match conn.transaction_with_behavior(TransactionBehavior::Immediate) {
         Ok(tx) => tx,
@@ -49,6 +50,7 @@ pub fn try_legacy_landing_fence(database: &std::path::Path) -> rusqlite::Result<
 /// next exclusive bootstrap if the updater exited before it could clean up.
 pub fn clear_legacy_landing_fence(database: &std::path::Path) -> rusqlite::Result<()> {
     let conn = Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    crate::readers::keep_log(&conn)?;
     let installed: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'workflow_legacy_landing_fence')",
         [], |row| row.get(0),

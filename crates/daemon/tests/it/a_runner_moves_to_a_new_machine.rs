@@ -316,7 +316,7 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
 
     // So does a copy taken without the commits still in the log beside it (ov-2162).
     let log = new_root.join("farcooler.db-wal");
-    assert!(!log.exists(), "a runner that has stopped leaves one file");
+    assert_eq!(std::fs::metadata(&log).map_or(0, |m| m.len()), 0, "a runner that has stopped leaves everything in the one file");
     std::fs::write(&log, "commits").unwrap();
     let refused = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: true }).await.unwrap_err();
     assert!(refused.contains("farcooler.db-wal"), "{refused}");

@@ -140,7 +140,7 @@ pub(crate) fn upgrade(conn: &mut Connection, backup_source: Option<&std::path::P
     // file first, so that the backup can be a copy of it (ov-2162). SQLite refuses at once while another process has
     // the database open, as a `--stream` does through an update: the log stays, and the backup is read through it.
     if backup_source.is_some() && (1..CURRENT_SCHEMA_VERSION).contains(&read_schema_version(conn)?) {
-        match conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get::<_, String>(0)) {
+        match crate::readers::leave_log(conn) {
             Err(e) if e.sqlite_error_code() != Some(rusqlite::ErrorCode::DatabaseBusy) => return Err(map_err(e)),
             kept => tracing::debug!(?kept, "the log, before the backup"),
         }

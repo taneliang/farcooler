@@ -13,8 +13,14 @@
 //!
 //! `Store::open` alone changes nothing. `read_beside_writes` turns this on
 //! once a service owns the store, and `settle` turns it off at an orderly
-//! stop, so a stopped runner's database is again the one file that is copied
-//! to a new machine and that an older build opens.
+//! stop, so everything a stopped runner has is again in the one file that is
+//! copied to a new machine and that an older build opens.
+//!
+//! The log and its index hold what the database does, and an engine step's
+//! view hides them by a mount over each (`agent_view`). A mount goes with the
+//! file it is over, and a step may outlive the runner that started it. So
+//! nothing here removes either file, or puts another in its place: a stop
+//! empties the log, and the next runner writes in the same one (`keep_log`).
 
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
@@ -22,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use farcooler_core::Result;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, FileControl, MAIN_DB, OpenFlags};
 
 use crate::Store;
 use crate::error::map_err;
@@ -101,10 +107,39 @@ impl Readers {
     }
 }
 
+/// Leave the log and its index where they are when `conn` closes, or leaves the log's mode, as the last one on the
+/// database. SQLite removes them then unless told not to, so every connection that can write is told.
+pub(crate) fn keep_log(conn: &Connection) -> rusqlite::Result<()> {
+    conn.file_control(Some(MAIN_DB), FileControl::PersistWal(&mut 1))
+}
+
+/// Take the log into the database and leave its mode, on a connection that keeps the log's file (`keep_log`). The answer
+/// is the mode the database is in now; an error, that another process has it open.
+pub(crate) fn leave_log(conn: &Connection) -> rusqlite::Result<String> {
+    let limit = |bytes: i64| conn.query_row(&format!("PRAGMA journal_size_limit = {bytes}"), [], |_| Ok(()));
+    // SQLite cuts a log that it keeps to this size as it leaves the mode, and with no limit leaves it as it was.
+    limit(0)?;
+    let left = conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get::<_, String>(0));
+    limit(-1)?;
+    // What a log still holds, the next to open the database takes for commits newer than the file's. So one that
+    // couldn't be emptied has to go.
+    if let (Ok(mode), Some(path)) = (&left, conn.path().filter(|path| !path.is_empty()))
+        && !mode.eq_ignore_ascii_case("wal")
+    {
+        let log = PathBuf::from(format!("{path}-wal"));
+        if std::fs::metadata(&log).is_ok_and(|m| m.len() > 0) {
+            tracing::warn!("the database's log couldn't be emptied, so it is removed");
+            std::fs::remove_file(&log).map_err(|_| rusqlite::Error::InvalidPath(log))?;
+        }
+    }
+    left
+}
+
 fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
     // Not SQLITE_OPEN_READ_ONLY: a write-ahead log's reader updates its shared index. `query_only` refuses writes.
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     conn.busy_timeout(Store::BUSY_TIMEOUT)?;
+    keep_log(&conn)?;
     conn.execute_batch(PAGE_CACHE)?;
     Ok(conn)
 }
@@ -223,8 +258,9 @@ impl Store {
         }
     }
 
-    /// Put the database back in its one file, at an orderly stop. Reads after
-    /// this use the store's one connection.
+    /// Put everything back in the database's one file, at an orderly stop, and
+    /// leave the log beside it empty. Reads after this use the store's one
+    /// connection.
     pub fn settle(&self) -> Result<()> {
         {
             let mut pool = self.readers.pool();
@@ -236,7 +272,7 @@ impl Store {
         let conn = self.conn();
         // Leaving the mode needs the file to itself. With another process still reading it, the log is at least
         // emptied into the file.
-        let left = conn.query_row("PRAGMA journal_mode = DELETE", [], |r| r.get::<_, String>(0));
+        let left = leave_log(&conn);
         if !matches!(&left, Ok(mode) if mode.eq_ignore_ascii_case("delete")) {
             conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(map_err)?;
         }

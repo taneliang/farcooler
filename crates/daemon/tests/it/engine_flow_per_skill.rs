@@ -189,7 +189,7 @@ async fn waits_for(link: &mut Link, ws: Uuid, key: &str, what: &str, done: impl 
             if done(got["state"]["items"].get(key), &got) { result = Some(got); true } else { false }
         }).await { return result.unwrap(); }
     let last = call(link, ws, Action::Get).await;
-    let slim: Vec<_> = last["state"]["items"].as_object().unwrap().iter().map(|(k, v)| format!("{k}: phase {} stage {} failure {}", v["phase"], v["stage"], v["failure"])).collect();
+    let slim: Vec<_> = last["state"]["items"].as_object().into_iter().flatten().map(|(k, v)| format!("{k}: phase {} stage {} failure {}", v["phase"], v["stage"], v["failure"])).collect();
     panic!("never reached {what}: {slim:?}");
 }
 fn log(out: &str, line: &str) {
@@ -232,6 +232,8 @@ async fn the_orchestrator_pane_runs_the_skills_commands() {
     log(&out, "published");
 
     // Section 3: a card made on a published board is tracked by itself. Move it, start it, review it, queue it.
+    // The board's cards are tracked in a commit after the publication's, and a read waits for neither (ov-2162).
+    let got = waits_for(&mut link, ws, &key, "tracked", |i, _| i.is_some()).await;
     let item = &got["state"]["items"][&key];
     assert_eq!(item["definition"]["source"], "ticket/v1", "tracked and at rest: {got}");
     command(&skill, "move", &["--to", "--run", "--pin", "--command-id", "--revision", "--epoch", "--sequence"]);

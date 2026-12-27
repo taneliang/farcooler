@@ -41,9 +41,22 @@ pub(crate) struct Plan {
     /// Folders hidden, or kept from being renamed, only for a socket in them. One that is gone by now held nothing else.
     #[serde(default)]
     pub may_go: std::collections::BTreeSet<PathBuf>,
+    /// Hidden files that are never taken away: the database's log and its index. One that isn't there is made, so the view
+    /// hides it before anything is written to it.
+    #[serde(default)]
+    pub lasting: std::collections::BTreeSet<PathBuf>,
     pub read_only: Vec<PathBuf>,
     /// Each hidden place, and whether it is empty inside.
     pub hidden: Vec<(PathBuf, bool)>,
+}
+
+/// Make an empty file at `path`, for its owner alone, if there is none.
+pub(crate) fn made_if_missing(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(error),
+        _ => Ok(()),
+    }
 }
 
 /// The `farcoolerd` flag that starts a review's view and serves its commands.
@@ -140,6 +153,7 @@ mod linux {
             .open(arguments.with_extension(crate::view_check::STARTED_FILE)) { Ok(file) => file, Err(error) => return error };
         let prepared = || -> std::io::Result<Vec<String>> {
             let mut plan: Plan = serde_json::from_slice(&std::fs::read(arguments)?)?;
+            for path in &plan.lasting { super::made_if_missing(path)?; }
             let (mut given, mut arguments, mut placed) = (Vec::new(), plan.arguments.into_iter(), Vec::new());
             while let Some(argument) = arguments.next() {
                 // A place that is gone since the plan was made, an ended ssh agent's folder or an old copy of the database
@@ -175,7 +189,8 @@ mod linux {
             let nothing: Vec<bool> = placed.iter().map(|(_, at, source)| source.as_ref() != Some(at)).collect();
             let mut placed = crate::view_check::place(placed)?;
             for (place, nothing) in placed.iter_mut().zip(nothing) {
-                place.nothing = nothing;
+                // Its mount must be there even while the file is empty, as it won't stay so.
+                place.nothing = nothing && !plan.lasting.contains(place.at());
                 place.may_go = plan.may_go.contains(place.at());
             }
             let given: Vec<u8> = given.iter().flat_map(|argument| [argument.as_bytes(), b"\0"].concat()).collect();

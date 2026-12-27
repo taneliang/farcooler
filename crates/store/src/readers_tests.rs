@@ -109,10 +109,55 @@ fn settling_leaves_everything_in_the_one_file() {
     assert!(beside("-wal") > 0);
     store.settle().unwrap();
     assert_eq!(beside("-wal"), 0);
+    assert!(!dir.path().join("farcooler.db-journal").exists());
     let copy = dir.path().join("copy.db");
     std::fs::copy(&path, &copy).unwrap();
     assert_eq!(Store::open(&copy).unwrap().list_repository_roots().unwrap().len(), 1);
     // Still a store, until the process ends.
     store.create_repository_root(Uuid::now_v7(), "/after", 2).unwrap();
     assert_eq!(store.list_repository_roots().unwrap().len(), 2);
+}
+
+/// An engine step may outlive the runner, and what hides the log from it is a mount over the file: it goes when the file
+/// does. So the same two files are there through a stop, a crash, an upgrade's open and an updater's look.
+#[test]
+fn the_log_is_the_same_file_whoever_closes_the_database() {
+    use std::os::unix::fs::MetadataExt;
+    let (dir, path, store) = on_disk();
+    let files = || ["-wal", "-shm"].map(|end| std::fs::metadata(dir.path().join(format!("farcooler.db{end}"))).map(|m| m.ino()).ok());
+    store.read_beside_writes();
+    store.create_repository_root(Uuid::now_v7(), "/one", 1).unwrap();
+    let first = files();
+    assert!(first.iter().all(Option::is_some));
+    store.settle().unwrap();
+    assert_eq!(files(), first, "an orderly stop");
+    drop(store);
+    assert_eq!(files(), first);
+
+    // Closed with no `settle`, so the last commits are in the log or its file is as it was.
+    let store = Store::open(&path).unwrap();
+    store.read_beside_writes();
+    store.create_repository_root(Uuid::now_v7(), "/two", 2).unwrap();
+    store.list_repository_roots().unwrap();
+    drop(store);
+    assert_eq!(files(), first, "a stop that wasn't orderly");
+    assert_eq!(crate::read_schema(&path).unwrap().unwrap().version, crate::DatabaseSchema::here());
+    assert!(crate::workflow_effects::try_legacy_landing_fence(&path).unwrap());
+    crate::workflow_effects::clear_legacy_landing_fence(&path).unwrap();
+    assert_eq!(files(), first, "an update's looks at it");
+
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    super::keep_log(&conn).unwrap();
+    assert_eq!(super::leave_log(&conn).unwrap(), "delete");
+    assert_eq!(files(), first, "what an upgrade does before its backup");
+    // The log it leaves holds nothing that would be taken for newer than what is written without one.
+    let tx = conn.transaction().unwrap();
+    tx.execute("UPDATE repository_roots SET path = '/newer' WHERE path = '/two'", []).unwrap();
+    tx.commit().unwrap();
+    drop(conn);
+    let store = Store::open(&path).unwrap();
+    store.read_beside_writes();
+    let paths: Vec<String> = store.list_repository_roots().unwrap().into_iter().map(|root| root.path).collect();
+    assert!(paths.contains(&"/one".to_owned()) && paths.contains(&"/newer".to_owned()), "{paths:?}");
+    assert_eq!(files(), first);
 }
