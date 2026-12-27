@@ -10,18 +10,20 @@ use crate::step_up::tests::{Device, Runner, call, word};
 const CEREMONY: &str = "00112233445566778899aabbccddeeff";
 
 /// What the page signs at They Match, each part a test may change.
-struct Page {
-    ceremony: String,
-    host_key: String,
-    issued: i64,
-    flags: u8,
-    origin: String,
-    rp: String,
-    version: &'static str,
+pub(crate) struct Page {
+    pub(crate) ceremony: String,
+    pub(crate) host_key: String,
+    pub(crate) issued: i64,
+    pub(crate) flags: u8,
+    pub(crate) origin: String,
+    pub(crate) rp: String,
+    pub(crate) version: &'static str,
+    /// Which of `browser_key`'s the request is for.
+    pub(crate) key: u8,
 }
 
 impl Page {
-    fn on(r: &Runner) -> Page {
+    pub(crate) fn on(r: &Runner) -> Page {
         Page {
             ceremony: CEREMONY.into(),
             host_key: r.pin.clone(),
@@ -30,13 +32,14 @@ impl Page {
             origin: format!("https://{}", farcooler_fence::app_host()),
             rp: farcooler_fence::app_host().into(),
             version: STATEMENT,
+            key: 40,
         }
     }
 
-    fn vouch(&self, signer: &Device) -> JoinVouch {
+    pub(crate) fn vouch(&self, signer: &Device) -> JoinVouch {
         let request = serde_json::json!({
             "v": REQUEST, "ceremony": self.ceremony, "host_key": self.host_key,
-            "key": browser_key(40), "label": "Chrome", "notify_key": "",
+            "key": browser_key(self.key), "label": "Chrome", "notify_key": "",
         })
         .to_string();
         let session = Base64UrlUnpadded::encode_string(&Sha256::digest(request.as_bytes()));
@@ -60,7 +63,7 @@ impl Page {
     }
 }
 
-fn joining(vouch: JoinVouch) -> Request {
+pub(crate) fn joining(vouch: JoinVouch) -> Request {
     Request {
         method: "client.enroll_session".into(),
         payload: Some(request::Payload::ClientEnrollSession(pb::ClientEnrollSession { vouch: Some(vouch), ..Default::default() })),

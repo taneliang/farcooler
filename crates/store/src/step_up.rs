@@ -4,7 +4,7 @@
 //!
 //! - **`trusted` or `proposed`.** Only a stepped-up enroll by a trusted key of
 //!   the same person, or an approval with someone present (ov-980), writes a
-//!   trusted key, and the Mac app its own (`replace_step_up_key`). Every other
+//!   trusted key. Every other
 //!   key is a proposal, and a proposal signs nothing.
 //! - **A proposal lives ten minutes** ([`PROPOSAL_MS`]): an approval after that
 //!   is refused, so a sheet left open on someone's Mac can't trust a key
@@ -90,20 +90,6 @@ impl Store {
         if added == 0 {
             return Err(DomainError::Conflict { what: "key_exists" });
         }
-        Ok(())
-    }
-
-    /// Record `device`'s key as trusted, replacing whatever it had: the Mac
-    /// app's own key on the runner's socket (ov-974), which only the app puts
-    /// here (`step_up_rpc::set_key`). Resets the counter.
-    pub fn replace_step_up_key(&self, device: &str, alg: &str, public_key: &[u8], now_ms: i64) -> Result<()> {
-        self.conn()
-            .execute(
-                "INSERT INTO step_up_keys (client_id, alg, pubkey, state, registered_at, sign_count) VALUES (?1, ?2, ?3, 'trusted', ?4, 0)
-                 ON CONFLICT (client_id) DO UPDATE SET alg = ?2, pubkey = ?3, state = 'trusted', registered_at = ?4, sign_count = 0",
-                params![device, alg, public_key, now_ms],
-            )
-            .map_err(map_err)?;
         Ok(())
     }
 

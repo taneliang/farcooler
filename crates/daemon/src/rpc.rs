@@ -788,7 +788,6 @@ fn scope_of(method: Method) -> Scope {
         // account to lend, so the runner's admins' say alone (ov-652).
         Method::MemberSetOwnLogin => Scope::HostAdmin,
         Method::RepStart | Method::MemberConnectors => Scope::Control, // a rep's connectors too (ov-586)
-        Method::ClientRekey => Scope::Read, // its own line only (`enrollment::rekey`)
         Method::ClientEnrollSession | Method::ClientRevokeSession | Method::ClientKeepSession => Scope::Read, // its own device's; another's needs `control` (`enrollment::session_keys`)
         Method::SettingsSetBranchPrefix
         | Method::SettingsSetProjector
@@ -1116,14 +1115,6 @@ impl Rpc {
                 Ok(result::Value::ClientList(crate::person_access::revoke_logged(svc, &self.peer, self.caller_pid, &p).await?))
             }
 
-            // The connection's own line, never one the request names (`enrollment::rekey`).
-            "client.rekey" => {
-                let Some(request::Payload::ClientRekey(p)) = req.payload else {
-                    return Err(DomainError::InvalidArgument { what: "payload" });
-                };
-                Ok(result::Value::ClientRekey(crate::enrollment::rekey(svc, &self.peer, &p).await?))
-            }
-
             // A browser's session keys (ov-1899): `enrollment::session_keys` has the rules.
             "client.enroll_session" => {
                 let Some(request::Payload::ClientEnrollSession(p)) = req.payload else {
@@ -1235,6 +1226,10 @@ mod idle_spawn_tests;
 #[cfg(test)]
 #[path = "rpc/disk_tests.rs"]
 mod disk_tests;
+
+#[cfg(test)]
+#[path = "rpc/key_routes_tests.rs"]
+mod key_routes_tests;
 
 #[cfg(test)]
 #[path = "rpc/workflow_answer_tests.rs"]

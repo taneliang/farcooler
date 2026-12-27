@@ -108,4 +108,4 @@ pub async fn enroll(svc: &Service, peer: &Peer, session: &Arc<Session>, vouch: &
 
 #[cfg(test)]
 #[path = "join_vouch_tests.rs"]
-mod tests;
+pub(crate) mod tests;

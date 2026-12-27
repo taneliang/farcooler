@@ -50,7 +50,6 @@ mod enroll_wire;
 use enroll_wire::{enroll_json, enroll_payload};
 pub mod teammate;
 mod approval;
-mod rekey;
 mod session_keys;
 mod pr_actions;
 mod crash_report;

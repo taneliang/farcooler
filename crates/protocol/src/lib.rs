@@ -744,14 +744,6 @@ pub mod capability {
     /// reads only the files git tracks. A CLI whose runner lacks it says the
     /// runner needs an update.
     pub const REP_SEARCH: &str = "rep_search";
-    /// A device moving its own line to a new key it holds: `client.rekey`
-    /// (ov-569), a phone's "Make a New Key".
-    ///
-    /// Its own capability rather than part of `ENROLLMENT`: every runner in
-    /// the field advertises `enrollment` and none before this one can serve
-    /// it. Absent means the phone keeps its old key on
-    /// that runner and says the runner needs an update.
-    pub const REKEY: &str = "rekey";
     /// A phone acting on a pull request as the runner's `gh` login (ov-317,
     /// team mode T6): `pr.ready` marks a ticket's draft pull request ready for
     /// review, and `pr.thread_reply` replies to a review thread an agent
@@ -888,7 +880,7 @@ pub mod capability {
             AGENT_IMAGES, AGENT_FILES, COMPOSE_FILES,
             AGENT_MESSAGES,
             SUBAGENT_ROWS, REPRESENTATIVES,
-            REPO_SURVEY, MEMBER_ACCOUNTS, REP_SEARCH, REKEY,
+            REPO_SURVEY, MEMBER_ACCOUNTS, REP_SEARCH,
             PR_ACTIONS, PR_NUDGE, REP_CONNECTORS, CLAUDE_SIGN_IN, MEMBER_OWN_LOGINS,
             WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS, NOTICE_KEYS, PHONE_KEYS,
             MEMBER_DEVICES_READ, CRASH_REPORTS, APP_FAULTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
@@ -902,12 +894,14 @@ pub mod capability {
     /// configuration and `agent_queue` chat mode's queue, both retired with
     /// chat mode (ov-377); `board_trains`, `board_train_phase`, `board_agents`
     /// and `terminal_lane` were lanes and trains, retired by the line (ov-872).
+    /// `rekey` was a phone's `client.rekey`, gone with the native apps (ov-2153).
     /// Older apps still use `board_pages` to decide whether to show Pages (ov-1409).
     pub const RETIRED: &[&str] =
-        &["adapters", "agent_queue", "board_trains", "board_train_phase", "board_agents", "terminal_lane", "board_pages"];
+        &["adapters", "agent_queue", "board_trains", "board_train_phase", "board_agents", "terminal_lane", "board_pages", "rekey"];
 
-    /// Methods retired with chat mode (ov-377), lanes and trains (ov-872), and
-    /// landing writes, worktree discovery and stack parents (ov-1023).
+    /// Methods retired with chat mode (ov-377), lanes and trains (ov-872),
+    /// landing writes, worktree discovery and stack parents (ov-1023), and a
+    /// phone's re-key (ov-2153).
     /// A runner refuses each as `MethodRetired` rather than as a feature it
     /// predates, so an app from before then is told the feature is gone, not
     /// to update the runner.
@@ -936,6 +930,7 @@ pub mod capability {
         "landing.set",
         "worktree.discover",
         "stack.set_parent",
+        "client.rekey",
     ];
 
     /// Capabilities no process offers until something in it says it may.
@@ -1207,7 +1202,6 @@ pub mod method {
         RepositorySurvey = "repository.survey" => REPO_SURVEY,
         WorkspaceWriteCharter = "workspace.write_charter" => REPO_SURVEY,
         WorktreeGrep = "worktree.grep" => REP_SEARCH,
-        ClientRekey = "client.rekey" => REKEY,
         ClientEnrollSession = "client.enroll_session" => SESSION_KEYS,
         ClientRevokeSession = "client.revoke_session" => SESSION_KEYS,
         ClientKeepSession = "client.keep_session" => PHONE_KEYS,

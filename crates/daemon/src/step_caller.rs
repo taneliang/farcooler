@@ -47,7 +47,7 @@ pub(crate) fn admit(in_a_view: bool, method: &str, reads: bool) -> Result<(), Do
 fn a_step_may(method: Method, reads: bool) -> bool {
     use Method as M;
     reads && !matches!(method, M::ClaudeSignIn | M::ClaudeSignInFinish
-        | M::ClaudeSignInCancel | M::ClaudeSignOut | M::ClientRekey | M::ClientEnrollSession | M::ClientRevokeSession
+        | M::ClaudeSignInCancel | M::ClaudeSignOut | M::ClientEnrollSession | M::ClientRevokeSession
         | M::WorktreeListDir | M::WorktreeReadFile | M::WorktreeGrep | M::WorktreeFileSearch | M::ChangesFileDiff)
         || matches!(method,
             M::TaskCreate | M::TaskUpdate | M::TaskSetStatus | M::TaskReorder | M::TaskNote | M::TaskBlock | M::TaskSetWait | M::TaskSetLine

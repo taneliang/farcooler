@@ -76,9 +76,8 @@ pub(crate) fn can_be_key_b(key: &PublicKey) -> bool {
 }
 
 /// Whether `entry`'s line holds an Ed25519 key, read back out of the line
-/// itself. `client.rekey` moves only such a line (fix round 1): a passkey's
-/// line, which needs a touch on every login and can't be exported, must
-/// never be swapped for a software key that needs neither.
+/// itself. A passkey's line needs a touch on every login and can't be
+/// exported; an Ed25519 one needs neither.
 pub fn holds_ed25519(entry: &crate::Entry) -> bool {
     let key = match crate::split_options(&entry.line) {
         Some((_, rest)) => rest,

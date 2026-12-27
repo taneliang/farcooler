@@ -27,8 +27,6 @@ use std::path::Path;
 
 mod inventory;
 pub use inventory::{inventory, inventory_of, Inventory, Listed, MAX_FILE_BYTES};
-mod rekey;
-pub use rekey::{rekey_statement, REKEY_NAMESPACE};
 mod scope;
 pub use scope::with_scope;
 mod node_key;
@@ -568,8 +566,8 @@ pub fn render(
 
 /// The exact spelling of a Key A line, in the one place it is spelled.
 ///
-/// `render` writes one for a device being enrolled, and `with_scope`,
-/// `rekey` and `without_node_key` rebuild one for a device already enrolled.
+/// `render` writes one for a device being enrolled, and `with_scope`
+/// and `without_node_key` rebuild one for a device already enrolled.
 /// Two `format!`s would be two spellings of the options field, and the day
 /// they drift is the day a re-rendered line stops being the line the parser
 /// reads back — which for this file means a device that Settings says is

@@ -1,5 +1,5 @@
-//! Which devices may log in to this runner: `client.list`, `client.enroll`,
-//! `client.revoke`, and `client.rekey` (in `enrollment/rekey.rs`).
+//! Which devices may log in to this runner: `client.list`, `client.enroll`
+//! and `client.revoke`.
 //!
 //! The policy layer above `fence`, which owns the bytes. Free functions taking
 //! the service rather than methods on it, the shape `review_ops` already uses:
@@ -32,14 +32,14 @@ mod keep;
 mod node_keys;
 pub(crate) mod join_vouch;
 pub(crate) mod notice_keys;
-mod rekey;
 pub(crate) mod session_keys;
 pub use added::{ADD_LIMIT, Caller, revoke_as, revoke_keeping};
 pub(crate) use added::{Guard, revoke_guarded};
 pub use grant::{Attempt, may_grant};
 pub use node_keys::strip_node_keys;
-pub use rekey::rekey;
 pub use keep::keep_session_key;
+#[cfg(test)]
+pub(crate) use keep::keep_proven;
 pub(crate) use session_keys::remove_idle_key;
 pub use session_keys::{enroll_session_key, revoke_session_key};
 

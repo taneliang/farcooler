@@ -2,10 +2,10 @@
 //!
 //! Every new device and session key is pushed to the owner's phones (ov-1948,
 //! the ov-1927 review's S-1): only the owner can tell theirs from one a page or
-//! a stolen session added. Every route that writes such a line comes through
-//! one of these two.
+//! a stolen session added. `key_routes_tests.rs` lists every route
+//! that writes one, and checks that each tells.
 
-use farcooler_protocol::v1::{ClientEnroll, ClientEnrollResult, ClientEnrollSession, ClientEnrollSessionResult, ClientKeepSession, result};
+use farcooler_protocol::v1::{BrowserSessionKey, ClientEnroll, ClientEnrollResult, ClientEnrollSession, ClientEnrollSessionResult, ClientKeepSession, result};
 
 use std::sync::Arc;
 
@@ -38,13 +38,20 @@ impl Rpc {
         Ok(result::Value::ClientEnrollSession(key))
     }
 
-    /// `client.keep_session` (ov-2167): `enrollment::keep` has the rules. The
-    /// owner hears of it, unless the key's own notice went out this minute.
+    /// `client.keep_session` (ov-2167): `enrollment::keep` has the rules.
     pub(super) async fn client_keep_session(&self, svc: &Service, p: ClientKeepSession) -> Result<result::Value> {
-        let key = crate::enrollment::keep_session_key(svc, &self.peer, &self.session, &p).await?;
-        tell_owner(svc, Added::SessionKey, &key.fingerprint);
-        Ok(result::Value::ClientKeepSession(key))
+        let keeping = crate::enrollment::keep_session_key(svc, &self.peer, &self.session, &p);
+        Ok(result::Value::ClientKeepSession(tell_of_kept(svc, keeping).await?))
     }
+}
+
+/// The kept key's line no longer ends, so the owner hears of it, unless the
+/// key's own notice went out this minute. Around the keeping, so a test with no
+/// phone to prove one tells by this too.
+pub(super) async fn tell_of_kept(svc: &Service, keeping: impl Future<Output = Result<BrowserSessionKey>>) -> Result<BrowserSessionKey> {
+    let key = keeping.await?;
+    tell_owner(svc, Added::SessionKey, &key.fingerprint);
+    Ok(key)
 }
 
 /// By the key and not its device: a second one on the same passkey a moment

@@ -1139,3 +1139,20 @@ async fn ceremony_authority_requires_live_admin_and_attests_the_authenticated_ke
     // The socket cannot manufacture a named device's attestation.
     assert!(call(&r.socket(), req).await.is_err());
 }
+
+/// ov-2153: the Mac app is gone, so nothing registers its key any more. It was
+/// the one way a trusted key was replaced with nobody told.
+#[tokio::test]
+async fn the_gone_mac_apps_key_is_not_registered() {
+    let r = runner().await;
+    let request = Request {
+        method: "client.set_step_up_key".into(),
+        payload: Some(request::Payload::ClientSetStepUpKey(pb::ClientSetStepUpKey {
+            client_id: LOCAL_APP.into(),
+            key: Some(Device::new(LOCAL_APP, 33).wire_key(ALG_DEVICE)),
+        })),
+        ..Default::default()
+    };
+    assert_eq!(word(call(&r.socket(), request).await), "not-yours:not_yours");
+    assert!(r.svc.store.step_up_key(LOCAL_APP).unwrap().is_none(), "not even as a proposal");
+}

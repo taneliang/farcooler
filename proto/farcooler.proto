@@ -277,9 +277,6 @@ message Request {
     // `worktree.grep` (ov-555), behind `rep_search`: a rep's search of its own
     // checkout. 480-489 are its block, the rest held by `reserved` below.
     WorktreeGrep worktree_grep = 480;
-    // `client.rekey` (ov-569), behind `rekey`: a phone moves its own line to
-    // a new key. 490-499 are its block, the rest held by `reserved` below.
-    ClientRekey client_rekey = 490;
     // `pr.ready` and `pr.thread_reply` (ov-317), behind `pr_actions`: a phone
     // marks a ticket's draft pull request ready, and replies to a review thread
     // an agent escalated. 500-509 are their block, the rest held by `reserved`
@@ -402,8 +399,9 @@ message Request {
   reserved 471 to 479;
   // The rest of the rep search's block (ov-555).
   reserved 481 to 489;
-  // The rest of the phone re-key's block (ov-569).
-  reserved 491 to 499;
+  // The phone re-key's block (ov-569), retired (ov-2153).
+  reserved 490 to 499;
+  reserved "client_rekey";
   // The rest of the pull request actions' block (ov-317).
   reserved 502 to 509;
   // The rest of a member's connectors' block (ov-586).
@@ -597,8 +595,6 @@ message Result {
     PeopleEventList people_event_list = 550;
     // `worktree.grep` (ov-555), behind `rep_search`: the lines found.
     WorktreeGrepResult worktree_grep_result = 480;
-    // `client.rekey` (ov-569), behind `rekey`: the line as it now reads.
-    ClientRekeyResult client_rekey = 490;
     // `client.enroll_session` (ov-1899), behind `session_keys`: the key as the
     // runner kept it. `client.revoke_session` answers a `client_list`.
     ClientEnrollSessionResult client_enroll_session = 720;
@@ -674,8 +670,9 @@ message Result {
   reserved 472 to 479;
   // The rest of the rep search's block (ov-555).
   reserved 481 to 489;
-  // The rest of the phone re-key's block (ov-569).
-  reserved 491 to 499;
+  // The phone re-key's block (ov-569), retired (ov-2153).
+  reserved 490 to 499;
+  reserved "client_rekey";
   // The rest of the pull request actions' block (ov-317).
   reserved 502 to 509;
   // The rest of a member's connectors' block (ov-586).
@@ -3542,38 +3539,9 @@ message ClientSetNodeKeyResult {
   reserved "conn_blob";
 }
 
-// A device moves its own line to a new key it holds (ov-569, a phone's
-// "Make a New Key").
-//
-// The line rewritten is the CALLER's, found by the connection's own client
-// id, never one named here. One line in, one line out: the same scope, label,
-// restricted shape and client id, with the
-// new key. The id stays because it is who the device is on this runner (a
-// member's, a removed member's, or the owner's). A removed member's device is
-// refused, and so is one that also holds a plain (shell) line under its id: a
-// Mac, whose Key B would be left behind.
-//
-// `proof` is an SSH signature by the NEW key, namespace `farcooler-rekey-v1`,
-// over `farcooler_fence::rekey_statement`: the fingerprint of the key the
-// connection authenticated with, and the new key's fingerprint. It names no
-// runner. The runner rebuilds it from the caller's own line, so a proof made
-// for one device's line moves no other device's.
-message ClientRekey {
-  // `ssh-ed25519 AAAA…`. Refused if it is any other kind of key. A key
-  // already in this runner's file, on the same person's line, only takes the
-  // caller's old line off; on anyone else's, it is refused.
-  string public_key = 1;
-  // Ignored: the line keeps the connection's own id. Sent so a log shows what
-  // the caller believed.
-  string client_id = 2;
-  // The armored SSH signature described above.
-  string proof = 3;
-}
-
-message ClientRekeyResult {
-  // The caller's line as it now reads.
-  EnrolledClient client = 1;
-}
+// `client.rekey`'s request and answer (ov-569), retired (ov-2153).
+message ClientRekey { reserved 1 to 3; }
+message ClientRekeyResult { reserved 1; }
 
 // Enroll a session key for the browser asking (ov-1899), so its next logins
 // need no passkey touch for seven days.

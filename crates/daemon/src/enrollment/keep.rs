@@ -49,7 +49,7 @@ pub async fn keep_session_key(svc: &Service, peer: &Peer, session: &Arc<Session>
 }
 
 /// [`keep_session_key`], with what reads the proof: a test has no phone.
-async fn keep_proven(
+pub(crate) async fn keep_proven(
     svc: &Service,
     peer: &Peer,
     session: &Arc<Session>,

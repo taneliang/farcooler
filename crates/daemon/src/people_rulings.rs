@@ -150,7 +150,6 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::ApprovalGrant
         | M::ApprovalStatus
         | M::ApprovalDeny
-        | M::ClientRekey
         // This browser's own session key, under its own passkey (ov-1899).
         | M::ClientEnrollSession
         // That key, kept, by proof its phone's hardware holds it (ov-2167).

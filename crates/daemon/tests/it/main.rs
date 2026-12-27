@@ -16,7 +16,6 @@ mod a_hook_reaches_the_daemon;
 mod a_large_sync_keeps_the_remote_link;
 mod a_pairing_writes_only_the_client_and_scope;
 mod a_pane_keeps_its_caller_across_daemons;
-mod a_phone_moves_its_line_to_a_new_key;
 mod a_pull_request_nobody_reviewed_is_nudged_once;
 mod a_read_fills_pr_state_without_waiting_for_github;
 mod a_real_sshd_admits_a_passkey;

@@ -62,19 +62,14 @@ pub async fn set_key(svc: &Service, peer: &Peer, caller_pid: Option<i32>, p: pb:
     let key = p.key.ok_or(DomainError::InvalidArgument { what: "step_up_key" })?;
     step_up::check_key(&key.alg, &key.public_key)?;
     let (device, trusted) = match peer.client_id.as_deref() {
-        // The Mac app's own key (ov-974): only the app, by its code
-        // signature, never the walk, and it may replace its own. Its code
-        // makes only a Secure Enclave key that needs Touch ID or the login
-        // password, so a replacement is as good as the first.
+        // The Mac app's own key had its own way in here (ov-974), trusted at
+        // once and replacing the last one with nobody told. The app is gone
+        // (ov-1547), so nothing registers that id now (ov-2153). Refused
+        // rather than proposed, so no approval can trust a key under it. A
+        // key already recorded still signs.
         None if p.client_id.trim() == step_up::LOCAL_APP => {
-            if key.alg != step_up::ALG_DEVICE || !caller_pid.is_some_and(crate::caller_seat::is_own_app) {
-                tracing::warn!("refused: the Mac app's step-up key from something that isn't the app");
-                return Err(DomainError::NotYours { what: "not_yours" });
-            }
-            svc.store.replace_step_up_key(step_up::LOCAL_APP, &key.alg, &key.public_key, now_ms())?;
-            let row = svc.store.step_up_key(step_up::LOCAL_APP)?.ok_or(DomainError::OperationFailed)?;
-            tracing::info!("recorded the Mac app's step-up key");
-            return Ok(state(step_up::LOCAL_APP, &row));
+            tracing::warn!("refused: a step-up key for the Mac app, which is gone");
+            return Err(DomainError::NotYours { what: "not_yours" });
         }
         // The runner's own socket, outside a pane: a proposal, like any
         // other (ov-980). The walk is all the socket knows of its caller, and
