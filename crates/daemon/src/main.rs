@@ -328,6 +328,9 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // `backfill_pane_tags`: those panes read correctly until something moves
     // them, and then stop being identifiable at all.
     service.backfill_pane_tags().await;
+    // The panes are read once a second from here on: over one client, not a
+    // process each time (ov-1450).
+    service.tmux.enable_read_channel();
     // The hooks of every live agent session report on this socket.
     service.resume_agent_listeners();
     // Whether the owner's shell startup files export a Claude credential,

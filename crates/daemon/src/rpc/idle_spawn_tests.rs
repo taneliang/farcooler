@@ -60,6 +60,8 @@ esac"#);
     let (_config_dir, mut runtime) = crate::workflow_runtime::read_perf_tests::idle_board_fixture(
         &svc, &ws, &repository, base, dir.path(), PUSHED_SHA,
     ).await;
+    // As `farcoolerd` does: the inventory is read over one client (ov-1450).
+    svc.tmux.enable_read_channel();
     let main = svc.list_worktrees().unwrap().remove(0);
     svc.create_terminal(main.id, "Idle pane", "shell").await.unwrap();
 
@@ -109,5 +111,9 @@ esac"#);
     assert_eq!(finished, 0, "a completed run was polled again");
     assert!(svc.store.ci_read(board, &subject).unwrap().unwrap().status.is_finished());
     assert!(gh.len() <= 4, "all gh launches: {}", gh.len());
-    assert!((1..=150).contains(&tmux.len()), "tmux launches: {}", tmux.len());
+    // One client attaching and a few reads of a new screen; a `list-panes`
+    // process a second would be 60 on its own.
+    let listed = tmux.iter().filter(|args| args.contains(" list-panes ")).count();
+    assert!(listed <= 1, "list-panes processes: {listed}");
+    assert!((1..=20).contains(&tmux.len()), "tmux launches: {}: {tmux:#?}", tmux.len());
 }

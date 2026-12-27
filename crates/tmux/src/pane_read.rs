@@ -26,8 +26,11 @@ use std::path::PathBuf;
 
 use farcooler_core::{DomainError, Result, inventory::TaggedPane, tags};
 
-use crate::server::{SESSION_NAME, TmuxServer};
+use crate::server::{Output, SESSION_NAME, TmuxServer};
 use crate::windows::{OPENING_MARK, UnfinishedOpen, parse_pane_line};
+
+/// How long the long-lived client has to answer, a spawned command's second.
+const LIST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Where the pane's title sits in a line: after every fixed-width field, because
 /// a title is user text and may hold a tab.
@@ -190,7 +193,10 @@ impl TmuxServer {
             return Ok(PaneRead::default());
         }
         let ticket = self.absent_socket.lock().expect("absent socket lock").begin(now, identity_of);
-        let out = self.run(&["list-panes", "-a", "-F", &list_format()]).await?;
+        let out = match self.read_over_channel(&format!("list-panes -a -F '{}'", list_format()), LIST_DEADLINE).await {
+            Some(stdout) => Output { status: Some(0), stdout, stderr: String::new() },
+            None => self.run(&["list-panes", "-a", "-F", &list_format()]).await?,
+        };
         if !out.ok() {
             // No server or no session is not an error: it means nothing is alive.
             if out.stderr.contains("no server running")

@@ -14,6 +14,7 @@ pub mod pane_life;
 pub mod paste;
 pub mod pane_read;
 pub mod reap;
+mod read_channel;
 pub mod server;
 pub mod windows;
 

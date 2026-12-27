@@ -51,6 +51,8 @@ pub struct TmuxServer {
     /// The socket a read found nothing listening on, as tmux itself named it.
     /// See `pane_read::Learned`.
     pub(crate) absent_socket: Arc<Mutex<crate::pane_read::Learned>>,
+    /// The long-lived client the inventory reads over, once enabled.
+    pub(crate) read_channel: Arc<crate::read_channel::ReadChannel>,
 }
 
 /// Far Cooler's own minimal tmux configuration.
@@ -79,6 +81,24 @@ set -g status off
 set -g default-shell {shell}
 "
     )
+}
+
+/// One tmux command's wall time, logged when it ends however it ends: what a
+/// measurement of the daemon's tmux load reads (ov-1450). `RUST_LOG=
+/// farcooler_tmux::calls=debug` turns it on.
+pub(crate) struct Timed<'a> {
+    verb: &'a str,
+    via: &'static str,
+    started: std::time::Instant,
+}
+impl<'a> Timed<'a> {
+    pub(crate) fn start(verb: &'a str, via: &'static str) -> Self { Self { verb, via, started: std::time::Instant::now() } }
+}
+impl Drop for Timed<'_> {
+    fn drop(&mut self) {
+        tracing::debug!(target: "farcooler_tmux::calls", verb = self.verb, via = self.via,
+            micros = self.started.elapsed().as_micros() as u64, "tmux call");
+    }
 }
 
 /// The sole owner of one scheduled Enter client. Holding it outside the
@@ -226,6 +246,7 @@ impl TmuxServer {
             deadline: None,
             calls: Arc::default(),
             absent_socket: Arc::default(),
+            read_channel: Arc::default(),
         }
     }
 
@@ -310,16 +331,8 @@ impl TmuxServer {
         )
     }
 
-    /// Run a tmux command against the private server.
-    pub async fn run(&self, args: &[&str]) -> Result<Output> {
-        self.run_with_submission(args, || {}).await
-    }
-
-    /// Invoke `submitted` only after the owned tmux client has spawned. A
-    /// cancellation before that point cannot have submitted this request.
-    pub async fn run_with_submission<F: FnOnce()>(&self, args: &[&str], submitted: F) -> Result<Output> {
-        self.ensure_config()?;
-
+    /// A tmux client of the private server, ready for its command.
+    pub(crate) async fn client_command(&self) -> Result<Command> {
         // Resolved rather than spawned by name.
         //
         // A Dock-launched Mac app inherits launchd's default `PATH` —
@@ -336,7 +349,6 @@ impl TmuxServer {
             })?,
         };
 
-        *self.calls.lock().expect("calls lock").entry(args.first().copied().unwrap_or("").to_string()).or_default() += 1;
         let mut cmd = Command::new(&tmux);
         // A test's program is a script it has just written, read by `sh`
         // rather than exec'd. macOS vets a new executable file the first time
@@ -366,6 +378,27 @@ impl TmuxServer {
             cmd.env(key, value);
         }
         cmd.arg("-L").arg(&self.socket).arg("-f").arg(&self.config_path);
+        Ok(cmd)
+    }
+
+    /// One more process started for `verb`. See `call_counts`.
+    pub(crate) fn count_call(&self, verb: &str) {
+        *self.calls.lock().expect("calls lock").entry(verb.to_string()).or_default() += 1;
+    }
+
+    /// Run a tmux command against the private server.
+    pub async fn run(&self, args: &[&str]) -> Result<Output> {
+        self.run_with_submission(args, || {}).await
+    }
+
+    /// Invoke `submitted` only after the owned tmux client has spawned. A
+    /// cancellation before that point cannot have submitted this request.
+    pub async fn run_with_submission<F: FnOnce()>(&self, args: &[&str], submitted: F) -> Result<Output> {
+        self.ensure_config()?;
+
+        let mut cmd = self.client_command().await?;
+        self.count_call(args.first().copied().unwrap_or(""));
+        let _timed = Timed::start(args.first().copied().unwrap_or(""), "process");
         cmd.args(args);
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // Killed if it outlives its welcome, which is what makes the timeout
