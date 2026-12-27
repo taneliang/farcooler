@@ -4,7 +4,8 @@
 /// (services/relay src/app-push.ts) keeps those and is given no key.
 ///
 /// It is told at each launch, when the app comes back to the front, and
-/// whenever the keys change; the same thing is sent once. One telling at a
+/// whenever the keys change; the same thing is sent once a day at most, so a row
+/// the relay lost comes back with the app still running (ov-2150). One telling at a
 /// time, and the last asked for is the one that stands. A token Apple gives by
 /// itself is told as it came (`heard`), and never asked for again.
 ///
@@ -34,7 +35,12 @@ export interface PushDeps {
   /// Apple drops the token: what is still sent to it reaches nothing.
   unregister(): Promise<void>
   call(route: string, body: unknown): Promise<Answer>
+  /// This install's secret (account/relay.ts `installSecret`).
+  secret(): string
+  now(): number
 }
+
+const DAY = 24 * 60 * 60 * 1000
 
 /// How notifications stand on this phone. `ask`: iOS hasn't asked the person yet.
 /// `unavailable`: the relay has no Apple key. `none`: there is nothing to set up here.
@@ -52,7 +58,7 @@ export class PushRegistration {
   /// end with no `leave`, as when every session is signed out elsewhere: the relay
   /// has dropped this phone by then, so the next one tells it again, even for
   /// the same account and keys.
-  private told: { account: Holder['account']; said: string } | null = null
+  private told: { account: Holder['account']; said: string; at: number } | null = null
   /// The token last had from Apple.
   private last: string | null = null
   /// Counts sign-outs, so a telling one overtook changes nothing.
@@ -107,12 +113,15 @@ export class PushRegistration {
     const holder = this.holder()
     if (!holder || left !== this.left) return 'unknown'
     this.last = token
-    const body = { token, environment, keys: holder.noticeKeys.slice(0, 16) }
+    const body = { token, environment, keys: holder.noticeKeys.slice(0, 16), installSecret: this.deps.secret() }
     const said = JSON.stringify(body)
-    if (this.told?.account === holder.account && this.told.said === said) return 'on'
+    const { told } = this
+    const at = this.deps.now()
+    // A clock set back reads as old.
+    if (told?.account === holder.account && told.said === said && at >= told.at && at - told.at <= DAY) return 'on'
     const { status } = await this.deps.call('account/apns/add', body)
     if (status !== 200) return status === 503 ? 'unavailable' : 'failed'
-    if (left === this.left) this.told = { account: holder.account, said }
+    if (left === this.left) this.told = { account: holder.account, said, at }
     return 'on'
   }
 

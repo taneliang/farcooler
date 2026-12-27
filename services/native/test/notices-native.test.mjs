@@ -42,6 +42,7 @@ const STANDS = {
     export const phoneNow = () => holder
     export const relay = {
       onAccount: () => () => {},
+      installSecret: () => 'the-secret',
       async call(route, body) { phone.sent.push(body.token); return { status: phone.status, body: null } },
     }`,
 }

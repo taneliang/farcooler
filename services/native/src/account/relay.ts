@@ -50,6 +50,7 @@ interface Tokens extends Account {
 }
 
 const TOKENS = 'fc.account'
+const INSTALL = 'fc.install'
 const WORKOS = 'https://api.workos.com/user_management/authorize'
 const ascii = (text: string): Uint8Array => Uint8Array.from(text, c => c.charCodeAt(0))
 const text = (value: unknown): value is string => typeof value === 'string' && value !== ''
@@ -95,6 +96,17 @@ export class Relay {
     for (const listener of [...this.listeners]) listener()
   }
 
+  /// This install's own secret (ov-2150): made once, and kept through every
+  /// sign-out, so the relay knows the phone again under another account. A push
+  /// token alone moves and deletes nothing there.
+  installSecret(): string {
+    const kept = this.deps.kept.get(INSTALL)
+    if (kept) return kept
+    const made = toB64url(this.deps.random(32))
+    this.deps.kept.set(INSTALL, made)
+    return made
+  }
+
   /// Sign in to the account. Rejects with `declined` when the person closed the
   /// sheet, `unreachable`, or `failed`.
   async signIn(): Promise<Account> {
@@ -124,7 +136,9 @@ export class Relay {
   async signOut(pushToken: string | null = null): Promise<boolean> {
     const refresh = this.tokens?.refresh
     this.keep(null)
-    return refresh ? (await this.post('auth/logout', { refreshToken: refresh, ...(pushToken ? { pushToken } : {}) })).status === 200 : true
+    if (!refresh) return true
+    const phone = pushToken ? { pushToken, installSecret: this.installSecret() } : {}
+    return (await this.post('auth/logout', { refreshToken: refresh, ...phone })).status === 200
   }
 
   /// One of the relay's account routes, as the web client names them: `web/pins`

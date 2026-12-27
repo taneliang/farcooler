@@ -421,12 +421,16 @@ deletes its row in `devices`, the retired apps' table. A push without a `sealed`
 phone says the fixed words, and `landed`, `main_red` and `resumed`, which would
 then say nothing, aren't sent to it.
 
-- **`/v1/account/apns/add`** takes `{token, environment, keys}`: Apple's device
-  token, which of its two services made it, and the fingerprints of the phone's
-  session keys, which say whose entry is this phone's. It is kept in `app_push`
+- **`/v1/account/apns/add`** takes `{token, environment, keys, installSecret}`:
+  Apple's device token, which of its two services made it, the fingerprints of
+  the phone's session keys, which say whose entry is this phone's, and the secret
+  this install made once (only its hash is kept). A token another account holds
+  moves only with that secret, or the answer is 409 `taken`. It is kept in `app_push`
   (migration 0044), apart from the retired apps' `devices`. 503 means the relay
   has no APNs key. **`/v1/account/apns/remove`** forgets it, and so do signing
-  out (`pushToken` on `/v1/auth/logout`) and `signout-all`.
+  out (`pushToken` on `/v1/auth/logout`) and `signout-all`. A sign-out deletes
+  a row only for the account its refresh token proves, or with `installSecret`:
+  a push token alone deletes and moves nothing (ov-2150).
 - **Apple's refusals** are kept in `web_push_refusals` too, under Apple's host
   (see "Refused Web Pushes"). 410, and `BadDeviceToken`, remove the phone, and it
   registers again when the app next opens. `DeviceTokenNotForTopic` means
@@ -533,8 +537,9 @@ posts its pulse token to `/v1/pulse` and gets back each beating runner's name,
 pairing label, how long ago it was heard, and its promise; the phone decides
 what "quiet" is. The phone makes the pulse token once and sends it on every
 `/v1/devices` registration, so registrations are idempotent in any order. The
-relay keeps only its hash, drops it when the device changes accounts, and the
-token reads names and ages on its own account and nothing else. A runner too
+relay keeps only its hash, and the token reads names and ages on its own account
+and nothing else. A device registered to another account stays there, and the
+answer is 409 `taken` (ov-2150). A runner too
 old to beat never appears there, so its silence means nothing. See
 docs/superpowers/specs/2026-09-30-runner-heartbeat-design.md.
 

@@ -4,7 +4,7 @@
 /// route table and what the other groups share.
 
 import { record } from './analytics'
-import { forgetInstall } from './directory/notices'
+import { forgetInstall, installHash } from './directory/notices'
 import { endSessionOf } from './signout'
 import { sha256, json, type Env } from './index'
 
@@ -57,10 +57,12 @@ export async function refreshSession(request: Request, env: Env): Promise<Respon
 /// WatchConnectivity holds the last context it delivered; forgetting the hash
 /// here is what makes every copy read nothing. Possession of the token is the
 /// authority, as it is for the refresh token.
+///
+/// **A push token alone deletes nothing** (ov-2150): see `forgetInstall`. The
+/// app sends it with the refresh token, which says whose rows may go, and with
+/// its install secret, which does when WorkOS can't be asked.
 export async function logout(request: Request, env: Env): Promise<Response> {
-  const body = await request.json<{ refreshToken?: unknown; pulseToken?: unknown; pushToken?: unknown }>()
-  // And this install's push row (ov-550 review L1): see `forgetInstall`.
-  const pushToken = await forgetInstall(env, body.pushToken)
+  const body = await request.json<{ refreshToken?: unknown; pulseToken?: unknown; pushToken?: unknown; installSecret?: unknown }>()
   // In the shape a phone makes one, as registration requires; anything else
   // is no token.
   const pulseToken = typeof body.pulseToken === 'string' && /^[0-9a-f]{64}$/.test(body.pulseToken)
@@ -71,11 +73,14 @@ export async function logout(request: Request, env: Env): Promise<Response> {
       .bind(await sha256(pulseToken))
       .run()
   }
-  if (typeof body.refreshToken !== 'string' || !body.refreshToken) {
-    return pulseToken || pushToken ? json({ ok: true }) : json({ error: 'refreshToken' }, 400)
+  const refreshToken = typeof body.refreshToken === 'string' ? body.refreshToken : ''
+  // Ending the session is also what says whose it was.
+  const account = refreshToken ? await endSessionOf(env, refreshToken) : null
+  // And this install's push row (ov-550 review L1).
+  await forgetInstall(env, body.pushToken, account, body.installSecret)
+  if (!refreshToken && !pulseToken && !(typeof body.pushToken === 'string' && body.pushToken && await installHash(body.installSecret))) {
+    return json({ error: 'refreshToken' }, 400)
   }
-
-  await endSessionOf(env, body.refreshToken)
 
   // Always ok. The device is clearing its copy either way, and an error here
   // would only teach the app to leave a credential in place when the server is

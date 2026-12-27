@@ -47,6 +47,8 @@ const PHONE = 'a1'.repeat(32)
 const IPAD = 'b2'.repeat(32)
 const K = `SHA256:${'A'.repeat(43)}`
 const OTHER = `SHA256:${'B'.repeat(43)}`
+const SECRET = 's'.repeat(43)
+const OTHER_SECRET = 't'.repeat(43)
 /// To the phone and, first, to some browser.
 const sealed = [{ k: OTHER, c: 'X'.repeat(124) }, { k: K, c: noticeSeal.sealed }]
 /// What a runner says in the clear beside it, which no push of ours may carry.
@@ -188,10 +190,11 @@ describe('/v1/account/apns', () => {
   })
 
   it('keeps one row per phone, the newest keys, and moves it to the account now signed in', async () => {
-    await add(ALICE)
+    await add(ALICE, { installSecret: SECRET })
     await add(ALICE, { keys: [K, OTHER] })
     expect((await rows()).map(r => [r.account_id, JSON.parse(r.keys!)])).toEqual([[ALICE, [K, OTHER]]])
-    await add(BOB)
+    // The secret stayed, though the last telling had none.
+    expect((await add(BOB, { installSecret: SECRET })).status).toBe(200)
     expect((await rows()).map(r => r.account_id)).toEqual([BOB])
     await says({ needsYou: 1, web: 'needs', sealed })
     expect(pushes).toEqual([])
@@ -204,6 +207,62 @@ describe('/v1/account/apns', () => {
     expect((await add(ALICE, { token: token(3), keys: [] })).status).toBe(200)
   })
 
+  it('moves another account’s row only for the secret it keeps', async () => {
+    const TAKEN = { status: 409, body: { error: 'taken' } }
+    await add(ALICE, { installSecret: SECRET })
+    for (const installSecret of [undefined, OTHER_SECRET, 'short']) expect(await add(BOB, { installSecret, keys: [] }), installSecret).toEqual(TAKEN)
+    expect((await rows()).map(r => [r.account_id, JSON.parse(r.keys!)])).toEqual([[ALICE, [K]]])
+    expect((await env.DB.prepare('SELECT secret_hash FROM app_push').first<{ secret_hash: string }>())!.secret_hash).not.toContain(SECRET)
+    // Its own account may change the secret, and then the old one is no use.
+    expect((await add(ALICE, { installSecret: OTHER_SECRET })).status).toBe(200)
+    expect(await add(BOB, { installSecret: SECRET })).toEqual(TAKEN)
+  })
+
+  it('lets no account take a row that keeps no secret, until its owner’s app gives it one', async () => {
+    await add(ALICE)
+    expect(await add(BOB, { installSecret: SECRET })).toEqual({ status: 409, body: { error: 'taken' } })
+    await add(ALICE, { installSecret: SECRET })
+    expect((await add(BOB, { installSecret: SECRET })).status).toBe(200)
+  })
+
+  it('leaves another account’s row in the retired apps’ table', async () => {
+    await env.DB.prepare('INSERT OR IGNORE INTO accounts (id, created_at) VALUES (?, ?)').bind(BOB, Date.now()).run()
+    await env.DB.prepare("INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES ('d1', ?, 'apns', ?, 'Phone', ?)").bind(BOB, PHONE, Date.now()).run()
+    expect((await add(ALICE)).status).toBe(200)
+    expect((await post('/v1/devices', { platform: 'apns', pushToken: PHONE }, await sessionFor(ALICE))).status).toBe(409)
+    expect((await env.DB.prepare('SELECT account_id FROM devices').all()).results).toEqual([{ account_id: BOB }])
+  })
+
+  it('deletes on sign-out only for the account the refresh token proves, or with the install’s secret', async () => {
+    // WorkOS trades a refresh token `rt-<user>` for that user's session, and nothing else.
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: any, init: any) => {
+      const url = typeof input === 'string' ? input : input.url
+      if (url.endsWith('/user_management/sessions/revoke')) return new Response(null, { status: 200 })
+      if (!url.endsWith('/user_management/authenticate')) return await real(input, init)
+      const user = /^rt-(.+)$/.exec(JSON.parse(init.body).refresh_token)?.[1]
+      return user ? Response.json({ access_token: `h.${base64Url(JSON.stringify({ sid: 's', sub: user }))}.s` }) : new Response(null, { status: 400 })
+    })
+    const logout = async (body: object) => (await post('/v1/auth/logout', body)).status
+    const both = async () => {
+      await add(ALICE, { installSecret: SECRET })
+      await env.DB.prepare("INSERT OR REPLACE INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES ('d1', ?, 'apns', ?, 'Phone', ?)").bind(ALICE, PHONE, Date.now()).run()
+    }
+    const left = async () => [(await rows()).length, (await env.DB.prepare('SELECT id FROM devices').all()).results.length]
+    await both()
+    expect(await logout({ pushToken: PHONE })).toBe(400)
+    expect(await logout({ pushToken: PHONE, installSecret: OTHER_SECRET })).toBe(200)
+    expect(await logout({ pushToken: PHONE, refreshToken: `rt-${BOB}` })).toBe(200)
+    expect(await logout({ pushToken: PHONE, refreshToken: 'dead' })).toBe(200)
+    expect(await left()).toEqual([1, 1])
+    expect(await logout({ pushToken: PHONE, refreshToken: `rt-${ALICE}` })).toBe(200)
+    expect(await left()).toEqual([0, 0])
+    await both()
+    expect(await logout({ pushToken: PHONE, installSecret: SECRET, refreshToken: 'dead' })).toBe(200)
+    // The retired table keeps no secret.
+    expect(await left()).toEqual([0, 1])
+  })
+
   it('forgets a phone by itself, on sign-out, and when everything is signed out; never another account’s by its own session', async () => {
     const remove = async (user: string) => await post('/v1/account/apns/remove', { token: PHONE }, await sessionFor(user))
     await add(ALICE)
@@ -211,8 +270,8 @@ describe('/v1/account/apns', () => {
     expect(await rows()).toHaveLength(1)
     await remove(ALICE)
     expect(await rows()).toEqual([])
-    await add(ALICE)
-    expect((await post('/v1/auth/logout', { pushToken: PHONE })).status).toBe(200)
+    await add(ALICE, { installSecret: SECRET })
+    expect((await post('/v1/auth/logout', { pushToken: PHONE, installSecret: SECRET })).status).toBe(200)
     expect(await rows()).toEqual([])
     await add(ALICE)
     await post('/v1/account/signout-all', {}, await sessionFor(ALICE))
@@ -223,13 +282,13 @@ describe('/v1/account/apns', () => {
 describe('a phone the retired app was on', () => {
   it('is sent the sealed notice alone, never that app’s plain words as well', async () => {
     // Both have signed in here before.
-    for (const user of [BOB, ALICE]) await add(user)
-    for (const [token, account] of [[PHONE.toUpperCase(), BOB], [IPAD, ALICE]]) {
+    for (const user of [BOB, ALICE]) await add(user, { installSecret: SECRET })
+    for (const [token, account] of [[PHONE.toUpperCase(), ALICE], [IPAD, ALICE]]) {
       await env.DB.prepare("INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES (?, ?, 'apns', ?, 'Phone', ?)")
         .bind(crypto.randomUUID(), account, token, Date.now()).run()
     }
     expect((await add(ALICE)).status).toBe(200)
-    // This phone's row is gone, whoever's it was; another phone keeps its own.
+    // This phone's row is gone; another phone keeps its own.
     expect((await env.DB.prepare('SELECT push_token FROM devices').all()).results).toEqual([{ push_token: IPAD }])
   })
 })

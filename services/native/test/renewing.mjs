@@ -83,7 +83,7 @@ export async function setup({ device = iphone(), takesSessionKeys = true } = {})
   const newPhone = () => new Phone({ kept, device, call, random: n => new Uint8Array(n), now: () => clock.now, rpId: RP }, ACCOUNT)
   const phone = newPhone()
   const registration = new PushRegistration({
-    permission: async () => 'granted', token: async () => 'ab'.repeat(32), simulator: false, profile: async () => null, unregister: async () => {}, call,
+    permission: async () => 'granted', token: async () => 'ab'.repeat(32), simulator: false, profile: async () => null, unregister: async () => {}, call, secret: () => 'the-secret', now: () => clock.now,
   }, () => phone)
   const reminders = new Reminders(center, () => phone.held)
   // As notices/native.ts `keepTold` has them.

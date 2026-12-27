@@ -116,6 +116,8 @@ async function relay(path: string, body: unknown, user?: string): Promise<Respon
 }
 
 
+const hashed = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('')
+
 describe("the account is told about its devices (M1)", () => {
   it('hears of every device registered, the first one most of all', async () => {
     await install('bob', 'bobs-iphone')
@@ -202,7 +204,8 @@ describe("the account is told about its devices (M1)", () => {
   it('stops reaching a phone that signed out (L1)', async () => {
     await install('bob', 'bobs-old-phone')
     await install('bob', 'bobs-iphone')
-    expect((await relay('/v1/auth/logout', { pushToken: 'bobs-old-phone' })).status).toBe(200)
+    await env.DB.prepare(`UPDATE app_push SET secret_hash = ? WHERE token = 'bobs-old-phone'`).bind(await hashed('s'.repeat(43))).run()
+    expect((await relay('/v1/auth/logout', { pushToken: 'bobs-old-phone', installSecret: 's'.repeat(43) })).status).toBe(200)
     await registered('bob', await makeKey())
     expect(pushes.map(p => p.token)).toEqual(['bobs-iphone'])
   })

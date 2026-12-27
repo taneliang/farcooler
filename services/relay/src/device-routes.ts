@@ -53,14 +53,13 @@ export async function registerDevice(request: Request, env: Env): Promise<Respon
   // Two columns are deliberately NOT here: `key_a_fingerprint` and `state`,
   // which only the retired ceremony leg wrote. A new row takes their defaults
   // (NULL, `verified`) and an existing row keeps whatever it has.
-  await env.DB.prepare(
+  const kept = await env.DB.prepare(
     `INSERT INTO devices
        (id, account_id, platform, push_token, label, version, environment,
         live_activity_start_token, notify_on_done, notify_events, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (platform, push_token)
-     DO UPDATE SET account_id = excluded.account_id,
-                   label = excluded.label,
+     DO UPDATE SET label = excluded.label,
                    version = COALESCE(excluded.version, devices.version),
                    environment = COALESCE(excluded.environment, devices.environment),
                    live_activity_start_token = COALESCE(
@@ -69,13 +68,8 @@ export async function registerDevice(request: Request, env: Env): Promise<Respon
                      excluded.notify_on_done, devices.notify_on_done),
                    notify_events = COALESCE(
                      excluded.notify_events, devices.notify_events),
-                   -- A device that changes accounts loses the old account's
-                   -- pulse token: it read the old account's runners.
-                   pulse_hash = CASE
-                                  WHEN devices.account_id <> excluded.account_id THEN NULL
-                                  ELSE devices.pulse_hash
-                                END,
-                   updated_at = excluded.updated_at`,
+                   updated_at = excluded.updated_at
+     WHERE devices.account_id = excluded.account_id`,
   )
     .bind(
       crypto.randomUUID(),
@@ -97,6 +91,9 @@ export async function registerDevice(request: Request, env: Env): Promise<Respon
       Date.now(),
     )
     .run()
+  // Another account's row (ov-2150). These rows keep no install secret, so only
+  // that account's own sign-out or removal frees the token.
+  if (!kept.meta.changes) return json({ error: 'taken' }, 409)
 
   // The phone's pulse token, so its widget can read which runners are
   // beating (`/v1/pulse`). The PHONE makes it, once, and sends it on every

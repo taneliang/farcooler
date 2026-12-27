@@ -49,6 +49,8 @@ const registration = new PushRegistration({
   profile: () => Application.getIosPushNotificationServiceEnvironmentAsync(),
   unregister: () => Notifications.unregisterForNotificationsAsync(),
   call: relay.call,
+  secret: () => relay.installSecret(),
+  now: () => Date.now(),
 }, phoneNow)
 
 /// The phone's own notification a day before a key ends (ov-2115). iOS keeps it and shows it, with the app closed too.

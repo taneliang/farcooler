@@ -5719,10 +5719,11 @@ describe('the runner heartbeat', () => {
     expect(row?.pulse_hash).toBeNull()
   })
 
-  it("drops the old account's token when the device changes hands", async () => {
+  it("won't hand the device to another account, whose it stays (ov-2150)", async () => {
     const token = await pulseToken('user_1')
-    await register('user_2')
-    expect((await pulse(token)).status).toBe(401)
+    expect((await register('user_2')).status).toBe(409)
+    expect((await env.DB.prepare(`SELECT account_id FROM devices`).all()).results).toEqual([{ account_id: 'user_1' }])
+    expect((await pulse(token)).status).toBe(200)
   })
 
   it('answers how long ago each beating runner was heard, and its promise', async () => {

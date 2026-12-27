@@ -124,7 +124,7 @@ test('a phone that can\'t list its notifications stops nothing', async () => {
 
 const TOKEN = 'AB'.repeat(32)
 function registration(over = {}) {
-  const state = { allowed: 'granted', holder: { account: { id: 'u1' }, noticeKeys: ['SHA256:a'] }, status: 200, sent: [], asks: 0, unregistered: 0, profile: null }
+  const state = { allowed: 'granted', holder: { account: { id: 'u1' }, noticeKeys: ['SHA256:a'] }, status: 200, sent: [], asks: 0, unregistered: 0, profile: null, now: 1_000_000_000 }
   const deps = {
     async permission(ask) { if (ask && state.allowed === 'undetermined') { state.asks += 1; state.allowed = state.answer } return state.allowed },
     token: async () => TOKEN,
@@ -132,6 +132,8 @@ function registration(over = {}) {
     profile: async () => state.profile,
     unregister: async () => { state.unregistered += 1 },
     async call(route, body) { state.sent.push([route, body]); await state.wait; return { status: state.status, body: null } },
+    secret: () => 'the-secret',
+    now: () => state.now,
     ...over,
   }
   return { state, deps, push: new PushRegistration(deps, () => state.holder) }
@@ -141,7 +143,7 @@ test('the relay is told the token, its service and the keys, once until they cha
   const { state, push } = registration()
   await push.tell()
   assert.equal(push.standing, 'on')
-  assert.deepEqual(state.sent, [['account/apns/add', { token: TOKEN.toLowerCase(), environment: 'production', keys: ['SHA256:a'] }]])
+  assert.deepEqual(state.sent, [['account/apns/add', { token: TOKEN.toLowerCase(), environment: 'production', keys: ['SHA256:a'], installSecret: 'the-secret' }]])
   await Promise.all([push.tell(), push.tell()])
   assert.equal(state.sent.length, 1)
   state.holder.noticeKeys = ['SHA256:b']
@@ -154,6 +156,23 @@ test('the relay is told the token, its service and the keys, once until they cha
   state.holder.noticeKeys = Array.from({ length: 20 }, (_, i) => `SHA256:${i}`)
   await push.tell()
   assert.equal(state.sent[3][1].keys.length, 16, 'as many as the relay takes')
+})
+
+test('the same thing is told again once the last time is over a day old', async () => {
+  const { state, push } = registration()
+  const day = 24 * 60 * 60 * 1000
+  const start = state.now
+  for (const [after, sent] of [[0, 1], [day, 1], [day + 1, 2], [day + 2, 2], [2 * day + 2, 3], [0, 4]]) {
+    state.now = start + after
+    await push.tell()
+    assert.equal(state.sent.length, sent, String(after))
+  }
+  // One the relay didn't take is tried again, not waited out.
+  state.status = 0
+  state.now += 2 * day
+  await push.tell()
+  await push.tell()
+  assert.equal(state.sent.length, 6)
 })
 
 test('an iPhone whose build has no profile to read, as from TestFlight, registers with Apple\'s production service', async () => {

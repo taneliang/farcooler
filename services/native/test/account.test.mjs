@@ -144,10 +144,22 @@ test('signing out hands the relay this phone\'s push token with the session, and
   await relay.signIn()
   const refreshToken = server.refresh
   assert.ok(await relay.signOut('ab'.repeat(32)))
-  assert.deepEqual(asked.at(-1).body, { refreshToken, pushToken: 'ab'.repeat(32) })
+  const installSecret = relay.installSecret()
+  assert.deepEqual(asked.at(-1).body, { refreshToken, pushToken: 'ab'.repeat(32), installSecret })
   const sent = asked.length
   await relay.signOut('ab'.repeat(32))
   assert.equal(asked.length, sent, 'nobody is signed in to say it')
+})
+
+test('the install\'s secret is made once and outlives every sign-out (ov-2150)', async () => {
+  const { relay, kept } = setup({ routes: { 'auth/logout': () => ({ status: 200, body: {} }) } })
+  await relay.signIn()
+  const made = relay.installSecret()
+  assert.match(made, /^[A-Za-z0-9_-]{43}$/, 'the shape the relay takes')
+  await relay.signOut('ab'.repeat(32))
+  assert.equal(relay.installSecret(), made)
+  assert.equal(setup({ kept }).relay.installSecret(), made, 'after the app is closed too')
+  assert.notEqual(setup().relay.installSecret(), made)
 })
 
 test('each word has a sentence, and an unknown one is said as it is', () => {

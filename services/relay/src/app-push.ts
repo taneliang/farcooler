@@ -19,6 +19,7 @@
 
 import { json, type Env } from './index'
 import { readLimited } from './heartbeat-body'
+import { installHash } from './directory/notices'
 import { apnsHost, apnsToken, isEnvironment, type Environment } from './push'
 import { requireAccount } from './session'
 import { type Refusal, type Wake, type Woken, SEALED_KEY, WAKES, holdSeconds, keepsEach, kind as kindOf, refused, scrub, tellBrowsers, wakeBrowsers } from './web-push'
@@ -34,14 +35,15 @@ const ready = (env: Env): boolean => Boolean(env.APNS_KEY_P8 && env.APNS_KEY_ID 
 
 /// `/v1/account/apns/add` and `/remove`: where this account's app is reached,
 /// and the session keys it holds. Sent again at each launch and whenever
-/// those keys change. A token signed in to another account moves here, as on
-/// `/v1/devices`: only the install itself knows it, and one signed out while
-/// offline must not go on hearing the last account's.
+/// those keys change, with the install's secret. A token signed in to another
+/// account moves here only with the secret its row keeps (ov-2150), since the
+/// token alone isn't proof: a phone signed out while offline shows it, and must
+/// not go on hearing the last account's.
 export async function configureAppPush(request: Request, env: Env, action: string): Promise<Response> {
   const account = await requireAccount(request, env)
   if (account instanceof Response) return account
   const text = await readLimited(request, 4096)
-  let body: { token?: unknown; environment?: unknown; keys?: unknown } | null
+  let body: { token?: unknown; environment?: unknown; keys?: unknown; installSecret?: unknown } | null
   try { body = text ? JSON.parse(text) : null } catch { body = null }
   const token = body?.token
   if (typeof token !== 'string' || !TOKEN.test(token)) return json({ error: 'token' }, 400)
@@ -53,14 +55,20 @@ export async function configureAppPush(request: Request, env: Env, action: strin
   if (!isEnvironment(environment)) return json({ error: 'environment' }, 400)
   if (!Array.isArray(keys) || keys.length > MOST || !keys.every(k => typeof k === 'string' && SEALED_KEY.test(k))) return json({ error: 'keys' }, 400)
   if (!ready(env)) return json({ error: 'unavailable' }, 503)
+  const secret = await installHash(body!.installSecret)
   const kept = await env.DB.prepare(`
-    INSERT INTO app_push (token, account_id, environment, keys, updated_at)
-    SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM app_push WHERE account_id = ?2 AND token != ?1) < ${MOST}
-    ON CONFLICT (token) DO UPDATE SET account_id = excluded.account_id, environment = excluded.environment, keys = excluded.keys, updated_at = excluded.updated_at
-  `).bind(token, account, environment, JSON.stringify(keys), Date.now()).run()
-  if (!kept.meta.changes) return json({ error: 'full' }, 409)
-  // The retired app had this bundle ID. A row it left for this phone would have it sent the runner's own words, unsealed.
-  await env.DB.prepare("DELETE FROM devices WHERE platform = 'apns' AND lower(push_token) = ?").bind(token).run()
+    INSERT INTO app_push (token, account_id, environment, keys, updated_at, secret_hash)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE (SELECT COUNT(*) FROM app_push WHERE account_id = ?2 AND token != ?1) < ${MOST}
+    ON CONFLICT (token) DO UPDATE SET account_id = excluded.account_id, environment = excluded.environment, keys = excluded.keys, updated_at = excluded.updated_at, secret_hash = COALESCE(excluded.secret_hash, app_push.secret_hash)
+    WHERE app_push.account_id = excluded.account_id OR app_push.secret_hash = excluded.secret_hash
+  `).bind(token, account, environment, JSON.stringify(keys), Date.now(), secret).run()
+  if (!kept.meta.changes) {
+    const theirs = await env.DB.prepare('SELECT 1 FROM app_push WHERE token = ? AND account_id != ? AND (secret_hash IS NULL OR secret_hash IS NOT ?)')
+      .bind(token, account, secret).first()
+    return json({ error: theirs ? 'taken' : 'full' }, 409)
+  }
+  // The retired app had this bundle ID. A row it left for this phone under this account is done with.
+  await env.DB.prepare("DELETE FROM devices WHERE platform = 'apns' AND lower(push_token) = ? AND account_id = ?").bind(token, account).run()
   return json({ ok: true })
 }
 

@@ -38,8 +38,7 @@ export async function signOutEverywhere(request: Request, env: Env): Promise<Res
   if (session instanceof Response) return session
 
   // This install's push row goes first, so the notice below reaches the other
-  // apps and not the one that is signing out. Possession of the token is the
-  // authority, as at `logout`.
+  // apps and not the one that is signing out.
   let body: { pushToken?: unknown } = {}
   try {
     const parsed = await request.json()
@@ -55,7 +54,8 @@ export async function signOutEverywhere(request: Request, env: Env): Promise<Res
 /// has no push token to forget first.
 export async function endEverySession(env: Env, session: Session, pushToken: unknown): Promise<Response> {
   const account = session.userId
-  await forgetInstall(env, pushToken)
+  // This account's alone: the token isn't proof of anyone else's row (ov-2150).
+  await forgetInstall(env, pushToken, account)
 
   // The window the runner list covers: since the last time the person did
   // this, or the last 30 days when they never have.
@@ -198,10 +198,11 @@ async function endAtWorkOS(env: Env, user: string, own?: string): Promise<{ comp
 /// read a `sid` out of a refresh token, so it trades it for an access token,
 /// which has one, and revokes that session the way `signOutEverywhere` does.
 /// The trade rotates the refresh token, and the session is ending anyway.
-/// Possession of the refresh token is the authority, as at `logout`. Never
-/// throws and never quotes a reply: a token that no longer works has no
-/// session left to end.
-export async function endSessionOf(env: Env, refreshToken: string): Promise<void> {
+/// Possession of the refresh token is the authority, as at `logout`. Answers
+/// the account it was for, which the trade proves, or null. Never throws and
+/// never quotes a reply: a token that no longer works has no session left to end.
+export async function endSessionOf(env: Env, refreshToken: string): Promise<string | null> {
+  let account: string | null = null
   try {
     const traded = await fetch('https://api.workos.com/user_management/authenticate', {
       method: 'POST',
@@ -213,13 +214,14 @@ export async function endSessionOf(env: Env, refreshToken: string): Promise<void
         client_secret: env.WORKOS_API_KEY,
       }),
     })
-    if (!traded.ok) return
+    if (!traded.ok) return null
     const issued = await traded.json<{ access_token?: unknown }>()
-    if (typeof issued.access_token !== 'string') return
+    if (typeof issued.access_token !== 'string') return null
     // Read, not verified: WorkOS handed it over TLS in answer to this call, it
-    // grants nothing here, and only its `sid` is used.
-    const claims = JSON.parse(atob(issued.access_token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/'))) as { sid?: unknown }
-    if (typeof claims.sid !== 'string' || !claims.sid) return
+    // grants nothing to the caller, and only its `sid` and `sub` are used.
+    const claims = JSON.parse(atob(issued.access_token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/'))) as { sid?: unknown; sub?: unknown }
+    if (typeof claims.sub === 'string' && claims.sub) account = claims.sub
+    if (typeof claims.sid !== 'string' || !claims.sid) return account
     await fetch('https://api.workos.com/user_management/sessions/revoke', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${env.WORKOS_API_KEY}` },
@@ -228,4 +230,5 @@ export async function endSessionOf(env: Env, refreshToken: string): Promise<void
   } catch {
     // The device clears its copy either way.
   }
+  return account
 }

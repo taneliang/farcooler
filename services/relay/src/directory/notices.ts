@@ -19,7 +19,7 @@
 /// Account sheet shows it. A notice that fails is dropped: the device is
 /// registered either way.
 
-import type { Env } from '../index'
+import { sha256, type Env } from '../index'
 import { withoutUnshown } from './common'
 
 export const DEVICE_ADDED = {
@@ -43,12 +43,26 @@ export function shownLabel(label: string): string {
   return cut || 'a device'
 }
 
-/// Sign-out's half (ov-550 review L1): drop the push row of the install that
+/// The secret an install of the app makes once and keeps through every
+/// sign-out (ov-2150), hashed as it is kept; null for none, or one of the wrong shape.
+export async function installHash(secret: unknown): Promise<string | null> {
+  return typeof secret === 'string' && /^[A-Za-z0-9_-]{43}$/.test(secret) ? await sha256(secret) : null
+}
+
+/// Sign-out's half (ov-550 review L1): drop the push rows of the install that
 /// is signing out, so a phone signed out and handed on stops hearing the
-/// account's device notices. Possession of the token is the authority, as it
-/// is for the pulse token. True when a token was given.
-export async function forgetInstall(env: Env, token: unknown): Promise<boolean> {
-  if (typeof token !== 'string' || !token || token.length > 4096) return false
-  await env.DB.batch(['DELETE FROM devices WHERE push_token = ?', 'DELETE FROM app_push WHERE token = ?'].map(sql => env.DB.prepare(sql).bind(token)))
-  return true
+/// account's device notices.
+///
+/// Knowing the push token is no authority (ov-2150): a row goes only for
+/// `account`, which the caller has proven, or for the install whose secret it
+/// keeps. The retired apps' `devices` rows keep none, so theirs take the account.
+export async function forgetInstall(env: Env, token: unknown, account: string | null, secret?: unknown): Promise<void> {
+  if (typeof token !== 'string' || !token || token.length > 4096) return
+  const hash = await installHash(secret)
+  if (account === null && hash === null) return
+  // A NULL equals nothing in SQL, so whichever is missing matches no row.
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM devices WHERE push_token = ? AND account_id = ?').bind(token, account),
+    env.DB.prepare('DELETE FROM app_push WHERE token = ? AND (account_id = ? OR secret_hash = ?)').bind(token, account, hash),
+  ])
 }
