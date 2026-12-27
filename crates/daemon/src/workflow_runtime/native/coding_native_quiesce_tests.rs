@@ -124,6 +124,14 @@ async fn a_killed_hold_refuses_settlement_while_a_detached_command_writes() {
         })
     })).await;
     let writer = writer.load(Ordering::SeqCst);
+    // Only then kill (ov-1479, ov-1624): the dying hold's pane hangs up its foreground group, which would take a
+    // command still in it. A second write shows its loop is running.
+    let table = runner.processes().await.unwrap();
+    let detached = table.iter().find(|p| p.pid == writer).expect("the command is running");
+    assert_eq!((detached.group, detached.tty.as_str()), (writer, "??"), "a group of its own, and no terminal");
+    assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
+        Duration::from_millis(10), || !fake.gone(writer) && writes.load(Ordering::SeqCst) > 1).await,
+        "the detached command never wrote");
     kill_hold(&runner, &pane).await;
     let at = writes.load(Ordering::SeqCst);
     assert!(runtime.quiesce_native(&owner).await.is_err(), "a hold that cannot answer proves nothing ended");
