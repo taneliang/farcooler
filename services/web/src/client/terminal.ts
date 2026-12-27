@@ -25,6 +25,14 @@ export interface TerminalRules {
   keyAction(input: WriterInput, attaching: boolean, bufferedBytes: number, keyBytes: number): 'ignore' | 'buffer' | 'still_attaching' | 'write'
 }
 
+/// Whether someone is using what has the focus: an open dialog or menu, or a field. A dialog on its way out
+/// (`data-closed`) isn't in use, though the focus is still in it: a command chosen there may have opened the terminal.
+function holdsFocus(at: Element): boolean {
+  const layer = at.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"]')
+  if (layer) return !layer.hasAttribute('data-closed')
+  return at.matches('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
+}
+
 export class PaneView {
   private readonly term: Terminal
   private readonly fit = new FitAddon()
@@ -135,6 +143,13 @@ export class PaneView {
     this.term.focus()
   }
 
+  /// The focus an attach takes for itself. It ends whenever the runner answers, by when the person may have opened the
+  /// palette or gone back to a draft: their typing stays there, and never lands in the terminal instead (ov-2196).
+  private takeFocus(): void {
+    const at = document.activeElement
+    if (!at || this.host.contains(at) || !holdsFocus(at)) this.focus()
+  }
+
   /// List the tickets named on this terminal's screen.
   listTickets(): void {
     void this.tickets?.list()
@@ -181,7 +196,7 @@ export class PaneView {
       this.typedEarly = early ?? []
       this.typedEarlyBytes = earlyBytes
     }
-    if (this.autoFocus) this.focus()
+    if (this.autoFocus) this.takeFocus()
     let pane: WebPane
     try {
       const before = await this.sizeOf(runner, terminal)
@@ -213,7 +228,7 @@ export class PaneView {
     this.flushEarly()
     this.host.dataset.attached = 'true'
     this.refit(true)
-    if (this.autoFocus) this.focus()
+    if (this.autoFocus) this.takeFocus()
   }
 
   /// Let the channel go. The terminal keeps what it shows.

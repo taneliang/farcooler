@@ -56,7 +56,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | | | engines: `slow-passkey` | New (ov-1900): a passkey that answers after sshd's `LoginGraceTime` ran out is asked again on a new login, and the page connects. One that fails every prompt asking for PRF shows its error under Details, and Use Passkey asks without it (ov-1903) |
 | | | runner: `idle`, `restart` | idle-check; local-workday's daemon restart |
 | Move a runner | `services/relay/test/e2e/connect-walk.mjs` | the one script, unchanged | Steps 4 and 5 move a runner between accounts (`--claim`). Steps 1 to 3 are the runner's side of joining, and stay because they set that up |
-| None: layout | `layout-check.mjs` | page: `frame`, `shell`, `gallery` | frame-check, shell-check, gallery-check |
+| None: layout | `layout-check.mjs` | page: `frame`, `shell`, `gallery`, `terminal-focus` | frame-check, shell-check, gallery-check |
 | None: each component alone | `stories-check.mjs` | its own script, not a journey: it runs Chromium with a font setup of its own, and WebKit | New (ov-1919): every story in `test/stories/` at four widths and two themes, against its picture, with axe and the keyboard walk. `services/web/README.md`, "Stories" |
 
 Shared by the parts, and never run alone:
