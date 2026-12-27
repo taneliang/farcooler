@@ -14,6 +14,117 @@ pub(super) fn conflict_brief(evidence: &Evidence, files: &[String]) -> Result<St
     Ok(reason)
 }
 
+/// One member's own conflict (ov-1477): its files and what it hit, so no builder is told to resolve another's.
+/// `ahead` is the group's members, for the commit of each ticket named.
+fn return_brief(evidence: &Evidence, ret: &FoldReturn, ahead: &[Member]) -> Result<String, Refusal> {
+    let against = if ret.with.is_empty() { "They conflict with main itself.".to_owned() } else {
+        let named: Vec<_> = ret.with.iter().map(|id| ahead.iter().find(|m| &m.item == id)
+            .map_or_else(|| id.clone(), |m| format!("{id} (commit {})", m.candidate))).collect();
+        format!("Your work applies to main and conflicts with {}, which lands ahead of this ticket. If that isn't on \
+            the target yet, read its commit with `git show` so your change fits beside it, and don't copy its commits \
+            onto your branch.", named.join(", "))
+    };
+    let files = serde_json::to_string(&ret.files).map_err(|_| Refusal::Invalid)?;
+    Ok(bounded(&format!("Rebase your existing work onto landing base {} and resolve the cherry-pick conflicts in: \
+        {files}. {against} {REBASE_NOT_MERGE} Run the affected tests and commit the result. Checks and review will \
+        run again for the new candidate.", evidence.candidate), MAX_REWORK_REASON_BYTES))
+}
+
+/// Act on a sorted fold (ov-1477): each returned member goes back to its build with its own conflict, each landed
+/// one passes its join, and the group goes on without them.
+pub(super) fn sorted(next: &mut State, id: &str, item: &mut Item, input: &Input,
+    (evidence, returns, landed): (&Evidence, &[FoldReturn], &[String]),
+    effects: &mut Vec<Effect>, spawn: &mut Vec<(String, Vec<Member>)>) -> Result<(), Refusal>
+{
+    if item.run.starts_with("cancel:") { return Err(Refusal::Phase); }
+    let named: Vec<&String> = returns.iter().map(|r| &r.item).chain(landed).collect();
+    if item.definition.schema != 2 || item.group_of.is_none()
+        || item.definition.stages[item.stage].kind != StageKind::Fold
+        || item.pushed.is_some() || named.is_empty()
+        || named.iter().collect::<BTreeSet<_>>().len() != named.len()
+        || named.iter().any(|id| !item.members.iter().any(|m| &&m.item == id))
+        || returns.iter().any(|r| r.files.is_empty()
+            || r.with.iter().any(|id| id == &r.item || !item.members.iter().any(|m| &m.item == id)))
+    { return Err(Refusal::Evidence); }
+    evidence_matches(item, evidence)?;
+    let ahead = item.members.clone();
+    // Nothing of these is left to land: each passes its join on the base that holds its work.
+    for member in landed {
+        let mut ticket = next.items.remove(member).ok_or(Refusal::Missing)?;
+        ticket.grouped_in = None;
+        ticket.clear_fold_return();
+        ticket.brief = None;
+        if let StageKind::Join { adopt: true, .. } = ticket.definition.stages[ticket.stage].kind {
+            ticket.candidate = Some(evidence.candidate.clone());
+        }
+        let fits = room(next, spawn);
+        route(&mut ticket, member, input, "passed", None,
+            Out { room: fits, effects, spawn })?;
+        if ticket.phase == Phase::Done { ticket.landed = Some(evidence.candidate.clone()); }
+        next.items.insert(member.clone(), ticket);
+    }
+    item.members.retain(|m| !landed.contains(&m.item));
+    item.handed.extend(landed.iter().cloned());
+    item.last_evidence = Some(evidence.clone());
+    if returns.is_empty() {
+        item.pending = None;
+        // The others start again from a fresh read of the target.
+        if item.members.is_empty() { item.phase = Phase::Cancelled; }
+        else { restart_group(item)?; }
+    } else if let Target::Split { step, .. } = target_of(item, "conflict") {
+        for ret in returns {
+            let brief = return_brief(evidence, ret, &ahead)?;
+            let fits = room(next, spawn);
+            return_member(next, &ret.item, input, brief,
+                Out { room: fits, effects, spawn })?;
+        }
+        item.members.retain(|m| !returns.iter().any(|r| r.item == m.item));
+        if item.members.is_empty() {
+            item.handed.extend(returns.iter().map(|r| r.item.clone()));
+            item.pending = None;
+            item.phase = Phase::Failed;
+        } else {
+            let fits = room(next, spawn);
+            take_route(item, id, input, ("conflict", Some(evidence)), Target::Step(step), None,
+                Out { room: fits, effects, spawn })?;
+        }
+    } else {
+        // A published non-splitting conflict policy still decides as written.
+        let fits = room(next, spawn);
+        route(item, id, input, "conflict", Some(evidence),
+            Out { room: fits, effects, spawn })?;
+        if item.phase == Phase::Failed {
+            item.brief = Some(conflict_brief(evidence, &sorted_files(returns))?);
+        }
+    }
+    Ok(())
+}
+
+/// Every file any returned member conflicted in: the group's own account of a fold, never one ticket's brief.
+pub(super) fn sorted_files(returns: &[FoldReturn]) -> Vec<String> {
+    returns.iter().flat_map(|r| r.files.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+/// Send one member a fold could not apply back to its build, with its place at the front (ov-1542).
+pub(super) fn return_member(next: &mut State, member: &str, input: &Input, brief: String, out: Out) -> Result<(), Refusal> {
+    let mut ticket = next.items.remove(member).ok_or(Refusal::Missing)?;
+    ticket.grouped_in = None;
+    if let Some(build) = ticket.definition.stages.iter().position(|s| s.kind == StageKind::Build) {
+        // A diagnosed conflict is a fold return too (ov-1542): front place, own limit.
+        if !ticket.count_fold_return(build, &brief) {
+            ticket.brief = Some(brief);
+            ticket.candidate = None; ticket.stage = build; ticket.attempt = 1;
+            ticket.fence = ticket.fence.checked_add(1).ok_or(Refusal::Limit)?;
+            ticket.phase = Phase::Blocked;
+        }
+    } else {
+        route(&mut ticket, member, input, "rejected", None, out)?;
+        ticket.brief = Some(brief);
+    }
+    next.items.insert(member.to_owned(), ticket);
+    Ok(())
+}
+
 /// Take a ticket out of its group on the controller's word, at any point before the group pushes (ov-1600).
 /// A group left empty is cancelled. One that already folded the ticket's commits starts over without them,
 /// once whatever it is running has stopped.

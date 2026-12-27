@@ -446,25 +446,10 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             // A published non-splitting conflict policy still decides as written.
                             if let Target::Split { step, .. } = target_of(&item, "conflict") {
                                 for member in members {
-                                    let mut ticket = next.items.remove(member).ok_or(Refusal::Missing)?;
-                                    ticket.grouped_in = None;
-                                    if let Some(build) = ticket.definition.stages.iter().position(|s| s.kind == StageKind::Build) {
-                                        // A diagnosed conflict is a fold return too (ov-1542): front place, own limit.
-                                        let brief = conflict_brief(evidence, files)?;
-                                        if ticket.count_fold_return(build, &brief) {
-                                            next.items.insert(member.clone(), ticket);
-                                            continue;
-                                        }
-                                        ticket.brief = Some(brief);
-                                        ticket.candidate = None; ticket.stage = build; ticket.attempt = 1;
-                                        ticket.fence = ticket.fence.checked_add(1).ok_or(Refusal::Limit)?;
-                                        ticket.phase = Phase::Blocked;
-                                    } else {
-                                        route(&mut ticket, member, input, "rejected", None,
-                                            Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
-                                        ticket.brief = Some(conflict_brief(evidence, files)?);
-                                    }
-                                    next.items.insert(member.clone(), ticket);
+                                    let brief = conflict_brief(evidence, files)?;
+                                    let fits = room(&next, &spawn);
+                                    group_fold::return_member(&mut next, member, input, brief,
+                                        Out { room: fits, effects: &mut effects, spawn: &mut spawn })?;
                                 }
                                 item.members.retain(|m| !members.contains(&m.item));
                                 if item.members.is_empty() {
@@ -480,6 +465,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                     Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
                                 if item.phase == Phase::Failed { item.brief = Some(conflict_brief(evidence, files)?); }
                             }
+                        }
+                        Outcome::FoldSorted { evidence, returns, landed } => {
+                            group_fold::sorted(&mut next, id, &mut item, input, (evidence, returns, landed), &mut effects, &mut spawn)?;
                         }
                         Outcome::GateRejected { members, evidence, brief, failure } => {
                             if !valid_rework_reason(brief) || item.run.starts_with("cancel:") { return Err(Refusal::Phase); }
@@ -701,6 +689,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 describe_failure(&mut item, brief, Some(&evidence.receipt)),
                             Outcome::FoldConflict { evidence, files, .. } => {
                                 describe_failure(&mut item, &conflict_brief(evidence, files)?, Some(&evidence.receipt));
+                            }
+                            Outcome::FoldSorted { evidence, returns, .. } if !returns.is_empty() => {
+                                describe_failure(&mut item, &conflict_brief(evidence, &group_fold::sorted_files(returns))?, Some(&evidence.receipt));
                             }
                             Outcome::LaunchRefused(_) => {
                                 let cause = item.failure.as_deref().unwrap_or("The runner refused to launch the step.").to_owned();

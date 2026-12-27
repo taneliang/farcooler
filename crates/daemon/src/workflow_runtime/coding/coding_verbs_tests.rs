@@ -351,8 +351,8 @@ async fn a_conflict_returns_the_ticket_to_build_with_paths_and_frees_the_target(
     let binding = Binding::new("w", &tree.effect, tree.resource_generation.unwrap(), 0,
         &runtime.item_base("w", &tree.effect).unwrap());
     let recovered = runtime.reconcile_verb(&binding, &StageKind::Fold).await.unwrap();
-    assert!(matches!(recovered, Outcome::FoldConflict { ref evidence, ref files, .. }
-        if evidence.candidate == theirs && files == &["shared.txt".to_string()]), "{recovered:?}");
+    assert!(matches!(recovered, Outcome::FoldSorted { ref evidence, ref returns, .. }
+        if evidence.candidate == theirs && returns.len() == 1 && returns[0].files == ["shared.txt"]), "{recovered:?}");
     let tree = runtime.tree(&binding);
     assert!(!tree.exists(), "the failed fold's checkout is released: {}", tree.display());
 }
@@ -1252,7 +1252,8 @@ async fn a_fold_conflict_isolates_all_bad_tickets_and_keeps_the_healthy_batch_to
     let fact: serde_json::Value = serde_json::from_slice(&std::fs::read(fact).unwrap()).unwrap();
     let binding: Binding = serde_json::from_value(fact["binding"].clone()).unwrap();
     let recovered = runtime.reconcile_verb(&binding, &StageKind::Fold).await.unwrap();
-    assert!(matches!(recovered, Outcome::FoldConflict { members: Some(members), .. } if members == ["bad-one", "bad-two", "bad-pair"]));
+    assert!(matches!(recovered, Outcome::FoldSorted { returns, .. }
+        if returns.iter().map(|r| r.item.as_str()).eq(["bad-one", "bad-two", "bad-pair"])));
     let mut replay = State::empty("w".into(), 1);
     for event in runtime.events("w").unwrap() { replay = step(&replay, &event).unwrap().state; }
     assert_eq!(state, replay);
@@ -1292,6 +1293,98 @@ async fn tickets_that_apply_alone_but_conflict_together_return_the_conflicting_m
     assert_eq!(outbox(&runtime, StageKind::AwaitCi), 2);
     assert_eq!(adapters::git(&remote, &["show", "refs/heads/main:partial.txt"]).await.unwrap(),
         adapters::git(&runtime.repository(), &["show", &format!("{tail}:partial.txt")]).await.unwrap());
+}
+
+/// Commit to the target from outside the workflow, as another landing would, with `edit` run in the clone.
+async fn land_elsewhere(dir: &Path, remote: &Path, edit: &[&[&str]]) {
+    let other = dir.join("elsewhere");
+    assert!(tokio::process::Command::new("/usr/bin/git")
+        .args(["clone", "-q", "-c", "maintenance.auto=false", "-b", "main", remote.to_str().unwrap(), other.to_str().unwrap()])
+        .status().await.unwrap().success());
+    for args in edit.iter().copied().chain([["push", "-q", "origin", "HEAD:refs/heads/main"].as_slice()]) {
+        assert!(tokio::process::Command::new("/usr/bin/git").current_dir(&other)
+            .args(["-c", "user.name=Other", "-c", "user.email=o@localhost", "-c", "commit.gpgsign=false"])
+            .args(args).status().await.unwrap().success(), "git {args:?}");
+    }
+}
+
+fn rebuild_brief(runtime: &Runtime, item: &str) -> String {
+    runtime.store.workflow_outbox("w").unwrap().into_iter()
+        .filter(|s| s.effect.item == item && s.effect.kind == EffectKind::Execute(StageKind::Build))
+        .filter_map(|s| s.effect.brief).find(|b| b.contains("cherry-pick conflicts")).expect("a conflict brief")
+}
+
+#[tokio::test]
+async fn a_fold_sends_each_conflicting_ticket_back_with_only_its_own_conflict() {
+    let (dir, mut runtime) = lander("pass").await;
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "ahead", &definition).await;
+    let adapter = Adapter::of(dir.path());
+    for (item, file) in [("first", "shared.txt"), ("on-main", "moved.txt"), ("pair", "shared.txt"), ("clean", "clean.txt")] {
+        adapter.name(Some(file));
+        at_join(&mut runtime, item, &definition).await;
+    }
+    adapter.clear();
+    let first = runtime.state("w").unwrap().unwrap().items["first"].candidate.clone().unwrap();
+    let remote = runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.clone();
+    std::fs::write(dir.path().join("moved.txt"), "another landing changed this file").unwrap();
+    let moved = dir.path().join("moved.txt");
+    land_elsewhere(dir.path(), &remote, &[&["pull", "-q"]]).await;
+    std::fs::copy(&moved, dir.path().join("elsewhere/moved.txt")).unwrap();
+    for args in [vec!["add", "moved.txt"], vec!["-c", "user.name=Other", "-c", "user.email=o@localhost", "-c", "commit.gpgsign=false",
+        "commit", "-qm", "conflicting landing"], vec!["push", "-q", "origin", "HEAD:refs/heads/main"]] {
+        assert!(tokio::process::Command::new("/usr/bin/git").current_dir(dir.path().join("elsewhere"))
+            .args(args).status().await.unwrap().success());
+    }
+    for item in ["ahead", "first", "on-main", "pair", "clean"] {
+        assert!(command(&runtime, Command::Queue { item: item.into() }).result.is_ok());
+    }
+    resolve_fixture_conflicts(dir.path(), &remote);
+    until(&mut runtime, |s| ["first", "clean"].iter().all(|t| phase_of(s, t) == Some(Phase::Done))
+        && ["on-main", "pair"].iter().all(|t| phase_of(s, t) == Some(Phase::WaitingJoin))).await;
+    assert_eq!(fold_rebuilds(&runtime), ["on-main", "pair"]);
+    let on_main = rebuild_brief(&runtime, "on-main");
+    assert!(on_main.contains(r#"["moved.txt"]"#) && on_main.contains("They conflict with main itself."), "{on_main}");
+    assert!(!on_main.contains("shared.txt"), "{on_main}");
+    let pair = rebuild_brief(&runtime, "pair");
+    assert!(pair.contains(r#"["shared.txt"]"#) && pair.contains(&format!("conflicts with first (commit {first})")), "{pair}");
+    assert!(!pair.contains("moved.txt"), "{pair}");
+    let state = runtime.state("w").unwrap().unwrap();
+    for item in ["on-main", "pair"] {
+        // The return spends nothing a review counts.
+        assert!(state.items[item].back_edges.is_empty() && state.items[item].sent_back.is_empty());
+        assert_eq!((state.items[item].iteration, state.items[item].review_rounds), (0, 0));
+    }
+    let mut replay = State::empty("w".into(), 1);
+    for event in runtime.events("w").unwrap() { replay = step(&replay, &event).unwrap().state; }
+    assert_eq!(state, replay);
+}
+
+#[tokio::test]
+async fn a_ticket_already_on_the_target_closes_as_landed_at_the_fold() {
+    let (dir, mut runtime) = lander("pass").await;
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "ahead", &definition).await;
+    let adapter = Adapter::of(dir.path());
+    for (item, file) in [("there", "there.txt"), ("fresh", "fresh.txt")] {
+        adapter.name(Some(file));
+        at_join(&mut runtime, item, &definition).await;
+    }
+    adapter.clear();
+    let there = runtime.state("w").unwrap().unwrap().items["there"].candidate.clone().unwrap();
+    let remote = runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.clone();
+    let local = runtime.repository();
+    // Its change reaches the target under another commit, and the target then moves the same file on.
+    land_elsewhere(dir.path(), &remote, &[&["fetch", "-q", local.to_str().unwrap(), &there],
+        &["cherry-pick", &there], &["mv", "there.txt", "kept.txt"], &["commit", "-qm", "later work on it"]]).await;
+    for item in ["ahead", "there", "fresh"] {
+        assert!(command(&runtime, Command::Queue { item: item.into() }).result.is_ok());
+    }
+    until(&mut runtime, |s| ["ahead", "there", "fresh"].iter().all(|t| phase_of(s, t) == Some(Phase::Done))).await;
+    assert!(fold_rebuilds(&runtime).is_empty(), "nothing is rebuilt");
+    let gated: Vec<_> = runtime.store.workflow_outbox("w").unwrap().into_iter()
+        .filter(|s| s.effect.kind == EffectKind::Execute(StageKind::Run)).collect();
+    assert!(gated.iter().all(|s| s.effect.members.iter().all(|m| m.item != "there")), "no gate can blame it");
 }
 
 /// Once the original candidates are queued, the fixture builder handles its brief by replaying

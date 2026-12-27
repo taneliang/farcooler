@@ -1005,6 +1005,9 @@ pub enum Outcome {
     /// A fold receipt carries conflict paths into the next build, including after recovery.
     FoldConflict { evidence: Evidence, #[serde(default)] files: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] members: Option<Vec<String>> },
+    /// A fold that sorted its members in one pass (ov-1477): which don't apply in order, and which have nothing
+    /// left to land. The rest applied cleanly. `FoldConflict` stays for receipts and events from before.
+    FoldSorted { evidence: Evidence, returns: Vec<FoldReturn>, landed: Vec<String> },
     /// Digest-verified gate diagnostics and the members whose changed paths they name.
     /// An empty member list takes the published anonymous-failure route.
     GateRejected { evidence: Evidence, members: Vec<String>, brief: String, failure: GroupFailure },
@@ -1122,6 +1125,16 @@ pub fn valid_rework_reason(reason: &str) -> bool {
 /// How every brief that asks a builder to bring its branch onto a base says to do it (ov-2010): the landing replays
 /// the branch's own commits, so a conflict settled only in a merge commit of the base would come back each time.
 pub const REBASE_NOT_MERGE: &str = "Use `git rebase`, not `git merge`: keep the branch linear, its own commits on top of the base, with no merge commits.";
+
+/// A member a fold could not apply in order (ov-1477).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoldReturn {
+    pub item: String,
+    /// The tickets folded before it whose changes it hit. Empty: it doesn't apply to the target itself.
+    pub with: Vec<String>,
+    /// Where its own commits conflicted, and nothing any other member conflicted in.
+    pub files: Vec<String>,
+}
 
 /// The builder's instructions after a landing conflict.
 pub fn rebase_conflict_brief(base: &str, paths: &[String]) -> String {

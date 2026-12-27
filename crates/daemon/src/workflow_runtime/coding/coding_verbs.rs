@@ -72,7 +72,7 @@ pub(in crate::workflow_runtime) fn is_verb(kind: &StageKind) -> bool {
 const COMMIT_IDENTITY: [&str; 8] = ["-c", "user.name=Far Cooler", "-c", "user.email=landing@farcooler.invalid",
     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"];
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(in crate::workflow_runtime) struct PickConflict {
     member: String,
     commit: String,
@@ -326,6 +326,10 @@ impl Exec {
             return Ok(Outcome::LandingHeld);
         }
         if *kind == StageKind::Fold && label == "conflict" {
+            if let Some(returns) = fact.detail.get("returns") {
+                return Ok(Outcome::FoldSorted { evidence, returns: serde_json::from_value(returns.clone())?,
+                    landed: serde_json::from_value(fact.detail["landed"].clone())? });
+            }
             return Ok(Outcome::FoldConflict { evidence,
                 members: fact.detail.get("members").cloned().map(serde_json::from_value).transpose()?,
                 files: serde_json::from_value(fact.detail.get("files").cloned().unwrap_or(serde_json::json!([])))? });
@@ -757,30 +761,50 @@ impl Exec {
         self.git_recorded(binding, &repo, &["worktree", "add", "--no-checkout", "-b", &branch, &tree_path, &base]).await?;
         self.git_recorded(binding, &tree, &["read-tree", "-u", "-m", "HEAD"]).await?;
         spotlight::exclude_builds(&tree).await;
+        // One pass in order (ov-1477): a member that doesn't apply is rolled back whole, and the rest fold on.
+        let mut folded_in: Vec<(&str, BTreeSet<String>)> = Vec::new();
+        let (mut returns, mut landed) = (Vec::new(), Vec::new());
         for member in members {
             if *cancel.borrow() { return Ok(Outcome::SafeFailure); }
-            if let Some(conflict) = self.pick_member(Some(binding), &tree, member).await? {
-                // Diagnose the whole batch on main, retaining only successful members. This
-                // catches both conflicts with main and conflicts between tickets in one pass.
-                let mut conflicts = Vec::new();
-                let mut files = BTreeSet::new();
-                self.git_recorded(binding, &tree, &["reset", "--hard", &base]).await?;
-                for suspect in members {
-                    if *cancel.borrow() { return Ok(Outcome::SafeFailure); }
-                    let checkpoint = self.git_recorded(binding, &tree, &["rev-parse", "HEAD"]).await?;
-                    if let Some(detail) = self.pick_member(Some(binding), &tree, suspect).await? {
-                        files.extend(detail.files);
-                        conflicts.push(suspect.item.clone());
-                        // Aborting a pick only undoes its last commit; discard every earlier
-                        // commit from this member before testing the next member.
-                        self.git_recorded(binding, &tree, &["reset", "--hard", &checkpoint]).await?;
-                    }
-                }
-                self.git_recorded(binding, &tree, &["reset", "--hard", &base]).await?;
-                self.write_fact(binding, "conflict", &base, serde_json::json!({
-                    "members": conflicts, "files": files, "first_conflict": conflict }))?;
-                return self.reconcile_verb(binding, &StageKind::Fold).await;
+            let checkpoint = self.git_recorded(binding, &tree, &["rev-parse", "HEAD"]).await?;
+            let conflict = self.pick_member(Some(binding), &tree, member).await?;
+            let head = self.git_recorded(binding, &tree, &["rev-parse", "HEAD"]).await?;
+            if conflict.is_none() && head != checkpoint {
+                let paths = self.git_recorded(binding, &tree, &["diff", "--name-only", &checkpoint, &head]).await?;
+                folded_in.push((&member.item, paths.lines().map(str::to_owned).collect()));
+                continue;
             }
+            // It conflicted, or added nothing. Against the target alone says which: a conflict there is with main,
+            // and nothing added there is work already landed, not a copy of an earlier member's.
+            let (alone, unchanged) = if checkpoint == base {
+                (conflict.clone(), conflict.is_none())
+            } else {
+                self.git_recorded(binding, &tree, &["reset", "--hard", &base]).await?;
+                let alone = self.pick_member(Some(binding), &tree, member).await?;
+                let unchanged = alone.is_none() && self.git_recorded(binding, &tree, &["rev-parse", "HEAD"]).await? == base;
+                (alone, unchanged)
+            };
+            self.git_recorded(binding, &tree, &["reset", "--hard", &checkpoint]).await?;
+            let Some(conflict) = conflict else {
+                if unchanged { landed.push(member.item.clone()); }
+                continue;
+            };
+            let (files, with) = match alone {
+                Some(main) => (main.files, Vec::new()),
+                None => {
+                    let touching: Vec<_> = folded_in.iter()
+                        .filter(|(_, paths)| conflict.files.iter().any(|f| paths.contains(f))).collect();
+                    // A rename can hide the path from every diff: then any of them may be the one.
+                    let with = if touching.is_empty() { folded_in.iter().collect() } else { touching };
+                    (conflict.files, with.into_iter().map(|(item, _)| item.to_string()).collect())
+                }
+            };
+            returns.push(farcooler_workflow::FoldReturn { item: member.item.clone(), with, files });
+        }
+        if !returns.is_empty() || !landed.is_empty() {
+            self.git_recorded(binding, &tree, &["reset", "--hard", &base]).await?;
+            self.write_fact(binding, "conflict", &base, serde_json::json!({ "returns": returns, "landed": landed }))?;
+            return self.reconcile_verb(binding, &StageKind::Fold).await;
         }
         if !self.git_recorded(binding, &tree, &["status", "--porcelain", "--untracked-files=all"]).await?.is_empty() {
             return Err(Error::Refused("fold left the tree dirty"));

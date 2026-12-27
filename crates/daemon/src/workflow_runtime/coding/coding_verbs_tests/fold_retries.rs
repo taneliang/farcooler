@@ -57,8 +57,8 @@ exec /usr/bin/git "$@"
 
 /// A fold that wrote its index and then stopped before its fact (the daemon died between them) goes on when
 /// run again and folds to the same commit; an index that says something else stops it. A retried fold reaches
-/// its own index only when it folds to the same commit, and cherry-picks of the same second do that by chance.
-/// A member already on the base folds to the base itself, every time.
+/// its own index only when it folds to the same commit, and cherry-picks of the same second do that by chance, so
+/// this one's Git commits at a fixed time.
 #[tokio::test]
 async fn a_fold_run_again_over_its_own_index_goes_on_and_over_another_stops() {
     let (_dir, mut runtime) = lander("pass").await;
@@ -70,11 +70,19 @@ async fn a_fold_run_again_over_its_own_index_goes_on_and_over_another_stops() {
         if active.is_some_and(|s| s.effect.kind == EffectKind::Execute(StageKind::Fold)) { break; }
         runtime.pump(time).await.unwrap();
     }
-    let mut binding = admitted(&runtime).await;
+    let binding = admitted(&runtime).await;
     assert_eq!(binding.effect.kind, EffectKind::Execute(StageKind::Fold));
     let base = binding.effect.candidate.clone().unwrap();
-    for member in &mut binding.effect.members { member.candidate = base.clone(); }
-    let index = runtime.fold_index(&binding, &base);
+    use std::os::unix::fs::PermissionsExt;
+    let wrapper = _dir.path().join("git-fixed-time.sh");
+    std::fs::write(&wrapper, "#!/bin/sh\nGIT_COMMITTER_DATE='2000-01-01T00:00:00Z' exec /usr/bin/git \"$@\"\n").unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    struct RestoreGit;
+    impl Drop for RestoreGit {
+        fn drop(&mut self) { crate::git::PROGRAM.with(|p| *p.borrow_mut() = None); }
+    }
+    let _restore = RestoreGit;
+    crate::git::PROGRAM.with(|p| *p.borrow_mut() = Some(wrapper.into_os_string()));
     let fold = async |runtime: &Runtime| {
         let (_hold, cancel) = tokio::sync::watch::channel(false);
         let outcome = runtime.execute_verb(&binding, &StageKind::Fold, cancel).await.unwrap();
@@ -85,7 +93,10 @@ async fn a_fold_run_again_over_its_own_index_goes_on_and_over_another_stops() {
 
     let (first, fact) = fold(&runtime).await;
     let fact = fact.expect("the fold wrote its fact");
-    assert_eq!((fact["label"].as_str(), fact["candidate"].as_str()), (Some("passed"), Some(base.as_str())), "{first:?}");
+    assert_eq!(fact["label"].as_str(), Some("passed"), "{first:?}");
+    let folded = fact["candidate"].as_str().unwrap().to_owned();
+    assert_ne!(folded, base);
+    let index = runtime.fold_index(&binding, &folded);
     let written = std::fs::read(&index).unwrap();
 
     std::fs::remove_file(runtime.verb_path(&binding)).unwrap();
