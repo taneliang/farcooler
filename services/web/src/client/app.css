@@ -60,6 +60,8 @@ button.danger { color: var(--danger-text); }
 .account-section h3 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }
 .account-section > p { margin: 0 0 var(--sp-2); }
 .account-sheet li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+/* The runner the connect email's link named (ov-1611). */
+.account-section li.account-marked { outline: var(--focus-w) solid var(--accent); outline-offset: var(--focus-offset); }
 .account-row-words { flex: 1 1 var(--column-label); min-width: 0; display: flex; flex-direction: column; gap: var(--sp-0); }
 .account-row-words strong { font-weight: var(--w-strong); overflow-wrap: anywhere; }
 .account-row-words span { color: var(--text-muted); font-size: var(--fs-body); overflow-wrap: anywhere; }

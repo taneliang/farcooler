@@ -53,7 +53,7 @@ import { enrollingScreens } from './enrolling'
 import type { Asking, Vouch } from './join-session'
 import { claimOf, RestoringLogin } from './restore-login'
 import { say } from './say'
-import { AccountSheet, type AccountView } from './account'
+import { accountLink, AccountSheet, type AccountView } from './account'
 import { DevicesSheet } from './devices'
 import { liveRunners, sessionKeyEnder } from './live-runners'
 import { readLocal, Shortcuts, writeLocal } from './shortcuts'
@@ -1233,6 +1233,10 @@ async function boot(): Promise<void> {
   })
   $('show-account').addEventListener('click', () => void loadWeb().then(() => account.open()))
   signOutForgets(() => signedIn)
+  // Opened at /account (ov-1611), from the connect email: the sheet opens once
+  // the page has started, and from here on the page is at /.
+  const asked = accountLink(location.pathname)
+  if (asked) history.replaceState(history.state, '', '/')
 
   // Nothing below has a deadline of its own, so the screen says which step
   // the start is on, counts the seconds, and offers a way forward when it is
@@ -1245,6 +1249,7 @@ async function boot(): Promise<void> {
     watch.done()
     status('Far Cooler couldn’t start in this browser', 'Reload the page to try again.', reload, signOut, 'Sign Out and Start Again')
   }
+  if (asked && signedIn) void loadWeb().then(() => account.open(asked.runner))
 }
 
 async function start(watch: StartWatch): Promise<void> {

@@ -43,6 +43,7 @@ import { claim, proveRunner, register, runnerKey, type Proven } from './director
 import { readLimited } from './heartbeat-body'
 import { parsePublicKey } from './sshsig'
 import { CONNECTED, pushToApps } from './app-push'
+import { emailConnected, webOrigin, type ConnectedRunner } from './connect-email'
 import { tellBrowsers } from './web-push'
 
 export const CONNECT_PREFIX = '/v1/connect/'
@@ -116,14 +117,8 @@ export function placeOf(request: Request): string | null {
 /// The web app's /connect for this relay's channel, or null for a channel
 /// with no web app; the runner then names its own.
 function connectUrl(env: Env): string | null {
-  switch (env.CHANNEL) {
-    case 'stable':
-      return 'https://app.farcooler.com/connect'
-    case 'canary':
-      return 'https://app.canary.farcooler.com/connect'
-    default:
-      return null
-  }
+  const origin = webOrigin(env)
+  return origin && `${origin}/connect`
 }
 
 /// The address a miss counts against: the visitor the web Worker signs for,
@@ -370,7 +365,7 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env,
   if (answer.status !== 200) return answer
   const added = (await answer.clone().json()) as { runner: string }
   await env.DB.prepare(`UPDATE runners SET connected_from = ? WHERE id = ?`).bind(row.place, added.runner).run()
-  await tellConnected(env, row.account_id, row.name, row.place, ctx)
+  await tellConnected(env, row.account_id, { id: added.runner, fingerprint: key.fingerprint, name: row.name }, row.place, ctx)
   return answer
 }
 
@@ -379,11 +374,13 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env,
 /// Push wake whose worker reads this notice back from the relay
 /// (`tellBrowsers`). The iPhone app
 /// hears only that it happened (`CONNECTED`): Apple would see the name and place.
-export async function tellConnected(env: Env, account: string, name: string, place: string | null, ctx?: ExecutionContext): Promise<void> {
-  const notice = connectNotice(name, place)
+/// The owner is emailed too (ov-1611, `connect-email.ts`), without the name.
+export async function tellConnected(env: Env, account: string, runner: ConnectedRunner & { name: string }, place: string | null, ctx?: ExecutionContext): Promise<void> {
+  const notice = connectNotice(runner.name, place)
   const telling = Promise.allSettled([
     tellBrowsers(env, account, 'runner_connected', notice),
     pushToApps(env, account, CONNECTED),
+    emailConnected(env, account, runner, place),
   ])
   if (ctx) ctx.waitUntil(telling)
   else await telling

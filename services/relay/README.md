@@ -400,6 +400,18 @@ neither the runner nor the device; the seal names the runner, and nothing quotes
 the label a new device gave itself. A tap in a browser opens Devices; the iPhone
 app has no such screen yet, so the words say where to look.
 
+## The connect email
+
+A runner that connects or joins also emails the account's owner
+(`src/connect-email.ts`, ov-1611): when, from where, the runner's key
+fingerprint, and a link to the web app's `/account/<runner>`, which marks it
+for removal. Every word is the relay's: the runner's name is never in it. It
+goes to the sign-in's verified email only, through Cloudflare Email Sending
+(the `EMAIL` binding, from `notices@farcooler.com`). There is no secret to set,
+but `farcooler.com` must be onboarded to Email Sending on a paid Workers plan.
+A send that fails doesn't fail the connect: Workers Logs has `connect email
+failed` and the code, such as `E_SENDER_DOMAIN_NOT_AVAILABLE`.
+
 ## Notices in the iPhone app
 
 The same wakes go to the iPhone app through APNs (`src/app-push.ts`, ov-2075).

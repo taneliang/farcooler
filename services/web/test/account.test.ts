@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import fixture from '../../../crates/client/src/testdata/account-view.json'
-import { AccountSheet, change, fingerprintOf, said, type AccountView, type Answer, type ChangeDeps } from '../src/client/account'
+import { accountLink, AccountSheet, change, fingerprintOf, said, type AccountView, type Answer, type ChangeDeps } from '../src/client/account'
 
 // The Account sheet (ov-1549). The relay decides every change
 // (services/relay/test/account-web.test.ts), and crates/client
@@ -113,7 +113,7 @@ describe('making a change', () => {
 })
 
 describe('the sheet', () => {
-  async function opened(answers: Record<string, Answer> = {}, sign?: ChangeDeps['sign']) {
+  async function opened(answers: Record<string, Answer> = {}, sign?: ChangeDeps['sign'], marked?: string) {
     vi.stubGlobal('document', { createElement: (tag: string) => new Element(tag) })
     const dialog = new Element('dialog')
     const { d, calls } = deps(answers, sign)
@@ -124,7 +124,7 @@ describe('the sheet', () => {
       return view
     }
     const sheet = new AccountSheet(dialog as unknown as HTMLDialogElement, { ...d, present, who: () => who, signedOut })
-    await sheet.open()
+    await sheet.open(marked)
     return { dialog, calls, signedOut, presented }
   }
 
@@ -132,6 +132,20 @@ describe('the sheet', () => {
     const { presented } = await opened()
     expect(presented[0]).toEqual(['null', ''])
     expect(presented[1]).toEqual([JSON.stringify({ the: 'overview' }), await fingerprintOf(KEY)])
+  })
+
+  // ov-1611: the connect email's link names one runner.
+  it('marks the runner the link named, and no other', async () => {
+    const { dialog } = await opened({}, undefined, 'r-own')
+    expect(dialog.all().filter(n => n.className === 'account-marked')).toEqual([dialog.find('Studio')!.parent!.parent!])
+    expect((await opened()).dialog.all().some(n => n.className === 'account-marked')).toBe(false)
+  })
+
+  it('reads the link’s path, and nothing else', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    expect(accountLink('/account')).toEqual({})
+    expect(accountLink(`/account/${id}`)).toEqual({ runner: id })
+    for (const path of ['/', '/connect', '/account/x', `/account/${id}/x`]) expect(accountLink(path), path).toBeNull()
   })
 
   it('lists everything, long names whole, and no Remove for a runner a Member can’t remove', async () => {

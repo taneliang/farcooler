@@ -180,16 +180,27 @@ export interface AccountDeps extends ChangeDeps {
   now?: () => number
 }
 
+/// The page `/account` asks for the sheet (ov-1611), and `/account/<runner>`
+/// for one runner marked in it; null for any other path.
+export function accountLink(path: string): { runner?: string } | null {
+  if (path === '/account') return {}
+  const runner = /^\/account\/([0-9a-f-]{36})$/.exec(path)?.[1]
+  return runner ? { runner } : null
+}
+
 /// The sheet. Built from scratch on each open, as Saved Copies is.
 export class AccountSheet {
   private generation = 0
   private busy = false
+  /// The runner the connect email's link named, if this open came from one.
+  private marked: string | undefined
 
   constructor(private readonly dialog: HTMLDialogElement, private readonly deps: AccountDeps) {
     dialog.addEventListener?.('close', () => this.generation++)
   }
 
-  async open(): Promise<void> {
+  async open(marked?: string): Promise<void> {
+    this.marked = marked
     const generation = ++this.generation
     const now = (this.deps.now ?? Date.now)()
     this.busy = false
@@ -226,6 +237,7 @@ export class AccountSheet {
     status.textContent = ''
     for (const section of view.sections) body.append(this.section(view, section, status, generation))
     body.append(this.everywhere(view, generation))
+    body.querySelector?.('.account-marked')?.scrollIntoView({ block: 'center' })
   }
 
   private section(view: AccountView, section: AccountView['sections'][number], status: HTMLElement, generation: number): HTMLElement {
@@ -241,7 +253,7 @@ export class AccountSheet {
   }
 
   private row(view: AccountView, row: Row, status: HTMLElement, generation: number): HTMLElement {
-    const item = el('li')
+    const item = el('li', ...(row.action === 'remove-runner' && row.id === this.marked ? ['account-marked'] : []))
     const words = el('div', 'account-row-words')
     const name = el('strong')
     name.textContent = row.name

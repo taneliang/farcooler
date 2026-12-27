@@ -252,6 +252,14 @@ type = "ratelimit"
 namespace_id = "1031"
 simple = { limit = 120, period = 60 }
 
+# The email to an account's owner when a runner connects (ov-1611,
+# src/connect-email.ts). Cloudflare Email Sending, so there's no secret; the
+# recipient is any account's address, which needs farcooler.com onboarded to
+# Email Sending and a paid Workers plan. Until then each send fails and is
+# logged, and the connect goes through. NOT inherited, so every block has it.
+[[send_email]]
+name = "EMAIL"
+
 # ---------------------------------------------------------------------------
 # preview
 #
@@ -323,6 +331,9 @@ type = "ratelimit"
 namespace_id = "1032"
 simple = { limit = 120, period = 60 }
 
+[[env.preview.send_email]]
+name = "EMAIL"
+
 # ---------------------------------------------------------------------------
 # canary
 #
@@ -389,6 +400,9 @@ type = "ratelimit"
 namespace_id = "1034"
 simple = { limit = 120, period = 60 }
 
+[[env.canary.send_email]]
+name = "EMAIL"
+
 # ---------------------------------------------------------------------------
 # local
 #
@@ -453,3 +467,6 @@ name = "CEREMONY_REPLY_LIMIT"
 type = "ratelimit"
 namespace_id = "1033"
 simple = { limit = 120, period = 60 }
+
+[[env.local.send_email]]
+name = "EMAIL"

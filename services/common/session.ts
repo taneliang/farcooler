@@ -51,12 +51,17 @@ export interface SignIn {
 
 /// The pages a sign-in may come back to, other than '/'. A closed list, so the
 /// callback can't be made to redirect anywhere else.
-export const RETURN_PATHS = ['/connect', '/app'] as const
-export type ReturnPath = (typeof RETURN_PATHS)[number]
+export const RETURN_PATHS = ['/connect', '/app', '/account'] as const
+export type ReturnPath = (typeof RETURN_PATHS)[number] | `/account/${string}`
+
+/// `/account` with one runner marked, the link in the connect email (ov-1611):
+/// a runner's id and nothing else.
+export const ACCOUNT_RUNNER = /^\/account\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /// The return path a value names, or null for '/' or anything not on the list.
 export function returnPath(value: unknown): ReturnPath | null {
-  return (RETURN_PATHS as readonly unknown[]).includes(value) ? (value as ReturnPath) : null
+  const named = (RETURN_PATHS as readonly unknown[]).includes(value) || (typeof value === 'string' && ACCOUNT_RUNNER.test(value))
+  return named ? (value as ReturnPath) : null
 }
 
 const INVITE_CODE = /^[0-9a-f]{64}$/

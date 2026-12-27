@@ -26,7 +26,7 @@
 ///   its own signature, exactly as `directory/runners/register` adds one.
 ///   Answers `{runner, team, token}`, once, with `already` and the listed
 ///   `name` for a runner that was in the account. A new one sends the
-///   account `runner connect`'s notice (ov-1907). Before approval, 409 `waiting`;
+///   account `runner connect`'s notice and email (ov-1907, ov-1611). Before approval, 409 `waiting`;
 ///   for a runner already in another team the person is in, 409 `in_team`
 ///   and nothing added (`inTeam`, ov-1588). Any answer that spends the claim
 ///   carries the approval's `session`, if it had one, for the runner to check.
@@ -273,8 +273,11 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env,
   const listed = await inTeam(env, proven.account, proven.team, proven.key.fingerprint)
   if (listed) return await withSession(listed, row.session)
   const answer = await register(env, proven)
-  if (answer.status === 200 && !((await answer.clone().json()) as { already?: boolean }).already) {
-    await tellConnected(env, proven.account, proven.name, placeOf(request), ctx)
+  if (answer.status === 200) {
+    const added = (await answer.clone().json()) as { runner: string; already?: boolean }
+    if (!added.already) {
+      await tellConnected(env, proven.account, { id: added.runner, fingerprint: proven.key.fingerprint, name: proven.name }, placeOf(request), ctx)
+    }
   }
   return await withSession(answer, row.session)
 }

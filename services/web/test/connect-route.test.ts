@@ -83,3 +83,22 @@ describe('/app', () => {
     expect(out).toContain('save your runners for the phone app')
   })
 })
+
+describe('/account', () => {
+  const marked = '/account/0f8fad5b-d9cb-469f-a165-70867728950e'
+
+  it('is the shell for a signed-in browser, with or without a runner', async () => {
+    relay()
+    const home = await (await get('/', envWith(), { headers: { cookie: SESSION } })).text()
+    for (const path of ['/account', marked]) {
+      expect(await (await get(path, envWith(), { headers: { cookie: SESSION } })).text(), path).toBe(home)
+    }
+  })
+
+  it('comes back to the runner after sign-in, and to nothing else under /account', async () => {
+    relay()
+    const out = await (await get(marked, envWith())).text()
+    expect(out).toContain(`href="/sign-in?to=${encodeURIComponent(marked)}"`)
+    for (const path of ['/account/x', `${marked}/more`]) expect((await get(path, envWith())).status, path).toBe(404)
+  })
+})

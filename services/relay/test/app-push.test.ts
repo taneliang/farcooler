@@ -145,7 +145,7 @@ describe('a sealed notice through APNs', () => {
 
   it('a runner that joined the account is told of in fixed words, without its name or place', async () => {
     await add(ALICE)
-    await tellConnected(bindings as never, ALICE, 'studio', 'Oakland, US')
+    await tellConnected(bindings as never, ALICE, { id: 'r1', fingerprint: K, name: 'studio' }, 'Oakland, US')
     expect(pushes[0]!.body.aps.alert).toEqual({ title: 'A runner was connected to your account', body: 'If that wasn’t you, open Far Cooler and remove it.' })
     expect(pushes[0]!.text + JSON.stringify([...pushes[0]!.headers])).not.toMatch(/studio|Oakland/)
     expect(pushes[0]!.body.fc).toBeUndefined()

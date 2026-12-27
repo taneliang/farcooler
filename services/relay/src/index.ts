@@ -114,6 +114,9 @@ export interface Env extends PasskeyConfig {
   /// STUN only and are told so (`turn.ts`).
   TURN_KEY_ID?: string
   TURN_KEY_API_TOKEN?: string
+  /// Cloudflare Email Sending, for the connect email (ov-1611,
+  /// `connect-email.ts`). Absent, none is sent and the relay logs it.
+  EMAIL?: { send(message: { from: { email: string; name: string }; to: string; subject: string; text: string }): Promise<unknown> }
 }
 
 export default {

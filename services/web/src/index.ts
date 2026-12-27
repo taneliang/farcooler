@@ -83,7 +83,9 @@ async function route(request: Request, url: URL, env: WebEnv): Promise<Response>
   // for `farcooler runner connect` when it starts there.
   // `/app` (ov-2022) is too: the page saves this browser's runners for the
   // phone app when it starts there.
-  if (path === '/' || path === '/connect' || path === '/app') return await home(request, url, env)
+  // `/account` (ov-1611) is too: the page opens the Account sheet when it
+  // starts there, and `/account/<runner>` marks that runner in it.
+  if (path === '/' || returnPath(path)) return await home(request, url, env)
   return page(notFoundPage(), 404)
 }
 
@@ -120,8 +122,8 @@ async function home(request: Request, url: URL, env: Configured & WebEnv): Promi
   )
 }
 
-/// Off to AuthKit, with PKCE and a state bound to this browser. `?to=/connect`
-/// or `/app` comes back to that page; any other value comes back to '/'.
+/// Off to AuthKit, with PKCE and a state bound to this browser. `?to=` one of
+/// `returnPath`'s pages comes back to it; any other value comes back to '/'.
 async function startSignIn(url: URL, env: Configured): Promise<Response> {
   const to = returnPath(url.searchParams.get('to'))
   const signIn = { ...(await newSignIn()), ...(to ? { to } : {}) }
