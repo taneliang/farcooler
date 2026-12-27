@@ -77,9 +77,32 @@ def references():
             yield from table.split("\n")
 
 
+def other_paths(path, mountinfo):
+    """The other paths `path` has through the mounts of its disk (a bind mount, or the disk's own)."""
+    mounts = []  # (disk, path within it that is mounted, mount point)
+    for line in mountinfo.split("\n"):
+        fields = line.split(" ")
+        if len(fields) > 4:
+            root, point = (re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), f) for f in fields[3:5])
+            mounts.append((fields[2], root, point))
+
+    def below(inner, outer):
+        return inner == outer or inner.startswith(outer.rstrip("/") + "/")
+
+    holding = [m for m in mounts if below(path, m[2])]
+    if not holding:
+        return set()
+    # The longest mount point holds it; of two on one point, the later.
+    disk, root, point = max(reversed(holding), key=lambda m: len(m[2]))
+    within = os.path.normpath(os.path.join(root, os.path.relpath(path, point)))
+    return {os.path.normpath(os.path.join(at, os.path.relpath(within, top)))
+            for d, top, at in mounts if d == disk and below(within, top)}
+
+
 def in_use(folder, strings):
     """The names of `folder`'s entries that any of `strings` points into."""
-    forms = {folder, os.path.realpath(folder)}
+    real = os.path.realpath(folder)
+    forms = {folder, real} | other_paths(real, read("/proc/self/mountinfo"))
     # A name ends at a slash; in a list or a sentence, also at a space, colon,
     # quote or comma. Both readings are kept: keeping too much costs only disk.
     after = re.compile("(?:" + "|".join(re.escape(f) for f in forms) + r")/+([^/\n]+)")
@@ -217,6 +240,11 @@ def self_test():
             for user in users:
                 user.kill()
                 user.wait()
+    # A disk mounted at /disk, and its /fc-tmp bound under a home: one folder, two names.
+    table = ("1 0 8:1 / / rw - xfs a rw\n2 1 9:1 / /disk rw - xfs b rw\n"
+             "3 1 9:1 /fc-tmp /home/u/.cache/fc\\040tmp rw - xfs b rw\n")
+    if other_paths("/home/u/.cache/fc tmp", table) != {"/home/u/.cache/fc tmp", "/disk/fc-tmp"}:
+        failures.append(f"a bind mount's other path: {other_paths('/home/u/.cache/fc tmp', table)}")
     for failure in failures:
         print(f"tmp-sweep: self-test FAILED, {failure}", file=sys.stderr)
     if not failures:

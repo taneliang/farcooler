@@ -12,10 +12,14 @@ timeout, so this is what removes the folder and ends the tmux server then:
              Under scripts/test-leak-check.py, whose target runner has already
              made the test a folder of its own, that folder is the one used: a
              second level would leave no room for a Unix socket's path.
-  processes  `FC_TEST_GUARD=<folder>` is in the test's environment, so its tmux
-             server and farcoolerd carry it. Those, and any process whose command
-             line names the folder, are ended by PID. Nothing else is signalled:
-             not the live app's tmux, not another test's.
+  processes  `FC_TEST_GUARD=<folder>` is in the test's environment, so everything
+             it starts inherits it, detached or not. A process with that variable,
+             wherever it stands among the others, is ended by PID; so is a tmux
+             server or farcoolerd that names the folder on its command line or in
+             its environment. Spared: `sccache`, a compile server that may serve
+             other builds (`native_hold/strays.rs` never stops one either); the
+             folder stays while one has the marker, for the daily sweep. Nothing
+             else is signalled: not the live app's tmux, not another test's.
 
 A test that PASSES and still leaves a file, a tmux server or a farcoolerd FAILS
 here, which fails the landing gate. One that failed or was killed keeps its own
@@ -43,10 +47,12 @@ SETTLE = 8.0
 # After nextest's SIGTERM the test gets this long, then SIGKILL; nextest's own
 # grace is 10s, and the cleanup has to fit inside it.
 TERM_GRACE = 3.0
+# Program names that outlive the test that happened to start them.
+SHARED = ("sccache",)
 
 
 def processes():
-    """(pid, program name, command line and environment) of each process of this user we can read."""
+    """(pid, program name, argv, environment) of each process of this user we can read."""
     for name in os.listdir("/proc"):
         if not name.isdigit():
             continue
@@ -58,26 +64,29 @@ def processes():
         except OSError:
             continue  # gone, or another user's
         if command:
-            program = os.path.basename(command.split(b"\0", 1)[0].decode(errors="replace").split(" ")[0])
-            yield int(name), program, (command + b"\0" + environment).decode(errors="replace").replace("\0", " ") + " "
+            argv, env = (part.decode(errors="replace").split("\0") for part in (command, environment))
+            yield int(name), os.path.basename(argv[0].split(" ")[0]), argv, env
 
 
 def mine(folder):
     """{pid: description} for the processes `folder`'s test started that must not outlive it."""
-    marked = f"{MARKER}={folder} "
+    marker = f"{MARKER}={folder}"
     inside = folder + os.sep
     found = {}
-    for pid, program, text in processes():
-        if pid == os.getpid():
+    for pid, program, argv, env in processes():
+        if pid == os.getpid() or program in SHARED:
             continue
-        server = program.startswith(("tmux", "farcoolerd"))
-        # A server is a test's by its environment or by a path it was given;
-        # anything else only by its command line (not the environment, which a
-        # shared build server started by a test would carry too).
-        command = text.split(f" {MARKER}=", 1)[0]
-        if (server and (marked in text or inside in text)) or (not server and inside in command and marked in text):
+        # A server can have been given a cleared environment and a path.
+        named = program.startswith(("tmux", "farcoolerd")) and any(inside in text for text in argv + env)
+        if marker in env or named:
             found[pid] = f"{program} {pid}"
     return found
+
+
+def shared(folder):
+    """Whether a spared server still has `folder` for its test's."""
+    marker = f"{MARKER}={folder}"
+    return any(program in SHARED and marker in env for _, program, _, env in processes())
 
 
 def end(folder, found):
@@ -154,7 +163,10 @@ def run(argv, settle=SETTLE):
         print(f"test-guard: the test {'PASSED but left behind' if passed else 'left behind'}: {', '.join(what)} "
               f"(removed now){'; a test must remove what it makes (ov-1913)' if passed else ''}", file=sys.stderr, flush=True)
     end(folder, running)
-    remove(folder)
+    if shared(folder):  # its temp folder: never removed from under it
+        print(f"test-guard: kept {folder}, which a compile server still uses", file=sys.stderr, flush=True)
+    else:
+        remove(folder)
 
     if stopping and code >= 0:
         code = -stopping[0][0]
@@ -223,6 +235,34 @@ def self_test():
             failures.append("a passing test's leftovers were not reported")
         check("a failing test", "sys.exit(101)", 101)
         check("a test killed at its timeout", "time.sleep(60)", -signal.SIGTERM)
+
+        # A detached child that names nothing of the test's: found by the marker,
+        # whichever side of it TMPDIR stands.
+        for order, first in (("TMPDIR before the marker", "TMPDIR"), ("the marker before TMPDIR", MARKER)):
+            nap = ("import os, subprocess, sys; e = dict(os.environ); "
+                   f"e = {{{first!r}: e.pop({first!r}), **e}}; "
+                   "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], env=e, start_new_session=True, "
+                   "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+                   f"open({note!r}, 'w').write(os.environ['TMPDIR'] + ' ' + str(p.pid))")
+            done = subprocess.run([sys.executable, me, sys.executable, "-c", nap], env=env, stderr=subprocess.PIPE, text=True)
+            folder, pid = read()
+            if done.returncode != 1 or alive(pid) or os.path.exists(folder):
+                failures.append(f"a detached child, {order}: exit {done.returncode}, child alive {alive(pid)}: {done.stderr}")
+
+        cache = os.path.join(scratch, "sccache")
+        os.symlink(sys.executable, cache)
+        serve = ("import os, subprocess; "
+                 f"p = subprocess.Popen([{cache!r}, '-c', 'import time; time.sleep(60)'], start_new_session=True, "
+                 "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+                 f"open({note!r}, 'w').write(os.environ['TMPDIR'] + ' ' + str(p.pid))")
+        done = subprocess.run([sys.executable, me, sys.executable, "-c", serve], env=env, stderr=subprocess.PIPE, text=True)
+        folder, pid = read()
+        if done.returncode != 0 or not alive(pid):
+            failures.append(f"a shared compile server: exit {done.returncode}, alive {alive(pid)}: {done.stderr}")
+        if not os.path.exists(folder):
+            failures.append("a folder was removed from under a shared compile server")
+        if alive(pid):
+            os.kill(pid, signal.SIGKILL)
 
         lent = os.path.join(scratch, "lent", "1")
         os.makedirs(lent)
