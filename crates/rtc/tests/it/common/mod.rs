@@ -64,8 +64,11 @@ pub struct Rig {
 
 impl Rig {
     pub fn new(sshd: SocketAddr, tweak: impl FnOnce(&mut Config)) -> Rig {
-        // RUST_LOG=farcooler_rtc=debug shows the door's own lines.
-        let _ = tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).with_test_writer().try_init();
+        // The door's own lines and the library's warnings show with a failed
+        // test, so one that fails in CI leaves a trace (ov-2199). RUST_LOG
+        // replaces this: farcooler_rtc=debug shows more.
+        let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "farcooler_rtc=info,webrtc=warn,rtc=warn".into());
+        let _ = tracing_subscriber::fmt().with_env_filter(filter).with_test_writer().try_init();
         let (paths_tx, paths) = mpsc::unbounded_channel();
         let mut config = Config::new(sshd);
         config.network = Network::Loopback;
@@ -163,6 +166,10 @@ pub struct Browser {
     ends: Option<mpsc::UnboundedReceiver<String>>,
     /// Every candidate the door trickled to this browser.
     pub door_candidates: Arc<Mutex<Vec<String>>>,
+    /// Messages that came before the channel said it was open, which
+    /// `connect` throws away: the first byte of each, and its length
+    /// (ov-2199). A test that then hears nothing says these.
+    pub early: Vec<(Option<u8>, usize)>,
 }
 
 impl Browser {
@@ -226,7 +233,7 @@ impl Browser {
         let offer = pc.create_offer(None).await.expect("an offer");
         pc.set_local_description(offer).await.expect("set the offer");
         let offer = pc.local_description().await.expect("the offer").sdp;
-        Browser { pc, dc, offer, events: Some(rx), ends: None, door_candidates: Arc::default() }
+        Browser { pc, dc, offer, events: Some(rx), ends: None, door_candidates: Arc::default(), early: Vec::new() }
     }
 
     /// The browser's own trickled candidates, for a test that carries them
@@ -298,6 +305,7 @@ impl Browser {
             loop {
                 match self.dc.poll().await {
                     Some(DataChannelEvent::OnOpen) => return Ok(started.elapsed()),
+                    Some(DataChannelEvent::OnMessage(m)) => self.early.push((m.data.first().copied(), m.data.len())),
                     Some(_) => continue,
                     None => return Err("the channel ended before it opened".to_string()),
                 }

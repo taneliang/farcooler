@@ -57,9 +57,13 @@ async fn send(b: &Browser, kind: u8, body: &[u8]) {
 }
 
 /// The next message from the runner, or `None` once the channel is over.
-async fn hear(b: &Browser) -> Option<Vec<u8>> {
+/// `what` names the message waited for, for a runner that stays quiet.
+async fn hear(b: &Browser, what: &str) -> Option<Vec<u8>> {
     loop {
-        match tokio::time::timeout(OPEN, b.dc.poll()).await.expect("the runner says something") {
+        let Ok(event) = tokio::time::timeout(OPEN, b.dc.poll()).await else {
+            panic!("the runner says nothing, waiting for {what}; came before the channel opened: {:?}", b.early);
+        };
+        match event {
             Some(DataChannelEvent::OnMessage(m)) => return Some(m.data.to_vec()),
             Some(DataChannelEvent::OnClose) | None => return None,
             Some(_) => {}
@@ -71,7 +75,7 @@ async fn hear(b: &Browser) -> Option<Vec<u8>> {
 async fn output(b: &Browser, n: usize) -> Vec<u8> {
     let mut got = Vec::new();
     while got.len() < n {
-        let m = hear(b).await.expect("more output");
+        let m = hear(b, "output").await.expect("more output");
         if m[0] == 0 {
             got.extend_from_slice(&m[1..]);
         }
@@ -83,7 +87,7 @@ async fn output(b: &Browser, n: usize) -> Vec<u8> {
 async fn first_page(rig: &Rig, session: &str) -> (Browser, Vec<u8>) {
     let mut b = Browser::speaking(NEW).await;
     b.connect(rig, session, OPEN).await.expect("the channel opens");
-    let hello = hear(&b).await.expect("a hello");
+    let hello = hear(&b, "the hello").await.expect("a hello");
     assert_eq!((hello[0], hello.len()), (HELLO, 33));
     (b, hello[1..].to_vec())
 }
@@ -93,7 +97,7 @@ async fn next_page(rig: &Rig, session: &str, fingerprint: &str, token: &[u8], ha
     let mut b = Browser::speaking(RESUME).await;
     b.connect_as(rig, session, fingerprint, OPEN).await.expect("the channel opens");
     send(&b, 0x11, &[token, &has.to_be_bytes()].concat()).await;
-    let answer = hear(&b).await.expect("an answer");
+    let answer = hear(&b, "the answer to a resume").await.expect("an answer");
     (b, answer)
 }
 
