@@ -384,6 +384,15 @@ async fn a_stale_index_lock_in_the_reviewed_checkout_does_not_hold_queue() {
 
 #[tokio::test]
 async fn a_held_queue_explains_its_missing_target_notifies_once_and_retries() {
+    held_queue_recovers(false).await;
+}
+
+#[tokio::test]
+async fn a_queue_by_hand_after_a_leave_is_held_notified_and_retried() {
+    held_queue_recovers(true).await;
+}
+
+async fn held_queue_recovers(left_first: bool) {
     use super::wire_commands::Prepared;
     use farcooler_protocol::workflow_config::NoticePoint;
 
@@ -392,11 +401,26 @@ async fn a_held_queue_explains_its_missing_target_notifies_once_and_retries() {
     at_join(&mut runtime, "ticket", &definition).await;
     let head = remote_head(&runtime).await;
     let landing = runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().clone();
+    if left_first {
+        for (sequence, leave) in [(1, false), (2, true)] {
+            let state = runtime.state("w").unwrap().unwrap();
+            let item = &state.items["ticket"];
+            let mutation = Mutation { id: format!("first-{sequence}"), epoch: state.epoch, revision: state.revision, sequence };
+            let (item_id, run, pin) = ("ticket".into(), item.run.clone(), item.pin.clone());
+            let action = if leave { Action::Leave { mutation, item: item_id, run, pin } }
+                else { Action::Queue { mutation, item: item_id, run, pin } };
+            let reply = runtime.wire_command("w", "orchestrator", action).unwrap();
+            assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
+        }
+        let state = runtime.state("w").unwrap().unwrap();
+        assert_eq!(state.items["ticket"].phase, Phase::WaitingJoin);
+        assert!(!state.items["ticket"].may_auto_queue());
+    }
     adapters::git(&landing.repository, &["update-ref", "-d", &landing.target, &head]).await.unwrap();
     let before = runtime.state("w").unwrap().unwrap();
     let item = &before.items["ticket"];
     let action = Action::Queue {
-        mutation: Mutation { id: "queue-held".into(), epoch: before.epoch, revision: before.revision, sequence: 1 },
+        mutation: Mutation { id: "queue-held".into(), epoch: before.epoch, revision: before.revision, sequence: 3 },
         item: "ticket".into(), run: item.run.clone(), pin: item.pin.clone(),
     };
     let check = runtime.wire_queue_check("w", "orchestrator", &action).await.unwrap();

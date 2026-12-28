@@ -1503,6 +1503,32 @@ fn a_ticket_that_left_its_group_is_left_out_until_it_is_queued_by_hand() {
 }
 
 #[test]
+fn a_queue_by_hand_that_is_held_or_sent_back_ends_the_leave() {
+    let mut log = Log::new();
+    // A real sha, which a join refresh requires.
+    log.run(Command::Enqueue { item: "a".into(), definition: ticket(), policy_pin: "policy-1".into(),
+        resource: "res-a".into(), dependencies: BTreeSet::new(), initial_candidate: None }, Grant::Controller);
+    while log.state.items["a"].phase != Phase::WaitingJoin {
+        let e = Evidence { candidate: "a".repeat(40), ..log.evidence("a") };
+        log.outcome("a", Outcome::Passed(e));
+    }
+    log.queue("a");
+    log.run(Command::Leave { item: "a".into() }, Grant::Controller);
+    log.run(Command::HoldQueue { item: "a".into(), reason: "Target unreadable.".into() }, Grant::Controller);
+    let item = &log.state.items["a"];
+    assert!(item.queue_hold.is_some() && item.may_auto_queue());
+
+    log.queue("a");
+    log.run(Command::Leave { item: "a".into() }, Grant::Controller);
+    let previous = log.state.items["a"].candidate.clone().unwrap();
+    log.run(Command::RefreshJoin { item: "a".into(), previous, base: "b".repeat(40),
+        result: JoinRefresh::Conflict { paths: vec!["a.rs".into()] } }, Grant::Controller);
+    let item = &log.state.items["a"];
+    assert!(item.phase != Phase::WaitingJoin && item.may_auto_queue());
+    assert_eq!(log.replay_digest(), digest(&log.state));
+}
+
+#[test]
 fn a_landing_step_with_no_group_does_not_start_for_a_marked_ticket() {
     let mut definition = ticket();
     definition.groups.clear();

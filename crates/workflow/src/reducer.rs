@@ -810,6 +810,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     });
                     hold.reason.clone_from(reason);
                     hold.notified |= input.now_ms.saturating_sub(hold.since_ms) >= QUEUE_HOLD_NOTICE_MS;
+                    // Automatic checks skip a ticket that left, so this hold is a by-hand queue: it ends the leave.
+                    item.left_queue = false;
                 }
                 Command::RefreshJoin { previous, base, result, .. } => {
                     controller(input)?;
@@ -826,6 +828,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 .ok_or(Refusal::Phase)?;
                             if item.definition.stages[build..item.stage].iter().any(|s| lands(&s.kind)) { return Err(Refusal::Phase); }
                             item.return_to_rebase(rebase_conflict_brief(base, paths));
+                            item.left_queue = false; // As for a hold: only a by-hand queue gets here after a leave.
                             item.candidate = None;
                             item.stage = build;
                             item.attempt = 1;
