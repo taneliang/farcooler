@@ -1136,7 +1136,13 @@ async fn two_gated_groups_push_while_the_first_ci_runs() {
 
 #[tokio::test]
 async fn a_reviewed_ticket_joins_automatically_and_a_landing_gate_leaves_build_capacity() {
-    let (dir, mut runtime) = lander("pass").await;
+    // The gate and the builder wait for each other. A full gate run can slow the second ticket's way to its build
+    // many times over (ov-1969), so the wait and the commands' limits are far past what a passing run needs.
+    const BACKSTOP: Duration = Duration::from_secs(60);
+    let (dir, mut runtime) = lander_with("pass", |config| {
+        if let CodingHarness::Command(build) = &mut config.harness { build.timeout_ms = 90_000; }
+        config.checks[1].timeout_ms = 90_000;
+    }).await;
     runtime.set_effect_cap(1);
     let mut definition = batched_push(&runtime, "any", 5000);
     definition.start_policy = Some(farcooler_workflow::scheduling::StartPolicy {
@@ -1163,36 +1169,41 @@ async fn a_reviewed_ticket_joins_automatically_and_a_landing_gate_leaves_build_c
     let group = group_id(&state);
     until(&mut runtime, |s| s.items.get(&group).is_some_and(|g| g.definition.stages[g.stage].kind == StageKind::Run)).await;
     // Both pools admit work even with one build slot. The builder may yield its CPU to the gate (ov-1214).
-    let marker = dir.path().join("build-alongside-gate");
+    // The gate runs until the builder has seen both places held, and the builder stays in its place until then,
+    // so neither has to be caught in passing. A gate that gives up says so, and then neither waits again.
+    let gave_up = dir.path().join("gate-gave-up");
     let admitted = dir.path().join("build-admitted-alongside-gate");
     let adapter = Adapter::of(dir.path());
-    let seen = admitted.clone();
+    let (seen, stopped) = (admitted.clone(), gave_up.clone());
     adapter.before("gate", scripted::step(move |_| {
-        let admitted = seen.clone();
+        let (admitted, gave_up) = (seen.clone(), stopped.clone());
         async move {
-            let seen = wait_until(tokio::time::Instant::now() + Duration::from_secs(4), Duration::from_millis(20), || admitted.exists()).await;
-            (!seen).then_some(8)
+            wait_until(tokio::time::Instant::now() + BACKSTOP, Duration::from_millis(20), || admitted.exists() || gave_up.exists()).await;
+            if admitted.exists() { return None; }
+            std::fs::write(gave_up, "gave up").unwrap();
+            Some(8)
         }
     }));
-    let started = marker.clone();
-    adapter.before("build", scripted::step(move |_| { std::fs::write(&started, "started").unwrap(); async { None } }));
-    runtime.continuous = true;
-    enqueue_item(&mut runtime, "w", "two", definition);
     let places = runtime.places.clone();
     let gate_id = group.clone();
-    let observer = tokio::spawn(async move {
-        let both = wait_until(tokio::time::Instant::now() + Duration::from_secs(6), Duration::from_millis(10), || {
-            let places = places.lock().unwrap();
-            places.holding.iter().any(|p| p.item == gate_id && p.kind == EffectKind::Execute(StageKind::Run))
-                && places.holding.iter().any(|p| p.item == "two" && p.kind == EffectKind::Execute(StageKind::Build))
-        }).await;
-        if both { std::fs::write(admitted, "admitted").unwrap(); }
-        both
-    });
+    let (seen, stopped) = (admitted.clone(), gave_up);
+    adapter.before("build", scripted::step(move |_| {
+        let (places, gate_id, admitted, gave_up) = (places.clone(), gate_id.clone(), seen.clone(), stopped.clone());
+        async move {
+            let both = wait_until(tokio::time::Instant::now() + BACKSTOP, Duration::from_millis(10), || {
+                let places = places.lock().unwrap();
+                gave_up.exists() || places.holding.iter().any(|p| p.item == gate_id && p.kind == EffectKind::Execute(StageKind::Run))
+                    && places.holding.iter().any(|p| p.item == "two" && p.kind == EffectKind::Execute(StageKind::Build))
+            }).await;
+            if both && !gave_up.exists() { std::fs::write(admitted, "admitted").unwrap(); }
+            None
+        }
+    }));
+    runtime.continuous = true;
+    enqueue_item(&mut runtime, "w", "two", definition);
     runtime.pump(11).await.unwrap();
-    assert!(observer.await.unwrap(), "the landing gate must not consume the builder's place");
+    assert!(admitted.exists(), "the landing gate must not consume the builder's place");
     let state = runtime.state("w").unwrap().unwrap();
-    assert!(marker.exists(), "the admitted builder resumes after yielding to the gate");
     assert_eq!(phase_of(&state, &group), Some(Phase::Done), "landing gate consumed the build slot");
 }
 
