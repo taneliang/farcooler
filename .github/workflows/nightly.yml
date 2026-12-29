@@ -50,7 +50,8 @@ jobs:
       queue: max
     if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
-    timeout-minutes: 60
+    # The suite alone has taken 49 minutes; the ov-2199 step may take 20 more.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -88,6 +89,14 @@ jobs:
         with:
           python-version: '3.11'
       - run: python3 scripts/macos-rust-tests.py --self-test --check
+      # Evidence for ov-2199: whether the Mac drops UDP datagrams in the
+      # reload test that stalled here. Before the suite, so a suite that times
+      # out doesn't take it, and it never fails the night by itself. Drop it
+      # once reports/ov-2199.md's question is answered.
+      - name: UDP burst and reload, 50 runs each
+        continue-on-error: true
+        timeout-minutes: 20
+        run: ./scripts/nightly-udp-evidence.sh
       - name: Full leak-checked workspace suite
         run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --workspace --no-fail-fast
       - run: cargo test --workspace --doc

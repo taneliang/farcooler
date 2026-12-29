@@ -49,6 +49,8 @@ farcooler-protocol.workspace = true
 hmac = "0.12"
 sha1 = "0.10"
 crc32fast = "1"
+# Reads a UDP socket's buffer size back (tests/it/a_burst_waits_to_be_read.rs).
+socket2 = "0.6"
 tempfile = "3"
 # A paused clock, for the relay link's long silences (ov-1610).
 tokio = { workspace = true, features = ["test-util"] }
