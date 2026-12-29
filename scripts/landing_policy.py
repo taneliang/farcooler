@@ -194,6 +194,7 @@ SCRIPT_USERS = {
     'scripts/machine_limits.py': None,  # Full: lane-gate and heavy_lock read build jobs and the load limit from it.
     'scripts/migration-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/merge-runner-manifest.sh': None,  # Full: runner manifest merge and verify run by canary.yml and both package tests; retain conservative fallback.
+    'scripts/nightly-udp-evidence.sh': None,  # Full: run by nightly.yml on macOS, never in a landing (ov-2199); retain conservative fallback.
     'scripts/nightly-report.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/npm-retry.sh': {'wire'},  # ci.yml wire runs its self-test; its only callers are native.yml and testflight.yml, never in a landing (ov-2131).
     'scripts/notarytool-retry.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
