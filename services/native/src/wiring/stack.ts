@@ -2,8 +2,7 @@
 /// and takes what it needs from the parts in `Wired`; each part is what its own file's hook gives. So a part that gives
 /// something more, and a screen that draws it, meet nobody in App.tsx.
 
-import { createNativeStackNavigator } from '@react-navigation/native-stack'
-
+import { createColumnsNavigator } from './columns'
 import type { Loaded } from './loaded'
 import type { useBoardTab } from './screens/board'
 import type { useNeedsClock } from './screens/needs'
@@ -24,6 +23,10 @@ export type Screens = {
   Plan: undefined
   /// The ticket by its id, the tab showing, and the agent it is about, by its terminal.
   Ticket: { id: string; tab?: string; agent?: string }
+  /// A question, and a landing, by its id: beside its list, or over it once an iPhone Duo is folded (ov-2216). A phone
+  /// opens each in its list.
+  Need: { id: string }
+  Landing: { id: string }
   /// This device's update (screens/Updates.tsx). A test build's has its checks too, and a link that opens it.
   Device: { run?: string }
   /// A test build's own (test-setup/): a normal build has none of them.
@@ -36,7 +39,7 @@ export type Screens = {
   /// A page's sheet, over it (screens/sheet.tsx): the page's own route, by its key.
   Sheet: { page: string }
 }
-export const Stack = createNativeStackNavigator<Screens>()
+export const Stack = createColumnsNavigator<Screens>()
 
 /// What the app has once the core has answered.
 export interface Started {

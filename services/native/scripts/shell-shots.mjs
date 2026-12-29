@@ -6,7 +6,7 @@
 // - at 390, 669 (iPhone Duo open), 744, 1024 and 1280 px, light and dark, with a screenshot of each:
 //   where the navigation and the orchestrator are, and how wide;
 // - a phone's orchestrator is full screen, from its tab, and a page's tab
-//   takes it away again; a ticket opened beside a docked one leaves it there;
+//   takes it away again; a ticket opened beside a docked one leaves it there, and in two columns takes its place;
 // - turning the window keeps the conversation: the same list, what is typed,
 //   and the line at the top of the view, docked, full screen and hidden;
 // - a ticket's page (ov-2072) at each size, light and dark: its Activity and
@@ -86,6 +86,8 @@ async function test(name, run) {
   }
 }
 const pane = page => page.getByTestId('pane-box')
+/// The box a ticket's page is in: the second of two columns (ov-2216), or the page.
+const ticketBox = async page => { const open = page.getByTestId('column-open').filter({ visible: true }); return await open.count() ? open : page.getByTestId('g-page') }
 const boxOf = async locator => { const b = await locator.boundingBox(); return b && Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v)])) }
 /// Where the frame's two boxes are, null for one that is hidden.
 const frame = page => page.evaluate(() => {
@@ -221,11 +223,11 @@ const questions = async (page, width) => {
   assert.equal(lines, 2)
 }
 
-// Width, height, the navigation's width, the docked orchestrator's.
-// 669 x 951 is iPhone Duo open (test/layout.test.mjs), with the tabs at the foot under both.
-const SIZES = [[390, 844, 0, null], [669, 951, 0, 300], [744, 1133, 72, 340], [1024, 1366, 72, 360], [1280, 800, 232, 456]]
+// Width, height, the navigation's width, the docked orchestrator's, and the list's where there are two columns (ov-2216),
+// whose own checks are scripts/duo-shots.mjs's. 669 x 951 is iPhone Duo open (test/layout.test.mjs), with the tabs at the foot under both.
+const SIZES = [[390, 844, 0, null], [669, 951, 0, null, 300], [744, 1133, 72, null, 320], [1024, 1366, 72, 360], [1280, 800, 232, 456]]
 const sizes = async colorScheme => {
-  for (const [width, height, side, dock] of SIZES) {
+  for (const [width, height, side, dock, list] of SIZES) {
     await test(`${width} x ${height}, ${colorScheme}`, async () => {
       const { context, page, errors } = await open(width, height, colorScheme)
       const nav = await boxOf(page.getByTestId('nav-Needs'))
@@ -239,7 +241,20 @@ const sizes = async colorScheme => {
       assert.deepEqual(icons, icons.map(() => width < 1280 ? 24 : look === 'android' ? 17 : 18), 'the tabs\' icons')
       const now = await frame(page)
       assert.equal(now.sideways, false)
-      if (dock === null) {
+      if (list) {
+        assert.deepEqual([now.page, now.pane], [{ left: side, width: width - side }, { left: side + list, width: width - side - list }])
+        assert.equal(await page.getByTestId('nav-orchestrator').count(), 0)
+        assert.equal(await cut(page), false, "the navigation's words are cut off")
+        assert.deepEqual(await heads(page), { middle: 32, level: true }, "the list's title and the orchestrator's are level")
+        await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
+        await page.getByTestId('nav-Board').tap()
+        await page.waitForTimeout(400)
+        await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
+        await page.getByText('Native app: the session key in the Keystore').first().tap()
+        await page.getByTestId('ticket-tab-activity').waitFor()
+        assert.equal((await frame(page)).pane, null, 'the ticket is where the pane was')
+        assert.ok(await page.getByTestId('board-list').isVisible(), 'and the Board beside it')
+      } else if (dock === null) {
         assert.deepEqual(now, { page: { left: 0, width }, pane: null, sideways: false })
         assert.ok(nav.y > height - 80, `the tabs are at the foot: ${JSON.stringify(nav)}`)
         await questions(page, width)
@@ -295,15 +310,15 @@ const ticketPages = async colorScheme => {
       const { context, page, errors } = await open(width, height, colorScheme, 'ticket/t-1951')
       const tab = async name => { await page.getByTestId(`ticket-tab-${name}`).tap(); await page.waitForTimeout(400) }
       const shot = name => page.screenshot({ path: join(out, `native-${width}-ticket-${name}-${colorScheme}.png`) })
-      const ticket = page.getByTestId('g-page')
-      /// Nothing of the page reaches past it: no sideways scroll, and each element inside the page's box (what a list clips aside).
+      const ticket = await ticketBox(page)
+      /// Nothing of the page reaches past it: no sideways scroll, and each element inside the page's box (what a list clips, and a diff's long line, aside: ov-2194).
       const whole = async () => {
         const now = await frame(page)
         assert.equal(now.sideways, false)
         assert.equal(now.pane?.width ?? null, dock)
         const past = await page.evaluate(() => {
           const box = document.querySelector('[data-testid="g-page"]').getBoundingClientRect()
-          return [...document.querySelectorAll('[data-testid="g-page"] *')].filter(n => { const r = n.getBoundingClientRect(); return r.width && r.right > box.right + 1 && !n.closest('.xterm') }).map(n => n.outerHTML.slice(0, 120))
+          return [...document.querySelectorAll('[data-testid="g-page"] *')].filter(n => { const r = n.getBoundingClientRect(); return r.width && r.right > box.right + 1 && !n.closest('.xterm, .review-line') }).map(n => n.outerHTML.slice(0, 120))
         })
         assert.deepEqual(past, [])
       }
@@ -423,7 +438,7 @@ const longBranch = async colorScheme => {
       const branch = page.getByTestId('g-page').getByText(`ov-1951${name}`, { exact: true })
       await branch.waitFor()
       const margin = marginAt(width, 844)
-      const [box, around] = [await boxOf(branch), await boxOf(page.getByTestId('g-page'))]
+      const [box, around] = [await boxOf(branch), await boxOf(await ticketBox(page))]
       assert.ok(box.x === around.x + margin && box.x + box.width <= around.x + around.width - margin, `inside the page: ${JSON.stringify({ box, around })}`)
       const { clipped, lines } = await branch.evaluate(n => ({ clipped: n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight, lines: n.clientHeight / parseFloat(getComputedStyle(n).lineHeight) }))
       assert.equal(clipped, false)
@@ -446,7 +461,7 @@ const notStopped = async colorScheme => {
           await route.fulfill({ response, body: (await response.text()).replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(window.__fails&&/^(stop|say)$/.test(${write}.action))throw new Error(window.__fails);`) })
         })
       })
-      const ticket = page.getByTestId('g-page')
+      const ticket = await ticketBox(page)
       const stop = ticket.getByRole('button', { name: 'Stop', exact: true })
       const unsent = 'Not sent. The words are still in the box.'
       await page.evaluate(() => { window.__fails = 'unreachable' })
@@ -553,7 +568,8 @@ const onItsSide = () => test('a phone on its side has the rail, with the orchest
 })
 
 const turning = () => test('turning the window keeps the conversation, what is typed and the line being read', async () => {
-  const { context, page, errors } = await open(744, 1133)
+  // Beside the Board, where each width has the questions whole: from 1000 the pane has them as lines beside Needs you.
+  const { context, page, errors } = await open(744, 1133, 'light', 'board')
   await pane(page).fill('half a thought')
   /// The pane's list, and the text at its top edge.
   const read = () => page.evaluate(() => {
@@ -619,26 +635,28 @@ const duo = () => test('iPhone Duo: nothing is under the system\'s column, and f
     return words && r.width > 1 && r.height > 1 && (r.left < from - 1 || r.right > to + 1 || (n.matches('textarea') && r.bottom > foot)) ? [`${n.textContent.slice(0, 30)} ${Math.round(r.left)}-${Math.round(r.right)}`] : []
   }), [left, width - right, height - 21])
   await page.getByTestId('nav-Board').tap()
+  await pane(page).fill('half a thought')
   await page.getByText('Native app: the session key in the Keystore').first().tap()
   await page.getByTestId('ticket-box').fill('to the ticket')
-  await pane(page).fill('half a thought')
   await page.evaluate(() => { window.__pane = document.querySelector('[data-testid="pane-box"]') })
-  // Open on its side and upright, the column on each side; folded both ways; half of the open display.
-  for (const [name, width, height, left, right, dock] of [
-    ['open-side', 951, 669, 0, 84, 340], ['open', 669, 951, 0, 84, 280], ['open-left', 669, 951, 84, 0, 280], ['open-even', 669, 951, 0, 0, 300],
-    ['folded', 466, 678, 0, 84, null], ['folded-side', 678, 466, 0, 84, null], ['half', 475, 669, 84, 0, null], ['open-side-again', 951, 669, 84, 0, 340],
+  // Open on its side and upright, the column on each side; folded both ways; half of the open display. The last is the list's width beside the ticket.
+  for (const [name, width, height, left, right, list] of [
+    ['open-side', 951, 669, 0, 84, 320], ['open', 669, 951, 0, 84, 280], ['open-left', 669, 951, 84, 0, 280], ['open-even', 669, 951, 0, 0, 300],
+    ['folded', 466, 678, 0, 84, null], ['folded-side', 678, 466, 0, 84, null], ['half', 475, 669, 84, 0, null], ['open-side-again', 951, 669, 84, 0, 320],
   ]) {
     await fold(width, height, left, right)
     const now = await frame(page)
     assert.equal(now.sideways, false, name)
-    assert.equal(now.pane && now.pane.width - Math.max(0, right - left), dock, name)
+    assert.equal(now.pane, null, name)
+    const shown = page.getByTestId('column-open').filter({ visible: true })
+    assert.equal(await shown.count() ? (await boxOf(page.getByTestId('column-list').filter({ visible: true }))).width : null, list, name)
     assert.deepEqual(await under(width, height, left, right), [], `${name}: under the system's column`)
     assert.equal(await page.getByTestId('ticket-box').inputValue(), 'to the ticket', name)
     assert.equal(await pane(page).inputValue(), 'half a thought', name)
     assert.equal(await page.evaluate(() => window.__pane === document.querySelector('[data-testid="pane-box"]')), true, `${name}: the conversation was made again`)
     await page.screenshot({ path: join(out, `native-duo-${name}-light.png`) })
   }
-  // Folded, the orchestrator is one tap away; opened, it is beside the ticket again, and folded once more it is back.
+  // Folded, the orchestrator is one tap away; opened, the ticket is beside its list again, and folded once more it is back.
   for (const [name, width, height, left, right] of [['folded', 466, 678, 0, 84], ['folded-side', 678, 466, 0, 84], ['half', 475, 669, 84, 0]]) {
     await fold(width, height, left, right)
     await page.getByTestId('nav-orchestrator').tap()
@@ -647,7 +665,7 @@ const duo = () => test('iPhone Duo: nothing is under the system\'s column, and f
     assert.deepEqual(await under(width, height, left, right), [], `${name}, the orchestrator: under the system's column`)
     await page.screenshot({ path: join(out, `native-duo-${name}-orchestrator-light.png`) })
     await fold(951, 669, 0, 84)
-    assert.ok(await page.getByTestId('ticket-box').isVisible() && await pane(page).isVisible(), `${name}: opened, both show`)
+    assert.ok(await page.getByTestId('ticket-box').isVisible() && await page.getByTestId('board-list').isVisible(), `${name}: opened, both show`)
     await fold(width, height, left, right)
     assert.ok(await pane(page).isVisible(), `${name}: folded again, the orchestrator is back`)
     assert.equal(await pane(page).inputValue(), 'half a thought', name)

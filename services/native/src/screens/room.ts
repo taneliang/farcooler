@@ -6,9 +6,10 @@ import { useMemo } from 'react'
 import { Platform, useWindowDimensions } from 'react-native'
 import { useSafeAreaFrame, useSafeAreaInsets, type EdgeInsets } from 'react-native-safe-area-context'
 
-import { appLayoutOf, type Layout } from '@farcooler/glacier-core/select/layout'
+import { appLayoutOf, type Fold, type Layout } from '@farcooler/glacier-core/select/layout'
+import { useFold } from './fold'
 
-export interface Room { width: number; height: number; insets: EdgeInsets; layout: Layout }
+export interface Room { width: number; height: number; insets: EdgeInsets; layout: Layout; fold: Fold | null }
 
 /// On iOS the size is the app's own root view's, which comes with its edges in one event: React Native's window size
 /// comes apart from them, and not at all while the app isn't active. On Android a keyboard can shrink that view, and
@@ -17,8 +18,9 @@ export function useRoom(): Room {
   const win = useWindowDimensions()
   const root = useSafeAreaFrame()
   const insets = useSafeAreaInsets()
+  const fold = useFold()
   const { width, height } = Platform.OS === 'ios' ? root : win
-  return useMemo(() => ({ width, height, insets, layout: appLayoutOf(width, height, insets) }), [width, height, insets])
+  return useMemo(() => ({ width, height, insets, layout: appLayoutOf(width, height, insets), fold }), [width, height, insets, fold])
 }
 
 /// The space round a dialog: `least`, or the system's edge where that is more, each side by itself.

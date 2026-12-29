@@ -13,14 +13,14 @@
 /// bars at the side, where a button of words alone can't go. iOS draws it as
 /// its own bar item; elsewhere the title is its name to a screen reader.
 
-import { HeaderHeightContext } from '@react-navigation/elements'
+import { HeaderBackButton, HeaderHeightContext } from '@react-navigation/elements'
 import type { NativeStackHeaderItem, NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { createContext, useContext, type ReactNode } from 'react'
-import { Platform, StyleSheet } from 'react-native'
+import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { Icon } from '../icons/Icon'
-import { ICONS, type IconName } from '../shared/icons'
+import { ICONS, TAB_ICONS, type IconName, type TabName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
 import { Menu, type Choice, type MenuProps } from './menu'
 
@@ -77,6 +77,39 @@ export function Clear({ of, children }: { of: boolean; children: ReactNode }): R
   return <ClearOfHeader.Provider value={of}>{children}</ClearOfHeader.Provider>
 }
 
+interface HeaderPress { of: TabName; title: string; id: string; onPress(): void }
+
+/// A button at the header's start: the header's own on iOS, whose items the system draws and moves to iPhone Duo's side.
+export const headerButton = (button: HeaderPress): NativeStackNavigationOptions => ({
+  headerLeft: () => <HeaderButton {...button} />,
+  unstable_headerLeftItems: () => [{
+    type: 'button', label: button.title, accessibilityLabel: button.title, identifier: button.id, icon: { type: 'sfSymbol', name: ICONS[TAB_ICONS[button.of]].ios }, onPress: button.onPress,
+  }],
+})
+
+export function HeaderButton({ of, title, id, onPress }: HeaderPress): ReactNode {
+  const t = useTheme()
+  return (
+    <Pressable testID={id} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} android_ripple={t.ripple ? { color: t.ripple, borderless: true } : undefined}
+      style={({ pressed }) => [styles.button, { width: t.touch, height: t.touch, borderRadius: t.touch / 2 }, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>
+      <Icon of={TAB_ICONS[of]} like={{ fontSize: 20, color: t.text }} maxFontSizeMultiplier={1.3} />
+    </Pressable>
+  )
+}
+
+/// What every page beside a list has at its header's start (ov-2216): the way to the orchestrator, one tap from anywhere.
+/// A page over another keeps the system's Back.
+export function toOrchestrator(title: string, press: () => void, back: (() => void) | null): NativeStackNavigationOptions {
+  const button = { of: 'orchestrator', title, id: 'to-orchestrator', onPress: press } as const
+  return {
+    ...headerButton(button), headerBackVisible: back !== null,
+    // Only the web export's header leaves Back out for a button.
+    ...(Platform.OS === 'web' && back && { headerLeft: ({ tintColor }: { tintColor?: string }) => <View style={styles.both}><HeaderBackButton tintColor={tintColor} displayMode="minimal" onPress={back} /><HeaderButton {...button} /></View> }),
+    // What is chosen takes the last one's place, and moves no page. Over it, a page comes as on a phone.
+    ...(back === null && { animation: 'none' }),
+  }
+}
+
 interface HeaderMenu extends Pick<MenuProps, 'entries' | 'onSelect'> { of: IconName; title: string; id: string }
 
 /// A header button that opens a menu: the header's own on iOS, whose items the system draws. Android's header has none, so
@@ -116,4 +149,4 @@ const TOP = { top: true }
 const BETWEEN = { top: true, bottom: true }
 const SIDES = { left: true, right: true }
 const NONE = { top: false }
-const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0 }, button: { alignItems: 'center', justifyContent: 'center' } })
+const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0 }, button: { alignItems: 'center', justifyContent: 'center' }, both: { flexDirection: 'row' } })

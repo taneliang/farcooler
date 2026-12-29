@@ -25,10 +25,10 @@ export function useNavigatorTheme() {
 
 export function useFrame() {
   const [headHeight, setHeadHeight] = useState(0)
-  // From 744 px, and on iPhone Duo's inner display, the pane is docked beside the page; elsewhere it is full screen while `open`.
-  const { width, height, insets, layout } = useRoom()
+  // Docked, the pane is beside the page, or in the second of the two columns; elsewhere it is full screen while `open`.
+  const { width, height, insets, layout, fold } = useRoom()
   const edges = useMemo(() => (IOS ? systemEdgesOf : edgesOf)(layout, insets), [layout, insets])
-  return { width, height, layout, dock: layout.dock, edges, headHeight, setHeadHeight }
+  return { width, height, insets, layout, dock: layout.dock, edges, fold, headHeight, setHeadHeight }
 }
 
 /// Says how tall the page's header is, the safe area's top included: the platform's own, so the pane's head can match it.

@@ -108,10 +108,13 @@ export interface BoardProps {
   said?: string
   /// The page is a phone's width: rows without the id, 48 px on the web.
   narrow?: boolean
+  /// The ticket open beside the list, whose row says so (the app's two columns, ov-2216).
+  chosen?: string | null
   /// What the app has over the tabs: the workspace's name.
   above?: ReactNode
 }
 
+const CHOSEN = { selected: true }
 const isHead = (line: string): boolean => line.startsWith('head:')
 
 export function Board(props: BoardProps): ReactNode {
@@ -142,9 +145,9 @@ export function Board(props: BoardProps): ReactNode {
       const line = lines[i]
       // A head's count, so that a count changing draws its head and no ticket.
       const count = isHead(line) ? counts[line.slice('head:'.length)] ?? 0 : undefined
-      return <BoardRow line={line} active={isActive} count={count} narrow={narrow} large={heights.large} age={props.age} onOpen={props.onOpen} kit={kit} s={s} />
+      return <BoardRow line={line} chosen={!!props.chosen && line === `ticket:${props.chosen}`} active={isActive} count={count} narrow={narrow} large={heights.large} age={props.age} onOpen={props.onOpen} kit={kit} s={s} />
     },
-    [lines, counts, narrow, heights.large, props.age, props.onOpen, kit, s],
+    [lines, counts, narrow, heights.large, props.age, props.onOpen, props.chosen, kit, s],
   )
   // Where the tab's next page starts, once its first has arrived.
   const next = useSelector(state => (paged && state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
@@ -234,7 +237,7 @@ function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emp
 /// drawn 34 times for a first paint, so each component and hook in it counts
 /// (ov-1834).
 const BoardRow = memo(function BoardRow(props: {
-  line: BoardLine; active: boolean; count?: number; narrow: boolean; large: boolean; age(ms: number): string; onOpen(ticket: string): void; kit: BoardKit; s: Styles
+  line: BoardLine; active: boolean; chosen: boolean; count?: number; narrow: boolean; large: boolean; age(ms: number): string; onOpen(ticket: string): void; kit: BoardKit; s: Styles
 }): ReactNode {
   const { line, s, kit } = props
   const head = isHead(line)
@@ -260,8 +263,8 @@ const BoardRow = memo(function BoardRow(props: {
     }, glyph, say(undefined, { className: 'ui-row-id' }, ticket.key), title, age)
   }
   return (
-    <Pressable onPress={open} android_ripple={s.ripple} accessibilityRole="button" accessibilityHint={ticket.detail}
-      style={({ pressed }: { pressed: boolean }) => [s.line, ticket.pending && s.pending, pressed && s.pressed]}>
+    <Pressable onPress={open} android_ripple={s.ripple} accessibilityRole="button" accessibilityHint={ticket.detail} accessibilityState={props.chosen ? CHOSEN : undefined}
+      style={({ pressed }: { pressed: boolean }) => [s.line, ticket.pending && s.pending, props.chosen && s.chosen, pressed && s.pressed]}>
       {glyph}
       {!props.narrow && say(s.id, undefined, ticket.key)}
       {props.large ? box(s.words, undefined, title, age) : title}
@@ -294,6 +297,7 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   line: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
   pending: { opacity: 0.6 },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
+  chosen: { backgroundColor: t.bgSelected },
   noGlyph: { width: 10 },
   id: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   title: { ...t.type.body, flex: 1, color: t.text },

@@ -6,7 +6,8 @@
 /// - The navigation is at the side, or at the foot on a phone.
 /// - From 744 px the orchestrator is docked beside the page on every screen.
 ///   Under it, it has the whole panel while it is asked for. The app docks it
-///   on iPhone Duo's inner display upright too (ov-2098).
+///   on iPhone Duo's inner display upright too (ov-2098). With two columns in
+///   the page (ov-2216) it is laid over the second, `over`, while nothing is open there.
 /// - Turning the window changes only the boxes' styles. The page and the
 ///   conversation keep their places in the tree, so neither is made again:
 ///   what is typed, opened and scrolled to stays. The conversation is made
@@ -87,6 +88,8 @@ export function Frame(props: FrameProps): ReactNode {
   const whole = mode === 'takeover'
   const docked = mode === 'docked'
   const first = docked && edges?.paneFirst
+  // Laid over a part of the page: on its own tab, or in the second of the app's two columns.
+  const laid = !!over && (whole || (docked && layout.list !== undefined))
   const line = first ? { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border } : { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }
   const box = (style: object, web: Web): object => WEB ? { ...look(undefined, web), style: [{ $$css: true, c: web.c }, style] } : { style, testID: web.c?.split(' ')[0] }
   return (
@@ -104,7 +107,7 @@ export function Frame(props: FrameProps): ReactNode {
           </View>
         )}
         {props.pane && made.current && mode !== 'collapsed' && (
-          <View {...box(mode === 'hidden' ? boxes.gone : whole && over ? { ...boxes.column, position: 'absolute', top: 0, left: over.left, width: over.width, height: over.top + over.height } : whole ? { ...boxes.column, ...boxes.fill }
+          <View {...box(mode === 'hidden' ? boxes.gone : laid ? { ...boxes.column, position: 'absolute', top: 0, left: over.left, width: over.width, height: over.top + over.height } : whole ? { ...boxes.column, ...boxes.fill }
             : { ...boxes.column, ...(docked ? { width: (layout.dock ?? 0) + (edges?.pane.grow ?? 0), flexShrink: 0 } : {}), ...(WEB ? {} : line) },
           { c: 'g-pane', role: 'complementary', 'aria-label': words.pane, data: { mode, region: 'pane', sheet: mode === 'overlay' ? 'true' : undefined } })}
           // Always a view of its own: React Native leaves one out of the system's tree when it can, which `display: none`

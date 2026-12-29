@@ -45,7 +45,7 @@ const IOS = Platform.OS === 'ios'
 /// An iPhone's bar stays a bar on Duo's open display too: the orchestrator needs the sidebar's width.
 const MODE = IOS && (Platform as { isPad?: boolean }).isPad ? 'tabSidebar' : 'tabBar'
 
-export function AppTabs({ words, docked, ours, pages, pageLayout, onRoom, onPress }: {
+export function AppTabs({ words, docked, ours, pages, pageLayout, columns, onRoom, onFree, onPress }: {
   words: TabWords
   docked: boolean
   /// The navigation is ours (nav.tsx): Android's bar is hidden.
@@ -54,6 +54,9 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, onRoom, onPres
   /// What is round each page (App.tsx).
   pageLayout: ComponentProps<typeof Stack.Navigator>['screenLayout']
   onRoom(room: LayoutRectangle): void
+  /// Each tab has two columns, and says what room there is for them.
+  columns: boolean
+  onFree(room: LayoutRectangle): void
   /// A press on the system's bar.
   onPress(): void
 }): ReactNode {
@@ -65,9 +68,11 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, onRoom, onPres
     <Conversation.Navigator screenOptions={{ ...HEADER, title: words.orchestrator }}>
       <Conversation.Screen name="Conversation">{() => <Room bar={!ours} onRoom={onRoom} />}</Conversation.Screen>
     </Conversation.Navigator>
-  ) : (
+  ) : <>
     <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
-  )
+    {/* Last, so that iOS still finds the page's own list first, for the title and the bar that shrink over it. */}
+    {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><Free onFree={onFree} /></View>}
+  </>
   return (
     // The app opens on Needs you (ov-2117), and Android's Back ends there.
     <Tab.Navigator initialRouteName="NeedsTab" backBehavior="initialRoute" screenListeners={{ tabPress: onPress }} screenOptions={{
@@ -95,6 +100,11 @@ function Room({ bar, onRoom }: { bar: boolean; onRoom(room: LayoutRectangle): vo
   const said = ({ nativeEvent: { layout } }: { nativeEvent: { layout: LayoutRectangle } }): void => onRoom({ ...layout, y: layout.y + above })
   // Asked again when the header's height comes: it moves the page and not its box.
   return IOS || bar ? <SafeAreaView key={above} edges={IOS ? ALL : FOOT} style={styles.fill} onLayout={said} /> : <View key={above} style={styles.fill} onLayout={said} />
+}
+/// The same of a tab with two columns. Nothing is over it but the bars: each column has a header of its own.
+function Free({ onFree }: { onFree(room: LayoutRectangle): void }): ReactNode {
+  const said = ({ nativeEvent: { layout } }: { nativeEvent: { layout: LayoutRectangle } }): void => onFree(layout)
+  return IOS ? <SafeAreaView edges={ALL} style={styles.fill} onLayout={said} /> : <View style={styles.fill} onLayout={said} />
 }
 const ALL = { top: true, right: true, bottom: true, left: true }
 const FOOT = { bottom: true }

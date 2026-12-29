@@ -12,7 +12,7 @@ The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
 ## The frame (ov-2025)
 
 `src/shared/Frame.tsx` is the one frame of the app and the web client: the
-navigation, the page, and the orchestrator docked beside it from 744 px. The
+navigation, the page, and the orchestrator docked beside it in a wide window. The
 widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
 `src/screens/AppNav.tsx` and the pane's head in `src/wiring/pane.tsx`.
 
@@ -37,8 +37,15 @@ iOS 27.1 SDK, which `scripts/ios-sdk.sh` checks and GitHub's `xcode-27` image
 has. Sizes come from the window (`src/screens/room.ts`), never the screen. The
 system can keep a column at one side alone: it is taken off the width first, and
 each box leaves only its own side's inset (`appLayoutOf`, `edgesOf`). On iOS the
-system's bars are in that column, and the docked pane is at the other side
+system's bars are in that column, and a docked pane is at the other side
 (`systemEdgesOf`).
+
+From 620 to 999 wide the app has two columns (ov-2216;
+[the report](../../reports/ov-2216/README.md)): a tab's list, and beside it what was
+opened from it, or the orchestrator. Each tab is still one stack, which
+`src/wiring/columns.tsx` draws as two of the system's. Open a page from a list with
+`FromList`'s `open`, not `navigate`, so it takes the place of what is there. The
+columns part at the fold, which iOS says (`src/screens/fold.tsx`), by `columnsOf`.
 
 The look is each system's own (ov-2089; [the report](../../reports/ov-2089/README.md)).
 `src/shared/theme.ios.ts` names UIKit's colors and `theme.android.ts` Material's
@@ -54,6 +61,7 @@ Changes is a web page, so it takes the phone's text size from `changes-text.css`
     npx expo export --platform web --output-dir DIR
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
+    node scripts/duo-shots.mjs DIR --out SHOTS     iPhone Duo's two columns, the fold, and folding with something open
     node scripts/every-screen.mjs DIR --out SHOTS --text largest    every screen at the largest text, light and dark: nothing cut or past the side
     npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
     scripts/ios-shell-shots.sh build TESTS                               on Simulators (a Mac): first its UI test, scripts/ios-frame

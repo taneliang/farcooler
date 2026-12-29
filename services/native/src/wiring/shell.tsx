@@ -4,13 +4,18 @@
 /// Either way it is the one pane, in one place in the tree, so neither a tab nor
 /// a turn makes it again: its words, the line being read and what is typed
 /// stay, with nothing to restore.
+///
+/// With two columns (ov-2216, columns.tsx) the tabs have the whole window, and the pane is laid over the second column
+/// while nothing is open there.
 
 import { NavigationContainer, type LinkingOptions, type Theme as Colors } from '@react-navigation/native'
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Platform, type LayoutRectangle } from 'react-native'
 
+import { columnsOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
 import { Clear } from '../screens/header'
 import { Frame } from '../shared/Frame'
+import { ColumnsHere } from './columns'
 import type { useFrame } from './frame'
 import { navOf } from './nav'
 import { Pane } from './pane'
@@ -38,26 +43,40 @@ export function Shell({ frame, place, words, colors, linking, pages, pageLayout,
   /// A press on the bar, the system's or ours.
   onLeave(): void
 }): ReactNode {
-  const { layout, dock, edges, headHeight } = frame
+  const { layout, dock, edges, headHeight, width, height, insets, fold } = frame
   const [room, setRoom] = useState<LayoutRectangle | null>(null)
-  const onRoom = useCallback((now: LayoutRectangle) => setRoom(was => was && was.x === now.x && was.y === now.y && was.width === now.width && was.height === now.height ? was : now), [])
+  const onRoom = useCallback((now: LayoutRectangle) => setRoom(was => was && same(was, now) ? was : now), [])
   const docked = dock !== null
+  /// What the bars leave of a tab for two columns, as it last said, and the window it said it of: until a turned one has, it is reckoned.
+  const [free, setFree] = useState<{ of: string; room: LayoutRectangle } | null>(null)
+  const size = `${width} ${height}`
+  const onFree = useCallback((now: LayoutRectangle) => setFree(was => was?.of === size && same(was.room, now) ? was : { of: size, room: now }), [size])
+  // Our own navigation is beside the tabs, or under them, and the frame has left the system's edges: iOS's are in the tab.
+  const side = Platform.OS === 'ios' || layout.nav === 'tabs' ? 0 : NAV_WIDTH[layout.nav] + insets.left
+  const inside = useMemo((): LayoutRectangle => free?.of === size ? free.room
+    : Platform.OS === 'ios' ? { x: insets.left, y: insets.top, width: width - insets.left - insets.right, height: height - insets.top - insets.bottom }
+      : { x: 0, y: 0, width: width - side - edges.page.left - edges.page.right, height }, [free, size, insets, width, height, side, edges])
+  const start = side + edges.page.left
+  const columns = useMemo(() => layout.list === undefined ? null : columnsOf(layout.list, { left: start + inside.x, width: inside.width, height: inside.y + inside.height }, fold), [layout, start, inside, fold])
+  const here = useMemo(() => columns && { columns, left: inside.x, orchestrator: words.orchestrator }, [columns, inside, words.orchestrator])
+  const second = columns && (columns.stack ? { left: edges.page.left + inside.x, top: 0, width: inside.width, height: columns.stack.top }
+    : { left: edges.page.left + inside.x + columns.list + columns.gap, top: 0, width: inside.width - columns.list - columns.gap, height: inside.y + inside.height })
   // Android's own bar can't lose the orchestrator's tab while that is docked, on an open foldable with its tabs at the foot either.
   const ours = SYSTEM_BAR && Platform.OS !== 'ios' && (docked || layout.nav !== 'tabs')
-  const over = SYSTEM_BAR ? room && { left: room.x + edges.page.left, top: room.y, width: room.width, height: room.height } : undefined
-  const mode = docked ? 'docked' : place.whole && over !== null ? 'takeover' : 'hidden'
+  const over = second ? second : SYSTEM_BAR ? room && { left: room.x + edges.page.left, top: room.y, width: room.width, height: room.height } : undefined
+  const mode = docked ? columns && place.opened ? 'hidden' : 'docked' : place.whole && over !== null ? 'takeover' : 'hidden'
   return (
     <Frame layout={layout} edges={edges} mode={mode} over={over} words={words}
       nav={SYSTEM_BAR && !ours ? null : navOf({ loaded: { words }, frame, place }, onLeave)}
       page={
         <NavigationContainer ref={place.nav} linking={linking} theme={colors} onReady={() => { place.onReady(); onReady?.() }} onStateChange={place.moved}>
-          <AppTabs words={words} docked={docked} ours={ours} pages={pages} pageLayout={pageLayout} onRoom={onRoom} onPress={onLeave} />
+          <ColumnsHere.Provider value={here}><AppTabs words={words} docked={docked} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} onRoom={onRoom} onFree={onFree} onPress={onLeave} /></ColumnsHere.Provider>
         </NavigationContainer>
       }
       pane={
         // In the room the bars leave, the system's own header has the title, over this.
-        <Pane title={docked || !SYSTEM_BAR ? words.orchestrator : null} top={docked || !over ? 0 : over.top} headHeight={headHeight}
-          foot={docked ? layout.nav === 'tabs' && Platform.OS !== 'ios' : !!over || layout.nav === 'tabs'} left={docked || !over ? edges.pane.left : 0} right={docked || !over ? edges.pane.right : 0} space={space}>
+        <Pane title={docked || !SYSTEM_BAR ? words.orchestrator : null} top={docked || !over ? 0 : over.top} headTop={columns && Platform.OS === 'ios' ? inside.y : insets.top} headHeight={headHeight}
+          foot={columns ? true : docked ? layout.nav === 'tabs' && Platform.OS !== 'ios' : !!over || layout.nav === 'tabs'} left={columns ? 0 : docked || !over ? edges.pane.left : 0} right={columns ? 0 : docked || !over ? edges.pane.right : 0} space={space}>
           {/* Below the header, wherever it is: nothing in it is to leave the header's height again. */}
           <Clear of>{children}</Clear>
         </Pane>
@@ -65,3 +84,5 @@ export function Shell({ frame, place, words, colors, linking, pages, pageLayout,
       after={after?.(room)} />
   )
 }
+
+const same = (a: LayoutRectangle, b: LayoutRectangle): boolean => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height

@@ -1,0 +1,211 @@
+#!/usr/bin/env node
+// iPhone Duo's two columns (ov-2216), in the app's web export on the stand-in runner, in headless Chromium: Needs you,
+// the Board and Landings with nothing opened and with something, at the display's sizes, light and dark.
+//
+// It fails where a control or a line of words lies on the fold, or under the system's column, where the list or what was
+// opened isn't on show, where one tap doesn't lead back to the orchestrator, and where folding or opening the display
+// loses what was opened, the place in the list, or what is typed.
+//
+//   npx expo export --platform web --output-dir DIR
+//   node scripts/duo-shots.mjs DIR --out SHOTS [--look android] [--before]
+//
+// `--before` only takes the pictures, of an export with no columns. The sizes are Apple's; the fold's region is made up
+// here (src/screens/fold.web.tsx), as wide as one with its margins might be: a browser has none, and the app asks UIKit.
+
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { extname, join, resolve } from 'node:path'
+
+// The web client's own browser: this package has none.
+const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright-core')
+const said = (name, or) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or
+const dir = resolve(process.argv[2]), out = resolve(said('--out')), look = said('--look', 'ios'), before = process.argv.includes('--before')
+mkdirSync(out, { recursive: true })
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf' }
+const server = createServer((req, res) => {
+  let path = join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname))
+  if (!path.startsWith(dir) || !extname(path) || !existsSync(path)) path = join(dir, 'index.html')
+  res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' }).end(readFileSync(path))
+}).listen(0, '127.0.0.1')
+await new Promise(done => server.once('listening', done))
+const origin = `http://127.0.0.1:${server.address().port}`
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+const failures = []
+
+/// The system's column is 84 wide, on either side; the home indicator is at the foot.
+const upright = { width: 669, height: 951, insets: { top: 24, bottom: 21 }, fold: { x: 0, y: 465, width: 669, height: 20, active: false } }
+const side = { width: 951, height: 669, insets: { right: 84, bottom: 21 }, fold: { x: 465, y: 0, width: 20, height: 669, active: false } }
+const SIZES = {
+  upright, side,
+  'upright-half-folded': { ...upright, fold: { ...upright.fold, active: true } },
+  'side-half-folded': { ...side, fold: { ...side.fold, active: true } },
+  folded: { width: 466, height: 678, insets: { left: 84, bottom: 21 } },
+  split: { width: 469, height: 669, insets: { left: 84, bottom: 21 } },
+  tablet: { width: 744, height: 1133, insets: { top: 24, bottom: 20 } },
+}
+const two = name => name !== 'folded' && name !== 'split'
+
+async function size(cdp, page, name) {
+  const { width, height, insets, fold } = SIZES[name]
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0, ...insets } })
+  await page.evaluate(fold => { if (fold) localStorage.setItem('fc.fold', fold); else localStorage.removeItem('fc.fold') }, fold ? JSON.stringify(fold) : null)
+  await page.setViewportSize({ width, height: height - 1 })
+  await page.setViewportSize({ width, height })
+  await page.waitForTimeout(400)
+}
+async function open(name, colorScheme, at) {
+  const { width, height } = SIZES[name]
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 1.5 })
+  context.setDefaultTimeout(8000)
+  const page = await context.newPage(), cdp = await context.newCDPSession(page), errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(look => localStorage.setItem('fc.look', look), look)
+  await page.goto(`${origin}/${at}`)
+  await page.getByTestId('nav-Needs').waitFor({ timeout: 60_000 })
+  await size(cdp, page, name)
+  return { context, page, cdp, errors }
+}
+async function test(name, run) {
+  try { await run(); console.log(`ok   ${name}`) } catch (error) {
+    failures.push(name)
+    console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 6).join(' ')}`)
+  }
+}
+
+/// Every control and line of words on show that lies in a box: [words, left, top, width, height].
+const lyingIn = (page, box) => page.evaluate(box => {
+  const found = []
+  const seen = node => { for (let n = node; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.visibility === 'hidden' || s.display === 'none' || s.opacity === '0') return false } return true }
+  const clip = (node, r) => {
+    let { left, top, right, bottom } = r
+    for (let n = node.parentElement; n; n = n.parentElement) if (getComputedStyle(n).overflow !== 'visible') { const c = n.getBoundingClientRect(); left = Math.max(left, c.left); top = Math.max(top, c.top); right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom) }
+    return { left, top, right, bottom }
+  }
+  const look = (node, rects, what) => {
+    for (const rect of rects) {
+      const { left, top, right, bottom } = clip(node, rect)
+      if (right - left < 1 || bottom - top < 1 || left >= box.x + box.width - 1 || right <= box.x + 1 || top >= box.y + box.height - 1 || bottom <= box.y + 1) continue
+      // What is behind another page is on no one's screen.
+      const x = Math.min(innerWidth - 1, (Math.max(left, box.x) + Math.min(right, box.x + box.width)) / 2), y = Math.min(innerHeight - 1, (Math.max(top, box.y) + Math.min(bottom, box.y + box.height)) / 2)
+      const hit = document.elementFromPoint(x, y)
+      if (seen(node) && hit && (node.contains(hit) || hit.contains(node))) found.push([what.slice(0, 40), ...[left, top, right - left, bottom - top].map(Math.round)])
+    }
+  }
+  const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (words.nextNode()) {
+    const text = words.currentNode
+    if (!text.textContent.trim()) continue
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    look(text.parentElement, range.getClientRects(), text.textContent)
+  }
+  for (const node of document.querySelectorAll('[role="button"], [role="tab"], button, input, textarea')) look(node, [node.getBoundingClientRect()], node.getAttribute('aria-label') ?? node.textContent)
+  return found
+}, box)
+const clear = async (page, name) => {
+  const { width, height, insets, fold } = SIZES[name]
+  if (fold && (fold.active || fold.height > fold.width)) assert.deepEqual(await lyingIn(page, fold), [], 'on the fold')
+  for (const [side, x] of [['left', 0], ['right', width - (insets.right ?? 0)]]) if (insets[side]) assert.deepEqual(await lyingIn(page, { x, y: 0, width: insets[side], height }), [], 'under the system\'s column')
+}
+const box = async locator => { const b = await locator.boundingBox(); return b && Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v)])) }
+const pane = page => page.getByTestId('pane-box').isVisible()
+const inOpen = page => page.getByTestId('column-open').filter({ visible: true })
+
+/// What each tab opens, the row that does, and words that say it is open.
+const TABS = {
+  needs: { tab: 'nav-Needs', row: page => page.getByTestId('g-page').getByRole('button', { name: /^Keep the old Plan screen/ }).first(), shows: page => page.getByTestId('need-page') },
+  board: { tab: 'nav-Board', row: page => page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first(), shows: page => page.getByTestId('ticket-tab-activity') },
+  landings: { tab: 'nav-Landings', row: page => page.getByTestId('landings-list').getByRole('button', { name: /^Failed · ov-1958/ }).first(), shows: page => page.getByTestId('landing-page') },
+}
+
+const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
+  const { context, page, errors } = await open(name, scheme, 'needs')
+  for (const [at, { tab, row, shows }] of Object.entries(TABS)) {
+    await page.getByTestId(tab).tap()
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: join(out, `${name}-${at}-${scheme}.png`) })
+    if (!before) await clear(page, name)
+    if (!before && two(name)) assert.ok(await pane(page), `${at}: the orchestrator is in the second column`)
+    await row(page).tap()
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: join(out, `${name}-${at}-open-${scheme}.png`) })
+    if (before) continue
+    await clear(page, name)
+    if (!two(name)) { assert.equal(await inOpen(page).count(), 0); continue }
+    assert.ok(await shows(page).isVisible(), `${at}: what was opened`)
+    assert.ok(await row(page).isVisible(), `${at}: its list`)
+    assert.ok(!await pane(page), `${at}: the orchestrator made way`)
+    await page.getByTestId('to-orchestrator').filter({ visible: true }).tap()
+    await page.waitForTimeout(400)
+    assert.ok(await pane(page), `${at}: one tap from the orchestrator`)
+    assert.ok(await row(page).isVisible())
+  }
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+const folding = (at, from) => test(`${at}: folding from ${from} and opening again keep it all`, async () => {
+  const { tab, row, shows } = TABS[at]
+  const { context, page, cdp, errors } = await open(from, 'light', 'home')
+  await page.getByTestId(tab).tap()
+  await row(page).tap()
+  await shows(page).waitFor()
+  // The list is moved, and words are typed, before anything folds.
+  const list = page.getByTestId('column-list').filter({ visible: true })
+  const scrolled = () => list.evaluate(node => Math.max(0, ...[...node.querySelectorAll('*')].map(n => n.scrollTop)))
+  await list.evaluate(node => { for (const n of node.querySelectorAll('*')) if (n.scrollHeight > n.clientHeight + 40 && getComputedStyle(n).overflowY !== 'visible') n.scrollTop = 40 })
+  await page.waitForTimeout(200)
+  const place = await scrolled()
+  let field = null
+  if (at === 'board') field = page.getByTestId('ticket-box')
+  if (at === 'needs') { await page.getByTestId('need-page').getByRole('button', { name: /^Reply/ }).tap(); field = page.getByTestId('need-page').locator('textarea, input') }
+  if (field) await field.fill('Keep these words')
+  for (const [to, columns] of [['folded', false], [from, true], ['folded', false]]) {
+    await size(cdp, page, to)
+    assert.ok(await shows(page).isVisible(), `${to}: what was opened`)
+    if (field) assert.equal(await field.inputValue(), 'Keep these words', `${to}: what is typed`)
+    assert.equal(await row(page).isVisible() && await inOpen(page).count() > 0, columns, `${to}: the list`)
+    if (columns) assert.equal(await scrolled(), place, 'the place in the list')
+    await clear(page, to)
+    if (to === 'folded') await page.screenshot({ path: join(out, `folded-from-${from}-${at}.png`) })
+  }
+  // Folded, Back leads to the list.
+  await page.locator('[aria-label$="back" i]').filter({ visible: true }).tap()
+  await page.waitForTimeout(500)
+  assert.ok(await row(page).isVisible(), 'Back leads to the list')
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+/// What a folded display had open in its list is beside it once the display opens.
+const opening = at => test(`${at}: opened in the list while folded, it goes on beside it`, async () => {
+  const { tab, row, shows } = TABS[at]
+  const { context, page, cdp, errors } = await open('folded', 'light', 'home')
+  await page.getByTestId(tab).tap()
+  await row(page).tap()
+  assert.equal(await shows(page).count(), 0, 'folded, it opens in its list, as before')
+  await size(cdp, page, 'side')
+  assert.ok(await shows(page).isVisible() && await row(page).isVisible(), 'both')
+  await clear(page, 'side')
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+/// Answered beside the list, the next question takes its place, and leaves the pane where it was.
+const answering = () => test('an answer beside the list opens the next question', async () => {
+  const { context, page, errors } = await open('side', 'light', 'needs')
+  await TABS.needs.row(page).tap()
+  await page.getByTestId('need-page').getByRole('button', { name: 'Drop it now' }).tap()
+  await page.getByTestId('need-page').getByText('Ready for review: Passkey refusals').waitFor()
+  assert.equal(await TABS.needs.row(page).count(), 0, 'it left the list')
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].map(scheme => () => pictures(name, scheme))), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(() => opening('needs'), () => opening('landings'), answering)]
+await Promise.all([1, 2, 3, 4].map(async () => { while (jobs.length) await jobs.shift()() }))
+await browser.close()
+server.close()
+if (failures.length) { console.log(`\n${failures.length} failed`); process.exit(1) }

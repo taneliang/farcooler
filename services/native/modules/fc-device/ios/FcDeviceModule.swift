@@ -21,6 +21,12 @@ public class FcDeviceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("FcDevice")
 
+    #if os(iOS)
+    /// Where the window's fold is (FoldView.swift, ov-2216).
+    View(FoldView.self) { Events("onFold") }
+    Constant("folds") { () -> Bool in true }
+    #endif
+
     /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).
     Events("onCrash", "onNetwork")
     OnCreate {

@@ -4,9 +4,9 @@
 /// shared/Landings.tsx, ov-2073).
 ///
 /// The orchestrator pane is the main surface (ov-1981, R-159). The frame is the
-/// web's too (shared/Frame.tsx, ov-2025): from 744 px, and on iPhone Duo's inner
-/// display upright (ov-2098), the pane is docked beside the tabs, and the page
-/// drills in and back beside it. On a phone it has a tab of its own, the first. Either way it is the one pane, so turning the
+/// web's too (shared/Frame.tsx, ov-2025): in a wide window the pane is docked beside the tabs, and the page
+/// drills in and back beside it. On iPhone Duo's inner display, and a tablet as wide, a tab's list keeps a column and
+/// what is opened from it has the other, where the pane is while nothing is (ov-2216, wiring/columns.tsx). On a phone it has a tab of its own, the first. Either way it is the one pane, so turning the
 /// window keeps the conversation, what is typed and the line being read.
 ///
 /// The core comes first: a hidden DOM component runs fc-web (core/), and the
@@ -43,6 +43,7 @@ import { Held } from './faults/Held'
 import { Watch } from './notices/Watch'
 import { AskRunner } from './screens/AskRunner'
 import { Connection } from './screens/Connection'
+import { Folds } from './screens/fold'
 import { InSides, SCROLLS, UnderHeader } from './screens/header'
 import { KeyOffer } from './screens/KeyOffer'
 import { ThisDevice, UpdateWatch } from './screens/Updates'
@@ -65,8 +66,8 @@ import { accountScreen } from './wiring/screens/account'
 import { boardScreen, useBoardTab } from './wiring/screens/board'
 import { checkScreens } from './wiring/screens/checks'
 import { homeScreen } from './wiring/screens/home'
-import { landingsScreen } from './wiring/screens/landings'
-import { needsScreen, useNeedsClock } from './wiring/screens/needs'
+import { landingScreen, landingsScreen } from './wiring/screens/landings'
+import { needScreen, needsScreen, useNeedsClock } from './wiring/screens/needs'
 import { planScreen } from './wiring/screens/plan'
 import { runnerScreen } from './wiring/screens/runner'
 import { sheetScreen } from './wiring/screens/sheet'
@@ -84,7 +85,7 @@ const OFFERS = new Set<string>(['Home', 'Needs', 'Runner', 'Account'] satisfies 
 const TabsCheck = testSetup?.TabsCheck
 
 export default function App(): ReactNode {
-  return <Held screen="App"><SafeAreaProvider><UpdateWatch /><CoreProvider><Starting /></CoreProvider></SafeAreaProvider></Held>
+  return <Held screen="App"><SafeAreaProvider><Folds><UpdateWatch /><CoreProvider><Starting /></CoreProvider></Folds></SafeAreaProvider></Held>
 }
 
 /// The core's first answers, then the app.
@@ -129,8 +130,10 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
   const place = usePlace(dock, address === null && !runner.remote?.ask)
   const { tab, page, whole, go } = place
   const { wanted, found, setReady } = useWanted(tap, source, place.go, boardTab[1])
-  const question = useQuestion(words, dock, place)
-  const opening = useOpening(glacier, place)
+  // With two columns the orchestrator and an open question are never beside each other.
+  const columns = layout.list !== undefined
+  const question = useQuestion(words, columns ? null : dock, place)
+  const opening = useOpening(glacier, place, columns)
   const app: Wired = { loaded, runner, tap, address, connection, pages, clock, workspace, frame, place, boardTab, question, opening }
   /// What is round each page: its place under the system's header and beside its bars, and what is drawn if it fails.
   const pageLayout: PageLayout = ({ children, route, navigation }) => <>
@@ -152,13 +155,13 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
       {checkScreens()}
       {sheetScreen(app)}
     </>,
-    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
+    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{needScreen(app)}</>,
     BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}{sheetScreen(app)}</>,
-    LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
+    LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{landingScreen(app)}</>,
   }
   return (
     <GlacierContext.Provider value={glacier}>
-      {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board'} pane={dock !== null || whole} wanted={wanted} onWanted={found} />}
+      {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board'} pane={dock !== null ? !columns || !place.opened : whole} wanted={wanted} onWanted={found} onOpen={columns ? opening.openNeed : undefined} />}
       <Connection source={source} scheme={SCHEME}><AppLayout.Provider value={layout}>
         <Shell frame={frame} place={place} words={words} colors={theme} linking={address || runner.remote?.ask ? connected : runner.remote ? linking : signedOut}
           pages={tabPages} pageLayout={pageLayout} space={spaceOf(app)} onReady={() => setReady(true)} onLeave={found}

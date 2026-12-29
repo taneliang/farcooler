@@ -23,7 +23,7 @@
 ///
 /// Every word is the core's (R-112).
 
-import { createElement, Fragment, memo, useCallback, useMemo, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from 'react'
+import { createElement, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import type { Entity, Repair } from '@farcooler/glacier-core/protocol/messages'
@@ -102,6 +102,11 @@ export interface LandingsProps {
   age(ms: number): string
   /// The page is a phone's width: 48 px rows, without the id.
   narrow?: boolean
+  /// Where a landing opens beside the list, and not in it (the app's two columns, ov-2216): the one open there, and how to
+  /// open one. A row there only opens: Retry and the ⋯ menu are on what it opens.
+  beside?: { chosen: string | null; onChoose(landing: string): void }
+  /// The reasons typed and not sent, by the question, where the host keeps them for longer than the page is there.
+  typed?: Map<string, string>
 }
 
 /// What a closed row has the room to say.
@@ -119,13 +124,15 @@ interface Shared {
   fits: Fits
   age(ms: number): string
   onChanges(commit: Commit): void
-  onToggle(id: string): void
+  /// Undefined for a landing with a page to itself, which is always open.
+  onToggle?(id: string): void
+  beside: boolean
   /// Ask about `repair` before it is sent.
   onRepair(landing: Landing, repair: Repair): void
 }
 
 export function Landings(props: LandingsProps): ReactNode {
-  const { workspace, words, kit, age, onChanges } = props
+  const { workspace, words, kit, beside } = props
   const { actions, store, sync } = useGlacier()
   const t = useTheme()
   const s = stylesFor(t)
@@ -140,24 +147,29 @@ export function Landings(props: LandingsProps): ReactNode {
   const { lines, heads, last } = view
   const activeKey = useSelector(state => state.ui.active.landings ?? null)
   const next = useSelector(state => (state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
-  const [asked, setAsked] = useState<{ landing: Landing; repair: Repair } | null>(null)
-  /// The reasons typed and not sent, by the question: closing one loses nothing.
-  const [typed] = useState(() => new Map<string, string>())
   const toggle = useCallback((id: string) => {
     actions.activate('landings', `landing:${id}`)
-    actions.open(id, !openedOf(id)(store.read()))
-  }, [actions, store])
-  const shared = useMemo<Shared>(() => ({
-    words, kit, t, s, narrow, large, fits, age, onChanges, onToggle: toggle, onRepair: (landing, repair) => setAsked({ landing, repair }),
-  }), [words, kit, t, s, narrow, large, fits, age, onChanges, toggle])
+    if (beside) beside.onChoose(id)
+    else actions.open(id, !openedOf(id)(store.read()))
+  }, [actions, store, beside])
+  // One opened last in its row goes on beside the list, where the list gets a second column.
+  const opens = useRef(beside)
+  useEffect(() => {
+    const was = opens.current
+    opens.current = beside
+    if (!beside || was || beside.chosen) return
+    const state = store.read(), id = state.ui.active.landings?.slice('landing:'.length)
+    if (id && openedOf(id)(state) && landingRowOf(id)(state)) beside.onChoose(id)
+  }, [beside, store])
+  const [shared, asked] = useShared(props, { t, s, narrow, large, fits, beside: !!beside, onToggle: toggle })
   const row = useCallback((i: number, active: boolean) => {
     const line = lines[i]
-    if (!line.startsWith('head:')) return <LandingRow id={idOf(line)} active={active} shared={shared}
+    if (!line.startsWith('head:')) return <LandingRow id={idOf(line)} active={active} chosen={beside?.chosen === idOf(line)} shared={shared}
       // Where it is in its group's card. The web's rows have none, and nothing here for one to draw again for.
       {...(!WEB && { first: i === 0 || lines[i - 1].startsWith('head:'), last: lines[i + 1]?.startsWith('head:') ?? true })} />
     const head = heads[idOf(line)]
     return <GroupHead id={idOf(line)} title={head.title} count={next !== null && idOf(line) === last ? null : head.count} s={s} />
-  }, [lines, heads, last, next, shared, s])
+  }, [lines, heads, last, next, shared, s, beside?.chosen])
   const more = useCallback(() => {
     // A page that fails is asked for again on the next scroll.
     void sync.older({ kind: 'landings', workspace }).catch(() => {})
@@ -185,7 +197,37 @@ export function Landings(props: LandingsProps): ReactNode {
           />
         </Minutes>
       </Body>
-      {asked && <RepairQuestion key={`${asked.landing.id} ${asked.repair.label}`} workspace={workspace} {...asked} typed={typed} words={words} kit={kit} onClose={() => setAsked(null)} />}
+      {asked && <RepairQuestion key={`${asked.landing.id} ${asked.repair.label}`} workspace={workspace} {...asked} words={words} kit={kit} />}
+    </View>
+  )
+}
+
+/// What a page's landings are given, and the question a repair asks before it is sent.
+function useShared({ words, kit, age, onChanges, typed: kept }: LandingsProps, { t, s, narrow, large, fits, beside, onToggle }: Pick<Shared, 't' | 's' | 'narrow' | 'large' | 'fits' | 'beside' | 'onToggle'>): [Shared, Omit<Parameters<typeof RepairQuestion>[0], 'workspace' | 'words' | 'kit'> | null] {
+  const [asked, setAsked] = useState<{ landing: Landing; repair: Repair } | null>(null)
+  /// The reasons typed and not sent, by the question: closing one loses nothing.
+  const [own] = useState(() => new Map<string, string>())
+  const shared = useMemo<Shared>(() => ({
+    words, kit, t, s, narrow, large, fits, beside, age, onChanges, onToggle, onRepair: (landing, repair) => setAsked({ landing, repair }),
+  }), [words, kit, t, s, narrow, large, fits, beside, age, onChanges, onToggle])
+  return [shared, asked && { ...asked, typed: kept ?? own, onClose: () => setAsked(null) }]
+}
+
+/// One landing with a page to itself (the app's, ov-2216): what an opened row has in the list.
+export function LandingItem(props: Omit<LandingsProps, 'title' | 'beside'> & { id: string }): ReactNode {
+  const { id, workspace, words, kit } = props
+  const t = useTheme()
+  const s = stylesFor(t)
+  const narrow = !!props.narrow
+  const [shared, asked] = useShared({ ...props, title: '' }, { t, s, narrow, large: useLarge(), fits: useFits(narrow, 0), beside: false, onToggle: undefined })
+  useTopic({ kind: 'landings', workspace })
+  const there = useSelector(useCallback(state => landingRowOf(id)(state) !== undefined, [id]))
+  const live = useSelector(state => state.topics[`landings:${workspace}`]?.status === 'live')
+  if (!there) return <View {...look([s.screen, s.middle])}>{live ? <Text {...look(s.muted)}>{words.empty}</Text> : <kit.Loading label={words.loading} />}</View>
+  return (
+    <View testID="landing-page">
+      <Minutes><LandingRow id={id} active={false} first last shared={shared} /></Minutes>
+      {asked && <RepairQuestion key={`${asked.landing.id} ${asked.repair.label}`} workspace={workspace} {...asked} words={words} kit={kit} />}
     </View>
   )
 }
@@ -225,9 +267,13 @@ const GroupHead = memo(function GroupHead(props: { id: string; title: string; co
 /// name is `label` where its words alone don't say its state, and whose hint is the web's tooltip.
 const press = (style: (object | false)[], s: Styles, web: ButtonHTMLAttributes<HTMLButtonElement>, label: string | undefined, onPress: () => void, ...children: ReactNode[]): ReactNode =>
   WEB ? createElement('button', { type: 'button', ...web, onClick: onPress }, ...children) : (
-    <Pressable onPress={onPress} android_ripple={s.ripple} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={web.title} aria-expanded={web['aria-expanded'] as boolean | undefined}
+    <Pressable onPress={onPress} android_ripple={s.ripple} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={web.title} aria-expanded={web['aria-expanded'] as boolean | undefined} aria-selected={web['aria-selected'] as boolean | undefined}
       style={(now: { pressed: boolean }) => [...style, now.pressed && s.pressed]}>{createElement(Fragment, null, ...children)}</Pressable>
   )
+
+/// The same of a landing with a page to itself, whose line opens nothing.
+const still: typeof press = (style, _s, _web, label, _onPress, ...children) =>
+  createElement(View, { style, accessible: true, accessibilityLabel: label }, ...children)
 
 /// What came of a repair, said aloud as it comes.
 const saying = (style: object, failed: boolean, ...children: ReactNode[]): ReactNode => WEB
@@ -247,10 +293,12 @@ const keptLine = (s: Styles): ReactNode => createElement(Text, { style: [s.note,
 
 /// One landing: the gate's card, or a row, opened or not. It renders when its own landing, its opening or its last
 /// repair changes, and at no other time.
-const LandingRow = memo(function LandingRow({ id, active, first, last, shared }: { id: string; active: boolean; first?: boolean; last?: boolean; shared: Shared }): ReactNode {
-  const { words, kit, t, s, narrow, large, fits } = shared
+const LandingRow = memo(function LandingRow({ id, active, chosen, first, last, shared }: { id: string; active: boolean; /** It is open beside the list. */ chosen?: boolean; first?: boolean; last?: boolean; shared: Shared }): ReactNode {
+  const { words, kit, t, s, narrow, large, fits, beside, onToggle } = shared
   const landing = useSelector(useMemo(() => landingRowOf(id), [id]))
-  const opened = useSelector(useMemo(() => openedOf(id), [id]))
+  const unfolded = useSelector(useMemo(() => openedOf(id), [id]))
+  // On a page of its own it always is, and never in a list with that page beside it.
+  const opened = !onToggle || (unfolded && !beside)
   const repairing = useSelector(useMemo(() => repairingOf(id), [id]))
   const { actions } = useGlacier()
   if (!landing) return null
@@ -266,9 +314,10 @@ const LandingRow = memo(function LandingRow({ id, active, first, last, shared }:
   const more = meta && say([s.meta, quiet], { className: 'g-landing-meta' }, meta)
   const why = reason && (large ? allOf : say)(s.note, { className: 'g-landing-note', title: note }, note)
   const when = steps ? <Age since={landing.since} age={shared.age} style={[s.time, quiet]} /> : !!time && say([s.time, quiet], { className: 'g-landing-time' }, time)
-  const retry = landing.retry && <kit.Button retry label={words.retry} hint={words.retryHint} stop={stop} busy={repairing?.sending} onPress={() => void actions.repair(at, null, words.unconfirmed)} />
-  const line = press([s.line, (large || !landing.retry) && !landing.repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
-    [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => shared.onToggle(id),
+  const retry = landing.retry && !beside && <kit.Button retry label={words.retry} hint={words.retryHint} stop={stop} busy={repairing?.sending} onPress={() => void actions.repair(at, null, words.unconfirmed)} />
+  const repairs = landing.repairs && !beside
+  const line = (onToggle ? press : still)([s.line, (large || !retry) && !repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, ...(beside ? { 'aria-selected': !!chosen } : { 'aria-expanded': opened }) },
+    [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => onToggle?.(id),
     <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
     (WEB || !(narrow || large)) && say([s.id, quiet], { className: 'g-key' }, landing.key),
     // On a phone what is said beside a title is on a line under it. In large text everything is.
@@ -279,13 +328,13 @@ const LandingRow = memo(function LandingRow({ id, active, first, last, shared }:
     !large && rounds && (fits.rounds || (opened && !narrow)) && say([s.meta, quiet], { className: 'g-landing-meta g-landing-rounds' }, rounds),
     !large && (WEB || !narrow) && why,
     !large && when)
-  const row = box([!!steps && s.gate, opened && s.openedFoot, opened && !steps && s.opened], {
+  const row = box([!!steps && s.gate, opened && s.openedFoot, ((opened && onToggle && !steps) || chosen) && s.opened], {
     className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
   },
     box(s.top, { className: 'g-landing-top' },
       line,
       !large && retry,
-      landing.repairs && <Repairs landing={landing} stop={stop} shared={shared} />),
+      repairs && <Repairs landing={landing} stop={stop} shared={shared} />),
     large && retry && box([under, s.acts], undefined, retry),
     steps && box([s.steps, under], { as: 'ol', className: 'g-gate-steps', 'aria-label': words.steps },
       ...steps.map(step => box(s.step, { as: 'li', 'data-now': step.now || undefined, 'aria-current': step.now ? 'step' : undefined },
@@ -371,6 +420,7 @@ const ID = 60
 const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
+  middle: { alignItems: 'center', justifyContent: 'center', gap: space['3'] },
   center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
   muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
   // Over its card's own fill: the system's for a chosen row is a tint.

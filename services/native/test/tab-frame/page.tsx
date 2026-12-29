@@ -30,8 +30,8 @@ import { conversationOf } from '../../src/wiring/pane'
 import { usePlace } from '../../src/wiring/place'
 import { useQuestion } from '../../src/wiring/question'
 import { boardScreen, useBoardTab } from '../../src/wiring/screens/board'
-import { landingsScreen } from '../../src/wiring/screens/landings'
-import { needsScreen, useNeedsClock } from '../../src/wiring/screens/needs'
+import { landingScreen, landingsScreen } from '../../src/wiring/screens/landings'
+import { needScreen, needsScreen, useNeedsClock } from '../../src/wiring/screens/needs'
 import { sheetScreen } from '../../src/wiring/screens/sheet'
 import { ticketScreen } from '../../src/wiring/screens/ticket'
 import { useTheme } from '../../src/shared/theme'
@@ -175,12 +175,12 @@ function Window({ first, asks, places, questions }: { first: Size; asks: boolean
   const edges = (os === 'ios' ? systemEdgesOf : edgesOf)(layout, insets)
   const place = usePlace(layout.dock, true)
   at = place
-  const frame = { width, height, layout, dock: layout.dock, edges, headHeight: 0, setHeadHeight: nothing }
+  const frame = { width, height, insets, fold: null, layout, dock: layout.dock, edges, headHeight: 0, setHeadHeight: nothing }
   const boardTab = useBoardTab()
   const clock = useNeedsClock(glacier)
   const theme = useTheme()
-  const question = useQuestion(loaded.words, layout.dock, place)
-  const app = { loaded, address: null, connection: { source: null }, pages: embedded.pages, workspace: WORKSPACE, frame, place, question, clock, boardTab, opening: { onOpenTicket: nothing, onOpenLanding: nothing, replyTo: nothing, ticketOn: () => null } } as unknown as Wired
+  const question = useQuestion(loaded.words, layout.list === undefined ? layout.dock : null, place)
+  const app = { loaded, address: null, connection: { source: null }, pages: embedded.pages, workspace: WORKSPACE, frame, place, question, clock, boardTab, opening: { onOpenTicket: nothing, onOpenLanding: nothing, replyTo: nothing, openNeed: nothing, ticketOn: () => null } } as unknown as Wired
   // Each tab's ticket page, and the sheet over it, as App.tsx has them.
   const asked = <>{ticketScreen(app)}{sheetScreen(app)}</>
   return (
@@ -188,7 +188,7 @@ function Window({ first, asks, places, questions }: { first: Size; asks: boolean
       {asks && <Asked />}
       <View testID="window" style={{ position: 'absolute', top: 0, left: 0, width, height }}>
         <Shell frame={frame} place={place} words={words} colors={DefaultTheme} pages={places ? {
-          ...pagesWith(page('Ticket')), NeedsTab: <>{needsScreen(app)}{asked}</>, BoardTab: <>{boardScreen(app, theme)}{asked}</>, LandingsTab: <>{landingsScreen(app)}{asked}</>,
+          ...pagesWith(page('Ticket')), NeedsTab: <>{needsScreen(app)}{needScreen(app)}{asked}</>, BoardTab: <>{boardScreen(app, theme)}{asked}</>, LandingsTab: <>{landingsScreen(app)}{landingScreen(app)}{asked}</>,
         } : pagesWith(asks ? asked : page('Ticket'))} space={null} onLeave={nothing}>
           <Once>{conversationOf(app)}</Once>
         </Shell>

@@ -175,6 +175,8 @@ export interface TicketProps {
   onWorktree?(worktree: string | null): void
   /// What of the ⋯ menu's own actions the host can do: all of them when it doesn't say.
   offers?: readonly MenuAction[]
+  /// The names typed and not saved, by the terminal, where the host keeps them for longer than the page is there.
+  typed?: Map<string, string>
   /// Resolves whether it was done: Copy link says so only then.
   onMenu(action: MenuAction, page: Page): Promise<boolean>
   /// The agent's terminal, drawn while its tab is open.
@@ -253,7 +255,8 @@ export function Ticket(props: TicketProps): ReactNode {
   }
   const [dialog, setDialog] = useState<{ what: 'rename' | 'close'; agent: Agent } | null>(null)
   /// The names typed and not saved, by the terminal: closing Rename loses nothing.
-  const [typed] = useState(() => new Map<string, string>())
+  const [own] = useState(() => new Map<string, string>())
+  const typed = props.typed ?? own
   const [copied, setCopied] = useState(0)
 
   if (page?.missing) {

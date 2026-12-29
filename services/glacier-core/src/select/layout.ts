@@ -12,9 +12,12 @@
 /// | e | 1280 and up | the full sidebar | docked, 456 wide |
 ///
 /// The app has one more, for iPhone Duo's inner display upright (ov-2098,
-/// `appLayoutOf`): from 620 wide and 744 tall, the orchestrator is docked
-/// beside the page with the tabs at the foot, 300 wide, or 280 where a column
-/// of the system's leaves under 620.
+/// `appLayoutOf`): from 620 wide and 744 tall, with the tabs at the foot.
+///
+/// Where docking would leave its page a phone's width (`tight`), the app has two
+/// columns instead (ov-2216): a tab's list, and beside it what was opened from
+/// it, or the orchestrator while nothing is (`list`, `columnsOf`). A window too
+/// short for tabs at its foot is a phone on its side, and stays as it was.
 
 import type { PaneMode, UiState } from '../store/store'
 
@@ -28,6 +31,9 @@ export interface Layout {
   readonly dock: number | null
   /// The page is a phone's width (under 560) while the orchestrator is docked beside it.
   readonly tight: boolean
+  /// The app's two columns: how wide the list's is where no fold says. What was opened, or the orchestrator, has the
+  /// rest. Undefined where the page has one column.
+  readonly list?: number
 }
 
 /// The narrowest window the orchestrator is docked in: the smallest iPad, upright.
@@ -62,12 +68,13 @@ export function layoutOf(width: number, height: number): Layout {
 /// The system's own edges of a window: the status bar, the home indicator, the camera.
 export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
 
-/// The smallest window the app docks the orchestrator in with the tabs at the foot, and the least of its width that the
-/// system's column may leave: there the page is 280 wide, as the orchestrator is. Shorter than this is a phone, or
-/// half of a turned one.
+/// The smallest window the app has two columns in with the tabs at the foot, and the least of its width that the
+/// system's column may leave: there each is 280 wide. Shorter than this is a phone, or half of a turned one.
 export const UPRIGHT_DOCK = Object.freeze({ width: 620, room: 560, height: DOCK_MIN } as const)
-const UPRIGHT: Layout = Object.freeze({ band: 'b', nav: 'tabs', dock: 300, tight: true })
-const UPRIGHT_SLIM: Layout = Object.freeze({ ...UPRIGHT, dock: 280 })
+const UPRIGHT: Layout = Object.freeze({ band: 'b', nav: 'tabs', dock: 300, tight: true, list: 300 })
+const UPRIGHT_SLIM: Layout = Object.freeze({ ...UPRIGHT, dock: 280, list: 280 })
+/// The shared table's tight layouts, as the app has them. A list is as wide as an iPad's own; from 952 there is more to share.
+const COLUMNS = new Map<Layout, Layout>(STEPS.filter(([, { tight }]) => tight).map(([, layout]) => [layout, Object.freeze({ ...layout, list: layout.dock === 360 ? 360 : 320 })]))
 
 /// How much more of one side the system has than of the other. A turned iPhone has the same inset on both, one of them
 /// empty; iPhone Duo keeps its status bar and camera on one side alone, and that column is no room for the app.
@@ -76,8 +83,35 @@ const more = (one: number, other: number): number => Math.max(0, one - other)
 /// The app's layout: the shared table, by the width the system's one-sided column leaves, and the upright Duo's.
 export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 'left' | 'right'>): Layout {
   const room = width - Math.abs(insets.left - insets.right)
-  if (width < UPRIGHT_DOCK.width || room < UPRIGHT_DOCK.room || room >= DOCK_MIN || height < UPRIGHT_DOCK.height) return layoutOf(room, height)
+  if (width < UPRIGHT_DOCK.width || room < UPRIGHT_DOCK.room || room >= DOCK_MIN || height < UPRIGHT_DOCK.height) {
+    const layout = layoutOf(room, height)
+    return height > SHORT_MAX ? COLUMNS.get(layout) ?? layout : layout
+  }
   return room < UPRIGHT_DOCK.width ? UPRIGHT_SLIM : UPRIGHT
+}
+
+/// The fold of a display that folds, in the window: the system's own reserved region (screens/fold.ts), with the margin
+/// it asks for. `active` while the display is partly folded; open flat, the system lets content cross it.
+export interface Fold { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly active: boolean }
+
+/// Where the two columns are. `list` and `gap` are widths from the room's left. `stack` is set while the display is
+/// folded across them, as a laptop is: what was opened is then `top` tall over the fold, and the list is under it, with
+/// the tabs, where a hand is and a keyboard covers no message box.
+export interface Columns { readonly list: number; readonly gap: number; readonly stack: { readonly top: number; readonly gap: number } | null }
+
+/// The least a side of the fold has for it to part the columns: the app's narrowest page.
+const SIDE_MIN = 280
+
+/// `room` is what the system's bars leave of the window's width. A fold that runs down it parts the columns, flat or
+/// not, so that nothing moves as the display is folded.
+export function columnsOf(list: number, room: { readonly left: number; readonly width: number; readonly height: number }, fold: Fold | null): Columns {
+  if (fold && fold.height > fold.width) {
+    const before = fold.x - room.left, after = room.left + room.width - fold.x - fold.width
+    if (before >= SIDE_MIN && after >= SIDE_MIN) return { list: before, gap: fold.width, stack: null }
+  } else if (fold?.active && fold.y >= SIDE_MIN && room.height - fold.y - fold.height >= SIDE_MIN) {
+    return { list: room.width, gap: 0, stack: { top: fold.y, gap: fold.height } }
+  }
+  return { list: Math.min(list, Math.floor(room.width / 2)), gap: 0, stack: null }
 }
 
 /// What each of the app's boxes leaves to the system on its own sides. The one at a window's edge has that side's
@@ -91,7 +125,7 @@ export interface Edges {
 export function edgesOf(layout: Layout, insets: Omit<Insets, 'top'>): Edges {
   // Navigation at the side has the left edge.
   const left = layout.nav === 'tabs' ? insets.left : 0
-  const docked = layout.dock !== null
+  const docked = layout.dock !== null && layout.list === undefined
   return {
     page: { left, right: docked ? 0 : insets.right, bottom: layout.nav === 'tabs' ? 0 : insets.bottom },
     pane: { left: docked ? 0 : left, right: insets.right, grow: docked ? more(insets.right, insets.left) : 0 },
@@ -104,7 +138,8 @@ export function edgesOf(layout: Layout, insets: Omit<Insets, 'top'>): Edges {
 /// reach the edge that column is at.
 export function systemEdgesOf(layout: Layout, insets: Pick<Insets, 'left' | 'right'>): Edges {
   const page = { left: 0, right: 0, bottom: 0 }
-  if (layout.dock === null) return { page, pane: { left: 0, right: 0, grow: 0 } }
+  // The two columns are in the page, whose bars reach the window's sides.
+  if (layout.dock === null || layout.list !== undefined) return { page, pane: { left: 0, right: 0, grow: 0 } }
   return insets.right > insets.left
     ? { page, pane: { left: insets.left, right: 0, grow: 0 }, paneFirst: true }
     : { page, pane: { left: 0, right: insets.right, grow: 0 } }

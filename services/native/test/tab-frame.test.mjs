@@ -26,8 +26,9 @@ const TABLET_TURNED = { width: 1280, height: 800, insets: { top: 24, right: 0, b
 const IPHONE = { width: 402, height: 874, insets: { top: 62, right: 0, bottom: 34, left: 0 } }
 const IPHONE_TURNED = { width: 874, height: 402, insets: { top: 0, right: 62, bottom: 20, left: 62 } }
 const DUO = { width: 669, height: 951, insets: { top: 0, right: 84, bottom: 21, left: 0 } }
-/// An open foldable: docked, with the tabs at the foot.
+/// An open foldable: two columns, with the tabs at the foot. An iPad's, a tablet's and the Duo's of these widths are the same (ov-2216).
 const FOLD = { width: 673, height: 841, insets: { top: 24, right: 0, bottom: 24, left: 0 } }
+const twoColumns = size => size === DUO || size === FOLD || size === TABLET
 const page = [{ type: 'to a page', into: 'Needs' }, { scroll: 'Needs', to: 700 }]
 const ANDROID = [
   { first: PHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' }, { turn: PHONE_TURNED }, { turn: PHONE }] },
@@ -49,7 +50,7 @@ const IOS = [
 /// Two tickets with a question each, kept open on two tabs beside the docked orchestrator, and Back from each.
 const [A, B] = ['t-1949', 't-1940']
 const asks = (first, needs, board) => ({ first, asks: true, steps: [{ ticket: A }, { tap: board }, { ticket: B }, { tap: needs }, { tap: board }, { pop: true }, { tap: needs }, { pop: true }] })
-const ASKS = { android: asks(TABLET, 'nav-Needs', 'nav-Board'), ios: asks(DUO, 'bar-NeedsTab', 'bar-BoardTab') }
+const ASKS = { android: asks(TABLET_TURNED, 'nav-Needs', 'nav-Board'), ios: asks(DUO, 'bar-NeedsTab', 'bar-BoardTab') }
 /// A ticket kept on the Board's tab, which an agent writes on while More shows.
 const READ = { asks: true, steps: [{ ticket: A }, { tap: 'bar-HomeTab' }, { news: A }, { tap: 'bar-BoardTab' }] }
 const READS = { android: { first: PHONE, ...READ }, ios: { first: IPHONE, ...READ } }
@@ -90,11 +91,12 @@ const asked = (to, away, back, needs) => [{ list: 'thread', to }, { tap: away },
 const QUESTIONS = { places: true, questions: true, steps: asked(1000, 'bar-BoardTab', 'bar-Orchestrator', 'bar-NeedsTab') }
 const QUESTIONED = { android: { first: PHONE, ...QUESTIONS }, ios: { first: IPHONE, ...QUESTIONS } }
 /// The same, docked: it is on show throughout, and its questions are lines beside Needs you and cards beside another tab. More
-/// come beside each, and a message, and a ticket is opened over the Board.
-const beside = (first, tab) => ({ first, places: true, questions: true, steps: [
-  { list: 'thread', to: 3000 }, { tap: tab('Board') }, { asked: 2 }, { tap: tab('Landings') }, { asked: 1 }, { tap: tab('Needs') }, { asked: 1 }, { arrives: true }, { tap: tab('Board') }, { ticket: WORKED }, { tap: tab('Needs') },
+/// come beside each, and a message, and a ticket is opened over the Board. In the second of two columns they are cards
+/// beside each list, and the ticket takes its place.
+const beside = (first, tab, at) => ({ first, places: true, questions: true, steps: [
+  ...at.map(to => ({ list: 'thread', to })), { tap: tab('Board') }, { asked: 2 }, { tap: tab('Landings') }, { asked: 1 }, { tap: tab('Needs') }, { asked: 1 }, { arrives: true }, { tap: tab('Board') }, { ticket: WORKED }, { tap: tab('Needs') },
 ] })
-const BESIDE = { android: beside(TABLET, name => `nav-${name}`), ios: beside(DUO, name => `bar-${name}Tab`) }
+const BESIDE = { android: beside(TABLET_TURNED, name => `nav-${name}`, [3000]), ios: beside(DUO, name => `bar-${name}Tab`, [99999, 9200]) }
 /// The conversation at its very start, where the top of the view is in the padding past its first message: 99999 is past any
 /// end. On a phone the Board brings the questions, and more come while it is hidden. Docked, they change form, and more come.
 const START = 99999
@@ -180,8 +182,9 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     assert.equal(run[0].said.atEnd, false, what)
     for (const { said } of run.slice(1)) if (said) assert.ok(said.atEnd, `${what}: at the start of the conversation`)
   }
-  // Cards beside the Board, and lines beside Needs you: what is under the conversation did change its height.
-  for (const [os, all] of [['android', askedAndroid], ['ios', askedIos]]) assert.ok(all.at(-1)[2].said.cards > 20 && all.at(-1)[6].said.cards === 0, `${os}, docked: the questions change form`)
+  // Docked, cards beside the Board, and lines beside Needs you: what is under the conversation did change its height.
+  assert.ok(askedAndroid.at(-1)[2].said.cards > 20 && askedAndroid.at(-1)[6].said.cards === 0, 'docked: the questions change form')
+  assert.ok([3, 7].every(n => askedIos.at(-1)[n].said.cards > 20), 'two columns: a list\'s questions are closed, and the conversation has them whole')
   for (const [i, os] of ['ios', 'android'].entries()) places(t, os, placed[i][0], PLACES.steps, PLACES_SEEN)
   places(t, 'a tablet', askedAndroid[1], TABLET_PLACES.steps, [[7, 'needs'], [9, 'board'], [10, 'landings'], [15, 'ticket'], [16, 'board']])
   for (const [i, os] of ['ios', 'android'].entries()) stays(t, os, placed[i][1])
@@ -216,9 +219,10 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     for (const at of [4, 6, 7, 8]) assert.deepEqual(runs[1][at].kept, ['to a page', 700], `iOS, after step ${at}`)
     // A ticket opened from the thread is over the Board, and still there after the orchestrator.
     assert.deepEqual(runs[2].map(seen => seen.page), ['', '', 'Ticket', '', 'Ticket'])
-    assert.deepEqual(runs[3].at(-1).page, 'Ticket')
-    // iPhone Duo's column is at the right: the pane is at the left, and the tabs reach the column's edge.
-    for (const { pane } of runs[3]) assert.deepEqual([pane[0], pane[2]], [0, 280])
+    // Its list is still beside it.
+    assert.deepEqual(runs[3].at(-1).page, 'Needs,Ticket')
+    // iPhone Duo's column is at the right: the list has the left, and the second column ends at the system's. A ticket takes the pane's place.
+    assert.deepEqual(runs[3].map(({ pane }) => pane && [pane[0], pane[2]]), [[280, 585], [280, 585], null])
   })
   // A terminal is held only by the page on show. Behind another tab it is as the desktop had it, and anyone may type.
   for (const [os, run] of [['android', android.at(-3)], ['ios', ios.at(-3)]]) {
@@ -264,7 +268,9 @@ function check(t, os, all, runs, tabs, then) {
       if (step?.turn) size = step.turn
       const said = `${os} run ${i}, after ${n ? JSON.stringify(step) : 'the first draw'}: ${JSON.stringify(seen)}`
       t.diagnostic(said)
-      const docked = size.width >= 744 || size === DUO || size === FOLD
+      const docked = size.width >= 744 || twoColumns(size)
+      /// What was opened has the second column.
+      const open = twoColumns(size) && seen.page.endsWith('Ticket')
       assert.equal(seen.died, null, said)
       assert.equal(seen.tab, tabs[i][n], said)
       assert.equal(seen.typed, n ? 'half a thought' : '', said)
@@ -277,11 +283,11 @@ function check(t, os, all, runs, tabs, then) {
       assert.deepEqual(names, [...docked ? [] : ['Orchestrator'], 'Home', 'Needs you', 'Board', 'Landings'], said)
       // One header at a time says where this is, and the docked pane's own.
       assert.equal(seen.header.length, docked ? 2 : 1, said)
-      assert.equal(seen.header.includes('Orchestrator'), docked || seen.tab === 'Orchestrator', said)
-      if (!docked && seen.tab !== 'Orchestrator') return assert.equal(seen.box, null, said)
+      assert.equal(seen.header.includes('Orchestrator'), (docked && !open) || seen.tab === 'Orchestrator', said)
+      if (open || (!docked && seen.tab !== 'Orchestrator')) return assert.equal(seen.box, null, said)
       // All of the box is inside the system's edges, and over none of the bar.
       const [left, , right, bottom] = seen.box
-      const foot = !docked ? seen.bar[1] : size === FOLD ? seen.rail[1] - 4 : size.height - size.insets.bottom
+      const foot = !docked || size === DUO ? seen.bar[1] : size === FOLD ? seen.rail[1] - 4 : size.height - size.insets.bottom
       assert.ok(left >= size.insets.left && right <= size.width - size.insets.right, said)
       assert.ok(bottom <= foot, said)
       // And nothing is left between them: the thread starts under the header and has all the box doesn't.
@@ -349,14 +355,18 @@ function opens(t, os, run) {
 /// drawn since, over them all, is no move: a line that moved is, and so is one that went (ov-2177). More than `drawn`
 /// questions are there: from the start of a long conversation React Native draws only the nearest of them.
 function conversation(what, steps, run, docked, drawn) {
-  let was = run[1].said.lines
+  // Where it was scrolled to last.
+  const from = steps.findLastIndex(step => step.list) + 1
+  let was = run[from].said.lines
   assert.ok(was.length > 3 && was.every(line => !line.includes('Approve')), `${what}: the conversation, and no question: ${was.join('\n')}`)
   assert.notDeepEqual(was, run[0].said.lines, `${what}: it scrolled`)
-  run.slice(1).forEach(({ died, made, said }, n) => {
+  run.slice(from).forEach(({ died, made, said }, i) => {
+    const n = from + i - 1
     assert.deepEqual([died, made], [null, 1], what)
     // On a phone nothing holds it while it is read: it is where they put it that it comes back to. Docked, it is held.
     if (!docked && said && steps[n].asked) was = said.lines
-    assert.ok(said || !docked, `${what}: docked, it is on show`)
+    const ticket = what === 'ios, docked' && steps[n].ticket
+    assert.ok(ticket ? !said : said || !docked, `${what}: docked, it is on show`)
     if (said) assert.deepEqual(said.lines.slice(-was.length), was, `${what}, after ${JSON.stringify(steps[n])}`)
   })
   assert.ok(run.at(-1).said.questions > drawn, `${what}: the questions are there: ${run.at(-1).said.questions}`)
@@ -383,8 +393,10 @@ function questions(t, os, run) {
   const onA = { pane: [`${A} On the ticket`, `${B} whole`], page: [`${A} filled`] }
   const onB = { pane: [`${A} whole`, `${B} On the ticket`], page: [`${B} filled`] }
   const board = { pane: [`${A} whole`, `${B} filled`], page: [] }
+  // In two columns a ticket is where the conversation was, and a list's questions are closed.
+  const ask = id => ({ pane: [], page: [`${id} filled`] })
   const tabs = ['NeedsTab', 'NeedsTab', 'BoardTab', 'BoardTab', 'NeedsTab', 'BoardTab', 'BoardTab', 'NeedsTab', 'NeedsTab']
-  ;[needs, onA, board, onB, onA, onB, board, onA, needs].forEach((asks, n) => {
+  ;(os === 'ios' ? [board, ask(A), board, ask(B), ask(A), ask(B), board, ask(A), board] : [needs, onA, board, onB, onA, onB, board, onA, needs]).forEach((asks, n) => {
     const { died, tab, asks: drawn } = run[n]
     const said = `${os}, two tickets, after ${n ? JSON.stringify(ASKS[os].steps[n - 1]) : 'the first draw'}`
     t.diagnostic(`${said}: ${JSON.stringify(drawn)}`)

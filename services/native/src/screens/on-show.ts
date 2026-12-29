@@ -7,6 +7,7 @@ import { NavigationContext, NavigationRouteContext } from '@react-navigation/nat
 import { useCallback, useContext, useSyncExternalStore } from 'react'
 
 import { shownRoute } from '../wiring/tab-names'
+import { BesideList } from './column'
 
 export interface Page {
   addListener(event: string, listener: () => void): () => void
@@ -30,7 +31,9 @@ export const isShowing = (page: Page, key: string): boolean =>
 export function useOnShow(): boolean {
   const page = useContext(NavigationContext) as Page | undefined
   const key = useContext(NavigationRouteContext)?.key
+  // A list shows for as long as its tab does while what is opened from it goes beside it (ov-2216).
+  const beside = useContext(BesideList) !== null
   const on = useCallback((changed: () => void) => page ? onMoves(page, changed) : () => {}, [page])
-  const shows = (): boolean => !page || key === undefined || isShowing(page, key)
+  const shows = (): boolean => !page || key === undefined || (beside ? page.getParent()?.isFocused() ?? true : isShowing(page, key))
   return useSyncExternalStore(on, shows, shows)
 }

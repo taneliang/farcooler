@@ -116,6 +116,8 @@ export interface NeedsProps {
   /// What is wrong with a runner whose items can't be listed (it can't be
   /// reached, or waits to be connected), each with its one action.
   notes?: readonly NeedsNote[]
+  /// Where an item opens beside the list, and not in it (the app's two columns, ov-2216): the one open there, and how to open one.
+  beside?: { chosen: string | null; onChoose(need: string): void }
 }
 
 export interface NeedsNote {
@@ -133,7 +135,7 @@ function follow(link: string): void {
 }
 
 export function Needs(props: NeedsProps): ReactNode {
-  const { words, kit } = props
+  const { words, kit, beside } = props
   const { actions, store } = useGlacier()
   const s = stylesFor(useTheme())
   useTopic({ kind: 'needs' })
@@ -144,22 +146,39 @@ export function Needs(props: NeedsProps): ReactNode {
   const held = useRef<{ id: string; at: number } | null>(null)
   const listed = chosen !== null && lines.some(line => lineNeed(line) === chosen)
   // It left without an answer from here: nothing opens in its place by itself.
-  const gone = !listed && held.current !== null && lines.length > 0
-  const open = listed ? chosen : gone || !lines.length ? null : lineNeed(lines[0])
+  const gone = !beside && !listed && held.current !== null && lines.length > 0
+  const open = beside ? null : listed ? chosen : gone || !lines.length ? null : lineNeed(lines[0])
   // The row now where it was: where J, K and Enter go on from.
   const near = gone ? lineNeed(lines[Math.min(held.current!.at, lines.length - 1)]) : null
   // The item whose reply field takes the focus as it opens.
   const [replying, setReplying] = useState<string | null>(null)
   // The item whose answer was last refused here, and why, in the store's record of it.
   const [refused, setRefused] = useState<string | null>(null)
-  const refusal = useSelector(useCallback(state => refused === null ? undefined : refusalOf(refused)(state), [refused]))
+  // Beside a list with nothing open, an answer that came back has nowhere else to say so.
+  const nothing = !!beside && beside.chosen === null
+  const lost = useSelector(useCallback(state => nothing ? state.ui.refused.find(each => each.need !== undefined && needOf(each.need)(state))?.need ?? null : null, [nothing]))
+  const about = beside ? lost : refused
+  const refusal = useSelector(useCallback(state => about === null ? undefined : refusalOf(about)(state), [about]))
   const why = refusal && (props.notTaken?.(refusal) || notTakenIn(words)(refusal))
-  const back = useSelector(useCallback(state => refused === null ? undefined : needOf(refused)(state), [refused]))
+  const back = useSelector(useCallback(state => about === null ? undefined : needOf(about)(state), [about]))
   const list = useRef<NeedsListHandle | null>(null)
   // The open item's reply field, while one is written.
   const field = useRef<ComponentRef<typeof TextInput> | null>(null)
   const goneNote = useRef<ComponentRef<typeof PlainText> | null>(null)
   const body = useRef<ComponentRef<typeof View> | null>(null)
+
+  // What the person opened, and didn't only find open: it goes on beside the list, where the list gets a second column.
+  const picked = useRef<string | null>(null)
+  const opens = useRef(beside)
+  useEffect(() => {
+    const was = opens.current
+    opens.current = beside
+    if (!beside || was) return
+    held.current = null
+    const state = store.read(), now = state.ui.active[LIST]
+    if (now && needOf(now)(state) && (picked.current === now || state.ui.replies[now] !== undefined) && !beside.chosen) beside.onChoose(now)
+    picked.current = null
+  }, [beside, store])
 
   // When the open item last changed, on the events' own clock.
   const openedAt = useRef(0)
@@ -187,7 +206,9 @@ export function Needs(props: NeedsProps): ReactNode {
   const show = useCallback((id: string): void => {
     setReplying(null)
     actions.activate(LIST, id)
-  }, [actions])
+    picked.current = id
+    beside?.onChoose(id)
+  }, [actions, beside])
 
   const reply = useCallback((id: string): void => {
     if (field.current) return field.current.focus()
@@ -269,12 +290,12 @@ export function Needs(props: NeedsProps): ReactNode {
     const line = lines[i]
     const id = lineNeed(line)
     return (
-      <NeedRow id={id} {...partFor(lines, i, open)} active={active} head={line.startsWith('^')} open={id === open} words={words} kit={kit} clock={props.clock} canOpen={props.canOpen}
+      <NeedRow id={id} {...partFor(lines, i, open)} active={active} chosen={beside?.chosen === id} head={line.startsWith('^')} open={id === open} words={words} kit={kit} clock={props.clock} canOpen={props.canOpen}
         replying={replying === id} field={field} onAnswer={answer} onReply={() => reply(id)}
         onCancelReply={() => { setReplying(null); actions.reply(id, null); list.current?.give() }}
         onTicket={props.onTicket} ticketHref={props.ticketHref} onChoose={() => show(id)} />
     )
-  }, [lines, open, words, kit, props.clock, props.canOpen, replying, answer, reply, show, props.onTicket, props.ticketHref, actions])
+  }, [lines, open, beside?.chosen, words, kit, props.clock, props.canOpen, replying, answer, reply, show, props.onTicket, props.ticketHref, actions])
 
   return (
     <View {...look(s.screen, { c: 'g-screen g-needs g-rn', role: 'region', 'aria-labelledby': 'g-needs-title' })}>
@@ -362,6 +383,8 @@ interface RowProps {
   /// Its group's head goes above it.
   head: boolean
   open: boolean
+  /// It is open beside the list.
+  chosen?: boolean
   replying: boolean
   words: NeedsWords
   kit: NeedsKit
@@ -373,7 +396,8 @@ interface RowProps {
   onCancelReply(): void
   onTicket(need: Entity<'need'>): void
   ticketHref?(need: Entity<'need'>): string
-  onChoose(): void
+  /// Undefined where the item has a page to itself.
+  onChoose?(): void
 }
 
 /// One item: renders when it changes, opens, or closes, and at no other time.
@@ -401,8 +425,8 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   // On the web the list has the keyboard, so a line is no button of its own.
   const line = WEB
     ? <View {...look(undefined, { c: 'g-need-line', data: { active: props.active || undefined, pending: need.pending }, onClick: props.onChoose })}>{parts}</View>
-    : <Pressable onPress={props.onChoose} android_ripple={s.ripple} accessibilityRole="button" accessibilityState={{ expanded: props.open }}
-      style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, pressed && !props.open && s.pressed]}>{parts}</Pressable>
+    : !props.onChoose ? <View style={[s.line, need.pending && s.pending]}>{parts}</View> : <Pressable onPress={props.onChoose} android_ripple={s.ripple} accessibilityRole="button" accessibilityState={props.chosen ? { selected: true } : { expanded: props.open }}
+      style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, props.chosen && s.chosen, pressed && !props.open && s.pressed]}>{parts}</Pressable>
   return (
     <View {...look(undefined, { c: 'g-need', data: { open: props.open || undefined, need: need.id, ticket: need.ticket } })}>
       {props.head && <GroupHead group={need.group} title={need.groupTitle} s={s} />}
@@ -415,6 +439,57 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
     </View>
   )
 })
+
+export interface NeedItemProps extends Omit<NeedsProps, 'notes' | 'beside' | 'ticketHref'> {
+  id: string
+  /// It was answered: the next one, or null where none is left.
+  onNext(need: string | null): void
+}
+
+/// One item with a page to itself (the app's, ov-2216): what an open row has in the list. Answered, the next takes its
+/// place; refused, it is back in the list, and says why over its own answers.
+export function NeedItem(props: NeedItemProps): ReactNode {
+  const { id, words, kit } = props
+  const { actions, store } = useGlacier()
+  const s = stylesFor(useTheme())
+  useTopic({ kind: 'needs' })
+  const there = useSelector(useCallback(state => needOf(id)(state) !== undefined, [id]))
+  const reading = useSelector(state => state.topics.needs?.status !== 'live')
+  const [replying, setReplying] = useState(false)
+  const field = useRef<ComponentRef<typeof TextInput> | null>(null)
+  // The one answered last may have come back, while the next is on show.
+  const [answered, setAnswered] = useState<string | null>(null)
+  const refusal = useSelector(useCallback(state => refusalOf(id)(state) ?? (answered === null ? undefined : refusalOf(answered)(state)), [id, answered]))
+  const why = refusal && (props.notTaken?.(refusal) || notTakenIn(words)(refusal))
+  const back = useSelector(useCallback(state => answered === null || answered === id || !refusalOf(answered)(state) ? undefined : needOf(answered)(state), [answered, id]))
+  const go = (to: string | null): void => {
+    setReplying(false)
+    if (to !== null) actions.activate(LIST, to)
+    props.onNext(to)
+  }
+  const answer = (need: Entity<'need'>, press: NeedAnswer['press']): void => {
+    if (press.how === 'open') return props.onTerminal(press.terminal)
+    if (press.how === 'changes') return props.onChanges(need)
+    setAnswered(id)
+    const next = nextOpen(needLines(store.read()), id)
+    void actions.answer(id, press)
+    go(next)
+  }
+  if (!there) return <View {...look([s.screen, s.center])}>{reading ? <kit.Loading label={words.opening} /> : <Text {...look(s.muted)} accessibilityLiveRegion="polite">{words.gone}</Text>}</View>
+  return (
+    <View testID="need-page">
+      {why && (
+        <View {...look([s.note, s.whyNot])} accessibilityLiveRegion="polite">
+          <Text {...look(s.noteText)}>{why}</Text>
+          {back && <Action variant="ghost" label={back.title} onPress={() => go(back.id)} />}
+        </View>
+      )}
+      <NeedRow key={id} id={id} active={false} head={false} open words={words} kit={kit} clock={props.clock} canOpen={props.canOpen} replying={replying} field={field}
+        onAnswer={answer} onReply={() => { actions.reply(id, store.read().ui.replies[id] ?? ''); setReplying(true) }} onCancelReply={() => { setReplying(false); actions.reply(id, null) }}
+        onTicket={props.onTicket} />
+    </View>
+  )
+}
 
 const Under = ({ style }: { style: object | null }): ReactNode => style && <View style={style} />
 
@@ -542,12 +617,14 @@ const make = (t: Theme) => ({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
-  muted: { ...t.type.body, color: t.textMuted },
+  muted: { ...t.type.body, color: t.textMuted, textAlign: 'center', paddingHorizontal: space['6'] },
   note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, marginHorizontal: t.edge, marginTop: space['2'], borderRadius: t.radius.group, overflow: 'hidden', paddingHorizontal: space['4'], paddingVertical: space['2'] },
+  whyNot: { marginTop: 0, marginBottom: space['3'] },
   noteText: { ...t.type.detail, flexShrink: 1, color: t.text },
   line: { minHeight: t.list.row, paddingVertical: space['2'], flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
   pending: { opacity: 0.6 },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
+  chosen: { backgroundColor: t.bgSelected },
   title: { ...t.type.body, flex: 1, color: t.text },
   openTitle: { ...t.type.heading, flex: 1, color: t.text },
   words: { flex: 1, minWidth: 0 },

@@ -52,6 +52,8 @@ const OFFERS: readonly MenuAction[] = ['files']
 
 /// Where each ticket's review was left, for as long as the app runs: a page that closes takes its own storage with it.
 const kept = new Map<string, Record<string, string>>()
+/// The same of a terminal's new name that was typed and not saved: folding an iPhone Duo makes the page again (ov-2216).
+const names = new Map<string, string>()
 let opened = 0
 
 export function TicketScreen(props: TicketScreenProps): ReactNode {
@@ -78,7 +80,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   ) : null, [ticket, narrow, rules, runner, onTab, primary])
   return (
     <Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
-      age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
+      age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS} typed={names}
       onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />
   )
 }

@@ -67,9 +67,11 @@ function tabsOn(OS, { isPad = false, docked = false, ours = false, count = 3, st
     './place': { TABS_CAN_GO: OS === 'ios' }, './stack': { Stack: stack('Stack') }, './tab-names': { ROOTS, TABS, tabsFor, tabTitles },
     './tab-navigator': { createTabNavigator: () => Tab },
   })
-  const { type, props } = AppTabs({ words: plain, docked, ours, pages: { HomeTab: 'home', NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings' }, pageLayout: 'layout', onRoom() {}, onPress() {} })
+  const { type, props } = AppTabs({ words: plain, docked, ours, pages: { HomeTab: 'home', NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings' }, pageLayout: 'layout', columns: false, onRoom() {}, onFree() {}, onPress() {} })
   assert.equal(type, Tab.Navigator)
-  const page = props.children.at(-1).props.children().props
+  // A tab's stack, and nothing else where it has no two columns (ov-2216).
+  const [{ props: page }, room] = props.children.at(-1).props.children().props.children
+  assert.equal(room, false)
   return { page: page.screenOptions({ route: { name: 'Landings' } }), options: props.screenOptions, first: props.initialRouteName, tabs: props.children }
 }
 

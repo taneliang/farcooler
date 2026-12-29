@@ -22,7 +22,7 @@ const onFront = (listener: () => void): (() => void) => {
 }
 const inFront = (): boolean => AppState.currentState === 'active'
 
-export function Watch({ runner, workspace, board, pane, wanted, onWanted }: {
+export function Watch({ runner, workspace, board, pane, wanted, onWanted, onOpen }: {
   runner: string
   workspace: string
   /// What is on show: the Board, and the orchestrator's pane.
@@ -31,6 +31,8 @@ export function Watch({ runner, workspace, board, pane, wanted, onWanted }: {
   /// The item a tap named, until it has opened or can't.
   wanted: string | null
   onWanted: () => void
+  /// Opens it beside its list, where there are two columns.
+  onOpen?: (need: string) => void
 }): ReactNode {
   const { actions } = useGlacier()
   const front = useSyncExternalStore(onFront, inFront)
@@ -49,11 +51,12 @@ export function Watch({ runner, workspace, board, pane, wanted, onWanted }: {
   useEffect(() => {
     if (wanted === null) return
     if (here) {
-      actions.activate(LIST, wanted)
+      if (onOpen) onOpen(wanted)
+      else actions.activate(LIST, wanted)
       return onWanted()
     }
     const timer = setTimeout(onWanted, WAIT_MS)
     return () => clearTimeout(timer)
-  }, [wanted, here, actions, onWanted])
+  }, [wanted, here, actions, onWanted, onOpen])
   return null
 }

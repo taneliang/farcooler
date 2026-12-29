@@ -98,6 +98,12 @@ export function usePlace(dock: number | null, launch: boolean) {
     open.current = leaving.current = false
     nav.navigate(on, { screen: 'Ticket', params, initial: false })
   }, [nav])
+  /// A tab's question or landing, beside its list.
+  const openOn = useCallback(<Name extends 'Need' | 'Landing'>(tab: PageTab, screen: Name, params: Screens[Name]): void => {
+    if (!nav.isReady()) return
+    open.current = leaving.current = false
+    nav.navigate(tab, { screen, params, initial: false, pop: true } as NavigatorScreenParams<Screens>)
+  }, [nav])
 
   const asked = useRef(false)
   useOrchestratorLink(launch, useCallback(() => {
@@ -111,6 +117,8 @@ export function usePlace(dock: number | null, launch: boolean) {
   }, [moved, go])
 
   const whole = !docked && at?.tab === 'Orchestrator'
+  /// Something is open over the first page of the tab showing, a sheet aside: with two columns, beside it.
+  const opened = !!at && at.tab !== 'Orchestrator' && at.page !== ROOTS[at.tab]
   // A tab left with the keyboard up would keep it over the next one.
   useEffect(() => { if (at && !docked && !whole) Keyboard.dismiss() }, [at?.tab, docked, whole])
 
@@ -128,5 +136,5 @@ export function usePlace(dock: number | null, launch: boolean) {
   const leaves = root && at?.tab === 'NeedsTab'
   useEffect(() => { FcDevice.backLeaves?.(leaves) }, [leaves])
 
-  return { nav, tab: at?.tab ?? null, page: at?.page, pageKey: at?.key, whole, onReady, moved, go, press, openTicket }
+  return { nav, tab: at?.tab ?? null, page: at?.page, pageKey: at?.key, whole, opened, onReady, moved, go, press, openTicket, openOn }
 }
