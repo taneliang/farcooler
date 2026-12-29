@@ -20,7 +20,7 @@ async fn workflow(client: &mut SocketClient, workspace: &pb::Workspace, action: 
     req.target_resource_id = Some(workspace.id.clone());
     req.required_capabilities = vec![capability::WORKFLOW_COMMANDS.into()];
     req.payload = Some(request::Payload::WorkflowCommand(pb::WorkflowCommand { schema: 1, json: serde_json::to_string(&action).unwrap() }));
-    let result::Value::WorkflowReply(reply) = client.call(req).await.expect("a workflow reply").value.expect("a value") else { panic!("wrong result") };
+    let result::Value::WorkflowReply(reply) = common::call_fresh(client, req).await.expect("a workflow reply").value.expect("a value") else { panic!("wrong result") };
     serde_json::from_str(&reply.json).unwrap()
 }
 

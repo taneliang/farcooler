@@ -200,6 +200,21 @@ pub(in crate::workflow_runtime) async fn alices_pane_as(svc: &Arc<Service>, repo
     (t.id, pid)
 }
 
+/// `rpc`'s reply to `req`, asked again while it is an earlier read's: a `workflow.get` over `known_reads::GRACE` is
+/// answered with the last one, which says its `age_ms` (ov-2162), so on a slow machine a test that just wrote would
+/// check the board from before (ov-2215). A later ask joins the read under way, so a read of any length is reached.
+pub(in crate::workflow_runtime) async fn fresh(rpc: &RpcFactory, req: pb::Request) -> pb::Response {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let response = rpc.handle(req.clone()).await;
+            let earlier = matches!(&response.outcome, Some(response::Outcome::Result(r))
+                if matches!(&r.value, Some(pb::result::Value::WorkflowReply(reply))
+                    if serde_json::from_str::<serde_json::Value>(&reply.json).unwrap().get("age_ms").is_some()));
+            if !earlier { return response; }
+        }
+    }).await.expect("a new read of the workflow")
+}
+
 /// One `workflow.*` call through dispatch, handed to the runtime if it got
 /// that far. `None` in the second place when nothing reached the inbox.
 pub(in crate::workflow_runtime) async fn sent(runtime: &mut Runtime, rpc: &RpcFactory, workspace: Uuid, action: &Action) -> (pb::Response, bool) {
@@ -214,6 +229,8 @@ pub(in crate::workflow_runtime) async fn sent(runtime: &mut Runtime, rpc: &RpcFa
         }
     }).await.expect("an answer or the inbox");
     match reached {
+        // A read is answered without the inbox, and may be an earlier one.
+        Err(_) if matches!(action, Action::Get | Action::GetPage { .. }) => (fresh(rpc, request(workspace, action)).await, false),
         Err(response) => (response, false),
         Ok(message) => { runtime.receive(message).await; (pending.await, true) }
     }

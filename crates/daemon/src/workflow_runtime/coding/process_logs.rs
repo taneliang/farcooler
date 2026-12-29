@@ -270,7 +270,7 @@ mod tests {
 
     #[tokio::test]
     async fn engine_reads_a_large_board_with_the_shipped_request() {
-        use super::super::admission_tests::{factory, held, receipt, request};
+        use super::super::admission_tests::{factory, fresh, held, receipt, request};
         use farcooler_protocol::{v1::{Plan, Scope}, workflow_commands::{Action, HistorySection, Mutation}};
         use farcooler_transport::{Handler, Peer};
 
@@ -334,7 +334,7 @@ mod tests {
             for flag in [None, Some("workflow_full_v1"), Some("workflow_summary_v1")] {
                 let mut read = legacy.clone();
                 read.accepts.extend(flag.map(String::from));
-                let response = rpc.handle(read).await;
+                let response = fresh(&rpc, read).await;
                 let raw = receipt(&response);
                 let bytes = response_frame_len(response);
                 eprintln!("{groups} finished and {groups} failed groups, {tickets} tickets at rest, {flag:?}: {bytes} bytes");
@@ -376,7 +376,7 @@ mod tests {
 
             let mut pages = farcooler_client::plan_json::WorkflowPlanPages::new(workspace);
             let plan = loop {
-                let response = rpc.handle(pages.request()).await;
+                let response = fresh(&rpc, pages.request()).await;
                 response_frame_len(response.clone());
                 let Some(farcooler_protocol::v1::response::Outcome::Result(reply)) = response.outcome else {
                     panic!("Expected a Plan workflow reply");
@@ -435,7 +435,7 @@ mod tests {
         // Bind a cancellation from the summary and a targeted read of an older group.
         let mut read = request(workspace, &Action::Get);
         read.accepts.push("workflow_summary_v1".into());
-        let snapshot = receipt(&rpc.handle(read).await);
+        let snapshot = receipt(&fresh(&rpc, read).await);
         let state = &snapshot["state"];
         let item = "group-0-failed";
         assert!(state["items"].get(item).is_none());
@@ -467,10 +467,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_test_reads_a_new_board_however_slow_the_read_is() {
+        use super::super::admission_tests::{factory, fresh, receipt, request};
+        use farcooler_protocol::{v1::Scope, workflow_commands::Action};
+        use farcooler_transport::Peer;
+
+        let (_service_dir, svc, repo) = crate::test_support::fixture().await;
+        let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+        let key = workspace.to_string();
+        let (_runtime_dir, mut runtime) = failed_logs_in(&key, 1, "").await;
+        // Past `known_reads::GRACE`, so every ask after the first is answered with an earlier read before its own.
+        runtime.seams.slow_read = Some(std::sync::Arc::new(|| std::thread::sleep(std::time::Duration::from_millis(1200))));
+        let rpc = factory(&svc, &runtime, Peer { client_id: None, scope: Scope::Control }, None);
+        fresh(&rpc, request(workspace, &Action::Get)).await;
+        let mut state = runtime.state(&key).unwrap().unwrap();
+        state.source_sequences.insert("wire:owner".into(), 41);
+        runtime.store.workflow_state_for_tests(&state).unwrap();
+
+        let read = receipt(&fresh(&rpc, request(workspace, &Action::Get)).await);
+        assert!(read.get("age_ms").is_none(), "{read}");
+        assert_eq!(read["state"]["source_sequences"]["wire:owner"], 41);
+    }
+
+    #[tokio::test]
     async fn failed_group_identities_cannot_overflow_workflow_get() {
-        use super::super::admission_tests::{factory, receipt};
+        use super::super::admission_tests::{factory, fresh, receipt};
         use farcooler_protocol::v1::Scope;
-        use farcooler_transport::{Handler, Peer};
+        use farcooler_transport::Peer;
 
         let (_service_dir, svc, repo) = crate::test_support::fixture().await;
         let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
@@ -506,7 +529,7 @@ mod tests {
         for flag in ["workflow_summary_v1", "workflow_full_v1"] {
             let mut read = farcooler_client::plan_json::workflow_request(workspace);
             read.accepts.push(flag.into());
-            let response = rpc.handle(read).await;
+            let response = fresh(&rpc, read).await;
             let raw = receipt(&response);
             response_frame_len(response);
             assert_eq!(raw["state"]["source_sequences"], serde_json::json!(state.source_sequences));
@@ -525,10 +548,10 @@ mod tests {
 
     #[tokio::test]
     async fn engine_and_scripts_read_a_board_whose_source_sequences_alone_exceed_the_frame() {
-        use super::super::admission_tests::{factory, held, receipt, request};
+        use super::super::admission_tests::{factory, fresh, held, receipt, request};
         use farcooler_client::workflow_presentation::Style;
         use farcooler_protocol::{v1::Scope, workflow_commands::{Action, HistorySection, Mutation}};
-        use farcooler_transport::{Handler, Peer};
+        use farcooler_transport::Peer;
 
         let (_service_dir, svc, repo) = crate::test_support::fixture().await;
         let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
@@ -545,7 +568,7 @@ mod tests {
         runtime.store.workflow_state_for_tests(&state).unwrap();
 
         let rpc = factory(&svc, &runtime, Peer { client_id: None, scope: Scope::Control }, None);
-        let response = rpc.handle(farcooler_client::plan_json::workflow_request(workspace)).await;
+        let response = fresh(&rpc, farcooler_client::plan_json::workflow_request(workspace)).await;
         let legacy = receipt(&response);
         response_frame_len(response);
         assert_eq!(legacy["state"]["source_sequences"], serde_json::json!(state.source_sequences));
@@ -557,7 +580,7 @@ mod tests {
             > farcooler_protocol::MAX_CONTROL_ENVELOPE_BYTES);
         runtime.store.workflow_state_for_tests(&state).unwrap();
 
-        let response = rpc.handle(farcooler_client::plan_json::workflow_request(workspace)).await;
+        let response = fresh(&rpc, farcooler_client::plan_json::workflow_request(workspace)).await;
         let legacy = receipt(&response);
         response_frame_len(response);
         assert_eq!(legacy["state"]["source_sequences"], serde_json::json!({"wire:owner":41}));
@@ -571,7 +594,7 @@ mod tests {
             let mut pages = 0;
             snapshot = farcooler_client::plan_json::read_workflow_view(workspace, view, async |read| {
                 if let Some(view) = view { assert!(read.accepts.iter().any(|entry| entry == view)); }
-                let response = rpc.handle(read).await;
+                let response = fresh(&rpc, read).await;
                 response_frame_len(response.clone());
                 if receipt(&response)["workflow_page"].is_object() { pages += 1; }
                 let Some(farcooler_protocol::v1::response::Outcome::Result(reply)) = response.outcome else {
@@ -602,7 +625,7 @@ mod tests {
         let mut encoded = String::new();
         loop {
             let read = request(workspace, &Action::History { section: HistorySection::SourceSequences, offset, item: None });
-            let response = rpc.handle(read).await;
+            let response = fresh(&rpc, read).await;
             let page = receipt(&response);
             response_frame_len(response);
             assert_eq!(page["offset"], offset);
@@ -634,7 +657,7 @@ mod tests {
 
     #[tokio::test]
     async fn engine_and_scripts_read_boards_that_exceed_the_frame_without_previews() {
-        use super::super::admission_tests::{factory, receipt, request};
+        use super::super::admission_tests::{factory, fresh, receipt, request};
         use farcooler_protocol::{v1::{Plan, Scope}, workflow_commands::{Action, HistorySection}};
         use farcooler_transport::{Handler, Peer};
 
@@ -688,7 +711,7 @@ mod tests {
             for flag in [None, Some("workflow_full_v1"), Some("workflow_summary_v1")] {
                 let mut read = legacy.clone();
                 read.accepts.extend(flag.map(String::from));
-                let response = rpc.handle(read).await;
+                let response = fresh(&rpc, read).await;
                 let raw = receipt(&response);
                 let bytes = response_frame_len(response);
                 eprintln!("{count} live items, all runs: {all_runs}, {flag:?}: {bytes} bytes");
@@ -747,7 +770,7 @@ mod tests {
             // assemble all live rows before rendering or creating action guards.
             let mut pages = 0;
             let raw = farcooler_client::plan_json::read_workflow(workspace, async |read| {
-                let response = rpc.handle(read).await;
+                let response = fresh(&rpc, read).await;
                 response_frame_len(response.clone());
                 if receipt(&response)["workflow_page"].is_object() { pages += 1; }
                 let Some(farcooler_protocol::v1::response::Outcome::Result(reply)) = response.outcome else {

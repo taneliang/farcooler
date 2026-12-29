@@ -36,7 +36,7 @@ fn req(workspace:Uuid,action:&Action)->pb::Request {
     req.payload=Some(request::Payload::WorkflowCommand(pb::WorkflowCommand {schema:1,json:serde_json::to_string(action).unwrap()}));req
 }
 async fn call(link:&mut Link,workspace:Uuid,action:&Action)->serde_json::Value {
-    let result::Value::WorkflowReply(reply)=link.call(req(workspace,action)).await.unwrap().value.unwrap() else {panic!("wrong result")};
+    let result::Value::WorkflowReply(reply)=common::call_fresh(link, req(workspace,action)).await.unwrap().value.unwrap() else {panic!("wrong result")};
     assert_eq!(reply.schema,1);serde_json::from_str(&reply.json).unwrap()
 }
 fn m(id:&str,revision:u64,sequence:u64)->Mutation {Mutation {id:id.into(),revision,epoch:1,sequence}}

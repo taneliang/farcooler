@@ -91,7 +91,7 @@ async fn call(link: &mut Link, workspace: Uuid, action: Action) -> serde_json::V
     let mut req = farcooler_transport::request(action.method());
     req.target_resource_id = Some(bytes::Bytes::copy_from_slice(workspace.as_bytes()));
     req.payload = Some(request::Payload::WorkflowCommand(pb::WorkflowCommand { schema: 1, json: serde_json::to_string(&action).unwrap() }));
-    let response = link.call(req).await.unwrap_or_else(|error| panic!("{}: {error}", action.method()));
+    let response = common::call_fresh(link, req).await.unwrap_or_else(|error| panic!("{}: {error}", action.method()));
     let result::Value::WorkflowReply(reply) = response.value.unwrap() else { panic!("wrong result") };
     serde_json::from_str(&reply.json).unwrap()
 }

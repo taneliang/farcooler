@@ -257,3 +257,21 @@ pub async fn wait_until(deadline: tokio::time::Instant, interval: std::time::Dur
         tokio::time::sleep_until((tokio::time::Instant::now() + interval).min(deadline)).await;
     }
 }
+
+/// `link`'s reply to `request`, asked again while it is an earlier read's: a `workflow.get` over half a second is
+/// answered with the last one, which says its `age_ms` (ov-2162), so on a slow machine a test that just wrote would
+/// check the board from before (ov-2215). Any other reply comes back at once.
+pub async fn call_fresh(
+    link: &mut Client<tokio::net::unix::OwnedReadHalf, tokio::net::unix::OwnedWriteHalf>,
+    request: farcooler_protocol::v1::Request,
+) -> Result<farcooler_protocol::v1::Result, farcooler_transport::ClientError> {
+    use farcooler_protocol::v1::result::Value;
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        loop {
+            let reply = link.call(request.clone()).await?;
+            let earlier = matches!(&reply.value, Some(Value::WorkflowReply(workflow))
+                if serde_json::from_str::<serde_json::Value>(&workflow.json).unwrap().get("age_ms").is_some());
+            if !earlier { return Ok(reply); }
+        }
+    }).await.expect("a new read of the workflow")
+}
