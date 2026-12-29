@@ -6,8 +6,8 @@ a candidate's run is the verdict main reuses, so it gets main's retries.
 
 Native (ov-2059) gets only the retry of runner acquisition. Its runs on main
 take turns at the one background Mac, so one a newer commit's run replaces is
-not brought back, and `--supersede` (native-supersede.yml) cancels those still
-waiting for their turn.
+not brought back, and `--supersede` (native-supersede.yml) cancels those a push
+started that are still waiting for their turn. One started by hand stays (ov-2214).
 
 TestFlight (ov-2084) gets the same one retry, on the runs the repository's owner
 started from main and no others. The rerun is the owner's run still: the same
@@ -251,6 +251,10 @@ def source_attempt(event, get, recover):
 def supersede(event, get, post):
     """Cancel the Native runs on main that wait behind the queue for an older commit.
 
+    Only a push's: one started by hand asks for what a later push's run doesn't
+    do, such as `shell_shots`, and with a landing every half hour it would never
+    get its turn (ov-2214).
+
     Only `pending` ones: GitHub gives that status to a run its concurrency group
     holds back. One that has had its turn finishes, even while a job of it waits
     for a runner.
@@ -262,7 +266,8 @@ def supersede(event, get, post):
     failed = []
     for run in waiting:
         # Read again: its turn may have come since the list was made.
-        if not newer_native(run, newest) or get(f"actions/runs/{run['id']}")["status"] != "pending":
+        if (run["event"] != "push" or not newer_native(run, newest)
+                or get(f"actions/runs/{run['id']}")["status"] != "pending"):
             continue
         try:
             post(f"actions/runs/{run['id']}/cancel")

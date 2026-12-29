@@ -1,7 +1,8 @@
 # A Native run on main that still waits for its turn gives way once a newer main
 # commit has its own (ov-2059): the newer one's builds contain it, and each run
 # holds the background Mac's queue for up to an hour. A run that has started
-# finishes. Canary, Nightly and the others in that queue are never looked at: the
+# finishes. So does one started by hand, waiting or not: no push's run does what it
+# was asked for, such as `shell_shots` (ov-2214). Canary, Nightly and the others in that queue are never looked at: the
 # script lists native.yml's runs alone. A replaced Canary Mac build steps aside by
 # itself (canary-mac.yml, ov-2084).
 #

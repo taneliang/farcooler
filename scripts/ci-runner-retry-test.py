@@ -501,7 +501,7 @@ class RetryTest(unittest.TestCase):
         newest = run(9, 50, "f" * 40)
         listed = [newest, run(8, 51, "e" * 40), run(7, 49, "d" * 40), run(6, 48, "c" * 40),
                   run(5, 47, "f" * 40), run(4, 46, "b" * 40, event="pull_request"),
-                  run(3, 45, "a" * 40, event="workflow_dispatch")]
+                  run(3, 45, "a" * 40, event="workflow_dispatch"), run(2, 44, "9" * 40)]
         live = {r["id"]: dict(r) for r in listed}
         live[6]["status"] = "in_progress"  # Its turn came after the list was made.
         posts, paths = [], []
@@ -513,7 +513,8 @@ class RetryTest(unittest.TestCase):
             return live[int(path.rsplit("/", 1)[1])]
 
         retry.supersede({"workflow_run": newest}, get, posts.append)
-        self.assertEqual(posts, ["actions/runs/7/cancel", "actions/runs/3/cancel"])
+        # 7 and 2 are pushes' runs. 3 is as old, and was started by hand (ov-2214).
+        self.assertEqual(posts, ["actions/runs/7/cancel", "actions/runs/2/cancel"])
         # Canary and Nightly wait in the same queue: only Native's runs are listed.
         self.assertEqual(paths[0], "actions/workflows/native.yml/runs?branch=main&status=pending&per_page=100")
 
@@ -525,7 +526,12 @@ class RetryTest(unittest.TestCase):
         posts.clear()
         with self.assertRaisesRegex(RuntimeError, r"left waiting: \[7\]"):
             retry.supersede({"workflow_run": newest}, get, refuse)
-        self.assertEqual(posts, ["actions/runs/7/cancel", "actions/runs/3/cancel"])
+        self.assertEqual(posts, ["actions/runs/7/cancel", "actions/runs/2/cancel"])
+
+        # A newer run started by hand replaces a push's waiting run as a push's does.
+        posts.clear()
+        retry.supersede({"workflow_run": dict(newest, event="workflow_dispatch")}, get, posts.append)
+        self.assertEqual(posts, ["actions/runs/7/cancel", "actions/runs/2/cancel"])
 
         posts.clear()
         retry.supersede({"workflow_run": dict(newest, name="Canary")}, get, posts.append)
