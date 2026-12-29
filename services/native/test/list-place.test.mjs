@@ -47,7 +47,10 @@ test('Landings uses these and may scroll above its first row; a list under the h
   for (const file of ['landings-kit', 'needs-kit', 'Updates']) {
     assert.doesNotMatch(readFileSync(new URL(`../src/screens/${file}.tsx`, import.meta.url), 'utf8'), /\.scrollTo(Index|Item|End)?\(/)
   }
-  // Account's one, to a new key (ov-2206), leaves out what the header covers.
-  const account = readFileSync(new URL('../src/screens/Account.tsx', import.meta.url), 'utf8')
-  assert.deepEqual(account.match(/\.scrollTo\w*\([^)]*\)/g), ["scrollTo({ y: devicesAt.current + y - covered - space['4'] })"].map(jump => `.${jump}`))
+  // Account's one, to a device's row (ov-2206), leaves out what the header covers.
+  const [account, going] = ['Account.tsx', 'going.ts'].map(file => readFileSync(new URL(`../src/screens/${file}`, import.meta.url), 'utf8'))
+  assert.match(account, /useGoing\(useCovered\(\)\)/)
+  assert.doesNotMatch(account, /\.scrollTo/)
+  assert.match(going, /=> section\.current \+ y - covered - space\['4'\]/)
+  assert.deepEqual(going.match(/\.scrollTo.*?\}\)/g), ['.scrollTo({ y: to(y) })'])
 })

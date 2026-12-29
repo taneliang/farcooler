@@ -37,7 +37,16 @@ test('the devices in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME
     assert.deepEqual(said.working, { rows: ['Lost', 'Mine', 'Laptop'], ended: ['Lost'] })
     assert.deepEqual(said.done.rows, ['Mine', 'Laptop'])
     assert.match(said.done.said, /attic/)
-    assert.deepEqual(said.failed, ['Mine', 'Laptop'])
+    assert.deepEqual(said.failed, { rows: ['Mine', 'Laptop'], inRow: true, overButton: true })
+  })
+  await t.test('what came of it is said in view: a failure in its row, and a success where the row was', () => {
+    assert.deepEqual(said.place, { after: true, before: true })
+  })
+  await t.test('a row\'s words are 16 from its edge, as a runner\'s are, and its button 12 below them', () => {
+    assert.deepEqual(said.look, { inset: 16, gap: 12 })
+  })
+  await t.test('a new key isn\'t said to be gone by a list from before the tap: away, while it is read, or unread', () => {
+    assert.deepEqual(said.stale, { away: '', silent: '', unread: '' })
   })
   await t.test('a new key\'s notification marks its row and goes to it once, or says it is gone or not known', () => {
     assert.equal(said.places, 1)

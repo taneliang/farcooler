@@ -7,7 +7,7 @@
 /// ends it (ov-2160). Who can reach the runner in use is here too, and a new
 /// key's notification opens it on that key (ov-2206, Devices.tsx).
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 
 import { phoneNow, relay, signOut } from '../account/native'
@@ -24,6 +24,7 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Button } from './Button'
 import { Devices } from './Devices'
+import { useGoing } from './going'
 import { useCovered } from './header'
 import { Renew, type Renews, useOffer } from './KeyOffer'
 
@@ -62,15 +63,11 @@ export function Account({ current, source, newKey, onKeySeen, onRenew, onRunner,
   const button = (id: string, title: string, press: () => void, filled = false) => (
     <Button key={id} id={id} title={title} onPress={press} filled={filled} disabled={busy} />
   )
-  const page = useRef<ComponentRef<typeof ScrollView>>(null)
-  const devicesAt = useRef(0)
-  const covered = useCovered()
-  // Below iOS's header, which is over the page and which the scroll view's own sums leave out.
-  const onFound = useCallback((y: number) => page.current?.scrollTo({ y: devicesAt.current + y - covered - space['4'] }), [covered])
+  const { scroll, section, onFound, onSaid } = useGoing(useCovered())
   useEffect(() => onKeySeen, [onKeySeen])
   const inUse = runners?.find(r => r.id === current)
   return (
-    <ScrollView ref={page} style={{ backgroundColor: t.bgPanel }} contentContainerStyle={[styles.page, { paddingHorizontal: t.edge }]} contentInsetAdjustmentBehavior="automatic">
+    <ScrollView {...scroll} style={{ backgroundColor: t.bgPanel }} contentContainerStyle={[styles.page, { paddingHorizontal: t.edge }]} contentInsetAdjustmentBehavior="automatic">
       {!phone && <>
         <Text style={[t.type.body, { color: t.text }]}>Sign in to connect to your runners.</Text>
         {button('account-sign-in', 'Sign In', run(() => relay.signIn()), true)}
@@ -92,8 +89,8 @@ export function Account({ current, source, newKey, onKeySeen, onRenew, onRunner,
         {notices === 'on' && <Wordless phone={phone} current={current} source={source} onRenew={onRenew} />}
         {button('account-sign-out', 'Sign Out', run(async () => { await source?.leave?.(); onSignOut(); await signOut(leaveNotices()) }))}
         {source?.devices && inUse && (
-          <View onLayout={({ nativeEvent }) => { devicesAt.current = nativeEvent.layout.y }}>
-            <Devices key={inUse.id} runner={inUse.label} others={runners!.filter(r => r !== inUse).map(r => r.label)} source={source as RunnerSource & { devices: Source }} wanted={newKey} onFound={onFound} />
+          <View onLayout={({ nativeEvent }) => { section.current = nativeEvent.layout.y }}>
+            <Devices key={inUse.id} runner={inUse.label} others={runners!.filter(r => r !== inUse).map(r => r.label)} source={source as RunnerSource & { devices: Source }} wanted={newKey} onFound={onFound} onSaid={onSaid} />
           </View>
         )}
       </>}
