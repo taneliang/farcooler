@@ -6,6 +6,7 @@ import { FcDevice } from '../../modules/fc-device'
 import { remoteParts } from '../account/native'
 import type { CoreValue } from '../core/CoreProvider'
 import { nativeGlacier, type Felt } from '../glacier'
+import { savePicture } from '../picture-file'
 import { notices, told } from '../notices/native'
 import { fixtureRunner, type Projected } from '../runner'
 import { remoteSource } from '../runner/remote'
@@ -25,7 +26,7 @@ export function useConnection(core: CoreValue, address: string | null, remote: R
     if (address) return runnerSource(address, { core, host: core.runner, fetch: (url, init) => fetch(url, init), after, presence, log })
     return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, presence, log, notices, told, renews: remote.renews }) : null
   }, [address, at, core])
-  const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected), felt), [source, projected])
+  const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected), felt, savePicture), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
   useEffect(() => {
     if (!source) return

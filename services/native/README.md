@@ -114,7 +114,8 @@ an icon drawn another way.
 
 The orchestrator's box and a ticket's have a + that opens the system's photo or
 file picker (`src/screens/attaching.tsx`, `pick.ts`). What is chosen waits above
-the box, by name, and goes with the message.
+the box, a photo as a small picture and any other file by name, and goes with the
+message.
 
 - **Limits** are the runner's, sent with each dial, and `glacier-core`'s
   `sync/attach.ts` holds files to them, as on the web. A file over them is
@@ -129,6 +130,27 @@ the box, by name, and goes with the message.
 - The pickers are native code: this needs a new build, not an update.
 - **To see it work with no device:** the `attach` flow of
   `reports/ov-2104/src/app-walk.mjs`.
+
+## Pictures in a conversation (ov-2205)
+
+A picture an agent sent, or the person did, is drawn in its row in the orchestrator's
+thread and in a ticket's Activity (`src/screens/pictures.tsx`), and a tap opens it
+full screen (`viewer.tsx`; its sums are `zoom.ts`).
+
+- **The runner decides** what is a picture and what is drawn unasked, as on the web.
+  A file is asked for by its row and place. An image in a reply is a file that the
+  agent sent under that name, or its alt text (`placed` in `src/prose.ts`): no
+  address in a message is ever loaded.
+- **Only near the screen** is one read: three rows past the view (`near.ts`), which
+  every `KeptList` tells its rows.
+- **The list keeps its place** because a picture's box has one height, whether it is
+  loading, failed or drawn. Don't give it the picture's own.
+- **Over the bridge** a file comes in pieces of 384 KB (`src/runner/downloads.ts`).
+- **On the phone** it is a file in the app's cache (`src/local-picture.ts`), which goes
+  once nothing keeps or draws it. Only PNG, JPEG, GIF and WebP by their own first
+  bytes become one, and none over 64 million pixels.
+- `test/pictures-page.test.mjs` draws and scrolls it all in Chrome. A pinch, and
+  the systems' own decoding, are only for a device to show.
 
 ## The test build (ov-2044)
 

@@ -9,7 +9,9 @@ import type { Glacier } from '@farcooler/glacier-core/select/hooks'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
 import { Clock } from '@farcooler/glacier-core/sync/clock'
+import { Files } from '@farcooler/glacier-core/sync/files'
 import { Sync } from '@farcooler/glacier-core/sync/sync'
+import { pictureKeeper, type LocalPicture, type Save } from './local-picture'
 
 /// What the phone's own haptics say (modules/fc-device, ov-2095): an answer was pressed, or the runner didn't take one.
 export type Felt = 'answered' | 'refused'
@@ -27,9 +29,13 @@ class FeltActions extends Actions {
   }
 }
 
-export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}): Glacier & { connected(live: boolean): void; dispose(): void } {
+/// The threads' pictures as the app keeps them. The one place that says so: every screen's `Glacier` is typed for the web's Blobs.
+export const picturesOf = ({ sync }: Glacier): Files<LocalPicture> => sync.files as unknown as Files<LocalPicture>
+const noPictures: Save = () => Promise.reject(new Error('unsupported'))
+
+export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}, save: Save = noPictures): Glacier & { connected(live: boolean): void; dispose(): void } {
   const store = new Store(initialState())
-  const sync = new Sync(store, transport)
+  const sync = new Sync(store, transport, { files: new Files(transport, pictureKeeper(save)) as unknown as Files })
   const actions = new FeltActions(store, transport, feel)
   const clock = new Clock()
   /// Whether the runner is connected, each time that moves. While it isn't, what was read stays (`Sync.connected`).

@@ -29,8 +29,11 @@
 /// - Photos and files chosen from the system's pickers wait above the box and
 ///   go with the message (ov-2112); a message can be files alone.
 ///
-/// What it leaves to later tickets: a file's picture (named, with its size),
-/// and the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
+/// - A picture an agent sent, or the person did, is drawn in its row and opens
+///   full screen (ov-2205, pictures.tsx and viewer.tsx).
+///
+/// What it leaves to later tickets: saving any other file, which is a name and
+/// a size, and the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
 
 import { memo, useCallback, useMemo, useState, type ComponentRef, type ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 'react-native'
@@ -55,7 +58,8 @@ import { KeptList } from './kept-list'
 import { KitButton } from './kit-button'
 import { LineGlyph } from './needs-kit'
 import { Spinner } from './spinner'
-import { FileLines, LineRow, LineWords, MessageBox, NotSent, Prose, Question, RoundButton, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
+import { LineRow, LineWords, MessageBox, NotSent, Question, RoundButton, RowBody, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
+import { ViewerHost } from './viewer'
 
 export interface NativeOrchestratorProps {
   words: ThreadWords
@@ -134,9 +138,9 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
     actions.open(id, !store.read().ui.opened[id])
   }, [actions, store, list])
   const shared: Shared = useMemo(() => ({
-    words, workspace, styles, theme, onToggle, openOnNeeds: props.openOnNeeds, onOpenNeeds: props.onOpenNeeds, openWhere: props.openWhere, pagePrimary: props.pagePrimary,
+    words, workspace, terminal, styles, theme, onToggle, openOnNeeds: props.openOnNeeds, onOpenNeeds: props.onOpenNeeds, openWhere: props.openWhere, pagePrimary: props.pagePrimary,
     onOpenTicket: props.onOpenTicket, onOpenLanding: props.onOpenLanding, onReply: () => box.current?.focus(), age: props.age, notTaken: props.notTaken,
-  }), [words, workspace, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
+  }), [words, workspace, terminal, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])
   // The questions drawn as a line, since the page beside the pane has them open.
@@ -175,7 +179,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       ) : opening && !view.lines.length ? (
         <View style={styles.center}>{spins && <Spinner />}</View>
       ) : (
-        <KeptList
+        <ViewerHost><KeptList
           {...threadPad}
           inverted
           lines={newestFirst}
@@ -188,7 +192,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           onEndReachedThreshold={0.5}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-        />
+        /></ViewerHost>
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}
       {says.doing && <Text style={styles.doing} accessibilityLiveRegion="polite">{says.doing}…</Text>}
@@ -203,6 +207,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
 
 interface Shared extends Asking {
   workspace: string
+  /// Whose rows these are.
+  terminal: string | null
   onToggle(row: string): void
   onOpenTicket(id: string): void
   onOpenLanding(id: string): void
@@ -223,9 +229,9 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
   const row = useSelector(useMemo(() => rowOf(id), [id]))
   const open = useSelector(useCallback(state => state.ui.opened[id] === true, [id]))
   const large = useLarge()
-  const { styles, theme } = shared
+  const { styles, theme, terminal, words } = shared
   if (!row) return null
-  if (row.kind === 'turn') return <Turn row={row} styles={styles} />
+  if (row.kind === 'turn') return <Turn row={row} terminal={terminal} words={words} styles={styles} />
   if (row.kind === 'tool') {
     const mark = row.state === 'fail' ? theme.danger : row.state === 'run' ? theme.accent : theme.textFaint
     const line = (
@@ -257,8 +263,7 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
   }
   return (
     <View style={styles.row}>
-      {row.kind === 'prose' ? <Prose text={row.text} styles={styles} /> : row.text ? <Text style={row.kind === 'notice' ? styles.notice : styles.text} selectable>{row.text}</Text> : null}
-      <FileLines row={row} styles={styles} />
+      <RowBody row={row} terminal={terminal} words={words} styles={styles} />
       {row.note && <Text style={styles.note}>{row.note}</Text>}
     </View>
   )

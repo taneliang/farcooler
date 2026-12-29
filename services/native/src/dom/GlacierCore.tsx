@@ -33,12 +33,13 @@ import init, {
 } from 'fc-web'
 import WASM from 'fc-web-bytes'
 import { runnerLink, type LinkedRunner, type Projections } from '@farcooler/web-client/glacier-link'
-import type { LandingAt, PushLink, Repair, Topic, Write } from '@farcooler/web-client/glacier/app'
+import type { LandingAt, PushLink, Repair, RowFile, Topic, Write } from '@farcooler/web-client/glacier/app'
 import type { Signed } from '@farcooler/web-client/device'
 import { unlessLate } from '@farcooler/web-client/passkey-prompt'
 import { dial, type RunnerConn } from '@farcooler/web-client/tunnel'
 import type { Answer, CoreCall, Fault } from '../core/bridge'
 import { readRules } from '../core/terminal-rules'
+import { Downloads, type Take, type Wanted } from '../runner/downloads'
 import type { Space } from '../runner/link'
 import type { Heard, PageCall } from '../runner/pages'
 import { Uploads, type Piece, type Send } from '../runner/uploads'
@@ -107,7 +108,7 @@ const bufferOf = (data: string): ArrayBuffer => fromBase64(data).buffer as Array
 /// The sessions this page holds, by the id the native side knows each by.
 function sessions(props: { current: Props }) {
   const wires = new Map<number, Wire>()
-  interface Held { runner: WebRunner; link: PushLink; pages: ReturnType<typeof pageSession>; uploads: Uploads; conn?: RunnerConn; login?: Signed | null }
+  interface Held { runner: WebRunner; link: PushLink; pages: ReturnType<typeof pageSession>; uploads: Uploads; downloads: Downloads; conn?: RunnerConn; login?: Signed | null }
   const links = new Map<number, Held>()
   /// Connections made, not signed in over yet.
   const tunnels = new Map<number, RunnerConn>()
@@ -134,7 +135,7 @@ function sessions(props: { current: Props }) {
       }
       void props.current.event(id, json)
     })
-    links.set(id, { runner, link, pages: pageSession(runner, heard => void props.current.page(id, heard), PAGE_WORDS, localStorage), uploads: new Uploads(), ...more() })
+    links.set(id, { runner, link, pages: pageSession(runner, heard => void props.current.page(id, heard), PAGE_WORDS, localStorage), uploads: new Uploads(), downloads: new Downloads(), ...more() })
     return { id, runner, workspaces, limits: link.limits?.() ?? null }
   }
 
@@ -289,6 +290,15 @@ function sessions(props: { current: Props }) {
       const held = heldAt(link)
       await held.link.write(held.uploads.take(send))
       return null
+    },
+    async linkFile(arg) {
+      const { link, terminal, file } = JSON.parse(arg) as Wanted & { link: number }
+      const held = heldAt(link)
+      return held.downloads.add(await held.link.file!(terminal, file as RowFile))
+    },
+    async linkFilePiece(arg) {
+      const { link, ...take } = JSON.parse(arg) as Take & { link: number }
+      return heldAt(link).downloads.take(take)
     },
     async linkRepairs(arg) {
       const { link, at, failed } = JSON.parse(arg) as { link: number; at: LandingAt; failed: boolean }

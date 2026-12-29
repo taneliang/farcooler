@@ -31,6 +31,7 @@ import { FlatList, View, type FlatListProps, type LayoutChangeEvent, type Native
 import { PaneShows } from '../shared/Frame'
 import { useCovered } from './header'
 import { drawnTo, edgeOf, placeAt, resized, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
+import { Near, NearRow } from './near'
 import { useOnShow } from './on-show'
 
 /// How long after a turn or a return the rows go on being laid out, from the last that was. Two frames drawn after it are
@@ -42,6 +43,9 @@ const CHECK_MS = 2000
 /// How far from its start a list is still kept whole for a turn: every row before the one being read is made at once.
 const MOST_WHOLE = 300
 
+/// A row that has any part in view, for a moment: one flung past asks for nothing.
+const IN_VIEW = { viewAreaCoveragePercentThreshold: 0, minimumViewTime: 100 }
+
 type Event = NativeSyntheticEvent<NativeScrollEvent>
 
 export interface KeptListHandle {
@@ -49,7 +53,7 @@ export interface KeptListHandle {
   goTo(offset: number): void
 }
 
-export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'keyExtractor' | 'getItemLayout' | 'CellRendererComponent' | 'renderItem' | 'horizontal' | 'numColumns'> {
+export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'keyExtractor' | 'getItemLayout' | 'CellRendererComponent' | 'renderItem' | 'horizontal' | 'numColumns' | 'onViewableItemsChanged' | 'viewabilityConfig' | 'viewabilityConfigCallbackPairs'> {
   ref?: Ref<KeptListHandle>
   /// The rows, by keys of their own.
   lines: readonly string[]
@@ -213,13 +217,18 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
       heard?.(event)
     }} />
   })
-  const renderItem = useCallback(({ index }: { index: number }) => <>{row(index)}</>, [row])
+  // What a row reads only near the screen (near.ts). React Native takes one function for the list's whole life.
+  const [near] = useState(() => new Near())
+  const [inView] = useState(() => ({ viewableItems }: { viewableItems: readonly { index?: number | null }[] }): void =>
+    near.seen(at.rows.lines, viewableItems.flatMap(({ index }) => index ?? [])))
+  const renderItem = useCallback(({ item, index }: { item: string; index: number }) => <NearRow.Provider value={{ near, line: item }}>{row(index)}</NearRow.Provider>, [row, near])
   const itemLayout = useCallback((_: unknown, index: number) => ({ index, offset: tops![index], length: (tops![index + 1] ?? tops![index]) - tops![index] }), [tops])
   return (
     <FlatList scrollEventThrottle={16} {...rest} ref={list} data={lines} keyExtractor={keyOf} renderItem={renderItem} {...(tops ? { getItemLayout: itemLayout } : { CellRendererComponent: Cell })}
       // iOS takes a place above the first row, where a list rests under the header, only with this.
       scrollToOverflowEnabled={!rest.inverted}
       disableVirtualization={whole}
+      onViewableItemsChanged={inView} viewabilityConfig={IN_VIEW}
       onLayout={laidOut} onContentSizeChange={(wide, tall) => { at.total = tall; if (at.holding) hold(); else settle(); onContentSizeChange?.(wide, tall) }}
       onScrollBeginDrag={event => { at.moving = true; at.turned = false; release(); setWhole(false); onScrollBeginDrag?.(event) }}
       onScroll={event => { scrolled(event); onScroll?.(event) }}

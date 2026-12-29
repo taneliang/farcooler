@@ -34,6 +34,8 @@ export interface SyncOptions {
   /// How long a topic nobody reads stays open (ms). A screen switched away
   /// from and back within it costs no snapshot.
   linger?: number
+  /// What keeps the threads' files, where that isn't a browser's Blobs (ov-2205).
+  files?: Files
 }
 
 export class Sync {
@@ -51,7 +53,7 @@ export class Sync {
 
   constructor(private readonly store: Store, private readonly transport: Transport, options: SyncOptions = {}) {
     this.linger = options.linger ?? 30_000
-    this.files = new Files(transport)
+    this.files = options.files ?? new Files(transport)
   }
 
   /// Read `topic` until the returned function is called.

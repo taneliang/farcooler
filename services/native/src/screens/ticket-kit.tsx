@@ -25,7 +25,8 @@ import { Menu as SystemMenu } from './menu'
 import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
-import { FileLines, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
+import { MessageBox, Question, RowBody, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
+import { ViewerHost } from './viewer'
 
 const none = (): void => {}
 type Props<K extends keyof TicketKit> = ComponentProps<Required<TicketKit>[K]>
@@ -35,20 +36,14 @@ function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode 
   const newestFirst = useMemo(() => [...lines].reverse(), [lines])
   const drawn = useCallback((index: number) => row(newestFirst.length - 1 - index, false), [row, newestFirst.length])
   return (
-    <KeptList {...threadPad} inverted lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
-      onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" />
+    <ViewerHost>
+      <KeptList {...threadPad} inverted lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
+        onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" />
+    </ViewerHost>
   )
 }
 
-function Body({ row }: Props<'Body'>): ReactNode {
-  const parts = partsFor(useTheme())
-  return (
-    <>
-      {row.kind === 'prose' ? <Prose text={row.text} styles={parts} /> : row.text ? <Text style={row.kind === 'notice' ? parts.notice : parts.text} selectable>{row.text}</Text> : null}
-      <FileLines row={row} styles={parts} />
-    </>
-  )
-}
+const Body = ({ row, terminal, words }: Props<'Body'>): ReactNode => <RowBody row={row} terminal={terminal} words={words} styles={partsFor(useTheme())} />
 
 function Asked({ id, asks }: Props<'Question'>): ReactNode {
   const theme = useTheme()

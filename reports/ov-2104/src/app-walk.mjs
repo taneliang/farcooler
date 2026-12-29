@@ -325,6 +325,8 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 /// Attaches a photo and three files at one message box, takes one out, is refused one, and sends: ov-2112's acceptance, end to end.
 async function attachAndSend(f, where, box, said) {
   const chip = name => seen(where.getByText(name, { exact: true }))
+  // A photo is a small picture, by its name to a screen reader alone (ov-2205).
+  const small = name => seen(where.getByRole('img', { name, exact: true }))
   const choose = async (what, files, waits) => {
     await f.tap('Attach files', seen(page.getByTestId(`${box}-attach`)))
     page.once('filechooser', chooser => void chooser.setFiles(files))
@@ -334,13 +336,13 @@ async function attachAndSend(f, where, box, said) {
   // More than one of the bridge's pieces, and no two alike.
   const bytes = Buffer.from(Array.from({ length: 150_000 }, (_, i) => `${i} ${box}`).join('\n'))
   await f.type('a message', seen(page.getByTestId(`${box}-box`)), said)
-  await choose('Choose photos', [{ name: shot, mimeType: 'image/png', buffer: PNG }], [see('the photo, by name', chip(shot))])
+  await choose('Choose photos', [{ name: shot, mimeType: 'image/png', buffer: PNG }], [see('the photo, small', small(shot))])
   await choose('Choose files', [{ name: notes, mimeType: 'text/markdown', buffer: bytes }, { name: extra, mimeType: 'text/plain', buffer: Buffer.from('extra') }], [see('the files, by name', chip(extra))])
   await f.tap(`Remove ${extra}`, seen(where.getByRole('button', { name: `Remove ${extra}` })), [see('it gone', async () => !await chip(extra).isVisible())])
   // Most of this wait is Playwright handing the browser 16 MB: the app reads none of it.
   await choose('Choose files', [{ name: 'recording.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(16 * 1024 * 1024 + 1) }], [see('why it was refused', seen(where.getByText(/That file is too large to send/)))])
   const kept = await seen(page.getByTestId(`${box}-box`)).inputValue()
-  f.note(kept === said && await chip(shot).isVisible() && await chip(notes).isVisible() ? 'observe' : 'dead-end', `after the refusal the box holds “${kept}”, and the others wait`)
+  f.note(kept === said && await small(shot).isVisible() && await chip(notes).isVisible() ? 'observe' : 'dead-end', `after the refusal the box holds “${kept}”, and the others wait`)
   const had = claude.pictures.length
   await f.tap('Send', seen(page.getByTestId(`${box}-send`)), [
     see('the box empty again', async () => await seen(page.getByTestId(`${box}-box`)).inputValue() === '' && !await chip(notes).isVisible(), 60_000),

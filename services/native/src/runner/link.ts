@@ -17,11 +17,12 @@
 import type { Changes, Outcome, Page, Repair, Topic } from '@farcooler/glacier-core/protocol/messages'
 import type { PushLink, TopicRead } from '@farcooler/glacier-core/protocol/push'
 import type { Limits, Write } from '@farcooler/glacier-core/protocol/transport'
+import { readFile, type Coming } from './downloads'
 import { sendWithFiles } from './uploads'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget', arg?: string): Promise<string>
 }
 
 /// A runner's workspace. `label` is the core's name for it in a list: "Main · farcooler", never a second "Main".
@@ -59,6 +60,7 @@ export function bridgedLink(core: LinkCalls, link: number, limits: Limits | null
       if (action.action === 'say' && action.files?.length) return sendWithFiles(++uploads, action, piece => ask<null>('linkPiece', piece), send => ask<null>('linkSend', send))
       await ask<null>('linkWrite', { write: action })
     },
+    file: (terminal, file) => readFile(terminal, file, wanted => ask<Coming>('linkFile', wanted), take => ask<string>('linkFilePiece', take)),
     limits: () => limits,
     repairs: (at, failed) => ask<Repair[]>('linkRepairs', { at, failed }),
     repair: (at, repair, reason) => ask<Outcome>('linkRepair', { at, repair, reason }),

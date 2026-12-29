@@ -5,7 +5,7 @@
 
 import MarkdownIt, { type Token } from 'markdown-it'
 
-export { hostNote, safeLink } from './link'
+export { hostNote, safeLink, sameDestination } from './link'
 
 export type { Token }
 
@@ -29,17 +29,6 @@ export const parseMarkdown = (text: string): Token[] => markdown.parse(text, {})
 /// own paragraph and needs no parser. The parser's first calls are its slowest
 /// (2 to 6 ms, as the thread scrolls), and many replies are a plain line.
 export const isPlain = (text: string): boolean => /^\p{L}(?:[^\n\r\0\\`*_[\]<>&!#|~]*[^\s\0\\`*_[\]<>&!#|~])?$/u.test(text)
-
-const unescaped = (text: string): string => {
-  try {
-    return decodeURI(text)
-  } catch {
-    return text
-  }
-}
-
-/// Whether two destinations are one: markdown-it percent-encodes what it reads.
-export const sameDestination = (a: string, b: string): boolean => unescaped(a) === unescaped(b)
 
 /// A token's attribute as text: markdown-it types one as a number or text.
 export const attribute = (token: Token, name: string): string | null => {

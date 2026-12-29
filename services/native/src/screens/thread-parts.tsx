@@ -6,13 +6,13 @@
 import { useEffect, useMemo, useState, type ComponentRef, type ReactNode } from 'react'
 import { Linking, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native'
 
-import type { Entity, NeedAnswer, Press } from '@farcooler/glacier-core/protocol/messages'
+import type { Entity, NeedAnswer, Press, RowFile } from '@farcooler/glacier-core/protocol/messages'
 import type { Compose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needOf, primaryQuestion, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { boxPad, tallestBox } from '../pane'
-import { blocks, linkOf, type Span } from '../prose'
+import { blocks, linkOf, placed, type Span } from '../prose'
 import { Icon } from '../icons/Icon'
 import { useAnswerSize } from '../shared/Action'
 import { lineUnder, partOf } from '../shared/group'
@@ -23,6 +23,7 @@ import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
 import { KitButton } from './kit-button'
 import { LINE_MARK, LineGlyph } from './needs-kit'
+import { Picture } from './pictures'
 import { Spinner } from './spinner'
 
 /// What a question's card is told by the thread around it.
@@ -123,24 +124,43 @@ export function NotSent({ said, retry, onRetry, styles, theme }: { said: string;
 }
 
 /// A person's message: a bubble at their side, in the accent, as each system's own messages are.
-export function Turn({ row, styles }: { row: Entity<'row'>; styles: Styles }): ReactNode {
+export function Turn({ row, ...files }: { row: Entity<'row'> } & Sending): ReactNode {
+  const { styles } = files
   return (
     <View style={styles.turnRow}>
       {!!row.text && <View style={styles.turn}><Text style={styles.turnText} selectable>{row.text}</Text></View>}
-      <FileLines row={row} styles={styles} />
+      <Files files={row.files} {...files} />
       {row.note && <Text style={styles.note}>{row.note}</Text>}
     </View>
   )
 }
 
-/// The files a row has, each by its name and size.
-export function FileLines({ row, styles }: { row: Entity<'row'>; styles: Styles }): ReactNode {
-  return row.files?.map(file => (
-    <View key={`${file.from}:${file.index}`} style={styles.file}>
+/// Whose files a row's are: its thread's, by the terminal. Without it, or the words for one, a picture is a line as any file is.
+interface Sending { terminal: string | null; words?: ThreadWords; styles: Styles }
+
+/// The files a row has: a picture is drawn (ov-2205), and any other is its name and size.
+function Files({ files, terminal, words, styles }: { files?: readonly RowFile[] } & Sending): ReactNode {
+  return files?.map(file => file.image && terminal && words ? (
+    <Picture key={`${file.from}:${file.row}:${file.index}`} terminal={terminal} file={file} words={words.files} />
+  ) : (
+    <View key={`${file.from}:${file.row}:${file.index}`} style={styles.file}>
       <Icon of="paperclip" like={styles.fileText} />
       <Text style={[styles.fileText, styles.shrinks]}>{file.name}{file.size ? ` · ${file.size}` : ''}</Text>
     </View>
   ))
+}
+
+/// What a row says and the files it draws, here and in a ticket's Activity: a reply is Markdown, with the pictures it sent
+/// where it names them, and anything else is as written.
+export function RowBody({ row, ...files }: { row: Entity<'row'> } & Sending): ReactNode {
+  const { styles } = files
+  if (row.kind === 'prose') return <Prose text={row.text} files={row.files} {...files} />
+  return (
+    <>
+      {!!row.text && <Text style={row.kind === 'notice' ? styles.notice : styles.text} selectable>{row.text}</Text>}
+      <Files files={row.files} {...files} />
+    </>
+  )
 }
 
 /// A line that opens something, as a row of the lists' cards (group.ts): an agent at work, a landing, or a question open
@@ -179,17 +199,22 @@ const PAD = 12
 /// A thread's own padding, and what its list (kept-list.tsx) is told of it.
 export const threadPad = { contentContainerStyle: { paddingVertical: PAD }, before: PAD }
 
-export function Prose({ text, styles }: { text: string; styles: Styles }): ReactNode {
-  const drawn = useMemo(() => blocks(text), [text])
+function Prose({ text, files, ...sending }: { text: string; files?: readonly RowFile[] } & Sending): ReactNode {
+  const { styles } = sending
+  const { parts, left } = useMemo(() => placed(blocks(text), files), [text, files])
   return (
     <View style={styles.prose}>
-      {drawn.map((block, i) => {
+      {parts.map((block, i) => {
+        if (block.kind === 'picture') return sending.terminal && sending.words
+          // By its file too: a reply that is still being written may have another here next.
+          ? <Picture key={`${i}:${block.file.from}:${block.file.row}:${block.file.index}`} terminal={sending.terminal} file={block.file} words={sending.words.files} alt={block.alt} /> : <Files key={i} files={[block.file]} {...sending} />
         if (block.kind === 'code') return <Text key={i} style={styles.pre} selectable>{block.text}</Text>
         const inline = <Inline spans={block.spans} styles={styles} />
         if (block.kind === 'head') return <Text key={i} style={[styles.text, styles.strong]} accessibilityRole="header">{inline}</Text>
         if (block.kind === 'item') return <View key={i} style={styles.item}><Text style={styles.text}>{block.mark}</Text><Text style={[styles.text, styles.flex]} selectable>{inline}</Text></View>
         return <Text key={i} style={[styles.text, block.kind === 'quote' && styles.quote]} selectable>{inline}</Text>
       })}
+      <Files files={left} {...sending} />
     </View>
   )
 }

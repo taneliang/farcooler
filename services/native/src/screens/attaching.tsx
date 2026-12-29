@@ -1,5 +1,6 @@
 /// Files beside a message (ov-2112): the button that opens the system's
-/// pickers, and what waits to go, each by name with a button to take it out.
+/// pickers, and what waits to go, a photo as a small picture (ov-2205) and any
+/// other file by name, each with a button to take it out.
 /// What waits is the store's draft, and which files may is glacier-core's
 /// (sync/attach.ts), so the limits and their words are the web's.
 
@@ -15,6 +16,7 @@ import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import { Menu } from './menu'
 import { pickFiles, pickPhotos, type Picked } from './pick'
+import { WaitingPicture } from './pictures'
 
 export function AttachButton({ draftKey, words, disabled, testID }: { draftKey: string; words: ThreadWords; disabled?: boolean; testID: string }): ReactNode {
   const { actions } = useGlacier()
@@ -45,15 +47,16 @@ export function Waiting({ draftKey, files, words }: { draftKey: string; files: r
   if (!files.length) return null
   return (
     <ScrollView style={s.list} contentContainerStyle={s.files} keyboardShouldPersistTaps="handled" accessibilityLabel={words.attached}>
-      {files.map(file => (
-        <View key={file.id} style={s.file}>
-          <Text style={s.name} numberOfLines={1} ellipsizeMode="middle">{file.name}</Text>
+      {files.map(file => {
+        const name = <Text style={[s.name, s.alone]} numberOfLines={1} ellipsizeMode="middle">{file.name}</Text>
+        return <View key={file.id} style={s.file}>
+          {file.image ? <WaitingPicture file={file}>{name}</WaitingPicture> : name}
           <Pressable onPress={() => actions.detach(draftKey, file.id)} accessibilityRole="button" accessibilityLabel={words.remove.replace('{name}', () => file.name)}
             style={({ pressed }) => [s.button, pressed && s.pressed]}>
             <Icon of="x" like={s.mark} maxFontSizeMultiplier={1.3} />
           </Pressable>
         </View>
-      ))}
+      })}
     </ScrollView>
   )
 }
@@ -63,11 +66,12 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 const make = (t: Theme) => StyleSheet.create({
-  // Three rows and a part of a fourth, so more is seen to be there.
+  // Three rows of names, or two of pictures, and a part of the next, so more is seen to be there.
   list: { flexGrow: 0, flexShrink: 0, maxHeight: 3.25 * t.touch + 4 * space['2'] },
   files: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingHorizontal: t.edge, paddingTop: space['2'] },
-  file: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: t.touch, paddingLeft: space['3'], borderRadius: t.radius.code, backgroundColor: t.bgCard },
+  file: { flexDirection: 'row', alignItems: 'center', maxWidth: '100%', minHeight: t.touch, borderRadius: t.radius.code, backgroundColor: t.bgCard },
   name: { ...t.type.detail, flexShrink: 1, color: t.text },
+  alone: { paddingLeft: space['3'] },
   button: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, alignItems: 'center', justifyContent: 'center' },
   // iOS's is a circle of its own beside the field; Material's is a mark in it.
   attach: { backgroundColor: t.message.sendInside ? t.bgCard : 'transparent' },

@@ -14,7 +14,8 @@
 ///   this one, the route goes and `open` stays, so the sheet is there again on
 ///   the way back.
 /// - The orchestrator's pane is on no page, so it has no stack to open one in.
-///   React Native's Modal is what ov-2088 falls back on, and it is here alone.
+///   React Native's Modal is what ov-2088 falls back on, and only this and a
+///   picture's whole screen (viewer.tsx) are one.
 ///   On a phone the pane has only system menus, so nothing reaches it unless
 ///   one of those fails to draw (system-part.tsx).
 

@@ -38,3 +38,14 @@ export function hostNote(url: URL, text: string | null): string | null {
   }
   return url.host
 }
+
+const unescaped = (text: string): string => {
+  try {
+    return decodeURI(text)
+  } catch {
+    return text
+  }
+}
+
+/// Whether two destinations are one: markdown-it percent-encodes what it reads.
+export const sameDestination = (a: string, b: string): boolean => unescaped(a) === unescaped(b)

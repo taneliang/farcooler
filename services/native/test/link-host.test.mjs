@@ -64,5 +64,6 @@ test('both threads draw a reply with the Prose that says the host', () => {
   assert.match(parts, /const link = linkOf\(span\)/)
   assert.match(parts, /\{` \(\$\{link\.host\}\)`\}/)
   assert.match(parts, /Linking\.openURL\(link\.url\)/)
-  for (const screen of ['NativeOrchestrator.tsx', 'ticket-kit.tsx']) assert.match(read(screen), /<Prose text=\{row\.text\}/, screen)
+  assert.match(parts, /<Prose text=\{row\.text\}/)
+  for (const screen of ['NativeOrchestrator.tsx', 'ticket-kit.tsx']) assert.match(read(screen), /<RowBody row=\{row\}/, screen)
 })
