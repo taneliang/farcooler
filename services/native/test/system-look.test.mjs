@@ -39,7 +39,7 @@ const tone = t => {
 }
 
 /// The accent as words and under its own soft fill, a filled button's words and the button itself, on one ground.
-function holds(where, ground, { accent, accentText, accentSoft, onAccent, accentPressed }, text = 4.5) {
+function holds(where, ground, { accent, accentText, accentSoft, onAccent, accentPressed }, text = 4.5, soft = 3) {
   const at = (what, color, on, least) => {
     const got = contrast(color, on)
     assert.ok(got >= least, `${what} on ${where}: ${got.toFixed(2)}:1, under ${least}:1`)
@@ -47,7 +47,7 @@ function holds(where, ground, { accent, accentText, accentSoft, onAccent, accent
   }
   return {
     words: at('accent words', accentText, ground, text),
-    soft: at('accent words over the soft fill', accentText, over(accentSoft, ground), 3),
+    soft: at('accent words over the soft fill', accentText, over(accentSoft, ground), soft),
     fill: at('an accent fill', accent, ground, 3),
     button: Math.min(at('a button\'s words', onAccent, accent, 4.5), at('a pressed button\'s words', onAccent, accentPressed, 4.5)),
   }
@@ -68,8 +68,9 @@ for (const scheme of ['light', 'dark']) {
         // A fill is see-through: it is held on each ground it is drawn on.
         for (const under of opaque.includes(part) ? [null] : opaque) {
           const ground = under ? over(color, system[IOS[under]]) : color
+          // The primary button (ov-2217) is on a page or a card, and its words read there as others do.
           // More contrast is 7:1 on a page, a sheet or a card, and still 4.5:1 on a fill over one.
-          keep(`iOS ${scheme}${more ? ', increased contrast' : ''}`, holds(`${part}${under ? ` over ${under}` : ''}, ${scheme}${more ? ', increased contrast' : ''}`, ground, ours, more && !under ? 7 : 4.5))
+          keep(`iOS ${scheme}${more ? ', increased contrast' : ''}`, holds(`${part}${under ? ` over ${under}` : ''}, ${scheme}${more ? ', increased contrast' : ''}`, ground, ours, more && !under ? 7 : 4.5, part === 'bgPanel' || part === 'bgCard' ? 4.5 : 3))
         }
       }
     }
@@ -146,9 +147,10 @@ const native = (OS, Version) => ({ Platform: { OS, Version }, StyleSheet: { crea
 const headerOn = (OS, Version) => load('src/screens/header.tsx', { 'react-native': native(OS, Version) }).HEADER
 
 test('iOS\'s header has the bars\' material before iOS 26, and is left to the system\'s glass from it', () => {
+  // Rows end at a line over iOS 26's floating tab bar (ov-2217).
   // With no material, a header before iOS 26 is clear and rows show through its title.
   for (const version of ['16.4', '17.7.2', '18.7']) assert.deepEqual(headerOn('ios', version), { headerTransparent: true, headerBlurEffect: 'systemChromeMaterial' }, version)
-  for (const version of ['26.0', '26.2.1', '27.0']) assert.deepEqual(headerOn('ios', version), { headerTransparent: true }, version)
+  for (const version of ['26.0', '26.2.1', '27.0']) assert.deepEqual(headerOn('ios', version), { headerTransparent: true, scrollEdgeEffects: { bottom: 'hard' } }, version)
   assert.deepEqual(headerOn('android', 36), { headerShadowVisible: false })
 })
 

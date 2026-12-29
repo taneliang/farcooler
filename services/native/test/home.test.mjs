@@ -8,8 +8,10 @@ import { test } from 'node:test'
 import * as agents from '@farcooler/glacier-core/select/agents'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import { nativeGlacier } from '../src/glacier.ts'
+import { saysBriefly } from '../src/account/words.ts'
 import { feltPages } from '../src/runner/pages.ts'
 import { ICONS, SCREEN_ICONS } from '../src/shared/icons.ts'
+import { ROOTS } from '../src/wiring/tab-names.ts'
 import { load } from './load.mjs'
 
 const app = resolve(import.meta.dirname, '..')
@@ -17,25 +19,33 @@ const read = file => readFileSync(join(app, file), 'utf8')
 const { atWork, homeLines, WAY_ICONS } = load('src/screens/Home.tsx', {
   '@farcooler/glacier-core/select/agents': agents, '../shared/icons': { SCREEN_ICONS }, '../shared/theme': { space: {} }, 'react-native': { StyleSheet: { create: styles => styles } },
 })
-const WAYS = ['Plan', 'Landings', 'Runner', 'Account', 'Device']
+const WAYS = ['Plan', 'Runner', 'Account', 'Device']
 const ways = ['head:ways', ...WAYS.map(id => `way:${id}`)]
 
-test('Home has what needs the owner, the agents at work, and the way to the rest', () => {
+test('Home has what no tab has: the agents at work, and the way to the rest', () => {
   assert.deepEqual(Object.keys(WAY_ICONS), WAYS)
   for (const icon of Object.values(WAY_ICONS)) assert.ok(ICONS[icon], icon)
-  assert.deepEqual(homeLines(['a', 'b'], ['x'], WAYS, true), ['head:needs', 'need:a', 'need:b', 'head:agents', 'agent:x', ...ways])
-  // The first three questions, and a row for the rest.
-  assert.deepEqual(homeLines(['a', 'b', 'c'], [], WAYS, true).slice(0, 4), ['head:needs', 'need:a', 'need:b', 'need:c'])
-  assert.deepEqual(homeLines(['a', 'b', 'c', 'd'], [], WAYS, true).slice(3, 6), ['need:c', 'all:needs', 'head:agents'])
-  assert.deepEqual(homeLines([], [], WAYS, true), ['head:needs', 'none:needs', 'head:agents', 'none:agents', ...ways])
+  assert.deepEqual(homeLines(['x', 'y'], WAYS, true), ['head:agents', 'agent:x', 'agent:y', ...ways])
+  assert.deepEqual(homeLines([], WAYS, true), ['head:agents', 'none:agents', ...ways])
+  // A tab's own page has no row here (ov-2217).
+  for (const page of Object.values(ROOTS)) assert.ok(!WAYS.includes(page), page)
 })
 
 test('a list not read yet never says that nothing is there', () => {
-  assert.deepEqual(homeLines(null, null, WAYS, true), ['head:needs', 'reading:needs', 'head:agents', 'reading:agents', ...ways])
+  assert.deepEqual(homeLines(null, WAYS, true), ['head:agents', 'reading:agents', ...ways])
   // With no connection, the line over the screen says why, and the ways on are still here.
-  assert.deepEqual(homeLines(null, null, WAYS, false), ways)
+  assert.deepEqual(homeLines(null, WAYS, false), ways)
   // What was read before the connection went stays.
-  assert.deepEqual(homeLines(['a'], null, WAYS, false), ['head:needs', 'need:a', ...ways])
+  assert.deepEqual(homeLines(['x'], WAYS, false), ['head:agents', 'agent:x', ...ways])
+})
+
+test('what Home says of the runner fits on a line, however the connection stands', () => {
+  for (const status of [null, ...['live', 'stopped', 'lost', 'refused', 'dialing', 'closed', 'signing-in'].map(state => ({ state, why: 'host_key_changed', retryMs: 9000, workspaces: [] }))]) {
+    const said = saysBriefly(status)
+    assert.ok(said && said.length <= 30, `${status?.state}: ${said}`)
+  }
+  assert.equal(saysBriefly({ state: 'live', workspaces: [] }), 'Connected')
+  assert.match(saysBriefly({ state: 'lost', why: 'lost', retryMs: 9000 }), /^Not connected/)
 })
 
 test('an agent at work is neither the orchestrator, a shell, one that stopped, nor another workspace\'s', () => {

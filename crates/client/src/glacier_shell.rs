@@ -300,10 +300,10 @@ pub fn words() -> Value {
     })
 }
 
-/// The app's Home (ov-2095): what waits, who is at work, and the way to the rest. `all` has a count.
+/// The app's Home (ov-2095): who is at work, and the way to what has no tab.
 fn home_words() -> Value {
     json!({
-        "label": "Home", "atWork": "At work", "idle": "No agent is at work.", "all": "Show all {n}",
+        "label": "Home", "atWork": "At work", "idle": "No agent is at work.",
         "reading": "Reading…",
     })
 }

@@ -32,7 +32,7 @@ import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/selec
 import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type LandingLine } from '@farcooler/glacier-core/select/landings'
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import type { BoardListProps } from './Board'
-import { headOf, lineUnder, partOf, wordsAt } from './group'
+import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt } from './group'
 import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
@@ -223,7 +223,7 @@ export function LandingItem(props: Omit<LandingsProps, 'title' | 'beside'> & { i
   useTopic({ kind: 'landings', workspace })
   const there = useSelector(useCallback(state => landingRowOf(id)(state) !== undefined, [id]))
   const live = useSelector(state => state.topics[`landings:${workspace}`]?.status === 'live')
-  if (!there) return <View {...look([s.screen, s.middle])}>{live ? <Text {...look(s.muted)}>{words.empty}</Text> : <kit.Loading label={words.loading} />}</View>
+  if (!there) return <View {...look([s.screen, s.middle])}>{live ? <Text {...look(s.emptyText)}>{words.empty}</Text> : <kit.Loading label={words.loading} />}</View>
   return (
     <View testID="landing-page">
       <Minutes><LandingRow id={id} active={false} first last shared={shared} /></Minutes>
@@ -251,7 +251,7 @@ function Body(props: { topicKey: string; empty: boolean; more: boolean; words: L
   const { s, words } = props
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
   const note = !props.empty ? null : live && !props.more
-    ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+    ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
     : <props.kit.Loading label={words.loading} />
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
 }
@@ -412,8 +412,7 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
-/// How wide a row's status dot and its id are.
-const DOT = 10
+/// How wide a row's id is.
 const ID = 60
 
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
@@ -422,7 +421,6 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   body: { flex: 1 },
   middle: { alignItems: 'center', justifyContent: 'center', gap: space['3'] },
   center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
-  muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
   // Over its card's own fill: the system's for a chosen row is a tint.
   opened: { backgroundColor: t.bgSelected },
   openedFoot: { paddingBottom: space['2'] },
@@ -447,9 +445,9 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   unseen: { opacity: 0 },
   time: { ...t.type.meta, flexShrink: 0, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // What is under a row's line starts where its title does.
-  under: { paddingLeft: wordsAt(DOT) + ID + space['3'], paddingRight: space['4'] },
-  underNarrow: { paddingLeft: wordsAt(DOT), paddingRight: space['4'] },
-  steps: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space['4'], rowGap: space['1'] },
+  under: { paddingLeft: wordsAt(MARK) + ID + space['3'], paddingRight: space['4'] },
+  underNarrow: { paddingLeft: wordsAt(MARK), paddingRight: space['4'] },
+  steps: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space['4'], rowGap: space['1'], marginLeft: -DOT_IN },
   step: { flexDirection: 'row', alignItems: 'center', gap: space['2'] },
   stepText: { ...t.type.meta, color: t.textFaint },
   now: { color: t.text },

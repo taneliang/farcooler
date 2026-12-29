@@ -9,6 +9,7 @@ import { useCallback, useImperativeHandle, useMemo, type ComponentProps, type Re
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
+import { DOT_IN, MARK } from '../shared/group'
 import { SCREEN_ICONS, type IconName } from '../shared/icons'
 import type { NeedsKit, NeedsListProps } from '../shared/Needs'
 import { Text } from '../shared/text'
@@ -41,8 +42,8 @@ export function Glyph({ status, progress }: { status: string; progress?: number 
   )
 }
 
-/// How wide it is beside words that can wrap, where it is centred on their first line.
-export const LINE_MARK = 16
+/// How wide it is beside words that can wrap, where it is centred on their first line: every list's mark.
+export const LINE_MARK = MARK
 export function LineGlyph(props: ComponentProps<typeof Glyph>): ReactNode {
   return <View style={[styles.line, { height: useTheme().type.body.lineHeight * Math.max(1, useWindowDimensions().fontScale) }]}><Glyph {...props} /></View>
 }
@@ -56,15 +57,15 @@ export function Loading({ label }: { label: string }): ReactNode {
 
 /// The symbol over an empty page's words.
 export function EmptyMark({ of }: { of: IconName }): ReactNode {
-  return <Icon of={of} like={{ fontSize: 40, color: useTheme().textFaint }} maxFontSizeMultiplier={1.3} />
+  return <Icon of={of} like={{ fontSize: 48, color: useTheme().textFaint }} maxFontSizeMultiplier={1.3} />
 }
 
-export const needsKit: NeedsKit = { List, Glyph, Loading, Notes: BelowHeader, EmptyMark: () => <EmptyMark of={SCREEN_ICONS.needs} /> }
+export const needsKit: NeedsKit = { List, Glyph: LineGlyph, Loading, Notes: BelowHeader, EmptyMark: () => <EmptyMark of={SCREEN_ICONS.needs} /> }
 
 const ABOVE = space['2']
 const styles = StyleSheet.create({
   list: { paddingTop: ABOVE, paddingBottom: space['6'] },
-  glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
+  glyph: { width: MARK - 2 * DOT_IN, height: 10, marginHorizontal: DOT_IN, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
   line: { width: LINE_MARK, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
 })

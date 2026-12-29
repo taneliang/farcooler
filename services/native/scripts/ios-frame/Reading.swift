@@ -38,7 +38,7 @@ func rowOf(_ text: String) -> Int? {
 /// words before the buttons; beside Needs you the question is one line (src/fixture.ts, `n-permission`).
 func atNewest(_ box: CGRect, _ pieces: [Piece]) -> Bool {
   pieces.contains {
-    ($0.text.hasPrefix("The command reads and writes only") || $0.text.contains("agent asks: Allow `cargo test"))
+    ($0.text.hasPrefix("The command reads and writes only") || $0.text.contains("agent asks: Allow cargo test"))
       && $0.frame.height > 0 && $0.frame.minY >= box.minY && $0.frame.maxY <= box.maxY
   }
 }

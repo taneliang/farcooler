@@ -9,5 +9,5 @@ import { Spinner } from './spinner'
 
 export function KitButton({ busy, ...props }: Omit<ActionProps, 'busy'> & { busy?: boolean }): ReactNode {
   const t = useTheme()
-  return <Action {...props} busy={busy && <Spinner small color={props.variant === 'primary' ? t.onAccent : props.destructive ? t.dangerText : t.text} />} />
+  return <Action {...props} busy={busy && <Spinner small color={props.variant === 'primary' ? t.primary.words : props.destructive ? t.dangerText : t.text} />} />
 }

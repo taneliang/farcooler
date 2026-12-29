@@ -372,7 +372,7 @@ names instead.
   tries again on a connection six hours later. The Simulator and test builds always
   fail it. Signing out has the runner in use take the key off its list.
 - **Renewing a key that ends** (ov-2115, `src/account/renewal.ts`). In a key's last two
-  days Home, Needs you, The runner and Account offer to renew it, and an iPhone
+  days Home, Needs you, Runner and Account offer to renew it, and an iPhone
   shows one notification of its own a day before the end
   (`src/notices/reminders.ts`). Nothing extends a key: Renew connects again
   with the passkey, once, and the runner puts a new key in the old one's place.
@@ -505,7 +505,7 @@ So one key, such as a channel, would let the server force a downgrade.
 ### When updates stop coming (ov-2050)
 
 Nothing signed says "there is no newer update", so a server can hold one back.
-**This device** (under More) is where that shows:
+**This device** (under Home) is where that shows:
 
 - The date of the running update, or of the build for the JavaScript inside it.
   This is the only sign of a server that keeps answering "nothing new", which

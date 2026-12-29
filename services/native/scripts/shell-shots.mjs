@@ -208,11 +208,11 @@ const landings = async (page, width, height, colorScheme) => {
   await page.screenshot({ path: join(out, `native-${width}-landings-opened-${colorScheme}.png`) })
 }
 
-/// Needs you on a phone (ov-2092): the open item is a card clear of the next, its answers are the system's large buttons
+/// Needs you on a phone (ov-2092): the open item is a card clear of the next, its answers are the system's buttons
 /// across it, and a closed title that doesn't fit on a line has two.
 const questions = async (page, width) => {
   const [allow, deny] = [await boxOf(page.getByRole('button', { name: 'Allow', exact: true })), await boxOf(page.getByRole('button', { name: 'Deny', exact: true }))]
-  const tall = look === 'android' ? 56 : 50
+  const tall = look === 'android' ? 48 : 44
   assert.deepEqual([allow.height, deny.height, allow.y - deny.y], [tall, tall, 0])
   // The page's margin and the card's own, each side.
   assert.deepEqual([allow.x, deny.x + deny.width], [32, width - 32], 'the answers share the width of the card')
@@ -221,6 +221,11 @@ const questions = async (page, width) => {
   assert.equal((await boxOf(next)).y - allow.y - allow.height, 16 + 12, 'the next card stands clear')
   const lines = await next.getByText(/^Keep the old Plan screen/).evaluate(n => Math.round(n.clientHeight / parseFloat(getComputedStyle(n).lineHeight)))
   assert.equal(lines, 2)
+  // The age is on the title's first line, and in one column with the group's count (ov-2217).
+  const list = page.getByTestId('g-page'), age = await boxOf(next.getByText('14m', { exact: true })), title = await boxOf(next.getByText(/^Keep the old Plan screen/))
+  assert.ok(Math.abs(age.y + age.height / 2 - (title.y + title.height / 4)) <= 3, `the age is on the first line: ${JSON.stringify({ age, title })}`)
+  const count = await boxOf(list.getByText('3', { exact: true }).first())
+  assert.equal(count.x + count.width, age.x + age.width, 'the count is over the ages')
 }
 
 // Width, height, the navigation's width, the docked orchestrator's, and the list's where there are two columns (ov-2216),
@@ -293,15 +298,16 @@ const sizes = async colorScheme => {
   }
 }
 
-/// Filled buttons with words in the window, whichever tree drew them. The app's has its fill on the box round it.
-const filledIn = page => page.evaluate(() => {
+/// Primary buttons with words in the window, whichever tree drew them: filled, or in the app on iOS tinted. The app's has its fill on the box round it.
+const TINT = look === 'ios' ? { light: 'rgba(14, 116, 128, 0.16)', dark: 'rgba(61, 176, 185, 0.24)' } : {}
+const filledIn = page => page.evaluate(tint => {
   const accent = document.createElement('i')
   accent.style.color = 'var(--accent)'
   document.body.append(accent)
   const color = getComputedStyle(accent).color
   accent.remove()
-  return [...document.querySelectorAll('button, [role="button"]')].filter(n => n.getClientRects().length && /\p{L}/u.test(n.textContent) && [n, n.parentElement].some(box => getComputedStyle(box).backgroundColor === color)).map(n => n.textContent)
-})
+  return [...document.querySelectorAll('button, [role="button"]')].filter(n => n.getClientRects().length && /\p{L}/u.test(n.textContent) && [n, n.parentElement].some(box => [color, tint[matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light']].includes(getComputedStyle(box).backgroundColor))).map(n => n.textContent)
+}, TINT)
 
 /// A ticket's four tabs, at each size.
 const ticketPages = async colorScheme => {
@@ -439,8 +445,9 @@ const longBranch = async colorScheme => {
       await branch.waitFor()
       const margin = marginAt(width, 844)
       const [box, around] = [await boxOf(branch), await boxOf(await ticketBox(page))]
-      assert.ok(box.x === around.x + margin && box.x + box.width <= around.x + around.width - margin, `inside the page: ${JSON.stringify({ box, around })}`)
-      const { clipped, lines } = await branch.evaluate(n => ({ clipped: n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight, lines: n.clientHeight / parseFloat(getComputedStyle(n).lineHeight) }))
+      assert.ok(box.x >= around.x + margin && box.x + box.width <= around.x + around.width - margin, `inside the page: ${JSON.stringify({ box, around })}`)
+      // It is words among others, in the box of them all.
+      const { clipped, lines } = await branch.evaluate(n => ({ clipped: n.parentElement.scrollWidth > n.parentElement.clientWidth || n.parentElement.scrollHeight > n.parentElement.clientHeight, lines: n.getClientRects().length }))
       assert.equal(clipped, false)
       if (width < 1024) assert.ok(lines > 1, `${lines} lines`)
       await page.screenshot({ path: join(out, `native-${width}-ticket-long-${colorScheme}.png`) })
@@ -873,7 +880,7 @@ const conversation = async colorScheme => {
       assert.equal(await g.getByRole('button', { name: 'Retry' }).count(), 0)
       // A question is answered on its card, which then goes.
       const allow = g.getByRole('button', { name: 'Allow', exact: true })
-      assert.equal((await boxOf(allow)).height, look === 'android' ? 56 : 50, "the system's large button")
+      assert.equal((await boxOf(allow)).height, look === 'android' ? 48 : 44, "the system's button")
       await hold()
       await allow.tap()
       await go()

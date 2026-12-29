@@ -35,7 +35,7 @@ import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticket
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
-import { headOf } from './group'
+import { headOf, MARK } from './group'
 import { look } from './look'
 import { isLarge } from './large'
 import { box, title as titled, words as say } from './plain'
@@ -227,7 +227,7 @@ function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emp
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
   // Empty only once there is no more to read.
   const note = !props.empty ? null : live && !props.more
-    ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{props.emptyTitle}</Text></View>
+    ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{props.emptyTitle}</Text></View>
     : <props.kit.Loading label={props.loading} />
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
 }
@@ -290,7 +290,6 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   said: { ...t.type.detail, paddingHorizontal: t.edge, paddingBottom: space['2'], color: t.textMuted },
   body: { flex: 1 },
   center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
-  muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
   // Opaque: the rows pass under the head at the top.
   head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingBottom: space['2'], backgroundColor: t.bgPanel },
   // In its part of the group's card.
@@ -298,7 +297,7 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   pending: { opacity: 0.6 },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   chosen: { backgroundColor: t.bgSelected },
-  noGlyph: { width: 10 },
+  noGlyph: { width: MARK },
   id: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   title: { ...t.type.body, flex: 1, color: t.text },
   words: { flex: 1, minWidth: 0 },

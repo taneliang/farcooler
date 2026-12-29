@@ -1,6 +1,6 @@
 /// The connection's line on every screen in daily use (ov-2111): Needs you,
 /// the Board, Landings, a ticket and the orchestrator. While the runner isn't
-/// connected it says so in The runner's own words, with Connect where the
+/// connected it says so in the Runner page's words, with Connect where the
 /// passkey is needed, which leaves the person on the screen they are on. What
 /// was read before stays under it, said to be old. The kits' spinners ask
 /// `useSpins`, so none turns once a connection has failed.

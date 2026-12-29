@@ -1,5 +1,5 @@
 /// The one button in a page (ov-2092, ov-2093): on the web the design system's (`ui-button`, components.css), natively the
-/// platform's own, a small one or `answer`, the system's large button. The box round a native one clips Android's ripple
+/// platform's own, as wide as its words or, as an `answer`, half or all of its card. The box round a native one clips Android's ripple
 /// to its shape.
 
 import type { ReactNode } from 'react'
@@ -46,6 +46,9 @@ const useNativeScale = (): number => useWindowDimensions().fontScale
 const useScale = WEB ? (): number => 1 : useNativeScale
 /// How a question's answers are laid out, by what they say.
 export const useAnswerSize = (labels: readonly string[]): AnswerSize => inPairs(labels, useScale()) ? 'half' : 'whole'
+
+/// Whether the last of `count` answers has a line to itself. One with no fill then ends its card with only its own room under it.
+export const lastAlone = (count: number, size: AnswerSize): boolean => size === 'whole' || count % 2 === 1
 
 export function Action(props: ActionProps): ReactNode {
   const s = stylesFor(useTheme())
@@ -95,13 +98,13 @@ const make = (t: Theme) => ({
     whole: { flexBasis: '100%' },
     pressed: t.ripple ? {} : { opacity: 0.7 },
     disabled: { opacity: 0.4 },
-    primary: { backgroundColor: t.accent },
+    primary: { backgroundColor: t.primary.fill },
     secondary: { backgroundColor: t.button },
     ghost: { backgroundColor: 'transparent' },
     text: { ...t.type.button, flexShrink: 1, color: t.text },
     answerText: { ...t.answer.type, flexShrink: 1, color: t.text, textAlign: 'center' },
     ghostText: { color: t.accentText },
-    primaryText: { color: t.onAccent },
+    primaryText: { color: t.primary.words },
     destructiveText: { color: t.dangerText },
     unseen: { opacity: 0 },
     over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },

@@ -34,7 +34,7 @@ import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier
 import { idOfLine, mayReorder, planLines, planNote, planRowOf, sectionOf, type PlanLine } from '@farcooler/glacier-core/select/plan'
 import { fill } from '@farcooler/glacier-core/select/ticket'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
-import { headOf, lineUnder, partOf, wordsAt } from './group'
+import { headOf, lineUnder, MARK, partOf, wordsAt } from './group'
 import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
@@ -263,7 +263,7 @@ function Body(props: { topicKey: string; note: string | null; empty: boolean; lo
   const { s, kit } = props
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
   const over = props.note
-    ? <View {...look(s.center, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{props.note}</Text></View>
+    ? <View {...look(s.center, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{props.note}</Text></View>
     : props.empty ? <kit.Loading label={props.loading} /> : null
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && over}{props.children}{!WEB && over}</View>
 }
@@ -447,7 +447,7 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   stale: { ...t.type.detail, color: t.text },
   end: { ...t.type.meta, flexShrink: 0, color: t.textMuted, fontVariant: ['tabular-nums'] },
   moves: { flexDirection: 'row', paddingRight: space['1'] },
-  open: { alignItems: 'flex-start', gap: space['2'], paddingLeft: wordsAt(10), paddingRight: space['4'], paddingBottom: space['3'] },
+  open: { alignItems: 'flex-start', gap: space['2'], paddingLeft: wordsAt(MARK), paddingRight: space['4'], paddingBottom: space['3'] },
   why: { ...t.type.detail, color: t.textMuted },
-  said: { ...t.type.detail, color: t.dangerText, paddingLeft: wordsAt(10), paddingRight: space['4'], paddingBottom: space['2'] },
+  said: { ...t.type.detail, color: t.dangerText, paddingLeft: wordsAt(MARK), paddingRight: space['4'], paddingBottom: space['2'] },
 }) })

@@ -46,7 +46,7 @@ import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
 import { refusedOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Launch, Refusal, State } from '@farcooler/glacier-core/store/store'
-import { lineUnder, headOf, partOf, wordsAt } from './group'
+import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt } from './group'
 import type { Beside, IconName } from './icons'
 import { look } from './look'
 import { useLarge } from './large'
@@ -291,9 +291,10 @@ export function Ticket(props: TicketProps): ReactNode {
     if (page) void props.onMenu(id as MenuAction, page).then(done => { if (id === 'copy') setCopied(n => (done ? n + 1 : 0)) })
   }
   const state = page && <Minutes><StateLine page={page} agent={agent} age={props.age} kit={kit} s={s} /></Minutes>
+  const halt = <kit.Button ghost tip={words.stopTip} label={words.stop} onPress={() => void stop()} />
   const controls = <>
     {copied > 0 && <Text key={copied} {...look(s.muted, { c: 'g-copied', role: 'status' })}>{words.copied}</Text>}
-    {running && view.working && page?.control && <kit.Button ghost tip={words.stopTip} label={words.stop} onPress={() => void stop()} />}
+    {running && view.working && page?.control && (WEB ? halt : <View style={s.halt}>{halt}</View>)}
     {entries.length > 0 && <kit.Menu label={words.more} entries={entries} onSelect={choose} />}
   </>
   return (
@@ -355,7 +356,7 @@ function Head(props: Pick<TicketProps, 'crumb' | 'back' | 'phone' | 'kit'> & { t
 
 /// What an empty place says.
 function Empty({ title, of, kit, s }: { title: string; of: IconName; kit: TicketKit; s: Styles }): ReactNode {
-  return <View {...look(s.empty, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark of={of} />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{title}</Text></View>
+  return <View {...look(s.empty, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark of={of} />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{title}</Text></View>
 }
 
 /// Where the ticket is: the agent's own line while one builds it, else the
@@ -364,21 +365,31 @@ function StateLine({ page, agent, age, kit, s }: { page: Page; agent?: Agent; ag
   const glyph = useSelector(useMemo(() => glyphOf(agent?.id ?? ''), [agent?.id]))
   const own = page.live && agent && glyph
   const state = own ? (glyph === agent.glyph ? agent.doing : agent.calmDoing ?? agent.doing) ?? page.state : page.state
+  if (!WEB) {
+    // The state, then the rest as one line of words, which wraps as words do.
+    const rest = [agent && (agent.harness ?? agent.label), page.branch && <Text>{page.branch}</Text>, page.since && <SinceWords since={page.since} age={age} />].filter(Boolean)
+    return (
+      <View style={s.meta}>
+        <View style={s.state}><kit.Glyph status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} /><Text style={s.stateText}>{state}</Text></View>
+        {rest.length > 0 && <Text style={s.metaText}>{rest.map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</Text>}
+      </View>
+    )
+  }
   return (
-    <View {...look(s.meta, { c: 'g-ticket-meta' })}>
-      {box(s.state, { className: 'g-ticket-state' },
-        <kit.Glyph key="glyph" status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} label={state} tip={false} />, lines(s.stateText, undefined, state))}
-      {agent && lines(s.metaText, undefined, agent.harness ?? agent.label)}
-      {page.branch && lines(s.metaText, { className: 'g-ticket-branch' }, page.branch)}
-      {page.since && <Since since={page.since} age={age} s={s} />}
+    <View {...look(undefined, { c: 'g-ticket-meta' })}>
+      {box(undefined, { className: 'g-ticket-state' },
+        <kit.Glyph key="glyph" status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} label={state} tip={false} />, lines(undefined, undefined, state))}
+      {agent && lines(undefined, undefined, agent.harness ?? agent.label)}
+      {page.branch && lines(undefined, { className: 'g-ticket-branch' }, page.branch)}
+      {page.since && say(undefined, undefined, <SinceWords since={page.since} age={age} />)}
     </View>
   )
 }
 
-function Since({ since, age, s }: { since: NonNullable<Page['since']>; age(ms: number): string; s: Styles }): ReactNode {
+function SinceWords({ since, age }: { since: NonNullable<Page['since']>; age(ms: number): string }): ReactNode {
   const old = useAge(age, since.at)
   // The core's word for under a minute has no number in it, and no place in "… ago".
-  return say(s.metaText, undefined, /^\d/.test(old) ? fill(since.ago, { age: old }) : since.now)
+  return /^\d/.test(old) ? fill(since.ago, { age: old }) : since.now
 }
 
 function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
@@ -687,9 +698,6 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
-/// How wide the box of a row's mark is.
-const MARK = 16
-
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
 const make = (t: Theme) => {
   // A quieter size beside what is read, on its line.
@@ -699,11 +707,12 @@ const make = (t: Theme) => {
     top: { flexDirection: 'row', alignItems: 'flex-start', gap: space['1'], paddingHorizontal: t.edge, paddingTop: space['2'] },
     // Its first line is level with a button beside it.
     title: { ...t.type.title, flex: 1, color: t.text, paddingVertical: Math.floor((t.touch - t.type.title.lineHeight) / 2) },
-    meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space['3'], rowGap: space['1'], paddingHorizontal: t.edge },
-    state: { flexDirection: 'row', alignItems: 'center', gap: space['2'], flexShrink: 1 },
+    // A ghost button's words end where the page's content does.
+    halt: { marginRight: -space['4'] },
+    meta: { gap: space['0'], paddingHorizontal: t.edge },
+    state: { flexDirection: 'row', alignItems: 'flex-start', gap: space['2'], marginLeft: -DOT_IN },
     stateText: { ...t.type.body, flexShrink: 1, minWidth: 0, color: t.text },
-    // As tall as the state beside it, so their words sit level.
-    metaText: { ...t.type.detail, ...beside, flexShrink: 1, minWidth: 0, color: t.textMuted },
+    metaText: { ...t.type.detail, color: t.textMuted },
     tabs: { paddingHorizontal: t.edge, paddingVertical: space['3'] },
     body: { flex: 1, minHeight: 0 },
     fill: { flex: 1, minWidth: 0 },

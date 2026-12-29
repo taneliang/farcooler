@@ -10,12 +10,12 @@ export function Button({ id, title, onPress, filled = false, disabled = false }:
   const t = useTheme()
   return (
     <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
-      style={({ pressed }) => [styles.button, { borderRadius: t.radius.control, backgroundColor: filled ? t.accent : t.fill, opacity: pressed || disabled ? 0.6 : 1 }]}>
-      <Text style={[t.type.button, { color: filled ? t.onAccent : t.text }]}>{title}</Text>
+      style={({ pressed }) => [styles.button, { minHeight: t.touch, borderRadius: t.radius.control, backgroundColor: filled ? t.primary.fill : t.fill, opacity: pressed || disabled ? 0.6 : 1 }]}>
+      <Text style={[t.type.button, { color: filled ? t.primary.words : t.text }]}>{title}</Text>
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: space['12'], paddingHorizontal: space['4'], alignItems: 'center', justifyContent: 'center' },
+  button: { paddingHorizontal: space['4'], alignItems: 'center', justifyContent: 'center' },
 })

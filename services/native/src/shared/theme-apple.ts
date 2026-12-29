@@ -22,8 +22,8 @@ export const apple = (glass: boolean, mono: string): Pick<Theme, 'type' | 'radiu
   },
   radius: { control: glass ? 22 : 12, group: glass ? 26 : 10, sheet: glass ? 34 : 14, field: 12, box: 22, bubble: 18, code: 10 },
   list: { row: glass ? 52 : 44, corner: 0, gap: 0, line: true },
-  // UIKit's large button: a capsule from iOS 26.
-  answer: { height: 50, radius: glass ? 25 : 12, type: { fontSize: 17, lineHeight: 22, fontWeight: '600' } },
+  // A capsule from iOS 26.
+  answer: { height: 44, radius: glass ? 22 : 12, type: { fontSize: 17, lineHeight: 22, fontWeight: '600' } },
   message: { sendInside: true, send: 36, tail: 18 },
   ripple: null,
   touch: 44,

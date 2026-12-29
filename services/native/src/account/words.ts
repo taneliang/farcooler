@@ -60,6 +60,15 @@ export const saysStatus = (status: SourceStatus | null, scheme: string): string 
     : status.state === 'closed' ? 'Closed.'
     : 'Signing in…'
 
+/// The same in a word or two, for a row that opens the page which says it in full (ov-2217).
+export const saysBriefly = (status: SourceStatus | null): string =>
+  !status ? 'Sample data'
+    : status.state === 'live' ? 'Connected'
+    : status.state === 'dialing' ? 'Connecting…'
+    : status.state === 'signing-in' ? 'Signing in…'
+    : status.state === 'lost' ? 'Not connected. Trying again…'
+    : 'Not connected'
+
 /// Beside that line, over a list read before (ov-2111); and once connected again, until it has been read anew.
 export const STALE = 'What’s shown here may be out of date.'
 export const UPDATING = 'Connected. Updating…'

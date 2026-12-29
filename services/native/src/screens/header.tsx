@@ -9,6 +9,9 @@
 /// size, weight and color on both, and Back is the system's own, with its
 /// chevron and the title of the page before.
 ///
+/// The tab bar floats over the page from iOS 26, and what scrolls under it ends
+/// at a line there (`hard`), so no row's words are read through it (ov-2217).
+///
 /// A button always has a symbol and a title: iPhone Duo keeps the system's
 /// bars at the side, where a button of words alone can't go. iOS draws it as
 /// its own bar item; elsewhere the title is its name to a screen reader.
@@ -29,7 +32,7 @@ const IOS = Platform.OS === 'ios'
 const GLASS = IOS && parseInt(String(Platform.Version), 10) >= 26
 
 export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible: false }
-  : GLASS ? { headerTransparent: true } : { headerTransparent: true, headerBlurEffect: 'systemChromeMaterial' }
+  : GLASS ? { headerTransparent: true, scrollEdgeEffects: { bottom: 'hard' } } : { headerTransparent: true, headerBlurEffect: 'systemChromeMaterial' }
 
 /// The tabs' first pages, whose title is large on iOS and shrinks into the bar as the page scrolls (ov-2091): iOS does it
 /// for a scroll view that starts at the page's top, so each is in SCROLLS too. A page opened from one has a small title.

@@ -74,8 +74,10 @@ const faults = page => page.evaluate(() => {
     if (n.childElementCount || !n.textContent.trim() || n.closest('[aria-hidden="true"]')) return false
     if (ellipsis(n)) return false
     // In a box that hides what is past it: its words must end inside.
-    const range = document.createRange(); range.selectNodeContents(n)
-    const words = range.getBoundingClientRect()
+    // A space where a line breaks hangs past the side, and isn't seen.
+    const range = document.createRange()
+    const words = [...n.childNodes].flatMap(text => [...text.textContent.matchAll(/\S+/g)].map(word => { range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length); return range.getBoundingClientRect() }))
+      .reduce((all, r) => ({ right: Math.max(all.right, r.right), bottom: Math.max(all.bottom, r.bottom), height: Math.max(all.height, r.height) }), { right: -Infinity, bottom: -Infinity, height: 0 })
     for (let up = n; up && up !== document.body; up = up.parentElement) {
       const its = getComputedStyle(up)
       if (/auto|scroll/.test(its.overflowY + its.overflowX)) return false
@@ -84,8 +86,8 @@ const faults = page => page.evaluate(() => {
     }
     return false
   }).map(n => `cut: ${name(n)}`)
-  // What Home says of the runner ends with what to do next, so an ellipsis there is a fault too.
-  const short = shown.filter(n => !n.childElementCount && n.closest('[data-testid^="home-"]:not([data-testid="home-list"], [data-testid^="home-need-"], [data-testid^="home-agent-"])') && (n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 2) && ellipsis(n)).map(n => `cut short: ${name(n)}`)
+  // What Home says of each way on is short, so an ellipsis there is a fault too.
+  const short = shown.filter(n => !n.childElementCount && n.closest('[data-testid^="home-"]:not([data-testid="home-list"], [data-testid^="home-agent-"])') && (n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 2) && ellipsis(n)).map(n => `cut short: ${name(n)}`)
   const range = document.createRange()
   const broken = shown.filter(n => !n.childElementCount && n.closest('[data-testid^="nav-"]')).flatMap(n => [...n.textContent.matchAll(/\S+/g)].filter(word => {
     range.setStart(n.firstChild, word.index); range.setEnd(n.firstChild, word.index + word[0].length)

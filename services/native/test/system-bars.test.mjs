@@ -34,9 +34,10 @@ test('five tabs at most, and Plan is not one', () => {
   assert.deepEqual(tabsFor(true, true), PAGE_TABS)
   assert.deepEqual(tabsFor(true, false), tabsFor(false, false))
   for (const [tab, { nav }] of Object.entries(TABS)) assert.equal(tabOf(nav), tab)
-  // Home leads to what has no tab (ov-2095).
+  // Home leads to what has no tab (ov-2095), and to no tab's own page (ov-2217).
+  assert.doesNotMatch(read('src/wiring/screens/home.tsx'), /'Landings'|'Needs'|'Board'/)
   assert.equal(ROOTS.HomeTab, 'Home')
-  assert.match(read('src/wiring/screens/home.tsx'), /way\('Plan'[^]*way\('Landings'[^]*way\('Runner'[^]*way\('Account'[^]*way\('Device'/)
+  assert.match(read('src/wiring/screens/home.tsx'), /way\('Plan'[^]*way\('Runner'[^]*way\('Account'[^]*way\('Device'/)
   // The web's bar at the foot has its orchestrator, and the first thing in its More is Plan.
   const bar = readFileSync(resolve(app, '../web/src/client/glacier/shell/TabBar.tsx'), 'utf8')
   assert.deepEqual([...bar.match(/PHONE_TABS[^\n]*freeze\(\[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map(m => m[1]), ['needs', 'board', 'home', 'landings'])
@@ -191,7 +192,7 @@ test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/c
     for (const { props } of [make(wired, {})].flat()) titles[props.name] = props.options.title
   }
   assert.deepEqual(titles, {
-    Account: 'Account', Board: words.screens.board, Core: 'The core', Home: words.screens.home, Landings: words.screens.landings, Plan: words.screens.plan, Needs: words.needs.title, Runner: 'The runner',
+    Account: 'Account', Board: words.screens.board, Core: 'The core', Home: words.screens.home, Landings: words.screens.landings, Plan: words.screens.plan, Needs: words.needs.title, Runner: 'Runner',
     // The ticket's own, once it has been read. A sheet has no header: its own first line says what it is.
     Ticket: 'Ticket', Sheet: '',
   })

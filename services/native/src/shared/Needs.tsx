@@ -5,7 +5,7 @@
 ///
 /// - On the web 36 px rows (44 under a finger; 48 on a phone, without the id); natively each group is the system's own
 ///   kind of card (group.ts). A title has up to two lines. One item is open inline, in a card of its own, with
-///   its answers as the platform's full-size buttons, the first the window's one accent button.
+///   its answers as the platform's own buttons across it, the first the window's one primary.
 /// - J / K move the open item, 1–9 press its answers in order, R writes a
 ///   reply, Enter opens its ticket. An item with a pull request or thread on
 ///   GitHub links it in a new tab, after its answers and numbered with them;
@@ -45,8 +45,9 @@ import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier
 import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, notTakenIn, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
-import { Action, tip, useAnswerSize, type AnswerSize } from './Action'
-import { headOf, lineUnder, partOf } from './group'
+import { Action, lastAlone, tip, useAnswerSize, type AnswerSize } from './Action'
+import { coded } from './coded'
+import { headOf, lineUnder, MARK, partOf, wordsAt } from './group'
 import { look, type Web } from './look'
 import { useLarge } from './large'
 import { Text } from './text'
@@ -332,7 +333,7 @@ export function Needs(props: NeedsProps): ReactNode {
         {opening && !lines.length ? <kit.Loading label={words.opening} />
           : !lines.length ? (
             <View {...look(s.center, { c: 'g-needs-empty' })}>
-              <View {...look(undefined, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+              <View {...look(undefined, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
             </View>
           ) : (
             <kit.List
@@ -407,20 +408,29 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   const s = stylesFor(t)
   const large = useLarge()
   if (!need) return null
-  const title = props.open ? large ? s.openTitleOwn : s.openTitle : large ? s.titleOwn : s.title
   const words = (
     <>
-      <Text {...look(title, { c: 'g-title' })} numberOfLines={props.open || large || WEB ? undefined : 2}>{need.title}</Text>
+      <Text {...look(props.open ? s.openTitle : s.title, { c: 'g-title' })} numberOfLines={props.open || large || WEB ? undefined : 2}>{coded(need.title, t)}</Text>
       {need.meta && <Text {...look(s.meta, { c: 'g-need-meta' })}>{need.meta}</Text>}
-      <Age ages={props.words.ages} since={need.since} clock={props.clock} s={s} />
     </>
   )
-  const parts = (
+  const age = <Age ages={props.words.ages} since={need.since} clock={props.clock} s={s} />
+  const parts = WEB ? (
     <>
       <props.kit.Glyph status={need.glyph} />
-      {WEB && <Text {...look(undefined, { c: 'g-key' })}>{need.key}</Text>}
-      {large ? <View style={s.words}>{words}</View> : words}
+      <Text {...look(undefined, { c: 'g-key' })}>{need.key}</Text>
+      {words}
+      {age}
     </>
+  ) : (
+    // The dot and the age are on the title's first line, however many it has.
+    <View style={s.parts}>
+      <props.kit.Glyph status={need.glyph} />
+      <View style={s.told}>
+        <View style={s.words}>{words}{large && age}</View>
+        {!large && age}
+      </View>
+    </View>
   )
   // On the web the list has the keyboard, so a line is no button of its own.
   const line = WEB
@@ -475,7 +485,7 @@ export function NeedItem(props: NeedItemProps): ReactNode {
     void actions.answer(id, press)
     go(next)
   }
-  if (!there) return <View {...look([s.screen, s.center])}>{reading ? <kit.Loading label={words.opening} /> : <Text {...look(s.muted)} accessibilityLiveRegion="polite">{words.gone}</Text>}</View>
+  if (!there) return <View {...look([s.screen, s.center])}>{reading ? <kit.Loading label={words.opening} /> : <Text {...look(s.emptyText)} accessibilityLiveRegion="polite">{words.gone}</Text>}</View>
   return (
     <View testID="need-page">
       {why && (
@@ -558,7 +568,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
           {need.ticket}{need.ticketTitle ? ` · ${need.ticketTitle}` : ''}
         </Text></>}
       </Text>
-      {paragraphs.map((paragraph, i) => <Text key={i} {...look(s.text, { c: 'g-need-text', role: 'paragraph' })}>{paragraph}</Text>)}
+      {paragraphs.map((paragraph, i) => <Text key={i} {...look(s.text, { c: 'g-need-text', role: 'paragraph' })}>{coded(paragraph, theme)}</Text>)}
       {writing && need.reply ? (
         <View {...look(s.reply, { c: 'g-need-reply' })}>
           <TextInput ref={field} multiline numberOfLines={2} value={text} placeholder={words.replyLabel} accessibilityLabel={words.replyLabel}
@@ -579,7 +589,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
           </View>
         </View>
       ) : (
-        <View {...look(s.answers, { c: 'g-need-answers' })}>
+        <View {...look([s.answers, !!need.reply && lastAlone(labels.length, size) && s.endsQuiet], { c: 'g-need-answers' })}>
           {offered.map((answer, i) => (
             <Action key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} destructive={answer.destructive} label={answer.title}
               shortcut={i < 9 ? String(i + 1) : undefined} answer={size} onPress={() => props.onAnswer(need, answer.press)} />
@@ -605,6 +615,9 @@ function GitHub(props: { link: string; primary: boolean; shortcut?: string; word
   )
 }
 
+/// Where a row's words start, from where its mark does.
+const UNDER = wordsAt(MARK) - space['4']
+
 type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
@@ -616,8 +629,7 @@ const make = (t: Theme) => ({
   ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
-  muted: { ...t.type.body, color: t.textMuted, textAlign: 'center', paddingHorizontal: space['6'] },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
   note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, marginHorizontal: t.edge, marginTop: space['2'], borderRadius: t.radius.group, overflow: 'hidden', paddingHorizontal: space['4'], paddingVertical: space['2'] },
   whyNot: { marginTop: 0, marginBottom: space['3'] },
   noteText: { ...t.type.detail, flexShrink: 1, color: t.text },
@@ -625,21 +637,22 @@ const make = (t: Theme) => ({
   pending: { opacity: 0.6 },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   chosen: { backgroundColor: t.bgSelected },
-  title: { ...t.type.body, flex: 1, color: t.text },
-  openTitle: { ...t.type.heading, flex: 1, color: t.text },
+  parts: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: space['3'] },
+  told: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: space['3'] },
   words: { flex: 1, minWidth: 0 },
-  titleOwn: { ...t.type.body, color: t.text },
-  openTitleOwn: { ...t.type.heading, color: t.text },
+  title: { ...t.type.body, color: t.text },
+  openTitle: { ...t.type.heading, color: t.text },
   meta: { ...t.type.meta, color: t.textMuted },
   age: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // Clear of the card after it, and of one before it.
   clear: { marginTop: space['3'] },
   card: { marginBottom: space['3'], paddingTop: space['1'], paddingBottom: space['4'] },
-  // From the card's own side, so its answers have the card's width.
   open: { gap: space['3'], paddingHorizontal: space['4'] },
-  about: { ...t.type.detail, color: t.textMuted },
-  ref: { color: t.accentText, textDecorationLine: 'underline' },
-  text: { ...t.type.body, color: t.text },
+  // Under the title, on its edge. The answers have the card's width.
+  about: { ...t.type.detail, paddingLeft: UNDER, color: t.textMuted },
+  ref: { color: t.accentText, textDecorationLine: t.ripple ? 'underline' : 'none' },
+  text: { ...t.type.body, paddingLeft: UNDER, color: t.text },
+  endsQuiet: { marginBottom: -space['3'] },
   reply: { gap: space['2'] },
   field: { minHeight: 96, borderWidth: StyleSheet.hairlineWidth, borderRadius: t.radius.field, padding: space['3'], fontSize: t.type.body.fontSize, textAlignVertical: 'top', color: t.text, borderColor: t.controlEdge, backgroundColor: t.fill },
   // No wider than a hand's reach on a tablet.

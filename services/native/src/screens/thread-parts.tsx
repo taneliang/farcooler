@@ -14,8 +14,9 @@ import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { boxPad, tallestBox } from '../pane'
 import { blocks, linkOf, placed, type Span } from '../prose'
 import { Icon } from '../icons/Icon'
-import { useAnswerSize } from '../shared/Action'
-import { lineUnder, partOf } from '../shared/group'
+import { lastAlone, useAnswerSize } from '../shared/Action'
+import { coded } from '../shared/coded'
+import { DOT_IN, lineUnder, partOf } from '../shared/group'
 import type { IconName } from '../shared/icons'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
@@ -180,7 +181,7 @@ export function LineRow({ first, last, hint, onPress, styles, theme, children }:
 
 /// A line's words, which are cut after `lines` of them, what is said under them, and what is at its end. In large text
 /// none of it is cut, and the end goes under the words.
-export function LineWords({ words, lines, sub, end, styles }: { words: string; lines: number; sub?: string; end?: string; styles: Styles }): ReactNode {
+export function LineWords({ words, lines, sub, end, styles }: { words: ReactNode; lines: number; sub?: string; end?: string; styles: Styles }): ReactNode {
   const large = useLarge()
   const ends = !!end && <Text style={[styles.time, styles.beside]}>{end}</Text>
   return (
@@ -263,7 +264,7 @@ export function Question({ id, first = true, last = true, shared }: { id: string
     return (
       <LineRow first={first} last={last} onPress={() => shared.onOpenNeeds(need)} styles={styles} theme={shared.theme}>
         <LineGlyph status="ask" />
-        <LineWords words={`${need.who}: ${need.text}`} lines={1} end={shared.openWhere?.(need) ?? shared.words.openOnNeeds} styles={styles} />
+        <LineWords words={coded(`${need.who}: ${need.text}`, shared.theme)} lines={1} end={shared.openWhere?.(need) ?? shared.words.openOnNeeds} styles={styles} />
       </LineRow>
     )
   }
@@ -281,9 +282,9 @@ export function Question({ id, first = true, last = true, shared }: { id: string
         <Text style={[styles.muted, styles.beside, styles.flex]} numberOfLines={large ? undefined : 1}>{need.who ?? `${need.about} ${need.key}`}</Text>
         <Text style={[styles.time, styles.beside]}>{shared.age(need.since)}</Text>
       </View>
-      {need.text.split(/\n\s*\n/).filter(part => part.trim()).map((part, i) => <Text key={i} style={i ? styles.text : styles.asked}>{part}</Text>)}
-      {need.detail && <Text style={styles.askedMore}>{need.detail}</Text>}
-      <View style={styles.answers}>
+      {need.text.split(/\n\s*\n/).filter(part => part.trim()).map((part, i) => <Text key={i} style={i ? styles.text : styles.asked}>{coded(part, shared.theme)}</Text>)}
+      {need.detail && <Text style={styles.askedMore}>{coded(need.detail, shared.theme)}</Text>}
+      <View style={[styles.answers, replies && lastAlone(answers.length + 1, size) && styles.endsQuiet]}>
         {answers.map(option => (
           <KitButton key={option.id} variant={primary && option.marked ? 'primary' : 'secondary'} destructive={option.destructive} label={option.title} answer={size}
             disabled={answering !== null} busy={answering === option.id} onPress={() => void answer(option)} />
@@ -322,7 +323,7 @@ const make = (t: Theme) => StyleSheet.create({
   code: { fontFamily: t.type.mono.fontFamily, fontSize: t.type.mono.fontSize, backgroundColor: t.fill },
   strong: { fontWeight: '600' },
   em: { fontStyle: 'italic' },
-  link: { color: t.accentText, textDecorationLine: 'underline' },
+  link: { color: t.accentText, textDecorationLine: t.ripple ? 'underline' : 'none' },
   linkHost: { color: t.textMuted },
   pre: { ...t.type.monoSmall, color: t.text, backgroundColor: t.fill, borderRadius: t.radius.code, padding: space['3'] },
   add: { color: t.diffAdd },
@@ -340,11 +341,12 @@ const make = (t: Theme) => StyleSheet.create({
   pressed: { backgroundColor: t.bgPressed },
   // In a group's card (shared/group.ts).
   card: { marginVertical: space['2'], padding: space['4'], gap: space['2'] },
-  cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'] },
+  cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['2'], marginLeft: -DOT_IN },
   asked: { ...t.type.heading, color: t.text },
   askedMore: { ...t.type.detail, color: t.textMuted },
   // No wider than a hand's reach on a tablet, as Needs you's.
   answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['2'], width: '100%', maxWidth: 480 },
+  endsQuiet: { marginBottom: -space['3'] },
   dangerText: { ...t.type.detail, color: t.dangerText },
   first: { flex: 1, justifyContent: 'center', padding: space['6'], gap: space['3'] },
   firstText: { ...t.type.body, color: t.text },
