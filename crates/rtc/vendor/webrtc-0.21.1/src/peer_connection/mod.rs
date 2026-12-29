@@ -51,7 +51,8 @@
 
 pub(crate) mod driver;
 pub mod transport;
-// (farcooler, ov-2199) For the test that bursts at one.
+// (farcooler, ov-2199) For the TURN shim's sockets (src/turn_tcp.rs), and the
+// test that bursts at one.
 pub use driver::bind_udp_socket;
 
 use crate::peer_connection::transport::{SctpTransport, SctpTransportImpl};

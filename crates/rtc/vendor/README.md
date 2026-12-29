@@ -49,7 +49,8 @@ of SCTP DATA on a fast path overflows it. reports/ov-2199.md has the Linux
 measurements. Linux grants no more than `net.core.rmem_max`, which on older
 kernels is the default itself. None of this has run on a Mac: what macOS drops
 by default, and whether it grants 4 MB, are not measured.
-`tests/it/a_burst_waits_to_be_read.rs` holds it. Moving to 0.21.4 drops this
+`tests/it/a_burst_waits_to_be_read.rs` holds it. The function is public, and
+our TURN shim (`src/turn_tcp.rs`) binds its own two sockets with it. Moving to 0.21.4 drops this
 too, unless upstream sizes the buffer by then; we have not checked.
 
 Upstream has since released the fix: webrtc 0.21.4 (2026-12-14) drains the

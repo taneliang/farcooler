@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ov-2199: run the burst test and the reload test that stalled on the nightly
+# ov-2199: run the burst tests and the reload test that stalled on the nightly
 # Mac, many times each, and say what the system's UDP drop counter did.
 # Evidence, not a gate: the step that runs it has continue-on-error.
 #
@@ -69,7 +69,7 @@ loop() {
     fi
     echo "$name run $i: $result, ${took} s, $lost datagrams dropped"
     # What the burst test found the system to grant.
-    [ "$name" != burst ] || [ "$i" != 1 ] || note "$name, the system's buffers" "$(grep -E 'UDP receive buffer|arrived' "$log/run")"
+    [ "$name" = reload ] || [ "$i" != 1 ] || note "$name, the system's buffers" "$(grep -E 'UDP receive buffer|arrived' "$log/run")"
     if [ "$result" = FAIL ]; then
       cat "$log/run"
       [ "$failed" != 1 ] || note "$name first failure (run $i, $lost dropped)" \
@@ -82,7 +82,8 @@ $(grep -E 'WARN|ERROR' "$log/run" | tail -10)"
   note "$name" "$ok passed, $failed failed of $RUNS. Dropped for a full socket buffer: $(minus "$last" "$first") over the loop, in $lossy runs, at most $worst in one. Slowest run $slowest s."
 }
 
-# The reload test first: the burst test overflows a default socket on purpose,
-# so its drops are expected and are counted apart.
+# The reload test first: the burst tests overflow a default socket on purpose,
+# so their drops are expected and are counted apart.
 loop reload a_reloaded_page_keeps_its_connection::the_next_page_goes_on_with_every_byte_in_place
 loop burst a_burst_waits_to_be_read::a_burst_sent_before_anything_reads_arrives_whole
+loop shim a_burst_waits_to_be_read::a_burst_through_the_turn_shim_arrives_whole_each_way

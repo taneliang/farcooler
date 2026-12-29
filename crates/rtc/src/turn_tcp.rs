@@ -99,7 +99,7 @@ impl Shim {
     }
 
     pub async fn start(server: Server) -> io::Result<Shim> {
-        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await?);
+        let socket = Arc::new(bind_udp(([127, 0, 0, 1], 0).into())?);
         let local = socket.local_addr()?;
         let task = tokio::spawn(run(socket, server));
         Ok(Shim { local, task })
@@ -165,9 +165,18 @@ async fn read_port(port: Arc<UdpSocket>, index: usize, answers: mpsc::Sender<(us
     }
 }
 
+/// A UDP socket with the receive buffer the library's own sockets ask for. A
+/// relayed connection's bursts wait here too, and the OS default is smaller
+/// than one (ov-2199).
+fn bind_udp(addr: SocketAddr) -> io::Result<UdpSocket> {
+    let socket = webrtc::peer_connection::bind_udp_socket(addr)?;
+    socket.set_nonblocking(true)?;
+    UdpSocket::from_std(socket)
+}
+
 async fn open_port(server: SocketAddr) -> io::Result<Arc<UdpSocket>> {
     let any: SocketAddr = if server.is_ipv4() { ([0, 0, 0, 0], 0).into() } else { (std::net::Ipv6Addr::UNSPECIFIED, 0).into() };
-    let port = UdpSocket::bind(any).await?;
+    let port = bind_udp(any)?;
     port.connect(server).await?;
     Ok(Arc::new(port))
 }
