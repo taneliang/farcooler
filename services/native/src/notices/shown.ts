@@ -12,9 +12,9 @@
 ///   here: a landing or a red main with the workspace's Board, a finished turn
 ///   with the orchestrator's pane.
 /// - **A new key** on a runner (ov-2130) stays until the person takes it down.
-///   This app has no Devices screen yet, so its words say where to look.
 /// - **A tap** opens Needs you on the item, the Board or the orchestrator, in
-///   the workspace the notification is about (ov-2113).
+///   the workspace the notification is about (ov-2113). A new key's opens
+///   Account on that key (ov-2206), which its item names by a hash.
 ///
 /// No React Native here: the Node tests run this.
 
@@ -59,6 +59,12 @@ export function read(notice: Notice, seen: Seen): boolean {
 export type Goes = ({ to: 'Needs'; need: string | null } | { to: 'Board' } | { to: 'orchestrator' }) & { workspace?: string }
   /// The app's first screen, which offers to renew a key (reminders.ts). It is about the runner, so it names none.
   | { to: 'Home'; workspace?: undefined }
+  /// Its list of devices, on the new key.
+  | ({ to: 'Account'; workspace?: undefined } & NewKey)
+
+/// The new key a notification is about, as runner/devices.ts `keyId` has it. Null: a runner from before it said, or a push this phone couldn't open.
+export interface NewKey { key: string | null }
+const KEY = /^[0-9a-f]{32}$/
 
 /// The workspace a notice is about. What needs you is one list over every workspace, so several from more than one name
 /// none; news opens a workspace's own screen, so it is the first's.
@@ -70,14 +76,16 @@ function workspaceOf({ kind, count, items }: Notice): { workspace?: string } {
 
 /// `thread` is the push's own kind, all there is of one this phone couldn't open. Null: the app, as it stands.
 export function goes(notice: Notice | null, thread: string | null): Goes | null {
-  if (!notice) return thread === 'needs_you' || thread === 'login' ? { to: 'Needs', need: null } : thread === 'orchestrator_finished' ? { to: 'orchestrator' } : null
+  if (!notice) return thread === 'needs_you' || thread === 'login' ? { to: 'Needs', need: null } : thread === 'orchestrator_finished' ? { to: 'orchestrator' }
+    : thread === 'device_added' || thread === 'session_key_added' ? { to: 'Account', key: null } : null
   const about = workspaceOf(notice)
   switch (notice.kind) {
     case 'needs': return { to: 'Needs', need: notice.count === 1 ? notice.items[0]!.id : null, ...about }
     case 'landed': case 'main_red': return { to: 'Board', ...about }
     case 'finished': return { to: 'orchestrator', ...about }
     case 'login': return { to: 'Needs', need: null }
-    case 'resumed': case 'device_added': case 'session_key_added': case 'approval': return null
+    case 'device_added': case 'session_key_added': return { to: 'Account', key: KEY.test(notice.items[0]!.id) ? notice.items[0]!.id : null }
+    case 'resumed': case 'approval': return null
   }
 }
 

@@ -9,8 +9,8 @@
 /// handed to each of `runner.events`.
 ///
 /// For a runner somewhere else (runner/remote.ts) the component asks for its
-/// signaling and for the two signers with `relay`, `passkeySign` and
-/// `sessionSign`; `useCore().runner.remote` answers them, and refuses when there is none.
+/// signaling and for the signers with `relay`, `passkeySign`, `sessionSign`
+/// and `removalSign`; `useCore().runner.remote` answers them, and refuses when there is none.
 
 import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -76,6 +76,7 @@ export function CoreProvider({ children }: { children: ReactNode }): ReactNode {
   const relay = useCallback(async (route: string, body: string) => await value.runner.remote?.relay(route, JSON.parse(body)) ?? { status: 403, body: null }, [value])
   const passkeySign = useCallback(async (login: number, data: string) => await value.runner.remote?.passkeySign(login, data) ?? { error: 'refused' }, [value])
   const sessionSign = useCallback(async (login: number, data: string) => await value.runner.remote?.sessionSign(login, data) ?? { error: 'refused' }, [value])
+  const removalSign = useCallback(async (removal: number, statement: string) => await value.runner.remote?.removalSign(removal, statement) ?? { error: 'refused' }, [value])
   const page = useCallback(async (link: number, heard: Heard) => {
     for (const listener of [...value.runner.pages]) listener(link, heard)
   }, [value])
@@ -84,7 +85,7 @@ export function CoreProvider({ children }: { children: ReactNode }): ReactNode {
       {children}
       <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <CorePage ref={handle} answer={answer} ready={ready} failed={failed} wireOpen={wireOpen} wireSend={wireSend} wireClose={wireClose} event={event} page={page}
-          relay={relay} passkeySign={passkeySign} sessionSign={sessionSign}
+          relay={relay} passkeySign={passkeySign} sessionSign={sessionSign} removalSign={removalSign}
           style={styles.page} />
       </View>
     </CoreContext.Provider>

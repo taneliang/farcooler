@@ -130,11 +130,11 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
   const columns = layout.list !== undefined
   const place = usePlace(dock, columns, address === null && !runner.remote?.ask)
   const { tab, page, whole, go } = place
-  const { wanted, found, setReady } = useWanted(tap, source, place.go, boardTab[1])
+  const { wanted, found, newKey, onKeySeen, setReady } = useWanted(tap, source, place, boardTab[1])
   // With two columns the orchestrator and an open question are never beside each other.
   const question = useQuestion(words, columns ? null : dock, place)
   const opening = useOpening(glacier, place, columns)
-  const app: Wired = { loaded, runner, tap, address, connection, pages, clock, workspace, frame, place, boardTab, question, opening }
+  const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, frame, place, boardTab, question, opening }
   /// What is round each page: its place under the system's header and beside its bars, and what is drawn if it fails.
   const pageLayout: PageLayout = ({ children, route, navigation }) => <>
     <HeadHeight onHeight={frame.setHeadHeight} />

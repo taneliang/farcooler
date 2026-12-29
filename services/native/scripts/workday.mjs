@@ -53,13 +53,14 @@ function assets(scratch) {
 
 /// Starts the runner and its web bridge in `scratch`, pushing how to stop each
 /// onto `stopping` (run them last first). `farcooler(...)` runs the CLI on it.
-/// Without `web` there is no bridge: remote-walk.mjs reaches it over SSH.
-export async function startWorkday({ cli, workdayRunner, scratch, stopping, web = true }) {
+/// Without `web` there is no bridge: remote-walk.mjs reaches it over SSH. `hostKeys` is where the core reads its sshd's
+/// host keys, one of which a passkey's approval names; without it, this computer's.
+export async function startWorkday({ cli, workdayRunner, scratch, stopping, web = true, hostKeys }) {
   if (!existsSync(join(dirname(cli), 'farcoolerd'))) throw new Error(`no farcoolerd beside ${cli}`)
   const core = join(scratch, 'core')
   const runtime = join(core, 'state')
   mkdirSync(join(core, '.ssh'), { recursive: true })
-  const runner = spawn(workdayRunner, [core, runtime, join(core, '.ssh', 'authorized_keys')], { stdio: ['ignore', 'pipe', 'inherit'] })
+  const runner = spawn(workdayRunner, [core, runtime, join(core, '.ssh', 'authorized_keys')], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ...hostKeys && { FARCOOLER_FIXTURE_SSH_HOST_DIR: hostKeys } } })
   stopping.push(stopper(runner, 'SIGINT'))
   if ((await firstLine(runner, 'the workday core')) !== 'ready') throw new Error('the workday core did not become ready')
   const env = { ...process.env, FARCOOLER_HOME: runtime }

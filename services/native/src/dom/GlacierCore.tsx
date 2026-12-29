@@ -16,7 +16,7 @@
 /// client's own `dial` (tunnel.ts), a WebRTC data channel from this page, and
 /// signed in to by fc-web's `connect`. This page has no network of its own and
 /// no keys: its signaling goes through `relay`, and each signature is asked for
-/// with `passkeySign` or `sessionSign` (runner/remote.ts says what they take).
+/// with `passkeySign`, `sessionSign` or `removalSign` (runner/remote.ts says what they take).
 /// The native side's `PushTransport` decides what to read.
 ///
 /// The module's bytes come in the bundle (scripts/core-module.mjs), not as a
@@ -29,7 +29,7 @@ import { useEffect, useRef, type Ref } from 'react'
 
 import init, {
   boardFailure, connect, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierNeeds, glacierPlan, glacierPlanWords, glacierRows,
-  glacierRowsFollow, glacierTicketWords, glacierWords, reviewApprovalResult, reviewFailure, terminalInputChange, terminalKeyAction, workFailure, type WebRunner,
+  glacierRowsFollow, glacierTicketWords, glacierWords, reviewApprovalResult, reviewFailure, sessionKeyNames, terminalInputChange, terminalKeyAction, workFailure, type WebRunner,
 } from 'fc-web'
 import WASM from 'fc-web-bytes'
 import { runnerLink, type LinkedRunner, type Projections } from '@farcooler/web-client/glacier-link'
@@ -77,6 +77,8 @@ interface Props {
   /// Login `login`'s signature over `data` (base64), by the passkey or by the phone's session key.
   passkeySign(login: number, data: string): Act<PasskeySignature>
   sessionSign(login: number, data: string): Act<Signature>
+  /// The passkey's signature for removal `removal`, over its `statement` (base64).
+  removalSign(removal: number, statement: string): Act<PasskeySignature>
   /// What session `link`'s runner tells a ticket's embedded page.
   page(link: number, heard: Heard): Act
   dom?: DOMProps
@@ -103,6 +105,11 @@ interface Wire {
   heardAt: number
 }
 
+/// The native side's answer as fc-web takes an assertion; it rejects with the word for why there is none.
+const signedOf = (answer: PasskeySignature): Signed => {
+  if ('error' in answer) throw new Error(answer.error)
+  return { authenticatorData: bufferOf(answer.authenticatorData), clientDataJSON: bufferOf(answer.clientDataJSON), signature: bufferOf(answer.signature) }
+}
 const bufferOf = (data: string): ArrayBuffer => fromBase64(data).buffer as ArrayBuffer
 
 /// The sessions this page holds, by the id the native side knows each by.
@@ -222,11 +229,7 @@ function sessions(props: { current: Props }) {
       if (!conn) throw new Error('closed')
       if (!hostKey) throw new Error('host_key_unknown')
       let signed: Signed | null = null
-      const passkey = async (challenge: Uint8Array): Promise<Signed> => {
-        const answer = await props.current.passkeySign(login, toBase64(challenge))
-        if ('error' in answer) throw new Error(answer.error)
-        return (signed = { authenticatorData: bufferOf(answer.authenticatorData), clientDataJSON: bufferOf(answer.clientDataJSON), signature: bufferOf(answer.signature) })
-      }
+      const passkey = async (challenge: Uint8Array): Promise<Signed> => (signed = signedOf(await props.current.passkeySign(login, toBase64(challenge))))
       const session = async (data: Uint8Array): Promise<ArrayBuffer> => {
         const answer = await props.current.sessionSign(login, toBase64(data))
         if ('error' in answer) throw new Error(answer.error)
@@ -261,6 +264,22 @@ function sessions(props: { current: Props }) {
       const keys = JSON.parse(await held.runner.sessionKeys()) as { clientId: string; fingerprint: string }[]
       const mine = keys.find(key => key.fingerprint === fingerprint)
       if (mine) await held.runner.revokeSessionKey(mine.clientId, fingerprint)
+      return null
+    },
+    async linkDevices(arg) {
+      const { link, keyA } = JSON.parse(arg) as { link: number; keyA: string }
+      const { runner } = heldAt(link)
+      const [devices, keys] = await Promise.all([runner.devices(keyA), runner.sessionKeys()])
+      return { devices: JSON.parse(devices), keys: JSON.parse(keys) }
+    },
+    async linkRevoke(arg) {
+      const { link, clientId, fingerprint } = JSON.parse(arg) as { link: number; clientId: string; fingerprint: string }
+      await heldAt(link).runner.revokeSessionKey(clientId, fingerprint)
+      return null
+    },
+    async linkRemove(arg) {
+      const { link, removal, clientId, keyA, hostKey } = JSON.parse(arg) as { link: number; removal: number; clientId: string; keyA: string; hostKey: string }
+      await heldAt(link).runner.removeDevice(clientId, keyA, hostKey, async (_challenge, statement) => signedOf(await props.current.removalSign(removal, toBase64(statement))))
       return null
     },
     async linkRead(arg) {
@@ -355,6 +374,10 @@ const PURE: Partial<Record<CoreCall, (arg: string) => string>> = {
   glacierPlan: arg => glacierPlan(arg),
   glacierPlanWords: () => glacierPlanWords(),
   glacierTicketWords: () => glacierTicketWords(),
+  sessionKeyNames: arg => {
+    const { keys, now, offset } = JSON.parse(arg) as { keys: unknown[]; now: number; offset: number }
+    return sessionKeyNames(JSON.stringify(keys), now, offset)
+  },
   terminalRules: () => JSON.stringify(readRules({ inputChange: terminalInputChange, keyAction: terminalKeyAction }, name => workFailure(name, '', ''))),
 }
 

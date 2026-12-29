@@ -142,5 +142,5 @@ export async function setup({ device = iphone(), takesSessionKeys = true } = {})
   }
   /// Whether a notice the runner seals now, news too, reaches the phone and opens there: its key is live, the relay has it, and the phone does.
   const opens = () => line.expiresAt > clock.now && relay.keys.includes(fingerprintOf(line.key)) && device.notices.has(fingerprintOf(line.key)) && line.notice !== ''
-  return { clock, center, phone, newPhone, device, store, relay, line, links, plan, events, start, opens, due, reminders, registration, lose }
+  return { core: page, host, clock, center, phone, newPhone, device, store, relay, line, links, plan, events, start, opens, due, reminders, registration, lose }
 }

@@ -44,7 +44,10 @@ test('Landings uses these and may scroll above its first row; a list under the h
   assert.match(kit, /\.goTo\(offsetFor\(/)
   assert.match(readFileSync(new URL('../src/screens/kept-list.tsx', import.meta.url), 'utf8'), /scrollToOverflowEnabled=\{!rest\.inverted\}/)
   assert.match(kit, /covered\.current = useCovered\(\)/)
-  for (const file of ['landings-kit', 'needs-kit', 'Account', 'Updates']) {
+  for (const file of ['landings-kit', 'needs-kit', 'Updates']) {
     assert.doesNotMatch(readFileSync(new URL(`../src/screens/${file}.tsx`, import.meta.url), 'utf8'), /\.scrollTo(Index|Item|End)?\(/)
   }
+  // Account's one, to a new key (ov-2206), leaves out what the header covers.
+  const account = readFileSync(new URL('../src/screens/Account.tsx', import.meta.url), 'utf8')
+  assert.deepEqual(account.match(/\.scrollTo\w*\([^)]*\)/g), ["scrollTo({ y: devicesAt.current + y - covered - space['4'] })"].map(jump => `.${jump}`))
 })

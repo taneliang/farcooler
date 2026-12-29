@@ -1,4 +1,4 @@
-/// The two signers, as the hidden page asks for them (ov-2022, ov-2026's C-5).
+/// The signers, as the hidden page asks for them (ov-2022, ov-2026's C-5).
 ///
 /// fc-web signs in from inside a WebView, and the keys are on this side: the
 /// passkey behind the platform's sheet, the session key in the Keystore or the
@@ -13,11 +13,17 @@
 /// - **Once each.** A login needs one signature of either kind.
 /// - **The passkey only when the person asked.** A connection made again by
 ///   itself has the session key and no more; the sheet waits for a press.
+/// - **One removal, by itself** (ov-2206). The passkey also signs for taking a
+///   device off a runner, when the person said so: the statement for that
+///   device on that runner, compared whole (removal.ts), once.
 ///
 /// The words these answer are fc-web's and the screens'. No React Native
 /// imports: the Node tests run this over a fake module.
 
+import { sha256 } from '@noble/hashes/sha2.js'
+
 import { type DeviceModule, passkeyAssert } from './device'
+import { isRemoval, type Removal } from './removal'
 import { fromB64, toB64, rawSignature } from './webauthn'
 
 /// A signature or, never both, the word for why there is none.
@@ -55,6 +61,10 @@ export interface BridgeSigners {
   passkeySign(id: number, data: string): Promise<PasskeySignature>
   /// The page's `sessionSign`: the session key's signature over `data`, r then s.
   sessionSign(id: number, data: string): Promise<Signature>
+  /// The person said to remove a device: the passkey `credential` may sign for that, until `close`. `refused` is why it gave no signature.
+  openRemoval(removal: Removal & { rpId: string; credential: Uint8Array }): { id: number; readonly refused: string | null; close(): void }
+  /// The page's `removalSign`: the passkey's assertion for a removal's `statement` (base64), the person verified.
+  removalSign(id: number, statement: string): Promise<PasskeySignature>
 }
 
 const ascii = (text: string): Uint8Array => Uint8Array.from(text, c => c.charCodeAt(0))
@@ -80,6 +90,12 @@ export function isLogin(data: Uint8Array, user: string, line: string): boolean {
 export function bridgeSigners(device: DeviceModule): BridgeSigners {
   type Open = { login: Login; signed: Signed; sessionRefused?: () => void }
   const logins = new Map<number, Open>()
+  type OpenRemoval = Removal & { rpId: string; credential: Uint8Array; used: boolean; refused: string | null }
+  const removals = new Map<number, OpenRemoval>()
+  const sign = async (rpId: string, credential: Uint8Array, challenge: Uint8Array): Promise<PasskeySignature> => {
+    const made = await passkeyAssert(device, rpId, credential)(challenge, true)
+    return { authenticatorData: toB64(made.authenticatorData), clientDataJSON: toB64(made.clientDataJSON), signature: toB64(made.signature) }
+  }
   let next = 1
   const read = (data: unknown): Uint8Array | null => {
     try {
@@ -120,10 +136,26 @@ export function bridgeSigners(device: DeviceModule): BridgeSigners {
       if (login.session && !signed.locked) open.sessionRefused?.()
       if (!login.ask) return { error: (signed.refused = signed.locked ? 'key_locked' : 'passkey_needed') }
       try {
-        const made = await passkeyAssert(device, login.rpId, login.passkey.id)(bytes, true)
-        return { authenticatorData: toB64(made.authenticatorData), clientDataJSON: toB64(made.clientDataJSON), signature: toB64(made.signature) }
+        return await sign(login.rpId, login.passkey.id, bytes)
       } catch (e) {
         return { error: (signed.refused = (e as Error).message) }
+      }
+    },
+    openRemoval(removal) {
+      const id = next++
+      const open: OpenRemoval = { ...removal, used: false, refused: null }
+      removals.set(id, open)
+      return { id, get refused() { return open.refused }, close: () => void removals.delete(id) }
+    },
+    async removalSign(id, data) {
+      const open = removals.get(id)
+      const statement = read(data)
+      if (!open || open.used || !statement || !isRemoval(statement, open)) return { error: 'refused' }
+      open.used = true
+      try {
+        return await sign(open.rpId, open.credential, sha256(statement))
+      } catch (e) {
+        return { error: (open.refused = (e as Error).message) }
       }
     },
   }

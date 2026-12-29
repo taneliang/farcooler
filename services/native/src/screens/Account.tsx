@@ -4,9 +4,10 @@
 /// (ov-2075): iOS asks once, so it asks on a press. What went wrong on this phone
 /// is listed here, with what the runner was sent (ov-2103). A runner whose
 /// notifications can't say what they are about has why, and the button that
-/// ends it (ov-2160).
+/// ends it (ov-2160). Who can reach the runner in use is here too, and a new
+/// key's notification opens it on that key (ov-2206, Devices.tsx).
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react'
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 
 import { phoneNow, relay, signOut } from '../account/native'
@@ -14,11 +15,16 @@ import type { Phone } from '../account/phone'
 import { wordless } from '../account/renewal'
 import { saysFailure, saysNotices, saysWordless } from '../account/words'
 import { faults } from '../faults/native'
+import type { NewKey } from '../notices/shown'
 import { leaveNotices, onStanding, standing, turnOn } from '../notices/native'
+import type { Devices as Source } from '../runner/devices'
+import type { RunnerSource } from '../runner/source'
 import { WHAT_IS_SENT, saysFault } from '../faults/words'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Button } from './Button'
+import { Devices } from './Devices'
+import { useCovered } from './header'
 import { Renew, type Renews, useOffer } from './KeyOffer'
 
 const none = (): (() => void) => () => {}
@@ -31,7 +37,14 @@ export function useRunners(phone: Phone | null): Phone['runners'] | null {
   return useSyncExternalStore(phone ? listener => phone.onChange(listener) : none, () => phone?.runners ?? null)
 }
 
-export function Account({ current, source, onRenew, onRunner, onSignOut }: Renews & { onRunner: (id: string) => void; onSignOut: () => void }): ReactNode {
+export function Account({ current, source, newKey, onKeySeen, onRenew, onRunner, onSignOut }: Renews & {
+  /// What a tapped notification of a new key is about.
+  newKey: NewKey | null
+  /// The person has left it.
+  onKeySeen: () => void
+  onRunner: (id: string) => void
+  onSignOut: () => void
+}): ReactNode {
   const t = useTheme()
   const phone = usePhone()
   const runners = useRunners(phone)
@@ -49,8 +62,15 @@ export function Account({ current, source, onRenew, onRunner, onSignOut }: Renew
   const button = (id: string, title: string, press: () => void, filled = false) => (
     <Button key={id} id={id} title={title} onPress={press} filled={filled} disabled={busy} />
   )
+  const page = useRef<ComponentRef<typeof ScrollView>>(null)
+  const devicesAt = useRef(0)
+  const covered = useCovered()
+  // Below iOS's header, which is over the page and which the scroll view's own sums leave out.
+  const onFound = useCallback((y: number) => page.current?.scrollTo({ y: devicesAt.current + y - covered - space['4'] }), [covered])
+  useEffect(() => onKeySeen, [onKeySeen])
+  const inUse = runners?.find(r => r.id === current)
   return (
-    <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={[styles.page, { paddingHorizontal: t.edge }]} contentInsetAdjustmentBehavior="automatic">
+    <ScrollView ref={page} style={{ backgroundColor: t.bgPanel }} contentContainerStyle={[styles.page, { paddingHorizontal: t.edge }]} contentInsetAdjustmentBehavior="automatic">
       {!phone && <>
         <Text style={[t.type.body, { color: t.text }]}>Sign in to connect to your runners.</Text>
         {button('account-sign-in', 'Sign In', run(() => relay.signIn()), true)}
@@ -58,7 +78,7 @@ export function Account({ current, source, onRenew, onRunner, onSignOut }: Renew
       {phone && <>
         <Text testID="account-email" style={[t.type.body, { color: t.textMuted }]}>{`Signed in${phone.account.email ? ` as ${phone.account.email}` : ''}`}</Text>
         {runners!.map(r => (
-          <Pressable key={r.id} testID={`account-runner-${r.label}`} onPress={() => onRunner(r.id)} disabled={busy} accessibilityRole="button" accessibilityState={{ selected: r.id === current }}
+          <Pressable key={r.id} testID={`account-runner-${r.label}`} onPress={() => { if (r.id !== current) onKeySeen(); onRunner(r.id) }} disabled={busy} accessibilityRole="button" accessibilityState={{ selected: r.id === current }}
             style={({ pressed }) => [styles.runner, { borderRadius: t.radius.group, backgroundColor: pressed ? t.bgSelected : t.bgCard }]}>
             <Text style={[t.type.heading, { color: t.text }]}>{r.label}</Text>
             <Text style={[t.type.detail, { color: t.textMuted }]}>{r.id === current ? 'In use' : 'Connect'}</Text>
@@ -71,6 +91,11 @@ export function Account({ current, source, onRenew, onRunner, onSignOut }: Renew
         {!!runners!.length && notices === 'denied' && button('account-notices-settings', 'Open Settings', run(() => Linking.openSettings()))}
         {notices === 'on' && <Wordless phone={phone} current={current} source={source} onRenew={onRenew} />}
         {button('account-sign-out', 'Sign Out', run(async () => { await source?.leave?.(); onSignOut(); await signOut(leaveNotices()) }))}
+        {source?.devices && inUse && (
+          <View onLayout={({ nativeEvent }) => { devicesAt.current = nativeEvent.layout.y }}>
+            <Devices key={inUse.id} runner={inUse.label} others={runners!.filter(r => r !== inUse).map(r => r.label)} source={source as RunnerSource & { devices: Source }} wanted={newKey} onFound={onFound} />
+          </View>
+        )}
       </>}
       {said !== null && <Text testID="account-said" style={[t.type.body, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
       <View style={styles.busy}>{busy && <ActivityIndicator />}</View>

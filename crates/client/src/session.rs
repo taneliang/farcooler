@@ -1773,6 +1773,8 @@ fn enrolled_client_json(
         // Never true for a foreign line: a plain line of OURS is one this program
         // rendered and manages, and a stranger's key is left as it was found.
         "shellAccess": client.shell_access,
+        // A web device's passkey, not a computer's key (ov-1573).
+        "passkey": client.passkey,
         // The device that added this one (ov-838): what lets Settings name,
         // beside a lost phone, the devices it added.
         "addedBy": client.added_by,

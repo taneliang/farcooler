@@ -259,6 +259,7 @@ async fn a_new_keys_and_a_members_notices_name_the_runner_only_sealed() {
         assert_eq!(body["sealed"].as_array().unwrap().len(), 1, "the owner's browser alone: {body}");
         let said = opened(&body);
         assert!(said.contains(&named(kind)) && said.contains(&format!(r#""kind":"{kind}""#)) && !said.contains("sealed-only-2105"), "{said}");
+        assert!(said.contains(&notice_seal::key_id("sealed-only-2105")), "which key, by its hash (ov-2206): {said}");
     }
 
     let pairing = Pairing::load_in(svc.root_dir()).unwrap();

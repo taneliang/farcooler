@@ -71,6 +71,16 @@ fn a_notice_about_the_runner_names_it() {
     assert_eq!(Summary::about_runner("needs"), None);
 }
 
+/// A new key's notice says which by a hash the app finds in its own list
+/// (services/native/test/devices.test.mjs has the same one, ov-2206).
+#[test]
+fn a_new_keys_notice_says_which_key_by_its_hash() {
+    let s = Summary::about_key("device_added", "farcooler-f5e4d3c2b1a0").unwrap();
+    assert_eq!(s.lines[0].id, "04c55e493d76719c3682ad5fa2e62bcd");
+    assert_eq!(Summary { lines: vec![Line { id: "device_added".into(), ..s.lines[0].clone() }], ..s }, Summary::about_runner("device_added").unwrap());
+    assert_eq!(Summary::about_key("needs", "farcooler-f5e4d3c2b1a0"), None);
+}
+
 #[test]
 fn only_an_uncompressed_point_is_a_notice_key() {
     let (_, point) = browser(7);

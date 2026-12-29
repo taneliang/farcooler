@@ -426,7 +426,11 @@ only this phone holds, and the phone opens it.
 - **The app** (`src/notices/`) tells the relay where Apple reaches this phone
   (`register.ts`), takes handled notifications down, and opens what a tap names
   (`shown.ts`). The person turns notifications on under Account. A new key on a
-  runner (ov-2130) says where to remove it, as there is no Devices screen here yet.
+  runner (ov-2130) opens Account on that key, which the runner names by a hash.
+- **Devices** (ov-2206), on Account, are the phones, browsers and devices that can
+  open the runner in use (`src/runner/devices.ts`). A key is revoked with no prompt. Removing a
+  device is signed by the passkey, which signs that one removal and no other request
+  (`src/signin/removal.ts`), whatever the hidden page asks for.
 - **To give the extension another entitlement,** change `notify-extension.js` and
   `testflight.mjs`'s `extensionClaims()` together. The archive job stops when they
   differ, and the signing job refuses any that isn't claimed.

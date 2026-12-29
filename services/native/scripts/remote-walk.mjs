@@ -31,7 +31,8 @@ import { makeBridge } from '../src/core/bridge.ts'
 import { nativeGlacier } from '../src/glacier.ts'
 import { bridgedPages, CHANGES_CALLS, pagePort, TERMINAL_CALLS } from '../src/runner/pages.ts'
 import { remoteSource } from '../src/runner/remote.ts'
-import { makePasskey, passkeyAssert } from '../src/signin/device.ts'
+import { makePasskey, passkeyAssert, sessionKey } from '../src/signin/device.ts'
+import { fingerprintOf } from '../src/signin/fingerprint.ts'
 import { toB64url } from '../src/signin/webauthn.ts'
 import { CERT, iphone, phone as android } from '../test/phone.mjs'
 import { boardDrawer } from './draw-board.mjs'
@@ -67,16 +68,18 @@ const randomBytes = n => crypto.getRandomValues(new Uint8Array(n))
 const ME = execFileSync('/usr/bin/id', ['-un'], { encoding: 'utf8' }).trim()
 const ACCOUNT = 'acct-test'
 const LABEL = 'studio'
+/// sshd's key, by a name the core finds it under.
+const HOST_KEY = 'ssh_host_ed25519_key'
 
 /// A real sshd over the core's own authorized_keys, running the command the runner's fence wrote.
 async function startSshd(core, env) {
-  execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'host', '-f', join(core, 'host')])
+  execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'host', '-f', join(core, HOST_KEY)])
   const port = await new Promise(done => {
     const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => done(port)) })
   })
   const pidFile = join(core, 'sshd.pid')
   writeFileSync(join(core, 'sshd_config'), [
-    `Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(core, 'host')}`, `AuthorizedKeysFile ${join(core, '.ssh', 'authorized_keys')}`, `PidFile ${pidFile}`,
+    `Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(core, HOST_KEY)}`, `AuthorizedKeysFile ${join(core, '.ssh', 'authorized_keys')}`, `PidFile ${pidFile}`,
     'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', `SetEnv HOME=${core} FARCOOLER_HOME=${env.FARCOOLER_HOME}`, 'LogLevel DEBUG1', '',
   ].join('\n'))
   const started = spawnSync('/usr/sbin/sshd', ['-f', join(core, 'sshd_config'), '-E', join(core, 'sshd.log')])
@@ -84,7 +87,7 @@ async function startSshd(core, env) {
   const pid = await until('sshd', () => existsSync(pidFile) && Number(readFileSync(pidFile, 'utf8').trim()), 10_000)
   // By pid: this computer may run other sshds.
   stopping.push(async () => { process.kill(pid) })
-  return { port, hostKey: execFileSync('/usr/bin/ssh-keygen', ['-lf', join(core, 'host.pub')], { encoding: 'utf8' }).split(' ')[1] }
+  return { port, hostKey: execFileSync('/usr/bin/ssh-keygen', ['-lf', join(core, `${HOST_KEY}.pub`)], { encoding: 'utf8' }).split(' ')[1] }
 }
 
 let cleaned = null
@@ -99,7 +102,7 @@ for (const event of ['uncaughtException', 'unhandledRejection']) process.once(ev
 const report = { platform, where: 'headless Chrome for the WebView, Node for Hermes, a stand-in phone module, a stub relay, WebRTC, a real sshd and a real workday core' }
 try {
   // ---- The runner, and what the owner's browser did there before: the passkey's line, and a signed statement of the pin.
-  const { core, env, workspace, farcooler } = await startWorkday({ cli, workdayRunner, scratch, stopping, web: false })
+  const { core, env, workspace, farcooler } = await startWorkday({ cli, workdayRunner, scratch, stopping, web: false, hostKeys: join(scratch, 'core') })
   const { port, hostKey } = await startSshd(core, env)
   const keysFile = join(core, '.ssh', 'authorized_keys')
   const sessionLines = () => readFileSync(keysFile, 'utf8').split('\n').filter(line => line.includes('--session-key'))
@@ -117,7 +120,7 @@ try {
   const web = await import('../.fc-web/farcooler_web.js')
   await web.default({ module_or_path: Buffer.from((await import('../.fc-web/bytes.js')).default, 'base64') })
   const offer = web.makeOffer('Walk browser', ACCOUNT, passkey.line, web.newReplySecret())
-  const enrolled = spawnSync(cli, ['enroll-browser', '--account', ACCOUNT, '--label', LABEL, '--user', ME, '--host-key', readFileSync(join(core, 'host.pub'), 'utf8').trim()], { input: `${offer}\nyes\n`, encoding: 'utf8', env, timeout: 30_000 })
+  const enrolled = spawnSync(cli, ['enroll-browser', '--account', ACCOUNT, '--label', LABEL, '--user', ME, '--host-key', readFileSync(join(core, `${HOST_KEY}.pub`), 'utf8').trim()], { input: `${offer}\nyes\n`, encoding: 'utf8', env, timeout: 30_000 })
   if (enrolled.status !== 0) throw new Error(`enroll-browser: ${enrolled.stderr}`)
   const command = /command="~\/\.local\/bin\/([\w-]+)/.exec(readFileSync(keysFile, 'utf8'))?.[1]
   mkdirSync(join(core, '.local', 'bin'), { recursive: true })
@@ -171,7 +174,7 @@ try {
   await phone.usePasskey()
   check('one touch of the passkey gave the runner and its pin', touches.length === 1 && phone.runners.length === 1 && phone.runners[0].host_key === hostKey, JSON.stringify(phone.runners))
 
-  const names = ['answer', 'ready', 'failed', 'wireOpen', 'wireSend', 'wireClose', 'event', 'page', 'relay', 'passkeySign', 'sessionSign']
+  const names = ['answer', 'ready', 'failed', 'wireOpen', 'wireSend', 'wireClose', 'event', 'page', 'relay', 'passkeySign', 'sessionSign', 'removalSign']
   const view = await corePage(dir, { names, chrome: flag('--chrome', process.env.CHROME ?? 'google-chrome'), scratch, stopping })
   /// Everything this side ever tells the page.
   const told = []
@@ -190,7 +193,8 @@ try {
     // With no runner in use, refused, as CoreProvider.tsx does.
     const said = action === 'relay' ? (signaled.add(args[0]), await host.remote?.relay(args[0], JSON.parse(args[1])) ?? { status: 403, body: null })
       : action === 'passkeySign' ? await host.remote?.passkeySign(args[0], args[1]) ?? { error: 'refused' }
-      : action === 'sessionSign' ? await host.remote?.sessionSign(args[0], args[1]) ?? { error: 'refused' } : null
+      : action === 'sessionSign' ? await host.remote?.sessionSign(args[0], args[1]) ?? { error: 'refused' }
+      : action === 'removalSign' ? await host.remote?.removalSign(args[0], args[1]) ?? { error: 'refused' } : null
     told.push(JSON.stringify(said))
     return said
   })
@@ -330,6 +334,36 @@ try {
   await settled('the sign-in after that', 'live')
   check('an ended key cost one verified touch', touches.length === touched + 3 && touches.every(uv => uv === 'required'))
   await until('its session key', () => phone.session('r1'), 15_000)
+
+  // ---- 5b. The devices (ov-2206): another browser's passkey and a key of its own, both ended from the phone.
+  const lostDevice = iphone()
+  const lostPasskey = await makePasskey(lostDevice, { rpId: CANARY.appHost, userId: await userHandle(ACCOUNT), name: 'owner', challenge: randomBytes(32) })
+  const added = spawnSync(cli, ['enroll-browser', '--account', ACCOUNT, '--label', LABEL, '--user', ME, '--host-key', readFileSync(join(core, `${HOST_KEY}.pub`), 'utf8').trim()], { input: `${web.makeOffer('Lost browser', ACCOUNT, lostPasskey.line, web.newReplySecret())}\nyes\n`, encoding: 'utf8', env, timeout: 30_000 })
+  if (added.status !== 0) throw new Error(`enroll-browser: ${added.stderr}`)
+  // Its session key, as this phone's own line with another key in it.
+  const mineKey = phone.session('r1').line.split(' ')[1], mineLine = sessionLines().find(line => line.includes(mineKey))
+  const lostLine = sessionKey(lostDevice, 'lost').line, lostKey = lostLine.split(' ')[1]
+  const short = line => fingerprintOf(line).slice('SHA256:'.length)
+  // Alone beside it: the ended key's line above is still there, as nothing took it off.
+  writeFileSync(keysFile, readFileSync(keysFile, 'utf8').split('\n').filter(line => !line.includes('--session-key') || line === mineLine)
+    .flatMap(line => line === mineLine ? [line, line.replace(mineKey, lostKey).replaceAll(short(phone.session('r1').line), short(lostLine))] : [line]).join('\n'))
+  const listed = await source.devices.list()
+  report.devices = listed.map(({ kind, name, mine, lastUsedAt }) => ({ kind, name, mine, used: lastUsedAt > 0 }))
+  const lostRow = listed.find(row => row.name.startsWith('Lost browser')), lostKeyRow = listed.find(row => row.keys.length && !row.mine)
+  check('the devices are the runner\'s, with this phone\'s own key and passkey marked, and when that signed in', listed.length === 4 && listed.filter(row => row.mine).length === 2 && listed.find(row => row.mine && !row.keys.length)?.lastUsedAt > 0 && lostRow?.kind === 'passkey', JSON.stringify(report.devices))
+  const inFile = blob => readFileSync(keysFile, 'utf8').includes(blob)
+  const beforeEnd = touches.length
+  await source.devices.end(lostKeyRow)
+  check('a key was revoked with no prompt, and this phone\'s stands', touches.length === beforeEnd && !inFile(lostKey) && inFile(mineKey))
+  const declines = device.passkeyGet
+  device.passkeyGet = async () => { throw new Error(platform === 'ios' ? 'ASAuthorizationError 1001: ' : 'GetCredentialCancellationException: ') }
+  const declined = await source.devices.end(lostRow).then(() => 'removed', e => e.message)
+  device.passkeyGet = declines
+  check('a closed prompt removed nothing', declined === 'declined' && (await source.devices.list()).some(row => row.id === lostRow.id), declined)
+  await source.devices.end(lostRow)
+  const left = await source.devices.list()
+  check('one verified touch removed the device, and nothing else', touches.length === beforeEnd + 1 && touches.at(-1) === 'required' && left.length === 2 && left.every(row => row.mine), JSON.stringify(left.map(row => row.name)))
+  check('and the connection stands', source.status.state === 'live')
 
   // ---- 6. Another host key than the one pinned: nothing is signed for it.
   source.dispose()

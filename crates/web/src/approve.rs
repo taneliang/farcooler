@@ -163,6 +163,8 @@ pub struct DeviceRow {
     pub label: String,
     /// This browser's own row, which Sign Out takes away, not Remove.
     pub here: bool,
+    /// Whether it is a browser's passkey, not a computer's key (ov-2206).
+    pub passkey: bool,
     /// When it last opened a connection to this runner, in ms; 0 for never seen (ov-1911).
     pub last_used_at: i64,
 }
@@ -181,6 +183,8 @@ struct Client {
     label: String,
     #[serde(default)]
     foreign: bool,
+    #[serde(default)]
+    passkey: bool,
     #[serde(default)]
     session_keys: Vec<SessionKey>,
     #[serde(default)]
@@ -215,7 +219,7 @@ pub fn devices(list: &str, own_key_line: &str) -> Result<Vec<DeviceRow>, serde_j
         .clients
         .into_iter()
         .filter(|c| !c.foreign && !c.client_id.is_empty() && seen.insert(c.client_id.clone()))
-        .map(|c| DeviceRow { here: c.client_id == own, label: shown(&c.label), last_used_at: c.last_used_at, client_id: c.client_id })
+        .map(|c| DeviceRow { here: c.client_id == own, label: shown(&c.label), passkey: c.passkey, last_used_at: c.last_used_at, client_id: c.client_id })
         .collect())
 }
 

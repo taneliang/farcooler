@@ -11,7 +11,8 @@
 //! The relay picks the words said in the clear (`POST /v1/notify/key`), and
 //! which runner it was goes sealed to the owner's devices (ov-2130). The
 //! device's own label is in neither (ov-2105): whoever added the key chose it,
-//! and it could say anything. The runner's list of devices shows it. It goes to
+//! and it could say anything. The runner's list of devices shows it. What is
+//! sealed says which key by a hash alone (`notice_seal::key_id`, ov-2206). It goes to
 //! every browser and iPhone subscribed on the account that paired this runner.
 //! Best effort: the record is that list.
 
@@ -116,7 +117,7 @@ pub fn tell_owner(svc: &Service, added: Added, device: &str) {
     if !recent().fresh(device, added, now) {
         return;
     }
-    let sealed = Summary::about_runner(added.sealed_kind()).map(|s| sealed_to_owner(svc, &s)).unwrap_or_default();
+    let sealed = Summary::about_key(added.sealed_kind(), device).map(|s| sealed_to_owner(svc, &s)).unwrap_or_default();
     let body = notice(added, device, sealed, now);
     tracing::info!(client = %device, kind = body.kind, "telling the owner a key was added");
     runtime.spawn(async move { post(&pairing, &body).await });

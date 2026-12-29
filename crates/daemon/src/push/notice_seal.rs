@@ -126,6 +126,14 @@ fn short(text: &str, most: usize) -> String {
     }
 }
 
+/// Which key a notice is about: 128 bits of the SHA-256 of a device's id or a
+/// session key's fingerprint, in hex. A hash, so nothing the new device chose is
+/// in a notice (ov-2105). The app finds it in the list it reads from the runner
+/// (services/native/src/runner/devices.ts `keyId`).
+pub(crate) fn key_id(key: &str) -> String {
+    Sha256::digest(key.as_bytes())[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// This runner's name as a notice says it: at most 40 characters.
 fn runner_name() -> String {
     super::runner_name().chars().take(40).collect::<String>().trim().to_string()
@@ -139,16 +147,24 @@ impl Summary {
     pub fn about_runner(kind: &'static str) -> Option<Summary> {
         let name = runner_name();
         let (line, about) = match kind {
-            "device_added" => (format!("A device was added to {name}"), "If you didn’t add it, remove it on the web: Settings, then Devices."),
+            "device_added" => (format!("A device was added to {name}"), "If you didn’t add it, remove it in Far Cooler, under Devices."),
             "session_key_added" => (
                 format!("A new key can open {name}"),
-                "A phone’s lasts until you revoke it, a browser’s 7 days. Not yours? Remove it on the web: Settings, then Devices.",
+                "A phone’s lasts until you revoke it, a browser’s 7 days. Not yours? Revoke it in Far Cooler, under Devices.",
             ),
             "login" => (format!("Your Claude login on {name} stopped working"), "Sign in again in Far Cooler."),
             "approval" => (format!("Approve a change on {name}"), "Open Far Cooler to review it."),
             _ => return None,
         };
         Some(Summary::new(kind, 1, vec![Line { id: kind.to_string(), line, about: about.to_string(), ticket: None, terminal: None, workspace: None }]))
+    }
+
+    /// [`about_runner`](Self::about_runner) of a new key, its line's id saying
+    /// which (ov-2206), so that a tap on a phone opens Devices on it.
+    pub fn about_key(kind: &'static str, key: &str) -> Option<Summary> {
+        let mut summary = Summary::about_runner(kind)?;
+        summary.lines[0].id = key_id(key);
+        Some(summary)
     }
 
     pub fn new(kind: &'static str, count: u32, lines: Vec<Line>) -> Summary {

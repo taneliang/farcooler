@@ -2,6 +2,7 @@
 /// and takes what it needs from the parts in `Wired`; each part is what its own file's hook gives. So a part that gives
 /// something more, and a screen that draws it, meet nobody in App.tsx.
 
+import type { NewKey } from '../notices/shown'
 import { createColumnsNavigator } from './columns'
 import type { Loaded } from './loaded'
 import type { useBoardTab } from './screens/board'
@@ -52,6 +53,9 @@ export interface Wired extends Started {
   /// The launch address in use (runner/choice.ts), now that the app knows how it was opened.
   address: string | null
   connection: ReturnType<typeof useConnection>
+  /// The new key a tapped notification is about (screens/Devices.tsx).
+  newKey: NewKey | null
+  onKeySeen: () => void
   pages: ReturnType<typeof usePages>
   clock: ReturnType<typeof useNeedsClock>
   workspace: string

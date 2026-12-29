@@ -57,11 +57,17 @@ test('a tap opens the one item it names, the list for several, and what it can f
   assert.equal(goes(notice('resumed', [ASK]), 'resumed'), null)
   assert.deepEqual(goes(notice('login', [item('login')]), 'login'), { to: 'Needs', need: null })
   assert.deepEqual(goes(null, 'login'), { to: 'Needs', need: null })
-  // No Devices screen here yet: the app opens as it stands, and the words say where to look.
-  for (const kind of ['device_added', 'session_key_added', 'approval']) assert.equal(goes(noticeOf(notice(kind, [item(kind)])), kind), null)
+  // A new key opens the devices on it (ov-2206). A runner from before it said which has the kind there instead.
+  const KEY = '04c55e493d76719c3682ad5fa2e62bcd'
+  for (const kind of ['device_added', 'session_key_added']) {
+    assert.deepEqual(goes(noticeOf(notice(kind, [item(KEY)])), kind), { to: 'Account', key: KEY })
+    for (const other of [kind, KEY.toUpperCase(), `${KEY}0`]) assert.deepEqual(goes(noticeOf(notice(kind, [item(other)])), kind), { to: 'Account', key: null })
+    assert.deepEqual(goes(null, kind), { to: 'Account', key: null })
+  }
+  assert.equal(goes(noticeOf(notice('approval', [item('approval')])), 'approval'), null)
   assert.deepEqual(goes(null, 'needs_you'), { to: 'Needs', need: null })
   assert.deepEqual(goes(null, 'orchestrator_finished'), { to: 'orchestrator' })
-  for (const thread of ['runner_connected', 'device_added', 'account_device_added', 'needs', null]) assert.equal(goes(null, thread), null)
+  for (const thread of ['runner_connected', 'account_device_added', 'needs', null]) assert.equal(goes(null, thread), null)
 })
 
 test('a tap goes to the workspace the notification is about, when it is about one (ov-2113)', () => {

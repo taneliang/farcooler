@@ -10,6 +10,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use js_sys::{Function, Promise, Reflect, Uint8Array};
+use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
@@ -113,10 +114,27 @@ struct JsAuthenticator(Function);
 
 impl Authenticate for JsAuthenticator {
     fn assert(&mut self, challenge: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<Assertion, SignError>> + Send>> {
+        self.ask(challenge, JsValue::UNDEFINED)
+    }
+}
+
+/// The WebAuthn challenge for an action's statement: its SHA-256.
+fn challenge_of(statement: &[u8]) -> Vec<u8> {
+    Sha256::digest(statement).to_vec()
+}
+
+impl JsAuthenticator {
+    /// The passkey over an action's `statement`, whose SHA-256 is the challenge. The statement goes beside it, so
+    /// that whoever holds the passkey can read what it signs (the native app's `removal.ts`, ov-2206).
+    fn approve(&mut self, statement: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<Assertion, SignError>> + Send>> {
+        self.ask(challenge_of(&statement), Uint8Array::from(&statement[..]).into())
+    }
+
+    fn ask(&mut self, challenge: Vec<u8>, statement: JsValue) -> Pin<Box<dyn Future<Output = Result<Assertion, SignError>> + Send>> {
         let assert = self.0.clone();
         Box::pin(AssertSend(async move {
             let promise = assert
-                .call1(&JsValue::NULL, &Uint8Array::from(&challenge[..]))
+                .call2(&JsValue::NULL, &Uint8Array::from(&challenge[..]), &statement)
                 .map_err(|_| SignError::Sign("the passkey call threw".into()))?;
             let answer = JsFuture::from(Promise::from(promise)).await.map_err(|e| {
                 match e.dyn_ref::<js_sys::Error>().map(|e| String::from(e.message())) {
@@ -633,7 +651,7 @@ impl WebRunner {
         let mut signer = JsAuthenticator(assert);
         let login = if login.is_object() { assertion_of(&login).ok() } else { None };
         let key = runner
-            .enroll_session_key(&line, &label, &replaces, &notify_key, &key_a, &host_key, login, |challenge| signer.assert(challenge))
+            .enroll_session_key(&line, &label, &replaces, &notify_key, &key_a, &host_key, login, |statement| signer.assert(challenge_of(&statement)))
             .await
             .map_err(web_failure)?;
         Ok(serde_json::json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at }).to_string())
@@ -672,15 +690,16 @@ impl WebRunner {
         let runner = self.0.clone();
         let (offer, _) = crate::approve::asking(&code, &account, &key_a).map_err(|e| failure(e.code(), &e.to_string()))?;
         let mut signer = JsAuthenticator(assert);
-        runner.approve_browser(&offer, &key_a, &host_key, |challenge| signer.assert(challenge)).await.map_err(web_failure)
+        runner.approve_browser(&offer, &key_a, &host_key, |statement| signer.assert(challenge_of(&statement))).await.map_err(web_failure)
     }
 
     /// Take `device` off this runner, verified by the same passkey prompt.
+    /// `assert` is given the challenge, and the statement it is the SHA-256 of.
     #[wasm_bindgen(js_name = removeDevice)]
     pub async fn remove_device(&self, device: String, key_a: String, host_key: String, assert: Function) -> Result<(), JsValue> {
         let runner = self.0.clone();
         let mut signer = JsAuthenticator(assert);
-        runner.remove_device(&device, &key_a, &host_key, |challenge| signer.assert(challenge)).await.map_err(web_failure)
+        runner.remove_device(&device, &key_a, &host_key, |statement| signer.approve(statement)).await.map_err(web_failure)
     }
 
     /// Whether the runner answers right now. The page asks when the tab comes

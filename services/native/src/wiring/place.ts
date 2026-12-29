@@ -122,6 +122,12 @@ export function usePlace(dock: number | null, columns: boolean, launch: boolean)
     open.current = leaving.current = false
     nav.navigate(tab, { screen, params, initial: false, pop: true } as NavigatorScreenParams<Screens>)
   }, [nav])
+  /// Account, over Home.
+  const openAccount = useCallback((): void => {
+    if (!nav.isReady()) return
+    open.current = leaving.current = false
+    nav.navigate('HomeTab', { screen: 'Account', initial: false, pop: true })
+  }, [nav])
 
   const asked = useRef(false)
   useOrchestratorLink(launch, useCallback(() => {
@@ -154,5 +160,5 @@ export function usePlace(dock: number | null, columns: boolean, launch: boolean)
   const leaves = root && at?.tab === 'NeedsTab'
   useEffect(() => { FcDevice.backLeaves?.(leaves) }, [leaves])
 
-  return { nav, tab: at?.tab ?? null, page: at?.page, pageKey: at?.key, whole, opened, onReady, moved, go, press, openTicket, openOn }
+  return { nav, tab: at?.tab ?? null, page: at?.page, pageKey: at?.key, whole, opened, onReady, moved, go, press, openTicket, openOn, openAccount }
 }

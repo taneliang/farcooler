@@ -13,6 +13,7 @@
 
 import { PushTransport } from '@farcooler/glacier-core/protocol/push'
 import { connectRunner, type LinkCalls, type Presence, type Space, type Status } from './link'
+import type { Devices } from './devices'
 import type { RemoteHost } from './remote'
 import { localWire, type WireAt, type Wires } from './wire'
 
@@ -46,6 +47,8 @@ export interface RunnerSource {
   renew?(): Promise<void>
   /// Signing out: the runner lets go of this phone's key for it (remote.ts). Never rejects.
   leave?(): Promise<void>
+  /// Who can reach the account's runner, and ending that (devices.ts).
+  readonly devices?: Devices
   dispose(): void
 }
 

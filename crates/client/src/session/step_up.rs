@@ -253,3 +253,39 @@ impl Session {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app's passkey signs a removal only after reading its statement
+    /// (services/native/src/signin/removal.ts, ov-2206), which it builds
+    /// itself. Both are held to one fixture. `FC_WRITE_REMOVAL_STATEMENT=1`
+    /// writes it afresh.
+    #[test]
+    fn the_shared_fixture_is_a_removals_statement() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/removal-statement.json");
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let (host_key, own) = ("SHA256:hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh", "farcooler-0a1b2c3d4e5f");
+        let nonce: Vec<u8> = (0..32).collect();
+        let of = |method: &str, args: serde_json::Value| hex(&statement(host_key, own, &action_bytes(&build(method, &args).unwrap()), &nonce));
+        let device = "farcooler-f5e4d3c2b1a0";
+        // An id past 127 bytes has a longer length in front of it.
+        let long = format!("farcooler-{}", "a".repeat(190));
+        let made = serde_json::json!({
+            "_about": "What a passkey signs to take a device off a runner: crates/client step_up.rs writes it, and services/native removal.ts reads it.",
+            "hostKey": host_key, "own": own, "device": device, "statement": of("client.revoke", serde_json::json!({ "clientId": device })),
+            "long": { "device": long, "statement": of("client.revoke", serde_json::json!({ "clientId": long })) },
+            "others": {
+                "with what it added": of("client.revoke", serde_json::json!({ "clientId": device, "withAdded": true })),
+                "a device let in": of("client.enroll", serde_json::json!({ "publicKey": "ssh-ed25519 AAAA", "clientId": device, "scope": "control" })),
+                "a session key": of("client.enroll_session", serde_json::json!({ "publicKey": "ecdsa-sha2-nistp256 AAAA" })),
+            },
+        });
+        if std::env::var_os("FC_WRITE_REMOVAL_STATEMENT").is_some() {
+            std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&made).unwrap())).unwrap();
+        }
+        let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(kept, made);
+    }
+}

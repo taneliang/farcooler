@@ -32,7 +32,6 @@ use uuid::Uuid;
 use crate::error::WebError;
 use crate::passkey::Assertion;
 use crate::ssh::SignError;
-use sha2::{Digest as _, Sha256};
 
 /// Whether `assertion`'s authenticator data says the person was verified (a
 /// face, fingerprint or PIN), which a session key needs (ov-1948).
@@ -140,7 +139,7 @@ pub struct Runner {
 impl Runner {
     /// Send `method`, signed by this browser's passkey, which the runner checks
     /// against the line this connection logged in with (ov-1490). `assert` is
-    /// given the SHA-256 of the statement as its WebAuthn challenge, and must
+    /// given the statement, whose SHA-256 is its WebAuthn challenge, and must
     /// verify the person, not only a touch.
     pub async fn passkey_approved<F, Fut>(
         &self,
@@ -156,7 +155,7 @@ impl Runner {
     {
         let client_id = farcooler_ceremony::client_id(key_line).ok_or_else(|| WebError::Signer("this browser's passkey has no id".into()))?;
         let (token, statement) = self.session.step_up_begin(method, args, &client_id, host_key).await?;
-        let assertion = assert(Sha256::digest(&statement).to_vec()).await.map_err(|e| match e {
+        let assertion = assert(statement).await.map_err(|e| match e {
             SignError::Declined => WebError::PasskeyDeclined,
             SignError::Sign(why) => WebError::Signer(why),
             other => WebError::Signer(format!("{other:?}")),

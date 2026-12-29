@@ -34,6 +34,8 @@
 ///   that its hardware holds the key, and the runner then keeps it until it is
 ///   revoked. Nobody is asked anything, and nothing waits for it: a key it
 ///   fails for ends in its seven days, and is renewed as before.
+/// - **A device or a key taken off the runner** (ov-2206, devices.ts), when the
+///   person says so. The passkey signs for the one device they were asked about.
 /// - **Needs you, as it is read,** goes to the notifications still showing
 ///   (notices/shown.ts), which come down once what they name is handled.
 ///
@@ -47,7 +49,8 @@ import type { Phone, Runner } from '../account/phone'
 import type { Answer } from '../account/relay'
 import { type DeviceModule, sessionKey } from '../signin/device'
 import { type BridgeSigners, bridgeSigners } from '../signin/bridge-signers'
-import { fingerprintOf, loginName } from '../signin/fingerprint'
+import { clientIdOf, fingerprintOf, loginName } from '../signin/fingerprint'
+import { devicesOf, type Devices } from './devices'
 import { connectRunner, type Dialed, type LinkCalls, type Presence } from './link'
 import { needsHeard, type NeedsRead } from '../notices/shown'
 import type { Host, RunnerSource, SourceStatus } from './source'
@@ -57,6 +60,7 @@ export interface RemoteHost {
   relay(route: string, body: Record<string, unknown>): Promise<Answer>
   passkeySign: BridgeSigners['passkeySign']
   sessionSign: BridgeSigners['sessionSign']
+  removalSign: BridgeSigners['removalSign']
 }
 
 export interface RemoteDeps {
@@ -93,6 +97,8 @@ const SIGNALING = new Set(['rtc/open', 'rtc/send', 'rtc/poll'])
 export interface RemoteRunner extends RemoteHost {
   /// Connect and sign in. `ask`: the person pressed something, so the passkey's sheet may show.
   dial(ask: boolean): Promise<Dialed>
+  /// Take device `clientId` off the runner over `link`, now that the person said so: the passkey's sheet asks them to verify.
+  remove(link: number, clientId: string): Promise<void>
   /// Connect with the passkey alone, at the person's press, for a new key in place of the one this phone has. `kept`
   /// settles once the runner has enrolled it and this phone holds it, or rejects with the word for why not: the
   /// old key then stands. The runner ends the old key's connections as it enrolls, so take this one before that.
@@ -293,6 +299,19 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
   return {
     passkeySign: signers.passkeySign,
     sessionSign: signers.sessionSign,
+    removalSign: signers.removalSign,
+    async remove(link, clientId) {
+      const runner = phone.runner(id)
+      if (!runner?.host_key || !passkey) throw new Error('no_pin')
+      const removal = signers.openRemoval({ rpId: deps.rpId, credential: passkey.id, hostKey: runner.host_key, own: clientIdOf(passkey.line), device: clientId })
+      try {
+        await core.call('linkRemove', JSON.stringify({ link, removal: removal.id, clientId, keyA: passkey.line, hostKey: runner.host_key }))
+      } catch (e) {
+        throw removal.refused ? new Error(removal.refused) : e
+      } finally {
+        removal.close()
+      }
+    },
     async relay(route, body) {
       const mine = dialing && body?.runner === dialing.runner && (route === 'rtc/poll' || body.device === dialing.device)
       if (!SIGNALING.has(route) || !mine) return { status: 403, body: null }
@@ -336,7 +355,7 @@ const LEAVE_MS = 3000
 /// Glacier's push link to the account's runner `id`, starting now. `ask`: the
 /// person just chose it, so its first dial may show the passkey's sheet.
 /// `renews`: they chose to renew its key, so that dial takes the passkey for a new one.
-export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; presence?: Presence; notices?: NeedsRead; renews?: boolean }): RunnerSource & { again(): void; renew(): Promise<void>; leave(): Promise<void> } {
+export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; presence?: Presence; notices?: NeedsRead; renews?: boolean }): RunnerSource & { again(): void; renew(): Promise<void>; leave(): Promise<void>; readonly devices: Devices } {
   const transport = new PushTransport({ after: deps.after })
   const { told } = deps
   // A relay that doesn't answer holds no renewal up: it is told again the next time anything is.
@@ -386,6 +405,10 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
       asked = true
       connection.again()
     },
+    devices: devicesOf({
+      core: deps.core, link: () => connection.link, remove: remote.remove,
+      keyA: () => deps.phone.passkey?.line ?? '', mine: () => deps.phone.session(id)?.fingerprint ?? null,
+    }),
     renew: () => renewing ??= renew().finally(() => { renewing = null }),
     /// Signing out: a key that lasts would leave its line on the runner for good. Never rejects, and never waits long.
     async leave() {

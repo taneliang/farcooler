@@ -181,7 +181,8 @@ declare module 'fc-web' {
     sessionKeys(): Promise<string>
     revokeSessionKey(device: string, fingerprint: string): Promise<void>
     approveBrowser(code: string, account: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<void>
-    removeDevice(device: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<void>
+    /// `statement` is what `challenge` is the SHA-256 of.
+    removeDevice(device: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array, statement: Uint8Array) => Promise<unknown>): Promise<void>
     /// Tell the runner this is a sign-out; how long nothing had arrived, ms.
     signing_out(): number
     /// Tell the runner why the page lets this link go (`page-leave`,

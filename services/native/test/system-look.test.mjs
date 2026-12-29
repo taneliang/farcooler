@@ -305,11 +305,11 @@ test('Account says which runner\'s notifications can\'t say what they are about,
   const other = { id: 'r2', label: 'carson' }
   const phone = { account: { email: '' }, runners: [runner, other] }
   const said = (standing, above = null) => {
-    const react = { useState: value => [value, () => {}], useEffect() {}, useMemo: make => make(), useSyncExternalStore: (_, read) => read() }
+    const react = { useState: value => [value, () => {}], useEffect() {}, useMemo: make => make(), useRef: current => ({ current }), useCallback: made => made, useSyncExternalStore: (_, read) => read() }
     const { Account } = load('src/screens/Account.tsx', {
       'react-native': native('ios', '26.2'), react, '../shared/theme': { space: {}, useTheme: () => ({ type: {}, radius: {} }) }, '../account/native': { phoneNow: () => phone, relay: {} },
       '../account/renewal': { wordless: () => [{ runner, why: 'old', ends: 5 }, { runner: other, why: 'none', ends: null }] }, '../account/words': { saysNotices: () => null, saysWordless: (name, why, ends) => `${name}: ${why} ${ends}` },
-      '../notices/native': { onStanding() {}, standing: () => standing }, '../faults/native': { faults: { items: [] } }, './KeyOffer': { Renew: 'Renew', useOffer: (_, older) => { assert.equal(older, false); return above } },
+      '../notices/native': { onStanding() {}, standing: () => standing }, '../faults/native': { faults: { items: [] } }, './header': { useCovered: () => 0 }, './KeyOffer': { Renew: 'Renew', useOffer: (_, older) => { assert.equal(older, false); return above } },
     })
     const found = []
     const walk = node => {
