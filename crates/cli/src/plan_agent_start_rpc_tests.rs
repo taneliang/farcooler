@@ -8,11 +8,24 @@ use std::sync::Arc;
 struct RpcLink(RpcFactory);
 impl DispatchLink for RpcLink {
     fn capabilities(&self) -> Vec<String> { vec![capability::WORKFLOW_COMMANDS.into()] }
+    /// A `workflow.get` over half a second is answered with the last read, which says its `age_ms` (ov-2162), so on a
+    /// slow machine this test would check the board from before its write. It asks again until there's none (ov-2215).
+    /// A later page is taken as it comes: the first was new, and asking again for each can outlast `read_snapshot`'s limit.
     async fn call(&mut self, req: pb::Request) -> Result<pb::Result, ClientError> {
-        match self.0.handle(req).await.outcome {
-            Some(response::Outcome::Result(reply)) => Ok(reply),
-            other => panic!("RPC refused fixture request: {other:?}"),
-        }
+        let asked = async {
+            loop {
+                let reply = match self.0.handle(req.clone()).await.outcome {
+                    Some(response::Outcome::Result(reply)) => reply,
+                    other => panic!("RPC refused fixture request: {other:?}"),
+                };
+                let earlier = matches!(&reply.value, Some(result::Value::WorkflowReply(workflow)) if {
+                    let json: Value = serde_json::from_str(&workflow.json).unwrap();
+                    json.get("age_ms").is_some() && json["workflow_page"]["offset"].as_u64().unwrap_or(0) == 0
+                });
+                if !earlier { return Ok(reply); }
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(60), asked).await.expect("a new read of the workflow")
     }
 }
 
