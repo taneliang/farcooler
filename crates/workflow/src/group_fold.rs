@@ -263,7 +263,7 @@ pub(super) fn hold_for_self_tests(item: &mut Item, id: &str, said: &str, wait_si
     if item.run.starts_with("cancel:") || item.group_of.is_none() || item.pushed.is_some()
         || !matches!(stage.kind, StageKind::Run | StageKind::Check) || !valid_rework_reason(said)
     { return Err(Refusal::Phase); }
-    let why = format!("{SELF_TEST_WAIT}: {said}. No ticket went back. Once the cause is fixed, `workflow retry {id}` runs the check again.");
+    let why = format!("{SELF_TEST_WAIT}: {said}. No ticket went back. Once the cause is fixed, `workflow retry {id}` folds the tickets onto the target again and runs the check.");
     item.reason = Some(format_reason(&stage.id, &why, None));
     item.failure = Some(why);
     item.phase = Phase::Blocked;

@@ -20,13 +20,15 @@ pub(super) fn run_again(item: &mut Item, input: &Input, review: bool) -> Result<
     if !review && item.outage_wait().is_some() { return end_outage_wait(item); }
     // A failed run does not own its resource, so a retry queues like new work.
     // A landing group has no retry of its own, but one stopped at a usage limit goes on from its step.
-    // One held for the check's own self-tests goes on from its check too (ov-2220).
-    let group_stopped = item.group_of.is_some() && (item.at_limit() || item.self_test_wait().is_some()) && !review;
+    // One held for the check's own self-tests starts over (ov-2220): the fix may have landed on the target since its
+    // candidate was folded, and the check runs from the candidate's tree.
+    let self_tests = item.self_test_wait().is_some();
+    let group_stopped = item.group_of.is_some() && (item.at_limit() || self_tests) && !review;
     if !group_stopped && (item.phase != Phase::Failed || item.group_of.is_some()) { return Err(Refusal::Phase); }
     if item.rescope_due() { return Err(Refusal::TicketControl(crate::RESCOPE_NOT_RETRY.into())); }
     let lifted = item.limit_lifted(input.now_ms);
     if review { back_to_build(item)?; } else { spend_retry(item)?; }
-    requeue(item)?;
+    if group_stopped && self_tests { super::group_fold::restart_group(item)?; } else { requeue(item)?; }
     if lifted {
         item.reason = Some(format!("The usage limit lifted, so the {} step started again.", item.definition.stages[item.stage].id));
     }

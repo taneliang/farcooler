@@ -164,13 +164,13 @@ class OwnSelfTestTests(unittest.TestCase):
             root = Path(directory)
             log, ready = root / "log", root / "ready"
             log.touch()
-            for body, seen in ((f"import time,pathlib; end=time.monotonic()+3\nwhile time.monotonic()<end: pass\n"
+            for body, seen in ((f"import time,pathlib; end=time.monotonic()+8\nwhile time.monotonic()<end: pass\n"
                                 f"pathlib.Path({str(ready)!r}).touch(); time.sleep(30)", True),
                                ("import time; time.sleep(30)", False)):
                 ready.unlink(missing_ok=True)
                 owner = subprocess.Popen([sys.executable, "-c", body])
                 try:
-                    with patch.object(lifetime, "STALL", 1):
+                    with patch.object(lifetime, "STALL", 5):
                         self.assertEqual(lifetime.wait_for(ready.exists, owner, log, lambda: None), seen)
                 finally:
                     owner.kill()

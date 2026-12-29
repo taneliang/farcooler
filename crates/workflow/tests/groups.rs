@@ -362,15 +362,17 @@ fn a_failed_group_cannot_be_retried() {
     assert_eq!(log.state.items[&group].phase, Phase::Failed);
 }
 #[test]
-fn a_group_held_for_the_checks_own_self_tests_sends_no_ticket_back_and_runs_again_on_a_retry() {
+fn a_group_held_for_the_checks_own_self_tests_sends_no_ticket_back_and_starts_over_on_a_retry() {
     let mut log = Log::new();
     for t in ["a", "b"] { log.join_group(t); }
     log.join_group("x"); log.queue("x");
+    log.join_group("y");
     let ahead = log.group_of("x");
     log.queue("a"); log.queue("b");
     let group = log.group_of("a");
     pass_group(&mut log, &ahead, 3);
     pass_group(&mut log, &group, 2);
+    let folded = log.state.items[&group].candidate.clone().unwrap();
     log.outcome(&group, Outcome::SelfTestsHeld("lifetime (FAIL (exit 1), log /l)".into()));
     let held = &log.state.items[&group];
     assert_eq!((held.phase.clone(), held.pending.clone(), log.stage(&group)), (Phase::Blocked, None, "gate".into()));
@@ -380,11 +382,18 @@ fn a_group_held_for_the_checks_own_self_tests_sends_no_ticket_back_and_runs_agai
     // Nothing starts it again by itself.
     log.run(Command::Advance, Grant::Controller);
     assert_eq!(log.state.items[&group].pending, None);
-
+    // Another group lands meanwhile, so the old candidate no longer holds the target.
+    log.queue("y");
+    let meanwhile = log.group_of("y");
+    pass_group(&mut log, &meanwhile, 3);
+    assert_eq!(log.state.items[&meanwhile].phase, Phase::Done);
+    let retries = log.state.items[&group].retries;
     log.run(Command::Retry { item: group.clone() }, Grant::Controller);
     let again = &log.state.items[&group];
-    assert_eq!((again.phase.clone(), log.stage(&group), again.failure.clone()), (Phase::Running, "gate".into(), None));
-    log.pass(&group);
+    assert_eq!((again.phase.clone(), log.stage(&group), again.failure.clone()), (Phase::Running, "base".into(), None));
+    assert_eq!(again.retries, retries, "the retry is free");
+    assert!(again.candidate.as_ref() != Some(&folded) && again.last_evidence.is_none(), "the old candidate {folded:?} is dropped");
+    pass_group(&mut log, &group, 3);
     assert_eq!(log.state.items[&group].phase, Phase::Done);
     assert_eq!(log.replay_digest(), digest(&log.state));
 }

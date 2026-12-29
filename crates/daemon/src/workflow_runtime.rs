@@ -278,7 +278,14 @@ impl Runtime {
     }
     /// `apply`, with the card history naming `by` for any card the command moves (R-108).
     fn apply_by(&self, request: Request, source: &str, grant: Grant, now_ms: i64, by: Option<&farcooler_store::models::Actor>) -> Result<Receipt> {
-        let epoch = self.state(&request.workspace)?.map_or(1, |s| s.epoch);
+        let before = self.state(&request.workspace)?;
+        let epoch = before.as_ref().map_or(1, |s| s.epoch);
+        // A group held for the gate's own self-tests is a Needs You item (ov-2220): its coming and going is announced.
+        let held = |s: &farcooler_workflow::State| s.items.iter().filter(|(_, i)| i.self_test_wait().is_some())
+            .map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        let held_before = before.as_ref().map(&held).unwrap_or_default();
+        let may_hold = matches!(&request.command, Command::Observe { outcome: Outcome::SelfTestsHeld(_), .. }
+            | Command::Resolve { outcome: Outcome::SelfTestsHeld(_), .. });
         let request_workspace = request.workspace.clone();
         let receipt = self.store.workflow_apply_by(&Input { schema: 1, id: request.id, workspace: request.workspace,
             expected_revision: request.expected_revision, epoch, source: source.into(),
@@ -288,6 +295,11 @@ impl Runtime {
         // An open Plan draws the pipeline and landing groups from this state (ov-1764).
         if receipt.result.is_ok() {
             if let Ok(board) = Uuid::parse_str(&request_workspace) { crate::engine_stuck::announce_workflow_moved(board); }
+            if (may_hold || !held_before.is_empty())
+                && self.state(&request_workspace)?.as_ref().map(&held).unwrap_or_default() != held_before
+            {
+                crate::engine_stuck::announce();
+            }
         }
         Ok(receipt)
     }
