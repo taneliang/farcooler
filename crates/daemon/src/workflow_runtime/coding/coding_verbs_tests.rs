@@ -21,6 +21,9 @@ const GATE: &str = r#"elif stage == 'gate':
         print('landing gate stderr', file=sys.stderr, flush=True)
         print('starting gate\nerror: first gate failure\nerror: later gate failure')
         sys.exit(1)
+    if mode == 'gate-self-tests':
+        print('lane-gate: self-tests held: lifetime (FAIL (exit 1); failed again on a rerun, log /l)', flush=True)
+        sys.exit(1)
     if mode == 'gate-timeout':
         print('lane-gate: step timed out: wire · Baseline did not grow (git fetch stalled)', flush=True)
         sys.exit(1)
@@ -385,6 +388,19 @@ async fn a_hung_landing_check_reports_its_timeout_in_the_item_failure() {
     let ticket = &state.items["one"];
     assert_eq!(ticket.definition.stages[ticket.stage].kind, StageKind::Build);
     assert_eq!(ticket.failure.as_deref(), Some(reason));
+    assert_eq!(outbox(&runtime, StageKind::Push), 0);
+}
+
+#[tokio::test]
+async fn a_landing_check_failing_only_its_own_self_tests_holds_the_group_and_returns_no_ticket() {
+    let (_dir, mut runtime) = lander("gate-self-tests").await;
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    let state = until(&mut runtime, |s| s.items.values().any(|i| i.self_test_wait().is_some())).await;
+    let group = &state.items[&group_id(&state)];
+    assert!(group.self_test_wait().unwrap().contains("failed again on a rerun, log /l"), "{:?}", group.failure);
+    assert_eq!(state.items["one"].phase, Phase::Joined);
     assert_eq!(outbox(&runtime, StageKind::Push), 0);
 }
 

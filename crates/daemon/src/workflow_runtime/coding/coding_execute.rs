@@ -985,6 +985,10 @@ impl Exec {
             return Ok(Outcome::ResourceHold(format!("resource hold: {reason}")));
         }
         if code != 0 && !binding.effect.members.is_empty()
+            && let Some(said) = log.lines().find_map(|line| line.strip_prefix("lane-gate: self-tests held: ")) {
+            return Ok(Outcome::SelfTestsHeld(said.chars().filter(|c| !c.is_control()).take(500).collect()));
+        }
+        if code != 0 && !binding.effect.members.is_empty()
             && let Some(reason) = log.lines().find_map(|line| line.strip_prefix("lane-gate: step timed out: ")) {
             let reason: String = reason.chars().filter(|c| !c.is_control()).take(500).collect();
             return Ok(Outcome::SafeFailureBecause(format!("{} {reason}", farcooler_workflow::LANDING_CHECK_TIMEOUT)));

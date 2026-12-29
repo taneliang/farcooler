@@ -649,6 +649,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             item.wait_since = wait_since;
                             item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
                         }
+                        Outcome::SelfTestsHeld(said) => group_fold::hold_for_self_tests(&mut item, id, said, wait_since)?,
                         Outcome::Interrupted => {
                             if item.run.starts_with("cancel:") { return Err(Refusal::Phase); }
                             let stage = &item.definition.stages[item.stage];
@@ -1167,14 +1168,15 @@ fn detach(next: &mut State, id: &str, item: &mut Item) -> Result<(), Refusal> {
     let gid = item.grouped_in.clone().ok_or(Refusal::Invalid)?;
     let group = next.items.get_mut(&gid).ok_or(Refusal::Missing)?;
     // A group can wait at a usage limit after it pushed: its tickets' commits are on the target, so none can leave it.
+    let stopped = group.at_limit() || group.outage_wait().is_some() || group.self_test_wait().is_some();
     if group.phase != Phase::Blocked || group.pushed.is_some()
-        || (group.at_limit() || group.outage_wait().is_some()) && group.definition.stages[..group.stage].iter().any(|s| lands(&s.kind)) { return Err(Refusal::Phase); }
+        || stopped && group.definition.stages[..group.stage].iter().any(|s| lands(&s.kind)) { return Err(Refusal::Phase); }
     let before = group.members.len();
     group.members.retain(|m| m.item != id);
     if group.members.len() == before { return Err(Refusal::Invalid); }
     if group.members.is_empty() { group.phase = Phase::Cancelled; }
-    // One waiting at a usage limit or an outage has already folded the ticket's commits, so it starts over without them.
-    else if group.at_limit() || group.outage_wait().is_some() { group_fold::restart_group(group)?; }
+    // One stopped partway has already folded the ticket's commits, so it starts over without them.
+    else if stopped { group_fold::restart_group(group)?; }
     item.grouped_in = None;
     item.phase = Phase::WaitingJoin;
     Ok(())

@@ -1730,7 +1730,10 @@ class ParallelSelfTests(unittest.TestCase):
             rows = []
             args = argparse.Namespace(workers=1, strict_leaks=False, no_load_wait=True, landing=True, fail_fast=False)
             self.assertTrue(policy.run(["wire"], plans, rows, t / "repo", t, lane.make_ctx(t / "repo", t, "HEAD"), t, args, lane.run_one_job))
-        self.assertIn(("self-test-gh-download-test", "./scripts/gh-download-test.sh", "FAIL (exit 3)"), [r[:3] for r in rows])
+        failed = {r[:2]: r[2] for r in rows}[("self-test-gh-download-test", "./scripts/gh-download-test.sh")]
+        self.assertTrue(failed.startswith("FAIL (exit 3); failed again on a rerun, log "), failed)
+        # The families' total fails too, and must not hide that only a self-test did (ov-2220).
+        self.assertIn("gh-download-test.sh", lane.self_tests_held(rows))
         self.assertIn(("self-test-gate-test-fixture-test", gate_self_tests.FIXTURE, "pass"), [r[:3] for r in rows])
 
 

@@ -143,7 +143,7 @@ pub(super) fn decide(state: &State, input: &Input) -> Result<Transition, Refusal
         let reason = "The rule did not return a legal decision; its fallback was applied.".to_string();
         item.hook_refused = Some(reason.clone());
         // A stop at a usage limit keeps its own words: they name the provider and the time (ov-2052).
-        if item.review_limit_failure().is_none() && item.rescope_wait().is_none() && !item.at_limit() { item.failure = Some(reason); }
+        if item.review_limit_failure().is_none() && item.rescope_wait().is_none() && !item.at_limit() && item.self_test_wait().is_none() { item.failure = Some(reason); }
     }
     Ok(fallback)
 }

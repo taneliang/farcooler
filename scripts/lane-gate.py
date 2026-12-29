@@ -775,6 +775,9 @@ NETWORK_LIMITS = (
 )
 STEP_IDLE_SECONDS = 15 * 60
 STEP_TIMEOUT = "lane-gate: step timed out: "
+# The engine reads this too: only the gate's own self-tests failed, so the group waits and no ticket goes back (ov-2220).
+SELF_TESTS_HELD = "lane-gate: self-tests held: "
+SELF_TEST_JOB = "self-test-"  # gate_self_tests.take's jobs
 
 
 def bound_network_commands(run):
@@ -959,7 +962,18 @@ def is_shallow(repo):
     return out.returncode == 0 and out.stdout.strip() == "true"
 
 
-def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, landing=False):
+def self_tests_held(rows):
+    """What to say when every failed row is a gate self-test's, each already rerun once; else ""."""
+    failed = [r for r in rows if str(r[2]).startswith("FAIL")
+              and not (r[0] == "landing" and r[1].endswith("wall time"))]  # a total of the rows, not a step
+    if not failed or not all(r[0].startswith(SELF_TEST_JOB) for r in failed):
+        return ""
+    job, label, result = failed[0][:3]
+    more = f"; {len(failed) - 1} more failed" if len(failed) > 1 else ""
+    return f"{label} ({result}{more})"
+
+
+def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, landing=False, announce=True):
     """(result, seconds, counts, ok, log, output) for one step; never raises.
 
     A tool the host lacks, a directory a failed step never made, or anything
@@ -985,7 +999,8 @@ def run_step_safely(step, repo, env, logdir, tmp, fail_fast=False, *, quick=Fals
                        and "retrying once" not in line), None)
         if reason:
             result += f"; {reason}"
-            print(f"{STEP_TIMEOUT}{step.job} · {step.name or step.label()} ({reason})", flush=True)
+            if announce:
+                print(f"{STEP_TIMEOUT}{step.job} · {step.name or step.label()} ({reason})", flush=True)
     gap = "" if code == 0 else env_gap(step, output)
     if gap:
         result += f" [env-gap: {gap}]"
@@ -1401,6 +1416,8 @@ def gate(args):
                     shutil.rmtree(logdir, ignore_errors=True)
         except OSError as e:  # the table is on screen; only the saved copy needs room
             print(f"lane-gate: could not save the summary file: {e.strerror or e}", flush=True)
+        if args.landing and (held := self_tests_held(rows)):
+            print(f"{SELF_TESTS_HELD}{held}", flush=True)
         shutil.rmtree(tmp, ignore_errors=True)
     if not failed and not partial and not args.keep_target and not args.landing and not args.dry_run:
         clean_target_after_pass(repo)
@@ -1757,9 +1774,24 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
                 ready.env = {**ready.env, **slots}
             # `env` itself, not a copy: what a step writes to $GITHUB_ENV is read
             # back into it for the steps after (ov-812). The step's own `env:` is laid over it inside run_step.
-            result, secs, counts, ok, log, output = run_step_safely(
-                ready, repo, env, logdir, tmp,
-                getattr(args, "fail_fast", False), quick=quick, landing=getattr(args, "landing", False))
+            def attempt(**kwargs):
+                return run_step_safely(ready, repo, env, logdir, tmp, getattr(args, "fail_fast", False),
+                                       quick=quick, landing=getattr(args, "landing", False), **kwargs)
+            own_test = getattr(args, "landing", False) and j.startswith(SELF_TEST_JOB)
+            # A self-test's timeout is not the landing check's: it is rerun and then held, like any failure of one.
+            result, secs, counts, ok, log, output = attempt(announce=not own_test)
+            if own_test and not ok and not (stop_event and stop_event.is_set()):
+                first = result
+                if log is not None:
+                    first = log.with_name(f"{log.stem}.first.log")
+                    log.replace(first)
+                print(f"  {s.label()} failed; running it once more (first: {first})", flush=True)
+                result, again, counts, ok, log, output = attempt(announce=False)
+                secs += again
+                if ok:
+                    result += f"; failed once, passed on a rerun (first: {first})"
+                else:
+                    result += f"; failed again on a rerun, log {log}"
         rows.append((j, s.label(), result, f"{secs:.0f}", counts))
         landing_policy.step_ended(s, ok)
         if getattr(args, "landing", False):

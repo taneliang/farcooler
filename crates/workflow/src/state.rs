@@ -9,6 +9,8 @@ pub const BUILD_DISK_WAIT: &str = "Waiting for disk space to start this build.";
 /// the per-user process limit to start a build, test or landing check without starving tmux and git.
 pub const PROCESS_LIMIT_WAIT: &str = "Waiting for room under the process limit to start this step.";
 pub const LANDING_CHECK_TIMEOUT: &str = "Landing check timed out.";
+/// How the reason of a landing group held for the check's own self-tests starts (ov-2220).
+pub const SELF_TEST_WAIT: &str = "The landing check's own self-test failed twice";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Refusal {
@@ -536,6 +538,7 @@ impl Item {
     /// failed on a provider outage under an earlier engine, which counted one as an attempt (ov-1686).
     pub fn retry_is_free(&self) -> bool {
         self.refused_launch == Some(self.fence)
+            || self.self_test_wait().is_some()
             || self.phase == Phase::Failed && self.failure.as_deref().and_then(provider_outage).is_some()
     }
 
@@ -642,6 +645,13 @@ impl Item {
         self.failure.as_deref().filter(|why| why.starts_with(LANDING_CHECK_TIMEOUT))
     }
 
+    /// A landing group whose check failed only in the gate's own self-tests, each run twice (ov-2220). That says
+    /// nothing against a member's work, so none goes back to its build: the group waits until it is retried.
+    pub fn self_test_wait(&self) -> Option<&str> {
+        if self.phase != Phase::Blocked || self.group_of.is_none() || self.pending.is_some() { return None; }
+        self.failure.as_deref().filter(|why| why.starts_with(SELF_TEST_WAIT))
+    }
+
     pub fn landing_hold(&self) -> Option<&str> {
         if self.phase != Phase::Blocked || self.group_of.is_none() { return None; }
         self.failure.as_deref().filter(|reason| reason.starts_with("Main CI is red"))
@@ -649,7 +659,7 @@ impl Item {
 
     /// Why the run failed, or what its provider is keeping it waiting for.
     pub fn failed_reason(&self) -> Option<String> {
-        (self.phase == Phase::Failed || self.at_limit() || self.outage_wait().is_some()).then(|| self.reason.clone().unwrap_or_else(|| {
+        (self.phase == Phase::Failed || self.at_limit() || self.outage_wait().is_some() || self.self_test_wait().is_some()).then(|| self.reason.clone().unwrap_or_else(|| {
             let step = &self.definition.stages[self.stage].id;
             let cause = self.failure.clone().or_else(|| self.group_failure.as_ref()
                 .map(|detail| format!("{}: {}", detail.job, detail.first_line)))
@@ -1057,6 +1067,9 @@ pub enum Outcome {
     ResourceHold(String),
     /// The group reached Push, but red main stopped it before send intent.
     LandingHeld,
+    /// A group's gate failed only in its own self-tests, which it had already run again (ov-2220): the step and
+    /// its log. The group waits for a Retry.
+    SelfTestsHeld(String),
     /// The runner would not start the step's program until a person fixes something on the host, and says
     /// what (ov-1511). The run fails at once without spending an attempt, and the Retry that follows is free.
     LaunchRefused(String),

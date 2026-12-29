@@ -125,6 +125,58 @@ exec sleep 30
                         self.assertIn(f"{lane.STEP_TIMEOUT}wire-{number} ", report.getvalue())
 
 
+class OwnSelfTestTests(unittest.TestCase):
+    """ov-2220: a self-test of the gate's own is run once more, and then holds the group instead of failing a ticket."""
+
+    def run_job(self, job, command):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = []
+            args = SimpleNamespace(landing=True, no_load_wait=True, strict_leaks=False, workers=1)
+            with redirect_stdout(io.StringIO()) as report:
+                failed = lane.run_one_job(job, {job: [lane.Step(job, "Own", command)]}, rows, root, root,
+                                          lane.make_ctx(ROOT, root, "HEAD"), root, args)
+            runs = len((root / "runs").read_text().splitlines())
+            return failed, runs, rows, report.getvalue()
+
+    def test_a_self_test_that_passes_the_second_time_passes(self):
+        failed, runs, rows, _ = self.run_job("self-test-x", "echo run >> runs; test $(wc -l < runs) -ge 2")
+        self.assertEqual((failed, runs), (False, 2))
+        self.assertIn("passed on a rerun", rows[0][2])
+        self.assertEqual(lane.self_tests_held(rows), "")
+
+    def test_a_self_test_that_fails_twice_is_held(self):
+        failed, runs, rows, said = self.run_job("self-test-x", "echo run >> runs; false")
+        self.assertEqual((failed, runs), (True, 2))
+        self.assertIn("running it once more", said)
+        self.assertIn("failed again on a rerun, log ", lane.self_tests_held(rows))
+
+    def test_any_other_step_is_run_once_and_is_never_held(self):
+        failed, runs, rows, _ = self.run_job("wire", "echo run >> runs; false")
+        self.assertEqual((failed, runs), (True, 1))
+        self.assertEqual(lane.self_tests_held(rows), "")
+        mixed = [("self-test-x", "a", "FAIL (exit 1)"), ("rust", "b", "FAIL (exit 1)")]
+        self.assertEqual(lane.self_tests_held(mixed), "")
+
+    def test_the_lifetime_test_waits_as_long_as_the_self_test_works_and_gives_up_when_it_stalls(self):
+        lifetime = load("lane-gate-lifetime-test")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log, ready = root / "log", root / "ready"
+            log.touch()
+            for body, seen in ((f"import time,pathlib; end=time.monotonic()+3\nwhile time.monotonic()<end: pass\n"
+                                f"pathlib.Path({str(ready)!r}).touch(); time.sleep(30)", True),
+                               ("import time; time.sleep(30)", False)):
+                ready.unlink(missing_ok=True)
+                owner = subprocess.Popen([sys.executable, "-c", body])
+                try:
+                    with patch.object(lifetime, "STALL", 1):
+                        self.assertEqual(lifetime.wait_for(ready.exists, owner, log, lambda: None), seen)
+                finally:
+                    owner.kill()
+                    owner.wait()
+
+
 class FoldBaselineTests(unittest.TestCase):
     def layer_config(self, modules):
         return json.dumps({"about": "fixture", "allowed": {"engine": [], "service": []},

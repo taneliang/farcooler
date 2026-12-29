@@ -256,3 +256,19 @@ pub(super) fn consolidate_groups(state: &mut State) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Hold a group whose check failed only in the gate's own self-tests (ov-2220): nothing is pending and no
+/// member goes back, so it waits for a Retry.
+pub(super) fn hold_for_self_tests(item: &mut Item, id: &str, said: &str, wait_since: Option<i64>) -> Result<(), Refusal> {
+    let stage = &item.definition.stages[item.stage];
+    if item.run.starts_with("cancel:") || item.group_of.is_none() || item.pushed.is_some()
+        || !matches!(stage.kind, StageKind::Run | StageKind::Check) || !valid_rework_reason(said)
+    { return Err(Refusal::Phase); }
+    let why = format!("{SELF_TEST_WAIT}: {said}. No ticket went back. Once the cause is fixed, `workflow retry {id}` runs the check again.");
+    item.reason = Some(format_reason(&stage.id, &why, None));
+    item.failure = Some(why);
+    item.phase = Phase::Blocked;
+    item.pending = None;
+    item.wait_since = wait_since;
+    item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
+    Ok(())
+}

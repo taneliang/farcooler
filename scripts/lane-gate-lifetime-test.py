@@ -12,12 +12,16 @@ import time
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+import process_guard  # noqa: E402
 GATE = SCRIPTS / 'lane-gate.py'
-START_CEILING = 300
+# The waits below are for an event: the fixture is ready, the runner stops, the owner exits. A busy machine puts that off
+# by any amount (ov-2140: the fixture's part waited for a place behind every other self-test), so no clock ends them.
+# What ends one is the self-test going this long with no output and no CPU used anywhere in its tree: a hang.
+STALL = 300
+HANG = 3600  # a last resort, for a hang that keeps polling and so never looks stalled
+START_CEILING = 300  # FixtureProcessGroups only: one small program, which waits for no place
 EXIT_CEILING = 300
-# Where places are shared, the fixture's part first waits for one, behind the whole landing check's other self-tests. All
-# four were held by those for the last 116 s of a START_CEILING once, and it never began (ov-2140).
-PLACE_CEILING = 900
 REAP_CEILING = 120
 SLOTS_ENV = 'FC_SELF_TEST_SLOTS'  # gate_self_tests.SLOTS_ENV
 
@@ -30,6 +34,27 @@ def processes():
         if len(fields) == 4 and not fields[2].startswith('Z'):
             rows[int(fields[0])] = (int(fields[1]), fields[3])
     return rows
+
+
+def wait_for(event, owner, log, watch):
+    """Wait for `event()`; False when `owner` exits without it, or its whole tree stalls for STALL."""
+    started = quiet_since = time.monotonic()
+    before = None
+    while time.monotonic() - started < HANG:
+        if event():
+            return True
+        if owner.poll() is not None:
+            return event()
+        watch()
+        # CPU of the self-test's tree only: this test's own polling is not progress.
+        now = (process_guard.tree_cpu(owner.pid), log.stat().st_size)
+        if before is None or now[0] is None or now[1] != before[1] or any(
+                cpu > before[0].get(pid, 0) for pid, cpu in now[0].items()):
+            quiet_since, before = time.monotonic(), now if now[0] is not None else None
+        elif time.monotonic() - quiet_since >= STALL:
+            return False
+        time.sleep(.05)
+    return False
 
 
 def observe(root, known):
@@ -71,33 +96,26 @@ class SelfTestLifetime(unittest.TestCase):
                 owner = subprocess.Popen([sys.executable, str(GATE), '--self-test'], env=env,
                                          stdout=output, stderr=subprocess.STDOUT)
                 try:
-                    deadline = time.monotonic() + START_CEILING + (PLACE_CEILING if env.get(SLOTS_ENV) else 0)
-                    while not ready.exists() and owner.poll() is None and time.monotonic() < deadline:
-                        observe(owner.pid, known)
-                        time.sleep(.05)
-                    self.assertTrue(ready.exists(), f'real guard fixture never started\n{log.read_text()}')
+                    watch = lambda: observe(owner.pid, known)
+                    self.assertTrue(wait_for(ready.exists, owner, log, watch),
+                                    f'real guard fixture never started (owner exit={owner.poll()})\n{log.read_text()}')
                     runner_pid, fixture_pid = map(int, ready.read_text().split())
                     rows = processes()
                     if fixture_pid in rows:
                         known[fixture_pid] = rows[fixture_pid][1]
                     if kill:
                         # The runner publishes PIDs just before it stops itself.
-                        deadline = time.monotonic() + START_CEILING
-                        while True:
+                        def stopped():
                             status = subprocess.run(['ps', '-p', str(runner_pid), '-o', 'stat='],
                                                     capture_output=True, text=True).stdout.strip()
-                            if status.startswith('T'):
-                                break
-                            if owner.poll() is not None or time.monotonic() >= deadline:
-                                self.fail(f'fixture runner did not stop\n{log.read_text()}')
-                            time.sleep(.05)
+                            return status.startswith('T')
+                        self.assertTrue(wait_for(stopped, owner, log, watch),
+                                        f'fixture runner did not stop\n{log.read_text()}')
                         owner.kill()
                     # Observe descendants until the owner's exit so survivors
                     # that are subsequently reparented can still be checked.
-                    deadline = time.monotonic() + EXIT_CEILING
-                    while owner.poll() is None and time.monotonic() < deadline:
-                        observe(owner.pid, known)
-                        time.sleep(.1)
+                    self.assertTrue(wait_for(lambda: owner.poll() is not None, owner, log, watch),
+                                    f'self-test never ended (no output or CPU for {STALL} s, or {HANG} s in all)\n{log.read_text()}')
                     self.assertEqual(owner.poll(), -signal.SIGKILL if kill else 0, log.read_text())
                     if scarce and not kill:
                         self.assertIn('lane-gate self-test: ok', log.read_text())

@@ -361,6 +361,48 @@ fn a_failed_group_cannot_be_retried() {
     assert!(log.try_run(Command::Retry { item: group.clone() }, Grant::Controller).is_err());
     assert_eq!(log.state.items[&group].phase, Phase::Failed);
 }
+#[test]
+fn a_group_held_for_the_checks_own_self_tests_sends_no_ticket_back_and_runs_again_on_a_retry() {
+    let mut log = Log::new();
+    for t in ["a", "b"] { log.join_group(t); }
+    log.join_group("x"); log.queue("x");
+    let ahead = log.group_of("x");
+    log.queue("a"); log.queue("b");
+    let group = log.group_of("a");
+    pass_group(&mut log, &ahead, 3);
+    pass_group(&mut log, &group, 2);
+    log.outcome(&group, Outcome::SelfTestsHeld("lifetime (FAIL (exit 1), log /l)".into()));
+    let held = &log.state.items[&group];
+    assert_eq!((held.phase.clone(), held.pending.clone(), log.stage(&group)), (Phase::Blocked, None, "gate".into()));
+    let said = held.failed_reason().unwrap();
+    assert!(said.contains(SELF_TEST_WAIT) && said.contains("log /l") && said.contains(&format!("workflow retry {group}")), "{said}");
+    for t in ["a", "b"] { assert_eq!(log.state.items[t].phase, Phase::Joined, "{t} did not go back"); }
+    // Nothing starts it again by itself.
+    log.run(Command::Advance, Grant::Controller);
+    assert_eq!(log.state.items[&group].pending, None);
+
+    log.run(Command::Retry { item: group.clone() }, Grant::Controller);
+    let again = &log.state.items[&group];
+    assert_eq!((again.phase.clone(), log.stage(&group), again.failure.clone()), (Phase::Running, "gate".into(), None));
+    log.pass(&group);
+    assert_eq!(log.state.items[&group].phase, Phase::Done);
+    assert_eq!(log.replay_digest(), digest(&log.state));
+}
+#[test]
+fn a_ticket_leaving_a_group_held_for_self_tests_starts_the_group_over_without_it() {
+    let mut log = Log::new();
+    for t in ["x", "a", "b"] { log.join_group(t); }
+    log.queue("x");
+    let ahead = log.group_of("x");
+    log.queue("a"); log.queue("b");
+    let group = log.group_of("a");
+    pass_group(&mut log, &ahead, 3);
+    pass_group(&mut log, &group, 2);
+    log.outcome(&group, Outcome::SelfTestsHeld("lifetime".into()));
+    log.run(Command::Leave { item: "a".into() }, Grant::Controller);
+    let rest = &log.state.items[&group];
+    assert_eq!((rest.members.len(), log.stage(&group), rest.phase.clone()), (1, "base".into(), Phase::Running));
+}
 /// Fill the workspace with plain tickets until it holds exactly `total` items.
 fn fill(log: &mut Log, total: usize) {
     // Cloning one real ticket keeps the fixture honest and a thousand protocol steps out of the test.

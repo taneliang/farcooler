@@ -221,7 +221,7 @@ pub(crate) fn persisted_blocks(store: &farcooler_store::Store) -> Vec<Stuck> {
             let question = if run.phase == Phase::Uncertain && !waits {
                 run.failure
             } else {
-                run.start_wait().map(str::to_owned)
+                run.start_wait().or_else(|| run.self_test_wait()).map(str::to_owned)
             };
             let Some(question) = question else { continue };
             items.push(Stuck { workspace: workspace.clone(), item, since_ms: run.since_ms, question });

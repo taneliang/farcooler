@@ -210,6 +210,10 @@ async fn gate(call: &Call, mode: &str) -> Ran {
             call.print("starting gate\nerror: first gate failure\nerror: later gate failure");
             return exit(1);
         }
+        "gate-self-tests" => {
+            call.print("lane-gate: self-tests held: lifetime (FAIL (exit 1); failed again on a rerun, log /l)");
+            return exit(1);
+        }
         "gate-timeout" => {
             call.print("lane-gate: step timed out: wire · Baseline did not grow (git fetch stalled)");
             return exit(1);
