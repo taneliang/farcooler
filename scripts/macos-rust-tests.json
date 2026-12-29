@@ -72,6 +72,10 @@
     }
   },
   "binaries": {
+    "farcooler-rtc": {
+      "a_burst_waits_to_be_read": "Darwin's UDP receive buffer: its default, and what a larger request grants (ov-2199).",
+      "a_reloaded_page_keeps_its_connection": "Stalled on macOS in the nightly; a few MB each way over loopback UDP (ov-2199)."
+    },
     "farcooler-daemon": {
       "a_forgotten_projector_lets_its_watch_go": "FSEvents through the running daemon.",
       "agent_rows_over_every_transport": "FSEvents through the running daemon.",

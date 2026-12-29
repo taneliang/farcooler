@@ -48,6 +48,9 @@ runtime-tokio = ["dep:tokio"]
 name = "webrtc"
 path = "src/lib.rs"
 
+[dependencies.socket2]
+version = "0.6"
+
 [dependencies.async-broadcast]
 version = "0.7.2"
 

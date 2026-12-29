@@ -3,6 +3,7 @@
 
 mod common;
 mod a_browser_logs_in_through_the_channel;
+mod a_burst_waits_to_be_read;
 mod a_forged_relay_message;
 mod a_network_change_restarts_ice;
 mod a_page_that_leaves;

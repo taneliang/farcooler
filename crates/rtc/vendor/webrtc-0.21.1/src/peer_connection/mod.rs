@@ -51,6 +51,8 @@
 
 pub(crate) mod driver;
 pub mod transport;
+// (farcooler, ov-2199) For the test that bursts at one.
+pub use driver::bind_udp_socket;
 
 use crate::peer_connection::transport::{SctpTransport, SctpTransportImpl};
 use log::error;

@@ -648,7 +648,7 @@ where
         // Resolve here, not at construction: this runs again on every ICE-restart rebind, which
         // is what makes the rebind follow a network change (webrtc#874).
         for bind in resolve_bind_addrs(&self.udp_addrs)? {
-            let socket = match std::net::UdpSocket::bind(bind.addr) {
+            let socket = match bind_udp_socket(bind.addr) {
                 Ok(socket) => socket,
                 Err(err) => {
                     if bind.enumerated {
@@ -2577,4 +2577,22 @@ mod tests {
             pending.get(&0).map(|q| q.len()).unwrap_or(0)
         );
     }
+}
+
+/// (farcooler, ov-2199) What each UDP socket asks the OS to hold before it is
+/// read. The defaults (208 KB on Linux, 768 KB on macOS) are less than one
+/// burst of SCTP DATA on a fast path, and what does not fit is lost. SCTP sends
+/// it again after timeouts that start at 1 s and double.
+const UDP_RECEIVE_BUFFER: usize = 4 * 1024 * 1024;
+
+/// (farcooler, ov-2199) Bind one of the driver's UDP sockets.
+///
+/// Linux grants no more than `net.core.rmem_max`. macOS refuses a size over
+/// `kern.ipc.maxsockbuf`, and the socket then keeps its default.
+pub fn bind_udp_socket(addr: SocketAddr) -> std::io::Result<std::net::UdpSocket> {
+    let socket = std::net::UdpSocket::bind(addr)?;
+    if let Err(err) = socket2::SockRef::from(&socket).set_recv_buffer_size(UDP_RECEIVE_BUFFER) {
+        warn!("UDP receive buffer on {addr} left at its default: {err}");
+    }
+    Ok(socket)
 }

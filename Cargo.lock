@@ -4962,6 +4962,7 @@ dependencies = [
  "log",
  "quinn-udp 0.6.3",
  "rtc",
+ "socket2",
  "tokio",
 ]
 

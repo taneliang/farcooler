@@ -42,6 +42,17 @@ that nominates at once, as the measurements now use: 0.82 s with the first
 fix alone, 0.50 s with both. Relayed ICE round trips read 200 to 400 ms
 before, 15 ms after. reports/ov-1543 has the runs.
 
+One more, in the same file and in `peer_connection/mod.rs` and `Cargo.toml`
+(ov-2199): each UDP socket asks for a 4 MB receive buffer
+(`bind_udp_socket`, on `socket2`). Upstream takes the OS default, and a burst
+of SCTP DATA on a fast path overflows it. Measured on Linux over loopback, one
+run of `the_next_page_goes_on_with_every_byte_in_place`, a few megabytes each
+way: a median 322 datagrams lost with the default 208 KB, none with 4 MB, and
+the run's median time fell from 3.0 s to 1.9 s. Linux grants no more than
+`net.core.rmem_max`, which is often the default itself; macOS grants 4 MB.
+`tests/it/a_burst_waits_to_be_read.rs` holds it. Moving to 0.21.4 drops this
+too, unless upstream sizes the buffer by then; we have not checked.
+
 Upstream has since released the fix: webrtc 0.21.4 (2026-12-14) drains the
 relayer again after the core's writes, hands relayed data to the core before
 the loop sleeps, and writes again after reading. That is from reading its
