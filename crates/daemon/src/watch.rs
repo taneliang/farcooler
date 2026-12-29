@@ -5572,6 +5572,9 @@ mod tmux_spawn_tests;
 mod review_notice_tests;
 
 #[cfg(test)]
+mod run_notice_tests;
+
+#[cfg(test)]
 mod tests {
     /// A claim made on the hook path, which has no watcher to call, is
     /// announced at the next tick, and only then.

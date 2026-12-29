@@ -135,7 +135,8 @@ pub fn groups() -> Vec<Value> {
 /// today. None for a status the Board doesn't show.
 fn group_of(status: &str, since: i64, today: i64) -> Option<&'static str> {
     Some(match status {
-        // A ticket ready for review waits on the owner, so it is one of Needs you's count (ov-1933).
+        // A ticket ready for review waits on the owner, so it is one of Needs you's count (ov-1933). One that Needs
+        // you doesn't list is the engine's own review or landing, and `calm` draws it in progress (ov-2204).
         "needs_decision" | "in_review" => "needs",
         "in_progress" => "progress",
         "todo" => "next",
@@ -186,11 +187,14 @@ pub fn ticket(row: &Value, today: i64, workspace: Option<&str>) -> Option<Value>
         (glyph, agent.map_or_else(|| state.to_string(), |agent| format!("{state} · {agent}")))
     };
     let (glyph, detail) = drawn(status);
-    // Answered, it is back with whoever asked. A review has no such state: its verdict moves the ticket.
-    let calm = (status == "needs_decision" && row["answered"] == true).then(|| {
-        let (glyph, detail) = drawn("in_progress");
-        TicketCalm { group: "progress", glyph, detail }
-    });
+    // How it is drawn when Needs you lists nothing about it. An answered question is back with whoever asked. A
+    // ticket in review that isn't listed has a run: its agents are reviewing or landing it (ov-2204).
+    let calm = match status {
+        "needs_decision" if row["answered"] == true => Some(drawn("in_progress")),
+        "in_review" => Some(("run", agent.map_or_else(|| "In review".to_string(), |agent| format!("In review · {agent}")))),
+        _ => None,
+    }
+    .map(|(glyph, detail)| TicketCalm { group: "progress", glyph, detail });
     Some(crate::glacier_shell::entity_of(&Ticket {
         id: id.to_string(),
         key: row["key"].as_str().unwrap_or_default().to_string(),
@@ -295,6 +299,15 @@ mod tests {
     }
 
     #[test]
+    fn a_ticket_in_review_says_how_it_is_drawn_when_needs_you_does_not_list_it() {
+        let mut reviewed = row("a", "in_review", 5);
+        reviewed["agent"] = json!("claude");
+        let mine = ticket(&reviewed, 0, None).unwrap();
+        assert_eq!((&mine["group"], &mine["glyph"]), (&json!("needs"), &json!("ask")));
+        assert_eq!(mine["calm"], json!({ "group": "progress", "glyph": "run", "detail": "In review · Claude" }));
+    }
+
+    #[test]
     fn a_question_answered_leaves_needs_you_for_in_progress() {
         let mut asked = row("a", "needs_decision", 5);
         asked["agent"] = json!("claude");
@@ -305,7 +318,7 @@ mod tests {
         let asked = ticket(&asked, 0, None).unwrap();
         assert_eq!((asked["group"].as_str(), asked["detail"].as_str()), (Some("needs"), Some("Needs you · Claude")));
         assert_eq!(asked["calm"], json!({ "group": "progress", "glyph": "run", "detail": "In progress · Claude" }));
-        for status in ["in_review", "in_progress", "todo", "done"] {
+        for status in ["in_progress", "todo", "done"] {
             assert!(ticket(&row("a", status, 5), 0, None).unwrap().get("calm").is_none(), "{status}");
         }
     }

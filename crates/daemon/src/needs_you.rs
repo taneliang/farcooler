@@ -12,7 +12,8 @@
 //! has no later answer), a PR thread (such a decision about a review thread
 //! the agent could not settle), a PR review (an open pull request that wants
 //! this runner's `gh` login as a reviewer, ov-315) and a review (a task in In
-//! Review). A thread outranks a review request because it blocks a teammate
+//! Review that no run has: an agent's review or a landing is nobody's to act
+//! on, ov-2204). A thread outranks a review request because it blocks a teammate
 //! who is waiting on the answer (ov-305 section 4.2).
 //!
 //! **One item per subject.** A signal whose terminal has a task is about the
@@ -157,6 +158,9 @@ pub struct Inputs {
     /// Every task in Needs Decision or In Review, and every task a live
     /// terminal was opened for.
     pub tasks: Vec<models::Task>,
+    /// The tasks in In Review that a run has: its agents' review or its landing, which no person owes anything
+    /// (ov-2204). A run that stops for a person is in Needs Decision.
+    pub with_run: std::collections::HashSet<Uuid>,
     /// The task each live agent works for, by `task_link::task_of`: its own,
     /// else its lane's one open task. Every value is in `tasks`. Computed in
     /// `gather` so `assemble` stays a pure function of its inputs (ov-112).
@@ -241,6 +245,11 @@ pub async fn gather(
         if let Some(task) = crate::task_link::task_of(&svc.store, t) {
             inputs.task_of.insert(t.id, task.id);
             tasks.entry(task.id).or_insert(task);
+        }
+    }
+    for task in tasks.values().filter(|t| t.status == TaskStatus::InReview) {
+        if svc.store.task_has_run(task.id)? {
+            inputs.with_run.insert(task.id);
         }
     }
     for task in tasks.values().filter(|t| t.status == TaskStatus::NeedsDecision) {
@@ -489,7 +498,7 @@ fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
                     .collect(),
             })
         }
-        TaskStatus::InReview => Some(Signal {
+        TaskStatus::InReview if !inputs.with_run.contains(&task.id) => Some(Signal {
             kind: NeedsYouKind::Review,
             id: format!("review:{}", task.id),
             since_ms: task.status_since,
@@ -701,3 +710,7 @@ pub fn redact_below_control(item: pb::NeedsYouItem) -> pb::NeedsYouItem {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "needs_you/run_tests.rs"]
+pub(crate) mod run_tests;

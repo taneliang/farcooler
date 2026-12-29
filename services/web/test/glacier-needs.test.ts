@@ -174,6 +174,20 @@ describe('one count (ov-1933)', () => {
     expect(groupCounts(state, 'active', 'w').needs).toBe(needCount(state))
   })
 
+  it('leaves out a ticket in review that the list leaves out, the engine\'s own (ov-2204)', () => {
+    const store = storeWith({ ...core.needs, ...core.board })
+    store.topic('needs', { status: 'live', cursor: '1' })
+    const review = items().find(n => n.task === 'wo-4')!
+    store.apply({ need: { drop: [review.id] } })
+    expect({ board: groupCounts(store.read(), 'active', 'w').needs, badge: needCount(store.read()) }).toEqual({ board: 1, badge: 1 })
+    const drawn = boardView('active', 'w')(store.read())
+    expect(drawn.indexOf('ticket:wo-4')).toBeGreaterThan(drawn.indexOf('head:progress'))
+    expect(ticketOf('wo-4')(store.read())).toMatchObject({ glyph: 'run' })
+    store.apply({ need: { put: [review] } })
+    expect(ticketOf('wo-4')(store.read())).toMatchObject({ glyph: 'ask' })
+    expect(groupCounts(store.read(), 'active', 'w').needs).toBe(2)
+  })
+
   it('stays the same once a question is answered, before the runner moves the ticket (ov-2039)', () => {
     const store = storeWith({ ...core.needs, ...core.board })
     store.topic('needs', { status: 'live', cursor: '1' })

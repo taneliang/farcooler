@@ -98,6 +98,11 @@
           "workspace": "w"
         },
         {
+          "calm": {
+            "detail": "In review",
+            "glyph": "run",
+            "group": "progress"
+          },
           "detail": "Ready for review",
           "glyph": "ask",
           "group": "needs",
@@ -106,7 +111,7 @@
           "rank": 1,
           "since": 5,
           "title": "Ticket wo-4",
-          "v": 88723206,
+          "v": 2200628638,
           "workspace": "w"
         },
         {

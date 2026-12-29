@@ -130,6 +130,13 @@ impl Store {
     pub fn refuse_run_write(&self, task: uuid::Uuid) -> farcooler_core::Result<()> {
         workflow_projection::refuse_unless_at_rest(&self.read(), task)
     }
+    /// Whether a run has this card, so its column says what the engine is doing and not what a person owes it: the
+    /// engine holds it and it isn't a ticket at rest.
+    pub fn task_has_run(&self, task: uuid::Uuid) -> farcooler_core::Result<bool> {
+        let conn = self.read();
+        let owned = workflow_projection::is_owned(&conn, task).map_err(error::map_err)?;
+        Ok(owned && !workflow_projection::is_ticket(&conn, task).map_err(error::map_err)?)
+    }
     /// Whether the engine holds this card (a ticket at rest or a run).
     pub fn task_is_engine_owned(&self, task: uuid::Uuid) -> farcooler_core::Result<bool> {
         workflow_projection::is_owned(&self.read(), task).map_err(error::map_err)

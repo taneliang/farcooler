@@ -448,7 +448,11 @@ impl Watcher {
                 break;
             }
         }
-        if pending.moved.contains(&TaskStatus::InReview) && task.status == TaskStatus::InReview {
+        // Not while a run has it: its agents are reviewing or landing it, and Needs you doesn't list it (ov-2204).
+        if pending.moved.contains(&TaskStatus::InReview)
+            && task.status == TaskStatus::InReview
+            && !store.task_has_run(task.id).ok()?
+        {
             let files = task.worktree_id.and_then(|lane| match self.service.review_cache.counts(lane) {
                 crate::review::Counts::Known(files, _, _) => Some(files),
                 _ => None,
