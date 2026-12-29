@@ -15,6 +15,8 @@
 // rows  the Board's 600 live rows, by our FlatList and by Compose's LazyColumn
 //       (src/test-setup/Rows.tsx): scrolled hard while tickets change, each
 //       keeps ov-1754's counts. Times are reported and judge nothing (ov-1773).
+//       The swipes are in the list's own box, asked of the screen: with two
+//       columns it is in the second (ov-2222).
 //
 // Each wait is on the app's own log lines. What it found goes to
 // <out dir>/parts-<form>.json; every check is tried, then it fails if one did.
@@ -160,14 +162,14 @@ async function main(out, form) {
       try { const found = read(dump()); if (found) return found } catch (e) { last = `, and the last look failed: ${e.message.split('\n')[0]}` }
       let now = started
       try { now = running() } catch { /* adb's own trouble says nothing of the app */ }
-      if (now !== started) throw new Error(`${why}: the app stopped${now ? ' and was started again' : ''}`)
+      if (started && now !== started) throw new Error(`${why}: the app stopped${now ? ' and was started again' : ''}`)
       if (Date.now() > end) throw new Error(`${why}: not on the screen in ${wait} s${last}`)
       await sleep(500)
     }
   }
   const picture = name => writeFileSync(join(out, `parts-${form}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap -p'], { timeout: 30_000, maxBuffer: 1 << 26 }))
   const shot = name => { clear(); picture(name) }
-  const open = path => { shell(`am force-stop ${pkg}`); shell(`am start -a android.intent.action.VIEW -d 'farcooler-spike-test://${path}?run=1' ${pkg}`) }
+  const open = (path, run = true) => { shell(`am force-stop ${pkg}`); shell(`am start -a android.intent.action.VIEW -d 'farcooler-spike-test://${path}${run ? '?run=1' : ''}' ${pkg}`) }
   const tap = ([x, y]) => shell(`input tap ${x} ${y}`)
   const turn = side => { shell('settings put system accelerometer_rotation 0'); shell(`settings put system user_rotation ${side}`) }
 
@@ -253,13 +255,15 @@ async function main(out, form) {
   for (const kit of ['list', 'native']) {
     await check(`rows-${kit}`, async () => {
       turn(0)
+      // Looked for before anything on it changes: uiautomator gives no screen that never comes to rest.
+      open(`rows-${kit}`, false)
+      const [x1, y1, x2, y2] = await look('the list', xml => nodesOf(xml).find(node => node.id === 'rows-box' && node.box[2] > node.box[0] && node.box[3] > node.box[1])?.box)
       const at = (await log('parts: rows')).length
       open(`rows-${kit}`)
       const drew = await want('the rows never drew', 'parts: rows', e => e.kit === kit && e.changes >= 3, at)
       shell(`dumpsys gfxinfo ${pkg} reset`)
-      const [w, h] = /(\d+)x(\d+)/.exec(shell('wm size')).slice(1).map(Number)
-      // Left of the middle: on a tablet the orchestrator is docked at the right.
-      for (let i = 0; i < 15; i++) shell(`input swipe ${Math.round(w * 0.35)} ${Math.round(h * 0.75)} ${Math.round(w * 0.35)} ${Math.round(h * 0.3)} 120`)
+      const x = (x1 + x2) >> 1, y = part => Math.round(y1 + (y2 - y1) * part)
+      for (let i = 0; i < 15; i++) shell(`input swipe ${x} ${y(0.75)} ${x} ${y(0.3)} 120`)
       const scrolled = (await log('parts: rows')).at(-1)
       const frames = framesOf(shell(`dumpsys gfxinfo ${pkg}`))
       const { what: _, at: __, ...said } = await want('no change was counted after scrolling', 'parts: rows', e => e.kit === kit && e.changes >= scrolled.changes + 3, at)

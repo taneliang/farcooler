@@ -120,9 +120,9 @@ async function walk(is, wait = '15') {
 }
 
 describe('Android\'s walk', { concurrency: 3 }, () => {
-  for (const tablet of [false, true]) {
-    test(`passes parts that work, on a ${tablet ? 'tablet' : 'phone'}`, async () => {
-      const { code, said, results, failures } = await walk({ tablet })
+  for (const [on, is] of [['a phone', {}], ['a tablet', { tablet: true }], ['a window of iPhone Duo\'s size', { tablet: true, duo: true }]]) {
+    test(`passes parts that work, on ${on}`, async () => {
+      const { code, said, results, failures } = await walk(is)
       assert.equal(code, 0, said)
       assert.deepEqual(failures, [])
       assert.deepEqual(Object.keys(results), ['tabs', 'rows-list', 'rows-native'])
@@ -140,9 +140,17 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
       assert.equal(code, 1, said)
       assert.equal(failures.length, 1, said)
       assert.match(failures[0], why)
-      assert.match(failures[0], /\n  on the screen, dev\.farcooler\.spike\.test: .*\n  in front, mCurrentFocus=.*\n  picture, parts-phone-/)
+      // A list whose tickets are changing gives uiautomator no screen, as on the emulator.
+      const screen = why.source.startsWith('^rows-') ? 'not known: uiautomator had no screen to give: ERROR: could not get idle state\\.' : 'dev\\.farcooler\\.spike\\.test: .*'
+      assert.match(failures[0], new RegExp(`\\n  on the screen, ${screen}\\n  in front, mCurrentFocus=.*\\n  picture, parts-phone-`))
     })
   }
+
+  test('fails lists that take no swipe', async () => {
+    const { failures, said } = await walk({ tablet: true, fault: 'still' })
+    assert.equal(failures.length, 2, said)
+    for (const failure of failures) assert.match(failure, /^rows-(list|native): scrolled only to ticket 20:/)
+  })
 
   for (const fault of ['pixel', 'uneven']) {
     test(`passes a thread that comes back ${fault === 'pixel' ? 'one pixel off' : 'with one line one pixel off'}`, async () => {

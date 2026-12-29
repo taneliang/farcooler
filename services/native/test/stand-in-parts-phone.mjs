@@ -4,7 +4,7 @@
 // tell a part that works from one that doesn't, and nothing about the app.
 //
 //   PHONE_STATE  a file it keeps between calls
-//   PHONE_IS     JSON: `tablet`, and `fault`, one thing wrong:
+//   PHONE_IS     JSON: `tablet`; `duo`, with it, for a window of iPhone Duo's size; and `fault`, one thing wrong:
 //     moved, forgot   another tab and back moves the thread, or empties the box
 //     pixel, two      as moved, by one pixel, which is rounding, or by two
 //     uneven          another tab and back moves one line of the thread by a pixel, which is rounding too
@@ -12,6 +12,10 @@
 //     over            the pane stays over the Board
 //     asking          the thread never leaves its questions
 //     stuck           the thread doesn't scroll
+//     still           the lists take no swipe
+//
+// With two columns a list's page is the second, and a swipe outside it moves nothing. While its tickets change, there
+// is no screen to dump.
 //     crashed         a turn stops the app, as Android's tabs did (ov-2120)
 //     under           the docked pane's box is under the system's bar, which has the tap (ov-2120)
 //     slow            nothing wrong, but a turn takes longer than the log's server keeps a connection
@@ -21,12 +25,14 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 const asked = process.argv.slice(2).join(' ')
 const file = process.env.PHONE_STATE
-const { tablet = false, fault } = JSON.parse(process.env.PHONE_IS)
+const { tablet = false, duo = false, fault } = JSON.parse(process.env.PHONE_IS)
 const s = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { screen: null, tab: 'Orchestrator', typed: '', focus: false, top: 0, made: 0, turned: false, swipes: 0, changes: 0 }
 const note = (what, detail) => fetch(`http://127.0.0.1:${process.env.LOCAL_PORT}/note`, { method: 'POST', body: JSON.stringify({ what, ...detail }) })
 
-const [w, h] = tablet !== s.turned ? [800, 1280].sort((a, b) => tablet && !s.turned ? a - b : b - a) : s.turned ? [914, 411] : [411, 914]
+const [w, h] = duo ? [669, 951] : tablet !== s.turned ? [800, 1280].sort((a, b) => tablet && !s.turned ? a - b : b - a) : s.turned ? [914, 411] : [411, 914]
 const docked = () => tablet || s.turned
+/// Where a list of 600 rows is: the window, or beside Home's list the second column.
+const listBox = () => duo ? [300, 60, 669, 951] : tablet ? [392, 80, 800, 1280] : [0, 80, w, h - 80]
 const tabs = () => note('parts: tabs', { selected: s.tab, docked: docked(), made: s.made, room: docked() ? null : { x: 0, y: 0, width: w, height: h - 80 }, home: 'Orchestrator', board: 'Board' })
 const rows = async () => {
   s.changes += 3
@@ -49,14 +55,15 @@ const down = i => i * 40 + s.top % 90 + (i === 1 && s.uneven ? 1 : 0)
 const question = () => s.tab === 'Needs' ? 'ov-1 asks: Approve?' : 'ov-1 asks'
 const node = (id, text, [a, b, c, d], focused = false) => `<node text="${text}" resource-id="${id}" package="dev.farcooler.spike.test" focused="${focused}" bounds="[${a},${b}][${c},${d}]" />`
 
-const link = /am start .*:\/\/([\w-]+)\?run=1/.exec(asked)?.[1]
+const [, link, running] = /am start .*:\/\/([\w-]+)(\?run=1)?'/.exec(asked) ?? []
 const tap = /input tap (\d+) (\d+)$/.exec(asked)?.slice(1).map(Number)
-const swipe = /input swipe \d+ (\d+) \d+ (\d+) /.exec(asked)?.slice(1).map(Number)
+const swipe = /input swipe (\d+) (\d+) \d+ (\d+) /.exec(asked)?.slice(1).map(Number)
 const side = /user_rotation (\d)$/.exec(asked)?.[1]
 const hit = ([a, b, c, d]) => tap[0] >= a && tap[0] <= c && tap[1] >= b && tap[1] <= d
 if (link) {
-  Object.assign(s, { screen: link, tab: tablet ? 'Needs' : 'Orchestrator', typed: '', focus: false, top: 0, made: 1, swipes: 0, changes: 0, away: false, dead: false })
-  await (link === 'tabs' ? tabs() : rows())
+  Object.assign(s, { screen: link, tab: tablet ? 'Needs' : 'Orchestrator', typed: '', focus: false, top: 0, made: 1, swipes: 0, changes: 0, away: false, dead: false, running: !!running })
+  if (link === 'tabs') await tabs()
+  else if (running) await rows()
 } else if (side !== undefined) {
   if (fault === 'slow' && side === '1') await new Promise(done => setTimeout(done, 6000))
   const was = s.turned
@@ -78,8 +85,9 @@ if (link) {
     await tabs()
   }
 } else if (swipe) {
-  if (s.screen === 'tabs' && fault !== 'stuck') s.top += swipe[1] - swipe[0]
-  s.swipes++
+  const [x, from, to] = swipe, [a, b, c, d] = listBox()
+  if (s.screen === 'tabs') { if (fault !== 'stuck') s.top += to - from }
+  else if (fault !== 'still' && x > a && x < c && from > b && from < d) s.swipes++
 } else if (asked.includes('input text ') && s.focus) s.typed = asked.split('input text ')[1].replaceAll('%s', ' ')
 else if (asked.includes('pidof ')) console.log(s.dead ? '' : '4242')
 else if (asked.includes('logcat -b crash -d')) console.log(s.dead ? `FATAL EXCEPTION: main
@@ -93,7 +101,10 @@ else if (asked.includes('dumpsys gfxinfo') && !asked.endsWith('reset')) {
   await rows()
   console.log('Total frames rendered: 400\nJanky frames: 8 (2.00%)\n90th percentile: 12ms\n99th percentile: 21ms')
 } else if (asked.includes('wm size')) console.log(`Physical size: ${w}x${h}`)
-else if (asked.includes('cat /sdcard/fc-ui.xml')) {
+else if (asked.includes('uiautomator dump') && s.running && s.screen?.startsWith('rows-')) console.log('ERROR: could not get idle state.')
+else if (asked.includes('cat /sdcard/fc-ui.xml') && s.screen?.startsWith('rows-')) {
+  if (!s.running) process.stdout.write(`<hierarchy>${node('rows-box', '', listBox())}</hierarchy>`)
+} else if (asked.includes('cat /sdcard/fc-ui.xml')) {
   const at = pane()
   if (s.away) { process.stdout.write(`<hierarchy><node text="Clock" resource-id="" package="com.android.launcher3" bounds="[0,0][90,90]" /></hierarchy>`); process.exit() }
   process.stdout.write(`<hierarchy>${shown() ? node('g-pane', '', at) + node('pane-box', s.typed || 'Message the orchestrator', box(), s.focus) + node('pane-thread', '', [at[0], 50, at[2], box()[1]]) + [0, 1, 2].map(i => node('', i === 2 && asking() ? question() : `line &amp; ${i}`, [at[0] + 5, 100 + down(i), at[2] - 5, 130 + down(i)])).join('') : ''}${

@@ -123,7 +123,10 @@ final class FrameTests: XCTestCase {
     for kit in ["list", "native"] {
       open("rows-\(kit)")
       let line = found("rows-said")
-      for _ in 0..<15 { app.swipeUp(velocity: .fast) }
+      // In the list's own column, which the line under it spans: with two it is not always in the middle (ov-2222).
+      let under = line.frame, screen = app.coordinate(withNormalizedOffset: .zero)
+      let at = { (part: CGFloat) in screen.withOffset(CGVector(dx: under.midX, dy: under.minY * part)) }
+      for _ in 0..<15 { at(0.75).press(forDuration: 0.05, thenDragTo: at(0.3), withVelocity: .fast, thenHoldForDuration: 0) }
       Thread.sleep(forTimeInterval: 1)
       let changes = try said(line).changes
       let end = Date().addingTimeInterval(30)

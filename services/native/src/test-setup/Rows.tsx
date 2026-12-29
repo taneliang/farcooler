@@ -74,7 +74,8 @@ function Live({ made, native, run }: { made: Made; native: boolean; run: boolean
   useEffect(() => () => glacier.dispose(), [glacier])
   return (
     <GlacierContext.Provider value={glacier}>
-      <View style={styles.fill}>
+      {/* Where the walk swipes (scripts/parts-walk.mjs): beside a list this page is in the second column. */}
+      <View testID="rows-box" collapsable={false} style={styles.fill}>
         <Board workspace={WORKSPACE} title="" words={made.words} kit={kit} age={counted} tab={null} onTab={nothing} narrow onOpen={nothing} />
       </View>
       {run && <Saying counts={counts} runner={runner} />}
