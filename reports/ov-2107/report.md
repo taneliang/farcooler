@@ -13,7 +13,8 @@ week had reset. The board was read on Dec 29 from 04:06 PST, git at main `9e5075
   lovubot that last moved in October and November. The other is an Overnight ticket that an agent is reviewing, not the owner.
 - **What's next: a phone the owner can rely on all day.** A list they can trust, pictures they can see, devices they can remove, and an app that
   opens with something on it. There are eight app tickets below, each about one review in size.
-- **From Jan 3, 4 PM (Jan 4, 9 AM in Japan), Claude's limit is half of this week's.** Finish what needs many review rounds before then.
+- **Spend about 90% of this week's Claude limit by Jan 3, 4 PM (Jan 4, 9 AM in Japan), at three slots, not five.** Work counts half until then. The week itself
+  runs to Jan 5, about 4 AM (9 PM in Japan). Between the two, start no builds, and expect that the orchestrator may not answer. Then two slots.
 
 ## What happened to ov-2055's recommendations
 
@@ -73,7 +74,8 @@ week had reset. The board was read on Dec 29 from 04:06 PST, git at main `9e5075
 - **Missing.**
   - ov-2143 (High): a reviewer can be shown a different change from the one that lands. In build.
   - ov-2165: a step can still write places that later run as the owner. In review.
-  - ov-2141 (Critical, open since Dec 17): 21 release secrets that any branch's workflow can read. Only the owner can move them, on Jan 5 or 6.
+  - ov-2141 (Critical, open since Dec 17): 21 release secrets that any branch's workflow can read. Only the owner can move them, on Jan 6 in Japan.
+    It doesn't cover the ruleset on `main` (no force-push, no deletion, workflow changes only by the owner). The owner can add that [from a phone now](../ov-1953/tickets.md).
 - **Stop.** No new hardening beyond ov-2143 and ov-2165 this week, unless it is High. ov-2155 is Low and needs the owner. ov-2161 is for a Mac runner nobody uses now.
 
 ### 5. Fast iteration
@@ -184,17 +186,54 @@ With 1 to 5, these make eight the owner would notice on the phone. Each is about
 
 ## The plan around Jan 4
 
-The limit is doubled until **Jan 3, 4 PM**. The last week used all of it in five and a half days: 68% by Dec 24, 91% by Dec 26, 99% by Dec 27 at noon. Then almost nothing ran for 33 hours.
+**Two dates, not one.**
+- **Jan 3, 4 PM (Jan 4, 9 AM in Japan): work counts in full again.** Until then it [counts half as much](https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion)
+  toward the weekly and five-hour limits. The limit itself never grew.
+- **Jan 5, about 4 AM (9 PM in Japan): the week resets.** This is inferred: the last reset was Dec 29 at 4 AM, and weeks are seven days. Check the date `/usage` shows.
+
+**What is already spent on Jan 3** most likely stays as it is: 60% stays 60%, and new work fills the bar twice as fast. Anthropic says this about the start of the offer and
+nothing about its end. In the worse case the bar is rescaled, and anything over 50% is then over the limit. The plan below allows for both.
+
+**The choice: spend it, don't save it.** The same work costs double after Jan 3, 4 PM, and the owner said "Just use up my entire limit". Stopping at 50% to be safe in the worse case
+would give up about 40 points of half-price work to protect 36 hours. So aim for **90% on Jan 3 at 4 PM**, and keep 10 points for the orchestrator and one review.
+
+**That is three slots, not five.** There are 132 hours from the reset to Jan 3, 4 PM, so 90% is 0.68 points an hour.
+
+| Slots | Points an hour, at half count | By Jan 3, 4 PM |
+|---|---|---|
+| Three | 0.5 to 0.8 (two readings, Dec 25) | 66 to 106% |
+| Five | 0.8 to 1.3, scaled from three. Dec 24 read 1.2, at four to five slots | All gone between Jan 1, 7 AM and Jan 3, 4 AM |
+
+Read `/usage` at 4 AM each day, and keep to this line:
+
+| 4 AM on | Dec 30 | Dec 31 | Jan 1 | Jan 2 | Jan 3 | Jan 3, 4 PM |
+|---|---|---|---|---|---|---|
+| Target | 16% | 33% | 49% | 65% | 82% | 90% |
+
+- More than 5 points above the line: two slots until it is back. More than 5 below: four, or five if the load allows.
+- **At 90%, whenever that is, start nothing more and hold what runs.** The rest is for the orchestrator.
 
 | When | What |
 |---|---|
-| Dec 29 to 31 | Five slots. ov-2143 and ov-2165 first, since they take the most rounds. Beside them tickets 1, 3 and 4, and ticket 2 when its pictures are in |
-| Jan 1 to 3 | Tickets 5 to 9. Start nothing after Jan 2 that needs a security review and more than one round. One good TestFlight build by Jan 3 |
-| From Jan 3, 4 PM | **Two slots.** At three slots the manager read 0.5 to 0.8 points an hour with the limit doubled. At the normal limit that is 1 to 1.6, so a week's allowance would go in about three to four days. Two slots should last four to six |
-| Jan 5 and 6 | Mostly owner work: the release secrets, the lasting update key, the Pixel. Keep a slot free for what they find |
+| Dec 29 to 31 | Three slots. Five are running now, so start nothing new until two have finished. ov-2143 and ov-2165 first, since they take the most rounds. Then tickets 1, 3 and 4, and ticket 2 when its pictures are in |
+| Jan 1 to Jan 3, 4 PM | Tickets 5 to 9. If the line is tight, 9 goes first, and 8, 7 and 6 wait for Jan 5, in that order. Start nothing after Jan 2 that needs a security review and more than one round. One good TestFlight build by Jan 3, since the owner keeps it through the gap |
+| **Jan 3, 4 PM to Jan 5, 4 AM** | **No builds.** At full count two slots take 0.7 to 1.1 points an hour, so 10 points would last only 9 to 15 hours. They go to the orchestrator, with its check-ins further apart, and to the Jan 4 product review. Landings that need no agent go on |
+| From Jan 5, 4 AM | **Two slots, on a fresh week.** At 0.7 to 1.1 points an hour the week lasts about four to six days, to between Jan 9 and 11. The next reset is Jan 12. If `/usage` is over 45% on Jan 8 at 4 AM, go to one slot. After that, accept a stop, as the owner chose |
+| Jan 6 in Japan (from Jan 5, 7 AM) | Mostly owner work: the release secrets, the lasting update key, the Pixel. It falls after the reset. One of the two slots stays free for what it finds |
+
+**If the worse case happens,** every Claude agent, the orchestrator too, stops for up to 36 hours: Jan 4, 9 AM to Jan 5, 9 PM in Japan. Then:
+- The app still opens, shows the board and takes messages. **The orchestrator reads them only after the reset.** There is no second way to reach it: the owner chose to accept stops
+  and not to pay for a second provider, and a restart would meet the same limit.
+- Accept, Send back and Retry in Needs you still work, since the runner does them (ov-2171). An agent's step that follows waits.
+- Stopped runs go on by themselves about a minute after the reset, as they did on Dec 29.
+- The product review moves from Jan 4 to Jan 5, after the reset. The owner work on Jan 6 isn't affected.
+- **Tell the owner before it starts,** by Jan 3 at noon (Jan 4, 5 AM in Japan): the times above, and that anything urgent should be sent before 9 AM.
+
+The owner's own use of Claude very likely counts toward the same limit, so a full bar would stop that too. Say so in the same message.
 
 After Jan 3, as the owner agreed, run fewer scheduled reviews. Suggested:
-- Product: weekly, on Mondays, instead of twice a week. Skip Thursday, Dec 31, as this one ran late. Next: Monday, Jan 4.
+- Product: weekly, on Mondays, instead of twice a week. Skip Thursday, Dec 31, as this one ran late. Next: Monday, Jan 4,
+  or Jan 5 after the reset if the limit is reached.
 - Security: every two weeks. The security check on each ticket that touches keys, sign-in or the engine's guards stays.
 - Flows, visual design and architecture: only after a large change, not by date.
 - Sonnet for tickets with clear acceptance. Opus for unknown bugs, security and design.
@@ -219,12 +258,13 @@ After Jan 3, as the owner agreed, run fewer scheduled reviews. Suggested:
 ## For the manager (no owner decision needed)
 
 - File tickets 1, 3, 5, 6, 7, 8 and 9. Split ov-2119 and take its Jan 6 hold off the first half. Rewrite ov-2086's acceptance.
+- Go from five slots to three now, to one on Jan 3 at 4 PM (for the product review only), and to two on Jan 5 at 4 AM. Put the daily usage line on ov-1.
 - Most of the app tickets touch the same screens. Run at most two at once: 3 with 4, then 5 with 6, then 7 and 8.
 - Rewrite the Next lines. Suggested:
   - Native apps: the owner's verdict on the look (ov-2086), then pictures, devices and opening with the last list.
   - Work from any device: the owner's five checks on the phone, one at a time. Next flows review after Jan 6.
   - Orchestrator runs the engine: Needs you lists only what needs a person (ticket 1).
-  - Engineering health: ov-2143, ov-2165, then ov-2141 with the owner on Jan 5.
+  - Engineering health: ov-2143, ov-2165, then ov-2141 with the owner on Jan 6 in Japan.
   - Fast iteration: the app's own tests at landing (ticket 9).
   - Less code: the audit of the old frame and kits, first after Jan 4.
 - `scripts/ci-job-table.py --runs 5` needs your GitHub login, so no agent can run it. Put the figure on ov-1 once, or drop it from these reviews.
@@ -240,5 +280,6 @@ After Jan 3, as the owner agreed, run fewer scheduled reviews. Suggested:
 - Rounds are my own count of the commits with a review's findings on the ticket. That isn't `rounds.py`'s rule.
 - Needs you's 17 items are the runner's list, by `needs-you --json`, which is the list the apps read. I didn't see the owner's screen.
 - What the app lacks was read in the code at `9e50751ed`. I didn't run the app, and time to a first list wasn't measured, so ticket 5 starts by measuring.
-- Usage figures are the manager's readings. The slot advice rests on two of them from Dec 25, so check `/usage` daily and adjust.
+- Usage figures are the manager's readings on ov-1: 68% on Dec 24 at 2:46 PM, 78% at 10:55 PM, 80% on Dec 25 at 2:27 AM, 86% at 9:52 AM. The three-slot rate rests on the last two
+  intervals, hence the daily check. Rates after Jan 3, 4 PM are those doubled, not measured. How the offer counts is from Anthropic's help page, read on Dec 29.
 - I didn't check GitHub, the live relay or a phone.
