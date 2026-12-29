@@ -173,7 +173,7 @@ function Window({ first, asks, places, questions }: { first: Size; asks: boolean
   const layout = appLayoutOf(width, height, insets)
   // What useFrame says, for a window that isn't the browser's.
   const edges = (os === 'ios' ? systemEdgesOf : edgesOf)(layout, insets)
-  const place = usePlace(layout.dock, true)
+  const place = usePlace(layout.dock, layout.list !== undefined, true)
   at = place
   const frame = { width, height, insets, fold: null, layout, dock: layout.dock, edges, headHeight: 0, setHeadHeight: nothing }
   const boardTab = useBoardTab()

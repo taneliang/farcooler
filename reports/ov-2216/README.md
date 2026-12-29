@@ -62,6 +62,9 @@ An Android tablet, 744 wide:
   as the display folds.
 - Half folded and upright, what you opened is over the fold, and the list is under
   it with the tabs.
+- If the orchestrator is on show as the display opens, it stays, in the second
+  column. A ticket left open on the tab before it closes, since only one of them
+  fits there. The app's link to the orchestrator closes what is open there too.
 - An answered question makes way for the next one, as in the list on a phone.
 - A question or landing opened in its list while folded moves beside it when the
   display opens.
@@ -117,7 +120,8 @@ something open keeps it, and that Orchestrator is in the bar beside a list.
     node scripts/duo-shots.mjs DIR --out SHOTS --look android
 
 - `duo-shots.mjs` (new) fails if a control or line of text is on the fold or under
-  the system's column, or if folding loses the item, the list's place or typed words.
+  the system's column, or if folding loses the item, its header's title and menu, the
+  list's place or typed words.
   It doesn't check the flat, upright fold. It passes in both looks.
 - `shell-shots.mjs` passes in both looks. On main its ticket pages failed on a
   diff's long lines, which have scrolled sideways since ov-2194; it now allows them.

@@ -50,6 +50,9 @@ export function placeOf(state: State | undefined): { tab: TabId; page: string; r
   return { tab, page, root: page === ROOTS[tab] && !sheet, key: inside?.key, params: inside?.params }
 }
 
+/// Where what was opened starts in a tab's stack: over the first page and any sheet of its. -1 with nothing open.
+export const openedAt = (routes: readonly { name: string }[]): number => routes.findIndex(({ name }, i) => i > 0 && name !== SHEET)
+
 /// The same state with no sheets in it, for its address: a sheet has none.
 export function withoutSheets(state: State): State {
   const routes = state.routes.map(route => route.state ? { ...route, state: withoutSheets(route.state) } : route)

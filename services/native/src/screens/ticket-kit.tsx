@@ -18,7 +18,7 @@ import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { Ask } from './ask'
 import { Form } from './form'
-import { headerMenu, noHeaderButton } from './header'
+import { headerMenu, noHeaderButton, useHeader } from './header'
 import { KeptList } from './kept-list'
 import { KitButton } from './kit-button'
 import { Menu as SystemMenu } from './menu'
@@ -65,10 +65,8 @@ function Menu({ label, entries, onSelect }: Props<'Menu'>): ReactNode {
   now.current = { entries, onSelect }
   // The page hands in new entries with every draw, and the header is asked for again only when they say something else.
   const said = JSON.stringify(entries)
-  useLayoutEffect(() => {
-    navigation.setOptions(headerMenu({ of: 'ellipsis', title: label, id: 'ticket-more', entries: now.current.entries, onSelect: id => now.current.onSelect(id) }))
-    return () => navigation.setOptions(noHeaderButton)
-  }, [navigation, label, said])
+  useHeader(useMemo(() => headerMenu({ of: 'ellipsis', title: label, id: 'ticket-more', entries: now.current.entries, onSelect: id => now.current.onSelect(id) }), [label, said]))
+  useLayoutEffect(() => () => navigation.setOptions(noHeaderButton), [navigation])
   return null
 }
 

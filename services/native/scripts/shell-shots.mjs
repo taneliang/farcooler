@@ -656,7 +656,7 @@ const duo = () => test('iPhone Duo: nothing is under the system\'s column, and f
     assert.equal(await page.evaluate(() => window.__pane === document.querySelector('[data-testid="pane-box"]')), true, `${name}: the conversation was made again`)
     await page.screenshot({ path: join(out, `native-duo-${name}-light.png`) })
   }
-  // Folded, the orchestrator is one tap away; opened, the ticket is beside its list again, and folded once more it is back.
+  // Folded, the orchestrator is one tap away; opened on it, it stays, beside the list of the tab before, and folded once more it is still there.
   for (const [name, width, height, left, right] of [['folded', 466, 678, 0, 84], ['folded-side', 678, 466, 0, 84], ['half', 475, 669, 84, 0]]) {
     await fold(width, height, left, right)
     await page.getByTestId('nav-orchestrator').tap()
@@ -665,7 +665,8 @@ const duo = () => test('iPhone Duo: nothing is under the system\'s column, and f
     assert.deepEqual(await under(width, height, left, right), [], `${name}, the orchestrator: under the system's column`)
     await page.screenshot({ path: join(out, `native-duo-${name}-orchestrator-light.png`) })
     await fold(951, 669, 0, 84)
-    assert.ok(await page.getByTestId('ticket-box').isVisible() && await page.getByTestId('board-list').isVisible(), `${name}: opened, both show`)
+    assert.ok(await pane(page).isVisible() && await page.getByTestId('board-list').isVisible(), `${name}: opened, the orchestrator and the list`)
+    assert.equal(await page.getByTestId('ticket-box').filter({ visible: true }).count(), 0, `${name}: opened, the ticket made way`)
     await fold(width, height, left, right)
     assert.ok(await pane(page).isVisible(), `${name}: folded again, the orchestrator is back`)
     assert.equal(await pane(page).inputValue(), 'half a thought', name)

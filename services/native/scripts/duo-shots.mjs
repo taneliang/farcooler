@@ -116,9 +116,11 @@ const inOpen = page => page.getByTestId('column-open').filter({ visible: true })
 
 /// What each tab opens, the row that does, and words that say it is open.
 const TABS = {
-  needs: { tab: 'nav-Needs', row: page => page.getByTestId('g-page').getByRole('button', { name: /^Keep the old Plan screen/ }).first(), shows: page => page.getByTestId('need-page') },
-  board: { tab: 'nav-Board', row: page => page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first(), shows: page => page.getByTestId('ticket-tab-activity') },
-  landings: { tab: 'nav-Landings', row: page => page.getByTestId('landings-list').getByRole('button', { name: /^Failed · ov-1958/ }).first(), shows: page => page.getByTestId('landing-page') },
+  needs: { tab: 'nav-Needs', row: page => page.getByTestId('g-page').getByRole('button', { name: /^Keep the old Plan screen/ }).first(), shows: page => page.getByTestId('need-page'), key: 'ov-1949', name: 'Needs you' },
+  board: { tab: 'nav-Board', row: page => page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first(), shows: page => page.getByTestId('ticket-tab-activity'), key: 'ov-1951', name: 'Board',
+    // One with an agent, so with a ⋯ menu.
+    folds: page => page.getByTestId('board-list').getByText('Composer: keep pasted files on a reload').first() },
+  landings: { tab: 'nav-Landings', row: page => page.getByTestId('landings-list').getByRole('button', { name: /^Failed · ov-1958/ }).first(), shows: page => page.getByTestId('landing-page'), key: 'ov-1958', name: 'Landings' },
 }
 
 const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
@@ -148,7 +150,7 @@ const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
 })
 
 const folding = (at, from) => test(`${at}: folding from ${from} and opening again keep it all`, async () => {
-  const { tab, row, shows } = TABS[at]
+  const { tab, shows, key, name } = TABS[at], row = TABS[at].folds ?? TABS[at].row
   const { context, page, cdp, errors } = await open(from, 'light', 'home')
   await page.getByTestId(tab).tap()
   await row(page).tap()
@@ -159,6 +161,15 @@ const folding = (at, from) => test(`${at}: folding from ${from} and opening agai
   await list.evaluate(node => { for (const n of node.querySelectorAll('*')) if (n.scrollHeight > n.clientHeight + 40 && getComputedStyle(n).overflowY !== 'visible') n.scrollTop = 40 })
   await page.waitForTimeout(200)
   const place = await scrolled()
+  // Each header on show, in the order of the columns: the item's own key, with its list's name beside it alone.
+  const heads = () => page.getByRole('heading').filter({ visible: true }).evaluateAll(all => all.map(each => [each.getBoundingClientRect().left, each.textContent]).sort((a, b) => a[0] - b[0]).map(([, words]) => words))
+  const titled = async (to, columns) => {
+    const now = await heads()
+    assert.ok(now.includes(key), `${to}: ${key} in the header, not ${now}`)
+    assert.equal(now.includes(name), columns, `${to}: the list's name, once: ${now}`)
+    if (at === 'board') assert.equal(await page.getByTestId('ticket-more').filter({ visible: true }).count(), 1, `${to}: the ticket's menu`)
+  }
+  await titled(from, true)
   let field = null
   if (at === 'board') field = page.getByTestId('ticket-box')
   if (at === 'needs') { await page.getByTestId('need-page').getByRole('button', { name: /^Reply/ }).tap(); field = page.getByTestId('need-page').locator('textarea, input') }
@@ -166,6 +177,7 @@ const folding = (at, from) => test(`${at}: folding from ${from} and opening agai
   for (const [to, columns] of [['folded', false], [from, true], ['folded', false]]) {
     await size(cdp, page, to)
     assert.ok(await shows(page).isVisible(), `${to}: what was opened`)
+    await titled(to, columns)
     if (field) assert.equal(await field.inputValue(), 'Keep these words', `${to}: what is typed`)
     assert.equal(await row(page).isVisible() && await inOpen(page).count() > 0, columns, `${to}: the list`)
     if (columns) assert.equal(await scrolled(), place, 'the place in the list')

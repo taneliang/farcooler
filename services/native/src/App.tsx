@@ -127,11 +127,11 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
   const { layout, dock } = frame
   useDockLog(source, frame)
   const boardTab = useBoardTab()
-  const place = usePlace(dock, address === null && !runner.remote?.ask)
+  const columns = layout.list !== undefined
+  const place = usePlace(dock, columns, address === null && !runner.remote?.ask)
   const { tab, page, whole, go } = place
   const { wanted, found, setReady } = useWanted(tap, source, place.go, boardTab[1])
   // With two columns the orchestrator and an open question are never beside each other.
-  const columns = layout.list !== undefined
   const question = useQuestion(words, columns ? null : dock, place)
   const opening = useOpening(glacier, place, columns)
   const app: Wired = { loaded, runner, tap, address, connection, pages, clock, workspace, frame, place, boardTab, question, opening }

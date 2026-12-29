@@ -6,28 +6,31 @@
 /// phone turned to where it docks goes to the tab it was last on, and turned
 /// back is on the orchestrator again, unless a tab was chosen meanwhile.
 ///
+/// With two columns (ov-2216) it is on show beside a list only while nothing is open there, so what leads to it, or opens
+/// the display with it showing, closes that.
+///
 /// - iOS's tab for it goes while it is docked. Android's bar can't lose the tab
 ///   it is on, nor show one added later (ov-2120), so there it stays, unseen.
 /// - The app opens on Needs you (ov-2117). Android's Back on a tab's first page
 ///   goes there, and from there leaves the app, which Android then shows under
 ///   the finger (predictive back).
 
-import { useNavigationContainerRef, type NavigatorScreenParams } from '@react-navigation/native'
+import { StackActions, useNavigationContainerRef, type NavigatorScreenParams } from '@react-navigation/native'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BackHandler, Keyboard, Platform } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
 import { useOrchestratorLink } from './linking'
 import type { Screens } from './stack'
-import { PAGE_TABS, placeOf, ROOTS, tabOf, type PageTab, type TabId } from './tab-names'
+import { openedAt, PAGE_TABS, placeOf, ROOTS, tabOf, type PageTab, type TabId } from './tab-names'
 
 export type Tabs = { Orchestrator: undefined } & Record<PageTab, NavigatorScreenParams<Screens> | undefined>
 
 /// Whether a tab can go while it is the one showing.
 export const TABS_CAN_GO = Platform.OS === 'ios'
 
-/// `dock` is the pane's width beside the page, null where it has a tab; `launch` is useOrchestratorLink's.
-export function usePlace(dock: number | null, launch: boolean) {
+/// `dock` is the pane's width beside the page, null where it has a tab, and `columns` whether what is opened takes its place there; `launch` is useOrchestratorLink's.
+export function usePlace(dock: number | null, columns: boolean, launch: boolean) {
   const nav = useNavigationContainerRef<Tabs>()
   const docked = dock !== null
   const [at, setAt] = useState<ReturnType<typeof placeOf>>(null)
@@ -64,26 +67,41 @@ export function usePlace(dock: number | null, launch: boolean) {
     }
     setAt(was => was?.tab === now.tab && was.page === now.page && was.root === now.root && was.key === now.key ? was : now)
   }, [nav])
+  /// Closes what is open over a tab's list, which leaves the second column to the orchestrator.
+  const close = useCallback((id: TabId | null): void => {
+    const stack = nav.isReady() ? nav.getRootState()?.routes.find(({ name }) => name === id)?.state : undefined
+    if (stack?.key && openedAt(stack.routes) > 0) nav.dispatch({ ...StackActions.popToTop(), target: stack.key })
+  }, [nav])
+  const beside = useRef(columns)
+  beside.current = columns
   useEffect(() => {
+    // The display opened on the orchestrator, so that is what stays on show, and not what its tab before had open. Done
+    // at once, after the list's own effects: a link that opens a page there meanwhile comes later, and is left alone.
+    if (docked && beside.current && open.current) close(last.current)
     const due = (): boolean => docked ? leaving.current : open.current
     if (!due()) return
     // On iOS the navigator has the tab again only after this pass.
     // A link, a notification or a press may have moved the app by then, and it stays there.
     const timer = setTimeout(() => { if (due() && nav.isReady()) nav.navigate(docked ? last.current : 'Orchestrator') }, 0)
     return () => clearTimeout(timer)
-  }, [docked, nav])
+  }, [docked, nav, close])
 
   /// To the orchestrator, or to a tab's first page.
   const go = useCallback((id: string): void => {
     const to = tabOf(id)
     if (to === 'Orchestrator') {
-      open.current = true
       if (!was.current && nav.isReady()) nav.navigate('Orchestrator')
+      else if (beside.current && !leaving.current) {
+        close(tab.current)
+        // Taken in now, so that it isn't heard later as a move to the list.
+        moved()
+      }
+      open.current = true
     } else if (to) {
       open.current = leaving.current = false
       if (nav.isReady()) nav.navigate(to, { screen: ROOTS[to], pop: true })
     }
-  }, [nav])
+  }, [nav, close, moved])
   /// A press on our own bar, as the system's takes it: a tab is as it was left, and the one showing goes to its first page.
   const press = useCallback((id: string): void => {
     const to = tabOf(id)

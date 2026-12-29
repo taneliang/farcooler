@@ -15,7 +15,8 @@
 
 import { HeaderBackButton, HeaderHeightContext } from '@react-navigation/elements'
 import type { NativeStackHeaderItem, NativeStackNavigationOptions } from '@react-navigation/native-stack'
-import { createContext, useContext, type ReactNode } from 'react'
+import { useNavigation } from '@react-navigation/native'
+import { createContext, useContext, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
@@ -75,6 +76,15 @@ export const useClearOfHeader = (): boolean => useContext(ClearOfHeader)
 /// (KeyOffer.tsx, Connection.tsx).
 export function Clear({ of, children }: { of: boolean; children: ReactNode }): ReactNode {
   return <ClearOfHeader.Provider value={of}>{children}</ClearOfHeader.Provider>
+}
+
+/// What a page puts in its own header. It is said twice: before the page is first drawn, and again once the page it takes
+/// the place of is gone. As an iPhone Duo folds, a page is made again in the other column's stack (wiring/columns.tsx) with
+/// the same route, and React Navigation clears that route's options as the old one goes, which is after a layout effect.
+export function useHeader(options: NativeStackNavigationOptions): void {
+  const navigation = useNavigation()
+  useLayoutEffect(() => navigation.setOptions(options), [navigation, options])
+  useEffect(() => navigation.setOptions(options), [navigation, options])
 }
 
 interface HeaderPress { of: TabName; title: string; id: string; onPress(): void }

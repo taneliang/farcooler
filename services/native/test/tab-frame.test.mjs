@@ -30,12 +30,30 @@ const DUO = { width: 669, height: 951, insets: { top: 0, right: 84, bottom: 21, 
 const FOLD = { width: 673, height: 841, insets: { top: 24, right: 0, bottom: 24, left: 0 } }
 const twoColumns = size => size === DUO || size === FOLD || size === TABLET
 const page = [{ type: 'to a page', into: 'Needs' }, { scroll: 'Needs', to: 700 }]
+/// With two columns the orchestrator is on show only while nothing is open beside the list (ov-2216). Its link closes the
+/// ticket there, and folded it is still what shows. And the display opened on it leaves it on show, over the ticket its
+/// tab before had open, unless a link opens one meanwhile.
+const asksFor = (open, phone) => [
+  { first: open, steps: [{ type: 'half a thought' }, { ticket: 't-1' }, { go: 'orchestrator' }, { turn: phone }] },
+  { first: phone, steps: [{ ticket: 't-1' }, { tap: 'bar-Orchestrator' }, { type: 'half a thought' }, { turn: open }, { turn: phone }] },
+  { first: phone, steps: [{ type: 'half a thought' }, { ticket: 't-1' }, { tap: 'bar-Orchestrator' }, { turn: open, link: 't-2' }] },
+]
+const ASKED_FOR = [
+  [['NeedsTab', 'Needs'], ['NeedsTab', 'Needs'], ['NeedsTab', 'Needs,Ticket'], ['NeedsTab', 'Needs'], ['Orchestrator', '']],
+  [['Orchestrator', ''], ['BoardTab', 'Ticket'], ['Orchestrator', ''], ['Orchestrator', ''], ['BoardTab', 'Board'], ['Orchestrator', '']],
+  [['Orchestrator', ''], ['Orchestrator', ''], ['BoardTab', 'Ticket'], ['Orchestrator', ''], ['BoardTab', 'Board,Ticket']],
+]
+/// The same with a question, or a landing, opened in its list on the phone, which would go on beside the list.
+const HELD = ['needs', 'landings'].map(name => ({ first: IPHONE, places: true, questions: true, steps: [
+  { tap: name === 'needs' ? 'bar-NeedsTab' : 'bar-LandingsTab' }, { list: name, to: 325 }, { press: name, under: 100 }, { tap: 'bar-Orchestrator' }, { turn: DUO },
+] }))
 const ANDROID = [
   { first: PHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-BoardTab' }, { tap: 'bar-Orchestrator' }, { turn: PHONE_TURNED }, { turn: PHONE }] },
   { first: PHONE, steps: [{ type: 'half a thought' }, { turn: PHONE_TURNED }, { tap: 'nav-Board' }, { back: true }, { back: true }, { tap: 'nav-Board' }, { turn: PHONE }] },
   { first: TABLET, steps: [{ type: 'half a thought' }, { tap: 'nav-Board' }, { turn: TABLET_TURNED }, { turn: TABLET }] },
   { first: FOLD, steps: [{ type: 'half a thought' }, { tap: 'nav-Board' }, { turn: PHONE }, { turn: FOLD }] },
   { first: PHONE, steps: [{ type: 'half a thought' }, { turn: PHONE_TURNED, link: 't-1' }, { turn: PHONE }] },
+  ...asksFor(FOLD, PHONE),
 ]
 /// Nothing tapped: opened on a phone, and docked then folded before any tab is chosen (ov-2117).
 const UNTOUCHED = { android: [{ first: PHONE, unasked: true, steps: [] }, { first: FOLD, unasked: true, steps: [{ turn: PHONE }] }], ios: [{ first: IPHONE, unasked: true, steps: [] }, { first: DUO, unasked: true, steps: [{ turn: IPHONE }] }] }
@@ -46,6 +64,7 @@ const IOS = [
   { first: DUO, steps: [{ type: 'half a thought' }, { ticket: 't-1' }] },
   { first: IPHONE, steps: [{ type: 'half a thought' }, { turn: IPHONE_TURNED, link: 't-1' }, { turn: IPHONE }] },
   { first: DUO, steps: [{ type: 'half a thought' }, { turn: IPHONE, link: 't-1' }] },
+  ...asksFor(DUO, IPHONE),
 ]
 /// Two tickets with a question each, kept open on two tabs beside the docked orchestrator, and Back from each.
 const [A, B] = ['t-1949', 't-1940']
@@ -161,10 +180,10 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   // On a phone so slow that the time a list is held for passes before the questions are laid out.
   const slowly = { ...BEGUN.android, steps: BEGUN.android.steps.slice(0, 3) }
   // Side by side, each in a browser of its own.
-  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, ...placed] = await Promise.all([
+  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, held, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
-    seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]),
+    seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]), seenOn('ios', HELD),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   for (const [os, runs] of [['android', await seenOn('android', UNTOUCHED.android)], ['ios', await seenOn('ios', UNTOUCHED.ios)]]) {
@@ -191,6 +210,12 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
   for (const [i, os] of ['ios', 'android'].entries()) opens(t, os, placed[i][2])
   for (const [os, all] of [['ios', turnedIos], ['android', turnedAndroid]]) all.forEach((run, i) => turns(t, `${os}, turned ${i}`, run, TURNED[os][i].steps))
   for (const [os, [run]] of [['ios', strayedIos], ['android', strayedAndroid]]) turns(t, `${os}, strayed`, run, STRAYED[os].steps)
+  for (const run of held) {
+    const { died, tab, pane, header } = run.at(-1)
+    t.diagnostic(`iOS, opened in its list, then the orchestrator, then the display: ${JSON.stringify({ died, tab, pane, header })}`)
+    assert.equal(died, null)
+    assert.ok(pane && header.includes('Orchestrator'), 'the display opens on the orchestrator')
+  }
   // Docked, the page beside the orchestrator is the tab last chosen.
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'BoardTab', 'Orchestrator'],
@@ -199,7 +224,9 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     ['NeedsTab', 'NeedsTab', 'BoardTab', 'BoardTab', 'BoardTab'],
     // A ticket's link as the window turns stays on show: the turn doesn't move the app after it.
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'BoardTab'],
+    ...ASKED_FOR.map(run => run.map(([tab]) => tab)),
   ], runs => {
+    assert.deepEqual(runs.slice(5, 8).map(run => run.map(({ tab, page }) => [tab, page])), ASKED_FOR)
     assert.deepEqual(runs[4].map(seen => seen.page), ['', '', 'Ticket', 'Ticket'])
     // Android's Back where the pane is docked: to the first tab, and from that out of the app.
     assert.deepEqual(runs[1].map(seen => seen.left), [0, 0, 0, 0, 0, 1, 1, 1])
@@ -213,7 +240,9 @@ test('the tabs around the orchestrator, turned and tapped, on each system\'s rul
     // The link again, docking and undocking.
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'BoardTab'],
     ['NeedsTab', 'NeedsTab', 'BoardTab'],
+    ...ASKED_FOR.map(run => run.map(([tab]) => tab)),
   ], runs => {
+    assert.deepEqual(runs.slice(6, 9).map(run => run.map(({ tab, page }) => [tab, page])), ASKED_FOR)
     assert.deepEqual([runs[4], runs[5]].map(run => run.at(-1).page), ['Ticket', 'Ticket'])
     // Another tab and back, then docked and undocked: the page has its words and its place.
     for (const at of [4, 6, 7, 8]) assert.deepEqual(runs[1][at].kept, ['to a page', 700], `iOS, after step ${at}`)
@@ -273,7 +302,7 @@ function check(t, os, all, runs, tabs, then) {
       const open = twoColumns(size) && seen.page.endsWith('Ticket')
       assert.equal(seen.died, null, said)
       assert.equal(seen.tab, tabs[i][n], said)
-      assert.equal(seen.typed, n ? 'half a thought' : '', said)
+      assert.equal(seen.typed, n > steps.findIndex(each => each.type && !each.into) ? 'half a thought' : '', said)
       assert.equal(seen.made, 1, said)
       // Docked, Android's bar is ours, at the side. iOS keeps the system's.
       const ours = docked && os === 'android'

@@ -19,7 +19,7 @@ import { BesideList, type Opened } from '../screens/column'
 import { toOrchestrator } from '../screens/header'
 import { useTheme } from '../shared/theme'
 import type { Screens } from './stack'
-import { SHEET } from './tab-names'
+import { openedAt } from './tab-names'
 
 /// Where the two columns are in a tab's page, whose own room starts at `left`. Null where there is one.
 export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number; readonly orchestrator: string } | null>(null)
@@ -27,9 +27,6 @@ export const ColumnsHere = createContext<{ readonly columns: Columns; readonly l
 type ViewProps = ComponentProps<typeof NativeStackView>
 type Built = ViewProps & { render(children: ReactNode): ReactNode }
 type State = ViewProps['state']
-
-/// Where what was opened starts in a tab's stack: over the first page and any sheet of its. -1 with nothing open.
-export const openedAt = (routes: readonly { name: string }[]): number => routes.findIndex(({ name }, i) => i > 0 && name !== SHEET)
 
 const part = (state: State, routes: State['routes']): State => ({ ...state, routes, index: routes.length - 1, preloadedRoutes: [] })
 
