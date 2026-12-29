@@ -45,11 +45,14 @@ before, 15 ms after. reports/ov-1543 has the runs.
 One more, in the same file and in `peer_connection/mod.rs` and `Cargo.toml`
 (ov-2199): each UDP socket asks for a 4 MB receive buffer
 (`bind_udp_socket`, on `socket2`). Upstream takes the OS default, and a burst
-of SCTP DATA on a fast path overflows it. Measured on Linux over loopback, one
-run of `the_next_page_goes_on_with_every_byte_in_place`, a few megabytes each
-way: a median 322 datagrams lost with the default 208 KB, none with 4 MB, and
-the run's median time fell from 3.0 s to 1.9 s. Linux grants no more than
-`net.core.rmem_max`, which is often the default itself; macOS grants 4 MB.
+of SCTP DATA on a fast path overflows it. Measured on Linux over loopback, 50
+runs each of `the_next_page_goes_on_with_every_byte_in_place` (a few megabytes
+each way), with and without it in turn, at a load of about 17 on 12 cores: a
+median 328 datagrams lost a run with the default 208 KB and none with 4 MB; the
+median run took 3.7 s and 1.2 s, the longest 7.3 s and 3.2 s. Linux grants no
+more than `net.core.rmem_max`, which is often the default itself. None of this
+has run on a Mac: what macOS drops by default, and whether it grants 4 MB, are
+not measured.
 `tests/it/a_burst_waits_to_be_read.rs` holds it. Moving to 0.21.4 drops this
 too, unless upstream sizes the buffer by then; we have not checked.
 
