@@ -80,6 +80,8 @@ export interface LandingsKit {
   Loading: ComponentType<{ label: string }>
   /// The symbol over an empty page's words, where the platform has one there.
   EmptyMark?: ComponentType
+  /// A row's own mark, where it is centred on the title's first line and not the `Glyph` itself.
+  RowGlyph?: LandingsKit['Glyph']
   /// A row's button: `retry` is the quiet one beside its line.
   Button: ComponentType<{ label: string; retry?: boolean; hint?: string; busy?: boolean; stop: 0 | -1; onPress(): void }>
   Menu: ComponentType<{ label: string; cancel: string; stop: 0 | -1; entries: RepairEntry[]; onOpenChange(open: boolean): void; onSelect(id: string): void }>
@@ -316,9 +318,9 @@ const LandingRow = memo(function LandingRow({ id, active, chosen, first, last, s
   const when = steps ? <Age since={landing.since} age={shared.age} style={[s.time, quiet]} /> : !!time && say([s.time, quiet], { className: 'g-landing-time' }, time)
   const retry = landing.retry && !beside && <kit.Button retry label={words.retry} hint={words.retryHint} stop={stop} busy={repairing?.sending} onPress={() => void actions.repair(at, null, words.unconfirmed)} />
   const repairs = landing.repairs && !beside
-  const line = (onToggle ? press : still)([s.line, (large || !retry) && !repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, ...(beside ? { 'aria-selected': !!chosen } : { 'aria-expanded': opened }) },
-    [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => onToggle?.(id),
-    <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
+  const Mark = kit.RowGlyph ?? kit.Glyph
+  const cells = [
+    <Mark status={landing.glyph} progress={landing.progress} label={landing.detail} />,
     (WEB || !(narrow || large)) && say([s.id, quiet], { className: 'g-key' }, landing.key),
     // On a phone what is said beside a title is on a line under it. In large text everything is.
     large ? box(s.words, undefined, allOf(s.titleOwn, undefined, title), more, opened && rounds && allOf([s.meta, quiet], undefined, rounds), why, when)
@@ -327,7 +329,12 @@ const LandingRow = memo(function LandingRow({ id, active, chosen, first, last, s
     !large && (WEB || !narrow) && more,
     !large && rounds && (fits.rounds || (opened && !narrow)) && say([s.meta, quiet], { className: 'g-landing-meta g-landing-rounds' }, rounds),
     !large && (WEB || !narrow) && why,
-    !large && when)
+    !large && when,
+  ]
+  // Natively the mark and what is at the row's end are on the title's first line, however many it has (ov-2223).
+  const line = (onToggle ? press : still)([s.line, (large || !retry) && !repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, ...(beside ? { 'aria-selected': !!chosen } : { 'aria-expanded': opened }) },
+    [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => onToggle?.(id),
+    ...(WEB ? cells : [box(s.parts, undefined, ...cells)]))
   const row = box([!!steps && s.gate, opened && s.openedFoot, ((opened && onToggle && !steps) || chosen) && s.opened], {
     className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
   },
@@ -427,7 +434,9 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   quiet: { color: t.textMuted },
   gate: { paddingBottom: space['4'] },
   top: { flexDirection: 'row', alignItems: 'center', paddingRight: space['2'] },
-  line: { flex: 1, minWidth: 0, minHeight: t.list.row, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: space['4'], paddingRight: space['2'], paddingVertical: space['2'] },
+  line: { flex: 1, minWidth: 0, minHeight: t.list.row, flexDirection: 'row', alignItems: 'center', paddingLeft: space['4'], paddingRight: space['2'], paddingVertical: space['2'] },
+  // The mark is at the top, and the words go on the title's first baseline.
+  parts: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: space['3'] },
   // With no button after it, what the line ends with is at the card's own margin. A button's own room does that for its mark.
   lineLast: { marginRight: -space['2'], paddingRight: space['4'] },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },

@@ -1,0 +1,60 @@
+diff --git a/services/native/src/screens/NativeOrchestrator.tsx b/services/native/src/screens/NativeOrchestrator.tsx
+index 58b0bc753..ae5313f05 100644
+--- a/services/native/src/screens/NativeOrchestrator.tsx
++++ b/services/native/src/screens/NativeOrchestrator.tsx
+@@ -150,10 +150,13 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
+     return need && openOnNeeds(need)
+   }).join('\n'), [newestFirst, openOnNeeds]))
+   const shrunk = useMemo(() => new Set(shrunkKeys.split('\n')), [shrunkKeys])
++  // Only the newest question is a card, with one line over it for the rest.
++  const waiting = useMemo(() => newestFirst.filter(line => line.startsWith('need:')), [newestFirst])
++  const drawn = useMemo(() => waiting.length ? [waiting[0], ...(waiting.length > 1 ? [`waiting:${waiting.length - 1}:${waiting[1].slice(5)}`] : []), ...newestFirst.filter(line => !line.startsWith('need:'))] : newestFirst, [newestFirst, waiting])
+   const line = useCallback((index: number) => {
+-    const { first = true, last = true } = inCard(newestFirst, index, shrunk) ?? {}
+-    return <Line line={newestFirst[index]} first={first} last={last} shared={shared} />
+-  }, [newestFirst, shrunk, shared])
++    const { first = true, last = true } = inCard(drawn, index, shrunk) ?? {}
++    return <Line line={drawn[index]} first={first} last={last} shared={shared} />
++  }, [drawn, shrunk, shared])
+   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
+ 
+   return (
+@@ -182,7 +185,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
+         <ViewerHost><KeptList
+           {...threadPad}
+           inverted
+-          lines={newestFirst}
++          lines={drawn}
+           row={line}
+           // Another tab, or a ticket's page, draws the questions another way.
+           steady={docked ? props.openOnNeeds : undefined}
+@@ -219,6 +222,7 @@ const Line = memo(function Line({ line, first, last, shared }: { line: string; f
+   const colon = line.indexOf(':')
+   const prefix = colon > 0 ? line.slice(0, colon) : ''
+   const id = line.slice(colon + 1)
++  if (prefix === 'waiting') return <Waiting line={id} shared={shared} />
+   if (prefix === 'agent') return <AgentLine id={id} first={first} last={last} shared={shared} />
+   if (prefix === 'need') return <Question id={id} first={first} last={last} shared={shared} />
+   if (prefix === 'landing') return <LandingLine id={id} first={first} last={last} shared={shared} />
+@@ -269,6 +273,21 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
+   )
+ }
+ 
++/// How many questions wait, which opens Needs you at the newest.
++function Waiting({ line, shared }: { line: string; shared: Shared }): ReactNode {
++  const [count, id] = [Number(line.slice(0, line.indexOf(':'))), line.slice(line.indexOf(':') + 1)]
++  const need = useSelector(useMemo(() => needOf(id), [id]))
++  if (!need) return null
++  const { styles } = shared
++  return (
++    <LineRow first last onPress={() => shared.onOpenNeeds(need)} styles={styles} theme={shared.theme}>
++      <LineGlyph status="ask" />
++      {/* Before this lands the words move to the core's thread words. */}
++      <LineWords words={count === 1 ? '1 more question waits' : `${count} more questions wait`} lines={1} end={shared.words.openOnNeeds} styles={styles} />
++    </LineRow>
++  )
++}
++
+ /// One live line per started agent: its glyph fills and its words change in place.
+ interface CardLine { id: string; first: boolean; last: boolean; shared: Shared }
+ function AgentLine({ id, first, last, shared }: CardLine): ReactNode {

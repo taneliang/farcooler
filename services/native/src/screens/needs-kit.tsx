@@ -66,6 +66,7 @@ const ABOVE = space['2']
 const styles = StyleSheet.create({
   list: { paddingTop: ABOVE, paddingBottom: space['6'] },
   glyph: { width: MARK - 2 * DOT_IN, height: 10, marginHorizontal: DOT_IN, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
-  line: { width: LINE_MARK, alignItems: 'center', justifyContent: 'center' },
+  // At the top of its row, even where the row's words go on one baseline.
+  line: { width: LINE_MARK, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'] },
 })

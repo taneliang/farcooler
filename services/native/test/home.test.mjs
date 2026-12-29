@@ -16,7 +16,7 @@ import { load } from './load.mjs'
 
 const app = resolve(import.meta.dirname, '..')
 const read = file => readFileSync(join(app, file), 'utf8')
-const { atWork, homeLines, WAY_ICONS } = load('src/screens/Home.tsx', {
+const { agentWords, atWork, homeLines, WAY_ICONS } = load('src/screens/Home.tsx', {
   '@farcooler/glacier-core/select/agents': agents, '../shared/icons': { SCREEN_ICONS }, '../shared/theme': { space: {} }, 'react-native': { StyleSheet: { create: styles => styles } },
 })
 const WAYS = ['Plan', 'Runner', 'Account', 'Device']
@@ -99,4 +99,12 @@ test('both systems play their own haptic for each, and the app asks for no permi
   // One place each: the store's answers, and a page's approval.
   assert.match(read('src/wiring/connection.ts'), /FcDevice\.feel\?\./)
   assert.match(read('src/wiring/pages.ts'), /FcDevice\.feel\?\./)
+})
+
+test('an agent\'s row says which ticket, and one on none says its own name', () => {
+  assert.deepEqual(agentWords('Claude · Opus', 'Keep the tab', 'Building'), { title: 'Keep the tab', sub: 'Claude · Opus · Building' })
+  assert.deepEqual(agentWords('Claude · Opus', 'Keep the tab', undefined), { title: 'Keep the tab', sub: 'Claude · Opus' })
+  assert.deepEqual(agentWords('Claude · Opus', undefined, 'Building'), { title: 'Claude · Opus', sub: 'Building' })
+  // A terminal named for its ticket isn't said twice.
+  assert.deepEqual(agentWords('Keep the tab', 'Keep the tab', 'Building'), { title: 'Keep the tab', sub: 'Building' })
 })

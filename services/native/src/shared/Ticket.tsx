@@ -629,11 +629,11 @@ const inGroup = (line: string | undefined) => (state: State): boolean =>
   line !== undefined && (line.startsWith('note:') || (!line.startsWith('need:') && rowOf(line)(state)?.kind === 'tool'))
 
 interface Part { style: (object | false)[]; under: object | null }
-const useNativePart = (before: string | undefined, after: string | undefined, s: Styles): Part | null => {
+const useNativePart = (before: string | undefined, after: string | undefined, s: Styles, mark = MARK): Part | null => {
   const t = useTheme()
   const first = !useSelector(useMemo(() => inGroup(before), [before]))
   const last = !useSelector(useMemo(() => inGroup(after), [after]))
-  return { style: [partOf(t, first, last), first && s.clearTop, last && s.clearFoot], under: lineUnder(t, last, MARK) }
+  return { style: [partOf(t, first, last), first && s.clearTop, last && s.clearFoot], under: lineUnder(t, last, mark) }
 }
 /// A row's part of its group's card, in the app.
 const usePart: typeof useNativePart = WEB ? () => null : useNativePart
@@ -676,12 +676,13 @@ const Note = memo(function Note(props: { id: string; before?: string; after?: st
   const { kit, s } = props
   const note = useSelector(useMemo(() => noteOf(props.id), [props.id]))
   const large = useLarge()
-  const part = usePart(props.before, props.after, s)
+  // A quiet note has no mark, so its words, and the line under it, start at the card's own side. The web keeps its column.
+  const part = usePart(props.before, props.after, s, note?.quiet ? 0 : MARK)
   if (!note) return null
   const age = <Age key="age" at={note.at} age={props.age} s={s} />
   return box(part?.style, { className: 'g-act-line', 'data-kind': 'note', 'data-quiet': note.quiet || undefined, 'data-active': props.active },
     box(s.act, { className: 'g-act' },
-      note.quiet ? box(s.noMark) : note.done ? <kit.Glyph key="mark" status="done" /> : <kit.Icon key="mark" of="message-square" like={s.mark} />,
+      note.quiet ? WEB && box(s.noMark) : note.done ? <kit.Glyph key="mark" status="done" /> : <kit.Icon key="mark" of="message-square" like={s.mark} />,
       box(s.fill, { className: 'g-act-note' },
         text('p', note.quiet ? s.muted : s.text, undefined, note.text),
         note.by && say(s.time, { className: 'g-act-by' }, note.by),
@@ -734,8 +735,8 @@ const make = (t: Theme) => {
     actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space['2'], width: '100%', maxWidth: 480 },
     notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'] },
     doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingVertical: space['2'] },
-    // Level with the words over a group.
-    said: { paddingHorizontal: t.edge + space['4'], paddingVertical: space['2'], gap: space['1'] },
+    // On the cards' edge, as the orchestrator's thread is (ov-2223).
+    said: { paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['1'] },
     turnLine: { alignItems: 'flex-end', paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['0'] },
     turn: { maxWidth: '88%', borderRadius: t.radius.bubble, paddingHorizontal: space['3'], paddingVertical: space['2'], backgroundColor: t.bgCard },
     // Calls and notes, one after another, are a group's rows: clear of what is said before and after them.

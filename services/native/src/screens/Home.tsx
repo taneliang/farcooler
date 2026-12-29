@@ -3,6 +3,8 @@
 /// you's, which has the count on its tab.
 ///
 /// - An agent opens the ticket it is on. One on no ticket opens nothing.
+/// - An agent's row is its ticket's title, with the agent and what it is doing
+///   under it. On no ticket it is the agent's own name (ov-2223).
 /// - A list nobody has read yet says so, and with no connection it isn't here:
 ///   the line over the screen says why (Connection.tsx).
 
@@ -51,6 +53,8 @@ export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode
   // An agent's line changes as its question is answered.
   useTopic({ kind: 'needs' })
   useTopic({ kind: 'agents', workspace })
+  // Its tickets' titles.
+  useTopic({ kind: 'board', workspace })
   // A cursor comes with the first read, and stays through a loss.
   const readAgents = useSelector(state => typeof state.topics[`agents:${workspace}`]?.cursor === 'string')
   const agents = useSelector(useMemo(() => atWork(workspace), [workspace]), sameItems)
@@ -78,14 +82,22 @@ export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode
   )
 }
 
+/// What an agent's row says: its ticket's title, and under it who is on it and what they are doing. With no ticket,
+/// or none whose title is read, it is the agent's name.
+export function agentWords(name: string, ticket: string | undefined, doing: string | undefined): { title: string; sub?: string } {
+  return ticket && ticket !== name ? { title: ticket, sub: [name, doing].filter(Boolean).join(' · ') } : { title: name, sub: doing }
+}
+
 function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; onTicket(ticket: string, agent: string): void }): ReactNode {
   const agent = useSelector(useMemo(() => agentOf(id), [id]))
   const glyph = useSelector(useMemo(() => glyphOf(id), [id]))
+  const on = agent?.ticket
+  const title = useSelector(useCallback((state: State) => on ? state.server.ticket.byId.get(on)?.title : undefined, [on]))
   if (!agent) return null
   const { ticket, terminal } = agent
   // Once its question is answered, it does what it did before it asked.
   const doing = glyph !== agent.glyph && agent.calmDoing ? agent.calmDoing : agent.doing
-  return <Row id={`home-agent-${terminal}`} glyph={{ status: glyph ?? agent.glyph, progress: agent.progress }} title={agent.label} sub={doing ?? agent.detail} opens={!!ticket} {...row}
+  return <Row id={`home-agent-${terminal}`} glyph={{ status: glyph ?? agent.glyph, progress: agent.progress }} {...agentWords(agent.label, title, doing ?? agent.detail)} opens={!!ticket} {...row}
     onPress={ticket ? () => onTicket(ticket, terminal) : undefined} />
 }
 

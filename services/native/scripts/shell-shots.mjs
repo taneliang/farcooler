@@ -119,8 +119,8 @@ const columns = async (list, width) => {
     const starts = names.filter(n => /ov-\d/.test(n.getAttribute('aria-label') ?? ''))
     const shas = [...node.querySelectorAll('*')].filter(n => !n.children.length && /^[0-9a-f]{7,}$/.test(n.textContent))
     return {
-      // The glyph, the id where it shows, and the title.
-      lines: starts.map(n => [...n.children].slice(0, 3).map(left)),
+      // The glyph, the id where it shows, and the title, in the box that puts them on the title's first line (ov-2223).
+      lines: starts.map(n => [...n.firstElementChild.children].slice(0, 3).map(left)),
       menus: names.filter(n => n.getAttribute('aria-label') === 'More actions').map(left),
       under: [...shas.map(left), ...names.filter(n => n.textContent === 'Open changes').map(left)],
     }

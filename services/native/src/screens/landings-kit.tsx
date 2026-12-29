@@ -21,7 +21,7 @@ import { KeptList, type KeptListHandle } from './kept-list'
 import { KitButton } from './kit-button'
 import { inView, offsetFor, type Place } from './list-window'
 import { Menu as SystemMenu } from './menu'
-import { EmptyMark, Glyph, Loading } from './needs-kit'
+import { EmptyMark, Glyph, LineGlyph, Loading } from './needs-kit'
 import { Sheet } from './sheet'
 
 /// How many times a jump is tried: each try draws the rows around where it landed, and one not drawn before is found there.
@@ -106,7 +106,7 @@ function Question({ title, landing, field, value, onChange, keep, text, ...ask }
 }
 
 export const landingsKit: LandingsKit = {
-  List, Glyph, Button, Menu, Question,
+  List, Glyph, RowGlyph: LineGlyph, Button, Menu, Question,
   EmptyMark: () => <EmptyMark of={SCREEN_ICONS.landings} />,
   // Over the list, as the empty note is.
   Loading: ({ label }) => <View style={[fixed.over, fixed.front]}><Loading label={label} /></View>,

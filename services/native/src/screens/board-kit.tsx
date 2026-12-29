@@ -18,7 +18,7 @@ import { space, useTheme } from '../shared/theme'
 import { useCovered } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { FIRST_ROWS, viewsFor } from './list-window'
-import { EmptyMark, Glyph, Loading } from './needs-kit'
+import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { Segments } from './segments'
 import { StickyHead } from './sticky'
 
@@ -83,7 +83,7 @@ function List(props: BoardListProps): ReactNode {
 const Tabs = (props: ComponentProps<BoardKit['Tabs']>): ReactNode => <Segments {...props} id="tab" />
 
 export const boardKit: BoardKit = {
-  List, Tabs, Glyph,
+  List, Tabs, Glyph: LineGlyph,
   EmptyMark: () => <EmptyMark of={SCREEN_ICONS.board} />,
   headScrolls: Platform.OS === 'ios',
   // Over the list, as the empty note is. The tabs under it can still be pressed.

@@ -265,10 +265,11 @@ const BoardRow = memo(function BoardRow(props: {
   return (
     <Pressable onPress={open} android_ripple={s.ripple} accessibilityRole="button" accessibilityHint={ticket.detail} accessibilityState={props.chosen ? CHOSEN : undefined}
       style={({ pressed }: { pressed: boolean }) => [s.line, ticket.pending && s.pending, props.chosen && s.chosen, pressed && s.pressed]}>
-      {glyph}
-      {!props.narrow && say(s.id, undefined, ticket.key)}
-      {props.large ? box(s.words, undefined, title, age) : title}
-      {!props.large && age}
+      {/* The mark and the age are on the title's first line, however many it has (ov-2223). */}
+      {box(s.parts, undefined, glyph,
+        !props.narrow && say(s.id, undefined, ticket.key),
+        props.large ? box(s.words, undefined, title, age) : title,
+        !props.large && age)}
     </Pressable>
   )
 })
@@ -293,7 +294,9 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   // Opaque: the rows pass under the head at the top.
   head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingBottom: space['2'], backgroundColor: t.bgPanel },
   // In its part of the group's card.
-  line: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
+  line: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space['4'] },
+  // The mark is at the top, and the words go on the title's first baseline.
+  parts: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: space['3'] },
   pending: { opacity: 0.6 },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   chosen: { backgroundColor: t.bgSelected },
