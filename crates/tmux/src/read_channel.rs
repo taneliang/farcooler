@@ -20,7 +20,11 @@
 //! socket file is removed under a live server, the next open starts another
 //! server at that path, and every spawned command reaches that one. So the
 //! client remembers which file it came through, and is dropped once the path
-//! holds another or none (ov-2221). That costs a stat a read.
+//! holds another (ov-2221). That costs a stat a read.
+//!
+//! A path that holds no file keeps the client: the old server is still the only
+//! one and its panes are alive, while a spawned `list-panes` would find nothing
+//! and call the runner empty. A server that really exits ends its client.
 //!
 //! Off until `enable_read_channel`: only a process that stays up wants a client.
 
@@ -71,10 +75,10 @@ fn file_id(path: &Path) -> Option<FileId> {
 }
 
 impl Client {
-    /// Whether the path still holds the socket this client came through.
+    /// Whether no other socket has taken the path this client came through.
     fn at_its_socket(&self) -> bool {
         let (path, file) = &self.socket;
-        file_id(path) == *file
+        file_id(path).is_none_or(|now| Some(now) == *file)
     }
 
     async fn line(&mut self) -> Option<String> {
@@ -171,10 +175,18 @@ impl TmuxServer {
         let stdin = child.stdin.take()?;
         let stdout = BufReader::new(child.stdout.take()?);
         let mut client = Client { _child: child, stdin, stdout, socket: Default::default() };
-        let path = tokio::time::timeout(deadline, client.ask("display-message -p '#{socket_path}'")).await.ok()??;
-        let path = PathBuf::from(path.trim_end_matches('\n'));
-        let file = Some(file_id(&path)?);
-        client.socket = (path, file);
+        let about = tokio::time::timeout(deadline, client.ask("display-message -p '#{pid} #{socket_path}'")).await.ok()??;
+        let (pid, path) = about.trim_end_matches('\n').split_once(' ')?;
+        let path = PathBuf::from(path);
+        // The socket may have been replaced since the client connected, and the
+        // file there now would be another server's. It is this client's only if
+        // a new connection through it reaches the same process.
+        let file = file_id(&path)?;
+        let there = self.run(&["display-message", "-p", "#{pid}"]).await.ok()?;
+        if there.stdout.trim_end() != pid || file_id(&path) != Some(file) {
+            return None;
+        }
+        client.socket = (path, Some(file));
         Some(client)
     }
 }

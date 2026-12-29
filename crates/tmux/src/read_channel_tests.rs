@@ -96,8 +96,7 @@ async fn a_server_that_lost_its_socket_is_not_read_for_the_one_that_replaced_it(
     let tmux = &server.0;
     open(tmux, &dir, Uuid::now_v7()).await;
     assert_eq!(tmux.list_tagged_panes().await.unwrap().len(), 1);
-    let path = tmux.run(&["display-message", "-p", "#{socket_path}"]).await.unwrap().stdout;
-    let path = std::path::PathBuf::from(path.trim_end());
+    let path = socket_of(tmux).await;
     let aside = path.with_extension("aside");
     std::fs::rename(&path, &aside).unwrap();
 
@@ -110,6 +109,62 @@ async fn a_server_that_lost_its_socket_is_not_read_for_the_one_that_replaced_it(
     assert!(killed.unwrap().success(), "the first server was left running");
     assert_eq!(read.unwrap().iter().map(|p| p.terminal_id).collect::<Vec<_>>(), [terminal]);
     assert_eq!(spawned(tmux, "attach-session"), 2, "the new server is read over a client");
+}
+
+async fn socket_of(tmux: &TmuxServer) -> std::path::PathBuf {
+    let path = tmux.run(&["display-message", "-p", "#{socket_path}"]).await.unwrap().stdout;
+    std::path::PathBuf::from(path.trim_end())
+}
+
+#[tokio::test]
+async fn a_live_server_whose_socket_was_only_removed_still_reads_its_panes() {
+    let (server, dir) = private("channel-removed");
+    let tmux = &server.0;
+    let terminal = Uuid::now_v7();
+    open(tmux, &dir, terminal).await;
+    assert_eq!(tmux.list_tagged_panes().await.unwrap().len(), 1);
+    let path = socket_of(tmux).await;
+    let aside = path.with_extension("aside");
+    let listed = spawned(tmux, "list-panes");
+    // Moved rather than unlinked, so the server can be reached to be reaped.
+    std::fs::rename(&path, &aside).unwrap();
+
+    let read = tmux.list_tagged_panes().await;
+    std::fs::rename(&aside, &path).unwrap();
+    assert_eq!(read.unwrap().iter().map(|p| p.terminal_id).collect::<Vec<_>>(), [terminal]);
+    assert_eq!(spawned(tmux, "list-panes"), listed, "the live server was not read over its client");
+}
+
+/// The socket is replaced after the client connected and before it is known
+/// which file it came through. The wrapper does that as the path is checked.
+#[tokio::test]
+async fn a_client_is_not_kept_when_its_socket_is_replaced_while_it_attaches() {
+    let (server, dir) = private("channel-raced");
+    let plain = &server.0;
+    let flag = dir.join("replace");
+    let wrapper = dir.join("tmux.sh");
+    let path = dir.join("socket-path");
+    let script = format!(
+        "case \"$*\" in *'#{{pid}}'*) if [ -e '{flag}' ]; then rm '{flag}'; p=$(cat '{path}'); \
+         mv \"$p\" \"$p.aside\"; tmux \"$1\" \"$2\" \"$3\" \"$4\" new-session -d -s farcooler 'sleep 600'; fi;; esac\n\
+         exec tmux \"$@\"\n",
+        flag = flag.display(),
+        path = path.display(),
+    );
+    std::fs::write(&wrapper, script).unwrap();
+    let tmux = plain.clone().with_program(wrapper).patient();
+    open(&tmux, &dir, Uuid::now_v7()).await;
+    let socket = socket_of(&tmux).await;
+    std::fs::write(&path, socket.to_str().unwrap()).unwrap();
+    std::fs::write(&flag, "").unwrap();
+
+    let read = tmux.list_tagged_panes().await;
+    let aside = std::path::PathBuf::from(format!("{}.aside", socket.display()));
+    let killed = std::process::Command::new("tmux").arg("-S").arg(&aside).arg("kill-server").status();
+    let _ = std::fs::remove_file(&aside);
+    assert!(killed.is_ok_and(|s| s.success()), "the socket was not replaced");
+    let read = read.unwrap();
+    assert!(read.is_empty(), "read the server that lost the path: {read:?}");
 }
 
 #[tokio::test]
