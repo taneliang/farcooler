@@ -103,6 +103,7 @@ struct Node: XCUIElementSnapshot {
   public var value: Any? { id == "pane-box" ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
+  public var frame: CGRect { id == "rows-said" ? pane.rowsSaid : pane.screen }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
 }
 @MainActor public struct XCUIElementQuery {
@@ -119,8 +120,6 @@ struct Node: XCUIElementSnapshot {
   public func launch() { pane.launch(launchArguments.last ?? "") }
   public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
   public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
-  public func swipeUp(velocity: XCUIGestureVelocity) { pane.swipes += 1 }
-  public var frame: CGRect { pane.screen }
   public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: .zero) }
 }
 

@@ -3,6 +3,7 @@
 // pane's width. Row heights and the space round the list are estimates. FC_PANE
 // says what the pane does wrong when it is turned, or left for another tab and
 // come back to, and what is wrong with the 600 rows (ov-2088).
+// They take a swipe only in their own column (ov-2222).
 
 import Foundation
 
@@ -37,6 +38,8 @@ public enum Fault: String {
   case many
   /// One ticket's change draws every row.
   case redraws
+  /// The rows take no swipe.
+  case still
 }
 
 @MainActor public final class Pane {
@@ -73,8 +76,10 @@ public enum Fault: String {
   var back = false
   var swipes = 0
   var asked = 0
+  /// What the app was launched on.
+  var opened = ""
 
-  func launch(_ screen: String) { typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0 }
+  func launch(_ screen: String) { opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0 }
 
   func choose(_ next: Int) {
     if tab != 0, next == 0 {
@@ -102,6 +107,13 @@ public enum Fault: String {
     }
     return CGRect(x: 0, y: 0, width: wide ? long : short, height: wide ? short : long)
   }
+  /// Where the 600 rows are: the whole of a phone's screen, and past the rail and Home's list the second column.
+  var rowsColumn: CGRect {
+    let left: CGFloat = size == "phone" ? 0 : 392
+    return CGRect(x: left, y: 80, width: screen.width - left, height: screen.height - 120)
+  }
+  /// The line under the rows.
+  var rowsSaid: CGRect { CGRect(x: rowsColumn.minX, y: rowsColumn.maxY, width: rowsColumn.width, height: 40) }
   /// The list on the screen. Docked at glacier-core's widths (select/layout.ts); a phone's is the whole screen's.
   var box: CGRect {
     let width: CGFloat = switch (size, wide) {
@@ -141,6 +153,10 @@ public enum Fault: String {
   func scroll(to wanted: CGFloat) { offset = min(max(0, wanted), max(0, laidOut().height - box.height)) }
 
   func drag(from: CGPoint, to: CGPoint) {
+    if opened.hasPrefix("rows-") {
+      if fault != .still, rowsColumn.contains(from), to.y < from.y { swipes += 1 }
+      return
+    }
     guard box.contains(from) else { return }
     let by = to.y - from.y
     scroll(to: offset + (by > 0 ? max(0, by - 10) : min(0, by + 10))) // a pull's first 10 pt only start it

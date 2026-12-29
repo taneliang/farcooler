@@ -29,10 +29,12 @@ const thread = orchestratorThread().map(row => row.kind === 'turn' ? [row.text]
 /// The open questions, the newest last: a card each, and the one line each has beside Needs you.
 const items = needsList(0).items.toReversed()
 const who = item => item.terminal ? `${item.terminal.label} agent asks` : `${item.task.key} needs your decision`
+/// As the app words a question (src/shared/coded.tsx, ov-2217): a command without its backticks.
+const worded = text => text.replace(/`([^`\n]+)`/g, '$1')
 const said = {
   thread,
-  cards: items.map(item => [who(item), ...item.question.split('\n\n'), ...item.detail ? [item.detail] : [], item.actions.map(action => action.title).join(' ')]),
-  lines: items.map(item => [`${who(item)}: ${item.question.split('\n\n')[0]}`]),
+  cards: items.map(item => [who(item), ...item.question.split('\n\n').map(worded), ...item.detail ? [worded(item.detail)] : [], item.actions.map(action => action.title).join(' ')]),
+  lines: items.map(item => [`${who(item)}: ${worded(item.question.split('\n\n')[0])}`]),
 }
 
 test('the UI test knows every row of the stand-in\'s thread by its words', () => {
@@ -85,6 +87,16 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       const kept = readdirSync(join(scratch, fault)).filter(file => file.startsWith('failed-')).sort()
       assert.deepEqual(kept, failing.flatMap(name => [`failed-${name}.png`, `failed-${name}.txt`]).sort(), `${fault}: ${stdout}`)
       for (const name of failing) assert.match(stdout, new RegExp(`^kept .*/failed-${name}\\.png and \\.txt$`, 'm'))
+    }
+    // The rows are swiped in their own column (ov-2222): on an iPad mini the middle of the screen is left of it. A list
+    // that takes no swipe fails at each size. Only the rows are judged: `parts` is run on a phone, and on a Duo the
+    // tabs' tests find it can't be turned upright.
+    for (const size of ['duo', 'ipad-mini']) {
+      for (const [fault, words] of [['none', /testRowsStayFew\]' passed/], ['still', /error: .*rows-list scrolled only to ticket 20/]]) {
+        const out = join(scratch, `${size}-${fault}`)
+        const ran = spawnSync(script, ['parts', size, tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
+        assert.match(readFileSync(join(out, 'parts.log'), 'utf8'), words, `${size}, ${fault}: ${ran.stdout}${ran.stderr}`)
+      }
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

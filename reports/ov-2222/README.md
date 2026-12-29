@@ -1,7 +1,9 @@
 # ov-2222: a tablet's walk swiped the wrong column
 
 **Nothing here has run on an emulator, a Simulator or a device.** This host has no
-Android emulator or Swift compiler. native.yml's next run is the proof.
+Android emulator or Xcode. native.yml's next run is the proof. The Swift UI test
+was compiled and run on our stand-ins for XCTest, with Swift 6.4.4 from swift.org
+(signature checked); that says nothing of what Xcode or iOS do with it.
 
 ## Which it was
 
@@ -28,6 +30,20 @@ own screen. Whether a finger scrolls the list there is for the tablet step to sh
   swipe the middle of the screen. That was the wrong column on iPhone Duo too.
 - The stand-in phone runs the walk at phone, tablet and iPhone Duo sizes, and a
   swipe outside the list's box moves nothing.
+
+## The Swift stand-in
+
+The first try at this left `test/frame-check` behind, so the UI test no longer
+compiled there. It now gives an element a frame, the line under the rows spans
+their column, and a drag scrolls the rows only from inside it. The rows are run
+at iPhone Duo's and iPad mini's sizes too, and once with a list that takes no
+swipe. Only the rows are judged at those sizes: `parts` is for a phone, and on a
+Duo the tabs' tests find it can't be turned upright.
+
+Compiling it showed a second break, from ov-2217: `Reading.swift` looks for the
+newest question without its backticks, and the stand-in's thread still had them,
+so the turning test failed. It passes on the commit before ov-2217. The stand-in
+now words a question as the app does. `test/ios-frame.test.mjs`: 10 of 10 pass.
 
 ## `gh run download`
 
