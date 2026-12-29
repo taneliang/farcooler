@@ -282,7 +282,8 @@ class RetryTest(unittest.TestCase):
             if path == f"actions/runs/{run['id']}":
                 return json.dumps(current).encode()
             if path.startswith(("actions/workflows/native.yml/runs?branch=main&",
-                                "actions/workflows/testflight.yml/runs?branch=main&event=workflow_dispatch&")):
+                                "actions/workflows/testflight.yml/runs?branch=main&event=workflow_dispatch&",
+                                "actions/workflows/nightly.yml/runs?branch=main&")):
                 return json.dumps({"workflow_runs": [*newer, current]}).encode()
             if path.startswith("check-runs/"):
                 return json.dumps([[{"message": annotation}]]).encode()
@@ -310,6 +311,9 @@ class RetryTest(unittest.TestCase):
 
     def test_workflow_lists_match_the_script(self):
         text = pathlib.Path(".github/workflows/ci-runner-retry.yml").read_text()
+        self.assertIn(retry.NIGHTLY, retry.WORKFLOWS)
+        self.assertIn(f"\nname: {retry.NIGHTLY}\n", pathlib.Path(".github/workflows/nightly.yml").read_text())
+        self.assertIn("startsWith(github.event.workflow_run.path, '.github/workflows/nightly.yml')", text)
         self.assertIn(f"workflows: [{', '.join(retry.WORKFLOWS)}]\n", text)
         testflight = pathlib.Path(".github/workflows/testflight.yml").read_text()
         self.assertIn(f"\nname: {retry.TESTFLIGHT}\n", testflight)
@@ -417,6 +421,51 @@ class RetryTest(unittest.TestCase):
             with self.subTest(change=change):
                 self.testflight()
                 self.assertEqual(len(self.run_main([dict(newer, **change)])), 1)
+
+    def nightly(self, attempt=1, **run):
+        """A scheduled night whose Mac job never got a machine."""
+        self.event["workflow_run"].update(
+            dict(id=52000000000, name="Nightly", path=".github/workflows/nightly.yml", event="schedule",
+                 created_at=CREATED, run_number=7, head_sha="a" * 40, run_attempt=attempt,
+                 conclusion="cancelled"), **run)
+        jobs = [dict(id=1, name="Daemon production timing", conclusion="success", steps=[{"name": "Set up job"}],
+                     runner_name="runner", completed_at="2026-12-23T18:30:00Z"),
+                dict(id=3, name="Full Rust (macOS)", conclusion="cancelled", steps=[], runner_name="",
+                     completed_at="2026-12-23T19:36:00Z")]
+        self.attempts = {n: jobs for n in range(1, attempt + 1)}
+
+    def test_nightly_job_no_mac_took_is_rerun_for_12_hours(self):
+        for attempt, hours, event in ((1, 0.3, "schedule"), (1, 0.3, "workflow_dispatch"), (45, 11.99, "schedule")):
+            self.nightly(attempt, event=event)
+            self.assertEqual(self.run_main(hours=hours), ["actions/jobs/3/rerun"])
+            self.assertEqual(self.told, [])
+        self.nightly(46)
+        self.assertEqual(self.run_main(hours=12), [])
+        [issue] = self.told
+        self.assertIn("Nightly: no Mac took run 52000000000", issue["title"])
+        self.assertIn("run Nightly from Actions", issue["body"])
+        self.assertNotIn("upload", issue["body"])
+
+    def test_nightly_tests_that_ran_and_failed_are_not_rerun(self):
+        failed = dict(id=4, name="Full Rust (macOS)", conclusion="failure", steps=[{"name": "test"}],
+                      runner_name="runner", completed_at="2026-12-23T19:36:00Z")
+        for attempt in (1, 2):
+            self.nightly(attempt, conclusion="failure")
+            self.attempts[attempt] = [failed]
+            self.assertEqual(self.run_main(), [])
+        # Beside a job no Mac took, only that one is rerun.
+        self.nightly(conclusion="failure")
+        self.attempts[1] = [*self.attempts[1], dict(failed, name="Daemon production timing")]
+        self.assertEqual(self.run_main(), ["actions/jobs/3/rerun"])
+
+    def test_nightly_is_not_rerun_off_main_or_beside_a_newer_night(self):
+        for change in (dict(head_branch="other"), dict(event="push")):
+            self.nightly(**{"head_branch": "main", **change})
+            self.assertEqual(self.run_main(), [])
+        self.nightly(head_branch="main", event="schedule")
+        newer = dict(self.event["workflow_run"], id=2, run_number=8)
+        self.assertEqual(self.run_main([newer]), [])
+        self.assertEqual(len(self.run_main([dict(newer, run_number=6)])), 1)
 
     def test_native_real_failure_is_not_rerun(self):
         failed = dict(id=1, name="Android emulator walk", conclusion="failure",

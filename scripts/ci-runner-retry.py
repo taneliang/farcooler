@@ -15,6 +15,9 @@ commit and inputs, with `github.actor` unchanged, which testflight.yml asks for.
 It goes on for 12 hours rather than MAX_ATTEMPTS, and when it ends without a Mac
 an issue says so (ov-2163), as nightly-report.py does for a red night: a GitHub
 runner has no way to reach the manager's own computer.
+
+Nightly (ov-2203) gets that longer retry too, for runs of main, scheduled or
+started by hand, and no rerun of a red job. A later Nightly run replaces it.
 """
 import datetime
 import html
@@ -31,16 +34,20 @@ TESTFLIGHT = "TestFlight"
 TESTFLIGHT_PATH = ".github/workflows/testflight.yml"
 # testflight.yml's run-name for an upload, where `check` is the other action.
 UPLOAD = f"{TESTFLIGHT} upload"
+NIGHTLY = "Nightly"
 # ci-runner-retry.yml's `workflows`: CI, the Mac lane beside it (ov-1723), and
-# the native app's builds (ov-2059) and the owner's uploads of it (ov-2084).
-WORKFLOWS = ("CI", "macOS", NATIVE, TESTFLIGHT)
+# the native app's builds (ov-2059) and the owner's uploads of it (ov-2084), and
+# the nightly checks (ov-2203).
+WORKFLOWS = ("CI", "macOS", NATIVE, TESTFLIGHT, NIGHTLY)
 # A red run of these is a verdict: only a job that got no machine is rerun.
-ACQUISITION_ONLY = (NATIVE, TESTFLIGHT)
+ACQUISITION_ONLY = (NATIVE, TESTFLIGHT, NIGHTLY)
+# Retried for hours, not MAX_ATTEMPTS, with an issue when that ends without a Mac.
+LONG_RETRY = (TESTFLIGHT, NIGHTLY)
 # Count the original attempt and any manual attempts against this ceiling.
 MAX_ATTEMPTS = 8
-# A TestFlight run nobody's Mac takes is retried for this long after it was first
+# A LONG_RETRY run nobody's Mac takes is retried for this long after it was first
 # started. Each attempt waits about 15 minutes, so 12 hours is about 45 of them.
-TESTFLIGHT_HOURS = 12
+RETRY_HOURS = 12
 # GitHub reruns a run 50 times at most, so attempt 51 is the last.
 GITHUB_LAST_ATTEMPT = 51
 SUBMISSION_TRIES = 3
@@ -69,30 +76,36 @@ def retried_run(run):
         # GitHub logins ignore case.
         return (run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
                 and ((run.get("actor") or {}).get("login") or "").lower() == owner.lower())
+    if workflow_of(run) == NIGHTLY:
+        return run["event"] in ("schedule", "workflow_dispatch") and run["head_branch"] == "main"
     return run["event"] == "push" and retried_branch(run["head_branch"])
 
 
 def over(run, now):
-    """Why this TestFlight run gets no more retries, in words, or None."""
+    """Why this LONG_RETRY run gets no more retries, in words, or None."""
     started = datetime.datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")).timestamp()
-    if now - started >= TESTFLIGHT_HOURS * 3600:
-        return f"It was retried for {TESTFLIGHT_HOURS} hours."
+    if now - started >= RETRY_HOURS * 3600:
+        return f"It was retried for {RETRY_HOURS} hours."
     if run["run_attempt"] >= GITHUB_LAST_ATTEMPT:
         return f"GitHub allows no more than {GITHUB_LAST_ATTEMPT - 1} reruns of a run."
     return None
 
 
 def tell(run, why, get, create):
-    """Open one issue saying no Mac took this TestFlight run and nothing will retry it."""
-    title = f"{TESTFLIGHT}: no Mac took run {run['id']}, and its retries have ended"
+    """Open one issue saying no Mac took this LONG_RETRY run and nothing will retry it."""
+    workflow = workflow_of(run)
+    title = f"{workflow}: no Mac took run {run['id']}, and its retries have ended"
     # The recovery controller, or a rerun by hand, can come here again.
     if any(issue["title"] == title for issue in get("issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")):
         print("An open issue already says so")
         return
     url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run['id']}"
     create(title, f"{url} still has a job no Mac took, after {run['run_attempt']} attempts. {why}\n\n"
-                  "Nothing retries it now, and this run uploaded no build. To try again, start a new upload, which gets "
-                  f"{TESTFLIGHT_HOURS} hours of its own. Then close this issue.")
+                  + (f"Nothing retries it now, and this run uploaded no build. To try again, start a new upload, which gets "
+                     f"{RETRY_HOURS} hours of its own." if workflow == TESTFLIGHT else
+                     f"Nothing retries it now, so that job checked nothing. To try again, run {workflow} from Actions on main, "
+                     f"which gets {RETRY_HOURS} hours of its own.")
+                  + " Then close this issue.")
     print(f"::error::{title}")
 
 
@@ -107,7 +120,8 @@ def replaced(run, get):
     """Whether a newer run has taken this one's place.
 
     For Native, a later main commit has its own run. For TestFlight, the owner
-    has started another upload. For the others, a candidate branch has moved
+    has started another upload. For Nightly, a later night or a run by hand has
+    started. For the others, a candidate branch has moved
     off this run's commit, or is gone.
 
     Its runs share one concurrency group that cancels (ci.yml), so rerunning a
@@ -122,6 +136,9 @@ def replaced(run, get):
         runs = get("actions/workflows/testflight.yml/runs?branch=main&event=workflow_dispatch&per_page=100")["workflow_runs"]
         return any(other["run_number"] > run["run_number"] and other["display_title"] == UPLOAD and retried_run(other)
                    for other in runs)
+    if workflow_of(run) == NIGHTLY:
+        runs = get("actions/workflows/nightly.yml/runs?branch=main&per_page=100")["workflow_runs"]
+        return any(other["run_number"] > run["run_number"] and retried_run(other) for other in runs)
     if branch == "main":
         return False
     return not any(ref["ref"] == f"refs/heads/{branch}" and ref["object"]["sha"] == run["head_sha"]
@@ -163,7 +180,7 @@ def retry_job(event, api):
     run = event["workflow_run"]
     if (not retried_run(run)
             or run["conclusion"] not in ("failure", "cancelled")
-            or (workflow_of(run) != TESTFLIGHT and run["run_attempt"] >= MAX_ATTEMPTS)):
+            or (workflow_of(run) not in LONG_RETRY and run["run_attempt"] >= MAX_ATTEMPTS)):
         return None
     # A job-specific rerun can copy a sibling's cancellation to a new check ID
     # without copying its annotation. Correlate by name and original completion.
@@ -291,8 +308,8 @@ def main():
     if (workflow_of(run) not in WORKFLOWS or not retried_run(run)
             or run["conclusion"] not in ("failure", "cancelled")):
         return
-    testflight = workflow_of(run) == TESTFLIGHT
-    if attempt >= MAX_ATTEMPTS and not testflight:
+    long_retry = workflow_of(run) in LONG_RETRY
+    if attempt >= MAX_ATTEMPTS and not long_retry:
         print(f"Automatic runner acquisition retries stop at attempt {MAX_ATTEMPTS}")
         return
 
@@ -333,7 +350,7 @@ def main():
         if job is None:
             print("No eligible runner acquisition failure")
             return
-        ended = over(run, time.time()) if testflight else None
+        ended = over(run, time.time()) if long_retry else None
         if ended:
             tell(run, ended, get, create_issue)
             return
@@ -342,7 +359,7 @@ def main():
         submit_rerun(attempt, current_run, lambda: gh(path, "--method", "POST"))
     except RuntimeError:
         # Nothing follows the recovery controller, so this is the end too.
-        if testflight and "--recover" in sys.argv[1:]:
+        if long_retry and "--recover" in sys.argv[1:]:
             tell(run, "GitHub would not take the next rerun.", get, create_issue)
         raise
 
