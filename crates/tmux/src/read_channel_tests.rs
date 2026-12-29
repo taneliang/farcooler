@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use uuid::Uuid;
 
 use crate::server::TmuxServer;
@@ -26,6 +28,22 @@ async fn open(tmux: &TmuxServer, dir: &std::path::Path, terminal: Uuid) -> Strin
         .await
         .expect("a window")
         .pane_id
+}
+
+/// Wait until nothing answers on the socket. `kill-server` returns while the
+/// server is still shutting down, and a `list-panes` that reaches it then
+/// fails with "server exited unexpectedly", which is rightly an error and not
+/// an empty runner (ov-2221).
+async fn gone(tmux: &TmuxServer) {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let out = tmux.run(&["list-panes", "-a"]).await.unwrap();
+        if crate::pane_read::silent_socket(&out.stderr).is_some() {
+            return;
+        }
+        assert!(Instant::now() < until, "the server did not go: {out:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test]
@@ -58,6 +76,7 @@ async fn a_server_that_went_reads_empty_and_the_next_one_is_attached_to() {
     open(tmux, &dir, Uuid::now_v7()).await;
     assert_eq!(tmux.list_tagged_panes().await.unwrap().len(), 1);
     tmux.kill_server().await.unwrap();
+    gone(tmux).await;
     assert!(tmux.list_tagged_panes().await.unwrap().is_empty());
 
     let terminal = Uuid::now_v7();
@@ -67,6 +86,30 @@ async fn a_server_that_went_reads_empty_and_the_next_one_is_attached_to() {
     let listed = spawned(tmux, "list-panes");
     tmux.list_tagged_panes().await.unwrap();
     assert_eq!(spawned(tmux, "list-panes"), listed, "the new server is not read over a client");
+}
+
+/// A server whose socket file is taken away lives on, the client with it, and
+/// the next window starts another server at the same path.
+#[tokio::test]
+async fn a_server_that_lost_its_socket_is_not_read_for_the_one_that_replaced_it() {
+    let (server, dir) = private("channel-replaced");
+    let tmux = &server.0;
+    open(tmux, &dir, Uuid::now_v7()).await;
+    assert_eq!(tmux.list_tagged_panes().await.unwrap().len(), 1);
+    let path = tmux.run(&["display-message", "-p", "#{socket_path}"]).await.unwrap().stdout;
+    let path = std::path::PathBuf::from(path.trim_end());
+    let aside = path.with_extension("aside");
+    std::fs::rename(&path, &aside).unwrap();
+
+    let terminal = Uuid::now_v7();
+    open(tmux, &dir, terminal).await;
+    let read = tmux.list_tagged_panes().await;
+    // The old server is reachable only by the name it was moved to.
+    let killed = std::process::Command::new("tmux").arg("-S").arg(&aside).arg("kill-server").status();
+    let _ = std::fs::remove_file(&aside);
+    assert!(killed.unwrap().success(), "the first server was left running");
+    assert_eq!(read.unwrap().iter().map(|p| p.terminal_id).collect::<Vec<_>>(), [terminal]);
+    assert_eq!(spawned(tmux, "attach-session"), 2, "the new server is read over a client");
 }
 
 #[tokio::test]

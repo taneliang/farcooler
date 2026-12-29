@@ -16,8 +16,16 @@
 //! every other failure are told apart. A tmux too old for these flags
 //! therefore behaves as before.
 //!
+//! A held client stays with its server, not with the socket's path. When the
+//! socket file is removed under a live server, the next open starts another
+//! server at that path, and every spawned command reaches that one. So the
+//! client remembers which file it came through, and is dropped once the path
+//! holds another or none (ov-2221). That costs a stat a read.
+//!
 //! Off until `enable_read_channel`: only a process that stays up wants a client.
 
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,9 +57,26 @@ struct Client {
     _child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
+    /// The socket file this client's server was reached through.
+    socket: (PathBuf, Option<FileId>),
+}
+
+/// Device and inode. Not the times: tmux changes the socket's mode as clients
+/// come and go. The inode is not reused while the old server holds it.
+type FileId = (u64, u64);
+
+fn file_id(path: &Path) -> Option<FileId> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    Some((meta.dev(), meta.ino()))
 }
 
 impl Client {
+    /// Whether the path still holds the socket this client came through.
+    fn at_its_socket(&self) -> bool {
+        let (path, file) = &self.socket;
+        file_id(path) == *file
+    }
+
     async fn line(&mut self) -> Option<String> {
         let mut line = Vec::new();
         if self.stdout.read_until(b'\n', &mut line).await.ok()? == 0 || line.pop() != Some(b'\n') {
@@ -111,14 +136,15 @@ impl TmuxServer {
         let mut state = channel.state.lock().await;
         // Taken out while it is used, so a caller cancelled halfway through an
         // answer drops it rather than leaving the rest for the next one.
-        let (mut client, fresh) = match state.client.take() {
+        let kept = state.client.take().filter(Client::at_its_socket);
+        let (mut client, fresh) = match kept {
             Some(client) => (client, false),
             None => {
                 if state.retry_at.is_some_and(|at| Instant::now() < at) {
                     return None;
                 }
                 state.retry_at = Some(Instant::now() + RETRY);
-                (self.attach_reader().await?, true)
+                (self.attach_reader(deadline).await?, true)
             }
         };
         let timed = Timed::start("list-panes", "channel");
@@ -135,7 +161,7 @@ impl TmuxServer {
         answer
     }
 
-    async fn attach_reader(&self) -> Option<Client> {
+    async fn attach_reader(&self, deadline: Duration) -> Option<Client> {
         let session = format!("={SESSION_NAME}");
         let mut cmd: Command = self.client_command().await.ok()?;
         cmd.args(["-u", "-N", "-C", "attach-session", "-E", "-f", "no-output,ignore-size", "-t", &session]);
@@ -144,7 +170,12 @@ impl TmuxServer {
         let mut child = cmd.spawn().ok()?;
         let stdin = child.stdin.take()?;
         let stdout = BufReader::new(child.stdout.take()?);
-        Some(Client { _child: child, stdin, stdout })
+        let mut client = Client { _child: child, stdin, stdout, socket: Default::default() };
+        let path = tokio::time::timeout(deadline, client.ask("display-message -p '#{socket_path}'")).await.ok()??;
+        let path = PathBuf::from(path.trim_end_matches('\n'));
+        let file = Some(file_id(&path)?);
+        client.socket = (path, file);
+        Some(client)
     }
 }
 
