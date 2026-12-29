@@ -88,6 +88,21 @@ async fn a_server_that_went_reads_empty_and_the_next_one_is_attached_to() {
     assert_eq!(spawned(tmux, "list-panes"), listed, "the new server is not read over a client");
 }
 
+/// A name to move a server's socket to, in the same directory. Shorter than
+/// the socket's own name, so the server can still be reached to be ended: macOS
+/// takes 103 bytes of socket path and Linux 107, and adding to the name went
+/// over the first (ov-2225).
+fn aside_name() -> String {
+    format!("a-{}", Uuid::now_v7())
+}
+
+/// End the server whose socket was moved to `aside`, the only name it has left.
+fn end_at(aside: &std::path::Path) -> bool {
+    let killed = std::process::Command::new("tmux").arg("-S").arg(aside).arg("kill-server").status();
+    let _ = std::fs::remove_file(aside);
+    killed.is_ok_and(|s| s.success())
+}
+
 /// A server whose socket file is taken away lives on, the client with it, and
 /// the next window starts another server at the same path.
 #[tokio::test]
@@ -97,18 +112,16 @@ async fn a_server_that_lost_its_socket_is_not_read_for_the_one_that_replaced_it(
     open(tmux, &dir, Uuid::now_v7()).await;
     assert_eq!(tmux.list_tagged_panes().await.unwrap().len(), 1);
     let path = socket_of(tmux).await;
-    let aside = path.with_extension("aside");
+    let aside = path.with_file_name(aside_name());
     std::fs::rename(&path, &aside).unwrap();
 
     let terminal = Uuid::now_v7();
     open(tmux, &dir, terminal).await;
     let read = tmux.list_tagged_panes().await;
-    // The old server is reachable only by the name it was moved to.
-    let killed = std::process::Command::new("tmux").arg("-S").arg(&aside).arg("kill-server").status();
-    let _ = std::fs::remove_file(&aside);
-    assert!(killed.unwrap().success(), "the first server was left running");
+    let ended = end_at(&aside);
     assert_eq!(read.unwrap().iter().map(|p| p.terminal_id).collect::<Vec<_>>(), [terminal]);
     assert_eq!(spawned(tmux, "attach-session"), 2, "the new server is read over a client");
+    assert!(ended, "the first server was left running");
 }
 
 async fn socket_of(tmux: &TmuxServer) -> std::path::PathBuf {
@@ -124,7 +137,7 @@ async fn a_live_server_whose_socket_was_only_removed_still_reads_its_panes() {
     open(tmux, &dir, terminal).await;
     assert_eq!(tmux.list_tagged_panes().await.unwrap().len(), 1);
     let path = socket_of(tmux).await;
-    let aside = path.with_extension("aside");
+    let aside = path.with_file_name(aside_name());
     let listed = spawned(tmux, "list-panes");
     // Moved rather than unlinked, so the server can be reached to be reaped.
     std::fs::rename(&path, &aside).unwrap();
@@ -144,9 +157,10 @@ async fn a_client_is_not_kept_when_its_socket_is_replaced_while_it_attaches() {
     let flag = dir.join("replace");
     let wrapper = dir.join("tmux.sh");
     let path = dir.join("socket-path");
+    let name = aside_name();
     let script = format!(
         "case \"$*\" in *'#{{pid}}'*) if [ -e '{flag}' ]; then rm '{flag}'; p=$(cat '{path}'); \
-         mv \"$p\" \"$p.aside\"; tmux \"$1\" \"$2\" \"$3\" \"$4\" new-session -d -s farcooler 'sleep 600'; fi;; esac\n\
+         mv \"$p\" \"$(dirname \"$p\")/{name}\"; tmux \"$1\" \"$2\" \"$3\" \"$4\" new-session -d -s farcooler 'sleep 600'; fi;; esac\n\
          exec tmux \"$@\"\n",
         flag = flag.display(),
         path = path.display(),
@@ -159,12 +173,13 @@ async fn a_client_is_not_kept_when_its_socket_is_replaced_while_it_attaches() {
     std::fs::write(&flag, "").unwrap();
 
     let read = tmux.list_tagged_panes().await;
-    let aside = std::path::PathBuf::from(format!("{}.aside", socket.display()));
-    let killed = std::process::Command::new("tmux").arg("-S").arg(&aside).arg("kill-server").status();
-    let _ = std::fs::remove_file(&aside);
-    assert!(killed.is_ok_and(|s| s.success()), "the socket was not replaced");
+    let aside = socket.with_file_name(name);
+    let replaced = aside.exists();
+    let ended = end_at(&aside);
+    assert!(replaced, "the socket was not replaced");
     let read = read.unwrap();
     assert!(read.is_empty(), "read the server that lost the path: {read:?}");
+    assert!(ended, "the first server was left running");
 }
 
 #[tokio::test]

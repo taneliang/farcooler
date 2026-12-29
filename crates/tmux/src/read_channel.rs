@@ -66,7 +66,8 @@ struct Client {
 }
 
 /// Device and inode. Not the times: tmux changes the socket's mode as clients
-/// come and go. The inode is not reused while the old server holds it.
+/// come and go. The inode is not reused while the old server holds it: on Linux
+/// and macOS alike a bound socket keeps a reference to its file, unlinked or not.
 type FileId = (u64, u64);
 
 fn file_id(path: &Path) -> Option<FileId> {

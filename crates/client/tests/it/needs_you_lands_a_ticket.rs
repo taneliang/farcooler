@@ -153,7 +153,10 @@ async fn lands_from_needs_you(device: &'static str) {
         let state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
         match item(&session, ticket.id).await {
             Some(item) if candidate() != beyond => Ok(item),
-            other => Err(format!("{other:?}, {:?} {:?}", state.items[&key].phase, state.items[&key].failed_reason())),
+            other => {
+                let run = &state.items[&key];
+                Err(format!("{other:?}, {:?} {:?}, step {} waiting for {:?} after {:?}", run.phase, run.failed_reason(), run.stage, run.pending, run.last_evidence))
+            }
         }
     }).await;
     let first = waits("").await;
