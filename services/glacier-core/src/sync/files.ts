@@ -126,4 +126,4 @@ export class Files<B extends { readonly size: number } = Blob> {
 }
 
 const OCTETS = 'application/octet-stream'
-const BLOBS: Keeper<Blob> = { of: (bytes, type) => new Blob([bytes as BlobPart], { type }) }
+const BLOBS: Keeper<Blob> = Object.freeze({ of: (bytes: Uint8Array, type: string) => new Blob([bytes as BlobPart], { type }) })
