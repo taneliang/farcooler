@@ -1,6 +1,9 @@
 //! Builds that end with no new commit: which of them fail, with what sentence, and which keep earlier work.
 use super::*;
 use super::tests::native_agent;
+use super::super::native_messages::{ASK_TO_COMMIT, ASK_TO_COMMIT_THEN};
+use super::super::scripted_agent::step;
+use serde_json::json;
 use super::super::{coding_tests::admitted, tests::{enqueue, finish}};
 
 #[tokio::test]
@@ -146,4 +149,56 @@ async fn ov_1870_resumed_build_whose_ticket_names_claudes_paste_tag_is_seen_to_e
     let state = finish(&mut runtime, "w").await;
     let item = &state.items[&task.key];
     assert_eq!(item.phase, Phase::Done, "the resumed build's end was not seen: {item:?}");
+}
+
+/// ov-2213: a build that ends its turn with changes uncommitted is told so in the answer to its `Stop`, commits them in
+/// the turn that starts, and passes on its first attempt.
+#[tokio::test]
+async fn ov_2213_a_build_asked_to_commit_does_and_passes() {
+    for name in ["claude", "codex", "cursor"] {
+        let (dir, mut runtime, fake) = native_agent("pass", name).await;
+        fake.agents().before("build", step(move |agent| async move {
+            let stop = if name == "cursor" { "stop" } else { "Stop" };
+            std::fs::write(agent.path("result.txt"), "left while the tests ran").unwrap();
+            let reply = agent.ask(stop, &["followup"], json!({})).await;
+            std::fs::write(agent.shared("asked"), reply["followup_message"].as_str().unwrap_or_default()).unwrap();
+            std::fs::write(agent.path("result.txt"), "candidate native PTY").unwrap();
+            agent.commit(Path::new("result.txt"), "committed when asked").await;
+            assert_eq!(agent.ask(stop, &["followup"], json!({ "turn": 2 })).await, json!({}), "a clean tree is left alone");
+            Some(0)
+        }));
+        let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
+        let state = finish(&mut runtime, "w").await;
+        let item = &state.items["one"];
+        assert_eq!(item.phase, Phase::Done, "{name}: {item:?}");
+        assert_eq!(item.iteration, 0, "{name}: asking costs no attempt");
+        assert_eq!(std::fs::read_to_string(dir.path().join("asked")).unwrap(), format!("{ASK_TO_COMMIT}: result.txt. {ASK_TO_COMMIT_THEN}"), "{name}");
+    }
+}
+
+/// ov-2213: one that still hasn't committed after being asked twice isn't asked again, and its step fails as before,
+/// with its work kept.
+#[tokio::test]
+async fn ov_2213_a_build_that_never_commits_is_asked_twice_then_fails_with_its_work_kept() {
+    for name in ["claude", "codex"] {
+        let (dir, mut runtime, fake) = native_agent("pass", name).await;
+        fake.agents().before("build", step(|agent| async move {
+            std::fs::write(agent.path("result.txt"), "never committed").unwrap();
+            let mut said = String::new();
+            for turn in 0..3 {
+                let reply = agent.ask("Stop", &["followup"], json!({ "turn": turn })).await;
+                said.push_str(if reply["followup_message"].as_str().is_some_and(|m| m.starts_with(ASK_TO_COMMIT)) { "asked " } else { "left " });
+            }
+            std::fs::write(agent.shared("said"), said).unwrap();
+            agent.sleep(Duration::from_secs(30)).await;
+            Some(0)
+        }));
+        let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
+        let state = finish(&mut runtime, "w").await;
+        let item = &state.items["one"];
+        assert_eq!(std::fs::read_to_string(dir.path().join("said")).unwrap(), "asked asked left ", "{name}");
+        assert_eq!(item.phase, Phase::Failed, "{name}: {item:?}");
+        assert!(item.failure.as_deref().unwrap().contains("changes it hadn't committed: result.txt"), "{name}: {item:?}");
+        assert_eq!(std::fs::read_to_string(runtime.item_tree("w", "one").join("result.txt")).unwrap(), "never committed", "{name}");
+    }
 }

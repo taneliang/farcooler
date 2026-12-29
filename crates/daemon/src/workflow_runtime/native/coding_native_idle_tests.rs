@@ -57,7 +57,8 @@ async fn commit(agent: &Agent, text: &str) {
     agent.commit(Path::new("result.txt"), text).await;
 }
 
-async fn stop(agent: &Agent) { assert_eq!(agent.ask("Stop", &["followup"], json!({})).await, json!({})); }
+/// A `Stop` whose hook can't carry a follow-up, so what the agent is told is typed at its prompt.
+async fn stop(agent: &Agent) { assert_eq!(agent.ask("Stop", &[], json!({})).await, json!({})); }
 
 /// End the turn at the prompt, beside a wait loop it backgrounded when `shells`, and take what is typed there.
 async fn ends_turn(agent: &Agent, shells: bool, heard: bool) -> String {

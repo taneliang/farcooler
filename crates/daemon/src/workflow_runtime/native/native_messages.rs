@@ -100,6 +100,13 @@ pub(in crate::workflow_runtime) const FINISH_STEP: &str = "[Far Cooler] Your bui
     work, or has changes you haven't committed. Run its checks yourself, commit the work yourself, then end your turn to \
     end the step. Leave none of it for a person. If a check is still running, wait for it in the foreground.";
 
+/// How often a build that ends its turn with uncommitted changes is told so, before its step is left to fail (ov-2213).
+pub(in crate::workflow_runtime) const COMMIT_ASKS: u8 = 2;
+/// How that answer to its `Stop` starts. The changed files follow, then [`ASK_TO_COMMIT_THEN`].
+pub(in crate::workflow_runtime) const ASK_TO_COMMIT: &str = "[Far Cooler] You ended your turn with changes you haven't committed";
+pub(in crate::workflow_runtime) const ASK_TO_COMMIT_THEN: &str = "If a command is still running, wait for it in the \
+    foreground until it finishes. Then commit your work and end your turn to end the step.";
+
 /// What a sender is told of an agent that can't be typed to for `held`: "queued" only when it's seen working.
 pub(in crate::workflow_runtime) fn reach_of(held: Held) -> Reach {
     if held == Held::Busy { Reach::Working } else { Reach::Held(held.now()) }
@@ -222,6 +229,24 @@ impl Exec {
         }
         self.delivered(claimed)?;
         Ok(Followup::Sent(reply))
+    }
+
+    /// Answer a build's `Stop` over uncommitted changes with the request to commit them, which its harness takes as
+    /// its next turn (ov-2213). The hook carries it, so no screen has to be judged safe to type into, as
+    /// [`Self::tell_to_finish`] must. `None` when nothing was written: the tree is clean or unreadable, or this hook
+    /// can't carry a follow-up. Else the reply, and whether the hook has it.
+    pub(in crate::workflow_runtime) async fn ask_to_commit(&self, binding: &Binding, tree: &Path, line: &HookLine,
+        stream: &mut tokio::net::UnixStream) -> Result<Option<(Vec<u8>, bool)>> {
+        if !matches!(line.event.as_str(), "Stop" | "stop") || !line.takes.iter().any(|t| t == TAKES_FOLLOWUP)
+            || line.payload.get("agent_id").is_some() { return Ok(None); }
+        let Ok(changed) = self.tree_changes(binding, tree).await else { return Ok(None) };
+        if changed.is_empty() { return Ok(None); }
+        let text = format!("{ASK_TO_COMMIT}: {}. {ASK_TO_COMMIT_THEN}", super::coding_execute::shown_changes(&changed));
+        let reply = serde_json::to_vec(&serde_json::json!({"followup_message": text}))?;
+        let got = send_native_reply(binding, line, stream, &reply).await?
+            && (!line.takes_receipt() || receipt(stream).await);
+        tracing::info!(effect = %binding.effect.id, got, "asked the build to commit what its turn left");
+        Ok(Some((reply, got)))
     }
 
     /// The agent has these. One that took more than one try says so on its ticket.

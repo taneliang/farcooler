@@ -2,7 +2,7 @@
 use super::*;
 use super::coding::FileValidation;
 use super::left_running::{self, LeftRunning};
-use super::native_messages::{AfterStop, ClaudeStop, Followup, IdleDirection, reach_of, send_native_reply};
+use super::native_messages::{AfterStop, COMMIT_ASKS, ClaudeStop, Followup, IdleDirection, reach_of, send_native_reply};
 use farcooler_agent_core::event::{AgentEvent, EndReason};
 use farcooler_agent_hooks::{Agent, assemble::MessageAssembler, facts::facts, wire::HookLine};
 use farcooler_tmux::TmuxServer;
@@ -446,8 +446,9 @@ impl Exec {
         };
         let mut claude_stop = None;
         let mut unheard_look = clock.now();
-        // An idle builder with its step unfinished is told to finish it, once while the engine watches it (ov-1730).
-        let mut told = false;
+        // How often this build has been told to finish while the engine watches it: at a `Stop` over uncommitted
+        // changes, up to `COMMIT_ASKS` times (ov-2213), or else typed at its idle prompt, once (ov-1730).
+        let mut asked = 0u8;
         // A message typed at the prompt wasn't confirmed, and may be left in its box: nothing more is typed (ov-2134).
         let mut left_typed = false;
         #[cfg(not(test))]
@@ -560,9 +561,9 @@ impl Exec {
                                 unfinished = None;
                                 reached(id, Reach::Working);
                             }
-                            IdleDirection::Empty if !told && unfinished.is_some() && stop.idle_for(now) >= nudge_after => {
+                            IdleDirection::Empty if asked == 0 && unfinished.is_some() && stop.idle_for(now) >= nudge_after => {
                                 if let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
-                                    told = true;
+                                    asked = 1;
                                     if sent { claude_stop = None; unfinished = None; }
                                 }
                             }
@@ -609,9 +610,9 @@ impl Exec {
                                 reached(id, Reach::Working);
                             }
                             // Idle with no `Stop` heard is idle all the same: such a build is told too (ov-1730).
-                            IdleDirection::Empty if building && prompted && !told && clock.now().saturating_sub(heard) >= nudge_after => {
+                            IdleDirection::Empty if building && prompted && asked == 0 && clock.now().saturating_sub(heard) >= nudge_after => {
                                 if let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
-                                    told = true;
+                                    asked = 1;
                                     if sent { unfinished = None; }
                                 }
                             }
@@ -649,9 +650,9 @@ impl Exec {
                         }
                     }
                     // Codex and Cursor have no idle read like Claude's: their turn's end, then a quiet spell.
-                    if building && !told && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= nudge_after)
+                    if building && asked == 0 && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= nudge_after)
                         && let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
-                        told = true;
+                        asked = 1;
                         // The step's quiet wait starts again from what it was just told.
                         if sent { unfinished = Some(clock.now()); }
                         continue;
@@ -731,18 +732,29 @@ impl Exec {
             let followup = if review_reply.is_some() { Followup::NoMessage } else if prompted && (ended || line.event == "PreToolUse") {
                 self.native_followup(binding, &line, stream.get_mut(), ended && !waiting).await?
             } else { Followup::NoMessage };
-            let continued = matches!(followup, Followup::Sent(_));
+            // A build whose turn leaves changes uncommitted is told so in the answer to that `Stop` (ov-2213).
+            // Direction goes first: the request can wait for the turn it starts to end.
+            let commit_ask = if building && ended && asked < COMMIT_ASKS && matches!(followup, Followup::NoMessage) {
+                self.ask_to_commit(binding, &tree, &line, stream.get_mut()).await?
+            } else { None };
+            let told_to_commit = matches!(commit_ask, Some((_, true)));
+            if told_to_commit { asked += 1; }
+            let continued = told_to_commit || matches!(followup, Followup::Sent(_));
             // The turn's end didn't surely hand its message over: the step stays, and offers it again (ov-2134).
             let unconfirmed = ended && matches!(followup, Followup::Unconfirmed);
             if let Some(reply) = &review_reply {
                 if !send_native_reply(binding, &line, stream.get_mut(), &serde_json::to_vec(reply)?).await? {
                     tracing::warn!(effect = %binding.effect.id, "the reviewer's hook hung up before the step's answer");
                 }
-            } else if matches!(followup, Followup::NoMessage)
+            } else if commit_ask.is_none() && matches!(followup, Followup::NoMessage)
                 && !crate::watch::answer_wake::engine::context_reply(terminal(binding), &line, stream.get_mut()).await {
                 let _ = stream.get_mut().write_all(b"{}\n").await;
             }
-            if keyed_stop && let Followup::Sent(reply) = followup { continued_stop = Some((line.payload.clone(), reply)); }
+            let answered = match (followup, commit_ask) {
+                (Followup::Sent(reply), _) | (_, Some((reply, true))) => Some(reply),
+                _ => None,
+            };
+            if keyed_stop && let Some(reply) = answered { continued_stop = Some((line.payload.clone(), reply)); }
             // Claude's limit ends its turn with a failure hook that says until when (ov-1515).
             let limit = (prompted && agent == Agent::Claude && line.event == "StopFailure"
                 && line.payload.get("agent_id").is_none() && !self.recorded_verdict(binding))
@@ -753,7 +765,8 @@ impl Exec {
             if continued || check_claude {
                 claude_stop = (!continued).then(ClaudeStop::default);
                 if claude_stop.is_some() { reached(id, Reach::AtPrompt); }
-                unfinished = None;
+                // A Codex or Cursor build asked to commit is still unfinished: one that says nothing more is timed out.
+                unfinished = (told_to_commit && agent != Agent::Claude).then(|| clock.now());
                 // A new turn's end reads the tree it left at once.
                 tree_read = None;
                 continue;

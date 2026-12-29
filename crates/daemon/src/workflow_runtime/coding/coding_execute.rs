@@ -1352,7 +1352,7 @@ fn with_leftovers(text: String, leftovers: &[String]) -> String {
     format!("{text}{note}")
 }
 /// Up to three changed paths, and how many more.
-fn shown_changes(changed: &[String]) -> String {
+pub(in crate::workflow_runtime) fn shown_changes(changed: &[String]) -> String {
     let shown = changed.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ");
     let (shown, _) = cut_at(&shown, 1000);
     let more = if changed.len() > 3 { format!(" and {} more", changed.len() - 3) } else { String::new() };
@@ -1360,7 +1360,8 @@ fn shown_changes(changed: &[String]) -> String {
 }
 /// Every build is told this, whatever prompt its workflow published (ov-1730).
 pub(in crate::workflow_runtime) const OWN_CHECKS: &str = "Run every check yourself and commit the work yourself before you end your turn. \
-    No one will run a check or make a commit for you, so never end your turn with either listed as still to do.";
+    No one will run a check or make a commit for you, so never end your turn with either listed as still to do. \
+    Run tests in the foreground and wait for them to finish, not in the background, and commit before your turn ends.";
 /// Every engine agent is told not to ask in its terminal (ov-1580): no one is watching it, and a question there
 /// holds the run until the orchestrator finds it. The engine still shows one that is asked (`engine_question`).
 pub(in crate::workflow_runtime) const NO_QUESTIONS: &str = "No one watches your terminal, so don't ask questions in it, and don't use a tool \
