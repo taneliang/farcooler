@@ -122,6 +122,7 @@ READERS = {
     "test/fixtures/pr-body/": "cli",
     "test/fixtures/pr-review/": "daemon",
     "test/fixtures/pr-stage/": "daemon",
+    "test/fixtures/removal-statement.json": "client",  # step_up.rs holds its statement to it (ov-2206).
     "test/fixtures/task-key-links.json": "client",
     "test/fixtures/task-usage-shown.json": "client",
     "test/fixtures/task-usage.json": "cli client core",
