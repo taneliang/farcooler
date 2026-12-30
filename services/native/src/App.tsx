@@ -1,13 +1,12 @@
-/// The app (ov-1945, ov-1963): the system's own tabs (ov-2091, wiring/tabs.tsx) over
-/// Home, Needs you, the Board and Landings, each a native stack, with a test build's
-/// checks (test-setup/) under Home. The last three are screens the web draws too (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071;
-/// shared/Landings.tsx, ov-2073).
+/// The app (ov-1945, ov-1963): the chat with a workspace's orchestrator, and that workspace's work under it (ov-2243).
+/// docs/app-navigation.md has what every action does; wiring/place.ts is where the app is, and does them.
 ///
-/// The orchestrator pane is the main surface (ov-1981, R-159). The frame is the
-/// web's too (shared/Frame.tsx, ov-2025): in a wide window the pane is docked beside the tabs, and the page
-/// drills in and back beside it. On iPhone Duo's inner display, and a tablet as wide, a tab's list keeps a column and
-/// what is opened from it has the other, where the pane is while nothing is (ov-2216, wiring/columns.tsx). On a phone it has a tab of its own, the first. Either way it is the one pane, so turning the
-/// window keeps the conversation, what is typed and the line being read.
+/// The work is the system's own tabs (ov-2091, wiring/tabs.tsx) over Needs you, the Board, Landings and Home, each a
+/// native stack, with a test build's checks (test-setup/) under Home. The first three are screens the web draws too
+/// (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071; shared/Landings.tsx, ov-2073). On iPhone Duo's inner display,
+/// and a tablet as wide, a tab's list keeps a column and what is opened from it has the other (ov-2216,
+/// wiring/columns.tsx). The chat is one layer over all of it (wiring/chat.tsx), so turning the window, or putting it
+/// away, keeps the conversation, what is typed and the line being read.
 ///
 /// The core comes first: a hidden DOM component runs fc-web (core/), and the
 /// screens draw what it makes of the stand-in runner's lists (fixture.ts) in
@@ -20,9 +19,9 @@
 /// ov-2022), they read the runner the owner picked there, over WebRTC
 /// (runner/remote.ts), and the app opens on it again.
 ///
-/// Opening the app and connecting both land on Needs you (ov-2117). With no
-/// runner in use it opens on Account, to sign in. A notification tapped opens
-/// what it names instead, on its own runner (ov-2075, notices/).
+/// Opening the app and connecting both land on the chat. With no runner in use
+/// it opens on Account, to sign in. A notification tapped opens what it names
+/// instead, on its own runner (ov-2075, notices/).
 ///
 /// A screen that fails to draw shows a sentence and a way on, and the rest of the
 /// app stays (ov-2103, faults/Held.tsx). What failed goes to the owner's runner.
@@ -51,21 +50,17 @@ import { Folds } from './screens/fold'
 import { InSides, SCROLLS, UnderHeader } from './screens/header'
 import { KeyOffer } from './screens/KeyOffer'
 import { ThisDevice, UpdateWatch } from './screens/Updates'
-import { AppLayout } from './shared/Frame'
 import { space, useTheme } from './shared/theme'
 import { testSetup } from './test-setup'
 import { useConnection } from './wiring/connection'
 import { useFaults, wayBack } from './wiring/faults'
+import { conversationOf, spaceOf } from './wiring/chat'
 import { useKeeper, useKept } from './wiring/kept'
-import { HeadHeight, useFrame, useNavigatorTheme } from './wiring/frame'
-import { connected, linking, signedOut } from './wiring/linking'
+import { useFrame, useNavigatorTheme } from './wiring/frame'
 import { useLoaded } from './wiring/loaded'
 import { useTapped, useWanted } from './wiring/notices'
-import { useOpening } from './wiring/opening'
 import { usePages } from './wiring/pages'
-import { paneOf, spaceOf } from './wiring/pane'
 import { usePlace } from './wiring/place'
-import { useQuestion } from './wiring/question'
 import { useRunnerInUse } from './wiring/runner-in-use'
 import { accountScreen } from './wiring/screens/account'
 import { boardScreen, useBoardTab } from './wiring/screens/board'
@@ -79,8 +74,9 @@ import { sheetScreen } from './wiring/screens/sheet'
 import { ticketScreen } from './wiring/screens/ticket'
 import { Shell, type PageLayout } from './wiring/shell'
 import { Stack, type Screens, type Started, type Wired } from './wiring/stack'
+import { tabOf } from './wiring/tab-names'
 import type { TabPages } from './wiring/tabs'
-import { useDockLog, useRunnerLog } from './wiring/test-log'
+import { useColumnsLog, useRunnerLog } from './wiring/test-log'
 import { useWorkspace } from './wiring/workspace'
 
 /// The screens that offer to renew a key about to end (screens/KeyOffer.tsx): where the app opens, what waits on the owner, and the runners'.
@@ -131,26 +127,20 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
   const t = useTheme()
   const theme = useNavigatorTheme()
   const frame = useFrame()
-  const { layout, dock } = frame
-  useDockLog(source, frame)
+  const { columns } = frame
+  useColumnsLog(source, frame)
   const boardTab = useBoardTab()
-  const columns = layout.list !== undefined
-  const place = usePlace(dock, columns, address === null && !runner.remote?.ask)
-  const { tab, page, whole, go } = place
-  const { wanted, found, newKey, onKeySeen, setReady } = useWanted(tap, source, place, boardTab[1])
-  // With two columns the orchestrator and an open question are never beside each other.
-  const question = useQuestion(words, columns ? null : dock, place)
-  const opening = useOpening(glacier, place, columns)
-  const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, frame, place, boardTab, question, opening }
+  const place = usePlace({ source, glacier, workspace, columns, first: address !== null || runner.remote?.ask ? 'chat' : runner.remote ? 'link' : 'account' })
+  const { newKey, onKeySeen } = useWanted(tap, place, boardTab[1])
+  const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, frame, place, boardTab }
   /// What is round each page: its place under the system's header and beside its bars, and what is drawn if it fails.
-  const pageLayout: PageLayout = ({ children, route, navigation }) => <>
-    <HeadHeight onHeight={frame.setHeadHeight} />
+  const pageLayout: PageLayout = ({ children, route }) => (
     <InSides><UnderHeader scrolls={SCROLLS.has(route.name)}>
-      <Held screen={route.name} back={wayBack({ navigation, root: navigation.getState().routes[0].key === route.key, go }, route.name, words)} under={SCROLLS.has(route.name)} docked={dock !== null}>
+      <Held screen={route.name} back={wayBack(place, route.name, words)} under={SCROLLS.has(route.name)} beside={columns}>
         {OFFERS.has(route.name) ? <KeyOffer phone={runner.phone} older={route.name !== 'Account'} current={at} source={source} onRenew={runner.renewOther}>{children}</KeyOffer> : children}
       </Held>
     </UnderHeader></InSides>
-  </>
+  )
   const tabPages: TabPages = {
     HomeTab: <>
       {homeScreen(app)}
@@ -162,20 +152,19 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
       {checkScreens()}
       {sheetScreen(app)}
     </>,
-    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{needScreen(app)}{landingScreen(app)}</>,
+    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{needScreen(app)}</>,
     BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}{sheetScreen(app)}</>,
     LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{landingScreen(app)}</>,
   }
   return (
     <GlacierContext.Provider value={glacier}>
-      {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board'} pane={dock !== null ? !columns || !place.opened : whole} wanted={wanted} onWanted={found} onOpen={columns ? opening.openNeed : undefined} />}
-      <Connection source={source}><AppLayout.Provider value={layout}>
-        <Shell frame={frame} place={place} words={words} colors={theme} linking={address || runner.remote?.ask ? connected : runner.remote ? linking : signedOut}
-          pages={tabPages} pageLayout={pageLayout} space={spaceOf(app)} onReady={() => setReady(true)} onLeave={found}
-          after={TabsCheck && (room => <TabsCheck tab={tab} docked={dock !== null} room={room} words={words} />)}>
-          {paneOf(app)}
+      {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={place.chat} />}
+      <Connection source={source}>
+        <Shell app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat')}
+          after={TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}>
+          {conversationOf(app)}
         </Shell>
-      </AppLayout.Provider></Connection>
+      </Connection>
       <StatusBar style="auto" />
     </GlacierContext.Provider>
   )

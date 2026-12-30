@@ -8,7 +8,7 @@ import { StyleSheet, View } from 'react-native'
 import { useTheme } from '../shared/theme'
 
 /// How tall it is. A conversation keeps as much clear before its first line and after its last (`pad`), so at rest neither is in it.
-const FADE = 20
+export const FADE = 20
 /// Of what little of a conversation shows over the keyboard, no more than this part of its height is faded at each end: whole
 /// ones met over its one line, and cut through it (ov-2236).
 const PART = 10
@@ -28,7 +28,7 @@ export function Faded({ children }: { children(pad: Pad): ReactNode }): ReactNod
   )
 }
 
-function Edge({ at, tall: fade }: { at: 'top' | 'bottom'; tall: number }): ReactNode {
+export function Edge({ at, tall: fade = FADE }: { at: 'top' | 'bottom'; tall?: number }): ReactNode {
   const { bgPanel } = useTheme()
   return (
     <View testID={`fade-${at}`} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={[styles.edge, styles[at], { height: fade }]}>

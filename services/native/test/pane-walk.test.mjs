@@ -1,8 +1,8 @@
-// The orchestrator pane's device walk (scripts/pane-device-shots.sh, which
+// The chat's device walk (scripts/pane-device-shots.sh, which
 // native.yml's Android job runs on its emulator) against a stand-in phone
 // (stand-in-pane-phone.mjs) and the real local test setup (ov-2066): it takes its
-// screenshots with nothing over the pane, and fails in time, saying why, when the
-// pane doesn't open. Whether the app opens its pane is the job's run in CI.
+// screenshots with nothing over the chat, and fails in time, saying why, when the
+// chat doesn't open. Whether the app opens it is the job's run in CI.
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -23,7 +23,7 @@ chmodSync(join(bin, 'adb'), 0o755)
 const APP = 'dev.farcooler.spike.test'
 const SYSTEM_UI = 'com.android.systemui'
 const SIZES = { phone: [411, 914], tablet: [800, 1280] }
-const SHOTS = { phone: ['needs', 'pane-read', 'pane-sent', 'pane-landscape'], tablet: ['upright-read', 'upright-sent', 'landscape'] }
+const SHOTS = ['chat-read', 'chat-sent', 'chat-landscape', 'work', 'chat-over']
 
 const freePort = () => new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 let runs = 0
@@ -45,17 +45,17 @@ async function walk(form, is = {}) {
     let said = ''
     for (const from of [child.stdout, child.stderr]) from.on('data', d => { said += d })
     const code = await new Promise((done, fail) => { child.once('error', fail); child.once('close', done) })
-    const shots = Object.fromEntries(SHOTS[form].map(name => [name, join(out, `android-${form}-${name}.png`)]).filter(([, path]) => existsSync(path)).map(([name, path]) => [name, JSON.parse(readFileSync(path, 'utf8'))]))
+    const shots = Object.fromEntries(SHOTS.map(name => [name, join(out, `android-${form}-${name}.png`)]).filter(([, path]) => existsSync(path)).map(([name, path]) => [name, JSON.parse(readFileSync(path, 'utf8'))]))
     return { code, said, shots, phone: JSON.parse(readFileSync(join(out, 'phone.json'), 'utf8')) }
   } finally { server.kill() }
 }
-/// Every screenshot is there, nothing covers one, the pane is in each but a phone's first, and the last is on its side.
+/// Every screenshot is there, nothing covers one, the chat is in each but the work's, and one is on its side.
 function assertShots(form, { code, said, shots }) {
   assert.equal(code, 0, said)
-  assert.deepEqual(Object.keys(shots), SHOTS[form])
+  assert.deepEqual(Object.keys(shots), SHOTS)
   for (const [name, shot] of Object.entries(shots)) {
     const turned = name.endsWith('landscape')
-    assert.deepEqual(shot, { size: turned ? [...SIZES[form]].reverse() : SIZES[form], pane: name !== 'needs', covered: null }, name)
+    assert.deepEqual(shot, { size: turned ? [...SIZES[form]].reverse() : SIZES[form], pane: name !== 'work', covered: null }, name)
   }
 }
 
@@ -72,11 +72,11 @@ describe('the pane walk on a stand-in phone', { concurrency: 4 }, () => {
 
     test(`stops a dialog that would come during the ${form}'s walk`, async () => assertShots(form, await walk(form, { later: SYSTEM_UI })))
 
-    test(`fails when the ${form}'s pane does not open`, async () => {
+    test(`fails when the ${form}'s chat does not open`, async () => {
       const { code, said, shots } = await walk(form, { deaf: true })
       assert.equal(code, 1, said)
-      assert.match(said, form === 'phone' ? /^the pane did not open and read its thread: no 'runner: thread' .* in 4 s$/m : /^the pane is not docked: no 'runner: dock' .* in 4 s$/m)
-      assert.deepEqual(Object.keys(shots), form === 'phone' ? ['needs'] : [])
+      assert.match(said, /^the chat did not open and read its thread: no 'runner: thread' .* in 4 s$/m)
+      assert.deepEqual(shots, {})
     })
   }
 
@@ -100,7 +100,7 @@ describe('the pane walk on a stand-in phone', { concurrency: 4 }, () => {
   })
 })
 
-test('a pane that does not open is told within two minutes', () => {
+test('a chat that does not open is told within two minutes', () => {
   const script = readFileSync(join(app, 'scripts/pane-device-shots.sh'), 'utf8')
   const wait = Number(/^pane_wait=\$\{PANE_WAIT:-(\d+)\}$/m.exec(script)?.[1])
   assert.ok(wait > 60 && wait < 120, String(wait))

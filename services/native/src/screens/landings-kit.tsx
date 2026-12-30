@@ -4,7 +4,7 @@
 /// sheet or an alert, all the system's (ov-2109). A touch drives it, so the list has no keyboard row: the row
 /// named by `activeKey` is only brought into view.
 
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { LandingLine } from '@farcooler/glacier-core/select/landings'
@@ -24,11 +24,14 @@ import { Menu as SystemMenu } from './menu'
 import { EmptyMark, Glyph, LineGlyph, Loading } from './needs-kit'
 import { Sheet } from './sheet'
 
+/// The line of what is over the rows: the workspace's name, which scrolls with them.
+const ABOVE_ROWS: LandingLine = 'head:above'
 /// How many times a jump is tried: each try draws the rows around where it landed, and one not drawn before is found there.
 const TRIES = 5
 
 function List(props: LandingsListProps): ReactNode {
-  const { lines, row, activeKey } = props
+  const { above, row, activeKey } = props
+  const lines = useMemo(() => above ? [ABOVE_ROWS, ...props.lines] : props.lines, [above, props.lines])
   const list = useRef<KeptListHandle>(null)
   const total = useRef(0)
   const near = useNearEnd(useCallback(() => total.current, []), lines, props.onNearEnd, props.nextPage)
@@ -71,7 +74,7 @@ function List(props: LandingsListProps): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey, shown])
   return (
-    <KeptList ref={list} testID="landings-list" style={fixed.list} contentContainerStyle={fixed.rows} before={ABOVE} lines={lines} row={useCallback((index: number) => row(index, false), [row])}
+    <KeptList ref={list} testID="landings-list" style={fixed.list} contentContainerStyle={fixed.rows} before={ABOVE} lines={lines} row={useCallback((index: number) => !above ? row(index, false) : index ? row(index - 1, false) : above, [row, above])}
       onRow={(line, place) => {
         places.set(line, place)
         if (places.size === 1) known()

@@ -4,7 +4,7 @@
 /// none of these.
 ///
 /// An iPhone's alone: Android's pushes aren't built, and the app's tree on
-/// react-native-web (scripts/pane-shots.mjs) has none.
+/// react-native-web (scripts/nav-walk.mjs) has none.
 
 import * as Application from 'expo-application'
 import * as Notifications from 'expo-notifications'
@@ -130,7 +130,7 @@ export function onTap(heard: (tap: Tap) => void): () => void {
     Notifications.clearLastNotificationResponse()
     const notice: Notice | null = noticeOf(request.content.data)
     const thread = (request.content as { threadIdentifier?: string | null }).threadIdentifier ?? null
-    const to: Goes | null = isReminder(request.identifier) ? { to: 'Home' } : goes(notice, thread)
+    const to: Goes | null = isReminder(request.identifier) ? { link: { workspace: null, thing: { kind: 'list', place: 'home' } } } : goes(notice, thread)
     if (to) heard({ runner: notice?.runner ?? null, goes: to })
   }
   const sub = Notifications.addNotificationResponseReceivedListener(take)

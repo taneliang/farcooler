@@ -18,7 +18,7 @@ import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
 import { nativeGlacier } from '../../src/glacier'
 import { boardKit } from '../../src/screens/board-kit'
 import { Board, type BoardWords } from '../../src/shared/Board'
-import { PaneShows } from '../../src/shared/Frame'
+import { PaneShows } from '../../src/shared/shows'
 
 interface Size { width: number; height: number; header: number }
 type Step = { turn: Size; heard?: 'before' | 'after' } | { finger: number } | { away: true; turn?: Size }

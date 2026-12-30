@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { appLayoutOf, columnsOf, edgesOf, layoutOf, NAV_WIDTH, narrowPage, systemEdgesOf } from '@farcooler/glacier-core/select/layout'
+import { appLayoutOf, columnsOf, edgesOf, layoutOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
 
 const DUO = { folded: [466, 678], foldedSide: [678, 466], open: [669, 951], openSide: [951, 669], half: [475, 669] }
 const COLUMN = 84
@@ -22,12 +22,8 @@ const even = { left: 0, right: 0, bottom: 0 }
 function drawn([width, height], insets) {
   const layout = appLayoutOf(width, height, insets), edges = edgesOf(layout, insets)
   const nav = layout.nav === 'tabs' ? 0 : NAV_WIDTH[layout.nav] + insets.left
-  const pane = layout.dock === null || layout.list !== undefined ? 0 : layout.dock + edges.pane.grow
-  return {
-    layout,
-    /// The page's own room, which the two columns share where it has them (ov-2216).
-    room: width - nav - pane - edges.page.left - edges.page.right,
-  }
+  /// The page's own room, which the two columns share where it has them (ov-2216).
+  return { layout, room: width - nav - edges.left - edges.right }
 }
 const columns = size => COLUMNS.flatMap(wide => [{ left: 0, right: wide }, { left: wide, right: 0 }]).map(insets => ({ insets, ...drawn(size, insets) }))
 
@@ -36,7 +32,6 @@ test('iPhone Duo open has two columns, upright and on its side, whichever side h
     const wide = insets.left + insets.right, list = wide > 49 ? 280 : 300
     assert.deepEqual([layout.nav, layout.list, room], ['tabs', list, 669 - wide], JSON.stringify(insets))
     assert.ok(room - list >= 280)
-    assert.equal(narrowPage(layout, 'docked'), true)
   }
   for (const { insets, layout, room } of columns(DUO.openSide)) {
     assert.deepEqual([layout.nav, layout.list, room], ['rail', 320, 951 - insets.left - insets.right - 72], JSON.stringify(insets))
@@ -44,65 +39,40 @@ test('iPhone Duo open has two columns, upright and on its side, whichever side h
 })
 
 test('iPhone Duo folded, and half of its open display, is a phone', () => {
-  for (const { layout } of [...columns(DUO.folded), ...columns(DUO.half)]) assert.deepEqual([layout.nav, layout.dock, layout.list], ['tabs', null, undefined])
-  for (const { layout } of columns(DUO.foldedSide)) assert.deepEqual([layout.nav, layout.dock, layout.list], ['rail', null, undefined])
+  for (const { layout } of [...columns(DUO.folded), ...columns(DUO.half)]) assert.deepEqual([layout.nav, layout.list], ['tabs', undefined])
+  for (const { layout } of columns(DUO.foldedSide)) assert.deepEqual([layout.nav, layout.list], ['rail', undefined])
 })
 
-test('each side keeps its own inset, once, on the box at that edge', () => {
-  const insets = { left: 11, right: COLUMN, bottom: 21 }, over = COLUMN - 11, column = { left: 0, right: COLUMN, grow: 0 }
+test('each side keeps its own inset, once', () => {
+  const insets = { left: 11, right: COLUMN, bottom: 21 }
   const at = ([width, height]) => edgesOf(appLayoutOf(width, height, insets), insets)
-  // Tabs at the foot: the page, or the orchestrator over it, has both sides.
-  assert.deepEqual(at(DUO.folded), { page: { left: 11, right: COLUMN, bottom: 0 }, pane: { left: 11, right: COLUMN, grow: 0 } })
-  // The rail has the left (AppNav adds it to its width).
-  assert.deepEqual(at(DUO.foldedSide), { page: { left: 0, right: COLUMN, bottom: 21 }, pane: { left: 0, right: COLUMN, grow: 0 } })
-  // Two columns are the page's, which has both sides.
-  assert.deepEqual(at(DUO.open), { page: { left: 11, right: COLUMN, bottom: 0 }, pane: { ...column, left: 11 } })
-  assert.deepEqual(at(DUO.openSide), { page: { left: 0, right: COLUMN, bottom: 21 }, pane: column })
-  // Docked beside a whole page, the pane has the right, and is wider by what that side has over the left.
-  assert.deepEqual(at([1200, 800]), { page: { left: 0, right: 0, bottom: 21 }, pane: { left: 0, right: COLUMN, grow: over } })
+  // Tabs at the foot have that edge. A rail has the left, which AppNav adds to its width.
+  assert.deepEqual([DUO.folded, DUO.open].map(at), [{ left: 11, right: COLUMN, bottom: 0 }, { left: 11, right: COLUMN, bottom: 0 }])
+  assert.deepEqual([DUO.foldedSide, DUO.openSide, [1200, 800]].map(at), Array(3).fill({ left: 0, right: COLUMN, bottom: 21 }))
 })
 
-test('with the system\'s bars, iPhone Duo\'s side bar is at its column, and the docked pane is clear of the edge it is at', () => {
-  const at = (size, insets) => systemEdgesOf(appLayoutOf(...size, insets), insets)
-  const page = { left: 0, right: 0, bottom: 0 }
-  // Both columns are in the page, whose bars reach the window's sides.
-  for (const size of [DUO.open, DUO.openSide]) for (const right of COLUMNS) assert.deepEqual(at(size, { left: 0, right, bottom: 21 }), { page, pane: { left: 0, right: 0, grow: 0 } })
-  for (const size of [[1200, 800]]) {
-    for (const wide of COLUMNS.filter(wide => wide > 0)) {
-      // The column on the right: the pane is on the left, and leaves that side's inset. And the other way round.
-      assert.deepEqual(at(size, { left: 0, right: wide, bottom: 21 }), { page, pane: { left: 0, right: 0, grow: 0 }, paneFirst: true })
-      assert.deepEqual(at(size, { left: 11, right: wide, bottom: 21 }), { page, pane: { left: 11, right: 0, grow: 0 }, paneFirst: true })
-      assert.deepEqual(at(size, { left: wide, right: 0, bottom: 21 }), { page, pane: { left: 0, right: 0, grow: 0 } })
-      assert.deepEqual(at(size, { left: wide, right: 11, bottom: 21 }), { page, pane: { left: 0, right: 11, grow: 0 } })
-    }
-    // With no column the pane is where it is on an iPad.
-    assert.deepEqual(at(size, even), { page, pane: { left: 0, right: 0, grow: 0 } })
-  }
-  // On its side an iPhone has the same inset at both ends, and the pane its own.
-  assert.deepEqual(at([874, 402], { left: 62, right: 62, bottom: 20 }), { page, pane: { left: 0, right: 62, grow: 0 } })
-  // Folded there is no pane beside the page: the bars leave the room, and it is laid in that.
-  assert.deepEqual(at(DUO.folded, { left: 0, right: COLUMN, bottom: 21 }), { page, pane: { left: 0, right: 0, grow: 0 } })
-})
-
-test('no iPhone changed, nor an iPad from 1000 wide: a smaller one has the same bands, and two columns', () => {
-  // iPhones and iPads, upright, from ov-1910 §2; on its side an iPhone has the same inset at both ends.
-  for (const [short, tall] of [[393, 852], [402, 874], [420, 912], [440, 956], [744, 1133], [820, 1180], [834, 1210], [1024, 1366], [1032, 1376]]) {
-    for (const [size, inset] of [[[short, tall], 0], ...[0, 59, 68].map(inset => [[tall, short], inset])]) {
-      const layout = appLayoutOf(...size, { left: inset, right: inset }), was = layoutOf(...size)
-      if (short < 744 || !was.tight) assert.equal(layout, was)
-      else assert.deepEqual(layout, { ...was, list: 320 }, String(size))
-    }
-    assert.equal(edgesOf(appLayoutOf(tall, short, { left: 59, right: 59 }), { left: 59, right: 59, bottom: 21 }).pane.grow, 0)
+test('every window with room for two columns has them, and the orchestrator in none', () => {
+  const sizes = [[393, 852], [440, 956], [744, 1133], [820, 1180], [834, 1210], [1024, 1366], [1032, 1376], DUO.open]
+  for (const [short, tall] of sizes) for (const [width, height] of [[short, tall], [tall, short]]) for (const inset of [0, 59]) {
+    const layout = appLayoutOf(width, height, { left: inset, right: inset }), was = layoutOf(width, height)
+    assert.equal(layout.dock, null, `${width} x ${height}`)
+    assert.equal(layout.list !== undefined, Math.min(width, height) >= 620, `${width} x ${height}`)
+    // The navigation is where the web has it.
+    if (layout.list === undefined || short >= 744) assert.equal(layout.nav, was.nav)
   }
 })
 
-test('the upright dock starts at 620 wide and 744 tall, and gives way to the rail at 744 wide', () => {
-  const dock = (width, height) => { const { nav, dock } = appLayoutOf(width, height, even); return [nav, dock] }
-  assert.deepEqual(dock(619, 900), ['tabs', null])
-  assert.deepEqual(dock(620, 743), ['tabs', null])
-  assert.deepEqual(dock(620, 744), ['tabs', 300])
-  assert.deepEqual(dock(743, 1133), ['tabs', 300])
-  assert.deepEqual(dock(744, 1133), ['rail', 340])
+test('the web still docks its orchestrator on a wide window', () => {
+  assert.deepEqual([layoutOf(743, 900).dock, layoutOf(744, 900).dock, layoutOf(1440, 900).dock !== null], [null, 340, true])
+})
+
+test('two columns start at 620 wide and 744 tall, and give the tabs at the foot way to the rail at 744 wide', () => {
+  const at = (width, height) => { const { nav, list } = appLayoutOf(width, height, even); return [nav, list] }
+  assert.deepEqual(at(619, 900), ['tabs', undefined])
+  assert.deepEqual(at(620, 743), ['tabs', undefined])
+  assert.deepEqual(at(620, 744), ['tabs', 300])
+  assert.deepEqual(at(743, 1133), ['tabs', 300])
+  assert.deepEqual(at(744, 1133), ['rail', 320])
   // The same object for every such size, so a window being dragged draws only at an edge.
   assert.equal(appLayoutOf(620, 900, even), appLayoutOf(700, 1000, even))
 })

@@ -9,10 +9,8 @@ import type { useBoardTab } from './screens/board'
 import type { useNeedsClock } from './screens/needs'
 import type { useConnection } from './connection'
 import type { useFrame } from './frame'
-import type { useOpening } from './opening'
 import type { usePages } from './pages'
 import type { usePlace } from './place'
-import type { useQuestion } from './question'
 import type { useRunnerInUse } from './runner-in-use'
 import type { useTapped } from './notices'
 
@@ -22,10 +20,10 @@ export type Screens = {
   Board: undefined
   Landings: undefined
   Plan: undefined
-  /// The ticket by its id, the tab showing, and the agent it is about, by its terminal.
-  Ticket: { id: string; tab?: string; agent?: string }
-  /// A question, and a landing, by its id: beside its list, or over it once an iPhone Duo is folded (ov-2216). A phone
-  /// opens each in its list.
+  /// The ticket by its id, the tab showing, and the agent it is about, by its terminal; the question or the landing it was
+  /// opened from, by its id. What each page is given is the model's to say (routes.ts).
+  Ticket: { id: string; tab?: string; agent?: string; ask?: string; landing?: string }
+  /// A question with no ticket, and a landing of several, by its id.
   Need: { id: string }
   Landing: { id: string }
   /// This device's update (screens/Updates.tsx). A test build's has its checks too, and a link that opens it.
@@ -62,6 +60,4 @@ export interface Wired extends Started {
   frame: ReturnType<typeof useFrame>
   place: ReturnType<typeof usePlace>
   boardTab: ReturnType<typeof useBoardTab>
-  question: ReturnType<typeof useQuestion>
-  opening: ReturnType<typeof useOpening>
 }

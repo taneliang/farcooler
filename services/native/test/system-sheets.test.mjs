@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
 import { ICONS } from '../src/shared/icons.ts'
-import { placeOf, SHEET, shownRoute, withoutSheets } from '../src/wiring/tab-names.ts'
+import { SHEET, shownRoute } from '../src/wiring/tab-names.ts'
 import { load } from './load.mjs'
 
 const app = resolve(import.meta.dirname, '..')
@@ -132,15 +132,8 @@ test('a sheet over a page is on that page\'s stack, and off it once the page isn
   assert.deepEqual([names(), heard.size], [['Ticket'], 0])
 })
 
-test('where the app is, is the page under a sheet, and a sheet has no address', () => {
-  const inside = { index: 1, routes: [{ key: 'b', name: 'Board' }, { key: 's', name: SHEET, params: { page: 'b' } }] }
-  const state = { index: 0, routes: [{ name: 'BoardTab', state: inside }] }
-  const { page, root, key } = placeOf(state)
-  // Android's Back closes the sheet, so this isn't the tab's first yet.
-  assert.deepEqual([page, root, key], ['Board', false, 'b'])
-  assert.equal(shownRoute(inside).name, 'Board')
-  assert.deepEqual(withoutSheets(state).routes[0].state, { index: 0, routes: [inside.routes[0]] })
-  assert.deepEqual(withoutSheets({ index: 0, routes: [{ name: 'Board' }] }), { index: 0, routes: [{ name: 'Board' }] })
+test('the page on show is the one under a sheet', () => {
+  assert.equal(shownRoute({ index: 1, routes: [{ key: 'b', name: 'Board' }, { key: 's', name: SHEET, params: { page: 'b' } }] }).name, 'Board')
 })
 
 const choices = () => load('src/screens/choices.tsx', OURS)
@@ -206,14 +199,11 @@ test('a menu\'s button is placed by its host, and its box is drawn inside it', (
     assert.deepEqual(plus.props.entries.map(({ label, icon }) => [label, icon]), [['Photos', 'image'], ['Camera', 'camera'], ['Files', 'folder']], `${OS}: Attach`)
 
     const { SpaceSwitch } = load('src/screens/Spaces.tsx', { ...themed, './menu': { Menu }, '../runner/link': { labelOf: ({ id }) => id }, react: { ...hooks(), useSyncExternalStore: (_, now) => now() } })
-    const spaceOf = SYSTEM_BAR => load('src/wiring/pane.tsx', { ...themed, '../screens/Spaces': { SpaceSwitch }, './tab-navigator': { SYSTEM_BAR } }).spaceOf
-    const name = (dock, bar, layout = {}) => drawn(Menu, spaceOf(bar)({ loaded: { words: {} }, connection: { source }, frame: { dock, layout } }))
-    const docked = name(340, true)
-    assert.deepEqual(docked.host, { alignSelf: 'center', flexShrink: 1, maxWidth: '100%', marginLeft: 'auto', marginRight: -12 }, `${OS}: the docked head`)
-    assert.deepEqual([docked.box.minHeight, docked.box.paddingHorizontal, docked.box.flexDirection, docked.box.marginRight, docked.box.alignSelf], [44, 12, 'row', undefined, undefined], `${OS}: the docked head`)
-    assert.deepEqual(name(null, true).host, { alignSelf: 'flex-start', maxWidth: '100%', marginHorizontal: -12 }, `${OS}: the pane's own line`)
-    // In the second of two columns the header is the system's, so the name has a line under it, as on a phone (ov-2228).
-    assert.deepEqual(name(340, true, { list: 320 }).host, name(null, true).host, `${OS}: two columns`)
+    const { spaceOf } = load('src/wiring/chat.tsx', { ...themed, '../screens/Spaces': { SpaceSwitch }, react: { ...hooks(), createContext: () => ({}) } })
+    const name = edge => drawn(Menu, spaceOf({ loaded: { words: {} }, connection: { source } }, 'chat', edge))
+    // In the chat's head, and over a list on its cards' own edge, less what its press shows round it.
+    assert.deepEqual([name().host, name(16).host.marginHorizontal], [{ alignSelf: 'flex-start', maxWidth: '100%', marginHorizontal: -12 }, 4], OS)
+    assert.deepEqual([name().box.minHeight, name().box.paddingHorizontal, name().box.flexDirection], [44, 12, 'row'], OS)
     // The Board's is given the page's margin, less what its press shows round it.
     assert.deepEqual(drawn(Menu, SpaceSwitch({ source, label: '', id: 'board', style: { marginHorizontal: 4 } })).host.marginHorizontal, 4, `${OS}: the Board`)
   }

@@ -5,13 +5,12 @@
 //
 //   node scripts/parts-walk.mjs <out dir> phone|tablet
 //
-// tabs  the system's tab bar around the app's own orchestrator
-//       (src/wiring/tabs.tsx, ov-2091; it says where it is by
-//       src/test-setup/TabsCheck.tsx): words are typed, the thread is scrolled,
-//       and another tab and back leaves both exactly where they were, with the
-//       questions that the Board brings, or draws another way, under them. Turned
-//       and turned back, the pane is still the first one made, with its words.
-//       Where the pane is docked the bar is our own, at the side (ov-2120).
+// tabs  the chat with the orchestrator over the system's tabs (src/wiring/shell.tsx,
+//       ov-2243; it says what shows by src/test-setup/TabsCheck.tsx): words are
+//       typed, the thread is scrolled, and the Board and back by the strip leaves
+//       both exactly where they were, with the questions that the Board brings
+//       under them. Turned and turned back, the chat is still the first one made,
+//       with its words. On a tablet the bar is our own, at the side (ov-2120).
 // rows  the Board's 600 live rows, by our FlatList and by Compose's LazyColumn
 //       (src/test-setup/Rows.tsx): scrolled hard while tickets change, each
 //       keeps ov-1754's counts. Times are reported and judge nothing (ov-1773).
@@ -56,10 +55,10 @@ export function nodesOf(xml) {
   })
 }
 
-/// What the pane shows: its box, what is typed, and each piece of text with where it is. Null while there is no pane.
+/// What the chat shows: its box, what is typed, and each piece of text with where it is. Null while it isn't up.
 export function paneOf(xml) {
   const nodes = nodesOf(xml).filter(({ box: [a, b, c, d] }) => c > a && d > b)
-  const pane = nodes.find(node => node.id === 'g-pane')
+  const pane = nodes.find(node => node.id === 'chat')
   const box = nodes.find(node => node.id === 'pane-box')
   if (!pane || !box) return null
   const [x1, y1, x2, y2] = pane.box
@@ -68,7 +67,7 @@ export function paneOf(xml) {
   return { box: pane.box, typed: box.text, focused: box.focused, thread: nodes.find(node => node.id === 'pane-thread')?.box ?? null, spots, lines: spots.map(({ text, box }) => `${text} @ ${box}`) }
 }
 
-/// Whether two looks at the pane have the same lines in the same places: the same words in the same order, and no edge more
+/// Whether two looks at the chat have the same lines in the same places: the same words in the same order, and no edge more
 /// than one pixel off, as a place in points is rounded to pixels (ov-2176, ov-2192). Every comparison of place is this one.
 export function samePlace(was, now) {
   return was.spots.length === now.spots.length && was.spots.every(({ text, box }, i) => {
@@ -193,11 +192,9 @@ async function main(out, form) {
     turn(0)
     const at = (await log('parts: tabs')).length
     open('tabs')
-    const first = await want('the tabs never drew', 'parts: tabs', e => e.made === 1 && (e.docked || e.room), at)
+    const first = await want('the tabs never drew', 'parts: tabs', e => e.made === 1 && e.selected === 'Orchestrator', at)
     started = running()
-    const docked = first.docked
-    if (docked !== (form === 'tablet')) throw new Error(`${form}, and the pane is ${docked ? '' : 'not '}docked`)
-    const start = await look('the pane', paneOf)
+    const start = await look('the chat', paneOf)
     const middle = await look('the message box', xml => { const box = nodesOf(xml).find(node => node.id === 'pane-box'); return box && [(box.box[0] + box.box[2]) >> 1, (box.box[1] + box.box[3]) >> 1] })
     tap(middle)
     await sleep(settle)
@@ -208,38 +205,29 @@ async function main(out, form) {
     const up = () => shell(`input swipe ${x} ${y(0.3)} ${x} ${y(0.65)} 600`)
     for (let i = 0; i < 3; i++) up()
     await sleep(settle)
-    let was = await look('the pane, scrolled', paneOf)
-    // On into the conversation. Docked, a question is a line beside Needs you and a card beside the Board, so one in view
-    // would differ after the switch wherever the thread is (ov-2170). They stay under what is compared, and change there.
-    const asks = () => was.lines.some(line => /^\S+ asks: /.test(line))
-    for (let i = 0; i < 6 && asks(); i++) {
-      up()
-      await sleep(settle)
-      was = await look('the pane, scrolled on', paneOf)
-    }
-    if (asks()) throw new Error(`nine swipes, and the thread still shows a question that the Board draws another way:\n${was.lines.join('\n')}`)
+    const was = await look('the chat, scrolled', paneOf)
     if (was.typed !== 'half a thought') throw new Error(`typed, and the box says "${was.typed}", tapped at ${middle}${was.focused ? '' : '; it has no focus, so something over it may have had the tap'}`)
     if (samePlace(start, was)) throw new Error('the thread did not scroll, so keeping its place says nothing')
     shot('tabs')
     /// The same words, and unless the window turned, the same lines in the same places.
     const same = async (when, places) => {
       await sleep(settle)
-      const now = await look(`${when}, the pane`, paneOf)
+      const now = await look(`${when}, the chat`, paneOf)
       if (now.typed !== was.typed) throw new Error(`${when}, the box says "${now.typed}"`)
       if (places && !samePlace(was, now)) throw new Error(`${when}, the thread moved:\n${was.lines.join('\n')}\nis now\n${now.lines.join('\n')}`)
     }
-    const go = async (label, name) => {
+    const press = async (what, at, shown) => {
       const from = (await log('parts: tabs')).length
-      tap(await look(`the ${label} tab`, xml => tabAt(xml, name, label)))
-      return want(`the ${label} tab`, 'parts: tabs', e => e.selected === name, from)
+      tap(await look(what, at))
+      return want(what, 'parts: tabs', shown, from)
     }
-    await go(first.board, 'Board')
+    const button = id => xml => { const box = nodesOf(xml).find(node => node.id === id && node.box[3] > node.box[1])?.box; return box && [(box[0] + box[2]) >> 1, (box[1] + box[3]) >> 1] }
+    await press('Work', button('to-work'), e => e.selected !== 'Orchestrator')
+    await press('the Board tab', xml => tabAt(xml, 'Board', first.board), e => e.selected === 'Board')
     await sleep(settle)
     shot('tabs-board')
-    if (!docked) {
-      if (paneOf(dump())) throw new Error('the pane is still over the Board')
-      await go(first.home, 'Orchestrator')
-    }
+    if (paneOf(dump())) throw new Error('the chat is still over the Board')
+    await press('the strip', button('strip-chat'), e => e.selected === 'Orchestrator')
     await same('back from the Board', true)
     for (const side of [1, 0]) {
       turn(side)
@@ -248,8 +236,8 @@ async function main(out, form) {
       if (side) shot('tabs-landscape')
     }
     const last = (await log('parts: tabs')).slice(at).at(-1)
-    if (last.made !== 1) throw new Error(`the pane was made ${last.made} times`)
-    return { made: last.made, kept: was.lines.length, room: first.room }
+    if (last.made !== 1) throw new Error(`the chat was made ${last.made} times`)
+    return { made: last.made, kept: was.lines.length }
   })
 
   for (const kit of ['list', 'native']) {

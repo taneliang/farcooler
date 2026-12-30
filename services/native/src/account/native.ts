@@ -22,7 +22,7 @@ installPinCrypto(getRandomBytes)
 /// Readable only while this phone is unlocked, and in no backup and on no other phone.
 const OPTIONS: SecureStore.SecureStoreOptions = { keychainService: 'fc.account', keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
 
-/// Where the platform has none (the app's tree on react-native-web, scripts/pane-shots.mjs), nothing is ever kept, and the app is signed out.
+/// Where the platform has none (the app's tree on react-native-web, scripts/nav-walk.mjs), nothing is ever kept, and the app is signed out.
 const kept: Kept = {
   get(key) {
     try {

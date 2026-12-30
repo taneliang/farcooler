@@ -132,7 +132,7 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
   }
   for (const [fault, why] of [
     ['moved', /^tabs: back from the Board, the thread moved/], ['two', /^tabs: back from the Board, the thread moved/], ['forgot', /^tabs: back from the Board, the box says "Message the orchestrator"/], ['remade', /^tabs: on its side, the box says "Message the orchestrator"/],
-    ['over', /^tabs: the pane is still over the Board/], ['stuck', /^tabs: the thread did not scroll/],
+    ['over', /^tabs: the chat is still over the Board/], ['stuck', /^tabs: the thread did not scroll/],
     ['many', /^rows-native: 600 rows at once, more than 120/], ['redraws', /^rows-native: one ticket's change drew 1 to 90 rows/],
   ]) {
     test(`fails one that is ${fault}`, async () => {
@@ -169,27 +169,22 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
     const { said, failures, files } = await walk({ fault: 'crashed' })
     assert.equal(failures.length, 1, said)
     assert.equal(failures[0], [
-      'tabs: on its side, the pane: the app stopped; the app\'s crash: java.lang.IllegalStateException: [RNScreens] No selected tab present '
+      'tabs: on its side, the chat: the app stopped; the app\'s crash: java.lang.IllegalStateException: [RNScreens] No selected tab present '
         + 'at com.swmansion.rnscreens.gamma.tabs.container.TabsContainer.getSelectedTab(TabsContainer.kt:105) at com.swmansion.rnscreens.gamma.tabs.container.TabsContainer.onMenuItemSelected(TabsContainer.kt:629)',
       '  on the screen, com.android.launcher3: Clock', '  in front, mCurrentFocus=Window{1 u0 com.android.launcher3/.Launcher}', '  picture, parts-phone-tabs-failed.png'].join('\n'))
     assert.ok(files.includes('parts-phone-tabs-failed.png') && files.includes('parts-phone-tabs-failed.xml'), files.join())
   })
   test('says what covers an app that still runs', async () => {
     const { said, failures } = await walk({ fault: 'covered' }, '2')
-    assert.match(failures.join(), /^tabs: on its side, the pane: not on the screen in 2 s\n  on the screen, com\.android\.launcher3: Clock\n/, said)
+    assert.match(failures.join(), /^tabs: on its side, the chat: not on the screen in 2 s\n  on the screen, com\.android\.launcher3: Clock\n/, said)
   })
-  test('says that the thread never left its questions, which the Board draws another way', async () => {
-    const { said, failures } = await walk({ tablet: true, fault: 'asking' })
-    assert.equal(failures.length, 1, said)
-    assert.match(failures[0], /^tabs: nine swipes, and the thread still shows a question .*\n(.*\n)*ov-1 asks: Approve\? @/)
-  })
-  test('fails a docked thread that moved', async () => {
+  test('fails a thread that moved on a tablet', async () => {
     const { said, failures } = await walk({ tablet: true, fault: 'moved' })
     assert.match(failures.join(), /^tabs: back from the Board, the thread moved/, said)
   })
   test('says that a box under the system\'s bar never had the tap', async () => {
     const { said, failures } = await walk({ tablet: true, fault: 'under' })
     assert.equal(failures.length, 1, said)
-    assert.match(failures[0], /^tabs: typed, and the box says "Message the orchestrator", tapped at 605,1250; it has no focus, so something over it may have had the tap\n/)
+    assert.match(failures[0], /^tabs: typed, and the box says "Message the orchestrator", tapped at 375,1250; it has no focus, so something over it may have had the tap\n/)
   })
 })

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The app on iOS Simulators (ov-2025, ov-2060), on the stand-in runner: iPhone Duo (ov-2098), a phone, the smallest iPad
 # and the 13-inch one. `shoot` takes Needs you with its questions and with none, a ticket beside its list, the Board and
-# Home, upright and on its side, light and dark: 40 pictures of iPhone Duo, folded and open (ov-2230), and 20 of any
+# the chat, upright and on its side, light and dark: 40 pictures of iPhone Duo, folded and open (ov-2230), and 20 of any
 # other. `turn` checks that turning the device keeps the orchestrator's place and what is typed.
 # scripts/shell-shots.mjs checks where the parts go; the pictures are for the visual review.
 #

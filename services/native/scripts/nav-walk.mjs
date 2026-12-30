@@ -1,0 +1,384 @@
+#!/usr/bin/env node
+// Every row of docs/app-navigation.md's table that is about one workspace (ov-2243), done in the app: its web export on the
+// stand-in runner, in headless Chromium, at the sizes and the system edges of an iPhone Duo, iPads, phones and Android's.
+// After each action what shows is read off the page, and has to be what the model (glacier-core's select/navigation.ts,
+// ov-2242) says it is after the same action: the level, the list with its tab lit, the page beside it or over it, whose
+// question or landing is at its top, and whether there is a way back.
+//
+//   npx expo export --platform web --output-dir DIR
+//   node --import ./test/ts-resolve.mjs --experimental-transform-types scripts/nav-walk.mjs DIR [--look android] [--only REGEX] [--shots OUT]
+//
+// What a browser can't do is test/tab-frame.test.mjs's, on the same frame: the systems' own tab bars and Back, and a
+// question that goes by itself. A notification is a link by then (test/notices.test.mjs), as is the address opened here.
+// The chat's reading width, and both sides being as they were after it, are looked at too. The rows about several
+// workspaces wait for their screens: Workspaces, Full screen, the strip's sideways swipe and its long press.
+
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { extname, join, resolve } from 'node:path'
+
+import { appLayoutOf, READING } from '@farcooler/glacier-core/select/layout'
+import * as model from '@farcooler/glacier-core/select/navigation'
+import { needsList } from '../src/fixture.ts'
+import { ticketPages, WORKED } from '../src/fixture-ticket.ts'
+import { plain } from '../test/plain-words.ts'
+
+const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright-core')
+const said = (name, or) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or
+const dir = resolve(process.argv[2]), look = said('--look', 'ios'), only = new RegExp(said('--only', '')), shots = said('--shots', null)
+if (shots) mkdirSync(shots, { recursive: true })
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf' }
+const server = createServer((req, res) => {
+  let path = join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname))
+  if (!path.startsWith(dir) || !extname(path) || !existsSync(path)) path = join(dir, 'index.html')
+  res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' }).end(readFileSync(path))
+}).listen(0, '127.0.0.1')
+await new Promise(done => server.once('listening', done))
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+
+/// The displays, with the system's edges as scripts/duo-shots.mjs has them, and what each folds, opens or turns to.
+const SIZES = {
+  upright: { width: 669, height: 951, insets: { top: 24, bottom: 21 }, fold: { x: 0, y: 455.5, width: 669, height: 40, active: false }, other: 'folded' },
+  side: { width: 951, height: 669, insets: { right: 84, bottom: 21 }, fold: { x: 455.5, y: 0, width: 40, height: 669, active: false }, other: 'folded' },
+  'upright-half-folded': { width: 669, height: 951, insets: { top: 24, bottom: 21 }, fold: { x: 0, y: 455.5, width: 669, height: 40, active: true }, other: 'folded' },
+  folded: { width: 466, height: 678, insets: { left: 84, bottom: 21 }, other: 'side' },
+  iphone: { width: 402, height: 874, insets: { top: 62, bottom: 34 }, other: 'iphone-turned' },
+  'iphone-turned': { width: 874, height: 402, insets: { left: 62, right: 62, bottom: 20 }, other: 'iphone' },
+  android: { width: 411, height: 914, insets: { top: 24, bottom: 48 }, other: 'foldable' },
+  foldable: { width: 673, height: 841, insets: { top: 24, bottom: 24 }, other: 'android' },
+  ipad: { width: 820, height: 1180, insets: { top: 24, bottom: 20 }, other: 'split' },
+  'ipad-turned': { width: 1180, height: 820, insets: { top: 24, bottom: 20 }, other: 'split' },
+  split: { width: 507, height: 820, insets: { top: 24, bottom: 20 }, other: 'ipad-turned' },
+}
+const columnsAt = ({ width, height, insets }) => appLayoutOf(width, height, { left: 0, right: 0, ...insets }).list === undefined ? 1 : 2
+
+// The stand-in's things, by what their rows say.
+const NEEDS = needsList(Date.now()).items.map(({ id, task, question }) => ({ id, ticket: task.id, asks: question.split('\n')[0].replaceAll('`', '') }))
+const DECISION = NEEDS.find(({ id }) => id === 'n-decision')
+const TITLES = { needs: 'Needs you', board: 'Board', landings: 'Landings', home: 'Home', plan: 'Plan', runner: 'Runner', account: 'Account', device: 'This device' }
+const TICKETS = new Map(ticketPages(Date.now()).map(({ id, page }) => [id, page.title]))
+const PLACE = Object.fromEntries(Object.entries(TITLES).map(([place, title]) => [title, place]))
+const need = ({ id, ticket }) => ({ kind: 'need', id, ticket })
+/// Landed today, a commit each but the newest, which has three.
+const MANY = { kind: 'landing', id: 'l-1940', ticket: null }, ONE = { kind: 'landing', id: 'l-1958', ticket: 't-1958' }
+
+/// What the page has on show, in the model's words.
+const seen = page => page.evaluate(() => {
+  const on = node => !!node && node.getClientRects().length > 0 && !node.closest('[aria-hidden="true"]') && node.checkVisibility({ visibilityProperty: true })
+  const all = (id, under = document) => [...under.querySelectorAll(`[data-testid="${id}"]`)].filter(on)
+  // Under another page of its stack a page keeps its size, so what is on top is asked of the browser.
+  const top = node => { const r = node.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (node.contains(hit) || hit.contains(node)) }
+  const heading = under => [...under.querySelectorAll('[role="heading"]')].filter(node => on(node) && node.getBoundingClientRect().height && top(node)).map(node => node.textContent)[0] ?? null
+  const column = id => {
+    const [box] = all(id)
+    if (!box) return null
+    const [card] = all('ticket-top', box)
+    return {
+      heading: heading(box), nothing: all('nothing-opened', box).length > 0, ticket: all('ticket-tab-activity', box).length > 0,
+      part: [...box.querySelectorAll('[data-testid^="ticket-tab-"][aria-selected="true"]')].filter(on).map(node => node.dataset.testid.slice('ticket-tab-'.length))[0] ?? null,
+      need: all('need-page', box)[0]?.textContent ?? null, landing: all('landing-page', box)[0]?.textContent ?? null, card: !!card,
+      back: [...box.querySelectorAll('[data-testid="to-chat"], [aria-label$="back" i]')].some(node => on(node) && top(node)),
+    }
+  }
+  const [chat] = all('chat')
+  return {
+    chat: !!chat, over: all('chat-grabber').length > 0, work: all('to-work').length > 0, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
+    typed: all('pane-box')[0]?.value ?? null, strips: all('strip').length, tab: [...document.querySelectorAll('[role="tab"][data-testid^="nav-"][aria-selected="true"]')].filter(on).map(node => node.dataset.testid.slice(4).toLowerCase())[0] ?? null,
+    list: column('column-list'), open: column('column-open'),
+  }
+})
+
+const failures = []
+let checks = 0
+async function walk(name, title, run, { at = 'orchestrator', quiet = null } = {}) {
+  if (!only.test(`${name}: ${title}`)) return
+  const context = await browser.newContext({ viewport: { width: SIZES[name].width, height: SIZES[name].height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 })
+  context.setDefaultTimeout(6000)
+  const page = await context.newPage(), cdp = await context.newCDPSession(page), errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  let done = 'opening the app'
+  try {
+    await page.addInitScript(([look, quiet]) => { localStorage.setItem('fc.look', look); if (quiet) localStorage.setItem('fc.quiet', quiet) }, [look, quiet])
+    const app = new App(page, cdp, name, what => { done = what }, quiet ? [DECISION] : NEEDS)
+    await app.size(name, true)
+    await page.goto(`http://127.0.0.1:${server.address().port}/${at}`, { timeout: 60_000 })
+    await page.getByTestId('chat').waitFor({ state: 'attached', timeout: 60_000 })
+    await app.rest()
+    await run(app)
+    assert.deepEqual(errors, [])
+    console.log(`ok   ${name}: ${title}`)
+  } catch (error) {
+    failures.push(name)
+    console.log(`FAIL ${name}: ${title}\n     after ${done}: ${String(error.message).split('\n').slice(0, 24).join('\n     ')}${errors.length ? `\n     ${errors[0]}` : ''}`)
+    if (shots) await page.screenshot({ path: join(shots, `FAIL-${name}-${title.replace(/\W+/g, '-')}.png`) })
+  }
+  await context.close()
+}
+
+/// What the model has and what shows are both long, so what differs is said first.
+const same = (is, want, all) => { try { assert.deepEqual(is, want) } catch { assert.fail(`${JSON.stringify(is)} is not ${JSON.stringify(want)}. ${all}`) } }
+const holds = (is, all) => { if (!is) assert.fail(`${new Error().stack.split('\n')[2].trim()}. ${all}`) }
+
+class App {
+  constructor(page, cdp, name, note, waiting) {
+    Object.assign(this, { page, cdp, name, note, waiting })
+    this.nav = this.read(model.launch({ workspaces: ['w'], last: 'w', columns: columnsAt(SIZES[name]), kept: { full: true, spaces: {} } }))
+  }
+  get two() { return this.nav.columns === 2 }
+  read(nav) { return model.needsNow(nav, 'w', this.waiting.map(({ id, ticket }) => ({ id, ticket })), nav.opens) }
+  async size(name) {
+    const { width, height, insets, fold } = SIZES[name]
+    this.name = name
+    await this.cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0, ...insets } })
+    const said = [fold ? JSON.stringify(fold) : null]
+    // The first is for a page not opened yet.
+    if (this.page.url() === 'about:blank') await this.page.addInitScript(([fold]) => { if (fold && !localStorage.getItem('fc.walked')) localStorage.setItem('fc.fold', fold) }, said)
+    else await this.page.evaluate(([fold]) => { localStorage.setItem('fc.walked', '1'); if (fold) localStorage.setItem('fc.fold', fold); else localStorage.removeItem('fc.fold') }, said)
+    await this.page.setViewportSize({ width, height: height - 1 })
+    await this.page.setViewportSize({ width, height })
+  }
+  /// Until what shows has been the same for a while: a slide of the chat, a page that comes in.
+  async rest() {
+    let was = null, same = 0
+    for (let i = 0; i < 80 && same < 3; i++) {
+      await this.page.waitForTimeout(60)
+      const now = await this.page.evaluate(() => {
+        const { transform } = getComputedStyle(document.querySelector('[data-testid="chat"]') ?? document.body)
+        return transform + [...document.querySelectorAll('[role="heading"], [data-testid="nothing-opened"]')].filter(node => node.getClientRects().length).map(node => `${node.textContent}${Math.round(node.getBoundingClientRect().left)}`).join()
+      })
+      same = now === was ? same + 1 : 0
+      was = now
+    }
+  }
+  /// Does it to the app and to the model, and compares them.
+  async does(what, act, change) {
+    this.note(what)
+    await act()
+    this.nav = this.read(change(this.nav))
+    await this.rest()
+    await this.check(what)
+    if (shots) await this.page.screenshot({ path: join(shots, `${this.name}-${String(++checks).padStart(4, '0')}-${what.replace(/\W+/g, '-')}.png`) })
+    else checks++
+  }
+  async check(what) {
+    const want = model.shown(this.nav), is = await seen(this.page), { level, over } = want
+    const all = `${what}: the model shows ${JSON.stringify(want)}, and the app ${JSON.stringify(is)}`
+    same([is.chat, is.over], [level === 'chat' || over !== null, over !== null], all)
+    if (is.chat) {
+      // It is never beside anything, has the way to the work, and is no wider than is comfortable to read.
+      holds(is.work && !is.list && !is.open && !is.strips && !is.tab, all)
+      const { width, insets } = SIZES[this.name]
+      same(Math.round(is.words), Math.min(READING, width - (insets.left ?? 0) - (insets.right ?? 0)), all)
+      return
+    }
+    same(is.tab, want.tab, all)
+    same(is.strips, 1, `one strip: ${all}`)
+    const [first, second] = want.columns
+    same(!!is.open, !!second, all)
+    this.list(first, is.list, all)
+    if (second) this.page_(second, is.open, all)
+    // The list has the way back with two columns, and what shows has it with one.
+    same(is.list.back, want.back, all)
+    if (second) same(is.open.back, false, `one step for both: ${all}`)
+  }
+  list(want, is, all) {
+    if (want.kind !== 'list') return this.page_(want, is, all)
+    same(PLACE[is.heading], want.place, all)
+    holds(!is.ticket && !is.need && !is.landing, all)
+  }
+  page_(want, is, all) {
+    if (want.kind === 'nothing') return holds(is.nothing && !is.heading, all)
+    const { page, item } = want
+    same(is.nothing, false, all)
+    if (page.kind !== 'ticket') {
+      if (page.kind === 'landing') return holds(is.landing && !is.ticket && /ov-\d+/.test(is.heading), all)
+      return same(PLACE[is.heading], page.kind, all)
+    }
+    same([is.ticket, is.heading], [true, TICKETS.get(page.id)], all)
+    // One that says its part, or opens on its Activity.
+    const part = page.part === 'landing' || page.part === null ? 'activity' : page.part
+    // The stand-in has Changes for one ticket only: asked for on another, no part is lit, and it isn't the Activity.
+    same(is.part, part === 'changes' && page.id !== WORKED ? null : part, all)
+    // At its top is the question it was opened for, or the landing.
+    const top = part === 'activity' && (page.ask !== null || item.kind === 'landing')
+    same(is.card, top, all)
+    if (page.ask !== null && top) holds(plain(is.need).includes(NEEDS.find(({ id }) => id === page.ask).asks), all)
+    if (item.kind === 'landing' && top) holds(is.landing, all)
+  }
+
+  // What a person does.
+  on(id) { return this.page.locator(`[data-testid="${id}"]:visible`).last() }
+  work = () => this.does('Work', () => this.on('to-work').tap(), model.toWork)
+  tab = place => this.does(`the tab ${TITLES[place]}`, () => this.on(`nav-${{ needs: 'Needs', board: 'Board', landings: 'Landings', home: 'Home' }[place]}`).tap(), s => model.tapTab(s, place))
+  strip = () => this.does('the strip', () => this.on('strip-chat').tap(), model.tapStrip)
+  ask = () => this.does('Ask', () => this.on('strip-ask').tap(), model.ask)
+  row = async (what, item, find) => this.does(`the row ${what}`, () => find(this.page.locator('[data-testid="column-list"]:visible')).first().tap(), s => model.tapRow(s, item))
+  needRow = each => this.row(each.asks, need(each), list => list.getByRole('button', { name: each.asks.slice(0, 24) }))
+  ticketRow = (title, id) => this.row(title, { kind: 'ticket', id }, list => list.getByTestId('board-list').getByText(title))
+  answers = (label, id) => this.does(`answering ${id}`, () => this.on('need-page').getByRole('button', { name: label, exact: true }).tap(), s => { this.waiting = this.waiting.filter(each => each.id !== id); return model.answer(s, id) })
+  back = () => this.does('Back', () => this.on('column-list').locator('[data-testid="to-chat"]:visible, [aria-label$="back" i]:visible').last().tap(), s => model.back(s))
+  turn = to => this.does(`${this.name} to ${to}`, () => this.size(to), s => model.turn(s, columnsAt(SIZES[to])))
+  /// A finger that goes `by` points from the middle of `id`, and is lifted there. `midway` is asked while it is down.
+  async drag(id, by, midway, slowly = Math.ceil(Math.abs(by) / 10)) {
+    const { x, y, width, height } = await this.on(id).boundingBox(), at = { x: x + width / 3, y: y + height / 2 }
+    const touch = (type, to) => this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: to === undefined ? [] : [{ x: at.x, y: at.y + to }] })
+    await touch('touchStart', 0)
+    for (let i = 1; i <= slowly; i++) { await touch('touchMove', by * i / slowly); await this.page.waitForTimeout(16) }
+    await this.page.waitForTimeout(80)
+    await midway?.()
+    await touch('touchEnd')
+  }
+  /// How far down the chat is, in points.
+  chatAt = () => this.page.evaluate(() => { const chat = document.querySelector('[data-testid="chat"]'); return chat.getClientRects().length ? Math.round(chat.getBoundingClientRect().top) : null })
+  /// Where each list and page on show is scrolled to, and what is typed on them.
+  kept = () => this.page.evaluate(() => [...document.querySelectorAll('[data-testid="work"] *')].filter(node => node.getClientRects().length && (node.scrollTop || (node.matches('textarea, input') && node.value))).map(node => node.scrollTop || node.value))
+  scroll = (id, to) => this.page.locator(`[data-testid="${id}"]:visible`).last().evaluate((node, to) => { const box = [node, ...node.querySelectorAll('*')].find(each => each.scrollHeight > each.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(each).overflowY)); box.scrollTop = to }, to)
+  topOf = id => this.page.locator(`[data-testid="${id}"]:visible`).last().evaluate(node => Math.max(0, ...[node, ...node.querySelectorAll('*')].map(each => each.scrollTop)))
+}
+
+const KEYSTORE = ['Native app: the session key in the Keystore', 't-1960']
+const WALKS = {
+  'The app opens, Work, a row, a tab, the same tab, and Back': async app => {
+    await app.check('opening the app')
+    await app.work()
+    await app.needRow(DECISION)
+    await app.tab('board')
+    await app.scroll('board-list', 300)
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    await app.tab('landings')
+    // A landing of one ticket is on that ticket's page, and one of three has its own.
+    await app.row('a failed landing', ONE, list => list.getByRole('button', { name: /^Failed · ov-1958/ }))
+    await app.tab('needs')
+    // The ticket is still open under its tab.
+    await app.tab('board')
+    await app.tab('board')
+    assert.equal(await app.topOf('board-list'), 0, 'the same tab: the list is at its top')
+    await app.tab('home')
+    for (const [kind, title] of [['plan', 'Plan'], ['runner', 'Runner'], ['account', 'Account'], ['device', 'This device']]) {
+      await app.row(title, { kind }, list => list.getByText(title, { exact: true }))
+      if (!app.two) await app.back()
+    }
+    await app.row('an agent', { kind: 'agent', id: 'builder-1', ticket: 't-1951' }, list => list.getByTestId('home-agent-builder-1'))
+    await app.tab('landings')
+    if (!app.two) await app.back()
+    await app.row('a landing of three', MANY, list => list.getByRole('button', { name: /ov-1940/ }))
+    // Up: the item, its list, the chat. A list and what is beside it are one step.
+    if (!app.two) await app.back()
+    await app.back()
+    await app.work()
+  },
+  'A link in the chat and on a page': async app => {
+    await app.does('a question in the chat', () => app.page.getByTestId('chat').getByText(/^ov-1949 asks/).tap(), s => model.follow(s, { workspace: null, thing: need(DECISION) }))
+    await app.does('the ticket named in a question', () => app.on('need-page').getByText(/ov-1949/).last().tap(), s => model.follow(s, { workspace: null, thing: { kind: 'ticket', id: 't-1949' } }))
+    await app.tab('landings')
+    await app.row('a landing of three', MANY, list => list.getByRole('button', { name: /ov-1940/ }))
+    await app.does('a commit of a landing', () => app.on('landing-page').getByText(/ov-1941/).last().tap(), s => model.follow(s, { workspace: null, thing: { kind: 'ticket', id: 't-1941' }, look: { part: 'changes' } }))
+    // Back goes up, to the ticket's own list, and the landing is still open under its tab.
+    await app.tab('landings')
+  },
+  'The strip, the finger, and Ask': async app => {
+    await app.work()
+    await app.tab('board')
+    await app.scroll('board-list', 240)
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    await app.on('ticket-box').fill('Keep these words')
+    app.nav = model.type(app.nav, 'ticket:t-1952', 'Keep these words')
+    await app.rest()
+    const was = await app.kept(), { height } = SIZES[app.name]
+    assert.ok(was.length >= (app.two ? 2 : 1), JSON.stringify(was))
+    const same = async what => assert.deepEqual(await app.kept(), was, `${what}: both sides as they were`)
+    await app.strip()
+    await app.work()
+    await same('Work')
+    // With the finger: it is where that is, goes back when let go near where it was, and on when let go past.
+    await app.does('a short drag up', () => app.drag('strip', -height * 0.15, async () => {
+      const at = await app.chatAt()
+      assert.ok(Math.abs(at - height * 0.85) <= 26, `the chat is under the finger: ${at} of ${height}`)
+    }), s => s)
+    await same('a short drag up')
+    await app.does('a drag up', () => app.drag('strip', -height * 0.5), model.tapStrip)
+    await app.does('a short drag down', () => app.drag('chat-head', height * 0.15, async () => {
+      const at = await app.chatAt()
+      assert.ok(Math.abs(at - height * 0.15) <= 26, `the chat is under the finger: ${at} of ${height}`)
+    }), s => s)
+    await app.does('a swipe down', () => app.drag('chat-head', height * 0.5), model.swipeDown)
+    await same('a swipe down')
+    // Ask starts the message with the ticket on show, once, and with nothing where there is none.
+    await app.ask()
+    assert.match((await seen(app.page)).typed, /^ov-1952 $/)
+    await app.work()
+    await app.ask()
+    assert.match((await seen(app.page)).typed, /^ov-1952 $/)
+    await app.work()
+    await app.tab('home')
+    await app.ask()
+    await app.work()
+  },
+  'An answer': async app => {
+    await app.work()
+    await app.needRow(DECISION)
+    await app.answers('Drop it now', 'n-decision')
+    // The next is a review, whose answer is on its Changes. One that isn't the first goes to the one after it too.
+    const other = NEEDS.find(({ id }) => id === 'n-other')
+    if (!app.two) await app.back()
+    await app.needRow(other)
+    await app.answers('Frankfurt', 'n-other')
+    // What is open on another list stays.
+    await app.tab('board')
+    await app.ticketRow('Relay regions', 't-1956')
+    await app.tab('needs')
+  },
+  'The last answer': async app => {
+    await app.work()
+    if (!app.two) await app.needRow(DECISION)
+    await app.answers('Keep it', 'n-decision')
+    await app.tab('board')
+    await app.tab('needs')
+  },
+  'Fold, open and turn': async app => {
+    const { name } = app, { other } = SIZES[name]
+    // The chat stays the chat, the first question shown unasked is only beside a list, and what was opened stays open.
+    await app.turn(other)
+    await app.turn(name)
+    await app.work()
+    await app.turn(other)
+    await app.turn(name)
+    await app.needRow(NEEDS[2])
+    await app.turn(other)
+    await app.turn(name)
+    await app.tab('board')
+    await app.turn(other)
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    await app.on('ticket-box').fill('Keep these words')
+    app.nav = model.type(app.nav, 'ticket:t-1952', 'Keep these words')
+    await app.turn(name)
+    assert.equal(await app.on('ticket-box').inputValue(), 'Keep these words')
+    await app.strip()
+    await app.turn(other)
+    await app.turn(name)
+    await app.work()
+    assert.equal(await app.on('ticket-box').inputValue(), 'Keep these words')
+  },
+  'Typing in the first question\'s ticket opens it': async app => {
+    if (!app.two) return
+    await app.work()
+    await app.on('ticket-box').fill('A note')
+    app.nav = model.type(app.nav, `ticket:${NEEDS[0].ticket}`, 'A note')
+    await app.turn(SIZES[app.name].other)
+  },
+}
+
+const jobs = Object.keys(SIZES).flatMap(name => [
+  ...Object.entries(WALKS).map(([title, run]) => () => walk(name, title, run, title === 'The last answer' ? { quiet: 'one' } : {})),
+  // A link, or a notification, that opened the app.
+  () => walk(name, 'Opened by a link to a ticket', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'ticket', id: 't-1951' } })); await app.check('the link'); await app.back() }, { at: 'ticket/t-1951' }),
+  () => walk(name, 'Opened by a link to a list, and to a page of Home', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'plan' } })); await app.check('the link'); await app.tab('needs') }, { at: 'plan' }),
+])
+await Promise.all([1, 2, 3, 4, 5, 6].map(async () => { while (jobs.length) await jobs.shift()() }))
+await browser.close()
+server.close()
+console.log(`${checks} actions, each compared with the model`)
+if (failures.length) { console.log(`${failures.length} failed`); process.exit(1) }

@@ -4,8 +4,8 @@
 /// Its message box, its terminal and the review's own fields stay above the keyboard by the box round
 /// the page (above-keyboard.tsx).
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { StyleSheet, useWindowDimensions } from 'react-native'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react'
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -23,6 +23,9 @@ import { useTheme } from '../shared/theme'
 import { ColumnSides } from './column'
 import { shrinks, titled } from './large-title'
 import { useOnShow } from './on-show'
+import { useReveals } from './reveal'
+import { Edge, FADE } from './faded'
+import { PageRoom } from './follows'
 import { Scrolled, ticketKit } from './ticket-kit'
 
 export interface TicketScreenProps {
@@ -43,10 +46,10 @@ export interface TicketScreenProps {
   /// The header's title, once the ticket is read, and whether it is large (iOS).
   onTitle(title: string | undefined, large: boolean): void
   onReply(need: Entity<'need'>): void
-  /// This ticket's questions are on show here, or no longer.
-  onAsks(ticket: string | null): void
-  /// A question or the review's Approve here has the window's one primary, or no longer.
-  onPrimary(held: boolean): void
+  /// The question the ticket was opened for, and what is over the tabs while its Activity shows: that question, or the
+  /// landing it was opened from.
+  asked?: string | null
+  over?: ReactNode
 }
 
 /// New Terminal opens a worktree and Copy link needs an address and a clipboard: the app has none of them yet.
@@ -77,20 +80,34 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   const column = useContext(ColumnSides) !== null
   const large = !column && !shrunk && titled(props.tab)
   useEffect(() => latest.current.onTitle(title, large), [title, large])
-  const asked = useCallback((shown: boolean) => latest.current.onAsks(shown ? ticket : null), [ticket])
-  const primary = useCallback((held: boolean) => latest.current.onPrimary(held), [])
-  // A page taken away with its script can't say it let go.
-  useEffect(() => () => primary(false), [primary])
   const terminal = useCallback((agent: Entity<'agent'>, page: Entity<'page'>) => (
     <Terminal key={agent.terminal} terminal={agent.terminal} bar={fill(words.terminal.bar, { key: page.key })} typing={words.terminal.typing} hidden={hidden} rules={rules} runner={runner} />
   ), [words, hidden, rules, runner])
   const changes = useCallback((page: Entity<'page'>, files: boolean) => page.workspace && page.review ? (
-    <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} onPrimary={primary} />
-  ) : null, [ticket, narrow, rules, runner, onTab, primary])
+    <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} />
+  ) : null, [ticket, narrow, rules, runner, onTab])
+  const [tall, setTall] = useState(Infinity)
+  const over = (props.tab === null || props.tab === 'activity') && props.over ? (
+    <Top room={tall - REST}>{props.over}</Top>
+  ) : null
   return (
-    <Scrolled.Provider value={scrolled}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
-      age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS} typed={names}
-      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} /></Scrolled.Provider>
+    <Scrolled.Provider value={scrolled}><View style={styles.page} onLayout={({ nativeEvent: { layout } }) => setTall(layout.height)}>{over}<View style={styles.rest}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+      age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} asked={over ? props.asked : null} offers={OFFERS} typed={names}
+      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} /></View></View></Scrolled.Provider>
+  )
+}
+
+/// What is over the tabs. A reply written there grows to half of `room`, the most this has, and is scrolled to as it does.
+function Top({ room, children }: { room: number; children: ReactNode }): ReactNode {
+  const box = useRef<ComponentRef<typeof View>>(null), list = useRef<ComponentRef<typeof ScrollView>>(null)
+  const { onScroll, reveals } = useReveals(y => list.current?.scrollTo({ y, animated: false }), box)
+  return (
+    <View ref={box} style={styles.over}>
+      <ScrollView ref={list} testID="ticket-top" onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={styles.words} keyboardShouldPersistTaps="handled">
+        <PageRoom.Provider value={room}>{reveals(children)}</PageRoom.Provider>
+      </ScrollView>
+      <Edge at="bottom" />
+    </View>
   )
 }
 
@@ -118,17 +135,21 @@ function Terminal({ terminal, hidden, runner, ...props }: { terminal: string; ba
   return <TerminalPage ref={handle} {...props} edge={useTheme().edge} terminal={terminal} link={port && link !== null ? `${showing}/${link}` : null} ask={port?.ask ?? refused} style={styles.page} />
 }
 
-function Changes({ runner, onTab, onPrimary, ...props }: {
-  workspace: string; ticket: string; files: boolean; links: NonNullable<Entity<'page'>['review']>; narrow: boolean; closed: string; runner: PageRunner; onTab(tab: string): void; onPrimary(held: boolean): void
+function Changes({ runner, onTab, ...props }: {
+  workspace: string; ticket: string; files: boolean; links: NonNullable<Entity<'page'>['review']>; narrow: boolean; closed: string; runner: PageRunner; onTab(tab: string): void
 }): ReactNode {
   const { workspace, ticket } = props
   const port = useMemo(() => pagePort(runner, String(++opened), CHANGES_CALLS, { workspace, ticket }), [runner, workspace, ticket])
   const [first] = useState(() => kept.get(ticket) ?? {})
   const keep = useCallback(async (key: string, value: string) => { kept.set(ticket, { ...kept.get(ticket), [key]: value }) }, [ticket])
   const toTab = useCallback(async (tab: 'files' | 'changes') => onTab(tab), [onTab])
-  const primary = useCallback(async (held: boolean) => onPrimary(held), [onPrimary])
-  useEffect(() => () => onPrimary(false), [onPrimary])
-  return <ChangesPage {...props} edge={useTheme().edge} scale={useWindowDimensions().fontScale} primary={primary} link={useLink(runner)} kept={first} keep={keep} ask={port.ask} toTab={toTab} style={styles.page} />
+  return <ChangesPage {...props} edge={useTheme().edge} scale={useWindowDimensions().fontScale} primary={alone} link={useLink(runner)} kept={first} keep={keep} ask={port.ask} toTab={toTab} style={styles.page} />
 }
 
-const styles = StyleSheet.create({ page: { flex: 1 } })
+/// The review's Approve is the only filled button there is while it shows: nothing is told of it.
+const alone = async (): Promise<void> => {}
+
+// What is over the tabs has all the page it needs but for them, the agent's line and the message box, which are 224 tall
+// at most, and past that it scrolls. An iPhone Duo half folded has 365 for it all.
+const REST = 224
+const styles = StyleSheet.create({ page: { flex: 1 }, over: { flexShrink: 1, minHeight: 0 }, words: { paddingBottom: FADE }, rest: { flexGrow: 1, flexShrink: 0, flexBasis: REST, minHeight: 0 } })

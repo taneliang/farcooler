@@ -5,10 +5,10 @@
 ///
 /// The Node tests load this file as it is.
 
-import type { Draft } from '@farcooler/glacier-core/store/store'
+import type { Draft, State } from '@farcooler/glacier-core/store/store'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { ThreadView } from '@farcooler/glacier-core/select/thread'
-import { refusedOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
+import { refusedOf, rowLines, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 
 /// The room above and under the message box's words, so one line is as tall as a finger's touch.
 export const boxPad = (touch: number, line: number): number => (touch - line) / 2
@@ -61,3 +61,30 @@ export function paneSays(view: ThreadView, draft: Draft, seat: Entity<'seat'> | 
     live: !seat && terminal !== null,
   }
 }
+
+/// One line of words written as Markdown, as they read: the first of them with any words, with no marks round them.
+export function plainLine(text: string): string {
+  let code = false
+  for (const line of text.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) { code = !code; continue }
+    if (code || /^\s*([-*_]\s*){3,}$/.test(line)) continue
+    const plain = line.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)+/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/(^|\W)[*_](\S(?:.*?\S)?)[*_](?=\W|$)/g, '$1$2').trim()
+    if (plain) return plain
+  }
+  return ''
+}
+
+/// What the strip says of the orchestrator at `terminal` (ov-2243): what it is doing, else what it last said. Null before it
+/// has said anything. It keeps what it worked out while no row moves.
+export function stripLine(): (state: State, terminal: string | null) => string | null {
+  let last: { rows: State['server']['row']; terminal: string | null; line: string | null } | null = null
+  return ({ server: { row: rows } }, terminal) => {
+    if (last?.rows === rows && last.terminal === terminal) return last.line
+    const { working, doing } = rowLines(rows, NO_LANDINGS, terminal)
+    let said: Entity<'row'> | null = null
+    if (!doing) for (const row of rows.byId.values()) if (row.thread === terminal && row.kind === 'prose' && (!said || row.ord > said.ord) && plainLine(row.text)) said = row
+    last = { rows, terminal, line: working && doing ? `${doing}…` : said && plainLine(said.text) }
+    return last.line
+  }
+}
+const NO_LANDINGS: State['server']['landing'] = { byId: new Map() }

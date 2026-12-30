@@ -12,9 +12,8 @@ import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { promisify } from 'node:util'
 
-import { getStateFromPath } from '@react-navigation/core'
 import { expoExport, updateArgs } from '../scripts/one-export.mjs'
-import { isOrchestrator, linkPaths } from '../src/links.ts'
+import { linkTo } from '../src/links.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
@@ -72,23 +71,19 @@ test('a test build is another app, and only FC_TEST_BUILD=1 makes one', async ()
   assert.ok(readFileSync(join(app, 'src/test-setup/on.tsx'), 'utf8').includes(`scheme: '${SCHEME}'`))
 })
 
-test('a link to a check names no screen in a normal build', () => {
-  const at = (path, checks) => getStateFromPath(path, { screens: linkPaths(checks) })
-  for (const path of ['device?run=1', 'device', 'core?run=1', 'lock?run=1']) assert.equal(at(path, []), undefined, path)
-  /// The pages a link opens, down from its tab.
-  const pages = (path, checks = []) => { const out = []; for (let state = at(path, checks); state; state = state.routes.at(-1).state) out.push(state.routes.map(route => route.name)); return out }
-  // Each opens on its tab, with the tab's first page under it for Back (ov-2091).
-  assert.deepEqual(['needs', 'board', 'ticket/t-1', 'landings', 'home', 'plan', 'runner', 'account'].map(path => pages(path)), [
-    [['NeedsTab'], ['Needs']], [['BoardTab'], ['Board']], [['BoardTab'], ['Board', 'Ticket']], [['LandingsTab'], ['Landings']],
-    [['HomeTab'], ['Home']], [['HomeTab'], ['Home', 'Plan']], [['HomeTab'], ['Home', 'Runner']], [['HomeTab'], ['Home', 'Account']],
-  ])
-  // With no page named the app opens where it does by itself: the orchestrator, or Needs you beside it.
-  assert.equal(at('', []), undefined)
-  // The orchestrator is the frame's pane, not a screen (ov-2025): the app opens it itself.
-  assert.equal(at('orchestrator', []), undefined)
-  for (const url of ['farcooler-spike://orchestrator', 'http://127.0.0.1:80/orchestrator?at=x']) assert.equal(isOrchestrator(url), true, url)
-  for (const url of [null, 'farcooler-spike://needs', 'farcooler-spike://runner?at=http://a/orchestrator']) assert.equal(isOrchestrator(url), false, String(url))
-  assert.deepEqual(at('device?run=1', [{ name: 'Device', path: 'device' }]).routes.at(-1).state.routes.at(-1).params, { run: '1' })
+test('a link opens the thing it names, and one to a check nothing in a normal build', () => {
+  const at = (path, checks = []) => linkTo(`farcooler-spike://${path}`, checks)?.thing ?? null
+  const checks = [{ name: 'Device', path: 'device' }]
+  for (const path of ['device?run=1', 'device', 'core?run=1', 'lock?run=1']) assert.equal(at(path), null, path)
+  assert.deepEqual([at('device?run=1', checks), at('device', checks)], [{ kind: 'check', id: 'Device?run' }, { kind: 'check', id: 'Device' }])
+  assert.deepEqual(['needs', 'board', 'landings', 'home'].map(path => at(path)), ['needs', 'board', 'landings', 'home'].map(place => ({ kind: 'list', place })))
+  assert.deepEqual(['plan', 'runner', 'account', 'ticket/t%2D1', 'orchestrator'].map(path => at(path)), [{ kind: 'plan' }, { kind: 'runner' }, { kind: 'account' }, { kind: 'ticket', id: 't-1' }, { kind: 'chat' }])
+  // The web export's own address has the same path, after its host.
+  assert.deepEqual(linkTo('http://127.0.0.1:80/orchestrator?at=x', []), { workspace: null, thing: { kind: 'chat' } })
+  // None names anything else, so the app stays where it is.
+  const looks = ['?tab=terminal', '?from=x&tab=changes', '?tab=landing', '?tab=', ''].map(query => linkTo(`farcooler-spike://ticket/t-1${query}`, checks).look)
+  assert.deepEqual(looks, [{ part: 'terminal' }, { part: 'changes' }, undefined, undefined, undefined])
+  for (const url of [null, '', 'farcooler-spike://', 'farcooler-spike://elsewhere', 'farcooler-spike://needs/n1', 'farcooler-spike://ticket', 'farcooler-spike://ticket/a/b', 'orchestrator']) assert.equal(linkTo(url, checks), null, String(url))
 })
 
 test("the test setup is never bundled into the real app's native project", () => {

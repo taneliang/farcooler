@@ -70,8 +70,8 @@ export const TURNING_SECONDS = 300
 /// Kept at a size's end, to stop what runs, ask for its state and shut it down.
 export const CLOSING = 40
 
-/// What is taken: Needs you with its questions and with none, a ticket beside its list, the Board and Home.
-export const SCREENS = ['needs', 'nothing', 'ticket', 'board', 'home']
+/// What is taken: Needs you with its questions and with none, a ticket beside its list, the Board, and the chat.
+export const SCREENS = ['needs', 'nothing', 'ticket', 'board', 'orchestrator']
 /// In an order that takes one fold or one turn from each to the next.
 export const posesOf = size => size === 'duo' ? ['folded-upright', 'folded-side', 'open-side', 'open-upright'] : ['upright', 'side']
 /// `<screen>/<pose>/<look>` for each picture of a size, the look changed at every other pose alone.

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // iPhone Duo's two columns (ov-2216), in the app's web export on the stand-in runner, in headless Chromium: Needs you,
-// the Board and Landings with nothing opened and with something, and Home, at the display's sizes, light and dark. Needs
-// you again with nothing waiting, and each list with nothing in it (ov-2228).
+// the Board and Landings as they open and with something opened, and Home, at the display's sizes, light and dark. The
+// chat alone, and over the work (ov-2243). Needs you again with nothing waiting, and each list with nothing in it (ov-2228).
+// What every action leads to is scripts/nav-walk.mjs's.
 //
 // It fails where a control or a line of words lies on the fold, or under the system's column, where the list or what was
-// opened isn't on show, where one tap doesn't lead back to the orchestrator, and where folding or opening the display
-// loses what was opened, the place in the list, or what is typed. And where the two columns' titles differ in style or
+// opened isn't on show, where the chat is wider than is comfortable to read or not in the middle, and where folding or
+// opening the display loses what was opened, the place in the list, or what is typed. And where the two columns' titles differ in style or
 // height, their margins aren't equal, a question's buttons don't end with its words, an empty place isn't centered in its column, or a line of words is cut over the
 // message box.
 //
@@ -25,6 +26,7 @@ import { createRequire } from 'node:module'
 import { extname, join, resolve } from 'node:path'
 
 // The web client's own browser: this package has none.
+const READING = 672 // glacier-core's select/layout.ts
 const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright-core')
 const said = (name, or) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or
 const dir = resolve(process.argv[2]), out = resolve(said('--out')), look = said('--look', 'ios'), only = new RegExp(said('--only', '')), before = process.argv.includes('--before')
@@ -72,7 +74,7 @@ async function open(name, colorScheme, at, quiet, before) {
   await page.addInitScript(([look, quiet]) => { localStorage.setItem('fc.look', look); if (quiet) localStorage.setItem('fc.quiet', quiet) }, [look, quiet])
   await before?.(page)
   await page.goto(`${origin}/${at}`)
-  await page.getByTestId('nav-Needs').waitFor({ timeout: 60_000 })
+  await page.getByTestId('nav-Needs').waitFor({ state: 'attached', timeout: 60_000 })
   await size(cdp, page, name)
   return { context, page, cdp, errors }
 }
@@ -115,24 +117,23 @@ const lyingIn = (page, box, controls = true) => page.evaluate(([box, controls]) 
   if (controls) for (const node of document.querySelectorAll('[role="button"], [role="tab"], button, input, textarea')) look(node, [node.getBoundingClientRect()], node.getAttribute('aria-label') ?? node.textContent)
   return found
 }, [box, controls])
-const clear = async (page, name) => {
+const clear = async (page, name, columns = true) => {
   const { width, height, insets, fold } = SIZES[name]
-  // Partly folded, the whole region is kept clear. Flat, the columns meet on its middle, and nothing is near that.
+  // Partly folded, the whole region is kept clear. Flat, the columns meet on its middle, and nothing is near that; the chat alone crosses it.
   if (fold?.active) assert.deepEqual(await lyingIn(page, fold), [], 'on the fold')
-  else if (fold && fold.height > fold.width) assert.deepEqual(await lyingIn(page, { ...fold, x: fold.x + fold.width / 2 - 8, width: 16 }, false), [], 'words on the fold')
+  else if (columns && fold && fold.height > fold.width) assert.deepEqual(await lyingIn(page, { ...fold, x: fold.x + fold.width / 2 - 8, width: 16 }, false), [], 'words on the fold')
   for (const [side, x] of [['left', 0], ['right', width - (insets.right ?? 0)]]) if (insets[side]) assert.deepEqual(await lyingIn(page, { x, y: 0, width: insets[side], height }), [], 'under the system\'s column')
 }
 const box = async locator => { const b = await locator.boundingBox(); return b && Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v)])) }
-const pane = page => page.getByTestId('pane-box').isVisible()
 const inOpen = page => page.getByTestId('column-open').filter({ visible: true })
 
 /// What each tab opens, the row that does, and words that say it is open.
 const TABS = {
-  needs: { tab: 'nav-Needs', row: page => page.getByTestId('g-page').getByRole('button', { name: /^Keep the old Plan screen/ }).first(), shows: page => page.getByTestId('need-page'), key: 'ov-1949', name: 'Needs you' },
-  board: { tab: 'nav-Board', row: page => page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first(), shows: page => page.getByTestId('ticket-tab-activity'), key: 'Board: keep the tab across a reload', name: 'Board',
+  needs: { tab: 'nav-Needs', row: page => page.getByTestId('column-list').getByRole('button', { name: /^Keep the old Plan screen/ }).first(), shows: page => page.getByTestId('need-page').filter({ visible: true }), key: 'Plan: move to Glacier', name: 'Needs you' },
+  board: { tab: 'nav-Board', row: page => page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first(), shows: page => page.getByTestId('ticket-tab-activity').filter({ visible: true }), key: 'Board: keep the tab across a reload', name: 'Board',
     // One with an agent, so with a ⋯ menu, which has a question open.
     folds: page => page.getByTestId('board-list').getByText('Composer: keep pasted files on a reload').first() },
-  landings: { tab: 'nav-Landings', row: page => page.getByTestId('landings-list').getByRole('button', { name: /^Failed · ov-1958/ }).first(), shows: page => page.getByTestId('landing-page'), key: 'ov-1958', name: 'Landings' },
+  landings: { tab: 'nav-Landings', row: page => page.getByTestId('landings-list').getByRole('button', { name: /^Failed · ov-1958/ }).first(), shows: page => page.getByTestId('landing-page').filter({ visible: true }), key: 'Plan: move to Glacier', name: 'Landings' },
 }
 
 /// The two columns' titles are in one style, on one line. One over the other, as half folded upright, only the style can be.
@@ -150,19 +151,25 @@ const level = async (page, what) => {
   assert.equal(titles.length, 2, `${what}: two titles at one height: ${JSON.stringify(all)}`)
   assert.deepEqual([titles[0].at, titles[0].style], [titles[1].at, titles[1].style], `${what}: the titles' style and line`)
 }
-/// How far the conversation's words and message box are from their column's sides, and a list's cards from theirs.
+/// How far a ticket's message box is from its column's sides.
 const margins = async (page, name) => {
   const { width, insets, fold } = SIZES[name]
   if (fold?.active && fold.width > fold.height) return
   const list = await page.getByTestId('column-list').filter({ visible: true }).boundingBox(), end = width - (insets.right ?? 0)
   const start = fold?.active ? fold.x + fold.width : list.x + list.width
   const edge = look === 'android' && Math.min(width, SIZES[name].height) >= 600 ? 24 : 16
-  const row = await page.getByTestId('pane-attach').first().boundingBox(), send = await page.getByTestId('pane-field').boundingBox()
-  // A window that changed and changed back once left the pane its whole height.
-  assert.ok(await page.getByTestId('pane-field').evaluate(node => { const r = node.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (node.contains(hit) || hit.contains(node) && hit.getBoundingClientRect().height < 100) }), 'the message box is on show')
-  const last = look === 'android' ? await page.getByTestId('pane-stop').or(page.getByTestId('pane-send')).or(page.getByTestId('pane-field')).last().boundingBox() : send
-  const first = look === 'android' ? send : row
-  assert.ok(Math.abs(first.x - start - edge) <= 1 && Math.abs(end - last.x - last.width - edge) <= 1, `the conversation's margins: ${first.x - start} and ${end - last.x - last.width}, not ${edge}`)
+  const parts = (await Promise.all(['ticket-attach', 'ticket-field', 'ticket-send'].map(async id => { const part = page.getByTestId(id).filter({ visible: true }); return await part.count() ? part.first().boundingBox() : null }))).filter(Boolean)
+  const from = Math.min(...parts.map(({ x }) => x)), to = Math.max(...parts.map(({ x, width }) => x + width))
+  assert.ok(Math.abs(from - start - edge) <= 1 && Math.abs(end - to - edge) <= 1, `the message box's margins: ${from - start} and ${end - to}, not ${edge}`)
+}
+/// The chat has the window, and its words are as wide as is comfortable to read, in the middle of what the system and a fold leave, with its head over them.
+const read = async (page, name) => {
+  const { width, insets, fold } = SIZES[name], left = fold?.active && fold.height > fold.width ? fold.x + fold.width : insets.left ?? 0, room = width - left - (insets.right ?? 0), wide = Math.min(READING, room)
+  const { x, y, width: is } = await box(page.getByTestId('chat-column')), title = await box(page.getByTestId('chat-title')), from = left + (room - wide) / 2
+  const edge = look === 'android' && Math.min(width, SIZES[name].height) >= 600 ? 24 : 16
+  assert.ok(Math.abs(is - wide) <= 1 && Math.abs(x - from) <= 1, `the chat's words: ${x}, ${is} wide, not ${from}, ${wide}`)
+  assert.equal(y, 0, 'it starts at the window\'s top, where a keyboard\'s height is counted from')
+  assert.ok(Math.abs(title.x - from - edge) <= 1 && Math.abs(title.width - wide + 2 * edge) <= 1, `its head: ${JSON.stringify(title)}, over ${from}, ${wide}`)
 }
 /// Where an empty place's symbol and words are across: on one axis, the column's middle.
 const centered = async (page, box, words) => {
@@ -184,7 +191,7 @@ const fades = async (page, list) => {
   assert.ok(seen.fade && seen.fade[1] === 20 && seen.last <= seen.fade[0] + 1, `the fade over the message box: ${JSON.stringify(seen)}`)
 }
 
-/// A question's answers end where its card's words do: at its age (ov-2233). On show in the list folded, in the conversation open.
+/// A question's answers end where its card's words do: at its age (ov-2233). On show beside the list.
 const answered = async page => {
   const ends = await page.getByRole('button', { name: 'Deny' }).filter({ visible: true }).evaluateAll(all => all.map(node => {
     let card = node
@@ -225,11 +232,11 @@ const keyboard = async (cdp, page, name) => {
 const typing = (name, scheme) => test(`${name}, ${scheme}: the message box over the keyboard`, async () => {
   const measured = {}
   for (const [at, to, id] of [
-    ['pane', async page => { if (!two(name)) await page.getByTestId('nav-orchestrator').tap() }, 'pane'],
+    ['pane', async () => {}, 'pane'],
     ['ticket', async page => { await page.getByTestId('nav-Board').tap(); await TABS.board.folds(page).tap() }, 'ticket'],
     ['reply', async page => { await TABS.needs.row(page).tap(); await page.getByRole('button', { name: /^Reply/ }).filter({ visible: true }).last().tap() }, 'reply'],
   ]) {
-    const { context, page, cdp, errors } = await open(name, scheme, 'needs')
+    const { context, page, cdp, errors } = await open(name, scheme, id === 'pane' ? 'orchestrator' : 'needs')
     await to(page)
     const [words, field] = ['box', 'field'].map(part => page.getByTestId(`${id}-${part}`).filter({ visible: true }))
     await field.waitFor()
@@ -250,7 +257,11 @@ const typing = (name, scheme) => test(`${name}, ${scheme}: the message box over 
     assert.ok(Math.abs(one.top - one.foot) <= 1, `${at}: as much over the words as under: ${JSON.stringify(one)}`)
     assert.ok(many.tall > one.tall && many.tall <= over * 0.4, `${at}: ${many.tall} of ${over}`)
     for (const { ends } of [one, many]) assert.ok(ends <= over, `${at}: over the keyboard: ${ends} of ${over}`)
-    if (id !== 'reply') {
+    if (id === 'reply') {
+      // On its ticket, whose tabs and message box are under it: the whole box is in what shows of the question.
+      const top = await page.getByTestId('ticket-top').filter({ visible: true }).boundingBox()
+      for (const { y, ends } of [one, many]) assert.ok(y >= top.y && ends <= top.y + top.height, `${at}: ${y} to ${ends}, in ${top.y} to ${top.y + top.height}`)
+    } else {
       const thread = await page.getByTestId(id === 'pane' ? 'pane-thread' : 'ticket-activity').filter({ visible: true }).boundingBox()
       // Two lines are the least the box has, under a ticket's title and tabs on the open display's side.
       assert.ok(thread.height >= 36, `${at}: ${thread.height} of the conversation is left`)
@@ -266,10 +277,10 @@ const typing = (name, scheme) => test(`${name}, ${scheme}: the message box over 
 /// conversation, clear of its fades, and nothing here scrolls it there. A tall refusal has at least its foot there, where that is said.
 const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over the keyboard`, async () => {
   for (const [at, to, id, list] of [
-    ['pane', async page => { if (!two(name)) await page.getByTestId('nav-orchestrator').tap() }, 'pane', 'pane-thread'],
+    ['pane', async () => {}, 'pane', 'pane-thread'],
     ['ticket', async page => { await page.getByTestId('nav-Board').tap(); await TABS.board.folds(page).tap() }, 'ticket', 'ticket-activity'],
   ]) {
-    const { context, page, cdp, errors } = await open(name, scheme, 'needs', undefined, page => page.route(/\.js(\?|$)/, async route => {
+    const { context, page, cdp, errors } = await open(name, scheme, id === 'pane' ? 'orchestrator' : 'needs', undefined, page => page.route(/\.js(\?|$)/, async route => {
       const response = await route.fetch()
       await route.fulfill({ response, body: (await response.text()).replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(${write}.action==='say'){await window.__held;if(window.__fails)throw window.__fails.startsWith('refused ')?Object.assign(new Error('refused'),{code:'resource-conflict',what:window.__fails.slice(8)}):new Error(window.__fails)}`) })
     }))
@@ -286,7 +297,8 @@ const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over 
       const fade = Math.min(20, Math.floor(box.height / 10)), [top, foot] = [box.y + fade - 1, box.y + box.height - fade + 1]
       assert.ok(state.y >= top && state.y + state.height <= foot, `${at}, ${said}: what became of it at ${state.y} to ${state.y + state.height}, in ${top} to ${foot}`)
       assert.ok(bubble.y + bubble.height <= foot && (bubble.y >= top || bubble.height > foot - top), `${at}, ${said}: the message at ${bubble.y} to ${bubble.y + bubble.height}, in ${top} to ${foot}`)
-      assert.ok(await thread.getByRole('button', { name: /^(Allow|Approve)$/ }).count(), `${at}: a question waits`)
+      // In the chat a ticket's question is a line that opens it.
+      assert.ok(await thread.getByRole('button', { name: at === 'pane' ? /asks: / : /^(Allow|Approve)$/ }).count(), `${at}: a question waits`)
     }
     const send = async words => { await page.getByTestId(`${id}-box`).filter({ visible: true }).fill(words); await page.getByTestId(`${id}-send`).filter({ visible: true }).tap() }
     // Inverted: the list draws the newest first.
@@ -326,39 +338,35 @@ const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over 
 })
 
 const NOTHING = 'Nothing is waiting on you.'
-/// Nothing waits on the owner while agents work: two columns say so on one line over the agents and the latest landings, each a
-/// tap away; one column has the plain empty page.
+/// Nothing waits on the owner: the list says so in its middle, and with two columns nothing is opened.
 const quiet = (name, scheme) => test(`${name}, ${scheme}: nothing is waiting`, async () => {
   const { context, page, errors } = await open(name, scheme, 'needs', 'needs')
   await page.waitForTimeout(400)
   await page.screenshot({ path: join(out, `${name}-quiet-${scheme}.png`) })
   if (before) return void await context.close()
-  const list = page.getByTestId('column-list').filter({ visible: true })
-  if (!two(name)) {
-    assert.equal(await page.getByTestId('needs-meanwhile').count(), 0)
-    await centered(page, list, NOTHING)
-    return void await context.close()
-  }
+  await centered(page, page.getByTestId('column-list').filter({ visible: true }), NOTHING)
+  assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), two(name))
   await clear(page, name)
-  await level(page, name)
-  await margins(page, name)
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+/// The chat as the app opens, and over the work from the strip.
+const chat = (name, scheme) => test(`${name}, ${scheme}: the chat`, async () => {
+  const { context, page, errors } = await open(name, scheme, 'orchestrator')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(out, `${name}-chat-${scheme}.png`) })
+  if (before) return void await context.close()
+  await clear(page, name, false)
+  await read(page, name)
   await fades(page, 'pane-thread')
-  assert.ok((await page.getByTestId('needs-nothing').boundingBox()).height < 48, 'on one line')
-  assert.equal(await list.getByTestId(/^home-agent-/).count(), 2)
-  assert.equal(await list.getByTestId(/^meanwhile-/).count(), 5)
-  await list.getByTestId('meanwhile-l-1940').tap()
-  await page.getByTestId('landing-page').waitFor()
-  await page.waitForTimeout(300)
-  await level(page, 'a landing')
-  await page.screenshot({ path: join(out, `${name}-quiet-landing-${scheme}.png`) })
-  await list.getByTestId('home-agent-builder-1').tap()
-  await page.getByTestId('ticket-tab-activity').waitFor()
-  await page.waitForTimeout(300)
-  await level(page, 'an agent\'s ticket')
-  await clear(page, name)
-  await page.getByTestId('to-orchestrator').filter({ visible: true }).tap()
-  await page.waitForTimeout(300)
-  assert.ok(await pane(page) && await page.getByTestId('needs-nothing').isVisible())
+  await page.getByTestId('to-work').tap()
+  await page.waitForTimeout(600)
+  await page.getByTestId('strip-chat').filter({ visible: true }).tap()
+  await page.getByTestId('chat-grabber').waitFor()
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: join(out, `${name}-chat-over-${scheme}.png`) })
+  await clear(page, name, false)
+  await read(page, name)
   assert.deepEqual(errors, [])
   await context.close()
 })
@@ -371,10 +379,10 @@ const nothing = name => test(`${name}: empty lists`, async () => {
     await page.screenshot({ path: join(out, `${name}-${tab}-empty.png`) })
     if (before) continue
     const list = page.getByTestId('column-list').filter({ visible: true })
-    const words = await list.locator('[dir="auto"]').evaluateAll(all => all.map(n => n.textContent).filter(text => /^(No|Nothing)\b.*\.$/.test(text)))
+    const words = await list.locator('[dir="auto"]').evaluateAll(all => all.filter(n => !n.closest('[data-testid="strip"]')).map(n => n.textContent).filter(text => /^(No|Nothing)\b.*\.$/.test(text)))
     assert.equal(words.length, 1, `${tab} says it is empty: ${words}`)
     await centered(page, list, words[0])
-    if (two(name)) await level(page, tab)
+    assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), two(name), tab)
   }
   assert.deepEqual(errors, [])
   await context.close()
@@ -385,7 +393,7 @@ const home = (name, scheme) => test(`${name}, ${scheme}: Home`, async () => {
   await page.waitForTimeout(300)
   await page.screenshot({ path: join(out, `${name}-home-${scheme}.png`) })
   if (!before) await clear(page, name)
-  if (!before && two(name)) { await level(page, 'home'); await margins(page, name) }
+  if (!before) assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), two(name))
   assert.deepEqual(errors, [])
   await context.close()
 })
@@ -397,26 +405,22 @@ const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
     await page.waitForTimeout(400)
     await page.screenshot({ path: join(out, `${name}-${at}-${scheme}.png`) })
     if (!before) await clear(page, name)
-    if (!before && at === 'needs') { await answered(page); await wide(page) }
+    if (!before && at === 'needs') { if (two(name)) await answered(page); await wide(page) }
+    // Needs you has its first question beside it, unasked.
     if (!before && two(name)) {
-      assert.ok(await pane(page), `${at}: the orchestrator is in the second column`)
-      await level(page, at)
-      await margins(page, name)
+      assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), at !== 'needs', at)
+      if (at === 'needs') { await level(page, at); await margins(page, name) }
     }
     await row(page).tap()
     await page.waitForTimeout(500)
     await page.screenshot({ path: join(out, `${name}-${at}-open-${scheme}.png`) })
     if (before) continue
     await clear(page, name)
-    if (!two(name)) { assert.equal(await inOpen(page).count(), 0); continue }
+    if (!two(name)) { assert.equal(await inOpen(page).count(), 0); assert.ok(await shows(page).isVisible()); await page.locator('[aria-label$="back" i]').filter({ visible: true }).tap(); continue }
     await level(page, `${at}, opened`)
     assert.ok(await shows(page).isVisible(), `${at}: what was opened`)
     assert.ok(await row(page).isVisible(), `${at}: its list`)
-    assert.ok(!await pane(page), `${at}: the orchestrator made way`)
-    await page.getByTestId('to-orchestrator').filter({ visible: true }).tap()
-    await page.waitForTimeout(400)
-    assert.ok(await pane(page), `${at}: one tap from the orchestrator`)
-    assert.ok(await row(page).isVisible())
+    await margins(page, name)
   }
   assert.deepEqual(errors, [])
   await context.close()
@@ -465,20 +469,20 @@ const folding = (at, from) => test(`${at}: folding from ${from} and opening agai
   await context.close()
 })
 
-/// What a folded display had open in its list is beside it once the display opens.
-const opening = at => test(`${at}: opened in the list while folded, it goes on beside it`, async () => {
+/// What a folded display had open over its list is beside it once the display opens.
+const opening = at => test(`${at}: opened over the list while folded, it goes on beside it`, async () => {
   const { tab, row, shows } = TABS[at]
   const { context, page, cdp, errors } = await open('folded', 'light', 'home')
   await page.getByTestId(tab).tap()
   await row(page).tap()
-  assert.equal(await shows(page).count(), 0, 'folded, it opens in its list, as before')
+  await shows(page).waitFor()
   await size(cdp, page, 'side')
   assert.ok(await shows(page).isVisible() && await row(page).isVisible(), 'both')
   await clear(page, 'side')
   assert.deepEqual(errors, [])
   await context.close()
 })
-/// Answered beside the list, the next question takes its place, and leaves the pane where it was.
+/// Answered beside the list, the next question takes its place, and it leaves the list.
 const answering = () => test('an answer beside the list opens the next question', async () => {
   const { context, page, errors } = await open('side', 'light', 'needs')
   await TABS.needs.row(page).tap()
@@ -489,7 +493,7 @@ const answering = () => test('an answer beside the list opens the next question'
   await context.close()
 })
 
-const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].flatMap(scheme => [() => pictures(name, scheme), () => quiet(name, scheme), () => home(name, scheme)])), ...Object.keys(SIZES).map(name => () => nothing(name)), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(['side', 'upright', 'folded'].flatMap(name => ['light', 'dark'].map(scheme => () => typing(name, scheme))), ['side', 'upright', 'folded'].flatMap(name => ['light', 'dark'].map(scheme => () => sending(name, scheme))), () => opening('needs'), () => opening('landings'), answering)]
+const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].flatMap(scheme => [() => pictures(name, scheme), () => quiet(name, scheme), () => chat(name, scheme), () => home(name, scheme)])), ...Object.keys(SIZES).map(name => () => nothing(name)), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(['side', 'upright', 'folded'].flatMap(name => ['light', 'dark'].map(scheme => () => typing(name, scheme))), ['side', 'upright', 'folded'].flatMap(name => ['light', 'dark'].map(scheme => () => sending(name, scheme))), () => opening('needs'), () => opening('landings'), answering)]
 await Promise.all([1, 2, 3, 4].map(async () => { while (jobs.length) await jobs.shift()() }))
 await browser.close()
 server.close()

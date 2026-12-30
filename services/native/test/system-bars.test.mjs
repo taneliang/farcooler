@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { sideColumn } from '../../glacier-core/src/select/layout.ts'
-import { placeOf, PAGE_TABS, ROOTS, TABS, tabOf, tabsFor, tabTitles } from '../src/wiring/tab-names.ts'
+import { openedAt, PLACE_OF, ROOTS, TAB_IDS, tabOf, tabTitle } from '../src/wiring/tab-names.ts'
 import { TAB_ICONS } from '../src/shared/icons.ts'
 import { load } from './load.mjs'
 
@@ -28,13 +28,9 @@ async function wordsOf() {
 }
 const plain = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, tabBar: 'Screens', orchestrator: 'Orchestrator' }
 
-test('five tabs at most, and Plan is not one', () => {
-  assert.deepEqual(tabsFor(false, true), ['Orchestrator', 'HomeTab', 'NeedsTab', 'BoardTab', 'LandingsTab'])
-  assert.deepEqual(Object.keys(TABS), tabsFor(false, true))
-  // Docked, the orchestrator has no tab where one can go. Android's stay, unseen (ov-2120).
-  assert.deepEqual(tabsFor(true, true), PAGE_TABS)
-  assert.deepEqual(tabsFor(true, false), tabsFor(false, false))
-  for (const [tab, { nav }] of Object.entries(TABS)) assert.equal(tabOf(nav), tab)
+test('four tabs, which are the lists of a workspace\'s work: neither the orchestrator nor Plan is one', () => {
+  assert.deepEqual(TAB_IDS, ['NeedsTab', 'BoardTab', 'LandingsTab', 'HomeTab'])
+  for (const tab of TAB_IDS) assert.equal(tabOf(PLACE_OF[tab]), tab)
   // Home leads to what has no tab (ov-2095), and to no tab's own page (ov-2217).
   assert.doesNotMatch(read('src/wiring/screens/home.tsx'), /'Landings'|'Needs'|'Board'/)
   assert.equal(ROOTS.HomeTab, 'Home')
@@ -47,51 +43,66 @@ test('five tabs at most, and Plan is not one', () => {
 })
 
 test('each tab has a name, in the core\'s words, which VoiceOver and TalkBack read', { skip: !core && 'no .fc-web (scripts/core-module.mjs)' }, async () => {
-  const titles = tabTitles(await wordsOf())
-  assert.deepEqual(titles, { Orchestrator: 'Orchestrator', HomeTab: 'Home', NeedsTab: 'Needs you', BoardTab: 'Board', LandingsTab: 'Landings' })
+  const words = await wordsOf()
+  assert.deepEqual(TAB_IDS.map(tab => tabTitle(words, tab)), ['Needs you', 'Board', 'Landings', 'Home'])
 })
 
 const motion = load('src/screens/motion.ts', {})
 const Tab = { Navigator: 'Tab.Navigator', Screen: 'Tab.Screen' }
 const stack = name => ({ Navigator: `${name}.Navigator`, Screen: `${name}.Screen` })
 /// The tabs as a device on that system is asked for them.
-function tabsOn(OS, { isPad = false, docked = false, ours = false, count = 3, still = false, small = false, columns = false } = {}) {
+function tabsOn(OS, { isPad = false, version = '26.2', ours = false, count = 3, still = false, insets = {}, columns = false } = {}) {
   const { AppTabs } = load('src/wiring/tabs.tsx', {
-    'react-native': { Platform: { OS, isPad }, StyleSheet: { create: styles => styles, absoluteFill: {} }, View: 'View' },
-    '@react-navigation/elements': { useHeaderHeight: () => 88 },
-    '@react-navigation/native-stack': { createNativeStackNavigator: () => stack('Conversation') },
-    'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
-    '@farcooler/glacier-core/select/hooks': { useSelector: () => count },
+    'react-native': { Platform: { OS, isPad, Version: version }, StyleSheet: { create: styles => styles, absoluteFill: {} }, View: 'View' },
+    react: { useMemo: make => make(), createContext: () => ({ Provider: 'Provider' }) }, 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' }, '@farcooler/glacier-core/select/layout': { sideColumn },
     '../icons/tabs': { tabBarIcon: tab => `icon ${tab}` },
-    '../screens/header': { HEADER: { system: OS }, headerOf: (screen, small, columns) => ({ header: screen, small, columns }) },
+    '../screens/header': { headerButton: ({ id, onPress }) => ({ start: id, onPress }), headerOf: (screen, small, columns) => ({ header: screen, small, columns }) },
     '../screens/motion': { ...motion, useStill: () => still },
     '../shared/theme': { useTheme: () => ({ accentText: 'accentText', accentSoft: 'accentSoft', textMuted: 'textMuted', bgCard: 'bgCard' }) },
-    './place': { TABS_CAN_GO: OS === 'ios' }, './stack': { Stack: stack('Stack') }, './tab-names': { ROOTS, TABS, tabsFor, tabTitles },
+    './stack': { Stack: stack('Stack') }, './tab-names': { PLACE_OF, ROOTS, TAB_IDS, tabTitle }, './strip': { ACCESSORY: OS === 'ios' && parseInt(version, 10) >= 26, Strip: 'Strip', useCount: () => count }, '../screens/kept-list': { ListTop: { Provider: 'ListTop' } },
     './tab-navigator': { createTabNavigator: () => Tab },
-    '@react-navigation/native': { useIsFocused: () => true }, './settled': { useSettled: () => ({ still: true, pass: 'still' }) },
+    '@react-navigation/native': { useIsFocused: () => true }, './settled': { useSettled: () => ({ pass: 'still' }) },
   })
-  const { type, props } = AppTabs({ words: plain, docked, ours, pages: { HomeTab: 'home', NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings' }, pageLayout: 'layout', columns, small, onRoom() {}, onFree() {}, onPress() {} })
+  const pressed = []
+  const app = { loaded: { words: plain }, workspace: 'w', frame: { insets: { left: 0, right: 0, ...insets } }, place: { back: 'back', tops: {}, pressed: name => pressed.push(name) } }
+  const { type, props } = AppTabs({ app, ours, pages: { HomeTab: 'home', NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings' }, pageLayout: 'layout', columns, size: '', onFree() {} })
   assert.equal(type, Tab.Navigator)
   // A tab's stack, and nothing else where it has no two columns (ov-2216).
-  const [{ props: page }, room] = props.children.at(-1).props.children().props.children
+  const [{ props: page }, room] = props.children[2].props.children().props.children
   assert.equal(!!room, columns)
-  return { page: page.screenOptions({ route: { name: 'Landings' } }), options: props.screenOptions, first: props.initialRouteName, tabs: props.children }
+  const press = name => { props.screenListeners({ route: { name } }).tabPress(); return pressed.at(-1) }
+  return { back: props.backBehavior, press, page: page.screenOptions({ route: { name: 'Ticket' } }), list: page.screenOptions({ route: { name: 'Landings' } }), options: props.screenOptions, first: props.initialRouteName, tabs: props.children }
 }
 
 test('iOS\'s tab bar is the system\'s, in its own material, with an icon and a name for each tab', () => {
   const { options, first, tabs } = tabsOn('ios')
-  assert.equal(first, 'NeedsTab', 'the app opens on Needs you (ov-2117)')
+  assert.equal(first, 'NeedsTab', 'Work is at first Needs you')
   assert.equal(options.tabBarControllerMode, 'tabBar')
   // A color of ours there turns the system's glass off.
   assert.deepEqual([options.tabBarStyle, options.tabBarBlurEffect], [undefined, 'systemDefault'])
   assert.equal(options.headerShown, false, 'the header is the page\'s own stack\'s')
   assert.deepEqual(tabs.map(tab => [tab.props.name, tab.props.options.title, tab.props.options.tabBarIcon]), [
-    ['Orchestrator', 'Orchestrator', 'icon orchestrator'], ['HomeTab', 'Home', 'icon home'], ['NeedsTab', 'Needs you', 'icon needs'], ['BoardTab', 'Board', 'icon board'], ['LandingsTab', 'Landings', 'icon landings'],
+    ['NeedsTab', 'Needs you', 'icon needs'], ['BoardTab', 'Board', 'icon board'], ['LandingsTab', 'Landings', 'icon landings'], ['HomeTab', 'Home', 'icon home'],
   ])
   // Its badge is read after its name.
-  assert.deepEqual(tabs.map(tab => tab.props.options.tabBarBadge), [undefined, undefined, 3, undefined, undefined])
-  assert.equal(tabsOn('ios', { count: 0 }).tabs[2].props.options.tabBarBadge, undefined)
-  for (const tab of tabs) assert.ok(TAB_ICONS[TABS[tab.props.name].icon], `${tab.props.name}'s icon is on the list`)
+  assert.deepEqual(tabs.map(tab => tab.props.options.tabBarBadge), [3, undefined, undefined, undefined])
+  assert.equal(tabsOn('ios', { count: 0 }).tabs[0].props.options.tabBarBadge, undefined)
+  for (const tab of tabs) assert.ok(TAB_ICONS[PLACE_OF[tab.props.name]], `${tab.props.name}'s icon is on the list`)
+})
+
+test('where a tab, a press of one and a list\'s Back lead is the model\'s to say, and a list\'s Back is the chat', () => {
+  for (const OS of ['ios', 'android']) {
+    const { back, press, list, page } = tabsOn(OS)
+    assert.equal(back, 'none')
+    assert.equal(press('BoardTab'), 'BoardTab')
+    assert.deepEqual([list.start, list.onPress, page.start], ['to-chat', 'back', undefined])
+  }
+})
+
+test('the strip is iOS\'s own bar accessory where there is one', () => {
+  const { bottomAccessory } = tabsOn('ios').options
+  assert.deepEqual(['regular', 'inline'].map(placement => { const { type, props } = bottomAccessory({ placement }); return [type, props.small] }), [['Strip', false], ['Strip', true]])
+  for (const [OS, version] of [['ios', '18.6'], ['android', 36]]) assert.ok(!('bottomAccessory' in tabsOn(OS, { version }).options), `${OS} ${version}: it is ours, under the list (shell.tsx)`)
 })
 
 test('a page and a tab come and go as the system has them, and with Reduce Motion nothing moves', () => {
@@ -103,7 +114,7 @@ test('a page and a tab come and go as the system has them, and with Reduce Motio
   assert.deepEqual(['ios', 'android'].map(OS => { const { page, options } = tabsOn(OS, { still: true }); return [page.animation, options.animation] }), [['fade', 'none'], ['none', 'none']])
   // A sheet takes the same: it has none of its own to put over it.
   assert.doesNotMatch(read('src/screens/sheet.tsx').match(/SHEET_OPTIONS[^]*?\n\}/)[0], /animation/)
-  // And the app moves nothing by itself.
+  // And the app moves nothing by itself but the chat over the work, which is where it goes at once with Reduce Motion (slide.ts).
   for (const file of readdirSync(join(app, 'src'), { recursive: true }).filter(file => /\.tsx?$/.test(file) && !file.startsWith('dom/'))) {
     // The Board's heads stick, on iOS by where its list is: they follow the finger (sticky.ios.tsx).
     // The message box grows and its Send comes, and neither moves with Reduce Motion (ov-2236).
@@ -112,7 +123,7 @@ test('a page and a tab come and go as the system has them, and with Reduce Motio
       assert.equal(source.match(/LayoutAnimation\.|Animated\.timing/g).length, 2)
       assert.match(source, /if \(!still\) LayoutAnimation/)
       assert.match(source, /if \(still\) at\.setValue\(1\)\s+else Animated\.timing/)
-    } else if (file !== 'screens/sticky.ios.tsx') assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
+    } else if (file !== 'screens/sticky.ios.tsx' && file !== 'wiring/slide.ts') assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
   }
 })
 
@@ -128,15 +139,15 @@ test('Reduce Motion is heard as it is turned on, and a slow first answer does no
   assert.equal(said, true)
 })
 
-test('an iPad has the system\'s top bar and sidebar, and no tab for the docked orchestrator', () => {
-  const { options, first, tabs } = tabsOn('ios', { isPad: true, docked: true })
+test('an iPad has the system\'s top bar and sidebar', () => {
+  const { options, first, tabs } = tabsOn('ios', { isPad: true })
   assert.equal(options.tabBarControllerMode, 'tabSidebar')
   assert.equal(first, 'NeedsTab')
-  assert.deepEqual(tabs.map(tab => tab.props.name), PAGE_TABS)
+  assert.deepEqual(tabs.map(tab => tab.props.name), TAB_IDS)
 })
 
 test('Android has Material\'s navigation bar, hidden with its tabs in place where our rail is', () => {
-  const phone = tabsOn('android'), tablet = tabsOn('android', { docked: true, ours: true })
+  const phone = tabsOn('android'), tablet = tabsOn('android', { ours: true })
   assert.deepEqual(phone.options.tabBarStyle, { backgroundColor: 'bgCard', display: 'flex' })
   assert.deepEqual([phone.options.tabBarLabelVisibilityMode, phone.options.tabBarActiveIndicatorColor], ['labeled', 'accentSoft'])
   assert.equal(tablet.options.tabBarStyle.display, 'none')
@@ -190,10 +201,9 @@ test('the first page of each tab has a large title on iOS, and what opens from i
   assert.deepEqual(ios.headerOf('Ticket', true, true), ios.HEADER)
   assert.equal(ios.headerOf('Ticket', true, false).headerLargeTitleEnabled, true)
   assert.deepEqual(android.headerOf('Ticket'), android.HEADER)
-  assert.deepEqual([[false, false], [true, false], [true, true]].map(([small, columns]) => tabsOn('ios', { small, columns }).page),
-    [[false, false], [true, false], [true, true]].map(([small, columns]) => ({ header: 'Landings', small, columns })))
   // The Duo is small however it is held, so its titles don't change as it folds. A phone's are the system's own.
-  assert.match(read('src/wiring/shell.tsx'), /small=\{columns !== null \|\| sideColumn\(insets\)\}/)
+  assert.deepEqual([[{}, false], [{ left: 84 }, false], [{}, true]].map(([insets, columns]) => tabsOn('ios', { insets, columns }).page),
+    [[false, false], [true, false], [true, true]].map(([small, columns]) => ({ header: 'Ticket', small, columns })))
   assert.deepEqual([{ left: 84, right: 0 }, { left: 0, right: 84 }, { left: 0, right: 0 }, { left: 62, right: 62 }].map(sideColumn), [true, true, false, false])
 })
 
@@ -213,7 +223,7 @@ test('a column leaves the system\'s edge only at the side of the window it reach
 
 test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/core-module.mjs)' }, async () => {
   const words = await wordsOf()
-  const wired = { loaded: { words }, runner: {}, connection: {}, frame: { layout: {}, dock: null }, opening: {}, place: {}, question: {}, boardTab: [] }
+  const wired = { loaded: { words }, runner: {}, connection: {}, frame: { layout: {} }, place: {}, boardTab: [] }
   const titles = {}
   for (const file of readdirSync(join(app, 'src/wiring/screens'))) {
     const made = load(`src/wiring/screens/${file}`, {
@@ -230,10 +240,9 @@ test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/c
     Ticket: 'Ticket', Sheet: '',
   })
   assert.match(read('src/App.tsx'), /name="Device" component=\{ThisDevice\} options=\{\{ title: 'This device' \}\}/)
-  // And the orchestrator's: the system's on its tab, and ours where it is docked, which says it is a header.
+  // And the chat's, which is ours and says it is a header.
   assert.equal(words.orchestrator.length > 0, true)
-  assert.match(read('src/wiring/tabs.tsx'), /title: words\.orchestrator/)
-  assert.match(read('src/wiring/pane.tsx'), /accessibilityRole="header">\{title\}/)
+  assert.match(read('src/wiring/chat.tsx'), /accessibilityRole="header">\{title\}/)
 })
 
 test('our own rail says each tab\'s name, how many wait, and which is chosen', () => {
@@ -242,27 +251,21 @@ test('our own rail says each tab\'s name, how many wait, and which is chosen', (
     'react-native': native, 'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
     '@farcooler/glacier-core/select/layout': { NAV_WIDTH: { rail: 72, full: 232 } }, '../shared/icons': { TAB_ICONS }, '../shared/theme': { useTheme: () => ({ type: {}, radius: {} }) },
   })
-  const titles = tabTitles(plain)
-  const items = PAGE_TABS.map(tab => ({ id: TABS[tab].nav, icon: TABS[tab].icon, label: titles[tab], ...(tab === 'NeedsTab' && { count: 3 }) }))
-  const { props } = AppNav({ items, current: 'Board', nav: 'rail', label: plain.tabBar, onGo() {} })
+  const items = TAB_IDS.map(tab => ({ id: PLACE_OF[tab], icon: PLACE_OF[tab], label: tabTitle(plain, tab), ...(tab === 'NeedsTab' && { count: 3 }) }))
+  const { props } = AppNav({ items, current: 'board', nav: 'rail', label: plain.tabBar, onGo() {} })
   assert.deepEqual([props.accessibilityRole, props.accessibilityLabel], ['tablist', 'Screens'])
   assert.deepEqual(props.children.map(({ props }) => [props.accessibilityRole, props.accessibilityLabel, props.accessibilityState.selected]), [
-    ['tab', 'Home', false], ['tab', 'Needs you, 3', false], ['tab', 'Board', true], ['tab', 'Landings', false],
+    ['tab', 'Needs you, 3', false], ['tab', 'Board', true], ['tab', 'Landings', false], ['tab', 'Home', false],
   ])
   // A name of one word stays whole on one line, and the long one doesn't grow past the rail.
-  const rail = AppNav({ items: [{ id: 'orchestrator', icon: 'orchestrator', label: plain.orchestrator }, ...items], current: 'Board', nav: 'rail', label: plain.tabBar, onGo() {} })
+  const rail = AppNav({ items: [{ id: 'long', icon: 'home', label: 'Orchestrator' }, ...items], current: 'board', nav: 'rail', label: plain.tabBar, onGo() {} })
   const names = rail.props.children.map(({ props }) => props.children[1].props)
   assert.deepEqual(names.map(name => [name.children, name.numberOfLines, !!name.adjustsFontSizeToFit, name.maxFontSizeMultiplier]), [
-    ['Orchestrator', 1, true, 1], ['Home', 1, true, 1.3], ['Needs you', 2, false, 1.3], ['Board', 1, true, 1.3], ['Landings', 1, true, 1.3],
+    ['Orchestrator', 1, true, 1], ['Needs you', 2, false, 1.3], ['Board', 1, true, 1.3], ['Landings', 1, true, 1.3], ['Home', 1, true, 1.3],
   ])
 })
 
-test('where the app is, by the navigator\'s own state', () => {
-  const at = (tab, ...pages) => ({ index: 0, routes: [{ name: tab, ...(pages.length && { state: { routes: pages.map((name, i) => ({ name, key: `${name}-${i}` })) } }) }] })
-  assert.equal(placeOf(undefined), null)
-  assert.deepEqual(placeOf(at('Orchestrator', 'Conversation')), { tab: 'Orchestrator', page: 'Orchestrator', root: true })
-  assert.deepEqual(placeOf(at('BoardTab')), { tab: 'BoardTab', page: 'Board', root: true, key: undefined, params: undefined })
-  assert.deepEqual(placeOf(at('BoardTab', 'Board', 'Ticket')), { tab: 'BoardTab', page: 'Ticket', root: false, key: 'Ticket-1', params: undefined })
-  // Asked for a page before the tab has drawn.
-  assert.deepEqual(placeOf({ index: 0, routes: [{ name: 'LandingsTab', params: { screen: 'Ticket' } }] }), { tab: 'LandingsTab', page: 'Ticket', root: false, key: undefined, params: undefined })
+test('what is open in a tab starts over its list and any sheet of the list\'s', () => {
+  const at = (...names) => openedAt(names.map(name => ({ name })))
+  assert.deepEqual([at('Board'), at('Board', 'Ticket'), at('Board', 'Ticket', 'Sheet'), at('Board', 'Sheet'), at('Board', 'Sheet', 'Ticket')], [-1, 1, 1, -1, 2])
 })

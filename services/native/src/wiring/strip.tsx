@@ -1,0 +1,67 @@
+/// The strip in Work (ov-2243): one line of what the orchestrator does or last said. A tap or a drag up opens the chat over
+/// the work, and Ask does with the ticket on show.
+///
+/// From iOS 26 it is the system's own bar accessory, over the tab bar and in it as that shrinks (tabs.tsx). Elsewhere there
+/// is no such part, and it is ours, at the foot of the list, over the system's bar.
+
+import { useMemo, useContext, type ReactNode } from 'react'
+import { Platform, Pressable, StyleSheet, View } from 'react-native'
+import { SafeAreaView } from 'react-native-screens/experimental'
+
+import { seatOf } from '@farcooler/glacier-core/select/agents'
+import { useSelector } from '@farcooler/glacier-core/select/hooks'
+import { needCountIn } from '@farcooler/glacier-core/select/needs'
+import { orchestratorTerminal } from '@farcooler/glacier-core/select/thread'
+import { Icon } from '../icons/Icon'
+import { stripLine } from '../pane'
+import { ColumnSides } from '../screens/column'
+import { KitButton } from '../screens/kit-button'
+import { Text } from '../shared/text'
+import { space, useTheme } from '../shared/theme'
+import { Lift } from './slide'
+import type { Wired } from './stack'
+
+/// The system draws it.
+export const ACCESSORY = Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26
+
+/// How many things wait on the person in a workspace: the badge on Needs you.
+export const useCount = (workspace: string): number => useSelector(useMemo(() => needCountIn(workspace), [workspace]))
+
+export type StripProps = Pick<Wired, 'loaded' | 'workspace' | 'place'>
+
+/// `small` is its place in a bar that has shrunk: the line alone.
+export function Strip({ loaded: { words }, workspace, place: { toChat, ask }, small = false }: StripProps & { small?: boolean }): ReactNode {
+  const t = useTheme()
+  const lift = useContext(Lift)
+  const said = useSelector(useMemo(() => {
+    const seat = seatOf(workspace), line = stripLine()
+    return state => seat(state)?.line ?? line(state, orchestratorTerminal(state, workspace))
+  }, [workspace])) ?? words.thread.composer
+  return (
+    <View testID="strip" {...lift} style={styles.strip}>
+      <Pressable testID="strip-chat" onPress={toChat} accessibilityRole="button" accessibilityLabel={`${words.orchestrator}: ${said}`} android_ripple={t.ripple ? { color: t.ripple } : undefined}
+        style={({ pressed }) => [styles.line, { minHeight: t.touch }, pressed && !t.ripple && { opacity: 0.6 }]}>
+        <Icon of="message-square" like={{ fontSize: 18, color: t.accentText }} maxFontSizeMultiplier={1.3} />
+        <Text testID="strip-line" style={[t.type.detail, styles.said, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{said}</Text>
+      </Pressable>
+      {!small && <KitButton id="strip-ask" variant="ghost" label="Ask" name={`Ask ${words.orchestrator}`} onPress={ask} />}
+    </View>
+  )
+}
+
+/// Ours: a card under the list. Before iOS 26 the system's tab bar is over the page, and this keeps clear of it, and of the window's sides that its
+/// column reaches.
+export function DrawnStrip(props: StripProps): ReactNode {
+  const t = useTheme(), sides = useContext(ColumnSides)
+  const strip = <View style={[styles.card, { marginHorizontal: t.edge, backgroundColor: t.bgCard, borderColor: t.border }]}><Strip {...props} /></View>
+  return Platform.OS === 'ios' ? <SafeAreaView edges={{ bottom: true, left: !sides || sides.left, right: !sides || sides.right }} style={styles.own}>{strip}</SafeAreaView> : strip
+}
+
+const styles = StyleSheet.create({
+  // As tall as the strip. A 0 is that natively, and nothing on the web.
+  own: { flex: -1 },
+  strip: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: space['4'], paddingRight: space['2'] },
+  said: { flex: 1, minWidth: 0 },
+  card: { marginVertical: space['2'], borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+})

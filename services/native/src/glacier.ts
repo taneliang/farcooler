@@ -21,6 +21,9 @@ export type Felt = 'answered' | 'refused'
 /// Every answer to a question goes through here, wherever it is pressed, so each is felt. It is, as its item leaves the
 /// list, which is before the runner has it; one that then comes back is felt too.
 class FeltActions extends Actions {
+  /// Told of an answer as it is pressed, while its item is still in the list: what is open next is the navigation's (wiring/place.ts).
+  readonly answers = new Set<(need: string) => void>()
+
   constructor(store: Store, transport: Transport, private readonly feel: (what: Felt) => void, private readonly old: () => boolean) { super(store, transport) }
 
   /// Rename and Close show what they are told as it is: a sentence, not the transport's word.
@@ -32,6 +35,7 @@ class FeltActions extends Actions {
     // Nothing is sent from a list the app kept (ov-2207), whatever pressed it: the screens' buttons are off.
     if (this.old()) return false
     this.feel('answered')
+    for (const listener of [...this.answers]) listener(need)
     const taken = await super.answer(need, press)
     if (!taken) this.feel('refused')
     return taken
@@ -42,7 +46,7 @@ class FeltActions extends Actions {
 export const picturesOf = ({ sync }: Glacier): Files<LocalPicture> => sync.files as unknown as Files<LocalPicture>
 const noPictures: Save = () => Promise.reject(new Error('unsupported'))
 
-export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}, save: Save = noPictures): Glacier & { connected(live: boolean): void; dispose(): void } {
+export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}, save: Save = noPictures): Glacier & { onAnswer(listener: (need: string) => void): () => void; connected(live: boolean): void; dispose(): void } {
   const store = new Store(initialState())
   const sync = new Sync(store, transport, { files: new Files(transport, pictureKeeper(save)) as unknown as Files })
   // While a kept list is on show, nothing is written (ov-2207).
@@ -69,5 +73,6 @@ export function nativeGlacier(transport: Transport, feel: (what: Felt) => void =
     const { refused } = store.read().ui
     if (refused.some(each => !each.code)) store.ui({ refused: refused.filter(each => each.code) })
   }
-  return { store, sync, actions, clock, connected, dispose() { sync.dispose(); clock.dispose() } }
+  const onAnswer = (listener: (need: string) => void): (() => void) => { actions.answers.add(listener); return () => { actions.answers.delete(listener) } }
+  return { store, sync, actions, clock, onAnswer, connected, dispose() { sync.dispose(); clock.dispose() } }
 }

@@ -1,9 +1,8 @@
-/// The app's navigation in the shared Frame (ov-2025): tabs at the foot on a
+/// The app's own navigation, where the system draws none (wiring/nav.tsx): tabs at the foot on a
 /// phone, a 72 px rail at the side from 744 px or on a phone's side, and the
 /// 232 px sidebar from 1280 px, by the same rules as the web's (glacier-core's
-/// select/layout.ts). Its items are the
-/// screens that are ported, the orchestrator where it isn't docked,
-/// and Home, the app's own. Each has its icon (shared/icons.ts, ov-2090):
+/// select/layout.ts). Its items are the workspace's lists and Home (ov-2243).
+/// Each has its icon (shared/icons.ts, ov-2090):
 /// over its name at the foot and on the rail, with its count at the icon's
 /// corner, and beside its name in the sidebar.
 
@@ -46,7 +45,7 @@ export function AppNav({ items, current, nav, label, onGo }: {
         const icon = <Icon of={TAB_ICONS[item.icon]} like={full ? t.type.detail : styles.over} color={on ? t.text : t.textMuted} maxFontSizeMultiplier={1.3} />
         const count = !!item.count && <Text maxFontSizeMultiplier={1.3} style={[t.type.small, styles.count, full ? { color: t.textMuted } : [styles.badge, { color: t.text, backgroundColor: t.bgCard, borderColor: t.border }]]}>{item.count}</Text>
         return (
-          <Pressable key={item.id} testID={`nav-${item.id}`} onPress={() => onGo(item.id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+          <Pressable key={item.id} testID={`nav-${item.id}`} onPress={() => onGo(item.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on}
             accessibilityLabel={item.count ? `${item.label}, ${item.count}` : item.label}
             style={({ pressed }) => [foot ? styles.tab : full ? styles.row : styles.item, { borderRadius: t.radius.control }, (on || pressed) && { backgroundColor: t.bgSelected }]}>
             {full ? icon : <View>{icon}{count}</View>}

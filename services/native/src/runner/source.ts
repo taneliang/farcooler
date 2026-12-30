@@ -112,7 +112,7 @@ export function runnerSource(address: string, deps: SourceDeps): RunnerSource {
 }
 
 /// The address in an app link (`farcooler-spike://runner?at=…`), or null. On
-/// the web (react-native-web, scripts/pane-shots.mjs) the link is the page's
+/// the web (react-native-web, scripts/nav-walk.mjs) the link is the page's
 /// own address, with the screen as its path: `http://…/needs?at=…`.
 export function addressOf(url: string | null): string | null {
   if (!url) return null

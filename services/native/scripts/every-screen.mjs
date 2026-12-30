@@ -54,7 +54,7 @@ const SCREENS = {
   'ticket-file': { at: 'ticket/t-1951', has: 'ticket-tab-changes', press: async page => { await page.getByTestId('ticket-tab-changes').tap(); await page.getByRole('button', { name: 'Files', exact: true }).tap(); await page.getByRole('button', { name: 'README.md' }).tap() } },
   'ticket-start': { at: 'ticket/t-1949', has: 'ticket-tab-activity' },
   'ticket-menu': { at: 'ticket/t-1951', has: 'ticket-tab-activity', press: page => page.getByRole('button', { name: /^More/ }).first().tap({ timeout: 5000 }) },
-  orchestrator: { at: 'needs', press: page => page.getByTestId('nav-orchestrator').tap() },
+  orchestrator: { at: 'orchestrator', has: 'pane-box' },
   // A phone on its side, and a computer's width: our own rail, and the sidebar.
   ...Object.fromEntries(['home', 'plan'].flatMap(at => [['side', [667, 375]], ['wide', [1280, 800]]].map(([name, size]) => [`${at}-${name}`, { at, has: `${at}-list`, size }]))),
   runner: { at: 'runner' }, account: { at: 'account' }, device: { at: 'home', has: 'home-list', press: page => page.getByTestId('home-Device').tap() },
@@ -96,8 +96,11 @@ const faults = page => page.evaluate(() => {
   // Each row's title is its first words, and what is at its end is on the title's first line, past it.
   const rows = shown.filter(n => /^(home-|plan-row-)/.test(n.dataset.testid ?? '') && n.dataset.testid !== 'home-list')
     .map(row => ({ row, words: [...row.querySelectorAll('[dir="auto"]:not([aria-hidden="true"])')].filter(n => !n.parentElement.closest('[dir="auto"]')) }))
-  const edges = new Set(rows.map(({ words }) => Math.round(words[0].getBoundingClientRect().left)))
-  const uneven = edges.size > 1 ? [`rows' words start at ${[...edges].join(' and ')}`] : []
+  // By the column they are in: Home's list may have Plan beside it.
+  const uneven = ['column-list', 'column-open'].flatMap(id => {
+    const edges = new Set(rows.filter(({ row }) => row.closest('[data-testid^="column-"]')?.dataset.testid === id).map(({ words }) => Math.round(words[0].getBoundingClientRect().left)))
+    return edges.size > 1 ? [`rows' words start at ${[...edges].join(' and ')}`] : []
+  })
   const baseline = n => { const mark = document.createElement('span'); mark.style.cssText = 'display:inline-block;width:0;height:0'; n.prepend(mark); const { bottom } = mark.getBoundingClientRect(); mark.remove(); return bottom }
   const off = rows.filter(({ row }) => row.dataset.testid.startsWith('plan-row-')).flatMap(({ row, words }) => {
     const end = words.find(n => n.getBoundingClientRect().left >= words[0].getBoundingClientRect().right)

@@ -1,14 +1,12 @@
 import { useMemo, useState, type ComponentProps, type ReactElement } from 'react'
 
-import { narrowPage } from '@farcooler/glacier-core/select/layout'
 import { age } from '../../age'
 import { boardKit } from '../../screens/board-kit'
 import { Connected } from '../../screens/Connection'
 import { useHeader } from '../../screens/header'
-import { SpaceSwitch } from '../../screens/Spaces'
 import { Board } from '../../shared/Board'
-import { space, useTheme, type Theme } from '../../shared/theme'
-import { FromList } from '../columns'
+import { useTheme, type Theme } from '../../shared/theme'
+import { spaceOf } from '../chat'
 import { Stack, type Wired } from '../stack'
 
 /// The Board's tab, kept while another screen shows.
@@ -37,13 +35,15 @@ function Searched(props: Omit<ComponentProps<typeof Board>, 'query'>): ReactElem
   return <Board key={props.workspace} {...props} query={query} />
 }
 
-export const boardScreen = ({ loaded: { words, boardWords }, connection: { source }, workspace, frame: { layout, dock }, boardTab: [boardTab, setBoardTab] }: Wired, t: Theme): ReactElement => (
-  <Stack.Screen name="Board" options={{ title: words.screens.board }}>
-    {() => <Connected topic={`board:${workspace}`}><FromList>{(open, opened) => (
-      <Searched workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age}
-        tab={boardTab} onTab={setBoardTab} narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} chosen={opened?.name === 'Ticket' ? opened.params?.id : null}
-        above={<SpaceSwitch source={source} label={words.switchWorkspace} id="board" style={{ marginHorizontal: t.edge - space['3'] }} />}
-        onOpen={id => open('Ticket', { id })} />
-    )}</FromList></Connected>}
-  </Stack.Screen>
-)
+export const boardScreen = (app: Wired, t: Theme): ReactElement => {
+  const { loaded: { words, boardWords }, workspace, frame: { columns }, place: { open, place, row }, boardTab: [boardTab, setBoardTab] } = app
+  const chosen = columns && place === 'board' && open?.item.kind === 'ticket' ? open.item.id : null
+  return (
+    <Stack.Screen name="Board" options={{ title: words.screens.board }}>
+      {() => <Connected topic={`board:${workspace}`}>
+        <Searched workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age} tab={boardTab} onTab={setBoardTab} narrow chosen={chosen}
+          above={spaceOf(app, 'board', t.edge)} onOpen={id => row({ kind: 'ticket', id })} />
+      </Connected>}
+    </Stack.Screen>
+  )
+}

@@ -102,7 +102,7 @@ test('iOS is handed a notification for the day before a key ends, a renewed key 
   const tap = (identifier, content = { data: null }) => phone.tap({ actionIdentifier: 'default', notification: { date: 1, request: { identifier, content } } })
   tap('fc.key-ends:SHA256:b')
   tap('other')
-  assert.deepEqual(taps, [{ runner: null, goes: { to: 'Home' } }])
+  assert.deepEqual(taps, [{ runner: null, goes: { link: { workspace: null, thing: { kind: 'list', place: 'home' } } } }])
   deaf()
   stop()
   assert.equal(phone.keys.size, 0)

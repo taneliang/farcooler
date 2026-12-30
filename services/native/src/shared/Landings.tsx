@@ -23,7 +23,7 @@
 ///
 /// Every word is the core's (R-112).
 
-import { createElement, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from 'react'
+import { createElement, Fragment, memo, useCallback, useMemo, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import type { Entity, Repair } from '@farcooler/glacier-core/protocol/messages'
@@ -66,7 +66,7 @@ type Landing = Entity<'landingRow'>
 type Commit = Landing['commits'][number]
 
 /// The Board's list, of rows as tall as what they hold; `rowHeight` is a closed one's, with a title of one line.
-export type LandingsListProps = Omit<BoardListProps, 'lines' | 'heads' | 'headHeight'> & { lines: readonly LandingLine[] }
+export type LandingsListProps = Omit<BoardListProps, 'lines' | 'heads' | 'headHeight'> & { lines: readonly LandingLine[]; /** What the app has over the rows, as their first. */ above?: ReactNode }
 
 /// A line of a ⋯ menu.
 export type RepairEntry =
@@ -104,9 +104,9 @@ export interface LandingsProps {
   age(ms: number): string
   /// The page is a phone's width: 48 px rows, without the id.
   narrow?: boolean
-  /// Where a landing opens beside the list, and not in it (the app's two columns, ov-2216): the one open there, and how to
-  /// open one. A row there only opens: Retry and the ⋯ menu are on what it opens.
-  beside?: { chosen: string | null; onChoose(landing: string): void }
+  /// The app's (ov-2243): a landing opens on its page and not in the list, which has whose it is over it (`above`). `chosen`
+  /// is the one open beside it. A row only opens: Retry and the ⋯ menu are on its page.
+  beside?: { above: ReactNode; chosen: string | null; onChoose(landing: string): void }
   /// The reasons typed and not sent, by the question, where the host keeps them for longer than the page is there.
   typed?: Map<string, string>
 }
@@ -154,15 +154,6 @@ export function Landings(props: LandingsProps): ReactNode {
     if (beside) beside.onChoose(id)
     else actions.open(id, !openedOf(id)(store.read()))
   }, [actions, store, beside])
-  // One opened last in its row goes on beside the list, where the list gets a second column.
-  const opens = useRef(beside)
-  useEffect(() => {
-    const was = opens.current
-    opens.current = beside
-    if (!beside || was || beside.chosen) return
-    const state = store.read(), id = state.ui.active.landings?.slice('landing:'.length)
-    if (id && openedOf(id)(state) && landingRowOf(id)(state)) beside.onChoose(id)
-  }, [beside, store])
   const [shared, asked] = useShared(props, { t, s, narrow, large, fits, beside: !!beside, onToggle: toggle })
   const row = useCallback((i: number, active: boolean) => {
     const line = lines[i]
@@ -188,6 +179,7 @@ export function Landings(props: LandingsProps): ReactNode {
         <Minutes>
           <kit.List
             label={words.label}
+            above={beside?.above}
             lines={lines}
             row={row}
             rowHeight={boardRowHeight(narrow, touch)}

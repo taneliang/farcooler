@@ -112,7 +112,8 @@ checkmark and its notification, and a worktree with unread changes keeps its dot
 but neither waits in Needs You. An orchestrator finishes every turn, so its
 finished turn is only an unread dot on its workspace.
 
-From a terminal, `farcooler needs-you` prints the same list.
+From a terminal, `farcooler needs-you` prints the same list. The phone app keeps
+each workspace's list to itself: Needs you there is the workspace you're in.
 
 ## A workspace, in the web client
 

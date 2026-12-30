@@ -16,7 +16,7 @@ export function useRunnerLog(source: RunnerSource | null, glacier: ReturnType<ty
   useEffect(() => source ? testSetup?.watchThread(glacier, workspace) : undefined, [glacier, source, workspace])
 }
 
-/// The pane's width each time the window turns (the device walk waits on it).
-export function useDockLog(source: RunnerSource | null, { width, height, layout: { dock } }: Pick<Room, 'width' | 'height' | 'layout'>): void {
-  useEffect(() => { if (source) note?.('runner: dock', { width, height, pane: dock }) }, [source, width, height, dock])
+/// The list's width beside what is open, each time the window turns (the device walk waits on it).
+export function useColumnsLog(source: RunnerSource | null, { width, height, layout: { list } }: Pick<Room, 'width' | 'height' | 'layout'>): void {
+  useEffect(() => { if (source) note?.('runner: columns', { width, height, list: list ?? null }) }, [source, width, height, list])
 }

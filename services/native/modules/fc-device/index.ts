@@ -59,7 +59,7 @@ interface Native {
 }
 
 /// Where the platform has no module (the app's tree on react-native-web, which
-/// scripts/pane-shots.mjs draws), each call refuses; the app still starts.
+/// scripts/nav-walk.mjs walks), each call refuses; the app still starts.
 const missing = (): never => { throw new Error('FcDevice: this platform has no device module') }
 export const FcDevice: Native = requireOptionalNativeModule<Native>('FcDevice')
   ?? { sessionKey: missing, signBytes: missing, forgetSessionKey: missing, passkeyCreate: async () => missing(), passkeyGet: async () => missing() }

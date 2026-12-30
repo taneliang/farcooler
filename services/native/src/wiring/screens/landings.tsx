@@ -1,39 +1,44 @@
-import { useMemo, type ReactElement, type ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 
-import { landingRowOf } from '@farcooler/glacier-core/select/landings'
-import { narrowPage } from '@farcooler/glacier-core/select/layout'
+import { useGlacier } from '@farcooler/glacier-core/select/hooks'
+import { landingRowOf, ticketOf } from '@farcooler/glacier-core/select/landings'
 import { age } from '../../age'
-import type { Opened } from '../../screens/column'
 import { Connected } from '../../screens/Connection'
 import { ItemPage } from '../../screens/item-page'
 import { landingsKit } from '../../screens/landings-kit'
 import { LandingItem, Landings } from '../../shared/Landings'
-import { FromList, type Open } from '../columns'
+import { useTheme } from '../../shared/theme'
+import { spaceOf } from '../chat'
 import { Stack, type Wired } from '../stack'
 
 /// The reasons typed for a repair and not sent: folding an iPhone Duo makes a landing's page again (ov-2216).
 const typed = new Map<string, string>()
 
-const shared = ({ loaded: { landingsWords }, workspace, frame: { layout, dock } }: Wired) =>
-  ({ workspace, words: landingsWords, kit: landingsKit, age, typed, narrow: narrowPage(layout, dock !== null ? 'docked' : 'takeover') })
+const shared = ({ loaded: { landingsWords }, workspace, place: { link } }: Wired) => ({
+  workspace, words: landingsWords, kit: landingsKit, age, typed,
+  onChanges: (commit: { task: string }) => link({ kind: 'ticket', id: commit.task }, { part: 'changes' }),
+})
 
 export const landingsScreen = (app: Wired): ReactElement => (
   <Stack.Screen name="Landings" options={{ title: app.loaded.words.screens.landings }}>
-    {() => <Connected topic={`landings:${app.workspace}`}><FromList>{(open, opened) => <List app={app} open={open} opened={opened} />}</FromList></Connected>}
+    {() => <Connected topic={`landings:${app.workspace}`}><List {...app} /></Connected>}
   </Stack.Screen>
 )
 
-function List({ app, open, opened }: { app: Wired; open: Open; opened: Opened | null | undefined }): ReactNode {
-  const columns = opened !== undefined, chosen = opened?.name === 'Landing' ? opened.params?.id ?? null : null
-  const beside = useMemo(() => columns ? { chosen, onChoose: (id: string) => open('Landing', { id }) } : undefined, [columns, chosen, open])
-  return <Landings {...shared(app)} title={app.loaded.words.screens.landings} beside={beside} onChanges={commit => open('Ticket', { id: commit.task, tab: 'changes' })} />
+/// One ticket's landing opens on that ticket's page, and any other on a page of its own.
+function List(app: Wired): ReactNode {
+  const { frame: { columns }, place: { open, place, row } } = app
+  const { store } = useGlacier()
+  const { edge } = useTheme()
+  const chosen = columns && place === 'landings' && open?.item.kind === 'landing' ? open.item.id : null
+  return <Landings {...shared(app)} narrow title={app.loaded.words.screens.landings}
+    beside={{ above: spaceOf(app, 'landings', edge), chosen, onChoose: id => row({ kind: 'landing', id, ticket: ticketOf(id)(store.read()) }) }} />
 }
 
-/// A landing beside the list, or over it once the display is folded.
+export const Landing = ({ app, id }: { app: Wired; id: string }): ReactNode => <LandingItem key={id} id={id} {...shared(app)} narrow={app.frame.narrow} />
+
 export const landingScreen = (app: Wired): ReactElement => (
   <Stack.Screen name="Landing" options={{ title: app.loaded.words.screens.landings }}>
-    {({ navigation, route: { params } }) => <ItemPage key={params.id} topic={`landings:${app.workspace}`} titled={state => landingRowOf(params.id)(state)?.key} title={app.loaded.words.screens.landings}>
-      <LandingItem id={params.id} {...shared(app)} onChanges={commit => navigation.navigate('Ticket', { id: commit.task, tab: 'changes' })} />
-    </ItemPage>}
+    {({ route: { params } }) => <ItemPage key={params.id} topic={`landings:${app.workspace}`} titled={state => landingRowOf(params.id)(state)?.key} title={app.loaded.words.screens.landings}><Landing app={app} id={params.id} /></ItemPage>}
   </Stack.Screen>
 )

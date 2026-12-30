@@ -6,8 +6,8 @@
 /// - A row that was being read and has grown or closed meanwhile did so under its title. One that itself moved, as a ticket
 ///   that changes group, isn't followed: the list comes back to the rows round it that are still in place.
 /// - A list on show is not held: rows that come or grow over the one being read move it, as each system has it. The place is
-///   then read again from the offset, once they are laid out. The docked conversation is (`steady`): it is read beside a page
-///   whose tab says how its questions are drawn, so it is put back as after a return.
+///   then read again from the offset, once they are laid out. A list whose rows are drawn another
+///   way while it shows says so (`steady`), and is put back as after a return.
 /// - It is never read as the list hides (ov-2170). An offset means something only among rows that are laid out, and React
 ///   Native lays out none in a hidden list. The first visit to the Board brings the questions as the thread hides: among
 ///   those, the same offset was the middle of the questions.
@@ -31,10 +31,10 @@
 /// It finds out for itself whether it shows. Its size can't say: a browser gives a hidden list none, but React Native lays
 /// nothing out under `display: none`, so the list hears of no change, and once shown has the size it had.
 
-import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
-import { FlatList, View, type FlatListProps, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewProps } from 'react-native'
+import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { FlatList, Platform, View, type FlatListProps, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewProps } from 'react-native'
 
-import { PaneShows } from '../shared/Frame'
+import { PaneShows } from '../shared/shows'
 import { useCovered } from './header'
 import { drawnTo, edgeOf, placeAt, resized, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
 import { Near, NearRow } from './near'
@@ -53,6 +53,10 @@ const MOST_WHOLE = 300
 const IN_VIEW = { viewAreaCoveragePercentThreshold: 0, minimumViewTime: 100 }
 
 type Event = NativeSyntheticEvent<NativeScrollEvent>
+
+/// How often the list this is round was asked back to its top, by another press of its tab (wiring/place.ts). iOS's own bar
+/// does that by itself.
+export const ListTop = createContext(0)
 
 export interface KeptListHandle {
   /// Goes to `offset`, which is the list's place from then on: nothing it held takes it back.
@@ -86,7 +90,7 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
   const covered = useCovered()
-  const now = useRef({ rows: null as unknown as Rows, covered, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
+  const now = useRef({ rows: null as unknown as Rows, covered, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
   const [whole, setWhole] = useState(false)
   const at = now.current
@@ -151,10 +155,18 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
     release()
     at.resting = true
     at.place = null
+    // One hidden, as under the page that this press of its tab closed, has its scroll back only as it has a size again.
+    at.owed = at.hidden
     if (at.hidden || at.moving) return
     at.offset = -at.covered
     list.current?.scrollToOffset({ offset: -at.covered, animated: false })
   }, [at, release])
+  const top = useContext(ListTop), topped = useRef(top)
+  useEffect(() => {
+    if (topped.current === top) return
+    topped.current = top
+    if (Platform.OS !== 'ios') toRest()
+  }, [top, toRest])
   // Before anything below puts the list anywhere by it.
   useLayoutEffect(() => {
     const was = at.covered
@@ -220,6 +232,7 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
         keepWhole()
       }
       Object.assign(at, { width, height, hidden: false })
+      if (at.owed) toRest()
       if (turned && at.place && !at.away) hold()
       // The place is another row's now. Where the list got shorter at its end, the system has moved it there.
       else if (taller && !turned && at.offset !== null && !at.holding && !at.checking && !at.away) take(Math.min(at.offset, Math.max(0, at.total - height)))

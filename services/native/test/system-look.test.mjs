@@ -192,13 +192,14 @@ test('what the app puts over a ticket is inside the box that keeps clear of the 
   // The line that says the runner isn't connected is Connected's, and nothing else is over a ticket (App.tsx's OFFERS).
   const { ticketScreen } = load('src/wiring/screens/ticket.tsx', {
     '../../screens/above-keyboard': { AboveKeyboard: 'AboveKeyboard' }, '../../screens/Connection': { Connected: 'Connected' }, '../../screens/TicketScreen': { TicketScreen: 'TicketScreen' },
-    '../stack': { Stack: { Screen: 'Screen' } }, '@farcooler/glacier-core/select/layout': { narrowPage: () => true },
-    '@farcooler/glacier-core/select/needs': { notTakenIn: () => () => '' },
+    '../stack': { Stack: { Screen: 'Screen' } }, 
+    '@farcooler/glacier-core/select/needs': { notTakenIn: () => () => '', needOf: () => () => undefined }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ store: {}, actions: {} }), useSelector: () => null },
+    '@farcooler/glacier-core/select/landings': {}, './landings': {}, './needs': {}, react: { useState: first => [first, () => {}] },
   })
-  const { props } = ticketScreen({ loaded: { words: { needs: {} } }, connection: {}, frame: {}, opening: {}, place: {} })
+  const { props } = ticketScreen({ loaded: { words: { needs: {} } }, connection: {}, frame: {}, place: {} })
   let at = props.children({ navigation: {}, route: { key: 'k', params: { id: 't' } } })
   const nest = []
-  while (at?.type) { nest.push(at.type); at = at.props.children }
+  while (at?.type) { if (typeof at.type === 'function') at = at.type(at.props); nest.push(at.type); at = at.props.children }
   assert.deepEqual(nest, ['AboveKeyboard', 'Connected', 'TicketScreen'])
   assert.doesNotMatch(read('src/App.tsx').match(/OFFERS = new Set<string>\(\[([^\]]*)\]/)[1], /Ticket/)
 })
@@ -228,7 +229,7 @@ function outside(source, name) {
     if (ts.isJsxText(node)) return node.text.trim() ? stray() : undefined
     if (node.kind === ts.SyntaxKind.NullKeyword) return
     // Drawn where the component is used, so read there.
-    if (/^(props\.)?children$|^props\.idle$/.test(node.getText(file))) return
+    if (/^(props\.)?children$/.test(node.getText(file))) return
     // The Board's tabs are over the list only where `headScrolls` is off, and on iOS it is on.
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return ['WEB', '!kit.headScrolls'].includes(node.left.getText(file)) ? undefined : draws(node.right, fn)
     if (ts.isConditionalExpression(node)) {
@@ -265,7 +266,6 @@ test('a screen under iOS\'s header draws nothing outside its scroll view, which 
     if (kit) assert.deepEqual(outside(read(kit), 'List'), { strays: [], lists: 1 }, `${screen}'s list`)
   }
   assert.deepEqual(outside(read('src/test-setup/Device.tsx'), 'Device'), { strays: [], lists: 1 }, 'the test build\'s Device')
-  assert.deepEqual(outside(read('src/screens/Meanwhile.tsx'), 'Meanwhile'), { strays: [], lists: 1 }, 'Needs you with nothing waiting, `props.idle`')
   // What a kit's Notes and Question, and the Board's tabs, are let by for.
   assert.match(read('src/screens/board-kit.tsx'), /headScrolls: Platform\.OS === 'ios'/)
   assert.match(read('src/screens/needs-kit.tsx'), /needsKit: NeedsKit = \{[^}]*Notes: BelowHeader\b/)
@@ -342,8 +342,8 @@ test('Account says which runner\'s notifications can\'t say what they are about,
   for (const standing of ['ask', 'denied', 'none', 'unknown']) assert.deepEqual(said(standing), [], standing)
   // The offer over the other screens isn't said twice there.
   assert.match(read('src/App.tsx'), /<KeyOffer phone=\{runner\.phone\} older=\{route\.name !== 'Account'\}/)
-  // A phone opens on the conversation (ov-2091), so that offer is there too.
-  assert.match(read('src/wiring/pane.tsx'), /<KeyOffer phone=\{dock === null \? runner\.phone : null\} older /)
+  // The app opens on the chat (ov-2243), so that offer is there too.
+  assert.match(read('src/wiring/chat.tsx'), /<KeyOffer phone=\{runner\.phone\} older /)
 })
 
 test('the connection\'s line is below iOS\'s header on every screen, and what is under it leaves the header\'s height once', () => {

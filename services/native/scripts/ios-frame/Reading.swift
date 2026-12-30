@@ -34,12 +34,11 @@ func rowOf(_ text: String) -> Int? {
   rowStarts.firstIndex { $0.contains { text.hasPrefix($0) } }
 }
 
-/// Whether the thread is at its newest line: its last question is in view. On a card that is its detail, the last
-/// words before the buttons; beside Needs you the question is one line (src/fixture.ts, `n-permission`).
+/// Whether the thread is at its newest line: its last question is in view, as the one line that a ticket's question has
+/// in the chat (src/fixture.ts, `n-permission`).
 func atNewest(_ box: CGRect, _ pieces: [Piece]) -> Bool {
   pieces.contains {
-    ($0.text.hasPrefix("The command reads and writes only") || $0.text.contains("agent asks: Allow cargo test"))
-      && $0.frame.height > 0 && $0.frame.minY >= box.minY && $0.frame.maxY <= box.maxY
+    $0.text.contains("agent asks: Allow cargo test") && $0.frame.height > 0 && $0.frame.minY >= box.minY && $0.frame.maxY <= box.maxY
   }
 }
 

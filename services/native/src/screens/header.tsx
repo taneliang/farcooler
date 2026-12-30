@@ -16,7 +16,7 @@
 /// bars at the side, where a button of words alone can't go. iOS draws it as
 /// its own bar item; elsewhere the title is its name to a screen reader.
 
-import { HeaderBackButton, HeaderHeightContext } from '@react-navigation/elements'
+import { HeaderHeightContext } from '@react-navigation/elements'
 import type { NativeStackHeaderItem, NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { useNavigation } from '@react-navigation/native'
 import { createContext, useContext, useEffect, useLayoutEffect, type ReactNode } from 'react'
@@ -25,7 +25,7 @@ import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { TitleEdge } from '../../modules/fc-device/title-edge'
 import { Icon } from '../icons/Icon'
-import { ICONS, TAB_ICONS, type IconName, type TabName } from '../shared/icons'
+import { ICONS, type IconName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
 import { ColumnSides } from './column'
 import { Menu, type Choice, type MenuProps } from './menu'
@@ -48,7 +48,7 @@ const LARGE: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings'
 /// as the page has it (TicketScreen.tsx): the two must agree, or the title would change size as the page opens.
 export const headerOf = (screen: string, small = false, columns = small): NativeStackNavigationOptions =>
   IOS && (screen === 'Ticket' ? !columns : !small && LARGE.has(screen)) ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
-/// How tall a header with a small title is, under the status bar: the docked orchestrator's own is as tall.
+/// How tall a header with a small title is, under the status bar: the chat's own is as tall (wiring/chat.tsx).
 export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
 
 /// The screens that scroll under iOS's header: a scroll view that starts at the page's top, which iOS insets by the
@@ -56,7 +56,7 @@ export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
 export const SCROLLS: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings', 'Plan', 'Runner', 'Account', 'Device'])
 
 /// How much of a screen's scroll view is under the header at rest: none with something of the app's above it (`Clear`), or
-/// with no header, as in the orchestrator's pane.
+/// with no header, as in the chat.
 export const useCovered = (): number => {
   const height = useContext(HeaderHeightContext) ?? 0
   const clear = useClearOfHeader()
@@ -105,37 +105,24 @@ export function useHeader(options: NativeStackNavigationOptions): void {
   useEffect(() => navigation.setOptions(options), [navigation, options])
 }
 
-interface HeaderPress { of: TabName; title: string; id: string; onPress(): void }
+interface HeaderPress { of: IconName; title: string; id: string; onPress(): void }
 
 /// A button at the header's start: the header's own on iOS, whose items the system draws and moves to iPhone Duo's side.
 export const headerButton = (button: HeaderPress): NativeStackNavigationOptions => ({
   headerLeft: () => <HeaderButton {...button} />,
   unstable_headerLeftItems: () => [{
-    type: 'button', label: button.title, accessibilityLabel: button.title, identifier: button.id, icon: { type: 'sfSymbol', name: ICONS[TAB_ICONS[button.of]].ios }, onPress: button.onPress,
+    type: 'button', label: button.title, accessibilityLabel: button.title, identifier: button.id, icon: { type: 'sfSymbol', name: ICONS[button.of].ios }, onPress: button.onPress,
   }],
 })
 
-export function HeaderButton({ of, title, id, onPress }: HeaderPress): ReactNode {
+function HeaderButton({ of, title, id, onPress }: HeaderPress): ReactNode {
   const t = useTheme()
   return (
     <Pressable testID={id} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} android_ripple={t.ripple ? { color: t.ripple, borderless: true } : undefined}
       style={({ pressed }) => [styles.button, { width: t.touch, height: t.touch, borderRadius: t.touch / 2 }, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>
-      <Icon of={TAB_ICONS[of]} like={{ fontSize: 20, color: t.text }} maxFontSizeMultiplier={1.3} />
+      <Icon of={of} like={{ fontSize: 20, color: t.text }} maxFontSizeMultiplier={1.3} />
     </Pressable>
   )
-}
-
-/// What every page beside a list has at its header's start (ov-2216): the way to the orchestrator, one tap from anywhere.
-/// A page over another keeps the system's Back.
-export function toOrchestrator(title: string, press: () => void, back: (() => void) | null): NativeStackNavigationOptions {
-  const button = { of: 'orchestrator', title, id: 'to-orchestrator', onPress: press } as const
-  return {
-    ...headerButton(button), headerBackVisible: back !== null,
-    // Only the web export's header leaves Back out for a button.
-    ...(Platform.OS === 'web' && back && { headerLeft: ({ tintColor }: { tintColor?: string }) => <View style={styles.both}><HeaderBackButton tintColor={tintColor} displayMode="minimal" onPress={back} /><HeaderButton {...button} /></View> }),
-    // What is chosen takes the last one's place, and moves no page. Over it, a page comes as on a phone.
-    ...(back === null && { animation: 'none' }),
-  }
 }
 
 interface HeaderMenu extends Pick<MenuProps, 'entries' | 'onSelect'> { of: IconName; title: string; id: string }
@@ -177,4 +164,4 @@ const TOP = { top: true }
 const BETWEEN = { top: true, bottom: true }
 const SIDES = { left: true, right: true }
 const NONE = { top: false }
-const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0 }, button: { alignItems: 'center', justifyContent: 'center' }, both: { flexDirection: 'row' } })
+const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0 }, button: { alignItems: 'center', justifyContent: 'center' } })

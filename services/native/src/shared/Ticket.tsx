@@ -69,6 +69,8 @@ export interface Asks {
   words?: ThreadWords
   /// The question is another ticket's, open elsewhere.
   openOnNeeds(need: Entity<'need'>): boolean
+  /// Another question on the page has the window's one primary.
+  pagePrimary?: boolean
   /// An answer that sends nothing (the agent's terminal, a review's changes) opens a tab, when the page has it.
   hasPlace(press: Press): boolean
   onPlace(press: Press): void
@@ -184,6 +186,8 @@ export interface TicketProps {
   /// A question here starts or stops holding the window's one primary, and the questions start or stop being drawn.
   onPrimary?(held: boolean): void
   onAsks?(shown: boolean): void
+  /// The question the app has over the tabs (ov-2243), which the Activity then leaves out. It has the window's one primary.
+  asked?: string | null
   /// The ticket's worktree while the page is open, for a New Terminal opened from it; null for none.
   onWorktree?(worktree: string | null): void
   /// What of the ⋯ menu's own actions the host can do: all of them when it doesn't say.
@@ -326,7 +330,7 @@ export function Ticket(props: TicketProps): ReactNode {
               {wide && <Brief page={page} words={words} kit={kit} s={s} />}
               <Together>
                 <Activity key={terminal ?? ''} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age} kit={kit} s={s} runner={runner} to={running ? terminal ?? undefined : undefined} control={!!page.control}
-                  notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} onReply={props.onReply} places={page.tabs} onTab={onTab} onTerminal={props.onTerminal} />
+                  notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} asked={props.asked} onReply={props.onReply} places={page.tabs} onTab={onTab} onTerminal={props.onTerminal} />
                 {agent?.stopped && <Stopped agent={agent} words={words} kit={kit} s={s} />}
                 {page.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} thread={props.thread} kit={kit} s={s} />}
               </Together>
@@ -599,7 +603,7 @@ const answerOf = (row: Entity<'row'>): string | undefined => row.detail?.result?
 ///
 /// A call's line opens to what it answered; a failed one shows it unasked.
 /// Each line selects its own entity, so a row growing redraws that row.
-function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPrimary' | 'onAsks' | 'onReply' | 'onTab' | 'onTerminal' | 'words' | 'kit'> & {
+function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPrimary' | 'onAsks' | 'asked' | 'onReply' | 'onTab' | 'onTerminal' | 'words' | 'kit'> & {
   ticket: string
   runner: string
   /// The running agent's terminal, where a message goes, and whether one can be sent.
@@ -616,9 +620,9 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   const { actions, store, sync } = useGlacier()
   const { quiet, older } = view
   const Spare = kit.Spare ?? Fragment
-  const { runner, to, control } = props
+  const { asked, runner, to, control } = props
   const out = useSelector(useMemo(() => (state: State) => state.ui.drafts[`ticket:${ticket}`]?.out, [ticket]))
-  const lines = useMemo(() => withOutgoing(view.lines, out, to ? toThread(to) : toNotes(ticket)), [view.lines, out, to, ticket])
+  const lines = useMemo(() => withOutgoing(asked ? view.lines.filter(line => line !== `need:${asked}`) : view.lines, out, to ? toThread(to) : toNotes(ticket)), [view.lines, asked, out, to, ticket])
   const list = `ticket:${ticket}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   // Calls opened or closed by hand: the rest show what they answered only when they failed.
@@ -645,13 +649,14 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
     words: props.thread,
     // Only this ticket's questions are drawn here, so only they can hold the primary.
     openOnNeeds: need => need.task !== ticket,
+    pagePrimary: !!asked,
     onPrimary: props.onPrimary ?? none,
     onReply: props.onReply ?? none,
     hasPlace: press => places.some(place => place.id === (press.how === 'changes' ? 'changes' : 'terminal')),
     onPlace: press => { if (press.how === 'open') onTerminal(press.terminal); else onTab('changes') },
     notTaken: props.notTaken ?? (() => ''),
     age: props.age,
-  }), [props.thread, ticket, props.onPrimary, props.onReply, onTab, onTerminal, props.notTaken, props.age, places])
+  }), [props.thread, ticket, props.onPrimary, props.onReply, onTab, onTerminal, props.notTaken, props.age, places, asked])
 
   const row = useCallback((i: number, active: boolean) => {
     const line = lines[i]

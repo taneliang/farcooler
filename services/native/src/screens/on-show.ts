@@ -1,11 +1,12 @@
 /// Whether the page this is drawn on is the one showing. Its tab keeps it while another shows (wiring/tabs.tsx), and a
 /// menu, a sheet or a question of its would stay over that one, so each asks. A system sheet is a route of its own over
 /// the page (sheet.tsx), and the page still shows under it: its terminal, and what is read there, go on. The
-/// orchestrator's pane is on no page, and shows whenever it is drawn.
+/// chat is on no page, and shows whenever it is up.
 
 import { NavigationContext, NavigationRouteContext } from '@react-navigation/native'
 import { useCallback, useContext, useSyncExternalStore } from 'react'
 
+import { PaneShows } from '../shared/shows'
 import { shownRoute } from '../wiring/tab-names'
 import { BesideList } from './column'
 
@@ -32,8 +33,10 @@ export function useOnShow(): boolean {
   const page = useContext(NavigationContext) as Page | undefined
   const key = useContext(NavigationRouteContext)?.key
   // A list shows for as long as its tab does while what is opened from it goes beside it (ov-2216).
-  const beside = useContext(BesideList) !== null
+  const beside = useContext(BesideList)
   const on = useCallback((changed: () => void) => page ? onMoves(page, changed) : () => {}, [page])
-  const shows = (): boolean => !page || key === undefined || (beside ? page.getParent()?.isFocused() ?? true : isShowing(page, key))
+  // Under the chat nothing of the work shows (ov-2243).
+  const under = !useContext(PaneShows)
+  const shows = (): boolean => !under && (!page || key === undefined || (beside ? page.getParent()?.isFocused() ?? true : isShowing(page, key)))
   return useSyncExternalStore(on, shows, shows)
 }

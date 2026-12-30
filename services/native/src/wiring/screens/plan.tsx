@@ -14,9 +14,9 @@ const refused = (r: Refusal, what: string): string => r.code === 'scope-denied'
   ? 'This device can only look at your runner. Changing the plan needs control, which is granted from a device that already has it.'
   : planRefusal({ word: r.error, code: r.code, what: r.what }, 'Your runner', what)
 
-export const planScreen = ({ loaded: { words, planWords }, workspace }: Wired): ReactElement => (
+export const planScreen = ({ loaded: { words, planWords }, workspace, place: { link } }: Wired): ReactElement => (
   <Stack.Screen name="Plan" options={{ title: words.screens.plan }}>
-    {({ navigation }) => <Connected topic={`plan:${workspace}`}><Plan workspace={workspace} title={words.screens.plan} words={planWords} kit={planKit} age={age}
-      notTaken={refused} onTicket={ticket => navigation.navigate('Ticket', { id: ticket.task })} /></Connected>}
+    {() => <Connected topic={`plan:${workspace}`}><Plan workspace={workspace} title={words.screens.plan} words={planWords} kit={planKit} age={age}
+      notTaken={refused} onTicket={ticket => link({ kind: 'ticket', id: ticket.task })} /></Connected>}
   </Stack.Screen>
 )

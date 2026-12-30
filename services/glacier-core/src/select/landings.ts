@@ -59,5 +59,10 @@ export function sameLandings(a: LandingsView, b: LandingsView): boolean {
 }
 
 export const landingRowOf = (id: string) => (state: State): Row | undefined => state.server.landingRow.byId.get(id)
+/// The ticket a landing is of, on whose page it is; null for one of several, or of none.
+export const ticketOf = (id: string) => (state: State): string | null => {
+  const commits = landingRowOf(id)(state)?.commits
+  return commits?.length === 1 ? commits[0].task : null
+}
 export const openedOf = (id: string) => (state: State): boolean => state.ui.opened[id] ?? false
 export const repairingOf = (id: string) => (state: State): Repairing | undefined => state.ui.repairs[id]

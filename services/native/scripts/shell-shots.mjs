@@ -4,15 +4,13 @@
 // on the stand-in runner (src/fixture.ts):
 //
 // - at 390, 669 (iPhone Duo open), 744, 1024 and 1280 px, light and dark, with a screenshot of each:
-//   where the navigation and the orchestrator are, and how wide;
-// - a phone's orchestrator is full screen, from its tab, and a page's tab
-//   takes it away again; a ticket opened beside a docked one leaves it there, and in two columns takes its place;
+//   where the navigation, the list and what is opened from it are, and how wide, and the chat;
 // - turning the window keeps the conversation: the same list, what is typed,
-//   and the line at the top of the view, docked, full screen and hidden;
+//   and the line at the top of the view, on show and hidden;
 // - a ticket's page (ov-2072) at each size, light and dark: its Activity and
 //   what the agent asks, its Brief, the message box, its terminal and its
-//   changes with Approve or Request changes, each inside the page and beside
-//   the docked orchestrator, with one filled button in the window; every tab's
+//   changes with Approve or Request changes, each inside the page, beside its
+//   list where there are two columns, with one filled button in the window; every tab's
 //   content starts and ends where the title does, at the page's margin:
 //   16 px, or 24 on Material's tablets; Rename and Close
 //   each show a Cancel, which changes nothing; with no agent on it, the agent
@@ -22,12 +20,14 @@
 // - iPhone Duo (ov-2098), with the system's column on one side: folded, open
 //   and in half, no box is under the column, and folding it keeps the ticket,
 //   what is typed and the conversation;
-// - the Board leaves the id out where the page is that narrow, and its groups'
+// - the Board, a phone wide beside what is opened, leaves the id out, and its groups'
 //   heads stick; turning the window keeps its tab and its list;
 // - the orchestrator's conversation (ov-2094): its bubbles and cards, a message box that grows and then scrolls, Stop,
-//   a message in the thread as Sending, Delivered or Not Delivered, and a question answered on its card;
-// - Landings says each landing's state, reason and tickets, opens a row in
-//   place, asks before a repair, and is where the thread's landing line leads.
+//   a message in the thread as Sending, Delivered or Not Delivered, and a question that opens its ticket;
+// - Landings says each landing's state, reason and tickets, asks before a
+//   repair, and is where the thread's landing line leads.
+//
+// What every action leads to is scripts/nav-walk.mjs's, and the fold is scripts/duo-shots.mjs's.
 //
 //   npx expo export --platform web --output-dir DIR
 //   node scripts/shell-shots.mjs DIR --out SHOTS [--only REGEX] [--look android]
@@ -49,10 +49,6 @@ const out = resolve(process.argv[process.argv.indexOf('--out') + 1])
 const only = new RegExp(process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '')
 const look = process.argv.includes('--look') ? process.argv[process.argv.indexOf('--look') + 1] : 'ios'
 mkdirSync(out, { recursive: true })
-/// What the look says of itself: a chosen row's fill, a page's side, and a line of what is read.
-const values = JSON.parse(readFileSync(new URL('../src/shared/system-values.json', import.meta.url), 'utf8'))[look]
-const rgba = hex => { const [r, g, b, a] = [1, 3, 5, 7].map(at => parseInt(hex.slice(at, at + 2) || 'ff', 16)); return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${Math.round(a / 255 * 1000) / 1000})` }
-
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm', '.ttf': 'font/ttf' }
 const server = createServer((req, res) => {
   let path = join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname))
@@ -69,84 +65,59 @@ const failures = []
 async function open(width, height, colorScheme = 'light', at = 'needs', before) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
   const page = await context.newPage()
-  await page.addInitScript(look => localStorage.setItem('fc.look', look), look)
+  await page.addInitScript(look => {
+    localStorage.setItem('fc.look', look)
+    /// What was opened, beside its list or over it, or the list.
+    window.__at = () => { const shown = id => [...document.querySelectorAll(`[data-testid="${id}"]`)].find(n => n.checkVisibility({ visibilityProperty: true })); return shown('column-open') ?? shown('column-list') }
+  }, look)
   await before?.(page)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${origin}/${at}`)
-  await page.getByTestId('nav-Needs').waitFor({ timeout: 60_000 })
+  await page.getByTestId('nav-Needs').waitFor({ state: 'attached', timeout: 60_000 })
   await page.waitForTimeout(500)
   return { context, page, errors }
 }
+/// So many at a time: with every page loading at once, some took longer than a page is waited for.
+let free = 8
+const waiting = []
 async function test(name, run) {
   if (!only.test(name)) return
+  if (free) free--
+  else await new Promise(go => waiting.push(go))
+  try { await tried(name, run) } finally { if (waiting.length) waiting.shift()(); else free++ }
+}
+async function tried(name, run) {
   try { await run(); console.log(`ok   ${name}`) } catch (error) {
     failures.push(name)
     console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 6).join(' ')}`)
   }
 }
 const pane = page => page.getByTestId('pane-box')
-/// The box a ticket's page is in: the second of two columns (ov-2216), or the page.
-const ticketBox = async page => { const open = page.getByTestId('column-open').filter({ visible: true }); return await open.count() ? open : page.getByTestId('g-page') }
+/// The box a ticket's page is in: the second of two columns (ov-2216), or the one there is.
+const ticketBox = async page => { const open = page.getByTestId('column-open').filter({ visible: true }); return await open.count() ? open : listBox(page) }
+const listBox = page => page.getByTestId('column-list').filter({ visible: true })
 const boxOf = async locator => { const b = await locator.boundingBox(); return b && Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v)])) }
-/// Where the frame's two boxes are, null for one that is hidden.
+/// Where the list and what is opened are, null for one that is not on show.
 const frame = page => page.evaluate(() => {
-  const at = node => { const r = node.getBoundingClientRect(); return r.width ? { left: Math.round(r.left), width: Math.round(r.width) } : null }
-  const pane = document.querySelector('[data-testid="g-pane"]')
-  return { page: at(document.querySelector('[data-testid="g-page"]')), pane: pane && at(pane), sideways: document.documentElement.scrollWidth > innerWidth }
+  const at = id => { const node = [...document.querySelectorAll(`[data-testid="${id}"]`)].find(n => n.checkVisibility({ visibilityProperty: true })), r = node?.getBoundingClientRect(); return r?.width ? { left: Math.round(r.left), width: Math.round(r.width) } : null }
+  return { list: at('column-list'), open: at('column-open'), sideways: document.documentElement.scrollWidth > innerWidth }
 })
+/// From the chat to the work, and back by the strip.
+const toWork = async page => { await page.getByTestId('to-work').tap(); await page.getByTestId('pane-box').waitFor({ state: 'hidden' }); await page.waitForTimeout(300) }
+const toChat = async page => { await page.getByTestId('strip-chat').filter({ visible: true }).tap(); await page.waitForTimeout(600) }
 
 /// Whether any of the navigation's words are cut off, or run out of their item. An icon is no word, and its font's line is taller than its picture.
 const cut = page => page.evaluate(() => [...document.querySelectorAll('[data-testid^="nav-"], [data-testid^="nav-"] *')].filter(n => n.dataset.testid || (!n.childElementCount && !n.closest('[aria-hidden]'))).some(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight + 1))
-/// The middle of the orchestrator's title, and whether the page's is level with it: neither head has a line of its own (ov-2089).
-const heads = page => page.evaluate(() => {
-  const middle = (box, title) => {
-    const words = [...document.querySelectorAll(`[data-testid="${box}"] [role="heading"], [data-testid="${box}"] h1`)].find(n => n.textContent === title)
-    const at = words?.getBoundingClientRect()
-    return at ? at.top + at.height / 2 : null
-  }
-  // Beside a list the header over it is the system's, in the page (ov-2228).
-  const pane = middle('g-pane', 'Orchestrator') ?? middle('column-open', 'Orchestrator')
-  const own = middle('g-page', 'Needs you')
-  return { middle: pane && Math.round(pane), level: pane !== null && own !== null && Math.abs(pane - own) <= 1 }
-})
-
-/// Where each landing's glyph, words and menu start, and what is under an opened one's line: the gate card's fill is inset,
-/// and what it holds is in the other rows' columns.
-const columns = async (list, width) => {
-  const { lines, menus, under } = await list.evaluate(node => {
-    const left = n => Math.round(n.getBoundingClientRect().left)
-    const names = [...node.querySelectorAll('[role="button"]')]
-    const starts = names.filter(n => /ov-\d/.test(n.getAttribute('aria-label') ?? ''))
-    const shas = [...node.querySelectorAll('*')].filter(n => !n.children.length && /^[0-9a-f]{7,}$/.test(n.textContent))
-    return {
-      // The glyph, the id where it shows, and the title, in the box that puts them on the title's first line (ov-2223).
-      lines: starts.map(n => [...n.firstElementChild.children].slice(0, 3).map(left)),
-      menus: names.filter(n => n.getAttribute('aria-label') === 'More actions').map(left),
-      under: [...shas.map(left), ...names.filter(n => n.textContent === 'Open changes').map(left)],
-    }
-  })
-  const parts = width >= 1024 ? 3 : 2
-  assert.ok(lines.length > 4 && menus.length === 4, `${lines.length} rows, ${menus.length} menus`)
-  for (const line of lines) assert.deepEqual(line.slice(0, parts), lines[1].slice(0, parts), `the rows' columns: ${JSON.stringify(lines)}`)
-  assert.equal(new Set(menus).size, 1, `the menus' column: ${menus}`)
-  for (const at of under) assert.equal(at, lines[1][parts - 1], `what is under a line starts where its title does: ${under}`)
-  return under.length
-}
-
 /// The failed landing's reason (src/fixture.ts), longer than its row has room for.
 const REASON = 'The merge conflicts with main in services/web/src/client/app.tsx'
-/// The nearest fill behind each of a list's words.
-const fills = (list, all) => list.evaluate((node, all) => all.map(words => {
-  let n = [...node.querySelectorAll('*')].find(m => !m.children.length && m.textContent === words)
-  while (n && getComputedStyle(n).backgroundColor === 'rgba(0, 0, 0, 0)') n = n.parentElement
-  return n && getComputedStyle(n).backgroundColor
-}), all)
 /// The page's margin at a window's size: Material's is wider on a tablet (theme-material.ts).
 const marginAt = (width, height) => look === 'android' && Math.min(width, height) >= 600 ? 24 : 16
 /// How far in from the page's two sides the words of `all` start and end, by the words and not their boxes.
 const sides = (page, all) => all.evaluateAll(nodes => {
-  const page = document.querySelector('[data-testid="g-page"]').getBoundingClientRect()
+  const node = [...document.querySelectorAll('[data-testid="column-list"]')].find(n => n.checkVisibility({ visibilityProperty: true })), { left, width } = node.getBoundingClientRect()
+  // Less the line between the columns.
+  const page = { left, right: left + width - parseFloat(getComputedStyle(node).borderRightWidth) }
   return nodes.map(n => { const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect(); return [Math.round(r.left - page.left), Math.round(page.right - r.right)] })
 })
 /// Each of a list's times ends at the page's margin.
@@ -155,11 +126,8 @@ const timesEnd = async (page, list, margin, what) => {
   assert.ok(times.length > 2, `${what} shows ${times.length} times`)
   assert.deepEqual([...new Set(times)], [margin], `${what}'s times end at the margin`)
 }
-const channels = color => color.match(/[\d.]+/g).map(Number)
-const SELECTED = scheme => channels(rgba(values[scheme][look === 'android' ? 'surfaceContainerHigh' : 'secondarySystemFill']))
-
-/// Landings from its tab, as the size draws it: the words of each kind of landing, none past the page's edge, and a
-/// reason cut only where it and its title don't fit.
+/// Landings from its tab: the words of each kind of landing, none past the list's edge, and a reason on a line under its
+/// title. A row only opens: what can be done about a landing is on its page (`repairs`).
 const landings = async (page, width, height, colorScheme) => {
   await page.getByTestId('nav-Landings').tap()
   const list = page.getByTestId('landings-list')
@@ -168,72 +136,28 @@ const landings = async (page, width, height, colorScheme) => {
   await row(/^Waiting for you · ov-1956, Relay regions, 3 review rounds, after your review$/).waitFor()
   await row(/^Landed · ov-1940, ov-1941, ov-1942, The Keystore, the kept tab and the Plan, 3 tickets/).waitFor()
   const said = await list.innerText()
-  for (const words of ['Base', 'Rebase', 'Tests', 'Merge', 'CI', '14m', 'Waiting to land', 'Failed', 'Retry']) assert.ok(said.includes(words), `Landings doesn't say ${words}`)
+  for (const words of ['Base', 'Rebase', 'Tests', 'Merge', 'CI', '14m', 'Waiting to land', 'Failed']) assert.ok(said.includes(words), `Landings doesn't say ${words}`)
   const failed = row(/^Failed · ov-1958/)
-  // A narrow page has the reason on a line under the title (ov-2093). Both come once the page has been measured.
   await failed.getByText(REASON).waitFor()
-  if (width >= 1024) await failed.getByText('ov-1958', { exact: true }).waitFor()
-  if (width < 1024) {
-    const [title, reason] = [await boxOf(failed.getByText('Push: one notice per question')), await boxOf(failed.getByText(REASON))]
-    assert.ok(reason.x === title.x && reason.y >= title.y + title.height, `the reason is under its title: ${JSON.stringify({ title, reason })}`)
-  }
-  assert.equal(await failed.getByText('ov-1958', { exact: true }).count(), width >= 1024 ? 1 : 0, 'the id shows where the page is wide enough')
-  if (width >= 1024) {
-    // A long reason is cut, and the title beside it is whole; a reason that fits beside its title is whole too.
-    // The title's words are there twice, once unseen, to hold its room.
-    const room = (line, words) => line.getByText(words, { exact: true }).and(page.locator(':not([aria-hidden])')).evaluate(n => ({ has: n.clientWidth, needs: n.scrollWidth }))
-    const waiting = row(/ov-1957, Search: rank exact keys first/)
-    const [title, reason, short, whole] = await Promise.all([room(failed, 'Push: one notice per question'), room(failed, REASON), room(waiting, 'Search: rank exact keys first'), room(waiting, 'after the landing in the gate')])
-    assert.ok(title.needs <= title.has && reason.needs > reason.has, `the title gives way to the reason: ${JSON.stringify({ title, reason })}`)
-    assert.ok(short.needs <= short.has && whole.needs <= whole.has, `a waiting row's title and reason are both whole: ${JSON.stringify({ short, whole })}`)
-  }
+  const [title, reason] = [await boxOf(failed.getByText('Push: one notice per question')), await boxOf(failed.getByText(REASON))]
+  assert.ok(reason.x === title.x && reason.y >= title.y + title.height, `the reason is under its title: ${JSON.stringify({ title, reason })}`)
+  assert.equal(await failed.getByText('ov-1958', { exact: true }).count(), 0, 'the id shows where a list is wide enough')
   assert.ok((await failed.boundingBox()).height >= 44)
   assert.equal(await list.evaluate(node => [...node.querySelectorAll('*')].every(n => n.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1)), true, 'a part of a row is cut off')
-  assert.equal(await columns(list, width), 0)
+  const starts = await list.evaluate(node => [...node.querySelectorAll('[role="button"]')].filter(n => /ov-\d/.test(n.getAttribute('aria-label') ?? '')).map(n => [...n.firstElementChild.children].slice(0, 2).map(each => Math.round(each.getBoundingClientRect().left))))
+  assert.ok(starts.length > 4 && new Set(starts.map(String)).size === 1, `the rows' columns: ${JSON.stringify(starts)}`)
   // Each group is a card at the page's margin, and its head and rows start and end 16 into it.
   const margin = marginAt(width, height) + 16
   assert.equal((await sides(page, list.getByText('Waiting to land', { exact: true })))[0][0], margin, "a group's head starts where its rows do")
-  // The gate's time has its menu after it.
   await timesEnd(page, list.locator('[aria-label^="Landed · "]'), margin, 'Landings')
   await page.screenshot({ path: join(out, `native-${width}-landings-${colorScheme}.png`) })
-  await failed.tap()
-  await list.getByText(REASON).waitFor()
-  await list.getByText('Open changes').waitFor()
-  await row(/ov-1955/).tap()
-  await list.getByText('Open changes').nth(1).waitFor()
-  assert.equal(await columns(list, width), 4, 'a commit and its button under each of the two')
-  // An opened row has the selected fill; the gate's card, opened too, is the one card.
-  const [row1, gate] = await fills(list, [REASON, 'Rebase'])
-  assert.ok(channels(row1).every((c, i) => Math.abs(c - SELECTED(colorScheme)[i]) < 0.01), `an opened row's fill: ${row1}`)
-  assert.notEqual(gate, row1, 'an opened row looks like the gate card')
-  await page.screenshot({ path: join(out, `native-${width}-landings-opened-${colorScheme}.png`) })
 }
 
-/// Needs you on a phone (ov-2092): the open item is a card clear of the next, its answers are the system's buttons
-/// across it, and a closed title that doesn't fit on a line has two.
-const questions = async (page, width) => {
-  const [allow, deny] = [await boxOf(page.getByRole('button', { name: 'Allow', exact: true })), await boxOf(page.getByRole('button', { name: 'Deny', exact: true }))]
-  const tall = look === 'android' ? 48 : 44
-  assert.deepEqual([allow.height, deny.height, allow.y - deny.y], [tall, tall, 0])
-  // The page's margin and the card's own, each side.
-  assert.deepEqual([allow.x, deny.x + deny.width], [32, width - 32], 'the answers share the width of the card')
-  assert.ok(Math.abs(allow.width - deny.width) <= 1 && deny.x - allow.x - allow.width === 8)
-  const next = page.getByRole('button', { name: /^Keep the old Plan screen for one more release\?/ })
-  assert.equal((await boxOf(next)).y - allow.y - allow.height, 16 + 12, 'the next card stands clear')
-  const lines = await next.getByText(/^Keep the old Plan screen/).evaluate(n => Math.round(n.clientHeight / parseFloat(getComputedStyle(n).lineHeight)))
-  assert.equal(lines, 2)
-  // The age is on the title's first line, and in one column with the group's count (ov-2217).
-  const list = page.getByTestId('g-page'), age = await boxOf(next.getByText('14m', { exact: true })), title = await boxOf(next.getByText(/^Keep the old Plan screen/))
-  assert.ok(Math.abs(age.y + age.height / 2 - (title.y + title.height / 4)) <= 3, `the age is on the first line: ${JSON.stringify({ age, title })}`)
-  const count = await boxOf(list.getByText('3', { exact: true }).first())
-  assert.equal(count.x + count.width, age.x + age.width, 'the count is over the ages')
-}
-
-// Width, height, the navigation's width, the docked orchestrator's, and the list's where there are two columns (ov-2216),
-// whose own checks are scripts/duo-shots.mjs's. 669 x 951 is iPhone Duo open (test/layout.test.mjs), with the tabs at the foot under both.
-const SIZES = [[390, 844, 0, null], [669, 951, 0, null, 300], [744, 1133, 72, null, 320], [1024, 1366, 72, 360], [1280, 800, 232, 456]]
+// Width, height, the navigation's width, and the list's where there are two columns (ov-2216). 669 x 951 is iPhone Duo
+// open (test/layout.test.mjs), with the tabs at the foot under both.
+const SIZES = [[390, 844, 0, null], [669, 951, 0, 300], [744, 1133, 72, 320], [1024, 1366, 72, 360], [1280, 800, 232, 400]]
 const sizes = async colorScheme => {
-  for (const [width, height, side, dock, list] of SIZES) {
+  for (const [width, height, side, list] of SIZES) {
     await test(`${width} x ${height}, ${colorScheme}`, async () => {
       const { context, page, errors } = await open(width, height, colorScheme)
       const nav = await boxOf(page.getByTestId('nav-Needs'))
@@ -247,52 +171,23 @@ const sizes = async colorScheme => {
       assert.deepEqual(icons, icons.map(() => width < 1280 ? 24 : look === 'android' ? 17 : 18), 'the tabs\' icons')
       const now = await frame(page)
       assert.equal(now.sideways, false)
-      if (list) {
-        assert.deepEqual([now.page, now.pane], [{ left: side, width: width - side }, { left: side + list, width: width - side - list }])
-        assert.equal(await page.getByTestId('nav-orchestrator').count(), 0)
-        assert.equal(await cut(page), false, "the navigation's words are cut off")
-        assert.deepEqual(await heads(page), { middle: 32, level: true }, "the list's title and the orchestrator's are level")
-        await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
-        await page.getByTestId('nav-Board').tap()
-        await page.waitForTimeout(400)
-        await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
-        await page.getByText('Native app: the session key in the Keystore').first().tap()
-        await page.getByTestId('ticket-tab-activity').waitFor()
-        assert.equal((await frame(page)).pane, null, 'the ticket is where the pane was')
-        assert.ok(await page.getByTestId('board-list').isVisible(), 'and the Board beside it')
-      } else if (dock === null) {
-        assert.deepEqual(now, { page: { left: 0, width }, pane: null, sideways: false })
-        assert.ok(nav.y > height - 80, `the tabs are at the foot: ${JSON.stringify(nav)}`)
-        await questions(page, width)
-        await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
-        await page.getByTestId('nav-orchestrator').tap()
-        await pane(page).waitFor()
-        assert.deepEqual(await frame(page), { page: null, pane: { left: 0, width }, sideways: false })
-        await page.waitForTimeout(300)
-        await page.screenshot({ path: join(out, `native-${width}-orchestrator-${colorScheme}.png`) })
-        await page.getByTestId('nav-Board').tap()
-        await page.waitForTimeout(300)
-        assert.deepEqual((await frame(page)).pane, null, 'a page is not left covered')
-        await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
-        await landings(page, width, height, colorScheme)
-      } else {
-        assert.deepEqual([now.page, now.pane], [{ left: side, width: width - side - dock }, { left: width - dock, width: dock }])
-        assert.equal(await page.getByTestId('nav-orchestrator').count(), 0)
-        // From 1280 px each item is a row as wide as the sidebar; on the rail, a square with its words whole.
-        if (side === 0) assert.ok(nav.y > height - 80, `the tabs are at the foot: ${JSON.stringify(nav)}`)
-        else assert.ok(side === 232 ? nav.width > 200 && nav.height === 44 : nav.width < 72, `Needs you's item: ${JSON.stringify(nav)}`)
-        assert.equal(await cut(page), false, "the navigation's words are cut off")
-        assert.deepEqual(await heads(page), { middle: 32, level: true }, "the page's title and the orchestrator's are level")
-        await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
-        await page.getByTestId('nav-Board').tap()
-        await page.waitForTimeout(400)
-        await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
-        await page.getByText('Native app: the session key in the Keystore').first().tap()
-        await page.getByTestId('ticket-tab-activity').waitFor()
-        assert.equal((await frame(page)).pane.width, dock, 'the pane stays beside the ticket')
-        await landings(page, width, height, colorScheme)
-        assert.equal((await frame(page)).pane.width, dock, 'the pane stays beside Landings')
-      }
+      assert.deepEqual([now.list, now.open], list ? [{ left: side, width: list }, { left: side + list, width: width - side - list }] : [{ left: 0, width }, null])
+      // From 1280 px each item is a row as wide as the sidebar; on the rail, a square with its words whole.
+      if (side === 0) assert.ok(nav.y > height - 80, `the tabs are at the foot: ${JSON.stringify(nav)}`)
+      else assert.ok(side === 232 ? nav.width > 200 && nav.height === 44 : nav.width < 72, `Needs you's item: ${JSON.stringify(nav)}`)
+      assert.equal(await cut(page), false, "the navigation's words are cut off")
+      await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
+      await toChat(page)
+      assert.ok(await pane(page).isVisible())
+      const { x, width: across } = await boxOf(page.getByTestId('chat-column')), read = Math.min(672, width)
+      assert.ok(across === read && Math.abs(x - (width - read) / 2) <= 1, `the chat, in the middle: ${x}, ${across}`)
+      await page.screenshot({ path: join(out, `native-${width}-orchestrator-${colorScheme}.png`) })
+      await toWork(page)
+      assert.equal(await pane(page).isVisible(), false, 'the work is not left covered')
+      await page.getByTestId('nav-Board').tap()
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
+      await landings(page, width, height, colorScheme)
       assert.deepEqual(errors, [])
       await context.close()
     })
@@ -312,7 +207,7 @@ const filledIn = page => page.evaluate(tint => {
 
 /// A ticket's four tabs, at each size.
 const ticketPages = async colorScheme => {
-  for (const [width, height, , dock] of SIZES) {
+  for (const [width, height, , list] of SIZES) {
     await test(`a ticket's page, ${width} x ${height}, ${colorScheme}`, async () => {
       const { context, page, errors } = await open(width, height, colorScheme, 'ticket/t-1951')
       const tab = async name => { await page.getByTestId(`ticket-tab-${name}`).tap(); await page.waitForTimeout(400) }
@@ -322,10 +217,10 @@ const ticketPages = async colorScheme => {
       const whole = async () => {
         const now = await frame(page)
         assert.equal(now.sideways, false)
-        assert.equal(now.pane?.width ?? null, dock)
+        assert.equal(now.open && now.list.width, list)
         const past = await page.evaluate(() => {
-          const box = document.querySelector('[data-testid="g-page"]').getBoundingClientRect()
-          return [...document.querySelectorAll('[data-testid="g-page"] *')].filter(n => { const r = n.getBoundingClientRect(); return r.width && r.right > box.right + 1 && !n.closest('.xterm, .review-line') }).map(n => n.outerHTML.slice(0, 120))
+          const at = window.__at(), box = at.getBoundingClientRect()
+          return [...at.querySelectorAll('*')].filter(n => { const r = n.getBoundingClientRect(); return r.width && r.right > box.right + 1 && !n.closest('.xterm, .review-line') }).map(n => n.outerHTML.slice(0, 120))
         })
         assert.deepEqual(past, [])
       }
@@ -354,7 +249,6 @@ const ticketPages = async colorScheme => {
       }
       await whole()
       assert.deepEqual(await filledIn(page), ['Allow'], "the ticket's question has the window's one filled button")
-      if (dock !== null) await page.getByTestId('g-pane').getByText('On the ticket').waitFor()
       await shot('activity')
       // Older lines are read as it scrolls, and a call opens to what it answered.
       const call = ticket.getByText('src/client/board/part-23.ts')
@@ -445,7 +339,7 @@ const ticketPages = async colorScheme => {
       // The answer leaves the page, and the question with it.
       await tab('activity')
       await ticket.getByText('Allow', { exact: true }).tap()
-      await page.waitForFunction(() => !document.querySelector('[data-testid="g-page"]').textContent.includes('cargo test'))
+      await page.waitForFunction(() => !window.__at().textContent.includes('cargo test'))
       assert.deepEqual(errors, [])
       await context.close()
     })
@@ -463,7 +357,7 @@ const longBranch = async colorScheme => {
           await route.fulfill({ response, body: (await response.text()).replaceAll('-keep-tab', name) })
         })
       })
-      const branch = page.getByTestId('g-page').getByText(`ov-1951${name}`, { exact: true })
+      const branch = (await ticketBox(page)).getByText(`ov-1951${name}`, { exact: true })
       await branch.waitFor()
       const margin = marginAt(width, 844)
       const [box, around] = [await boxOf(branch), await boxOf(await ticketBox(page))]
@@ -522,15 +416,15 @@ const notStopped = async colorScheme => {
 }
 
 /// The Terminal tab of a ticket with no agent, at each size: the one to start under its label, then Start
-/// agent, the window's one filled button, the docked orchestrator's question beside it included.
+/// agent, the window's one filled button.
 const starting = async colorScheme => {
-  for (const [width, height, , dock] of SIZES.map(size => size[0] === 744 ? [768, 1024, ...size.slice(2)] : size)) {
+  for (const [width, height] of SIZES.map(size => size[0] === 744 ? [768, 1024, ...size.slice(2)] : size)) {
     await test(`starting an agent, ${width} x ${height}, ${colorScheme}`, async () => {
       const { context, page, errors } = await open(width, height, colorScheme, 'ticket/t-1949?tab=terminal')
       const start = page.getByRole('button', { name: 'Start agent' })
       await start.waitFor()
       await page.waitForTimeout(300)
-      const label = await boxOf(page.getByTestId('g-page').getByText('Agent', { exact: true }))
+      const label = await boxOf((await ticketBox(page)).getByText('Agent', { exact: true }))
       const choice = await boxOf(page.getByRole('button', { name: 'Agent, Claude Code' }))
       const button = await boxOf(start)
       assert.ok(choice.y >= label.y + label.height && choice.height >= 44, 'the choice is under its label')
@@ -538,10 +432,9 @@ const starting = async colorScheme => {
       assert.deepEqual([label.x, button.x], [choice.x, choice.x], 'they share an edge')
       assert.deepEqual(await filledIn(page), ['Start agent'], 'the one filled button in the window')
       await page.screenshot({ path: join(out, `native-${width}-ticket-start-${colorScheme}.png`) })
-      // Off that tab, the docked question has it back; on a phone the ticket's own is where it is.
       await page.getByTestId('ticket-tab-brief').tap()
       await page.waitForTimeout(300)
-      assert.deepEqual(await filledIn(page), dock === null ? [] : ['Allow'])
+      assert.deepEqual(await filledIn(page), [])
       assert.deepEqual(errors, [])
       await context.close()
     })
@@ -587,22 +480,22 @@ const menus = () => test('⋯ opens the files and renames the terminal', async (
   await context.close()
 })
 
-const onItsSide = () => test('a phone on its side has the rail, with the orchestrator in it', async () => {
-  const { context, page } = await open(594, 368)
-  const nav = await boxOf(page.getByTestId('nav-Home'))
+const onItsSide = () => test('a phone on its side has the rail, and the chat has the window', async () => {
+  const { context, page, errors } = await open(594, 368)
+  const nav = await boxOf(page.getByTestId('nav-Needs'))
   assert.ok(nav.x < 72 && nav.height >= 44 && nav.y < 120)
-  await page.getByTestId('nav-orchestrator').tap()
-  assert.deepEqual((await frame(page)).pane, { left: 72, width: 594 - 72 })
+  await toChat(page)
+  assert.deepEqual([(await boxOf(page.getByTestId('chat-column'))).width, await pane(page).isVisible()], [594, true])
+  assert.deepEqual(errors, [])
   await context.close()
 })
 
 const turning = () => test('turning the window keeps the conversation, what is typed and the line being read', async () => {
-  // Beside the Board, where each width has the questions whole: from 1000 the pane has them as lines beside Needs you.
-  const { context, page, errors } = await open(744, 1133, 'light', 'board')
+  const { context, page, errors } = await open(744, 1133, 'light', 'orchestrator')
   await pane(page).fill('half a thought')
   /// The pane's list, and the text at its top edge.
   const read = () => page.evaluate(() => {
-    const list = [...document.querySelectorAll('[data-testid="g-pane"] *')].find(n => n.scrollHeight > n.clientHeight + 50 && getComputedStyle(n).overflowY !== 'visible' && n.tagName !== 'TEXTAREA')
+    const list = [...document.querySelectorAll('[data-testid="chat"] *')].find(n => n.scrollHeight > n.clientHeight + 50 && getComputedStyle(n).overflowY !== 'visible' && n.tagName !== 'TEXTAREA')
     // Down to the element that holds the lines.
     const lines = node => { while (node.children.length === 1) node = node.firstElementChild; return [...node.children] }
     const top = list.getBoundingClientRect().top
@@ -631,14 +524,14 @@ const turning = () => test('turning the window keeps the conversation, what is t
     assert.ok(Math.abs(now.through - was.through) < 0.25, `${what}: ${JSON.stringify({ was, now })}`)
   }
   for (const [width, height] of [[1133, 744], [744, 1133], [1280, 800], [744, 1133]]) { await turn(width, height); await same(`${width} x ${height}`) }
-  // Under 744 the page has the window; asked for, the orchestrator is where it was, and so it is docked again.
+  // Put away, it is where it was, and so it is at another width.
+  await toWork(page)
+  assert.equal(await pane(page).isVisible(), false)
   await turn(390, 844)
-  assert.equal((await frame(page)).pane, null)
-  await page.getByTestId('nav-orchestrator').tap()
-  await page.waitForTimeout(900)
-  await same('full screen')
+  await toChat(page)
+  await same('back from the work')
   await turn(744, 1133)
-  await same('docked again')
+  await same('wide again')
   assert.equal(await pane(page).inputValue(), 'half a thought')
   assert.deepEqual(errors, [])
   await context.close()
@@ -646,7 +539,7 @@ const turning = () => test('turning the window keeps the conversation, what is t
 
 /// The system's edges, as the phone gives them to the app.
 const duo = () => test('iPhone Duo: nothing is under the system\'s column, and folding keeps the page and what is typed', async () => {
-  const { context, page, errors } = await open(951, 669)
+  const { context, page, errors } = await open(951, 669, 'light', 'orchestrator')
   const cdp = await context.newCDPSession(page)
   const fold = async (width, height, left, right) => {
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 21, left, right } })
@@ -657,16 +550,18 @@ const duo = () => test('iPhone Duo: nothing is under the system\'s column, and f
     await page.evaluate(() => window.dispatchEvent(new Event('resize')))
     await page.waitForTimeout(100)
   }
-  /// What is drawn outside the edges, the scrims and grounds aside: words, fields and buttons.
+  /// What is drawn outside the edges, the scrims and grounds aside, and code in a line that is cut: words, fields and buttons.
   const under = (width, height, left, right) => page.evaluate(([from, to, foot]) => [...document.querySelectorAll('#root *, [role="dialog"] *')].flatMap(n => {
     const words = [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) || n.matches('textarea, input, [role="button"], [role="tab"]')
+    if (getComputedStyle(n).display === 'inline' && getComputedStyle(n.parentElement).overflow === 'hidden') return []
     const r = n.getBoundingClientRect()
     return words && r.width > 1 && r.height > 1 && (r.left < from - 1 || r.right > to + 1 || (n.matches('textarea') && r.bottom > foot)) ? [`${n.textContent.slice(0, 30)} ${Math.round(r.left)}-${Math.round(r.right)}`] : []
   }), [left, width - right, height - 21])
-  await page.getByTestId('nav-Board').tap()
   await pane(page).fill('half a thought')
+  await toWork(page)
+  await page.getByTestId('nav-Board').tap()
   await page.getByText('Native app: the session key in the Keystore').first().tap()
-  await page.getByTestId('ticket-box').fill('to the ticket')
+  await page.getByTestId('ticket-box').filter({ visible: true }).fill('to the ticket')
   await page.evaluate(() => { window.__pane = document.querySelector('[data-testid="pane-box"]') })
   // Open on its side and upright, the column on each side; folded both ways; half of the open display. The last is the list's width beside the ticket.
   for (const [name, width, height, left, right, list] of [
@@ -676,35 +571,31 @@ const duo = () => test('iPhone Duo: nothing is under the system\'s column, and f
     await fold(width, height, left, right)
     const now = await frame(page)
     assert.equal(now.sideways, false, name)
-    assert.equal(now.pane, null, name)
+    assert.equal(await pane(page).isVisible(), false, name)
     const shown = page.getByTestId('column-open').filter({ visible: true })
     assert.equal(await shown.count() ? (await boxOf(page.getByTestId('column-list').filter({ visible: true }))).width : null, list, name)
     assert.deepEqual(await under(width, height, left, right), [], `${name}: under the system's column`)
-    assert.equal(await page.getByTestId('ticket-box').inputValue(), 'to the ticket', name)
+    assert.equal(await page.getByTestId('ticket-box').filter({ visible: true }).inputValue(), 'to the ticket', name)
     assert.equal(await pane(page).inputValue(), 'half a thought', name)
     assert.equal(await page.evaluate(() => window.__pane === document.querySelector('[data-testid="pane-box"]')), true, `${name}: the conversation was made again`)
     await page.screenshot({ path: join(out, `native-duo-${name}-light.png`) })
   }
-  // Folded, the orchestrator is one tap away; opened on it, it stays, beside the list of the tab before, and folded once more it is still there.
-  for (const [name, width, height, left, right] of [['folded', 466, 678, 0, 84], ['folded-side', 678, 466, 0, 84], ['half', 475, 669, 84, 0]]) {
+  // The chat over it, folded and opened again: it stays, and the ticket under it.
+  await toChat(page)
+  for (const [name, width, height, left, right] of [['folded', 466, 678, 0, 84], ['open-side', 951, 669, 0, 84], ['folded-side', 678, 466, 0, 84], ['half', 475, 669, 84, 0]]) {
     await fold(width, height, left, right)
-    await page.getByTestId('nav-orchestrator').tap()
-    await page.waitForTimeout(300)
     assert.ok(await pane(page).isVisible(), name)
-    assert.deepEqual(await under(width, height, left, right), [], `${name}, the orchestrator: under the system's column`)
-    await page.screenshot({ path: join(out, `native-duo-${name}-orchestrator-light.png`) })
-    await fold(951, 669, 0, 84)
-    assert.ok(await pane(page).isVisible() && await page.getByTestId('board-list').isVisible(), `${name}: opened, the orchestrator and the list`)
-    assert.equal(await page.getByTestId('ticket-box').filter({ visible: true }).count(), 0, `${name}: opened, the ticket made way`)
-    await fold(width, height, left, right)
-    assert.ok(await pane(page).isVisible(), `${name}: folded again, the orchestrator is back`)
+    assert.deepEqual((await under(width, height, left, right)), [], `${name}, the chat: under the system's column`)
     assert.equal(await pane(page).inputValue(), 'half a thought', name)
+    await page.screenshot({ path: join(out, `native-duo-${name}-orchestrator-light.png`) })
   }
+  await toWork(page)
+  assert.equal(await page.getByTestId('ticket-box').filter({ visible: true }).inputValue(), 'to the ticket')
   assert.deepEqual(errors, [])
   await context.close()
 })
 
-const board = () => test("the Board follows the page's width, and keeps its tab and its list", async () => {
+const board = () => test("the Board keeps its tab and its list at each width", async () => {
   const { context, page, errors } = await open(744, 1133, 'light', 'board')
   const list = page.getByTestId('board-list')
   const row = list.getByRole('button').first()
@@ -723,12 +614,11 @@ const board = () => test("the Board follows the page's width, and keeps its tab 
   // Two lines of a title, in each system's own size.
   const tall = look === 'android' ? 64 : 60
   const phone = { row: tall, id: false, tab, same: true }
-  const tablet = { row: tall, id: true, tab, same: true }
-  assert.deepEqual(await read(), phone, '744: beside the orchestrator the page is a phone wide')
-  for (const [width, height, want] of [[1133, 744, tablet], [744, 1133, phone], [1024, 1366, tablet], [390, 844, phone]]) {
+  assert.deepEqual(await read(), phone, '744: beside what is opened the list is a phone wide')
+  for (const [width, height] of [[1133, 744], [744, 1133], [1024, 1366], [390, 844]]) {
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(500)
-    assert.deepEqual(await read(), want, `${width} x ${height}`)
+    assert.deepEqual(await read(), phone, `${width} x ${height}`)
   }
   // Gone to another screen and back, the tab is where it was; the first tab's heads stick.
   await page.getByTestId('nav-Needs').tap()
@@ -750,15 +640,21 @@ const board = () => test("the Board follows the page's width, and keeps its tab 
 const repairs = () => test('Landings: Retry and a repair say what came of them, and a repair asks first; the thread leads there', async () => {
   const { context, page, errors } = await open(390, 844, 'light', 'landings')
   const list = page.getByTestId('landings-list')
-  await list.getByRole('button', { name: 'Retry' }).tap()
-  await list.getByText('Retry: the stand-in runner took it.').waitFor()
-  // The gate's and the two that wait come first.
-  const more = list.getByRole('button', { name: 'More actions' })
-  await more.nth(0).tap()
+  const back = async () => { await page.locator('[aria-label$="back" i]').filter({ visible: true }).tap(); await list.waitFor() }
+  const its = async name => { await list.getByRole('button', { name }).tap(); const at = page.getByTestId('landing-page').filter({ visible: true }); await at.waitFor(); return at }
+  let at = await its(/^Failed · ov-1958/)
+  await at.getByRole('button', { name: 'Retry' }).tap()
+  await at.getByText('Retry: the stand-in runner took it.').waitFor()
+  await back()
+  at = await its(/ov-1955/)
+  await at.getByRole('button', { name: 'More actions' }).tap()
   await page.getByText('Nothing to repair').waitFor()
   await page.mouse.click(5, 5)
   await page.getByText('Nothing to repair').waitFor({ state: 'detached' })
-  await more.nth(3).tap()
+  await back()
+  at = await its(/^Failed · ov-1958/)
+  const more = at.getByRole('button', { name: 'More actions' })
+  await more.tap()
   await page.getByRole('menuitem', { name: 'Close Landing' }).waitFor()
   await page.waitForTimeout(400)
   await page.screenshot({ path: join(out, 'native-390-landings-menu-light.png') })
@@ -770,49 +666,50 @@ const repairs = () => test('Landings: Retry and a repair say what came of them, 
   // Closed and asked again, the reason is still there.
   await page.mouse.click(5, 5)
   await send.waitFor({ state: 'detached' })
-  await more.nth(3).tap()
+  await more.tap()
   await page.getByRole('menuitem', { name: 'Close Landing' }).tap()
   assert.equal(await page.getByLabel('Why It Is Over').inputValue(), 'Landed by hand')
   await page.waitForTimeout(400)
   await page.screenshot({ path: join(out, 'native-390-landings-question-light.png') })
   await send.tap()
-  await list.getByText('Close Landing: the stand-in runner took it.').waitFor()
-  // A landing far down the list, opened, is open and in view when the page is come back to.
+  await at.getByText('Close Landing: the stand-in runner took it.').waitFor()
+  await back()
+  // A landing far down the list, opened, is in view when the list is come back to.
   const row = list.getByRole('button', { name: /^Landed · ov-1915/ })
   for (let i = 0; i < 40 && !await row.count(); i++) { await list.evaluate(node => { node.scrollTop += 400 }); await page.waitForTimeout(100) }
   await row.tap()
-  await page.getByTestId('nav-Board').tap()
-  await page.getByTestId('nav-Landings').tap()
+  await page.getByTestId('landing-page').waitFor()
+  await page.locator('[aria-label$="back" i]').filter({ visible: true }).tap()
   await row.waitFor()
   // The jump there takes a few tries, longer on a busy host: in view, and still so once it has settled.
   for (let i = 0; i < 50; i++) { const now = await row.boundingBox(); if (now && now.y > 60 && now.y < 700) break; await page.waitForTimeout(100) }
   await page.waitForTimeout(400)
-  const at = await row.boundingBox()
-  assert.ok(at.y > 60 && at.y < 700, `ov-1915 is at ${at.y}`)
-  assert.equal(await row.getAttribute('aria-expanded'), 'true')
+  const { y } = await row.boundingBox()
+  assert.ok(y > 60 && y < 700, `ov-1915 is at ${y}`)
   // The thread's line for a landing opens it here. The stand-in's landings are older than its thread, so they are at its top.
-  await page.getByTestId('nav-orchestrator').tap()
+  await toChat(page)
   const line = page.getByRole('button', { name: /^ov-1939 landed on main/ })
   for (let i = 0; i < 60 && !await line.count(); i++) {
-    await page.evaluate(() => { for (const n of document.querySelectorAll('[data-testid="g-pane"] *')) if (n.scrollHeight > n.clientHeight + 50 && getComputedStyle(n).overflowY !== 'visible') n.scrollTop += 600 })
+    await page.evaluate(() => { for (const n of document.querySelectorAll('[data-testid="chat"] *')) if (n.scrollHeight > n.clientHeight + 50 && getComputedStyle(n).overflowY !== 'visible') n.scrollTop += 600 })
     await page.waitForTimeout(100)
   }
   await line.tap()
-  await list.getByRole('button', { name: /^Landed · ov-1939/, expanded: true }).waitFor()
+  await page.getByTestId('landing-page').filter({ visible: true }).waitFor()
   // Its commit's changes are on its ticket's own page.
-  await list.locator('[aria-label^="Landed · ov-1939"]').locator('xpath=../..').getByText('Open changes').tap()
-  await page.getByTestId('ticket-tab-activity').waitFor()
-  assert.match(page.url(), /ticket\/t-1939\?tab=changes$/)
+  await page.getByText('Open changes').filter({ visible: true }).tap()
+  await page.getByTestId('landing-page').filter({ visible: true }).waitFor({ state: 'detached' })
+  // The stand-in's has none, so no tab is chosen: it is not on the one it opens on.
+  assert.equal(await page.getByTestId('ticket-tab-activity').filter({ visible: true }).getAttribute('aria-selected'), 'false')
   assert.deepEqual(errors, [])
   await context.close()
 })
 
 /// The orchestrator's conversation (ov-2094): the person's words in the accent at their side, agents at work in one card, a
-/// box that grows, a sent message and what became of it, and Stop and an answer, each saying what it is doing.
+/// box that grows, a sent message and what became of it, and Stop, each saying what it is doing.
 const conversation = async colorScheme => {
   for (const [width, height] of [[390, 844], [844, 390], [1024, 1366], [1280, 800]]) {
     await test(`the conversation, ${width} x ${height}, ${colorScheme}`, async () => {
-      const { context, page, errors } = await open(width, height, colorScheme, 'needs', async page => {
+      const { context, page, errors } = await open(width, height, colorScheme, 'orchestrator', async page => {
         await page.route(/\.js(\?|$)/, async route => {
           const response = await route.fetch()
           const body = (await response.text())
@@ -821,8 +718,6 @@ const conversation = async colorScheme => {
           await route.fulfill({ response, body })
         })
       })
-      if (await page.getByTestId('nav-orchestrator').count()) await page.getByTestId('nav-orchestrator').tap()
-      else await page.getByTestId('nav-Board').tap()
       await page.evaluate(() => {
         const { __runner: runner } = window
         const w = 'w', terminal = 'orchestrator'
@@ -838,8 +733,8 @@ const conversation = async colorScheme => {
           { id: 'q2', v: 1, thread: terminal, ord: 901, kind: 'tool', text: 'Reading the gate log', state: 'run' },
         ] } })
       })
-      const g = page.getByTestId('g-pane')
-      const inside = await boxOf(g)
+      const g = page.getByTestId('chat')
+      const inside = await boxOf(page.getByTestId('chat-column'))
       const margin = marginAt(width, height)
       const fill = locator => locator.evaluate(n => getComputedStyle(n).backgroundColor)
       const accent = colorScheme === 'dark' ? 'rgb(61, 176, 185)' : 'rgb(14, 116, 128)'
@@ -852,7 +747,6 @@ const conversation = async colorScheme => {
         assert.ok(at.x + at.width === inside.x + inside.width - margin && at.width <= Math.round((inside.width - 2 * margin) * 0.8), `the bubble: ${JSON.stringify(at)}`)
         // Two agents at work: one card, the second right under the first.
         const [one, two] = [await boxOf(g.getByRole('button', { name: /^ov-1953 is working/ })), await boxOf(g.getByRole('button', { name: /^ov-1954 is working/ }))]
-        // A docked pane's own edge is a pixel of it.
         assert.ok([one, two].every(row => row.x + row.width === inside.x + inside.width - margin && inside.width - 2 * margin - row.width <= 1), JSON.stringify([one, two, inside]))
         assert.equal(two.y - one.y - one.height, look === 'android' ? 2 : 0, 'one card')
       }
@@ -962,13 +856,9 @@ const conversation = async colorScheme => {
         await page.evaluate(id => window.__runner.push({ kind: 'thread', terminal: 'orchestrator' }, { row: { put: [{ id, v: 1, thread: 'orchestrator', ord: id === 'q4' ? 951 : 952, kind: 'turn', text: 'And the tests' }] } }), word === 'refused' ? 'q4' : 'q5')
         await sent.waitFor({ state: 'detached' })
       }
-      // A question is answered on its card, which then goes.
-      const allow = g.getByRole('button', { name: 'Allow', exact: true })
-      assert.equal((await boxOf(allow)).height, look === 'android' ? 48 : 44, "the system's button")
-      await hold()
-      await allow.tap()
-      await go()
-      await allow.waitFor({ state: 'detached' })
+      // A ticket's question is a line, and is answered on the ticket it opens.
+      await g.getByRole('button', { name: /agent asks: Allow/ }).tap()
+      await page.getByTestId('ticket-top').filter({ visible: true }).getByRole('button', { name: 'Allow', exact: true }).waitFor()
       assert.deepEqual(errors, [])
       await context.close()
     })

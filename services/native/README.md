@@ -9,23 +9,24 @@ The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
     npm run updates:publish  export the JavaScript, unsigned, to the local update server
     npm run release:check -- <apk>  may this APK be given to anyone?
 
-The app is moving to the navigation in [`docs/app-navigation.md`](../../docs/app-navigation.md)
-(ov-2242). What follows is how it is until then.
+## The frame (ov-2243)
 
-## The frame (ov-2025)
+What every action does is one table, [`docs/app-navigation.md`](../../docs/app-navigation.md),
+and one state machine, `services/glacier-core/src/select/navigation.ts` (ov-2242). Never move
+the navigator yourself: call `place` (`src/wiring/place.ts`), which holds the model.
+`routes.ts` makes the navigator show what the model says, and tells the model what the
+system's own bar and Back did.
 
-`src/shared/Frame.tsx` is the one frame of the app and the web client: the
-navigation, the page, and the orchestrator docked beside it in a wide window. The
-widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
-`src/screens/AppNav.tsx` and the pane's head in `src/wiring/pane.tsx`.
+`src/wiring/shell.tsx` puts it together: the work, and the chat with the orchestrator over all of
+it (`chat.tsx`), as wide as is comfortable to read. `strip.tsx` joins them, in the system's own
+accessory over the tab bar from iOS 26 and drawn at the list's foot elsewhere. `slide.ts` has the
+finger. The chat is made once and never moved, so it keeps its place and what is typed.
+`src/shared/Frame.tsx`, which docks the orchestrator, is the web client's alone.
 
 The tab bar and the headers are the system's own (ov-2091;
-[the report](../../reports/ov-2091/README.md)). `src/wiring/tabs.tsx` has the five
+[the report](../../reports/ov-2091/README.md)). `src/wiring/tabs.tsx` has the four
 tabs, each with a stack of its own; `tab-names.ts` names them, and five is the
-most there can be, so a new screen gets a row on Home (ov-2095). The orchestrator's tab is
-empty: `shell.tsx` lays the one pane in the room the bars leave there, or docks it
-beside the tabs. `place.ts` says where the app is and moves it: use its `go` and
-`openTicket`, since a screen is inside its tab. A page whose title shrinks on iOS
+most there can be, so a new screen gets a row on Home (ov-2095). A page whose title shrinks on iOS
 must start with its scroll view (`src/screens/header.tsx`). A ticket's can't, so its page says when it shrinks (`src/screens/large-title.ts`). `AppNav` is Android's
 rail and the web export's bar.
 
@@ -40,18 +41,13 @@ iOS 27.1 SDK, which `scripts/ios-sdk.sh` checks and GitHub's `xcode-27` image
 has. Sizes come from the window (`src/screens/room.ts`), never the screen. The
 system can keep a column at one side alone: it is taken off the width first, and
 each box leaves only its own side's inset (`appLayoutOf`, `edgesOf`). On iOS the
-system's bars are in that column, and a docked pane is at the other side
-(`systemEdgesOf`).
+system's bars are in that column.
 
-From 620 to 999 wide the app has two columns (ov-2216;
-[the report](../../reports/ov-2216/README.md)): a tab's list, and beside it what was
-opened from it, or the orchestrator. Each tab is still one stack, which
-`src/wiring/columns.tsx` draws as two of the system's. Open a page from a list with
-`FromList`'s `open`, not `navigate`, so it takes the place of what is there. The
-columns part at the fold, which iOS says (`src/screens/fold.tsx`), by `columnsOf`.
-Open flat they meet on its middle. Both titles are the system's own small ones, so with
-nothing opened the second column has an empty page with the orchestrator's header, and
-the pane is laid under that (ov-2228; [the report](../../reports/ov-2228/README.md)).
+From 620 wide the app has two columns (ov-2216): a tab's list, and beside it what was
+opened from it, or "Nothing opened". Each tab is still one stack, which
+`src/wiring/columns.tsx` draws as two of the system's. The columns part at the fold, which
+iOS says (`src/screens/fold.tsx`), by `columnsOf`, and open flat they meet on its middle.
+The chat crosses a flat fold, and half folded has the part that what was opened has.
 
 The look is each system's own (ov-2089; [the report](../../reports/ov-2089/README.md)).
 `src/shared/theme.ios.ts` names UIKit's colors and `theme.android.ts` Material's
@@ -65,11 +61,11 @@ Changes is a web page, so it takes the phone's text size from `changes-text.css`
 (`src/dom/`), and its code scrolls sideways (ov-2194).
 
     npx expo export --platform web --output-dir DIR
+    node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types scripts/nav-walk.mjs DIR [--look android]     every row of docs/app-navigation.md about one workspace, at each size
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
     node scripts/duo-shots.mjs DIR --out SHOTS     iPhone Duo's two columns, the fold, and folding with something open
     node scripts/every-screen.mjs DIR --out SHOTS --text largest    every screen at the largest text, light and dark: nothing cut or past the side
-    npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
     scripts/ios-shell-shots.sh build TESTS                               on Simulators (a Mac): first its UI test, scripts/ios-frame
     scripts/ios-shell-shots.sh shoot <test build's .app> TESTS SHOTS     upright and on their sides, iPhone Duo first
     scripts/ios-shell-shots.sh turn <test build's .app> TESTS SHOTS      and whether turning keeps the conversation
@@ -85,7 +81,7 @@ After a boot the log says what it waits for before it installs the app: the Mac'
 memory, and `STILL BUSY` when it installs without them (`reports/ov-2139`).
 
 With no Mac, `FC_SWIFTC=swiftc npm test` runs that script and its UI test on
-stand-ins, and shows the turn check failing on a pane that loses its place
+stand-ins, and shows the turn check failing on a chat that loses its place
 (`test/ios-frame.test.mjs`).
 
 ## The native parts (ov-2088)
@@ -222,7 +218,7 @@ by default, and a normal build has none of that code
 `farcooler-spike://runner?at=<the address farcooler web printed, URL-encoded>`
 asks before it connects, and names the address. Nothing is sent to it until
 Connect; Cancel keeps the current runner. `src/runner/choice.ts` holds the
-rules. While connected, the orchestrator pane says it is a local runner.
+rules. While connected, the chat says it is a local runner.
 
 A walk adds `&ask=0` to skip the question. Only the test build heeds it.
 
@@ -370,7 +366,7 @@ Under **Account** the owner signs in, uses their passkey once, and picks a
 runner. The app dials it over WebRTC through the relay, as a browser does, and
 opens on it again next time.
 
-Opening the app and connecting both land on Needs you (ov-2117). With no runner
+Opening the app lands on the chat, and so does connecting (ov-2243). With no runner
 in use it opens on Account, to sign in. A tapped notification opens what it
 names instead.
 
@@ -424,9 +420,9 @@ header has the command. `reports/ov-2022/README.md` has the owner's steps.
 
 ## Which workspace (ov-2113)
 
-The Board and the orchestrator show the workspace's name. With more than one, it
-opens a list (`src/screens/Spaces.tsx`), and a pick moves the Board, Landings and the
-orchestrator.
+Each list and the chat show the workspace's name. With more than one, it
+opens a list (`src/screens/Spaces.tsx`), and a pick moves every list and
+the chat.
 
 - **Which one is on show** is the connection's to say (`src/runner/link.ts`): the one
   asked for, else the one remembered for this runner (`src/account/phone.ts`), else
@@ -494,8 +490,8 @@ owner's runner files each as a ticket (`crates/daemon/src/crash_reports.rs`).
   a report for good; after a timeout or anything else it waits for the next
   connection.
 - **A failed screen** shows a sentence, Try Again and a way out
-  (`src/faults/Held.tsx`). Try Again is filled only where nothing is docked
-  beside it: the window has one filled button. A DOM page that fails does so through
+  (`src/faults/Held.tsx`). Try Again is filled only where it isn't one of two
+  columns: the window has one filled button. A DOM page that fails does so through
   `src/dom/locked-page.tsx`. A new screen in the stack has this already.
 - **Account** lists each one, how often it happened, and whether it was sent.
 

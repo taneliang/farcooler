@@ -1,19 +1,35 @@
-import type { ReactElement } from 'react'
+import { useState, type ReactElement, type ReactNode } from 'react'
 
-import { narrowPage } from '@farcooler/glacier-core/select/layout'
-import { notTakenIn } from '@farcooler/glacier-core/select/needs'
+import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
+import { needOf, notTakenIn } from '@farcooler/glacier-core/select/needs'
+import { landingRowOf } from '@farcooler/glacier-core/select/landings'
 import { originOf } from '../../runner/choice'
 import { AboveKeyboard } from '../../screens/above-keyboard'
 import { Connected } from '../../screens/Connection'
 import { TicketScreen } from '../../screens/TicketScreen'
-import { Stack, type Wired } from '../stack'
+import { Stack, type Screens, type Wired } from '../stack'
+import { Landing } from './landings'
+import { Question } from './needs'
 
-export const ticketScreen = ({ loaded: { words, ticketWords, rules }, connection: { source }, pages, frame: { layout, dock }, question, opening: { replyTo, openNeed } }: Wired): ReactElement => (
+export const ticketScreen = (app: Wired): ReactElement => (
   <Stack.Screen name="Ticket" options={{ title: 'Ticket' }}>
-    {({ navigation, route: { key, params } }) => <AboveKeyboard><Connected topic={`ticket:${params.id}`}><TicketScreen key={params.id} ticket={params.id} tab={params.tab ?? null} agent={params.agent ?? null}
-      onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })}
-      onTitle={(title, large) => navigation.setOptions({ ...(title !== undefined && { title }), headerLargeTitleEnabled: large })} words={ticketWords} thread={words.thread} rules={rules} runner={pages} runnerName={source ? originOf(source.address) ?? source.address : 'the stand-in runner'}
-      narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} notTaken={notTakenIn(words.needs)} onAsks={asking => question.say(key, { asking })} onPrimary={primary => question.say(key, { primary })}
-      onReply={need => { replyTo(need.id); openNeed(need.id) }} /></Connected></AboveKeyboard>}
+    {({ navigation, route: { params } }) => <AboveKeyboard><Connected topic={`ticket:${params.id}`}>
+      <Page key={params.id} app={app} {...params} onTitle={(title, large) => navigation.setOptions({ ...(title !== undefined && { title }), headerLargeTitleEnabled: large })} />
+    </Connected></AboveKeyboard>}
   </Stack.Screen>
 )
+
+/// The one page a ticket has, whatever it was opened from (docs/app-navigation.md). The question it was opened for, or the
+/// one being replied to, is at its top, or else the landing it was opened from.
+function Page({ app, id, tab, agent, ask, landing, onTitle }: Screens['Ticket'] & { app: Wired; onTitle(title: string | undefined, large: boolean): void }): ReactNode {
+  const { loaded: { words, ticketWords, rules }, connection: { source }, pages, frame: { narrow }, place: { part } } = app
+  const { actions, store } = useGlacier()
+  const [replies, setReplies] = useState<string | null>(null)
+  // One that was answered has left the page with the list.
+  const asked = useSelector(state => [replies, ask].find(each => each && needOf(each)(state)) ?? null)
+  const landed = useSelector(state => !!landing && !!landingRowOf(landing)(state))
+  return <TicketScreen ticket={id} tab={tab ?? null} agent={agent ?? null} onTab={part} onTitle={onTitle} words={ticketWords} thread={words.thread} rules={rules}
+    runner={pages} runnerName={source ? originOf(source.address) ?? source.address : 'the stand-in runner'} narrow={narrow} notTaken={notTakenIn(words.needs)}
+    asked={asked} over={asked ? <Question key={asked} app={app} id={asked} replies={asked === replies} /> : landed && <Landing app={app} id={landing!} />}
+    onReply={need => { actions.reply(need.id, store.read().ui.replies[need.id] ?? ''); setReplies(need.id) }} />
+}

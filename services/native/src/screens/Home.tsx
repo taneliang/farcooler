@@ -54,10 +54,13 @@ export interface HomeProps {
   workspace: string
   words: HomeWords
   ways: readonly Way[]
-  onTicket(ticket: string, agent?: string): void
+  /// Whose Home it is, over its rows.
+  above?: ReactNode
+  /// `step`: the agent is an engine step, whose ticket opens with no agent chosen.
+  onTicket(ticket: string, agent: string, step: boolean): void
 }
 
-export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode {
+export function Home({ workspace, words, ways, above, onTicket }: HomeProps): ReactNode {
   const t = useTheme()
   // An agent's line changes as its question is answered.
   useTopic({ kind: 'needs' })
@@ -67,11 +70,12 @@ export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode
   const readAgents = useSelector(useMemo(() => agentsListed(workspace), [workspace]))
   const agents = useSelector(useMemo(() => atWork(workspace), [workspace]), sameItems)
   const reading = useSpins()
-  const lines = useMemo(() => homeLines(readAgents ? agents : null, ways.map(way => way.id), reading), [readAgents, agents, ways, reading])
+  const lines = useMemo(() => [...(above ? ['above:'] : []), ...homeLines(readAgents ? agents : null, ways.map(way => way.id), reading)], [!above, readAgents, agents, ways, reading])
   const row = useCallback((index: number): ReactNode => {
     const line = lines[index], id = idOf(line)
     const place = { first: kindOf(lines[index - 1]) === 'head', last: index === lines.length - 1 || kindOf(lines[index + 1]) === 'head' }
     switch (kindOf(line)) {
+      case 'above': return above
       case 'head': return id === 'agents' ? <Head title={words.atWork} note={agents.length} /> : <Apart />
       case 'reading': return <Quiet>{words.reading}</Quiet>
       case 'none': return <Quiet>{words.idle}</Quiet>
@@ -81,7 +85,7 @@ export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode
         return <Row id={`home-${id}`} icon={way.icon} title={way.title} sub={way.about} opens {...place} onPress={way.go} />
       }
     }
-  }, [lines, words, agents.length, ways, onTicket])
+  }, [lines, words, agents.length, ways, above, onTicket])
   return (
     <Minutes>
       <KeptList testID="home-list" lines={lines} row={row} style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.list}
@@ -99,8 +103,7 @@ export function agentWords(name: string, ticket: string | undefined, doing: stri
   return ticket && ticket !== name ? { title: ticket, sub: [name, doing].filter(Boolean).join(BEFORE_DOT) } : { title: name, sub: doing }
 }
 
-/// Needs you has it too, while nothing waits (Meanwhile.tsx).
-export function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; onTicket(ticket: string, agent?: string): void }): ReactNode {
+function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; onTicket: HomeProps['onTicket'] }): ReactNode {
   const agent = useSelector(useMemo(() => agentOf(id), [id]))
   const glyph = useSelector(useMemo(() => glyphOf(id), [id]))
   const on = agent?.ticket
@@ -110,7 +113,7 @@ export function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean;
   // Once its question is answered, it does what it did before it asked.
   const doing = glyph !== agent.glyph && agent.calmDoing ? agent.calmDoing : agent.doing
   return <Row id={`home-agent-${terminal}`} glyph={{ status: glyph ?? agent.glyph, progress: agent.progress }} {...agentWords(agent.label, title, doing ?? agent.detail)} opens={!!ticket} {...row}
-    onPress={ticket ? () => onTicket(ticket, agent.step ? undefined : terminal) : undefined} />
+    onPress={ticket ? () => onTicket(ticket, terminal, !!agent.step) : undefined} />
 }
 
 /// The icons of the ways that aren't the test setup's.

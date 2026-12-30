@@ -99,7 +99,7 @@ const watched = { ...pages, ask: ((call, body) => {
 type Screens = { Needs: undefined; Ticket: { id: string; tab?: string; agent?: string }; Sheet: { page: string } }
 const Stack = createNativeStackNavigator<Screens>()
 
-/// The app's two screens as App.tsx joins them, and the sheet over them, on the first workspace, whose agents the docked orchestrator reads.
+/// The app's two screens as App.tsx joins them, and the sheet over them, on the first workspace, whose agents are read here, as the chat reads them.
 function App(): ReactNode {
   useTopic({ kind: 'agents', workspace: MAIN })
   return (

@@ -22,12 +22,18 @@ export interface Projected {
 
 /// How little the stand-in has, which only the screenshot scripts say (`localStorage['fc.quiet']`, as fold.web.tsx's fold,
 /// and on an iPhone `-fcQuiet` at launch, in a test build):
-/// `needs`, nothing waits on the owner while agents work; `all`, no agent works either, and no list has anything.
+/// `one`, a single question waits; `needs`, nothing waits on the owner while agents work; `all`, no agent works either, and no list has anything.
 const quietly = (): string | null => testSetup?.quiet ?? (typeof localStorage === 'undefined' ? null : localStorage.getItem('fc.quiet'))
+
+/// A decision, and nothing after it.
+const one = (needs: string): string => {
+  const { changes } = JSON.parse(needs) as { changes: { need: { put: { id: string }[] } } }
+  return JSON.stringify({ changes: { ...changes, need: { put: changes.need.put.filter(({ id }) => id === 'n-decision') } } })
+}
 
 export function fixtureRunner(made: Projected): MemoryRunner {
   const quiet = quietly()
-  const projected: Projected = quiet === 'all' ? { needs: '{}', board: JSON.stringify({ changes: { group: JSON.parse(made.board).changes.group } }), landings: '{}' } : quiet ? { ...made, needs: '{}' } : made
+  const projected: Projected = quiet === 'all' ? { needs: '{}', board: JSON.stringify({ changes: { group: JSON.parse(made.board).changes.group } }), landings: '{}' } : quiet ? { ...made, needs: quiet === 'one' ? one(made.needs) : '{}' } : made
   const changes = (json: string): Changes => (JSON.parse(json) as { changes?: Changes }).changes ?? {}
   const runner = new MemoryRunner()
   runner.push({ kind: 'needs' }, changes(projected.needs))

@@ -8,18 +8,16 @@
 import type { ComponentType, ReactNode } from 'react'
 
 import type { nativeGlacier } from '../glacier'
-import type { TabId, tabTitles } from '../wiring/tab-names'
+import type { TabId, tabTitle } from '../wiring/tab-names'
 
 type Glacier = ReturnType<typeof nativeGlacier>
 
 /// What the tab bar check is told of the app's own tabs (TabsCheck.tsx, ov-2088, ov-2091).
 export interface TabsCheckProps {
-  tab: TabId | null
-  /// The orchestrator is beside the tabs, not on one.
-  docked: boolean
-  /// What the system's bars leave it, null until they are drawn.
-  room: { x: number; y: number; width: number; height: number } | null
-  words: Parameters<typeof tabTitles>[0]
+  tab: TabId
+  /// The chat is what shows.
+  chat: boolean
+  words: Parameters<typeof tabTitle>[0]
 }
 
 export interface TestSetup {
@@ -31,7 +29,7 @@ export interface TestSetup {
   opened: string | null
   /// The walks' own runner link, which connects with no question (ov-2045): `runner?at=<address>&ask=0`.
   unasked(url: string): boolean
-  /// A walk's link that starts on the orchestrator, as the tab bar check does (TabsCheck.tsx).
+  /// A walk's link that starts on the chat, as the tab bar check does (TabsCheck.tsx).
   onOrchestrator(url: string): boolean
   /// Posts a line to the local test setup's log.
   note(what: string, detail: object): void

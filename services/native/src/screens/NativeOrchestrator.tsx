@@ -22,10 +22,8 @@
 /// - First run: what it does, and three asks. With nothing running in the
 ///   orchestrator's place (ov-1896): why, and Restart or Start.
 ///
-/// - Turned, or moved between docked and full screen, the list keeps the line
-///   at the top of the view there (ov-2025), though every row wraps anew.
-///   Hidden behind a phone's other tabs it keeps it too (ov-2168), and docked,
-///   as its questions arrive or turn from lines to cards under it (ov-2170).
+/// - Turned, the list keeps the line at the top of the view there (ov-2025),
+///   though every row wraps anew. Put away over the work it keeps it too (ov-2168).
 ///
 /// - Photos and files chosen from the system's pickers wait above the box and
 ///   go with the message (ov-2112); a message can be files alone.
@@ -45,12 +43,13 @@ import { rowOf } from '@farcooler/glacier-core/select/board'
 import { usePosting, type Posting } from '@farcooler/glacier-core/select/compose'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { toThread, withOutgoing } from '@farcooler/glacier-core/select/outgoing'
+import { ticketOf } from '@farcooler/glacier-core/select/landings'
+import { ownQuestion } from '@farcooler/glacier-core/select/needs'
 import { draftOf, landingOf, needOf, orchestratorTerminal, rowsOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { inCard, localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
-import { useLayout } from '../shared/Frame'
 import { lineUnder, partOf } from '../shared/group'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
@@ -68,19 +67,17 @@ import { Spinner } from './spinner'
 import { LineRow, LineWords, MessageBox, NotSent, Question, QuietLine, RowBody, Turn, stylesFor, type Asking, type Styles } from './thread-parts'
 import { ViewerHost } from './viewer'
 
+/// A landing in the work: on its ticket's page where it has one ticket.
+export interface LandingThing { kind: 'landing'; id: string; ticket: string | null }
+
 export interface NativeOrchestratorProps {
   words: ThreadWords
   /// The workspace on show: whose orchestrator this is.
   workspace: string
-  /// The question is open on the page beside the pane (Needs you): its card shrinks to one line here.
-  openOnNeeds(need: Entity<'need'>): boolean
-  onOpenNeeds(need: Entity<'need'>): void
-  /// Where that question is open, when it isn't Needs you.
-  openWhere?(need: Entity<'need'>): string | undefined
-  /// The page beside the pane has the window's one primary.
-  pagePrimary?: boolean
+  /// A question that isn't the orchestrator's own is a line here, which opens it where it is asked (docs/app-navigation.md).
+  onOpenNeed(need: Entity<'need'>): void
   onOpenTicket(id: string): void
-  onOpenLanding(id: string): void
+  onOpenLanding(landing: LandingThing): void
   age(ms: number): string
   /// Why an answer wasn't taken, as a sentence.
   notTaken(refusal: Refusal): string
@@ -94,7 +91,6 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const { words, workspace } = props
   const theme = useTheme()
   const styles = stylesFor(theme)
-  const docked = useLayout().dock !== null
   const { actions, store, sync } = useGlacier()
   // The Agents list says which terminal is the orchestrator; the thread is that terminal's rows.
   useTopic(useMemo(() => ({ kind: 'agents', workspace }) as const, [workspace]))
@@ -155,22 +151,22 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
     actions.activate(list, id)
     actions.open(id, !store.read().ui.opened[id])
   }, [actions, store, list])
+  /// The questions drawn as a line: every one but the orchestrator's own.
+  const elsewhere = useCallback((need: Entity<'need'>) => !ownQuestion(store.read(), need, workspace), [store, workspace])
   const shared: Shared = useMemo(() => ({
-    words, workspace, terminal, posting, styles, theme, onToggle, openOnNeeds: props.openOnNeeds, onOpenNeeds: props.onOpenNeeds, openWhere: props.openWhere, pagePrimary: props.pagePrimary,
+    words, workspace, terminal, posting, styles, theme, onToggle, openOnNeeds: elsewhere, onOpenNeeds: props.onOpenNeed, openWhere: need => need.task ? words.openOnTicket : undefined,
     onOpenTicket: props.onOpenTicket, onOpenLanding: props.onOpenLanding, onReply: () => box.current?.focus(), age: props.age, notTaken: props.notTaken,
-  }), [words, workspace, terminal, posting, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
+  }), [words, workspace, terminal, posting, styles, theme, onToggle, elsewhere, props.onOpenNeed, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const { out } = draft
   const newestFirst = useMemo(() => [...withOutgoing(view.lines, out, toThread(terminal ?? ''))].reverse(), [view.lines, out, terminal])
   const thread = useRef<KeptListHandle>(null)
   useNewest(thread, newestFirst)
   const { quiet } = view
-  // The questions drawn as a line, since the page beside the pane has them open.
-  const { openOnNeeds } = props
   const shrunkKeys = useSelector(useCallback(state => newestFirst.filter(line => {
     const need = line.startsWith('need:') && needOf(line.slice(5))(state)
-    return need && openOnNeeds(need)
-  }).join('\n'), [newestFirst, openOnNeeds]))
+    return need && !ownQuestion(state, need, workspace)
+  }).join('\n'), [newestFirst, workspace]))
   const shrunk = useMemo(() => new Set(shrunkKeys.split('\n')), [shrunkKeys])
   const line = useCallback((index: number) => {
     const { first = true, last = true } = inCard(newestFirst, index, shrunk) ?? {}
@@ -208,8 +204,6 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           inverted
           lines={newestFirst}
           row={line}
-          // Another tab, or a ticket's page, draws the questions another way.
-          steady={docked ? props.openOnNeeds : undefined}
           testID="pane-thread"
           accessibilityLabel={words.thread}
           onEndReached={older}
@@ -239,7 +233,7 @@ interface Shared extends Asking {
   posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove'>
   onToggle(row: string): void
   onOpenTicket(id: string): void
-  onOpenLanding(id: string): void
+  onOpenLanding(landing: LandingThing): void
 }
 
 /// `first` and `last` are where the line is in the card it shares.
@@ -329,10 +323,12 @@ function AgentLine({ id, first, last, shared }: CardLine): ReactNode {
 /// A landing or a failed gate, with its counts; it opens the landing on Landings.
 function LandingLine({ id, first, last, shared }: CardLine): ReactNode {
   const landing = useSelector(useMemo(() => landingOf(id), [id]))
+  // The thread's line has no tickets, and the list of landings does.
+  const only = useSelector(useMemo(() => ticketOf(id), [id]))
   if (!landing) return null
   const { styles } = shared
   return (
-    <LineRow first={first} last={last} hint={shared.words.openLanding} onPress={() => shared.onOpenLanding(landing.id)} styles={styles} theme={shared.theme}>
+    <LineRow first={first} last={last} hint={shared.words.openLanding} onPress={() => shared.onOpenLanding({ kind: 'landing', id: landing.id, ticket: only })} styles={styles} theme={shared.theme}>
       <LineGlyph status={landing.failed ? 'fail' : 'done'} />
       <LineWords words={landing.text} lines={2} sub={landing.detail} end={landing.time} styles={styles} />
     </LineRow>

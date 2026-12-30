@@ -1,24 +1,19 @@
-/// The app's own navigation, and what is in it.
+/// The app's own navigation: an Android tablet's rail, for which there is no system part, and the web export's bar.
+/// Elsewhere the system's own bar is in the page (tabs.tsx).
 
-import type { ComponentProps, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
-import { needCount } from '@farcooler/glacier-core/select/agents'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
+import type { Layout } from '@farcooler/glacier-core/select/layout'
+import type { Place } from '@farcooler/glacier-core/select/navigation'
 import { AppNav } from '../screens/AppNav'
-import type { Wired } from './stack'
-import { TABS, tabsFor, tabTitles } from './tab-names'
+import { useCount } from './strip'
+import { PLACE_OF, ROOTS, TAB_IDS, tabOf, tabTitle } from './tab-names'
 import type { TabWords } from './tabs'
 
-/// Ours: an Android tablet's rail and an open foldable's bar, for which there is no system part, and the web export's bar. Elsewhere the system's own
-/// bar is in the page (tabs.tsx).
-export const navOf = ({ loaded: { words }, frame: { layout, dock }, place: { tab, press } }: Pick<Wired, 'frame' | 'place'> & { loaded: { words: TabWords } }, onLeave: () => void): ReactNode => {
-  const titles = tabTitles(words)
-  return <Nav nav={layout.nav} label={words.tabBar} current={tab && TABS[tab].nav} onGo={id => { onLeave(); press(id) }}
-    items={tabsFor(dock !== null, true).map(each => ({ id: TABS[each].nav, icon: TABS[each].icon, label: titles[each] }))} />
-}
-
-/// The navigation, with how many things wait on the person beside Needs you, as on the web.
-function Nav(props: ComponentProps<typeof AppNav>): ReactNode {
-  const count = useSelector(needCount)
-  return <AppNav {...props} items={props.items.map(item => item.id === 'Needs' ? { ...item, count } : item)} />
+/// With how many things wait on the person here beside Needs you.
+export function Nav({ nav, words, workspace, place, onGo }: { nav: Layout['nav']; words: TabWords; workspace: string; place: Place; onGo(place: Place): void }): ReactNode {
+  const count = useCount(workspace)
+  return <AppNav nav={nav} label={words.tabBar} current={ROOTS[tabOf(place)]} onGo={id => onGo(PLACE_OF[TAB_IDS.find(tab => ROOTS[tab] === id)!])}
+    items={TAB_IDS.map(tab => ({ id: ROOTS[tab], icon: PLACE_OF[tab], label: tabTitle(words, tab), ...(PLACE_OF[tab] === 'needs' && { count }) }))} />
 }

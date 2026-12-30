@@ -1,4 +1,4 @@
-// A model of the app's orchestrator pane (ov-2060), for FrameTests.swift to read,
+// A model of the app's chat with the orchestrator (ov-2060, ov-2243), for FrameTests.swift to read,
 // scroll and turn: the stand-in runner's own thread and questions, wrapped to the
 // pane's width. Row heights and the space round the list are estimates. FC_PANE
 // says what the pane does wrong when it is turned, or left for another tab and
@@ -46,7 +46,7 @@ public enum Fault: String {
 
 @MainActor public final class Pane {
   typealias Piece = (text: String, top: CGFloat, height: CGFloat)
-  struct Said: Decodable { let thread: [[String]]; let cards: [[String]]; let lines: [[String]]; let answers: [String]; let question: String }
+  struct Said: Decodable { let thread: [[String]]; let lines: [[String]]; let answers: [String]; let question: String }
 
   let fault: Fault
   /// iPhone Duo ignores being held another way.
@@ -73,7 +73,7 @@ public enum Fault: String {
     wide = acrossTheFold
   }
 
-  /// The tab chosen, 0 for the orchestrator's; how often the rows were scrolled, and which list draws them.
+  /// The tab chosen, 0 for the chat over them; how often the rows were scrolled, and which list draws them.
   var tab = 0
   /// Whether it was left for another tab and come back to.
   var back = false
@@ -136,26 +136,17 @@ public enum Fault: String {
   }
   /// The line under the rows.
   var rowsSaid: CGRect { CGRect(x: rowsColumn.minX, y: rowsColumn.maxY, width: rowsColumn.width, height: 40) }
-  /// The list on the screen. Docked at glacier-core's widths (select/layout.ts); a phone's is the whole screen's.
+  /// The list on the screen: as wide as it, or as is comfortable to read (glacier-core's select/layout.ts).
   var box: CGRect {
     if folded { return CGRect(x: 0, y: 110, width: screen.width, height: screen.height - 200) }
-    let width: CGFloat = switch (size, wide) {
-    case ("duo", false): 300
-    case ("duo", true): 340
-    case ("ipad-mini", false): 340
-    case ("ipad-mini", true): 400
-    case ("ipad-13", false): 360
-    case ("ipad-13", true): 456
-    default: screen.width
-    }
+    let width = min(672, screen.width)
     let above: CGFloat = wide && size == "phone" ? 50 : 110
-    return CGRect(x: screen.width - width, y: above, width: width, height: screen.height - above - 90)
+    return CGRect(x: (screen.width - width) / 2, y: above, width: width, height: screen.height - above - 90)
   }
-  var oneColumn: Bool { size == "phone" || folded }
-  /// The thread, then the open questions under it: cards, or a line each beside Needs you.
+  /// The thread, then the open questions under it, a line each.
   var rows: [[String]] {
     if fault == .gone && turned { return [] }
-    return said.thread + (oneColumn ? said.cards : said.lines)
+    return said.thread + said.lines
   }
 
   /// Each row's pieces, by how far each is from the content's top, and the content's height.
@@ -230,7 +221,7 @@ public enum Fault: String {
   func snapshot() -> XCUIElementSnapshot {
     let message = Node(elementType: .textView, identifier: "pane-box", label: "Message the orchestrator", frame: CGRect(x: box.minX, y: box.maxY - 50, width: box.width, height: 50))
     let at = fault == .outside ? box.offsetBy(dx: 0, dy: 62) : box
-    return Node(elementType: .other, identifier: "g-pane", frame: at, children: fault == .bare ? [message] : [list(), message])
+    return Node(elementType: .other, identifier: "chat", frame: at, children: fault == .bare ? [message] : [list(), message])
   }
 }
 

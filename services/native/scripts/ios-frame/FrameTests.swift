@@ -102,8 +102,8 @@ final class FrameTests: XCTestCase {
     }
   }
 
-  /// The app's tabs (ov-2091, src/wiring/tabs.tsx) in the system's own bar, around the orchestrator: another tab and back
-  /// leaves the line being read where it was, and a turn, which moves the bar or docks the pane, near it.
+  /// The chat with the orchestrator over the app's tabs (ov-2243, src/wiring/shell.tsx): a tab of the work and back by the
+  /// strip leaves the line being read where it was, and a turn near it.
   func testTabsKeepThePlace() throws {
     open("tabs")
     let place = try scrollToALine(), was = try thread()
@@ -124,7 +124,7 @@ final class FrameTests: XCTestCase {
     }
   }
 
-  /// And what is typed, there and through a turn and back, with the pane still the first one made.
+  /// And what is typed, there and through a turn and back, with the chat still the first one made.
   func testTabsKeepWhatIsTyped() {
     open("tabs")
     let box = found("pane-box")
@@ -143,7 +143,7 @@ final class FrameTests: XCTestCase {
       XCTAssertEqual(box.value as? String, "half a thought", "the tabs turned to \(side.rawValue)")
       let made = found("tabs-made").label
       print("the tabs turned to \(side.rawValue): \(made)")
-      XCTAssertEqual(made, "made 1", "the tabs turned to \(side.rawValue), the pane was made again")
+      XCTAssertEqual(made, "made 1", "the tabs turned to \(side.rawValue), the chat was made again")
     }
   }
 
@@ -222,11 +222,19 @@ final class FrameTests: XCTestCase {
   private struct Said: Decodable { let tickets, mostMounted, deepest, changes, mostDrawn, leastDrawn: Int }
   private func said(_ line: XCUIElement) throws -> Said { try JSONDecoder().decode(Said.self, from: Data(line.label.utf8)) }
 
-  /// A tab of the system's bar, by its place.
+  /// A tab of the system's bar, by its place from 1, which is reached from the chat by the work; or 0 for the chat, by the strip.
   private func choose(_ tab: Int) {
-    app.tabBars.buttons.element(boundBy: tab).tap()
+    if tab == 0 {
+      found("strip-chat").tap()
+    } else {
+      if found("pane-box").exists {
+        found("to-work").tap()
+        Thread.sleep(forTimeInterval: 1)
+      }
+      app.tabBars.buttons.element(boundBy: tab - 1).tap()
+    }
     Thread.sleep(forTimeInterval: 1)
-    XCTAssertEqual(found("pane-box").exists, tab == 0, "tab \(tab), and the pane is \(tab == 0 ? "not there" : "still over it")")
+    XCTAssertEqual(found("pane-box").exists, tab == 0, "tab \(tab), and the chat is \(tab == 0 ? "not there" : "still over it")")
   }
 
   /// Pulls the thread back until a line of the conversation can be held to, and says which.
@@ -268,7 +276,7 @@ final class FrameTests: XCTestCase {
     for _ in 1...3 {
       step("launch \(screen)")
       app.launch()
-      if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "g-page").waitForExistence(timeout: seconds) {
+      if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "column-list").waitForExistence(timeout: seconds) {
         // `thread` says what is there in its place if it never comes.
         if ["orchestrator", "tabs"].contains(screen) {
           step("read the thread, once it is there")
@@ -352,17 +360,17 @@ final class FrameTests: XCTestCase {
   /// Native list as a scroll view inside the pane was a guess that no Mac had tried (ov-2121).
   private func thread() throws -> (box: CGRect, pieces: [Piece]) {
     func all(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [node] + node.children.flatMap(all) }
-    let pane = try found("g-pane").snapshot(), named = found("pane-thread")
-    let list = try XCTUnwrap(named.exists ? try named.snapshot() : nil, "no thread in the pane: \(inside(all(pane)))")
-    XCTAssertTrue(pane.frame.insetBy(dx: -1, dy: -1).contains(list.frame) && list.frame.height > 0, "the thread is at \(list.frame), not in the pane: \(inside(all(pane)))")
+    let chat = try found("chat").snapshot(), named = found("pane-thread")
+    let list = try XCTUnwrap(named.exists ? try named.snapshot() : nil, "no thread in the chat: \(inside(all(chat)))")
+    XCTAssertTrue(chat.frame.insetBy(dx: -1, dy: -1).contains(list.frame) && list.frame.height > 0, "the thread is at \(list.frame), not in the chat: \(inside(all(chat)))")
     return (list.frame, all(list).map { Piece(text: $0.label, frame: $0.frame) })
   }
 
-  /// What a failure says was in the pane, and how many panes there were.
+  /// What a failure says was in the chat, and how many chats there were.
   private func inside(_ nodes: [XCUIElementSnapshot]) -> String {
-    let panes = app.descendants(matching: .any).matching(identifier: "g-pane").count
+    let chats = app.descendants(matching: .any).matching(identifier: "chat").count
     let lines = nodes.prefix(40).map { "type \($0.elementType.rawValue) '\($0.identifier)' \"\($0.label.prefix(40))\" \($0.frame)" }
-    return "\(panes) with that name, the first has \(nodes.count - 1) elements in it: \(lines.joined(separator: "; "))"
+    return "\(chats) with that name, the first has \(nodes.count - 1) elements in it: \(lines.joined(separator: "; "))"
   }
 
   /// The row at the top of the view, below the list's own 12 pt of padding (PAD, thread-parts.tsx). Nil among the questions.
@@ -383,7 +391,7 @@ final class FrameTests: XCTestCase {
     let (laterBox, later) = try thread()
     let row = reading(at: laterBox.minY + 12, in: later).map(String.init(describing:)) ?? "still none"
     let made = found("tabs-made")
-    XCTFail("\(when): the conversation is gone, was \(was). \(shown(box, pieces)). Two seconds later: \(row), \(shown(laterBox, later))\(made.exists ? ". The pane: \(made.label)" : "")")
+    XCTFail("\(when): the conversation is gone, was \(was). \(shown(box, pieces)). Two seconds later: \(row), \(shown(laterBox, later))\(made.exists ? ". The chat: \(made.label)" : "")")
     return was
   }
 

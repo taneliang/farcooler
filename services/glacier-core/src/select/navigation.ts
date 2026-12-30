@@ -1,5 +1,5 @@
 /// Where the app is, as one pure state machine (ov-2242): docs/app-navigation.md in code, with a function for each row
-/// of its table. It draws nothing and knows no navigator, and no screen reads it yet.
+/// of its table. It draws nothing and knows no navigator: the app's is made to follow it (services/native's wiring/place.ts).
 ///
 /// Three levels: Workspaces, a workspace's Chat, and that workspace's Work. Each workspace has a `Space` of its own, so
 /// nothing of one can be beside another's. A list has at most one thing open and nothing is stacked, so Back always goes
@@ -16,7 +16,7 @@ export type Place = 'needs' | 'board' | 'landings' | 'home'
 export const PLACES: readonly Place[] = Object.freeze(['needs', 'board', 'landings', 'home'] as const)
 
 /// What of a ticket shows; null is the page's own choice.
-export type Part = 'activity' | 'terminal' | 'brief' | 'changes' | 'landing'
+export type Part = 'activity' | 'terminal' | 'brief' | 'changes' | 'files' | 'landing'
 
 /// A row that opens something, by its own id. `ticket` is the ticket whose page it opens.
 export type Item =
@@ -26,9 +26,12 @@ export type Item =
   | { readonly kind: 'landing'; readonly id: string; readonly ticket: string | null }
   | { readonly kind: 'agent'; readonly id: string; readonly ticket: string }
   | { readonly kind: HomePage }
+  /// A test build's own page, by its name.
+  | { readonly kind: 'check'; readonly id: string }
 export type HomePage = 'plan' | 'runner' | 'account' | 'device'
-/// What of the item's ticket to show, where whoever opens it says.
-export interface Look { readonly part?: Part; readonly agent?: string }
+/// What of the item's ticket to show, where whoever opens it says. `agent` is null for an engine step's row, which is an
+/// agent's but has no terminal to show (ov-2237).
+export interface Look { readonly part?: Part; readonly agent?: string | null }
 
 /// What a link or a notification leads to. `list` is a notification about several things, and `workspaces` one about several workspaces'.
 export type Thing = Item | { readonly kind: 'workspaces' } | { readonly kind: 'list'; readonly place: Place } | { readonly kind: 'chat' }
@@ -42,7 +45,7 @@ export interface Need { readonly id: string; readonly ticket: string | null; rea
 /// The one page each thing has. `ask` is the question at the top of a ticket opened for it.
 export type Page =
   | { readonly kind: 'ticket'; readonly id: string; readonly part: Part | null; readonly agent: string | null; readonly ask: string | null }
-  | { readonly kind: 'need' | 'landing'; readonly id: string }
+  | { readonly kind: 'need' | 'landing' | 'check'; readonly id: string }
   | { readonly kind: HomePage }
 
 /// Where something is scrolled to: a row, and how far into it. Null is its start.
@@ -123,7 +126,7 @@ export const placeOf = ({ kind }: Item): Place =>
 export function pageOf({ item, part, agent, gone }: Open): Page {
   if (item.kind === 'ticket') return { kind: 'ticket', id: item.id, part, agent, ask: null }
   if ('ticket' in item && item.ticket !== null) return { kind: 'ticket', id: item.ticket, part, agent, ask: item.kind === 'need' && !gone ? item.id : null }
-  return 'id' in item ? { kind: item.kind as 'need' | 'landing', id: item.id } : { kind: item.kind }
+  return 'id' in item ? { kind: item.kind as 'need' | 'landing' | 'check', id: item.id } : { kind: item.kind }
 }
 
 export type Column =
@@ -149,9 +152,11 @@ export interface Shown {
 }
 
 /// What is open and on show: with one column, only what the person opened is.
-const openOn = (s: Nav): Open | null => {
-  const space = here(s), open = space?.lists[space.place].open ?? null
-  return levelOf(s) === 'work' && (s.columns === 2 || open?.chosen) ? open : null
+const openOn = (s: Nav): Open | null => levelOf(s) === 'work' ? openIn(s, here(s)!.place) : null
+/// What `place` of the workspace on show has open, as it would show there.
+export const openIn = (s: Nav, place: Place): Open | null => {
+  const open = here(s)?.lists[place].open ?? null
+  return s.columns === 2 || open?.chosen ? open : null
 }
 
 export function shown(s: Nav): Shown {
@@ -172,7 +177,7 @@ export function shown(s: Nav): Shown {
 // Changing it.
 
 const opened = (item: Item, look: Look = {}, chosen = true): Open => ({
-  item, part: look.part ?? (item.kind === 'landing' && item.ticket !== null ? 'landing' : null), agent: look.agent ?? (item.kind === 'agent' ? item.id : null), spot: null, chosen, gone: false, nth: 0,
+  item, part: look.part ?? (item.kind === 'landing' && item.ticket !== null ? 'landing' : null), agent: look.agent !== undefined ? look.agent : item.kind === 'agent' ? item.id : null, spot: null, chosen, gone: false, nth: 0,
 })
 const needItem = ({ id, ticket }: Need): Item => ({ kind: 'need', id, ticket })
 const sameItem = (a: Item, b: Item): boolean => a.kind === b.kind && (a as { id?: string }).id === (b as { id?: string }).id
@@ -213,10 +218,10 @@ const leave = (s: Nav): Nav => left(s, { ...s, at: null, listing: false, menu: f
 
 /// `item` open in its own list of `workspace`. One that is open already stays as it is, unless a part of it is asked for.
 /// A question that isn't in the list as last read may have been asked since, so only a later read says that it is gone.
-function openIn(s: Nav, workspace: string, item: Item, look?: Look): Nav {
-  const space = s.spaces[workspace], place = placeOf(item), was = space.lists[place].open, opens = s.opens + 1
+function opens(s: Nav, workspace: string, item: Item, look?: Look): Nav {
+  const space = s.spaces[workspace], place = placeOf(item), was = space.lists[place].open, nth = s.opens + 1
   const open = was && sameItem(was.item, item) && !look?.part && !look?.agent ? { ...was, chosen: true, gone: false } : opened(item, look)
-  return enter({ ...s, opens }, workspace, { level: 'work', over: false, place, ...withList(space, place, { open: { ...open, nth: opens } }) })
+  return enter({ ...s, opens: nth }, workspace, { level: 'work', over: false, place, ...withList(space, place, { open: { ...open, nth } }) })
 }
 
 // Opening the app, and the account.
@@ -247,7 +252,7 @@ export const toWork = (s: Nav): Nav => s.at === null || (here(s)!.level === 'wor
 // Work.
 
 /// A row of the list showing: open beside it, or over it with one column.
-export const tapRow = (s: Nav, item: Item, look?: Look): Nav => s.at !== null && levelOf(s) === 'work' ? openIn(s, s.at, item, look) : s
+export const tapRow = (s: Nav, item: Item, look?: Look): Nav => s.at !== null && levelOf(s) === 'work' ? opens(s, s.at, item, look) : s
 
 /// Another list, with what it has open. The one showing goes to its top, which with one column closes what is over it.
 export function tapTab(s: Nav, place: Place): Nav {
@@ -273,7 +278,7 @@ export function follow(s: Nav, { workspace, thing, look }: Link): Nav {
   const space = s.spaces[to]
   if (!space) return leave(s)
   if (thing.kind === 'chat' || (thing.kind === 'need' && space.waiting?.some(({ id, orchestrator }) => id === thing.id && orchestrator))) return enter(s, to, { level: 'chat', over: false })
-  if (thing.kind !== 'list') return openIn(s, to, thing, look)
+  if (thing.kind !== 'list') return opens(s, to, thing, look)
   return enter(s, to, { level: 'work', over: false, place: thing.place, ...withList(space, thing.place, EMPTY_LIST) })
 }
 

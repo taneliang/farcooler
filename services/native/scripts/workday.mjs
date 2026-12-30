@@ -4,7 +4,7 @@
 // its stub orchestrator started, behind `farcooler web`. It keeps everything
 // in a scratch folder it deletes when it stops.
 //
-// runner-walk.mjs and pane-shots.mjs call `startWorkday`. On its own it
+// runner-walk.mjs calls `startWorkday`. On its own it
 // prints the launch address (good for one sign-in) and runs until SIGTERM:
 //
 //   node scripts/workday.mjs --cli farcooler --workday-runner web_workday_runner

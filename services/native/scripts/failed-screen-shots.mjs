@@ -5,9 +5,8 @@
 //
 // - the Board fails: a sentence, Try Again and a way out are where it was, the
 //   navigation is still there, and Try Again draws it once it can;
-// - the orchestrator fails: a phone's leads to Needs you, and a docked one
-//   leaves the page beside it as it was;
-// - docked, a failed page or pane fills no button, as a question in the other
+// - the chat with the orchestrator fails: it leads to the work, which is as it was;
+// - beside what is opened, a failed list fills no button, as a question in the other
 //   may have the window's one filled one (ov-1751); a phone's Try Again is filled;
 // - the app fails: a sentence and Try Again, which starts it again;
 // - Account lists each once, with how often, and none of its message.
@@ -93,7 +92,7 @@ try {
     await page.getByTestId('board-list').waitFor({ timeout: 5000 })
 
     await breaks(page, 'pane')
-    await page.getByTestId('nav-orchestrator').click()
+    await page.getByTestId('strip-chat').filter({ visible: true }).click()
     await says(page, 'Something went wrong')
     await shot(page, `orchestrator-${scheme}`)
     await page.getByTestId('screen-back').click()
@@ -104,9 +103,9 @@ try {
     await page.getByText('Account', { exact: true }).last().click()
     const faults = page.getByTestId('account-faults')
     await faults.waitFor({ timeout: 5000 })
-    const text = await faults.innerText()
-    assert.match(text, /The “Board” screen couldn’t be shown: TypeError\n2 times/)
-    assert.match(text, /The orchestrator screen couldn’t be shown: TypeError\nOnce/)
+    const text = (await faults.innerText()).replace(/\s+/g, ' ')
+    assert.match(text, /The “Board” screen couldn’t be shown: TypeError 2 times/)
+    assert.match(text, /The orchestrator screen couldn’t be shown: TypeError Once/)
     assert.doesNotMatch(text, /SENTINEL/)
     await faults.scrollIntoViewIfNeeded()
     await shot(page, `account-${scheme}`)
@@ -114,31 +113,19 @@ try {
     console.log(`ok   a phone, ${scheme}`)
 
     for (const width of [768, 1024, 1280]) {
-      const docked = await open(width, 800, scheme)
-      await breaks(docked, 'board-list')
-      await docked.getByTestId('nav-Board').click()
-      await says(docked, 'Something went wrong')
-      assert.deepEqual(await fills(docked, scheme), { again: false, filled: 1 }, `${width}: the pane's question alone is filled`)
-      await shot(docked, `board-${width}-${scheme}`)
+      const wide = await open(width, 800, scheme)
+      await breaks(wide, 'board-list')
+      await wide.getByTestId('nav-Board').click()
+      await says(wide, 'Something went wrong')
+      assert.deepEqual(await fills(wide, scheme), { again: false, filled: 0 }, `${width}: one of two columns has no filled button of its own`)
+      await shot(wide, `board-${width}-${scheme}`)
       // Turned to a phone's width the page has the window to itself.
-      await docked.setViewportSize({ width: 390, height: 800 })
-      await docked.waitForFunction(is => getComputedStyle(document.querySelector('[data-testid=screen-again]')).backgroundColor === is, accents[scheme], { timeout: 5000 })
-      await docked.context().close()
+      await wide.setViewportSize({ width: 390, height: 800 })
+      await wide.waitForFunction(is => getComputedStyle(document.querySelector('[data-testid=screen-again]')).backgroundColor === is, accents[scheme], { timeout: 5000 })
+      await wide.context().close()
     }
-    console.log(`ok   a page beside the docked pane, ${scheme}`)
+    console.log(`ok   a list beside what is opened, ${scheme}`)
   }))
-
-  const wide = await open(1280, 800)
-  await breaks(wide, 'pane')
-  await wide.setViewportSize({ width: 700, height: 800 })
-  await wide.setViewportSize({ width: 1280, height: 800 })
-  await says(wide, 'Something went wrong')
-  assert.equal(await wide.getByTestId('screen-back').count(), 0, 'the page beside a docked one is the way out')
-  assert.equal((await fills(wide, 'light')).again, false)
-  await shot(wide, 'docked')
-  await wide.getByTestId('nav-Board').click()
-  await wide.getByTestId('board-list').waitFor({ timeout: 5000 })
-  console.log('ok   a docked orchestrator')
 
   const app = await open(390, 844)
   await breaks(app, 'nav-')

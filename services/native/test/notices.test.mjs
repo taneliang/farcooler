@@ -47,39 +47,44 @@ test('news is read once what it opens is on show', () => {
   assert.deepEqual(seen({ runner: 'r2', board: 'w1' }), [false, false, false, false, false])
 })
 
+/// A link to a thing, in the workspace on show unless one is named.
+const to = (thing, workspace = null) => ({ link: { workspace, thing } })
+
 test('a tap opens the one item it names, the list for several, and what it can for one that wasn\'t opened', () => {
-  assert.deepEqual(goes(notice('needs', [DECISION]), 'needs_you'), { to: 'Needs', need: DECISION.id, workspace: 'w1' })
-  assert.deepEqual(goes(notice('needs', [DECISION, ASK]), 'needs_you'), { to: 'Needs', need: null })
-  assert.deepEqual(goes(notice('needs', [DECISION], { count: 9 }), 'needs_you'), { to: 'Needs', need: null })
-  assert.deepEqual(goes(notice('landed', [DECISION]), 'landed'), { to: 'Board', workspace: 'w1' })
-  assert.deepEqual(goes(notice('main_red', [DECISION]), 'main_red'), { to: 'Board', workspace: 'w1' })
-  assert.deepEqual(goes(notice('finished', [ASK]), 'orchestrator_finished'), { to: 'orchestrator' })
+  assert.deepEqual(goes(notice('needs', [DECISION]), 'needs_you'), to({ kind: 'need', id: DECISION.id, ticket: 't1' }, 'w1'))
+  assert.deepEqual(goes(notice('needs', [DECISION, ASK]), 'needs_you'), to({ kind: 'list', place: 'needs' }))
+  assert.deepEqual(goes(notice('needs', [DECISION], { count: 9 }), 'needs_you'), to({ kind: 'list', place: 'needs' }))
+  assert.deepEqual(goes(notice('landed', [DECISION]), 'landed'), to({ kind: 'ticket', id: 't1' }, 'w1'))
+  assert.deepEqual(goes(notice('landed', [DECISION, item('landing:2', { ticket: 't2', workspace: 'w1' })]), 'landed'), to({ kind: 'list', place: 'board' }, 'w1'))
+  assert.deepEqual(goes(notice('needs', [ASK]), 'needs_you'), to({ kind: 'need', id: ASK.id, ticket: null }))
+  assert.deepEqual(goes(notice('main_red', [DECISION]), 'main_red'), to({ kind: 'list', place: 'board' }, 'w1'))
+  assert.deepEqual(goes(notice('finished', [ASK]), 'orchestrator_finished'), to({ kind: 'chat' }))
   assert.equal(goes(notice('resumed', [ASK]), 'resumed'), null)
-  assert.deepEqual(goes(notice('login', [item('login')]), 'login'), { to: 'Needs', need: null })
-  assert.deepEqual(goes(null, 'login'), { to: 'Needs', need: null })
+  assert.deepEqual(goes(notice('login', [item('login')]), 'login'), to({ kind: 'list', place: 'needs' }))
+  assert.deepEqual(goes(null, 'login'), to({ kind: 'list', place: 'needs' }))
   // A new key opens the devices on it (ov-2206). A runner from before it said which has the kind there instead.
   const KEY = '04c55e493d76719c3682ad5fa2e62bcd'
   for (const kind of ['device_added', 'session_key_added']) {
-    assert.deepEqual(goes(noticeOf(notice(kind, [item(KEY)])), kind), { to: 'Account', key: KEY })
-    for (const other of [kind, KEY.toUpperCase(), `${KEY}0`]) assert.deepEqual(goes(noticeOf(notice(kind, [item(other)])), kind), { to: 'Account', key: null })
-    assert.deepEqual(goes(null, kind), { to: 'Account', key: null })
+    assert.deepEqual(goes(noticeOf(notice(kind, [item(KEY)])), kind), { ...to({ kind: 'account' }), key: { key: KEY } })
+    for (const other of [kind, KEY.toUpperCase(), `${KEY}0`]) assert.deepEqual(goes(noticeOf(notice(kind, [item(other)])), kind), { ...to({ kind: 'account' }), key: { key: null } })
+    assert.deepEqual(goes(null, kind), { ...to({ kind: 'account' }), key: { key: null } })
   }
   assert.equal(goes(noticeOf(notice('approval', [item('approval')])), 'approval'), null)
-  assert.deepEqual(goes(null, 'needs_you'), { to: 'Needs', need: null })
-  assert.deepEqual(goes(null, 'orchestrator_finished'), { to: 'orchestrator' })
+  assert.deepEqual(goes(null, 'needs_you'), to({ kind: 'list', place: 'needs' }))
+  assert.deepEqual(goes(null, 'orchestrator_finished'), to({ kind: 'chat' }))
   for (const thread of ['runner_connected', 'account_device_added', 'needs', null]) assert.equal(goes(null, thread), null)
 })
 
 test('a tap goes to the workspace the notification is about, when it is about one (ov-2113)', () => {
   const at = (id, workspace) => item(id, workspace ? { workspace } : {})
-  const where = (kind, items, more) => goes(notice(kind, items, more), null).workspace
+  const where = (kind, items, more) => goes(notice(kind, items, more), null).link.workspace
   assert.equal(where('finished', [item('finished:o2', { terminal: 'o2', workspace: 'w2' })]), 'w2')
-  assert.equal(where('finished', [ASK]), undefined, 'an older runner doesn\'t say')
+  assert.equal(where('finished', [ASK]), null, 'an older runner doesn\'t say')
   assert.equal(where('landed', [at('a', 'w2'), at('b', 'w1')]), 'w2', 'the Board is one workspace\'s: the first')
   assert.equal(where('needs', [at('a', 'w2'), at('b', 'w2')]), 'w2')
-  assert.equal(where('needs', [at('a', 'w2'), at('b', 'w1')]), undefined, 'Needs you is every workspace\'s')
-  assert.equal(where('needs', [at('a', 'w2'), at('b')]), undefined)
-  assert.equal(where('needs', [at('a', 'w2')], { count: 9 }), undefined, 'the ones it doesn\'t name may be anywhere')
+  assert.equal(where('needs', [at('a', 'w2'), at('b', 'w1')]), null, 'more than one workspace\'s name none')
+  assert.equal(where('needs', [at('a', 'w2'), at('b')]), null)
+  assert.equal(where('needs', [at('a', 'w2')], { count: 9 }), null, 'the ones it doesn\'t name may be anywhere')
 })
 
 /// A phone's notifications, by id.

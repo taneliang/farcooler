@@ -15,7 +15,7 @@
 /// iOS's header is over the page and in its safe area; Android's is above the page.
 
 import { HeaderHeightContext } from '@react-navigation/elements'
-import { createNavigatorFactory, TabRouter, useNavigationBuilder } from '@react-navigation/native'
+import { NavigationContainerRefContext, createNavigatorFactory, StackActions, TabRouter, useNavigationBuilder } from '@react-navigation/native'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
 import { SafeAreaFrameContext, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -43,12 +43,8 @@ export function SafeAreaView({ edges, style, onLayout, ...props }: ViewProps & {
   }]} />
 }
 
-/// The tab a walk was launched on, as by a link, in place of the app's own.
-let launched: string | undefined
-export const launchOn = (tab: string | undefined): void => { launched = tab }
-
 function Tabs({ children, screenOptions, screenListeners, initialRouteName, backBehavior }: any): ReactNode {
-  const { state, descriptors, navigation, render } = useNavigationBuilder(TabRouter, { children, screenOptions, screenListeners, initialRouteName: launched ?? initialRouteName, backBehavior } as any) as any
+  const { state, descriptors, navigation, render } = useNavigationBuilder(TabRouter, { children, screenOptions, screenListeners, initialRouteName, backBehavior } as any) as any
   const chosen: string = state.routes[state.index].key
   const keys: string[] = state.routes.map((route: { key: string }) => route.key)
   const first = useRef(keys).current
@@ -63,6 +59,7 @@ function Tabs({ children, screenOptions, screenListeners, initialRouteName, back
   if (!loaded.includes(chosen)) setLoaded([...loaded, chosen])
   const insets = useSafeAreaInsets()
   const edges = { ...insets, bottom: IOS ? BAR : 0 }
+  const container = useContext(NavigationContainerRefContext)
   const window = useContext(SafeAreaFrameContext) ?? { width: 0, height: 0 }
   const [size, setSize] = useState(window)
   useEffect(() => {
@@ -85,7 +82,14 @@ function Tabs({ children, screenOptions, screenListeners, initialRouteName, back
       {options.tabBarStyle?.display !== 'none' && (
         <View testID="system-bar" style={[{ height: BAR, flexDirection: 'row' }, IOS && { position: 'absolute', left: 0, right: 0, bottom: 0 }]}>
           {state.routes.map(({ key, name }: { key: string; name: string }, i: number) => (
-            <Pressable key={key} testID={`bar-${name}`} accessibilityRole="tab" accessibilityLabel={[descriptors[key].options.title, badgeOf(key, i)].filter(Boolean).join(', ')} onPress={() => { navigation.emit({ type: 'tabPress', target: key }); navigation.navigate(name) }}><Text>{descriptors[key].options.title}</Text></Pressable>
+            <Pressable key={key} testID={`bar-${name}`} accessibilityRole="tab" accessibilityLabel={[descriptors[key].options.title, badgeOf(key, i)].filter(Boolean).join(', ')} onPress={() => {
+              navigation.emit({ type: 'tabPress', target: key })
+              // iOS's own bar closes what is over a list by another press of its tab, and the navigator hears of it.
+              // By the container's state: a navigator drawn before its child has moved isn't handed that one's key.
+              const stack = container!.getRootState().routes[i].state
+              if (IOS && key === chosen && stack?.index) navigation.dispatch({ ...StackActions.popToTop(), target: stack.key })
+              else navigation.navigate(name)
+            }}><Text>{descriptors[key].options.title}</Text></Pressable>
           ))}
         </View>
       )}

@@ -55,7 +55,7 @@ export function DrawnSegments({ label, id, items, value, onChange }: SegmentsPro
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', padding: space['0'] },
-  // As wide as its words need, so four fit a page beside the docked orchestrator.
+  // As wide as its words need, so four fit a page beside its list.
   one: { flexGrow: 1, minHeight: 44, paddingHorizontal: space['1'], alignItems: 'center', justifyContent: 'center' },
   count: { fontWeight: '400', fontVariant: ['tabular-nums'] },
 })

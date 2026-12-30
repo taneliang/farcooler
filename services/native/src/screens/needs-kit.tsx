@@ -25,12 +25,13 @@ const none = (): void => {}
 
 function List(props: NeedsListProps): ReactNode {
   useImperativeHandle(props.handle, () => ({ claim: none, give: none, idle: () => false }), [])
-  const { count, keyOf, row } = props
-  const lines = useMemo(() => Array.from({ length: count }, (_, i) => keyOf(i)), [count, keyOf])
+  const { count, keyOf, row, above } = props
+  // The workspace's name is over the rows, and scrolls with them.
+  const lines = useMemo(() => [...(above ? ['above:'] : []), ...Array.from({ length: count }, (_, i) => keyOf(i))], [count, keyOf, !above])
   const list = useRef<KeptListHandle>(null)
   const { onScroll, reveals } = useReveals(offset => list.current?.goTo(offset))
   return (
-    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => reveals(row(index, false)), [row, reveals])}
+    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => !above ? reveals(row(index, false)) : index ? reveals(row(index - 1, false)) : above, [row, reveals, above])}
       accessibilityLabel={props.label} before={ABOVE} contentContainerStyle={styles.list} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
   )
 }

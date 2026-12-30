@@ -100,10 +100,10 @@ struct Node: XCUIElementSnapshot {
   let id: String
   init(id: String) { self.id = id }
   public var isHittable: Bool { true }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "g-page", "g-pane", "rows-said", "tabs-made"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
+  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "column-list", "chat", "rows-said", "tabs-made"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
   public var exists: Bool { id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : pane.listSays() }
-  public func tap() { if let tab = Int(id) { pane.choose(tab) } }
+  public func tap() { if id == "strip-chat" { pane.choose(0) } else if let tab = Int(id) { pane.choose(tab + 1) } }
   public func typeText(_ text: String) { pane.typed += text }
   public var value: Any? { id == "pane-box" ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); return id == "pane-thread" ? pane.list() : pane.snapshot() }

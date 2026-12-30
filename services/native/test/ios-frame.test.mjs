@@ -25,14 +25,13 @@ const SIZES = ['duo', 'phone', 'ipad-mini', 'ipad-13']
 /// Each row's pieces of text, as the pane draws them.
 const thread = orchestratorThread().map(row => row.kind === 'turn' ? [row.text]
   : blocks(row.text).flatMap(block => [...block.kind === 'item' ? [block.mark] : [], block.spans.map(span => span.text).join('')]))
-/// The open questions, the newest last: a card each, and the one line each has beside Needs you.
+/// The open questions, the newest last: the one line each has in the chat.
 const items = needsList(0).items.toReversed()
 const who = item => item.terminal ? `${item.terminal.label} agent asks` : `${item.task.key} needs your decision`
 /// As the app words a question (src/shared/coded.tsx, ov-2217): a command without its backticks.
 const worded = text => text.replace(/`([^`\n]+)`/g, '$1')
 const said = {
   thread,
-  cards: items.map(item => [who(item), ...item.question.split('\n\n').map(worded), ...item.detail ? [worded(item.detail)] : [], item.actions.map(action => action.title).join(' ')]),
   lines: items.map(item => [`${who(item)}: ${worded(item.question.split('\n\n')[0])}`]),
   // How many there are of Needs you's questions, by the answer each has, and the first question's line.
   answers: items.toReversed().map(item => item.actions[0].title),
@@ -60,7 +59,6 @@ test('the UI test knows every row of the stand-in\'s thread by its words', () =>
     const words = pieces.filter(text => /\w/.test(text)) // a list item's mark is a piece too
     assert.deepEqual(words.map(rowOf), words.map(() => i % starts.length), pieces.join(' / '))
   })
-  assert.ok(items.at(-1).detail.startsWith('The command reads and writes only'), 'the newest question, which atNewest looks for')
   assert.ok(said.question.startsWith('Allow cargo test'))
 })
 
@@ -80,18 +78,18 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
     const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew']
     for (const [fault, failing, words] of [
       ['none', [], /rows-native: \{/],
-      ['switched', all.slice(0, 1), /error: back from tab 1: the conversation is gone, was row \d.*is at its newest line and shows [1-9]\d* of the \d+ texts in it.*: ".+" at \d+.*Two seconds later: still none.*The pane: made 1/],
+      ['switched', all.slice(0, 1), /error: back from tab 1: the conversation is gone, was row \d.*is at its newest line and shows [1-9]\d* of the \d+ texts in it.*: ".+" at \d+.*Two seconds later: still none.*The chat: made 1/],
       ['pixel', [], /back from tab 2: row/],
       ['two', all.slice(0, 1), /back from tab 1, the thread moved: its lines moved by 2\.0 to 2\.0 pt, and a pixel is 1\.0/],
       ['uneven', all.slice(0, 1), /back from tab 1, the thread moved: its lines moved by 0\.0 to 1\.0 pt/],
       ['forgotten', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - back from tab 2/],
       ['untyped', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - the tabs turned to 3/],
-      ['remade', all.slice(1, 2), /error: XCTAssertEqual failed: made 2 is not made 1 - the tabs turned to 3, the pane was made again/],
-      ['over', all.slice(0, 2), /tab 1, and the pane is still over it/],
+      ['remade', all.slice(1, 2), /error: XCTAssertEqual failed: made 2 is not made 1 - the tabs turned to 3, the chat was made again/],
+      ['over', all.slice(0, 2), /tab 1, and the chat is still over it/],
       ['many', all.slice(2), /600 rows at once, more than 120/],
       ['redraws', all.slice(2), /one ticket's change drew 1 to 88 rows/],
-      ['bare', all.slice(0, 2), /no thread in the pane: 1 with that name, the first has 1 elements in it: .*'pane-box' "Message the orchestrator"/],
-      ['outside', all.slice(0, 2), /the thread is at .*, not in the pane: /],
+      ['bare', all.slice(0, 2), /no thread in the chat: 1 with that name, the first has 1 elements in it: .*'pane-box' "Message the orchestrator"/],
+      ['outside', all.slice(0, 2), /the thread is at .*, not in the chat: /],
     ]) {
       const { status, stdout, stderr } = spawnSync(script, ['parts', 'phone', tests, join(scratch, fault)], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
       const log = readFileSync(join(scratch, fault, 'parts.log'), 'utf8')
