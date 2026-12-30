@@ -1,0 +1,385 @@
+/// Where the app is, as one pure state machine (ov-2242): docs/app-navigation.md in code, with a function for each row
+/// of its table. It draws nothing and knows no navigator, and no screen reads it yet.
+///
+/// Three levels: Workspaces, a workspace's Chat, and that workspace's Work. Each workspace has a `Space` of its own, so
+/// nothing of one can be beside another's. A list has at most one thing open and nothing is stacked, so Back always goes
+/// up: from the thing to its list, to the chat, to Workspaces.
+///
+/// How many columns there are is `columns` alone. What they hold is `shown`'s to work out, so a fold changes nothing else.
+///
+/// Every function takes a state and gives the next. One that has nothing to do where the app is gives the same object.
+
+import { nextOpen } from './needs'
+
+/// The lists of a workspace's Work, in the tabs' order.
+export type Place = 'needs' | 'board' | 'landings' | 'home'
+export const PLACES: readonly Place[] = Object.freeze(['needs', 'board', 'landings', 'home'] as const)
+
+/// What of a ticket shows; null is the page's own choice.
+export type Part = 'activity' | 'terminal' | 'brief' | 'changes' | 'landing'
+
+/// A row that opens something, by its own id. `ticket` is the ticket whose page it opens.
+export type Item =
+  | { readonly kind: 'need'; readonly id: string; readonly ticket: string | null }
+  | { readonly kind: 'ticket'; readonly id: string }
+  /// A landing of one ticket is on that ticket's page. One of several, or of none, has its own.
+  | { readonly kind: 'landing'; readonly id: string; readonly ticket: string | null }
+  | { readonly kind: 'agent'; readonly id: string; readonly ticket: string }
+  | { readonly kind: HomePage }
+export type HomePage = 'plan' | 'runner' | 'account' | 'device'
+/// What of the item's ticket to show, where whoever opens it says.
+export interface Look { readonly part?: Part; readonly agent?: string }
+
+/// What a link or a notification leads to. `list` is a notification about several things, and `workspaces` one about several workspaces'.
+export type Thing = Item | { readonly kind: 'workspaces' } | { readonly kind: 'list'; readonly place: Place } | { readonly kind: 'chat' }
+/// `workspace` is null for what is no workspace's: the account, the runner, this device.
+export interface Link { readonly workspace: string | null; readonly thing: Thing; readonly look?: Look }
+
+/// Something that waits for the person. The orchestrator's own question (`orchestrator`) is asked in its chat, and
+/// counts, but is no row of Needs you: beside that list it would be the orchestrator as a column.
+export interface Need { readonly id: string; readonly ticket: string | null; readonly orchestrator?: boolean }
+
+/// The one page each thing has. `ask` is the question at the top of a ticket opened for it.
+export type Page =
+  | { readonly kind: 'ticket'; readonly id: string; readonly part: Part | null; readonly agent: string | null; readonly ask: string | null }
+  | { readonly kind: 'need' | 'landing'; readonly id: string }
+  | { readonly kind: HomePage }
+
+/// Where something is scrolled to: a row, and how far into it. Null is its start.
+export interface Spot { readonly line: string; readonly into: number }
+
+export interface Open {
+  readonly item: Item
+  readonly part: Part | null
+  readonly agent: string | null
+  readonly spot: Spot | null
+  /// The person opened it. False for the first question, which two columns open by themselves: with one, the list still shows.
+  readonly chosen: boolean
+  /// It has left its list, and its page says so until the person moves on.
+  readonly gone: boolean
+}
+export interface List { readonly spot: Spot | null; readonly open: Open | null }
+
+/// A field the person types in, by what it is about.
+export type Box = 'chat' | 'search' | `ticket:${string}` | `need:${string}` | `landing:${string}`
+
+/// All that is one workspace's.
+export interface Space {
+  readonly level: 'chat' | 'work'
+  /// The chat is open over the work, by the strip. The level is still Work.
+  readonly over: boolean
+  readonly place: Place
+  readonly lists: { readonly [P in Place]: List }
+  readonly chat: Spot | null
+  /// The ticket the message being written starts with.
+  readonly about: string | null
+  readonly typed: Readonly<Partial<Record<Box, string>>>
+  /// What waits for the person, in Needs you's order; null until it has been read.
+  readonly waiting: readonly Need[] | null
+}
+
+export interface Nav {
+  readonly columns: 1 | 2
+  /// The chat has the whole display where there is room for two columns: the person's choice, kept.
+  readonly full: boolean
+  /// Every workspace, in the order Workspaces lists them.
+  readonly order: readonly string[]
+  readonly spaces: Readonly<Record<string, Space>>
+  /// The workspace on show. Null: none is, so Workspaces shows.
+  readonly at: string | null
+  /// The person went back to Workspaces from `at`'s chat.
+  readonly listing: boolean
+  /// The strip's list of workspaces is open, over the work.
+  readonly menu: boolean
+  /// Where Workspaces is scrolled to.
+  readonly spot: Spot | null
+}
+
+const EMPTY_LIST: List = Object.freeze({ spot: null, open: null })
+const EMPTY: Space = Object.freeze({
+  level: 'chat', over: false, place: 'needs', lists: Object.freeze({ needs: EMPTY_LIST, board: EMPTY_LIST, landings: EMPTY_LIST, home: EMPTY_LIST }),
+  chat: null, about: null, typed: Object.freeze({}), waiting: null,
+})
+
+// Reading it.
+
+const here = (s: Nav): Space | null => s.at === null ? null : s.spaces[s.at]
+export const levelOf = (s: Nav): 'workspaces' | 'chat' | 'work' => s.listing ? 'workspaces' : here(s)?.level ?? 'workspaces'
+/// How many things need the person in a workspace: all of it that Workspaces says.
+export const countOf = (s: Nav, workspace: string): number => s.spaces[workspace]?.waiting?.length ?? 0
+/// Needs you's rows, in order.
+export const needRows = (space: Space): Need[] => (space.waiting ?? []).filter(need => !need.orchestrator)
+
+/// The list an item is a row of.
+export const placeOf = ({ kind }: Item): Place =>
+  kind === 'need' ? 'needs' : kind === 'ticket' ? 'board' : kind === 'landing' ? 'landings' : 'home'
+
+export function pageOf({ item, part, agent, gone }: Open): Page {
+  if (item.kind === 'ticket') return { kind: 'ticket', id: item.id, part, agent, ask: null }
+  if ('ticket' in item && item.ticket !== null) return { kind: 'ticket', id: item.ticket, part, agent, ask: item.kind === 'need' && !gone ? item.id : null }
+  return 'id' in item ? { kind: item.kind as 'need' | 'landing', id: item.id } : { kind: item.kind }
+}
+
+export type Column =
+  | { readonly kind: 'workspaces'; readonly chosen: string | null }
+  | { readonly kind: 'chat'; readonly workspace: string }
+  | { readonly kind: 'list'; readonly workspace: string; readonly place: Place; readonly chosen: Item | null }
+  /// `item` is the row it was opened from. `gone`: the page says that it isn't there any more.
+  | { readonly kind: 'page'; readonly workspace: string; readonly place: Place; readonly item: Item; readonly page: Page; readonly gone: boolean }
+  /// "Nothing opened".
+  | { readonly kind: 'nothing' }
+
+export interface Shown {
+  readonly level: 'workspaces' | 'chat' | 'work'
+  /// One or two, the left one first.
+  readonly columns: readonly Column[]
+  /// The workspace whose chat is over them, from the strip.
+  readonly over: string | null
+  /// The tab lit, and with it the strip; null where there are neither.
+  readonly tab: Place | null
+  readonly menu: boolean
+  readonly back: boolean
+}
+
+/// What is open and on show: with one column, only what the person opened is.
+const openOn = (s: Nav): Open | null => {
+  const space = here(s), open = space?.lists[space.place].open ?? null
+  return levelOf(s) === 'work' && (s.columns === 2 || open?.chosen) ? open : null
+}
+
+export function shown(s: Nav): Shown {
+  const level = levelOf(s), space = here(s)
+  const rest = { level, over: level === 'work' && space!.over ? s.at : null, tab: level === 'work' && !space!.over ? space!.place : null, menu: s.menu, back: back(s) !== null }
+  if (level !== 'work') {
+    const list: Column = { kind: 'workspaces', chosen: s.columns === 2 ? s.at : null }
+    const chat: Column = s.at === null ? { kind: 'nothing' } : { kind: 'chat', workspace: s.at }
+    const columns = s.columns === 1 ? [level === 'chat' ? chat : list] : level === 'chat' && s.full ? [chat] : [list, chat]
+    return { ...rest, columns }
+  }
+  const workspace = s.at!, { place } = space!, open = openOn(s)
+  const page: Column = open ? { kind: 'page', workspace, place, item: open.item, page: pageOf(open), gone: open.gone && !(open.item.kind === 'need' && open.item.ticket !== null) } : { kind: 'nothing' }
+  if (s.columns === 1) return { ...rest, columns: [open ? page : { kind: 'list', workspace, place, chosen: null }] }
+  return { ...rest, columns: [{ kind: 'list', workspace, place, chosen: open?.item ?? null }, page] }
+}
+
+// Changing it.
+
+const opened = (item: Item, look: Look = {}, chosen = true): Open => ({
+  item, part: look.part ?? (item.kind === 'landing' && item.ticket !== null ? 'landing' : null), agent: look.agent ?? (item.kind === 'agent' ? item.id : null), spot: null, chosen, gone: false,
+})
+const needItem = ({ id, ticket }: Need): Item => ({ kind: 'need', id, ticket })
+const sameItem = (a: Item, b: Item): boolean => a.kind === b.kind && (a as { id?: string }).id === (b as { id?: string }).id
+
+const withSpace = (s: Nav, workspace: string, part: Partial<Space>): Nav => ({ ...s, spaces: { ...s.spaces, [workspace]: { ...s.spaces[workspace], ...part } } })
+const withList = (space: Space, place: Place, part: Partial<List>): Pick<Space, 'lists'> => ({ lists: { ...space.lists, [place]: { ...space.lists[place], ...part } } })
+/// Changes the thing open in the list showing.
+const withOpen = (s: Nav, part: Partial<Open>): Nav => {
+  const space = here(s)!, open = space.lists[space.place].open!
+  return withSpace(s, s.at!, withList(space, space.place, { open: { ...open, ...part } }))
+}
+
+/// With two columns, Needs you has its first question open where nothing else is.
+function settled(s: Nav): Nav {
+  const space = here(s)
+  if (s.columns === 1 || levelOf(s) !== 'work' || space!.place !== 'needs' || space!.lists.needs.open) return s
+  const [first] = needRows(space!)
+  return first ? withSpace(s, s.at!, withList(space!, 'needs', { open: opened(needItem(first), {}, false) })) : s
+}
+
+/// `workspace` on show, with `part` of it changed.
+const enter = (s: Nav, workspace: string, part: Partial<Space>): Nav => settled(withSpace({ ...s, at: workspace, listing: false, menu: false }, workspace, part))
+/// No workspace on show: Workspaces, with nothing beside it.
+const leave = (s: Nav): Nav => ({ ...s, at: null, listing: false, menu: false })
+
+/// Another list of `space`. What had gone from the one left is let go with it.
+const toPlace = (space: Space, place: Place): Pick<Space, 'place' | 'lists'> =>
+  ({ place, lists: space.place !== place && space.lists[space.place].open?.gone ? withList(space, space.place, { open: null }).lists : space.lists })
+
+/// `item` open in its own list of `workspace`. One that is open already stays as it is, unless a part of it is asked for.
+function openIn(s: Nav, workspace: string, item: Item, look?: Look): Nav {
+  const space = s.spaces[workspace], place = placeOf(item), was = space.lists[place].open
+  const gone = item.kind === 'need' && space.waiting !== null && !space.waiting.some(({ id }) => id === item.id)
+  const open = was && sameItem(was.item, item) && !look?.part && !look?.agent ? { ...was, chosen: true, gone } : { ...opened(item, look), gone }
+  const at = { ...space, ...toPlace(space, place) }
+  return enter(s, workspace, { level: 'work', over: false, place, ...withList(at, place, { open }) })
+}
+
+// Opening the app, and the account.
+
+/// The app as it opens: the chat of the workspace it was last on, or Workspaces where there is none. `kept` is the state
+/// as it was written down: what it had open, typed and scrolled is behind each chat.
+export function launch({ workspaces, last, columns, kept }: { workspaces: readonly string[]; last: string | null; columns: 1 | 2; kept?: Pick<Nav, 'full' | 'spaces'> }): Nav {
+  const spaces = Object.fromEntries(workspaces.map(id => [id, { ...(kept?.spaces[id] ?? EMPTY), level: 'chat', over: false } as Space]))
+  return { columns, full: kept?.full ?? false, order: workspaces, spaces, at: last !== null && workspaces.includes(last) ? last : null, listing: false, menu: false, spot: null }
+}
+/// Signed out: Workspaces, with none in it, which offers to sign in. Nothing of the account is left. Signing in is `launch`.
+export const signOut = (s: Nav): Nav => launch({ workspaces: [], last: null, columns: s.columns })
+
+// Workspaces and Chat.
+
+/// A workspace in Workspaces: as it was left.
+export const tapWorkspace = (s: Nav, workspace: string): Nav => s.spaces[workspace] ? enter(s, workspace, {}) : s
+/// The chat's button, or the swipe, that gives it the whole display, and gives it back.
+export const fullScreen = (s: Nav): Nav => s.columns === 2 && s.at !== null && levelOf(s) !== 'work' ? { ...s, listing: false, full: levelOf(s) !== 'chat' || !s.full } : s
+/// Work, in the chat's header: the work as it was left.
+export const toWork = (s: Nav): Nav => s.at === null || (here(s)!.level === 'work' && !here(s)!.over) ? s : enter(s, s.at, { level: 'work', over: false })
+
+// Work.
+
+/// A row of the list showing: open beside it, or over it with one column.
+export const tapRow = (s: Nav, item: Item, look?: Look): Nav => s.at !== null && levelOf(s) === 'work' ? openIn(s, s.at, item, look) : s
+
+/// Another list, with what it has open. The one showing goes to its top, which with one column closes what is over it.
+export function tapTab(s: Nav, place: Place): Nav {
+  const space = here(s)
+  if (!space || levelOf(s) !== 'work') return s
+  if (space.place !== place) return enter(s, s.at!, { over: false, ...toPlace(space, place) })
+  return enter(s, s.at!, { over: false, ...withList(space, place, { spot: null, ...(s.columns === 1 && { open: null }) }) })
+}
+
+/// Another part of the ticket showing.
+export const showPart = (s: Nav, part: Part | null, agent?: string | null): Nav => {
+  const open = openOn(s)
+  return open && pageOf(open).kind === 'ticket' ? withOpen(s, { part, spot: null, chosen: true, ...(agent !== undefined && { agent }) }) : s
+}
+
+/// A link, in a chat or on a page, or a notification: its workspace's Work, at the thing in its own list, or the chat. A
+/// workspace that isn't there leaves Workspaces, so while a runner hasn't yet named its own, the caller waits to ask.
+export function follow(s: Nav, { workspace, thing, look }: Link): Nav {
+  if (thing.kind === 'workspaces') return leave(s)
+  const to = workspace ?? s.at ?? s.order[0] ?? null
+  if (to === null) return s
+  const space = s.spaces[to]
+  if (!space) return leave(s)
+  if (thing.kind === 'chat' || (thing.kind === 'need' && space.waiting?.some(({ id, orchestrator }) => id === thing.id && orchestrator))) return enter(s, to, { level: 'chat', over: false })
+  if (thing.kind !== 'list') return openIn(s, to, thing, look)
+  return enter(s, to, { level: 'work', over: false, place: thing.place, ...withList({ ...space, ...toPlace(space, thing.place) }, thing.place, EMPTY_LIST) })
+}
+
+// The strip.
+
+const onStrip = (s: Nav): boolean => levelOf(s) === 'work' && !here(s)!.over
+/// Its tap: the chat, over the work.
+export const tapStrip = (s: Nav): Nav => onStrip(s) ? enter(s, s.at!, { over: true }) : s
+/// The chat that is over the work, swiped down.
+export const swipeDown = (s: Nav): Nav => levelOf(s) === 'work' && here(s)!.over ? toWork(s) : s
+/// Its swipe sideways: the next workspace's work, or the one before's, in Workspaces' order and round from its end.
+export function swipeStrip(s: Nav, step: 1 | -1): Nav {
+  if (!onStrip(s) || s.order.length < 2) return s
+  return pickWorkspace(s, s.order[(s.order.indexOf(s.at!) + step + s.order.length) % s.order.length])
+}
+/// Its long press: the workspaces, listed over the work.
+export const holdStrip = (s: Nav): Nav => onStrip(s) && !s.menu ? { ...s, menu: true } : s
+/// One of those: its work, as a swipe has it.
+export const pickWorkspace = (s: Nav, workspace: string): Nav => s.spaces[workspace] ? enter(s, workspace, { level: 'work', over: false }) : s
+
+/// Ask: the strip's tap, with the message starting with the ticket on show. What was typed stays after it.
+export function ask(s: Nav): Nav {
+  const open = openOn(s), page = open && pageOf(open)
+  return page?.kind === 'ticket' && onStrip(s) ? enter(s, s.at!, { over: true, about: page.id }) : tapStrip(s)
+}
+/// The ticket taken off the message.
+export const unask = (s: Nav): Nav => here(s)?.about ? withSpace(s, s.at!, { about: null }) : s
+
+// Back.
+
+/// Back goes up, one thing at a time. Null: there is nowhere to go, so there is no button, and Android's own leaves the app.
+export function back(s: Nav): Nav | null {
+  if (s.menu) return { ...s, menu: false }
+  const level = levelOf(s), space = here(s)
+  if (level === 'workspaces') return null
+  if (level === 'chat') return s.columns === 1 ? { ...s, listing: true } : s.full ? { ...s, full: false } : null
+  if (space!.over) return swipeDown(s)
+  // With two columns the list and what is open are one step.
+  if (s.columns === 1 && openOn(s)) return withSpace(s, s.at!, withList(space!, space!.place, { open: null }))
+  return withSpace(s, s.at!, { level: 'chat' })
+}
+
+// Answers, and what goes.
+
+/// A question answered here. It is gone from every list it was in, and where it was open the next one opens, or after the
+/// last the list. Anywhere else, as on its ticket's page from the Board, nothing moves. The reply stays typed until `sent`.
+export function answer(s: Nav, need: string): Nav {
+  let next = s
+  for (const id of s.order) {
+    const space = s.spaces[id], { open } = space.lists.needs
+    if (!space.waiting?.some(each => each.id === need)) continue
+    const rows = needRows(space), waiting = space.waiting.filter(each => each.id !== need)
+    if (open?.item.kind !== 'need' || open.item.id !== need) { next = withSpace(next, id, { waiting }); continue }
+    const after = id === s.at && space.place === 'needs' ? nextOpen(rows.map(row => row.id), need) : null
+    const row = rows.find(each => each.id === after)
+    next = withSpace(next, id, { waiting, ...withList(space, 'needs', { open: row ? opened(needItem(row), {}, open.chosen) : null }) })
+  }
+  return settled(next)
+}
+
+/// What is open in a list has left it. On show, its page stays and says so, and nothing moves under a finger that was
+/// about to press. Behind another list, or never opened by the person, it is closed.
+const lost = (s: Nav, space: Space, place: Place): Pick<Space, 'lists'> => {
+  const { open } = space.lists[place]
+  return withList(space, place, { open: open && space.place === place && (open.chosen || s.columns === 2) ? { ...open, gone: true } : null })
+}
+
+/// What waits in a workspace, each time its list is read. A question that was answered elsewhere has gone (`lost`). One whose
+/// answer was refused is back. One opened by a notification before anything was read may be the orchestrator's own: it is asked in the chat.
+export function needsNow(s: Nav, workspace: string, waiting: readonly Need[]): Nav {
+  const space = s.spaces[workspace]
+  if (!space) return s
+  const open = space.lists.needs.open, item = open?.item
+  const there = item?.kind === 'need' && waiting.some(({ id, orchestrator }) => id === item.id && !orchestrator)
+  if (item?.kind === 'need' && waiting.some(({ id, orchestrator }) => id === item.id && orchestrator)) {
+    return withSpace(s, workspace, { waiting, level: 'chat', over: false, ...withList(space, 'needs', { open: null }) })
+  }
+  const lists = !open || there !== open.gone ? {} : there ? withList(space, 'needs', { open: { ...open, gone: false } }) : lost(s, space, 'needs')
+  return settled(withSpace(s, workspace, { waiting, ...lists }))
+}
+
+/// Any other row that has gone from its list: a ticket that moved to another workspace, a landing that was withdrawn.
+export function gone(s: Nav, workspace: string, item: Item): Nav {
+  const space = s.spaces[workspace], place = placeOf(item), open = space?.lists[place].open
+  return open && !open.gone && sameItem(open.item, item) ? settled(withSpace(s, workspace, lost(s, space, place))) : s
+}
+
+/// The workspaces there are, in their order. All that was one's goes with it, and if it was on show, Workspaces shows.
+export function workspacesNow(s: Nav, workspaces: readonly string[]): Nav {
+  const next = { ...s, order: workspaces, spaces: Object.fromEntries(workspaces.map(id => [id, s.spaces[id] ?? EMPTY])) }
+  return s.at !== null && !workspaces.includes(s.at) ? leave(next) : next
+}
+
+// The display.
+
+const sized = (s: Nav, columns: 1 | 2): Nav => s.columns === columns ? s : settled({ ...s, columns })
+/// Folded, or a window made too narrow for two columns.
+export const fold = (s: Nav): Nav => sized(s, 1)
+/// Opened, or a window made wide enough.
+export const unfold = (s: Nav): Nav => sized(s, 2)
+/// Turned: a display may have room for two columns one way up and not the other.
+export const turn = sized
+
+// Words and places.
+
+/// Words in a field of the workspace on show. Whoever types in a thing has opened it, and whoever types in a chat is in it.
+export function type(s: Nav, box: Box, text: string): Nav {
+  const space = here(s)
+  if (!space) return s
+  const next = withSpace(s, s.at!, { typed: { ...space.typed, [box]: text } })
+  if (box === 'chat') return s.listing ? { ...next, listing: false } : next
+  return box !== 'search' && openOn(s) ? withOpen(next, { chosen: true }) : next
+}
+/// The runner has what was typed there, whichever workspace is on show by now.
+export function sent(s: Nav, workspace: string, box: Box): Nav {
+  const space = s.spaces[workspace]
+  if (!space || (space.typed[box] === undefined && !(box === 'chat' && space.about))) return s
+  const { [box]: _, ...typed } = space.typed
+  return withSpace(s, workspace, { typed, ...(box === 'chat' && { about: null }) })
+}
+
+/// Where the person has scrolled Workspaces, the chat, the list or the page on show.
+export function scrolled(s: Nav, what: 'workspaces' | 'chat' | 'list' | 'page', spot: Spot | null): Nav {
+  if (what === 'workspaces') return { ...s, spot }
+  const space = here(s)
+  if (!space) return s
+  if (what === 'chat') return withSpace(s, s.at!, { chat: spot })
+  if (what === 'list') return withSpace(s, s.at!, withList(space, space.place, { spot }))
+  return openOn(s) ? withOpen(s, { spot }) : s
+}

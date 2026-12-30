@@ -316,6 +316,8 @@ doc comment check on every commit. A doc comment you moved on purpose takes a
   rule that runtime state is derived from tmux and never stored.
 - [`docs/workspaces.md`](docs/workspaces.md): workspaces, the orchestrator and
   the board, as the web client draws them.
+- [`docs/app-navigation.md`](docs/app-navigation.md): how the app's screens lead
+  to each other: workspaces, chat and work.
 - [`docs/runners.md`](docs/runners.md): runners, SSH and WebRTC.
 - [`docs/releasing.md`](docs/releasing.md): versions, channels, CI and
   updates.

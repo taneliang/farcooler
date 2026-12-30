@@ -1,0 +1,98 @@
+# The app's navigation
+
+A **workspace** is a chat with its orchestrator, and its work is behind the chat.
+You have several, as you have several chats, and they never mix.
+
+- **Workspaces** lists the chats: each one's name, what its orchestrator does or
+  last said, when, whether that is unread, and how many things need you there.
+- **Chat** is the conversation with one workspace's orchestrator.
+- **Work** is that workspace's four lists: Needs you, Board, Landings and Home. Each says whose it is.
+
+A workspace has tickets, landings, agents and questions. Each **thing** has one
+page and is a row of one list. A ticket's page has its questions, activity, agent,
+changes and landing, so an agent, a landing of one ticket, or a question on a
+ticket opens that ticket's page.
+
+## Rules
+
+1. Only counts cross workspaces. No list does.
+2. With room for two columns, Workspaces is beside the chat, and in Work a list is
+   beside what was opened from it. With one column, one of them shows.
+3. The second column holds an item of the list at its left: in Needs you the first
+   one, if you opened none. Otherwise it says "Nothing opened". The orchestrator is
+   never a column or a tab in Work.
+4. In Work a strip has one line of what the orchestrator does or last said.
+5. A workspace keeps its level, place, item, scroll and typed words. A list has at
+   most one item open.
+6. A ticket's question is asked on its page. The chat has only a line that opens it.
+   The orchestrator's own question is asked in the chat.
+7. Back goes up: item, list, chat, Workspaces.
+8. Folding, opening and turning change how many columns show, and nothing else.
+
+## Every action
+
+| Action | One column | Two columns |
+| --- | --- | --- |
+| **The app opens** | The chat of the workspace you were last on. With none, Workspaces | The same chat, with Workspaces beside it unless you chose full screen |
+| **A workspace** | It, as you left it: its chat, or its work | The same |
+| **Full screen** (button or swipe) | There is none | The chat alone, from now on. Again, or Back: Workspaces is beside it |
+| **Work** (in the chat's header) | The list or item you left. At first, Needs you | That list, and its item beside it |
+| **A row** | Its page, over the list | Its page, beside the list |
+| **A tab** | That list, or the item you left open in it | That list and its item |
+| **The same tab** | The list, at its top | The list goes to its top. The item stays |
+| **A link** (in a chat or on a page) | The thing's page in its workspace, over its own list. An orchestrator's opens that chat | Its own list, with the page beside it. An orchestrator's opens that chat |
+| **A notification** | As a link. One about several things opens their list. One about the account or the runner opens its page in Home | The same, with the list beside it |
+| **The strip's tap** | The chat, over the work | The same, over both columns |
+| **Its swipe sideways** | The next workspace's work, as you left it. After the last comes the first | The same |
+| **Its long press** | The workspaces, in a menu. One chosen shows its work, as a swipe does | The same |
+| **Ask** | On a ticket: the chat over the work, with the message starting with that ticket. Elsewhere: the strip's tap | The same |
+| **Swipe down, or Work** (in the chat over the work) | The work, exactly as it was | The same |
+| **Back** | A menu or the chat over the work closes. Else item, list, chat, Workspaces. There, no button | The same, but a list and its item are one step, and there is no button once Workspaces is beside the chat |
+| **An answer** | The next question's page. After the last, the list. On a ticket opened from elsewhere, nothing moves | The next beside the list. After the last, "Nothing opened". The same elsewhere |
+| **Fold** | Already folded | What you were on: the item if you opened it, else the list; the chat, not Workspaces beside it |
+| **Open** | The other column joins what shows | Already open |
+| **Turn** | As Open, if there is now room | As Fold, if there is no longer room |
+| **A workspace that is gone** | Workspaces, if it was on show or a link names it | The same, with "Nothing opened" beside it |
+| **A thing that is gone** | Its page stays and says so, until you leave it. Behind another list, it closes | The same |
+| **Sign out** | Workspaces, empty, offering to sign in. Nothing of the account is kept | The same, with "Nothing opened" beside it |
+
+## Names
+
+Every repository's first workspace is called Main, so that one goes by its
+**repository's name**. Any other goes by its own. Only where two would read the same
+does a second line tell them apart: by repository, else by runner, else (two clones
+on one runner) by ticket prefix. So Main of `farcooler` on two runners is "farcooler"
+twice, with "mini" under one and "studio" under the other.
+
+## Choices
+
+Where the model left a case open, the simplest rule was taken.
+
+- **Back goes up, not back in time.** A ticket opened from a landing goes back to the
+  Board. The landing is still open under its tab.
+- **A workspace opens as you left it,** even if that is its work. Each launch starts
+  every workspace at its chat, with its work kept behind it.
+- **The first question, shown unasked, isn't opened by you.** Folded, you see the
+  list. It counts as opened once you tap it or type in it.
+- **The orchestrator's own question** counts in Workspaces and is no row of Needs you.
+- **A question of the runner's,** such as a sign-in, is in Needs you of each of its
+  workspaces. One answer clears them all.
+- **A question answered on another device** doesn't bring up the next, which would
+  come under your finger.
+- **A notification about several workspaces** opens Workspaces, since no list has them all.
+- **The runner, the account and this device** are the same pages in every Home.
+- **Only the chat has a full screen.** A ticket's changes and terminal have their column.
+
+## The web
+
+The web keeps its own frame for now. It has the same things and pages. It differs in this:
+
+- Browser Back goes back in time, by address.
+- A picker changes the workspace. There is no Workspaces, strip, swipe or menu.
+- The orchestrator is docked beside the page in a wide window, and is the Home tab in a narrow one.
+- Needs you is one list for every workspace and runner.
+- Plan is a screen of its own, and agents are in the sidebar. The app has both in Home.
+
+The code is `services/glacier-core/src/select/navigation.ts` and `workspace-names.ts`.
+`services/native/test/navigation.test.mjs` has a test for each row above. No screen
+uses it yet: [the report](../reports/ov-2242/README.md) lists where the app differs.

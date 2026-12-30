@@ -9,6 +9,9 @@ The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
     npm run updates:publish  export the JavaScript, unsigned, to the local update server
     npm run release:check -- <apk>  may this APK be given to anyone?
 
+The app is moving to the navigation in [`docs/app-navigation.md`](../../docs/app-navigation.md)
+(ov-2242). What follows is how it is until then.
+
 ## The frame (ov-2025)
 
 `src/shared/Frame.tsx` is the one frame of the app and the web client: the
