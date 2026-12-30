@@ -56,6 +56,11 @@ export interface Draft {
   /// The last send was refused, and the word it was refused with.
   readonly notSent: boolean
   readonly why?: string
+  /// The one question before a message goes in place of the draft in the agent's box (ov-2235): to send those `words`
+  /// first, or put them aside. Null words can't be shown. Absent while the words are being read, or nothing is asked.
+  readonly over?: { readonly how: 'first' | 'aside'; readonly words: string | null } | null
+  /// Those words are being read.
+  readonly looking?: 'first' | 'aside' | null
   /// The files waiting to go with the message (ov-1895). Held in memory
   /// alone: a reload keeps the words, not these.
   readonly files?: readonly Attachment[]

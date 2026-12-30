@@ -17,6 +17,16 @@ pub enum Drafted {
     Held(pb::DraftHold),
 }
 
+/// How `Session::compose_as` sends a message.
+#[derive(Debug, Default)]
+pub struct Sending<'a> {
+    /// Its key, which the runner types once however often it is asked
+    /// (ov-2239).
+    pub key: Option<&'a str>,
+    /// The draft it goes in place of (ov-2235).
+    pub over: Option<pb::OverDraft>,
+}
+
 impl Session {
     /// Ask the runner to paste `text` into a terminal orchestrator's box,
     /// pressing no Enter. The daemon refuses, typing nothing, unless the pane
@@ -30,7 +40,7 @@ impl Session {
             terminal_id: bytes::Bytes::copy_from_slice(terminal.as_bytes()),
             blocks: vec![pb::AgentPromptBlock { content: Some(Content::Text(text.to_string())) }],
             hold_behind_dialog: hold,
-            pastes: None,
+            pastes: None, over_draft: None,
         });
         // Named, so a runner that lost the capability refuses rather than
         // dropping the flag and refusing for the dialog with no word why.
@@ -128,8 +138,26 @@ impl Session {
         pasted: Option<&[String]>,
         key: Option<&str>,
     ) -> Result<bool, SessionError> {
-        use farcooler_protocol::capability::{AGENT_COMPOSE, COMPOSE, COMPOSE_FILES, COMPOSE_ONCE, COMPOSE_UPLOAD};
+        self.compose_as(terminal, text, images, files, pasted, Sending { key, over: None }).await
+    }
+
+    /// `compose_marked`, sent as `how` says: under its key, or in place of the
+    /// draft a person left in the box (ov-2235), as `their_draft` read it.
+    pub async fn compose_as(
+        &self,
+        terminal: Uuid,
+        text: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[(String, Vec<u8>)],
+        pasted: Option<&[String]>,
+        how: Sending<'_>,
+    ) -> Result<bool, SessionError> {
+        use farcooler_protocol::capability::{AGENT_COMPOSE, COMPOSE, COMPOSE_FILES, COMPOSE_ONCE, COMPOSE_OVER_DRAFT, COMPOSE_UPLOAD};
+        let Sending { key, over } = how;
         require(self.capabilities(), AGENT_COMPOSE, "terminal.compose")?;
+        if over.is_some() {
+            require(self.capabilities(), COMPOSE_OVER_DRAFT, "terminal.compose")?;
+        }
         if !images.is_empty() || text.trim_end().contains(['\n', '\r']) {
             require(self.capabilities(), COMPOSE, "terminal.compose")?;
         }
@@ -159,12 +187,16 @@ impl Session {
             blocks,
             hold_behind_dialog: false,
             pastes: pasted.map(|text| pb::ComposerPastes { text: text.to_vec() }),
+            over_draft: over.clone(),
         });
         // Named, so a runner that lost `compose_upload` refuses rather than
         // dropping the images it can't read.
         let mut required = if upload || !files.is_empty() { vec![COMPOSE_UPLOAD.to_string()] } else { Vec::new() };
         if !files.is_empty() {
             required.push(COMPOSE_FILES.to_string());
+        }
+        if over.is_some() {
+            required.push(COMPOSE_OVER_DRAFT.to_string());
         }
         // Targeted, so it keeps its order against this terminal's other
         // input and runs beside every other pane's calls.

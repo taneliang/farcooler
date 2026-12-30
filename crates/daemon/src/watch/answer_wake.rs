@@ -634,9 +634,10 @@ impl Watcher {
     /// A TUI pane: checks 3 to 5 (`proven_tui`), then claim, paste, read
     /// back, Enter.
     async fn type_into(&self, wake: &PendingWake, task: &Task, to: &Terminal, text: &str) -> Pass {
-        let proven = match self.proven_tui(to).await {
+        let proven = match self.proven_past_leftover(to).await {
             Ok(proven) => proven,
-            Err(held) => return Pass::Waiting(held),
+            Err(leftover::Refused::Held(held)) => return Pass::Waiting(held),
+            Err(leftover::Refused::Own) => return Pass::Waiting(Held::Busy),
         };
         let witness = match proven.turn {
             Turn::Between => None,
@@ -677,6 +678,8 @@ impl Watcher {
         let runtime = Runtime { marks: None, ..self.service.runtime() };
         let started = now_millis();
         let ring = self.ring_end(to.id);
+        // Before the paste, so a leftover is always known for the runner's.
+        self.keep_paste(to, &proven, started, 0, &[text.to_string()], Some(wake));
         if self.fail_sends_for_tests() || runtime.paste_text(to.id, preset, text).await.is_err() {
             return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind)));
         }
@@ -762,6 +765,7 @@ impl Watcher {
         {
             return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind)));
         }
+        self.paste_over(to.id);
         self.settle(wake, Some(task), told(wake.kind, to, proven.turn))
     }
 
@@ -1359,8 +1363,10 @@ mod deliver;
 pub(crate) mod draft_hold;
 mod finish;
 mod followup;
+pub(crate) mod leftover;
 pub(crate) mod interrupt;
 pub(crate) mod messages;
+pub(crate) mod over;
 pub(crate) mod mid_turn;
 pub(crate) mod queued;
 pub(crate) mod registry_turn;

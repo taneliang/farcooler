@@ -12,7 +12,7 @@ import type { Compose } from '@farcooler/glacier-core/select/compose'
 import type { Draft } from '@farcooler/glacier-core/store/store'
 import { useGlacier } from '@farcooler/glacier-core/select/hooks'
 import { isPaste, Pasted, type Selection } from '@farcooler/glacier-core/select/pasted'
-import { draftOf } from '@farcooler/glacier-core/select/thread'
+import { draftOf, overAsks } from '@farcooler/glacier-core/select/thread'
 import { useBlobUrl } from './Files'
 
 export function Composer(props: {
@@ -125,12 +125,27 @@ function Attach({ label, onFiles }: { label: string; onFiles(files: FileList | n
   </>
 }
 
-/// Why the last send didn't go, with Retry while its words are still in the box (ov-1908).
-export function NotSent({ compose, said, retry }: { compose: Compose; said: string; retry: string }): ReactNode {
+/// Why the last send didn't go, with Retry while its words are still in the box (ov-1908). A draft left in the agent's
+/// own box gives two ways past it instead, and asks once, showing it (ov-2235).
+export function NotSent({ compose, said, words }: { compose: Compose; said: string; words: Pick<ThreadWords, 'retry' | 'over'> }): ReactNode {
+  const { draft, over, submit } = compose
+  if (over && draft.over) {
+    const { ask, yes } = overAsks(draft.over, words.over)
+    return (
+      <div className="g-not-sent" data-over role="alertdialog" aria-label={ask}>
+        <span>{ask}</span>
+        {draft.over.words !== null && <blockquote aria-label={words.over.held} tabIndex={0}>{draft.over.words}</blockquote>}
+        <Button variant="primary" loading={draft.sending} onClick={over.go}>{yes}</Button>
+        <Button variant="ghost" disabled={draft.sending} onClick={over.cancel}>{words.over.cancel}</Button>
+      </div>
+    )
+  }
   return (
     <div className="g-not-sent" role="alert">
       <span>{said}</span>
-      {compose.draft.notSent && <Button icon="rotate-ccw" loading={compose.draft.sending} onClick={compose.submit}>{retry}</Button>}
+      {over ? (['first', 'aside'] as const).map(how => (
+        <Button key={how} loading={draft.looking === how} disabled={!!draft.looking || draft.sending} onClick={() => over.pick(how)}>{words.over[how]}</Button>
+      )) : draft.notSent && <Button icon="rotate-ccw" loading={draft.sending} onClick={submit}>{words.retry}</Button>}
     </div>
   )
 }

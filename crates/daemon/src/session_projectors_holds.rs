@@ -50,11 +50,13 @@ struct PaneHolds {
     /// can arrive after a quick answer ended it, and is then not kept.
     gone: Option<String>,
     messages: Vec<Message>,
+    /// A person's words put aside from the box (ov-2235): id, what's said, when.
+    aside: Vec<(String, String, i64)>,
 }
 
 impl PaneHolds {
     fn is_empty(&self) -> bool {
-        self.ask.is_none() && self.gone.is_none() && self.messages.is_empty()
+        self.ask.is_none() && self.gone.is_none() && self.messages.is_empty() && self.aside.is_empty()
     }
 }
 
@@ -139,6 +141,16 @@ impl Holds {
         });
     }
 
+    pub(crate) fn put_aside(&self, terminal: Uuid, id: &str, said: &str, at: i64) {
+        self.with(terminal, |p| {
+            if !p.aside.iter().any(|(known, ..)| known == id) {
+                p.aside.push((id.to_string(), said.to_string(), at));
+            }
+            let over = p.aside.len().saturating_sub(MOST_MESSAGES);
+            p.aside.drain(..over);
+        });
+    }
+
     pub(crate) fn forget(&self, terminal: Uuid) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&terminal);
     }
@@ -147,18 +159,21 @@ impl Holds {
     /// its build held (`building`): the held ask, unless one of those was
     /// that same request, then every held message and why one wasn't sent.
     pub(crate) fn replay(&self, terminal: Uuid, session: &mut SessionProjector, building: &[Held]) {
-        let (ask, messages) = {
+        let (ask, messages, aside) = {
             let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
             let Some(p) = all.get_mut(&terminal) else { return };
             let since = super::now_ms() - DROPPED_KEPT_MS;
             p.messages.retain(|m| m.dropped.as_ref().is_none_or(|(_, at)| *at >= since));
-            (p.ask.as_ref().map(|(id, h)| (id.clone(), h.clone())), p.messages.clone())
+            (p.ask.as_ref().map(|(id, h)| (id.clone(), h.clone())), p.messages.clone(), p.aside.clone())
         };
         if let Some((id, ask)) = ask {
             let seen = building.iter().any(|h| h.payload.get(HELD_ASK).and_then(Value::as_str) == Some(id.as_str()));
             if !seen {
                 super::apply(session, ask.codex, &ask.event, &ask.payload, ask.at);
             }
+        }
+        for (id, said, at) in &aside {
+            session.projection_mut().runner_put_aside(id, said, *at);
         }
         replay_messages(session.projection_mut(), &messages);
     }

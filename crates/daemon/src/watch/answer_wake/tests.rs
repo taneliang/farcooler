@@ -1413,3 +1413,5 @@ mod seat_tests;
 mod queued_tests;
 #[path = "compose_live_tests.rs"]
 mod compose_live_tests;
+#[path = "refusal_tests.rs"]
+mod refusal_tests;

@@ -3,13 +3,17 @@
 /// the thread's own row takes its place. One that failed stays, and a tap sends it again; one that may have arrived asks
 /// first, so nothing is sent twice unasked. Edit takes a failed one back into the box, and one that may have arrived has
 /// Remove too, as nothing but the person can tell that it did (glacier-core's sync/arrivals.ts).
+///
+/// One that a draft in the agent's own box kept out (ov-2235) has the ways past it: send that first, or put it aside. Each
+/// asks once, in a sheet with that draft's words, as they can be longer than an alert holds.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 
-import type { Posting } from '@farcooler/glacier-core/select/compose'
+import { waysPast, type Asked, type Posting, type Way } from '@farcooler/glacier-core/select/compose'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { failedAmong, outgoingOf, waitsIn } from '@farcooler/glacier-core/select/outgoing'
+import { overAsks, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { WAITING } from '../account/words'
 import { ASK_AGAIN, ASK_REMOVE, DELIVERED, EDIT, REMOVE, saysOutgoing, SENDING } from '../drafts/words'
 import { Icon } from '../icons/Icon'
@@ -17,20 +21,25 @@ import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import { MAYBE_SENT } from '../shared/words'
 import { Ask } from './ask'
+import { Form } from './form'
 import type { KeptListHandle } from './kept-list'
+import { KitButton } from './kit-button'
+import { Sheet } from './sheet'
 
-type Again = Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove'>
+type Again = Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove' | 'past'>
 
-export function OutgoingBubble({ id, posting, refused, bubble, said }: {
+export function OutgoingBubble({ id, posting, refused, over, bubble, said }: {
   id: string; posting: Again
   /// The core's sentence for each word a message is refused with.
   refused?: Readonly<Record<string, string>>
+  over?: ThreadWords['over']
   /// The look of a person's words in this thread.
   bubble: StyleProp<ViewStyle>; said: StyleProp<TextStyle>
 }): ReactNode {
   const s = stylesFor(useTheme())
-  const { draftKey, again, takeBack, remove } = posting
-  const [asks, setAsks] = useState<'again' | 'remove' | null>(null)
+  const { draftKey, again, takeBack, remove, past } = posting
+  const [asks, setAsks] = useState<'again' | 'remove' | Asked | null>(null)
+  const [looking, setLooking] = useState<Way | null>(null)
   const message = useSelector(useMemo(() => outgoingOf(draftKey, id), [draftKey, id]))
   // They go one at a time, so while one waits for the connection so do those behind it (ov-2239).
   const waits = useSelector(useMemo(() => waitsIn(draftKey), [draftKey]))
@@ -45,24 +54,45 @@ export function OutgoingBubble({ id, posting, refused, bubble, said }: {
   )
   if (state !== 'failed') return <View style={s.row} testID="outgoing">{drawn}<State said={state === 'sent' ? DELIVERED : waits ? WAITING : SENDING} /></View>
   const says = saysOutgoing(message, refused)
+  const ways = past && over && !dropped.length ? waysPast(message.why) : []
+  // The ways past need their reason, also on one that may have arrived the first time.
+  const why = ways.length ? refused?.[message.why!] ?? says.why : says.why
   // Its files went with the app, so it goes back to the box, which says which to attach again.
   // What became of it is its last line, with Edit: over a keyboard a conversation can be two lines tall, and rests at its foot.
   const retry = dropped.length ? () => takeBack(id) : again && (() => { if (message.unsure) setAsks('again'); else again(id) })
+  const pick = async (how: Way): Promise<void> => {
+    setLooking(how)
+    const found = await past!.look(id, how).finally(() => setLooking(null))
+    if (found === 'clear') retry?.()
+    else if (found) setAsks(found)
+  }
+  const asked = asks && typeof asks === 'object' && over ? overAsks(asks, over) : null
   return (
     <View style={s.row} testID="outgoing">
-      <Pressable onPress={retry ?? undefined} disabled={!retry} accessibilityRole="button" accessibilityLabel={[text, ...names, says.state, says.why].filter(Boolean).join('. ')} accessibilityHint={says.hint}
+      <Pressable onPress={retry ?? undefined} disabled={!retry} accessibilityRole="button" accessibilityLabel={[text, ...names, says.state, why].filter(Boolean).join('. ')} accessibilityHint={says.hint}
         style={({ pressed }) => [s.failed, pressed && s.pressed]} testID="outgoing-again">
         <View style={s.beside}>
           <View style={s.held}>{drawn}</View>
           <Icon of="circle-alert" like={s.mark} />
         </View>
-        {says.why && <Text style={s.why}>{says.why}</Text>}
+        {why && <Text style={s.why}>{why}</Text>}
       </Pressable>
+      {!!ways.length && (
+        <View style={s.ways}>
+          {ways.map(how => <KitButton key={how} variant="secondary" label={over![how]} busy={looking === how} disabled={!!looking} onPress={() => void pick(how)} />)}
+        </View>
+      )}
       <View style={s.foot}>
         {!dropped.length && <Pressable onPress={() => takeBack(id)} accessibilityRole="button" hitSlop={8} style={({ pressed }) => [s.edit, pressed && s.pressed]}><Text style={s.editText}>{EDIT}</Text></Pressable>}
         {message.unsure && <Pressable onPress={() => setAsks('remove')} accessibilityRole="button" hitSlop={8} style={({ pressed }) => [s.edit, pressed && s.pressed]}><Text style={s.editText}>{REMOVE}</Text></Pressable>}
         <Text style={s.failedText} accessibilityRole="alert" onPress={retry ?? undefined}>{says.state}. <Text style={s.hint}>{says.hint}</Text></Text>
       </View>
+      {asked && typeof asks === 'object' && (
+        <Sheet open onClose={() => setAsks(null)}>
+          <Form id="outgoing-over" title={asked.ask} about={asks!.words ?? undefined} text={message.unsure ? MAYBE_SENT : undefined} primary={asked.yes} dismiss={over!.cancel}
+            onClose={() => setAsks(null)} onSubmit={() => { setAsks(null); past?.go(id, asks!) }} />
+        </Sheet>
+      )}
       {asks === 'again' && <Ask id="outgoing-ask" title={ASK_AGAIN.title} text={MAYBE_SENT} primary={ASK_AGAIN.yes} dismiss={ASK_AGAIN.no} onClose={() => setAsks(null)} onSubmit={() => { setAsks(null); again?.(id) }} />}
       {asks === 'remove' && <Ask id="outgoing-remove" title={ASK_REMOVE.title} text={ASK_REMOVE.text} primary={ASK_REMOVE.yes} dismiss={ASK_REMOVE.no} destructive onClose={() => setAsks(null)} onSubmit={() => { setAsks(null); remove(id) }} />}
     </View>
@@ -108,6 +138,7 @@ const make = (t: Theme) => StyleSheet.create({
   state: { ...t.type.small, color: t.textMuted, alignSelf: 'flex-end' },
   /// A whole touch tall, with some of it over what is above and below.
   foot: { alignSelf: 'stretch', minHeight: t.touch, marginVertical: -space['2'], flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: space['3'] },
+  ways: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space['2'] },
   failedText: { ...t.type.small, color: t.dangerText, textAlign: 'right', flexShrink: 1 },
   hint: { color: t.textMuted },
   why: { ...t.type.small, color: t.textMuted, textAlign: 'right' },

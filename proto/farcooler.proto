@@ -902,6 +902,23 @@ message AgentPrompt {
   // arrives as typed. Unset, the text goes in as one paste, which claude
   // marks as pasted when it's long. An older runner ignores it.
   ComposerPastes pastes = 4;
+  // `terminal.compose` only (ov-2235): the box holds a draft a person typed,
+  // and this message goes in its place. Sent with `compose_over_draft` in
+  // `required_capabilities`: an older runner would drop it and refuse the
+  // message as `draft`.
+  OverDraft over_draft = 5;
+}
+
+// What becomes of the draft a message goes in place of (ov-2235). The box is
+// emptied only while it holds exactly `expected`, as `terminal.bring_draft`
+// with `theirs` read it, else the message is refused as `changed` and nothing
+// is typed. Words that aren't the message's own are kept on the runner and
+// shown in the agent's conversation.
+message OverDraft {
+  string expected = 1;
+  // Of a draft that can't be read whole (`pasted`, `too_tall`, `cursor`):
+  // claude puts it aside itself (ctrl+s) and brings it back after the message.
+  bool stash = 2;
 }
 
 // What a composer's person pasted: each text as it still stands in the
@@ -1984,6 +2001,19 @@ message Terminal {
   // when the runner would take it, and from a runner before it. Scope is not
   // in it: a caller below `control` restarts nothing.
   optional string restart_refusal = 51;
+
+  // Set once this agent's message box has held something for over ten minutes
+  // and a message was refused or held back for it (ov-2235), until the box
+  // empties. Absent from a runner before it.
+  optional BoxHeld box_held = 52;
+}
+
+// A message box that keeps messages out (ov-2235). Unix milliseconds.
+message BoxHeld {
+  // Since when it has held something, as far as the runner saw.
+  int64 since_ms = 1;
+  // When it last kept a message out.
+  int64 refused_ms = 2;
 }
 
 // The person a pane's Claude login belongs to. Names them rather than
@@ -6237,6 +6267,10 @@ message BringDraft {
   bytes terminal_id = 1;
   // The text the read answered, to clear; empty to read.
   string expected = 2;
+  // A read alone (ov-2235): only what a person typed, without text the runner
+  // itself left in the box. Sent with `compose_over_draft` in
+  // `required_capabilities`.
+  bool theirs = 3;
 }
 
 // What `terminal.bring_draft` found: the box's text, its line breaks as

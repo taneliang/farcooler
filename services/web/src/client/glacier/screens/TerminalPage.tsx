@@ -19,8 +19,8 @@ import { Button, Dialog, EmptyState, Field, IconButton, Menu, Skeleton, Tabs, ty
 import { type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
-import { rowsView, sameThread } from '@farcooler/glacier-core/select/thread'
-import { Composer } from './Composer'
+import { refusedOf, rowsView, sameThread } from '@farcooler/glacier-core/select/thread'
+import { Composer, NotSent } from './Composer'
 import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { Thread } from './Thread'
 
@@ -161,7 +161,8 @@ function TerminalActivity(props: TerminalPageProps & { onWorking(working: { stop
   const view = useMemo(() => rowsView(term.id), [term.id])
   const { working, doing, empty } = useSelector(view, sameThread)
   const live = useSelector(state => state.topics[`thread:${term.id}`]?.status === 'live')
-  const compose = useCompose(`terminal:${term.id}`, (text, pasted, files, unheard, waiting) => actions.say(term.id, text, pasted, files, unheard, waiting))
+  const compose = useCompose(`terminal:${term.id}`, (text, pasted, files, unheard, waiting, over) => actions.say(term.id, text, pasted, files, unheard, waiting, over), term.id)
+  const said = refusedOf(compose.draft, thread?.refused ?? {}, words.notSent)
   const [failed, setFailed] = useState('')
   const sending = !!compose.draft.text.trim() || !!compose.draft.files?.length
   const { onPrimary } = props
@@ -186,8 +187,7 @@ function TerminalActivity(props: TerminalPageProps & { onWorking(working: { stop
       </div>
       {doing && <p className="g-doing" role="status">{doing}…</p>}
       <Composer compose={compose} className="g-ticket-composer" sendLabel={words.send} label={words.terminalPage.message} files={thread} />
-      {(compose.draft.notSent || compose.draft.notAttached) && <p className="g-not-sent" role="alert">
-        {thread?.refused[(compose.draft.notSent ? compose.draft.why : compose.draft.notAttached) ?? ''] ?? words.notSent}</p>}
+      {said && (thread ? <NotSent compose={compose} said={said} words={thread} /> : <p className="g-not-sent" role="alert">{said}</p>)}
       {failed && <p className="g-not-sent" role="alert">{failed}</p>}
     </div>
   )

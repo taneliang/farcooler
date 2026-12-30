@@ -6,11 +6,16 @@ use uuid::Uuid;
 
 /// A fleet row with the draft held on its terminal behind a dialog (ov-385),
 /// as `draftHold`, so the phone that sent it can say whether it went in.
-/// Absent when there's none. Set here, not in the row's `json!`, which is at
+/// Absent when there's none. So is `boxHeld`, for a message box that has
+/// kept messages out for over ten minutes (ov-2235). Set here, not in the row's `json!`, which is at
 /// the macro's recursion limit.
 pub(super) fn with_draft_hold(t: &Terminal, mut row: serde_json::Value) -> serde_json::Value {
-    if let (Some(hold), Some(row)) = (&t.draft_hold, row.as_object_mut()) {
-        row.insert("draftHold".into(), super::draft_prompt::draft_hold_json(hold));
+    let Some(fields) = row.as_object_mut() else { return row };
+    if let Some(hold) = &t.draft_hold {
+        fields.insert("draftHold".into(), super::draft_prompt::draft_hold_json(hold));
+    }
+    if let Some(held) = &t.box_held {
+        fields.insert("boxHeld".into(), serde_json::json!({ "sinceMs": held.since_ms, "refusedMs": held.refused_ms }));
     }
     row
 }

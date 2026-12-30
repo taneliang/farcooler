@@ -21,12 +21,13 @@
 /// the runner, and `linkRevoke` and `linkRemove` end a key and a device
 /// (ov-2206, runner/devices.ts). `linkPiece` and `linkSend`
 /// are a message with files (ov-2112, runner/uploads.ts), `linkFile` and
-/// `linkFilePiece` a thread's file (ov-2205, runner/downloads.ts). `page*` are what a
+/// `linkFilePiece` a thread's file (ov-2205, runner/downloads.ts), `linkBoxDraft`
+/// the words left in an agent's own box (ov-2235). `page*` are what a
 /// ticket's embedded pages ask the runner (ov-2072, runner/pages.ts).
 /// `linkCrash` sends one of the phone's own crash reports (ov-2103, faults/send.ts).
 export const CORE_CALLS = [
   'glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'glacierLandings', 'glacierLandingsWords', 'glacierPlan', 'glacierPlanWords', 'glacierTicketWords', 'terminalRules', 'sessionKeyNames',
-  'linkDial', 'linkSpaces', 'linkRead', 'linkMoves', 'linkFollow', 'linkOlder', 'linkWrite', 'linkPiece', 'linkSend', 'linkFile', 'linkFilePiece', 'linkRepairs', 'linkRepair', 'linkClose', 'linkLook', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll', 'linkKeep', 'linkForget', 'linkDevices', 'linkRevoke', 'linkRemove', 'linkCrash',
+  'linkDial', 'linkSpaces', 'linkRead', 'linkMoves', 'linkFollow', 'linkOlder', 'linkWrite', 'linkPiece', 'linkSend', 'linkFile', 'linkFilePiece', 'linkBoxDraft', 'linkRepairs', 'linkRepair', 'linkClose', 'linkLook', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll', 'linkKeep', 'linkForget', 'linkDevices', 'linkRevoke', 'linkRemove', 'linkCrash',
   'pageTerminals', 'pageAttach', 'pageWrite', 'pageResize', 'pageDetach', 'pageWriter', 'pageLeave', 'pageReview', 'pageApprove',
 ] as const
 export type CoreCall = (typeof CORE_CALLS)[number]
@@ -37,7 +38,7 @@ export type CoreCall = (typeof CORE_CALLS)[number]
 /// (glacier-link.ts's FOLLOW_WAIT_MS, 20 s). A message with files uploads up to
 /// 100 MB first, on a phone's network; a lost connection still refuses it at once.
 /// A file of up to 32 MB comes back the same way.
-const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, linkSpaces: 30_000, tunnelOpen: 60_000, linkLogin: 150_000, linkEnroll: 30_000, linkKeep: 30_000, linkForget: 30_000, linkDevices: 30_000, linkRevoke: 30_000, linkRemove: 150_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000, linkSend: 600_000, linkFile: 300_000, linkRepairs: 30_000, linkRepair: 30_000, linkCrash: 30_000, pageReview: 60_000, pageApprove: 60_000 }
+const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, linkSpaces: 30_000, tunnelOpen: 60_000, linkLogin: 150_000, linkEnroll: 30_000, linkKeep: 30_000, linkForget: 30_000, linkDevices: 30_000, linkRevoke: 30_000, linkRemove: 150_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000, linkSend: 600_000, linkFile: 300_000, linkBoxDraft: 30_000, linkRepairs: 30_000, linkRepair: 30_000, linkCrash: 30_000, pageReview: 60_000, pageApprove: 60_000 }
 
 /// What the hidden component answers: the function's JSON text, or why it
 /// couldn't, and how long the wasm took in the WebView (ms).

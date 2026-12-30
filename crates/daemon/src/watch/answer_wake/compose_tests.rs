@@ -410,6 +410,7 @@ async fn a_resend_after_a_paste_left_in_the_box_types_nothing() {
             blocks: vec![pb::AgentPromptBlock { content: Some(pb::agent_prompt_block::Content::Text("one".into())) }],
             hold_behind_dialog: false,
             pastes: None,
+            over_draft: None,
         })),
         ..Default::default()
     };

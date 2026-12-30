@@ -82,6 +82,7 @@ export interface PushLink {
   /// `Transport.file` and `Transport.limits`, on this connection.
   file?(terminal: string, file: RowFile): Promise<Uint8Array>
   limits?(): Limits | null
+  boxDraft?(terminal: string): Promise<string>
   /// `Transport.repairs` and `Transport.repair`. After a repair the runner took, the topic is read again.
   repairs?(at: LandingAt, failed: boolean): Promise<Repair[]>
   repair?(at: LandingAt, repair: Repair | null, reason?: string): Promise<Outcome>
@@ -284,6 +285,10 @@ export class PushTransport implements Transport {
 
   limits(): Limits | null {
     return this.link?.limits?.() ?? null
+  }
+
+  boxDraft(terminal: string): Promise<string> {
+    return this.link?.boxDraft?.(terminal) ?? Promise.reject(new Error('closed'))
   }
 
   repairs(at: LandingAt, failed: boolean): Promise<Repair[]> {

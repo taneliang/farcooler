@@ -39,6 +39,7 @@ pub mod codex;
 pub mod cursor;
 pub mod draft;
 pub mod drawn;
+pub mod own;
 mod suggestion;
 pub mod typed;
 #[cfg(test)]
@@ -312,6 +313,10 @@ pub(crate) fn is_scrolled_rule_text(row: &str) -> bool {
 
 /// Whether `screen`'s box is one claude says has scrolled
 /// (`is_scrolled_rule_text`).
+pub fn claude_is_scrolled(screen: &str) -> bool {
+    claude_scrolled(screen)
+}
+
 pub(crate) fn claude_scrolled(screen: &str) -> bool {
     let lines: Vec<Vec<(char, bool)>> = screen.lines().map(cells).collect();
     claude_box_at(&lines).is_some_and(|(start, _)| start > 0 && is_scrolled_rule_text(&text(&lines[start - 1])))

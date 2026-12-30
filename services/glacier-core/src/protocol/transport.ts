@@ -31,6 +31,8 @@ export interface Transport {
   relinked?(than: object | null): Promise<void>
   /// What the runner takes beside a message, or null when it can't say.
   limits?(): Limits | null
+  /// The words a person left unsent in `terminal`'s own box, empty for none (ov-2235). Only where `limits().over`.
+  boxDraft?(terminal: string): Promise<string>
   /// What a landing's ⋯ menu offers now, asked when it opens (ov-1759).
   repairs?(at: LandingAt, failed: boolean): Promise<Repair[]>
   /// Send one of them, with the person's reason where it asks for one, or (null) run its failed tickets again.
@@ -59,6 +61,8 @@ export interface Limits {
   readonly files: boolean
   /// Whether a message sent twice under one `key` is typed once (ov-2239).
   readonly once?: boolean
+  /// It sends a message in place of a draft left in the agent's box (ov-2235).
+  readonly over?: boolean
   /// The most bytes in one, and in all of a message's images or of its files.
   readonly each: number
   readonly total: number
@@ -78,6 +82,9 @@ export interface Attachment {
 /// What a file is attached from: a browser's `File`, or what the app's picker gave.
 export type Attachable = Pick<File, 'name' | 'type' | 'size' | 'arrayBuffer'>
 
+/// What a message goes in place of (ov-2235).
+export interface Over { readonly expected: string | null }
+
 export type Write =
   /// Answer a Needs you item on the runner it came from (`runner`, "" for
   /// the one in front): one of its answers, or a reply (a `decide` press
@@ -87,8 +94,9 @@ export type Write =
   | { action: 'move'; ticket: string; status: string }
   /// A message to an agent, as the person typed it (ov-1739): `pasted` is
   /// what of `text` they pasted, which the runner puts in as a paste.
-  /// `files` is what they attached, when they did.
-  | { action: 'say'; terminal: string; text: string; pasted: readonly string[]; files?: readonly Attachment[]; key?: string }
+  /// `files` is what they attached, when they did. With `over`, it goes in place of the draft in the agent's box:
+  /// those words as `boxDraft` read them, or null for one that can't be read, which claude puts aside itself.
+  | { action: 'say'; terminal: string; text: string; pasted: readonly string[]; files?: readonly Attachment[]; over?: Over; key?: string }
   /// Add a note to a ticket, on the runner it is on ("" for the one in front).
   | { action: 'note'; ticket: string; runner: string; text: string }
   /// An open ticket was read, up to `through` by the runner's clock.

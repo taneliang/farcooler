@@ -20,7 +20,7 @@ pub(crate) async fn run(runner: Option<&str>, terminal: &str, text: String) -> R
                 terminal_id: id_bytes(id),
                 blocks: vec![pb::AgentPromptBlock { content: Some(Content::Text(text)) }],
                 hold_behind_dialog: false,
-                pastes: None,
+                pastes: None, over_draft: None,
             }),
         ))
         .await
@@ -105,11 +105,7 @@ mod tests {
     /// or in compose's, which a tell now is.
     #[test]
     fn every_refusal_has_a_line() {
-        for what in [
-            "busy", "prompt", "draft", "typing", "not_an_agent", "process_unreadable", "unfamiliar", "unproven", "too_long", "command",
-            "not_running", "paste_left", "left_at_shell", "dialog", "unconfirmed", "handoff", "unconfirmable",
-            "backslash", "unsupported", "in_pane", "typing_off", "no_task", "flood",
-        ] {
+        for what in farcooler_core::refusals::MESSAGE.iter().copied() {
             let said = said_about(what).or_else(|| super::super::compose::said_about(what)).unwrap_or_else(|| panic!("no line for {what}"));
             assert!(!said.ends_with('.') && said.chars().next().is_some_and(char::is_lowercase), "{said}");
         }

@@ -85,11 +85,11 @@ use crate::watch::{Watcher, now_millis};
 pub(crate) const TYPED_WITHIN_MS: i64 = super::interrupt::TYPED_WITHIN_MS;
 
 /// The longest the box takes to show a key.
-const KEY_SETTLES: Duration = Duration::from_millis(1_500);
+pub(super) const KEY_SETTLES: Duration = Duration::from_millis(1_500);
 
 /// ctrl+u and ctrl+y.
-const CLEAR_ROW: &str = "15";
-const PUT_BACK: &str = "19";
+pub(super) const CLEAR_ROW: &str = "15";
+pub(super) const PUT_BACK: &str = "19";
 
 /// A test's hook before each key, with the key's number from 0.
 #[cfg(test)]
@@ -110,6 +110,12 @@ impl Watcher {
     /// `terminal.bring_draft`'s request, answered.
     pub(crate) async fn bring_draft_wire(&self, p: &pb::BringDraft) -> Result<pb::BroughtDraft> {
         let id = crate::wire::parse_id(&p.terminal_id).ok_or(DomainError::NotFound)?;
+        if p.theirs {
+            if !p.expected.is_empty() {
+                return Err(DomainError::InvalidArgument { what: "expected" });
+            }
+            return Ok(pb::BroughtDraft { text: self.their_draft(id).await?, cleared: false });
+        }
         let expected = (!p.expected.is_empty()).then(|| p.expected.clone());
         // A key, by its route (`route`): Bring Here's clear and put-back.
         match self.deliver(id, super::route::Delivery::key(super::route::Press::BringHere { expected })).await? {
@@ -174,11 +180,21 @@ impl Watcher {
     /// The gate's checks 3 to 5: the draft in `to`'s box, `None` when it's
     /// empty.
     async fn draft_in(&self, to: &Terminal) -> Result<Option<Held>> {
+        let Some(held) = self.draft_shown(to).await? else { return Ok(None) };
+        if held.placeholder {
+            return Err(conflict("pasted"));
+        }
+        self.readable(to, &held).await?;
+        Ok(Some(held))
+    }
+
+    /// `draft_in` short of whether it can be read whole and cleared.
+    pub(super) async fn draft_shown(&self, to: &Terminal) -> Result<Option<Held>> {
         let (preset, _, _) = self.proven_agent(to).await.map_err(|held| conflict(held_word(held)))?;
         if preset != "claude" {
             return Err(conflict("unsupported"));
         }
-        let (screen, columns, rows) = self.service.screen(to.id).await?;
+        let (screen, columns, _) = self.service.screen(to.id).await?;
         match self.service.registry().classify(preset, &screen) {
             AgentActivity::Idle | AgentActivity::Working => {}
             AgentActivity::Blocked => return Err(conflict("prompt")),
@@ -189,26 +205,29 @@ impl Watcher {
         if farcooler_core::composer::printed(&screen).contains("-- INSERT --") {
             return Err(conflict("unfamiliar"));
         }
-        let held = match draft::claude(&screen, columns) {
-            Draft::Empty => return Ok(None),
-            Draft::Unrecognized => return Err(conflict("unfamiliar")),
-            Draft::Holds(held) => held,
-        };
-        if held.placeholder {
-            return Err(conflict("pasted"));
+        match draft::claude(&screen, columns) {
+            Draft::Empty => Ok(None),
+            Draft::Unrecognized if farcooler_core::composer::claude_is_scrolled(&screen) => Err(conflict("too_tall")),
+            Draft::Unrecognized => Err(conflict("unfamiliar")),
+            Draft::Holds(held) => Ok(Some(held)),
         }
+    }
+
+    /// Whether the box shows all of `held`, with claude's cursor after it.
+    pub(super) async fn readable(&self, to: &Terminal, held: &Held) -> Result<()> {
+        let (_, _, rows) = self.service.screen(to.id).await?;
         if held.rows >= draft::max_rows(rows) {
             return Err(conflict("too_tall"));
         }
         if !held.cursor_at_end {
             return Err(conflict("cursor"));
         }
-        Ok(Some(held))
+        Ok(())
     }
 
     /// Empty `to`'s box of `held`, a row at a time, each read back. See this
     /// module's docs, "The clear".
-    async fn clear(&self, to: &Terminal, held: &Held) -> Result<()> {
+    pub(super) async fn clear(&self, to: &Terminal, held: &Held) -> Result<()> {
         let started = now_millis();
         let runtime = Runtime { marks: None, ..self.service.runtime() };
         let mut shown = held.text.clone();
@@ -337,6 +356,6 @@ impl Watcher {
     }
 }
 
-fn conflict(what: &'static str) -> DomainError {
+pub(super) fn conflict(what: &'static str) -> DomainError {
     DomainError::Conflict { what }
 }

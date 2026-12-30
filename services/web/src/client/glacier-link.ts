@@ -69,6 +69,9 @@ export interface LinkedRunner extends BoardRunner, LandingsRunner {
   /// `compose` with images and files beside the words, and what it takes of them (ov-1895).
   composeImages?(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[], key?: string): Promise<boolean>
   composeLimits?(): string
+  /// `composeImages` in place of the draft in the agent's box, and that draft (ov-2235).
+  composeOver?(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files: { name: string; data: Uint8Array }[], expected?: string, key?: string): Promise<boolean>
+  boxDraft?(terminal: string): Promise<string>
   /// The bytes of a file the agent sent, and of an image on a message, by their row and place.
   agentFile?(terminal: string, row: string, index: number): Promise<Uint8Array>
   agentImage?(terminal: string, row: string, index: number): Promise<Uint8Array>
@@ -215,12 +218,13 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     startAgent: write => launch({ action: 'start_on_ticket', ticket: write.ticket, preset: write.agent }),
     start: write => launch({ action: 'start_orchestrator', workspace: write.workspace, harness: write.agent }),
     say: async write => {
-      const { files = [] } = write
-      if (files.length ? !runner.composeImages : !runner.compose) return undefined
+      const { files = [], over } = write
+      if (over ? !runner.composeOver : files.length ? !runner.composeImages : !runner.compose) return undefined
       try {
-        if (files.length) {
-          const images = files.filter(file => file.image).map(({ mime, data }) => ({ mime, data }))
-          const others = files.filter(file => !file.image).map(({ name: called, data }) => ({ name: called, data }))
+        const images = files.filter(file => file.image).map(({ mime, data }) => ({ mime, data }))
+        const others = files.filter(file => !file.image).map(({ name: called, data }) => ({ name: called, data }))
+        if (over) await runner.composeOver!(write.terminal, write.text, images, [...write.pasted], others, over.expected ?? undefined, write.key)
+        else if (files.length) {
           await runner.composeImages!(write.terminal, write.text, images, [...write.pasted], others, write.key)
         } else await runner.compose!(write.terminal, write.text, [...write.pasted], write.key)
       } catch (error) {
@@ -438,6 +442,10 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       const outcome = await (press ? landingCall<Outcome>('landing.repair', at, { press }) : landingCall<Outcome>('landing.retry', at, {}))
       landings.again(at.workspace)
       return outcome
+    },
+    async boxDraft(terminal) {
+      if (!runner.boxDraft) throw new Error('unsupported')
+      return runner.boxDraft(terminal)
     },
     limits: () => (runner.composeLimits ? JSON.parse(runner.composeLimits()) as Limits : null),
     async takeOver(terminal) {

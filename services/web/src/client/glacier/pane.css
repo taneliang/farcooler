@@ -153,6 +153,11 @@
 .g-drop { position: absolute; inset: var(--sp-2); display: grid; place-items: center; margin: 0; border: var(--stroke) dashed var(--focus); border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); pointer-events: none; }
 .g-not-sent { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); flex: none; margin: 0 var(--composer-inset) var(--composer-inset); color: var(--danger-text); font-size: var(--fs-sm); }
 
+/* The words left in the agent's box, before they are sent or put aside (ov-2235). */
+.g-not-sent[data-over] { color: var(--text); }
+.g-not-sent[data-over] > span, .g-not-sent blockquote { flex: 1 0 100%; }
+.g-not-sent blockquote { max-height: var(--max-quote-h); margin: 0; padding: var(--sp-2) var(--sp-3); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--r-md); background: var(--bg-card); }
+
 /* A phone: the composer sits above the tab bar, at a touch target's height. */
 .g-shell[data-viewport="phone"] .g-composer { --send: var(--touch-h); --composer-pad-y: var(--composer-pad-y-touch); }
 /* The orchestrator's empty place (ov-1896). */

@@ -48,6 +48,7 @@ impl Rpc {
         message.ports = self.watcher.ports(view.terminal.id).await;
         message.running_agent = self.watcher.running_agent(view.terminal.id).await;
         message.draft_hold = self.watcher.draft_hold(view.terminal.id);
+        message.box_held = self.watcher.box_held(view.terminal.id);
         // The same lines the broadcast path sends, off the same `Observed`. A
         // client that reads a list and then watches events must not see the
         // feed appear, vanish, and come back.

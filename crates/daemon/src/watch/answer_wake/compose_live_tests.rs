@@ -125,7 +125,7 @@ fn compose(pane: &Terminal, text: &str, pasted: &[&str]) -> pb::Request {
             terminal_id: crate::wire::id_bytes(pane.id),
             blocks,
             hold_behind_dialog: false,
-            pastes: Some(pb::ComposerPastes { text: pasted.iter().map(|p| p.to_string()).collect() }),
+            pastes: Some(pb::ComposerPastes { text: pasted.iter().map(|p| p.to_string()).collect() }), over_draft: None,
         })),
         ..Default::default()
     }
@@ -296,3 +296,6 @@ async fn compose_live_a_tell_reaches_a_fresh_orchestrator() {
     }
     panic!("it never reached the model: {}", b.svc.screen(pane.id).await.unwrap().0);
 }
+
+#[path = "leftover_live_tests.rs"]
+mod leftover_live_tests;

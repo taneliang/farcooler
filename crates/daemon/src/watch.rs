@@ -906,6 +906,8 @@ pub struct Watcher {
     wake_holds: std::sync::Mutex<HashMap<Uuid, answer_wake::Held>>,
     /// Each terminal's draft held behind a dialog (`draft_hold`, ov-385).
     draft_holds: std::sync::Mutex<HashMap<Uuid, answer_wake::draft_hold::DraftHold>>,
+    /// What each agent's message box holds, and keeps out (`leftover`, ov-2235).
+    boxes: std::sync::Mutex<answer_wake::leftover::Boxes>,
     /// Held across a draft's paste, a pass over the holds and a withdrawal,
     /// so none of them cross.
     draft_pump: tokio::sync::Mutex<()>,
@@ -2831,6 +2833,7 @@ impl Watcher {
             told: std::sync::Mutex::new(HashMap::new()),
             wake_holds: std::sync::Mutex::new(HashMap::new()),
             draft_holds: std::sync::Mutex::new(HashMap::new()),
+            boxes: Default::default(),
             draft_pump: tokio::sync::Mutex::new(()),
             typing: std::sync::Mutex::new(HashMap::new()),
             composed_held: Default::default(),
@@ -5040,6 +5043,7 @@ impl Watcher {
                         // below.
                         let agent =
                             registry.identify(&command, &screen).map(|rules| rules.preset.clone());
+                        self.saw_box(id, agent.as_deref(), &screen, now);
                         // What the CLIENTS are told is the process tree's
                         // word alone: a shell showing claude's banner is not
                         // a claude. "" says nothing runs, which a client
@@ -5457,6 +5461,7 @@ impl Watcher {
             message.ports = observed.ports.clone();
             message.running_agent = observed.running_agent.clone();
             message.draft_hold = self.draft_hold(terminal);
+            message.box_held = self.box_held(terminal);
             // Finished lines, already redacted and already cut to a row's
             // width. See `farcooler_core::feed` for why both happen here and
             // not on the three clients that render them.

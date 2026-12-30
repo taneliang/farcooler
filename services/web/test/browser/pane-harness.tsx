@@ -245,6 +245,12 @@ runner.onWrite = async write => {
     if (what) throw Object.assign(new Error('refused'), { code: 'conflict', what })
     runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
   }
+  // Words left in the agent's box (ov-2235): only a message that names them goes, and they with it.
+  if (write.action === 'say' && window.__pane.boxed) {
+    const what = !write.over ? 'draft' : write.over.expected === window.__pane.boxed ? null : 'changed'
+    if (what) throw Object.assign(new Error('refused'), { code: 'resource-conflict', what })
+    window.__pane.boxed = runner.boxed = ''
+  }
   if (write.action === 'say' && window.__pane.refuse) throw new Error('closed')
   if (write.action === 'say' && window.__pane.refuseSay) throw Object.assign(new Error('refused'), { code: 'conflict', what: window.__pane.refuseSay })
   if (write.action === 'stop' && window.__pane.refuseStop) throw new Error(String(window.__pane.refuseStop))
@@ -318,6 +324,10 @@ window.__pane = {
   fetched: () => runner.fetched,
   /// Each `say`'s files as `name mime image bytes`, which a write can't carry out of the page.
   sent: () => runner.writes.flatMap(write => write.action === 'say' ? [(write.files ?? []).map(f => `${f.name} ${f.mime} ${f.image} ${f.data.length}`)] : []),
+  leave: (words: string, blocked?: boolean) => {
+    window.__pane.boxed = runner.boxed = words
+    if (blocked) runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: [{ ...orchestrator, v: 9, note: 'Box blocked', detail: 'Unsent words in its message box are keeping messages out.', urgent: true }] } })
+  },
   takes: (limits: Partial<typeof runner.takes>) => { runner.takes = { ...runner.takes, ...limits } },
   /// Switch to another workspace, as the sidebar's switcher does.
   go(workspace: string) {

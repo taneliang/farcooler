@@ -358,7 +358,7 @@ const NOTICE: &str = "Train 222 is ready for its checks: mac-691. It left on its
 /// marked pasted. Returns the pane and its stand-in, the notice in its box.
 /// The stand-in has `env` (`STAND_IN_DRAFT=1` draws claude's cursor, which
 /// a clear needs).
-async fn notice_pasted_into_a_hookless_orchestrator(b: &Board, env: &str) -> (Terminal, StandIn) {
+pub(super) async fn notice_pasted_into_a_hookless_orchestrator(b: &Board, env: &str) -> (Terminal, StandIn) {
     let orchestrator = b.adopted_shell().await;
     let si = b.stand_in_with(&orchestrator, "claude", "claude", env).await;
     si.show("working").await;
@@ -541,3 +541,6 @@ async fn a_notice_given_up_on_leaves_an_edited_or_partial_box_alone() {
         assert_eq!(b.settled().last().map(String::as_str), Some("Paste left in the composer; not sent"), "{shown:?}");
     }
 }
+
+#[path = "leftover_tests.rs"]
+mod leftover_tests;

@@ -530,7 +530,8 @@ impl Rpc {
                         let mut parts: Vec<Part> = images.into_iter().map(|(mime, bytes)| Part::Image(mime, bytes)).collect();
                         parts.extend(files.into_iter().map(Part::File));
                         let pasted = p.pastes.map(|p| p.text);
-                        self.watcher.deliver(id, Delivery { parts, author, pasted, ..Delivery::prompt(&text) }).await?
+                        let over = p.over_draft.map(crate::watch::answer_wake::over::Over::of).transpose()?;
+                        self.watcher.deliver(id, Delivery { parts, author, pasted, over, ..Delivery::prompt(&text) }).await?
                     }
                 };
                 Ok::<_, DomainError>(said)

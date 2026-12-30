@@ -48,6 +48,10 @@ pub struct Agent {
     pub orchestrator: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub urgent: Option<bool>,
+    /// Something to say beside its name while it runs: "Box blocked", when unsent words in its message box have kept
+    /// messages out for over ten minutes (ov-2235). `detail` then says it whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// A plain shell, not an agent: drawn with a terminal icon, not a glyph.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shell: Option<bool>,
@@ -425,6 +429,7 @@ pub fn agents(request: &Value) -> Value {
             calm: (glyph != calm).then_some(calm),
             orchestrator: orchestrator.then_some(true),
             urgent: (orchestrator && glyph != "run").then_some(true),
+            note: None,
             shell: (!orchestrator && !agent).then_some(true),
             step: None,
             // The ticket it works, by the id that opens it (ov-1757): the terminal's own, or on a runner that doesn't
@@ -439,6 +444,11 @@ pub fn agents(request: &Value) -> Value {
             line: None, calm_line: None,
         };
         if ticket.is_some() && row.ticket.as_deref() != ticket { continue }
+        if !stopped && terminal["boxHeld"].is_object() {
+            row.note = Some("Box blocked".into());
+            row.detail = Some(BOX_HELD.into());
+            row.urgent = orchestrator.then_some(true);
+        }
         if agent && !orchestrator {
             // Its ticket page's state line: what it is doing, and how far through its own list.
             let steps = match (terminal["planDone"].as_u64(), terminal["planTotal"].as_u64()) {
@@ -518,10 +528,13 @@ fn step_row(step: &Value, workspace: &str, place: usize) -> Agent {
         detail: Some(key), doing: Some(doing),
         harness: step["harness"].as_str().map(str::to_string), workspace: Some(workspace.to_string()),
         calm: None, calm_doing: None,
-        orchestrator: None, urgent: None, shell: None, progress: None, stopped: None,
+        orchestrator: None, urgent: None, note: None, shell: None, progress: None, stopped: None,
         line: None, calm_line: None,
     }
 }
+
+/// A row's `detail` while its message box keeps messages out (ov-2235).
+const BOX_HELD: &str = "Unsent words in its message box are keeping messages out. Send it a message to choose what to do with them.";
 
 /// A stopped terminal's state, as its row says it.
 fn state_label(state: &str) -> &'static str {

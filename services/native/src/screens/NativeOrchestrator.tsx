@@ -40,12 +40,12 @@ import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
-import { usePosting, type Posting } from '@farcooler/glacier-core/select/compose'
+import { usePosting, waysPast, type Posting } from '@farcooler/glacier-core/select/compose'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { toThread, withOutgoing } from '@farcooler/glacier-core/select/outgoing'
 import { ticketOf } from '@farcooler/glacier-core/select/landings'
 import { ownQuestion } from '@farcooler/glacier-core/select/needs'
-import { draftOf, landingOf, needOf, orchestratorTerminal, rowsOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
+import { draftOf, landingOf, needOf, orchestratorHeld, orchestratorTerminal, rowsOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { inCard, localLine, paneSays } from '../pane'
@@ -115,17 +115,20 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   if (held) why.current = held
   const keyboard = useKeyboardClosed()
   const { log } = props
-  const compose = usePosting<ComponentRef<typeof TextInput>>(workspace, toThread(terminal ?? ''), terminal && !seat ? async (text, files, unheard, waiting) => {
-    const why = await actions.say(terminal, text, [], files, unheard, waiting)
+  const compose = usePosting<ComponentRef<typeof TextInput>>(workspace, toThread(terminal ?? ''), terminal && !seat ? async (text, files, unheard, waiting, over) => {
+    const why = await actions.say(terminal, text, [], files, unheard, waiting, over)
     log?.('runner: sent', { ok: why === null, why })
     return why
-  } : null)
+  } : null, terminal)
+  const boxHeld = useSelector(useMemo(() => orchestratorHeld(workspace), [workspace]))
   const { box } = compose
   // A bubble is drawn again only as it changes, not as the box is typed in.
   const latest = useRef(compose)
   latest.current = compose
   const sends = !!compose.again && !held
-  const posting = useMemo((): Shared['posting'] => ({ draftKey: workspace, again: sends ? id => latest.current.again?.(id) : null, takeBack: id => latest.current.takeBack(id), remove: id => latest.current.remove(id) }), [workspace, sends])
+  const goesPast = !!compose.past && !held
+  const posting = useMemo((): Shared['posting'] => ({ draftKey: workspace, again: sends ? id => latest.current.again?.(id) : null, takeBack: id => latest.current.takeBack(id), remove: id => latest.current.remove(id),
+    past: goesPast ? { look: async (id, how) => await latest.current.past?.look(id, how) ?? null, go: (id, over) => latest.current.past?.go(id, over) } : null }), [workspace, sends, goesPast])
 
   // Until the runner has it: the button says so, and takes no second press.
   const [halting, setHalting] = useState(false)
@@ -215,6 +218,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}
       {says.doing && <Text style={styles.doing} accessibilityLiveRegion="polite">{says.doing}…</Text>}
+      {boxHeld && !draft.out?.some(each => each.state === 'failed' && waysPast(each.why).length) && <Text testID="pane-box-held" style={styles.doing} accessibilityLiveRegion="polite">{boxHeld}</Text>}
       {says.notAttached && <NotSent said={says.notAttached} styles={styles} />}
       {notStopped && <NotSent said={notStopped} styles={styles} />}
       {why.current !== null &&
@@ -231,7 +235,7 @@ interface Shared extends Asking {
   workspace: string
   /// Whose rows these are.
   terminal: string | null
-  posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove'>
+  posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove' | 'past'>
   onToggle(row: string): void
   onOpenTicket(id: string): void
   onOpenLanding(landing: LandingThing): void
@@ -247,7 +251,7 @@ const Line = memo(function Line({ line, run, first, last, shared }: { line: stri
   if (prefix === 'agent') return <AgentLine id={id} first={first} last={last} shared={shared} />
   if (prefix === 'need') return <Question id={id} first={first} last={last} shared={shared} />
   if (prefix === 'landing') return <LandingLine id={id} first={first} last={last} shared={shared} />
-  if (prefix === 'out') return <OutgoingBubble id={id} posting={shared.posting} refused={shared.words.refused} bubble={shared.styles.turn} said={shared.styles.turnText} />
+  if (prefix === 'out') return <OutgoingBubble id={id} posting={shared.posting} refused={shared.words.refused} over={shared.words.over} bubble={shared.styles.turn} said={shared.styles.turnText} />
   return <Row id={line} shared={shared} />
 })
 

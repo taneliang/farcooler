@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 use serde::Serialize;
 
+use farcooler_client::session::draft_prompt::Sending;
+
 use crate::error::WebError;
 use crate::wire::Runner;
 
@@ -100,17 +102,41 @@ impl Runner {
         Ok(self.session.compose_keyed(terminal, text, images, files, Some(pasted), key).await?)
     }
 
+    /// `compose_with_files` in place of the draft a person left in the
+    /// agent's box (ov-2235): `expected` is that draft as `box_draft` read
+    /// it, and `None` one it couldn't, which claude itself puts aside.
+    #[allow(clippy::too_many_arguments)] // `compose_keyed`, and the draft.
+    pub async fn compose_over(
+        &self,
+        terminal: Uuid,
+        text: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[(String, Vec<u8>)],
+        pasted: &[String],
+        expected: Option<String>,
+        key: Option<&str>,
+    ) -> Result<bool, WebError> {
+        let over = farcooler_protocol::v1::OverDraft { stash: expected.is_none(), expected: expected.unwrap_or_default() };
+        Ok(self.session.compose_as(terminal, text, images, files, Some(pasted), Sending { key, over: Some(over) }).await?)
+    }
+
+    /// The words a person left in the agent's box, unsent. Empty for none.
+    pub async fn box_draft(&self, terminal: Uuid) -> Result<String, WebError> {
+        Ok(self.session.their_draft(terminal).await?)
+    }
+
     /// What the runner takes from the composer: whether it takes images at
     /// all, and the most bytes of one image and of all of them together. A
     /// runner with `compose_upload` stages each image in chunks (so the
     /// limits are the paste's and the upload's); an older one carries them
     /// inside the request.
     pub fn compose_limits(&self) -> ComposeLimits {
-        use farcooler_protocol::capability::{COMPOSE, COMPOSE_FILES, COMPOSE_UPLOAD};
+        use farcooler_protocol::capability::{COMPOSE, COMPOSE_FILES, COMPOSE_OVER_DRAFT, COMPOSE_UPLOAD};
         let upload = self.session.can(COMPOSE_UPLOAD);
         ComposeLimits {
             once: self.session.can(farcooler_protocol::capability::COMPOSE_ONCE),
             images: self.session.can(COMPOSE),
+            over: self.session.can(COMPOSE_OVER_DRAFT),
             files: upload && self.session.can(COMPOSE_FILES),
             each: if upload { farcooler_protocol::MAX_PASTE_FILE_BYTES } else { farcooler_protocol::MAX_COMPOSE_IMAGE_BYTES as u64 },
             total: if upload { farcooler_protocol::MAX_COMPOSE_UPLOAD_BYTES as u64 } else { farcooler_protocol::MAX_COMPOSE_IMAGE_BYTES as u64 },
@@ -130,6 +156,8 @@ pub struct ComposeLimits {
     pub images: bool,
     /// Whether a message sent twice under one key is typed once (ov-2239).
     pub once: bool,
+    /// Whether it sends in place of a draft left in the box (`compose_over`).
+    pub over: bool,
     /// Whether it takes a file that isn't an image.
     pub files: bool,
     /// The most bytes in one image, or one file.

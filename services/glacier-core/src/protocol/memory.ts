@@ -103,9 +103,16 @@ export class MemoryRunner implements Transport, Metered {
     return bytes
   }
 
-  takes: Limits = { images: true, files: true, each: 16 * 1024 * 1024, total: 50 * 1024 * 1024 }
+  takes: Limits = { images: true, files: true, over: true, each: 16 * 1024 * 1024, total: 50 * 1024 * 1024 }
   limits(): Limits {
     return this.takes
+  }
+
+  /// What the agent's own box holds, unsent (ov-2235).
+  boxed: string | Error = ''
+  async boxDraft(_terminal: string): Promise<string> {
+    if (typeof this.boxed !== 'string') throw this.boxed
+    return this.boxed
   }
 
   async write(write: Write): Promise<Message | null> {

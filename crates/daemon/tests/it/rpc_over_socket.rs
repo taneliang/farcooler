@@ -4709,6 +4709,7 @@ async fn every_terminal_input_route_claims_the_vacant_lease() {
     let clear = request::Payload::BringDraft(BringDraft {
         terminal_id: terminal_id.clone(),
         expected: "clear me".into(),
+        theirs: false,
     });
     let trust = request::Payload::AgentAnswer(AgentAnswer {
         terminal_id: terminal_id.clone(),

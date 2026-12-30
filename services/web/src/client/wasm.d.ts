@@ -260,7 +260,13 @@ declare module 'fc-web' {
     /// `refused` and `what` of `image_too_large`, `images_too_large`,
     /// `file_too_large` or `files_too_large`.
     composeImages(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[], key?: string): Promise<boolean>
-    /// What the composer may send, as `{images, files, each, total}` JSON.
+    /// `composeImages` in place of the draft a person left in the agent's box
+    /// (ov-2235): `expected` is that draft as `boxDraft` gave it, and
+    /// undefined one it couldn't, which claude itself puts aside.
+    composeOver(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files: { name: string; data: Uint8Array }[], expected?: string, key?: string): Promise<boolean>
+    /// The words a person left in the agent's box, unsent. Empty for none.
+    boxDraft(terminal: string): Promise<string>
+    /// What the composer may send, as `{images, once, files, over, each, total}` JSON.
     composeLimits(): string
     /// Look at the quiet-link rule now, from the caller's clock (ov-2239).
     look(): void

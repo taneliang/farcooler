@@ -40,6 +40,11 @@ export interface Agent {
 	 */
 	orchestrator?: boolean;
 	urgent?: boolean;
+	/**
+	 * Something to say beside its name while it runs: "Box blocked", when unsent words in its message box have kept
+	 * messages out for over ten minutes (ov-2235). `detail` then says it whole.
+	 */
+	note?: string;
 	/** A plain shell, not an agent: drawn with a terminal icon, not a glyph. */
 	shell?: boolean;
 	/**

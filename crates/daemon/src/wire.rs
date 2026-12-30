@@ -447,6 +447,7 @@ pub fn terminal(view: &TerminalView) -> wire::Terminal {
         notice_task_id: None,
         // The watcher's, set beside the activity (ov-385).
         draft_hold: None,
+        box_held: None,
         // The watcher's, off its screen read (ov-443).
         running_agent: None,
         // The runner's `Service::stamp_claude_login` sets it, where the store is

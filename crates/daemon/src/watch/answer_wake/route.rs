@@ -156,22 +156,24 @@ pub(crate) struct Delivery {
     pub(crate) parts: Vec<Part>,
     /// A composer's Prompt that says what of `body` was pasted (ov-1739).
     pub(crate) pasted: Option<Vec<String>>,
+    /// A person's Prompt that goes in place of the draft in the box (ov-2235).
+    pub(crate) over: Option<super::over::Over>,
 }
 
 impl Delivery {
     /// A person's own words.
     pub(crate) fn prompt(body: &str) -> Self {
-        Delivery { kind: Kind::Prompt, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None }
+        Delivery { kind: Kind::Prompt, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None, over: None }
     }
 
     /// A person's draft, left in the box.
     pub(crate) fn draft(body: &str, hold: bool) -> Self {
-        Delivery { kind: Kind::Draft { hold }, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None }
+        Delivery { kind: Kind::Draft { hold }, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None, over: None }
     }
 
     /// A person's key.
     pub(crate) fn key(press: Press) -> Self {
-        Delivery { kind: Kind::Key(press), author: Author::Person, body: String::new(), parts: Vec::new(), pasted: None }
+        Delivery { kind: Kind::Key(press), author: Author::Person, body: String::new(), parts: Vec::new(), pasted: None, over: None }
     }
 }
 
@@ -258,7 +260,7 @@ impl Watcher {
                     }
                 }
                 let plain = images.is_empty() && files.is_empty();
-                match self.compose_marked_into(pane, &d.body, &images, &files, d.pasted.as_deref()).await {
+                match self.compose_marked_into(pane, &d.body, &images, &files, d.pasted.as_deref(), d.over.as_ref()).await {
                     // Plain text codex can't be typed now goes by its queue,
                     // the same role:user turn (`queued`, ov-627).
                     Err(e) if plain && super::queued::queueable(&e) => self.queue_prompt(pane, &d.body).await.unwrap_or(Err(e)),
@@ -305,6 +307,9 @@ impl Watcher {
         }
         if !d.parts.is_empty() {
             return refused("files");
+        }
+        if d.over.is_some() {
+            return refused("in_pane");
         }
         self.agents_prompt(pane, from, &d.body).await
     }

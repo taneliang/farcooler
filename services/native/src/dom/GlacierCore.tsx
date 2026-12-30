@@ -324,6 +324,10 @@ function sessions(props: { current: Props }) {
       const { link, ...take } = JSON.parse(arg) as Take & { link: number }
       return heldAt(link).downloads.take(take)
     },
+    async linkBoxDraft(arg) {
+      const { link, terminal } = JSON.parse(arg) as { link: number; terminal: string }
+      return await linkOf(link).boxDraft!(terminal)
+    },
     async linkRepairs(arg) {
       const { link, at, failed } = JSON.parse(arg) as { link: number; at: LandingAt; failed: boolean }
       return await linkOf(link).repairs!(at, failed)

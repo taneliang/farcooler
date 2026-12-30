@@ -135,6 +135,31 @@ impl Watcher {
         pasted: Option<&[String]>,
     ) -> Result<Turn> {
         let _slot = self.compose_slot(id).await;
+        self.compose_in_slot(id, raw, images, files, pasted).await
+    }
+
+    /// `compose_or_hold` in place of the draft in the box (`over`). In the
+    /// pane's slot throughout, so nothing else is told in between.
+    pub(super) async fn compose_over(
+        &self,
+        id: Uuid,
+        raw: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[PathBuf],
+        pasted: Option<&[String]>,
+        over: &super::super::over::Over,
+    ) -> Result<Turn> {
+        let _slot = self.compose_slot(id).await;
+        // What would be refused anyway is, before the box is touched.
+        let (to, _) = self.compose_request(id, raw, images, files)?;
+        self.bring_gate(id)?;
+        let cleared = self.clear_for(&to, raw, over).await?;
+        let composed = self.compose_in_slot(id, raw, images, files, pasted).await;
+        self.went_over(&to, cleared, &composed).await;
+        composed
+    }
+
+    async fn compose_in_slot(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf], pasted: Option<&[String]>) -> Result<Turn> {
         if self.service.store.holds_compose(id)? || self.enter_pending(id) {
             self.compose_request(id, raw, images, files)?;
             self.hold_composed(id, raw, images, files, pasted)?;
@@ -385,12 +410,16 @@ pub(super) fn agent_name(preset: &str) -> &'static str {
     }
 }
 
+/// The start of `text`, on one line, to name it by.
+pub(in crate::watch::answer_wake) fn quoted(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let start: String = line.chars().take(60).collect();
+    if start.len() < line.len() { format!("{start}…") } else { start }
+}
+
 /// What the pane's rows say of a held message given up for `what`.
 pub(crate) fn why_not_sent(agent: &str, text: &str, what: &str) -> String {
-    let mut quoted: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
-    if quoted.chars().count() < text.split_whitespace().collect::<Vec<_>>().join(" ").chars().count() {
-        quoted.push('…');
-    }
+    let quoted = quoted(text);
     match what {
         "claimed" => format!("“{quoted}” may not have reached {agent}: the runner restarted as it was typed. Check the terminal before sending it again."),
         "unconfirmed" => format!("{agent} didn’t confirm it took “{quoted}”. Check the terminal before sending it again."),

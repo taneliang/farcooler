@@ -474,8 +474,8 @@ mod tests {
         assert_eq!(said(Some(Ok(()))), "Sent to wo-3’s agent.");
         assert_eq!(said(None), "Added to wo-3. No agent is working on it.");
         assert_eq!(said(Some(Err("busy"))), "Added to wo-3. The agent takes messages only between turns, so this one wasn’t sent. Send it again when the turn ends.");
-        assert_eq!(said(Some(Err("draft"))), "Added to wo-3. The terminal’s box already holds a draft. Send or clear it there first.");
-        assert_eq!(said(Some(Err("dialog"))), "Added to wo-3. The agent is showing something only the terminal can.");
+        assert_eq!(said(Some(Err("draft"))), "Added to wo-3. Not sent. The agent’s message box already has words in it that nobody sent.");
+        assert_eq!(said(Some(Err("dialog"))), "Added to wo-3. The agent raised a question as the message was typed, so it’s in the box there, not sent. Answer the question first.");
         assert_eq!(said(Some(Err("not_running"))), "Added to wo-3. The agent isn’t running, so the message wasn’t sent.");
         assert!(said(Some(Err("timed_out"))).contains("may have been sent"));
         assert_eq!(said(Some(Err("a word from a newer runner"))), "Added to wo-3. The message wasn’t sent.");

@@ -26,7 +26,7 @@ import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { seatOf } from '@farcooler/glacier-core/select/agents'
-import { orchestratorTerminal, refusedOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
+import { orchestratorHeld, orchestratorTerminal, refusedOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import { Composer, NotSent } from './Composer'
 import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { Seat } from './Seat'
@@ -69,8 +69,9 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
   const live = seat ? null : terminal
   // Another device took the orchestrator: this one only watches, with its draft kept, until it sends (ov-2034).
   const viewing = useSelector(state => live ? state.ui.viewing[live] : undefined)
-  const compose = useCompose(workspace, live ? (text, pasted, files, unheard, waiting) => actions.say(live, text, pasted, files, unheard, waiting) : null)
+  const compose = useCompose(workspace, live ? (text, pasted, files, unheard, waiting, over) => actions.say(live, text, pasted, files, unheard, waiting, over) : null, live)
   const { box, draft, send } = compose
+  const boxHeld = useSelector(useMemo(() => orchestratorHeld(workspace), [workspace]))
 
   const reply = useCallback(() => box.current?.focus(), [box])
 
@@ -140,7 +141,8 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
       {viewing && <p className="g-doing" data-viewer role="status">{viewing}</p>}
       <Composer compose={compose} label={words.composer} sendLabel={words.send} disabled={!live} frame files={words}
         instead={stopping ? <IconButton icon="square" label={words.stop} className="g-send" data-stop loading={halting} onClick={() => void stop()} /> : undefined} />
-      {said && <NotSent compose={compose} said={said} retry={words.retry} />}
+      {boxHeld && !said && <p className="g-doing" data-box-held role="status">{boxHeld}</p>}
+      {said && <NotSent compose={compose} said={said} words={words} />}
       {notStopped && <p className="g-not-sent" role="alert">{notStopped}</p>}
       {dropping && <p className="g-drop" aria-hidden>{words.drop}</p>}
     </div>

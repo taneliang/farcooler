@@ -12,10 +12,11 @@ import { drawnTo, edgeOf, placeAt, resized, sameBefore } from '../src/screens/ke
 
 const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
-/// What scrolls and is no list of rows: a page of settings, one question or landing (over its ticket too), a sheet or dialog, a row of attached files.
+/// What scrolls and is no list of rows: a page of settings, one question or landing (over its ticket too), a sheet or dialog, a row of attached files, the
+/// words left in the agent's box.
 const SCROLLS = [
   'src/screens/Account.tsx', 'src/screens/Runner.tsx', 'src/screens/Updates.tsx',
-  'src/screens/attaching.tsx', 'src/screens/item-page.tsx', 'src/screens/reply.tsx', 'src/screens/sheet-box.tsx', 'src/screens/sheet-page.tsx', 'src/screens/ticket-kit.tsx', 'src/screens/TicketScreen.tsx',
+  'src/screens/attaching.tsx', 'src/screens/item-page.tsx', 'src/screens/reply.tsx', 'src/screens/sheet-box.tsx', 'src/screens/sheet-page.tsx', 'src/screens/ticket-kit.tsx', 'src/screens/thread-parts.tsx', 'src/screens/TicketScreen.tsx',
 ]
 /// The test build's own, which no one else has: a list timed beside ours, and its checks.
 const ours = file => !file.startsWith('src/test-setup/')

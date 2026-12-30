@@ -22,7 +22,7 @@ import { sendWithFiles } from './uploads'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'linkLook' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkBoxDraft' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'linkLook' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
 }
 
 /// A runner's workspace. `label` is the core's name for it in a list: "Main · farcooler", never a second "Main".
@@ -70,6 +70,7 @@ export function bridgedLink(core: LinkCalls, link: number, limits: Limits | null
     },
     file: (terminal, file) => readFile(terminal, file, wanted => ask<Coming>('linkFile', wanted), take => ask<string>('linkFilePiece', take)),
     limits: () => limits,
+    boxDraft: terminal => ask<string>('linkBoxDraft', { terminal }),
     repairs: (at, failed) => ask<Repair[]>('linkRepairs', { at, failed }),
     repair: (at, repair, reason) => ask<Outcome>('linkRepair', { at, repair, reason }),
   }

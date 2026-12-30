@@ -133,7 +133,7 @@ where
     }
     let mut ask = with(
         req("terminal.compose"),
-        request::Payload::AgentPrompt(pb::AgentPrompt { terminal_id: id_bytes(id), blocks, hold_behind_dialog: false, pastes: None }),
+        request::Payload::AgentPrompt(pb::AgentPrompt { terminal_id: id_bytes(id), blocks, hold_behind_dialog: false, pastes: None, over_draft: None }),
     );
     ask.required_capabilities = required;
     // Targeted, as the apps' compose is: its order kept against the pane's
@@ -170,6 +170,12 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "writer_busy" => "another client has typed or sent a message in this terminal and still holds its input, so nothing was sent. \
              close the terminal there to release it, or choose Take Over on its page and send from there",
         "writer_taken_over" => "another client took over this terminal, so nothing was sent. close the terminal there to release it",
+        "file_too_large" => "that file is too large to send. files up to 16 MB work",
+        "files_too_large" => "the files are too large to send together. send fewer, or smaller ones",
+        "followup" => "the agent is working, and takes a message when this turn ends, so it wasn't sent. send it again then",
+        "followup_limit" => "the agent takes no more messages until someone types in its pane",
+        "terminal" => "that terminal can't take messages",
+        "text" => "there was nothing to send",
         other => return tell::said_about(other),
     })
 }
@@ -188,15 +194,10 @@ fn refused(e: farcooler_transport::ClientError) -> Box<dyn std::error::Error> {
 mod tests {
     use super::*;
 
-    /// Every word the runner's `compose_into` can refuse with has a line.
+    /// Every word the runner can refuse a message with has a line (ov-2235).
     #[test]
     fn every_refusal_has_a_line() {
-        for what in [
-            "busy", "prompt", "draft", "typing", "not_an_agent", "process_unreadable", "unfamiliar", "unproven", "too_long", "command",
-            "not_running", "paste_left", "left_at_shell", "dialog", "unconfirmed", "handoff", "unsupported", "unconfirmable",
-            "images_too_large", "image_too_large", "images", "image", "files", "file", "backslash", "picker", "too_tall",
-            "writer_busy", "writer_taken_over",
-        ] {
+        for what in farcooler_core::refusals::MESSAGE.iter().copied() {
             let said = said_about(what).unwrap_or_else(|| panic!("no line for {what}"));
             assert!(!said.ends_with('.') && said.chars().next().is_some_and(char::is_lowercase), "{said}");
         }

@@ -10,7 +10,7 @@
 /// retried), never a guess at what else the runner will do.
 
 import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
-import type { Attachable, Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
+import type { Attachable, Attachment, LandingAt, Over, PlanWrite, Transport, Write } from '../protocol/transport'
 import { NO_DRAFT, type Deliver, type Draft, type Outgoing, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
 import { arrivals, placeAt } from './arrivals'
 import { admit, readFiles } from './attach'
@@ -33,6 +33,12 @@ const KEY_GOOD_MS = 12 * 60 * 60 * 1000
 
 /// A name for one message, which this device's runner types once (ov-2239). `nth` keeps two of the same moment apart.
 const newKey = (nth: number): string => `${Date.now().toString(36)}-${nth.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+/// The word a refused message is said by: the runner's own, else its error code, else the link's.
+const wordOf = (error: unknown): string => {
+  const { code, what } = error as { code?: string; what?: string }
+  return what || code || (error instanceof Error ? error.message : String(error))
+}
 
 export class Actions {
   /// The messages keyed so far.
@@ -83,8 +89,8 @@ export class Actions {
   /// A message sent while the connection is down waits for it, and one whose answer the connection took with it is
   /// sent again under the same key, to a runner that types a key once (ov-2239). `waiting` is told while it waits.
   /// It goes to the runner it was written for and no other: the page may connect to another while it waits.
-  async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = [], unheard?: () => void, waiting?: (on: boolean) => void): Promise<string | null> {
-    const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}), key: newKey(++this.keys) }
+  async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = [], unheard?: () => void, waiting?: (on: boolean) => void, over?: Over): Promise<string | null> {
+    const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}), ...(over ? { over } : {}), key: newKey(++this.keys) }
     const whose = this.transport.runner?.()
     const refused = await this.deliver(write, whose, unheard, waiting)
     if (refused !== 'writer_busy' && refused !== 'writer_taken_over') return refused
@@ -128,7 +134,7 @@ export class Actions {
           await transport.relinked(on)
           continue
         }
-        const word = what || (error instanceof Error ? error.message : String(error))
+        const word = wordOf(error)
         if (code || what || !once || !transport.relinked || ++tried >= TRIES) {
           waiting?.(false)
           if (mayHaveArrived(code, what) || lost !== null) unheard?.()
@@ -139,6 +145,22 @@ export class Actions {
       }
       waiting?.(true)
       await transport.relinked(on)
+    }
+  }
+
+  /// Whether a message refused as `draft` can go in place of that draft (ov-2235).
+  canGoOver(): boolean {
+    return !!this.transport.boxDraft && !!this.transport.limits?.()?.over
+  }
+
+  /// The words in the box of the agent at `terminal`, or why they can't be read.
+  async boxDraft(terminal: string): Promise<{ words: string } | { why: string }> {
+    try {
+      return { words: await this.transport.boxDraft!(terminal) }
+    } catch (error) {
+      const why = wordOf(error)
+      // The box's own height, not the message's.
+      return { why: why === 'too_tall' ? 'too_tall:box' : why }
     }
   }
 
@@ -211,6 +233,11 @@ export class Actions {
     const place = held.unsure ? placeAt(this.store.read(), to) : { after: undefined, known: undefined, waits: undefined }
     this.change(key, id, { state: 'sending', why: undefined, to, ...place })
     this.queue(key, id, deliver)
+  }
+
+  /// Say why a message that failed still can't go.
+  refusedAgain(key: string, id: string, why: string): void {
+    if (this.outgoing(key, id)?.state === 'failed') this.change(key, id, { why })
   }
 
   /// Let go of a message that may have arrived, as the person asks.
@@ -445,7 +472,7 @@ export class Actions {
     } catch (error) {
       const { code, what, unsent } = error as { code?: string; what?: string; unsent?: boolean }
       if (!unsent && mayHaveArrived(code, what)) unheard?.()
-      return error instanceof Error ? error.message : String(error)
+      return write.action === 'stop' ? wordOf(error) : error instanceof Error ? error.message : String(error)
     }
   }
 

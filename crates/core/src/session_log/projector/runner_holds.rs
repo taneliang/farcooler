@@ -61,4 +61,12 @@ impl Projection {
         }
         self.notice(NoticeKind::NotSent, squeeze(why, LINE_CHARS), Some(at_ms), false);
     }
+
+    /// `said`, a person's words put aside from the box as `id` (ov-2235),
+    /// whole: it's the only copy they can read. Said once.
+    pub fn runner_put_aside(&mut self, id: &str, said: &str, at_ms: i64) {
+        if self.runner_dropped.insert(id.to_string()) {
+            self.notice(NoticeKind::NotSent, said.to_string(), Some(at_ms), false);
+        }
+    }
 }

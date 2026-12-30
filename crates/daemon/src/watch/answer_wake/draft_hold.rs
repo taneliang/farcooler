@@ -98,7 +98,7 @@ impl Watcher {
             DraftHold { id: Uuid::now_v7(), text, state: DraftHoldState::Waiting, held_ms: now, ended_ms: 0, closed_ms: None };
         let wire = hold.wire();
         self.draft_holds.lock().unwrap_or_else(|e| e.into_inner()).insert(to.id, hold);
-        self.announce_draft_hold(to.id);
+        self.announce_terminal(to.id);
         wire
     }
 
@@ -116,7 +116,7 @@ impl Watcher {
             }
         };
         if replaced {
-            self.announce_draft_hold(terminal);
+            self.announce_terminal(terminal);
         }
     }
 
@@ -137,7 +137,7 @@ impl Watcher {
             (held.wire(), ended)
         };
         if ended {
-            self.announce_draft_hold(terminal);
+            self.announce_terminal(terminal);
         }
         Ok(wire)
     }
@@ -157,9 +157,12 @@ impl Watcher {
     pub(crate) fn spawn_pumps(&self) {
         // Composed messages kept held across a restart (ov-468), once.
         self.resume_held_composes();
+        self.load_boxes();
+        self.say_held_boxes();
         let wakes = self.wakes_hint.load(std::sync::atomic::Ordering::SeqCst);
         let drafts = !self.draft_holds.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
-        if !wakes && !drafts {
+        let leftovers = self.leftovers_hint();
+        if !wakes && !drafts && !leftovers {
             return;
         }
         let Some(me) = self.me.upgrade() else { return };
@@ -169,6 +172,7 @@ impl Watcher {
                     me.pump_wakes().await;
                 }
                 me.pump_draft_holds().await;
+                me.pump_leftovers().await;
             });
         }
     }
@@ -236,7 +240,7 @@ impl Watcher {
             if let Some(held) = self.draft_holds.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&terminal) {
                 held.end(state, now_millis());
             }
-            self.announce_draft_hold(terminal);
+            self.announce_terminal(terminal);
         }
     }
 
@@ -265,7 +269,7 @@ impl Watcher {
     /// Say `terminal` changed, so every client reads its hold: its whole
     /// state as last observed, as any terminal event carries it, else a
     /// fleet re-read for a terminal never observed.
-    fn announce_draft_hold(&self, terminal: Uuid) {
+    pub(super) fn announce_terminal(&self, terminal: Uuid) {
         let Some(me) = self.me.upgrade() else { return };
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
         runtime.spawn(async move {

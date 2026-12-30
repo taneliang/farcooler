@@ -269,11 +269,12 @@ impl Watcher {
     /// typed, the files go at once; once it may have been, the sweep takes
     /// them with the composed images.
     pub(crate) async fn compose_files_into(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf]) -> Result<Turn> {
-        self.compose_marked_into(id, raw, images, files, None).await
+        self.compose_marked_into(id, raw, images, files, None, None).await
     }
 
     /// `compose_files_into`, with what of `raw` was pasted (ov-1739,
-    /// `Composition::pasted`).
+    /// `Composition::pasted`), and with `over`, in place of the draft in the
+    /// box (ov-2235).
     pub(crate) async fn compose_marked_into(
         &self,
         id: Uuid,
@@ -281,8 +282,12 @@ impl Watcher {
         images: &[(String, Vec<u8>)],
         files: &[PathBuf],
         pasted: Option<&[String]>,
+        over: Option<&super::over::Over>,
     ) -> Result<Turn> {
-        let composed = self.compose_or_hold(id, raw, images, files, pasted).await;
+        let composed = match over {
+            None => self.compose_or_hold(id, raw, images, files, pasted).await,
+            Some(over) => self.compose_over(id, raw, images, files, pasted, over).await,
+        };
         if let Err(e) = &composed
             && !matches!(e, DomainError::Conflict { what: "unconfirmed" })
         {
@@ -309,7 +314,13 @@ impl Watcher {
         // send, from the gate's first check through the confirmation
         // (`Watcher::typing`, ov-372).
         let _typing = self.typing(to.id).await;
-        self.compose_locked(&to, &composed, raw).await
+        let sent = self.compose_locked(&to, &composed, raw).await;
+        // Whatever a refusal left, this message's or an older one's, stays
+        // known (`leftover`); only an Enter seen to land ends it.
+        if sent.is_ok() && !self.enter_pending(to.id) {
+            self.paste_over(to.id);
+        }
+        sent
     }
 
     /// The request's own checks: the pane, and the message (`composition_with`).
@@ -352,7 +363,10 @@ impl Watcher {
         {
             return Err(before_typing(held));
         }
-        let proven = self.proven_tui(to).await.map_err(before_typing)?;
+        let proven = self.proven_past_leftover(to).await.map_err(|kept| match kept {
+            super::leftover::Refused::Held(held) => before_typing(held),
+            super::leftover::Refused::Own => DomainError::Conflict { what: held::HOLD },
+        })?;
         // codex: between turns only, and its own drawn forms (`codex`).
         if proven.preset == "codex" {
             // The watcher can lose codex: under fish, which runs `-c` without
@@ -402,6 +416,23 @@ impl Watcher {
                 self.witness(&proven, to, &composed.submitted(&[])).await.map_err(before_typing)?.ok_or(DomainError::Conflict { what: held::HOLD })?,
             ),
         };
+        // Typed text goes in as runs claude keeps as text, each read back
+        // before the next, so none join into one it would collapse
+        // (`composer::typed`, ov-1739). A composer that can't say what was
+        // pasted, or a pane too short, gets the one paste.
+        let pieces = if composed.text.is_empty() {
+            Vec::new()
+        } else {
+            let text = if paths.is_empty() { composed.text.clone() } else { format!(" {}", composed.text) };
+            let breaks = match &composed.pasted {
+                Some(_) => composer::typed::breaks_that_stay(self.service.screen(to.id).await?.2),
+                None => None,
+            };
+            match (&composed.pasted, breaks) {
+                (Some(pasted), Some(breaks)) => composer::typed::pieces(&text, pasted, breaks),
+                _ => vec![text],
+            }
+        };
         let from = std::fs::metadata(&transcript).map(|m| m.len()).unwrap_or(0);
         let preset = proven.preset;
         let runtime = Runtime { marks: None, ..self.service.runtime() };
@@ -419,6 +450,10 @@ impl Watcher {
         if self.fail_sends_for_tests() {
             return Err(DomainError::OperationFailed);
         }
+        // Before the first paste, so a leftover is always known for the
+        // runner's own (`leftover`).
+        let texts: Vec<String> = composed.command.iter().chain(&pieces).cloned().collect();
+        let kept = self.keep_paste(to, &proven, started, paths.len(), &texts, None);
         for path in &paths {
             paste(quoted(path)).await?;
             unpasted.0.clear();
@@ -430,29 +465,15 @@ impl Watcher {
             paste(name.clone()).await?;
             expected = expected.then_paste(name);
             pastes.push(name.clone());
-            self.shown(to, &proven, started, &expected, Some(name)).await.left(&proven.tty, preset).await?;
+            held = self.shown(to, &proven, started, &expected, Some(name)).await.left(&proven.tty, preset).await?;
         }
-        if !composed.text.is_empty() {
-            let text = if paths.is_empty() { composed.text.clone() } else { format!(" {}", composed.text) };
-            // Typed text goes in as runs claude keeps as text, each read
-            // back before the next, so none join into one it would collapse
-            // (`composer::typed`, ov-1739). A composer that can't say what
-            // was pasted, or a pane too short, gets the one paste.
-            let breaks = match &composed.pasted {
-                Some(_) => composer::typed::breaks_that_stay(self.service.screen(to.id).await?.2),
-                None => None,
-            };
-            let pieces = match (&composed.pasted, breaks) {
-                (Some(pasted), Some(breaks)) => composer::typed::pieces(&text, pasted, breaks),
-                _ => vec![text],
-            };
-            for piece in pieces {
-                paste(piece.clone()).await?;
-                expected = expected.then_paste(&piece);
-                pastes.push(piece);
-                self.shown(to, &proven, started, &expected, None).await.left(&proven.tty, preset).await?;
-            }
+        for piece in pieces {
+            paste(piece.clone()).await?;
+            expected = expected.then_paste(&piece);
+            pastes.push(piece);
+            held = self.shown(to, &proven, started, &expected, None).await.left(&proven.tty, preset).await?;
         }
+        self.paste_drawn(kept, &held);
         let submitted = composed.submitted(&placeholders);
         let since = Instant::now();
         let queued_before = mid_turn::enqueued_before(&transcript, from, &submitted);

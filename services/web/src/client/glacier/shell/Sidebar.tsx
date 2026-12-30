@@ -220,6 +220,7 @@ export const AgentRow = memo(function AgentRow(props: {
         : <StatusGlyph status={glyph} progress={agent.progress} />}
       {!props.rail && <span className="ui-sidebar-label">{agent.label}</span>}
       {!props.rail && stopped && <span className="g-agent-state">{stopped.state}</span>}
+      {!props.rail && !stopped && agent.note && <span className="g-agent-state" data-note>{agent.note}</span>}
       {!props.rail && restart && !agent.orchestrator && (
         <Button variant="ghost" className="g-agent-restart" tabIndex={-1} aria-label={restart.name} title={restart.refused ?? restart.name}
           disabled={!!restart.refused} loading={launch?.sending} onClick={(event: MouseEvent) => {

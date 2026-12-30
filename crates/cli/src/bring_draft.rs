@@ -22,7 +22,7 @@ pub(crate) async fn run(runner: Option<&str>, terminal: &str, expected: Option<S
         _ => expected.unwrap_or_default(),
     };
     let (mut link, id) = terminal_by_record(runner, terminal).await?;
-    let payload = request::Payload::BringDraft(pb::BringDraft { terminal_id: id_bytes(id), expected });
+    let payload = request::Payload::BringDraft(pb::BringDraft { terminal_id: id_bytes(id), expected, theirs: false });
     let answer = link.call(with(req("terminal.bring_draft"), payload)).await.map_err(refused)?;
     let Some(pb::result::Value::BroughtDraft(brought)) = answer.value else {
         return Err("the runner answered something other than a draft".into());

@@ -172,12 +172,11 @@ pub struct RowFile {
 }
 
 /// What the composer says for each word a message or a file is refused with:
-/// the conversation's own sentences, and the three only this composer needs.
+/// the conversation's own sentences, and the two only this composer needs.
 pub(crate) fn refusals(said: &Words) -> Value {
     let mut out = json!({
         "unreadable": "That file couldn’t be read, so it wasn’t attached.",
         "camera": "Far Cooler can’t use the camera. You can allow it in Settings.",
-        "runner_too_old": "This runner needs a newer Far Cooler to take that. Update it, then try again.",
     });
     for (word, text) in &said.refused {
         out[*word] = json!(capitalize(text));
@@ -211,6 +210,15 @@ pub fn words() -> Value {
         "openLanding": "Open on Landings",
         "notSent": "Not sent. The words are still in the box.",
         "retry": "Retry",
+        // Someone's unsent words are in the agent's box (ov-2235): what to do with them, and the one question before.
+        "over": {
+            "first": "Send it first", "aside": "Put it aside",
+            "askFirst": "Send this as your message, then the one you wrote?",
+            "askAside": "Put this aside and send the one you wrote? A copy stays in this conversation.",
+            "askHidden": "Put what’s in the box aside and send your message? It comes back to the box afterwards.",
+            "yesFirst": "Send both", "yesAside": "Send mine", "cancel": "Cancel",
+            "held": "In the box, not sent",
+        },
         "noOrchestrator": "The orchestrator starts with this workspace's first ticket.",
         "firstRun": {
             "intro": "I'm the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.",

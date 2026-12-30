@@ -45,7 +45,9 @@ pub enum WakeKind {
 }
 
 impl WakeKind {
-    fn table(self) -> &'static str {
+    pub(crate) const ALL: [WakeKind; 3] = [WakeKind::Answer, WakeKind::HoldEnded, WakeKind::Message];
+
+    pub(crate) fn table(self) -> &'static str {
         match self {
             WakeKind::Answer => "answer_wakes",
             WakeKind::HoldEnded => "hold_wakes",

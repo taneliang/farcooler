@@ -869,6 +869,13 @@ impl SessionProjectors {
         self.on_projection(terminal, |p| p.runner_dropped(id, why, at_ms));
     }
 
+    /// A person's words put aside from the agent's box (ov-2235), said whole
+    /// now and in a projector opened later, past the pane's next prompts.
+    pub fn runner_put_aside(&self, terminal: Uuid, id: &str, said: &str, at_ms: i64) {
+        self.inner.holds.put_aside(terminal, id, said, at_ms);
+        self.on_projection(terminal, |p| p.runner_put_aside(id, said, at_ms));
+    }
+
     /// The held ask `id` on `terminal` ended, however it did, a device's
     /// answer or a withdrawal that tells no row: a projector opened from
     /// now on doesn't show it held (ov-830).

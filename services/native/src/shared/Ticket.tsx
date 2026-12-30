@@ -44,8 +44,8 @@ import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { useCompose, usePosting, type Compose, type Posting } from '@farcooler/glacier-core/select/compose'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { BRIEF_BESIDE_MIN } from '@farcooler/glacier-core/select/layout'
-import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
-import { refusedOf, rowsOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
+import type { Attachment, Over } from '@farcooler/glacier-core/protocol/transport'
+import { overAsks, refusedOf, rowsOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { outLine, toNotes, toThread, withOutgoing } from '@farcooler/glacier-core/select/outgoing'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Launch, Refusal, State } from '@farcooler/glacier-core/store/store'
@@ -132,7 +132,7 @@ export interface TicketKit {
   /// `files`, the pane's words, draws the files waiting beside the message (ov-2112), and `attach` lets more be added.
   Composer: ComponentType<{ compose: Compose<any>; label: string; sendLabel: string; files?: ThreadWords; attach?: boolean }>
   /// The app's (ov-2236): a message sent from the box that the thread has no row of yet, and what became of one that arrived.
-  Outgoing?: ComponentType<{ id: string; posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove'>; refused?: Readonly<Record<string, string>> }>
+  Outgoing?: ComponentType<{ id: string; posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove' | 'past'>; refused?: Readonly<Record<string, string>>; over?: ThreadWords['over'] }>
   Delivered?: ComponentType
   /// The app's: what the Activity and the box are in, which goes with a keyboard that is swiped away.
   Follows?: ComponentType<{ children: ReactNode }>
@@ -525,22 +525,22 @@ const ActivityBox = ({ children }: { children: ReactNode }): ReactNode => <View 
 
 /// The ticket's message box, to its agent at `to`, or a note on the ticket with none. A message sent from the app's leaves the
 /// box for the Activity at once (ov-2236); the web's stays in it until it went.
-const useMessages = (ticket: string, runner: string, to: string | undefined): Compose<unknown> & Partial<Pick<Posting<unknown>, 'again' | 'takeBack' | 'remove'>> => {
+const useMessages = (ticket: string, runner: string, to: string | undefined): Compose<unknown> & Partial<Pick<Posting<unknown>, 'again' | 'takeBack' | 'remove' | 'past'>> => {
   const { actions } = useGlacier()
-  const send = useCallback(async (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void, waiting: (on: boolean) => void) =>
-    to ? actions.say(to, text, pasted, files, unheard, waiting) : files.length ? 'no_agent' : actions.note(ticket, runner, text, unheard),
+  const send = useCallback(async (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void, waiting: (on: boolean) => void, over?: Over) =>
+    to ? actions.say(to, text, pasted, files, unheard, waiting, over) : files.length ? 'no_agent' : actions.note(ticket, runner, text, unheard),
   [actions, to, ticket, runner])
-  return useBox(`ticket:${ticket}`, to ? toThread(to) : toNotes(ticket), send)
+  return useBox(`ticket:${ticket}`, to ? toThread(to) : toNotes(ticket), send, to)
 }
-type Send = (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void, waiting: (on: boolean) => void) => Promise<string | null>
-const useBox: (key: string, to: string, send: Send) => Compose<unknown> & Partial<Posting<unknown>> = WEB
-  ? (key, _to, send) => useCompose<unknown>(key, send)
-  : (key, to, send) => usePosting<unknown>(key, to, (text, files, unheard, waiting) => send(text, [], files, unheard, waiting))
+type Send = (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void, waiting: (on: boolean) => void, over?: Over) => Promise<string | null>
+const useBox: (key: string, to: string, send: Send, terminal?: string) => Compose<unknown> & Partial<Posting<unknown>> = WEB
+  ? (key, _to, send, terminal) => useCompose<unknown>(key, send, terminal)
+  : (key, to, send, terminal) => usePosting<unknown>(key, to, (text, files, unheard, waiting, over) => send(text, [], files, unheard, waiting, over), terminal)
 
 /// A message of the app's between the box and its row.
-function Sent({ id, ticket, runner, to, control, refused, kit }: { id: string; ticket: string; runner: string; to?: string; control: boolean; refused?: ThreadWords['refused']; kit: TicketKit }): ReactNode {
-  const { draftKey, again = null, takeBack = none, remove = none } = useMessages(ticket, runner, to)
-  return kit.Outgoing && <kit.Outgoing id={id} posting={{ draftKey, again: control ? again : null, takeBack, remove }} refused={refused} />
+function Sent({ id, ticket, runner, to, control, refused, over, kit }: { id: string; ticket: string; runner: string; to?: string; control: boolean; refused?: ThreadWords['refused']; over?: ThreadWords['over']; kit: TicketKit }): ReactNode {
+  const { draftKey, again = null, takeBack = none, remove = none, past = null } = useMessages(ticket, runner, to)
+  return kit.Outgoing && <kit.Outgoing id={id} posting={{ draftKey, again: control ? again : null, takeBack, remove, past: control ? past : null }} refused={refused} over={over} />
 }
 
 /// One line: a message to the agent, or a note on the ticket when none runs.
@@ -551,13 +551,27 @@ export function TicketComposer(props: { ticket: string; runner: string; page: Pa
   const to = agent?.terminal
   const compose = useMessages(ticket, runner, to)
   const { draft } = compose
-  const refused = refusedOf(draft, draft.files?.length || draft.notAttached ? words.refused : {}, to ? words.notSent : words.notAdded)
+  const refused = refusedOf(draft, to || draft.files?.length || draft.notAttached ? words.refused : {}, to ? words.notSent : words.notAdded)
   const box = <kit.Composer key="box" compose={compose} sendLabel={words.send} label={fill(to ? words.message : words.note, { key: page.key })}
     files={WEB ? undefined : props.thread} attach={!WEB && !!to} />
-  const why = refused && (
+  const { over } = compose
+  const past = props.thread?.over
+  const asks = over && past && draft.over ? overAsks(draft.over, past) : null
+  const why = asks ? (
+    <View key="why" {...look(s.asks, { c: 'g-not-sent', 'data-over': true, role: 'alertdialog', 'aria-label': asks.ask })} accessibilityRole={WEB ? undefined : 'alert'}>
+      <Text {...look(s.fill)}>{asks.ask}</Text>
+      {!!draft.over?.words && <kit.Scroll className="g-box-words" label={past!.held}><Text>{draft.over.words}</Text></kit.Scroll>}
+      <View {...look(s.actions, { c: 'g-seat-actions' })}>
+        <kit.Button label={asks.yes} loading={draft.sending} onPress={over!.go} />
+        <kit.Button ghost label={past!.cancel} disabled={draft.sending} onPress={over!.cancel} />
+      </View>
+    </View>
+  ) : refused && (
     <View key="why" {...look(s.notSent, { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>
       <Text {...look([s.failed, s.fill])}>{refused}</Text>
-      {draft.notSent && <kit.Button ghost retry label={words.retry} loading={draft.sending} onPress={compose.submit} />}
+      {over && past ? (['first', 'aside'] as const).map(how => (
+        <kit.Button key={how} ghost label={past[how]} loading={draft.looking === how} disabled={!!draft.looking || draft.sending} onPress={() => over.pick(how)} />
+      )) : draft.notSent && <kit.Button ghost retry label={words.retry} loading={draft.sending} onPress={compose.submit} />}
     </View>
   )
   // In the app nothing comes between the box and the keyboard under it.
@@ -667,7 +681,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
     const [before, after] = WEB ? [] : [lines[i - 1], lines[i + 1]]
     if (line.startsWith('note:')) return <Note id={line.slice('note:'.length)} before={before} after={after} active={active} age={props.age} kit={kit} s={s} />
     if (line.startsWith('need:')) return <kit.Question id={line.slice('need:'.length)} active={active} asks={asks} />
-    if (line.startsWith(outLine(''))) return <Sent id={line.slice(outLine('').length)} ticket={ticket} runner={runner} to={to} control={control} refused={words.refused} kit={kit} />
+    if (line.startsWith(outLine(''))) return <Sent id={line.slice(outLine('').length)} ticket={ticket} runner={runner} to={to} control={control} refused={words.refused} over={props.thread?.over} kit={kit} />
     if (quiet[line]) return <Quiet id={line} run={quiet[line]} active={active} open={!!opened[line]} toggle={toggle} terminal={terminal} thread={props.thread} kit={kit} s={s} />
     return <Row id={line} ticket={ticket} before={before} after={after} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
   }, [lines, quiet, opened, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s, ticket, runner, to, control])
@@ -802,6 +816,7 @@ const make = (t: Theme) => {
     // In a group's card (group.ts).
     seat: { marginVertical: space['3'], padding: space['4'], gap: space['2'] },
     actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space['2'], width: '100%' },
+    asks: { gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'] },
     notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'] },
     doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingVertical: space['2'] },
     // On the cards' edge, as the orchestrator's thread is (ov-2223).

@@ -715,7 +715,8 @@ const conversation = async colorScheme => {
         await page.route(/\.js(\?|$)/, async route => {
           const response = await route.fetch()
           const body = (await response.text())
-            .replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(/^(stop|say|answer)$/.test(${write}.action)){await window.__held;if(window.__fails)throw window.__fails==='refused'?Object.assign(new Error('refused'),{code:'resource-conflict',what:'not_an_agent'}):new Error(window.__fails)}`)
+            .replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(/^(stop|say|answer)$/.test(${write}.action)){await window.__held;if(window.__fails)throw /^(refused|draft)$/.test(window.__fails)?Object.assign(new Error('refused'),{code:'resource-conflict',what:window.__fails==='draft'?'draft':'not_an_agent'}):new Error(window.__fails)}`)
+            .replace(/return this\.boxed\b/g, 'return window.__boxed??this.boxed')
             .replace(/(\w+)\.onWrite=async/g, (all, runner) => `window.__runner=${runner},${all}`)
           await route.fulfill({ response, body })
         })
@@ -858,6 +859,23 @@ const conversation = async colorScheme => {
         await page.evaluate(id => window.__runner.push({ kind: 'thread', terminal: 'orchestrator' }, { row: { put: [{ id, v: 1, thread: 'orchestrator', ord: id === 'q4' ? 951 : 952, kind: 'turn', text: 'And the tests' }] } }), word === 'refused' ? 'q4' : 'q5')
         await sent.waitFor({ state: 'detached' })
       }
+      // Words left in the orchestrator's own box (ov-2235): two ways past them, each asked once with the words on show.
+      await questions(true)
+      await page.evaluate(() => { window.__fails = 'draft'; window.__boxed = 'Ship it on Friday.\n\nAnd tell the team.' })
+      await box.fill('What is next?')
+      await send.tap()
+      await sent.getByRole('button', { name: 'Send it first' }).waitFor()
+      await page.waitForTimeout(300)
+      await picture('in-the-way')
+      await sent.getByRole('button', { name: 'Put it aside' }).tap()
+      await page.getByText('And tell the team.').waitFor()
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: join(out, `native-${width}-conversation-put-aside-${colorScheme}.png`) })
+      await page.evaluate(() => { window.__fails = null })
+      await page.getByRole('button', { name: 'Send mine' }).tap()
+      await sent.getByText('Delivered').waitFor()
+      await page.evaluate(() => window.__runner.push({ kind: 'thread', terminal: 'orchestrator' }, { row: { put: [{ id: 'q6', v: 1, thread: 'orchestrator', ord: 953, kind: 'turn', text: 'What is next?' }] } }))
+      await sent.waitFor({ state: 'detached' })
       // A ticket's question is a line, and is answered on the ticket it opens.
       await g.getByRole('button', { name: /agent asks: Allow/ }).tap()
       await page.getByTestId('ticket-top').filter({ visible: true }).getByRole('button', { name: 'Allow', exact: true }).waitFor()

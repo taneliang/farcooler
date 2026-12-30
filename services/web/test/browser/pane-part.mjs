@@ -794,6 +794,51 @@ await test('a file past the runner\'s limits, and a message it refuses, say why 
   assert.equal(await page.locator(`${pane} .g-not-sent`).count(), 0)
 }))
 
+await test('words left in the orchestrator\'s box are sent first or put aside, each asked once (ov-2235)', () => withPage({ query: '?state=talking' }, async page => {
+  const { length: before } = await writes(page)
+  const said = async () => (await writes(page)).slice(before).filter(w => w.action === 'say').map(w => [w.text, w.over?.expected])
+  const press = name => page.locator(`${pane} .g-not-sent`).getByRole('button', { name, exact: true }).click()
+  const refused = async (text, left) => {
+    await page.evaluate(words => { window.__pane.takes({ over: true }); window.__pane.leave(words) }, left)
+    await box(page).fill(text)
+    await page.keyboard.press('Enter')
+    await page.getByText('already has words in it that nobody sent.').waitFor()
+  }
+  await refused('What is next?', 'Ship it on Friday')
+  await press('Put it aside')
+  assert.equal(await text(page, `${pane} .g-not-sent blockquote`), 'Ship it on Friday', 'its words are shown first')
+  assert.deepEqual(await said(), [['What is next?', undefined]], 'nothing goes before the answer')
+  if (out) await page.screenshot({ path: `${out}/box-over.png` })
+  await press('Cancel')
+  assert.equal(await box(page).inputValue(), 'What is next?')
+  await press('Put it aside')
+  await press('Send mine')
+  await page.locator(`${pane} .g-not-sent`).waitFor({ state: 'detached' })
+  assert.deepEqual((await said()).slice(1), [['What is next?', 'Ship it on Friday']])
+  assert.equal(await box(page).inputValue(), '')
+
+  await refused('And after that?', 'Ship it on Monday')
+  await press('Send it first')
+  // Someone types more there while the question is up: neither goes.
+  await page.evaluate(() => { window.__pane.leave('Ship it on Monday, no') })
+  await press('Send both')
+  await page.getByText('changed after you saw them.').waitFor()
+  assert.equal(await box(page).inputValue(), 'And after that?')
+  await press('Send it first')
+  await press('Send both')
+  await page.locator(`${pane} .g-not-sent`).waitFor({ state: 'detached' })
+  assert.deepEqual((await said()).slice(-2), [['Ship it on Monday, no', 'Ship it on Monday, no'], ['And after that?', undefined]])
+
+  // A runner from before this offers a retry alone, and one whose box was blocked for ten minutes says so.
+  await page.evaluate(() => { window.__pane.takes({ over: false }); window.__pane.leave('Old', true) })
+  await page.locator(`${pane} [data-box-held]`).waitFor()
+  assert.equal(await text(page, '[data-kind="orchestrator"] [data-note]'), 'Box blocked')
+  await box(page).fill('Hello?')
+  await page.keyboard.press('Enter')
+  await page.locator(`${pane} .g-not-sent`).waitFor()
+  assert.deepEqual(await page.locator(`${pane} .g-not-sent button`).allTextContents(), ['Retry'])
+}))
+
 await test('a half-written message survives a reload, its paste still one; a sent one does not come back (ov-1895)', () => withPage({ query: '?state=talking&two&keep' }, async page => {
   const reload = async () => {
     await page.reload()

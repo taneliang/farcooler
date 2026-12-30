@@ -64,6 +64,24 @@ describe('attach and say', () => {
     expect([read, draft.text, draft.notAttached, draft.files?.map(f => f.name)]).toEqual([0, 'look at this', 'file_too_large', ['a.txt']])
   })
 
+  it('a message in place of words left in the box carries them to the runner, or that they could not be read (ov-2235)', async () => {
+    const calls: unknown[] = []
+    const link = runnerLink({
+      subscribe() {}, terminals: async () => '[]', needsYou: async () => '{}', compose: async () => true,
+      composeOver: async (...args: unknown[]) => { calls.push(args); return true }, boxDraft: async () => 'theirs',
+    } as unknown as LinkedRunner, {} as never)
+    expect(await link.boxDraft!('t')).toBe('theirs')
+    await link.write({ action: 'say', terminal: 't', text: 'mine', pasted: [], over: { expected: 'theirs' } })
+    await link.write({ action: 'say', terminal: 't', text: 'mine', pasted: [], over: { expected: null } })
+    expect(calls).toEqual([['t', 'mine', [], [], [], 'theirs'], ['t', 'mine', [], [], [], undefined]])
+  })
+
+  it('a refusal with no word of its own is said by its code (ov-2235)', async () => {
+    const runner = new MemoryRunner()
+    runner.onWrite = async () => { throw Object.assign(new Error('refused'), { code: 'scope-denied', what: '' }) }
+    expect(await new Actions(new Store(initialState()), runner).say('t', 'hi')).toBe('scope-denied')
+  })
+
   it('a refusal is the runner\'s own word when it gave one', async () => {
     const runner = new MemoryRunner()
     const actions = new Actions(new Store(initialState()), runner)

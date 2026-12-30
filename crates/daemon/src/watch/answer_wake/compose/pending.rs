@@ -384,6 +384,11 @@ impl Watcher {
     /// Whether a message pasted into `terminal` waits for its Enter: a send
     /// meanwhile is held behind it (`compose_or_hold`).
     pub(super) fn enter_pending(&self, terminal: Uuid) -> bool {
+        self.enter_waits_in(terminal)
+    }
+
+    /// `enter_pending`, for `leftover`.
+    pub(in crate::watch::answer_wake) fn enter_waits_in(&self, terminal: Uuid) -> bool {
         self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).pending.values().any(|w| w.terminal == terminal)
     }
 
@@ -652,6 +657,9 @@ impl Watcher {
                 // while the key's send is still returning (ov-823).
                 let confirm = Confirm { since: pressed, ..p.confirm.clone() };
                 let took = self.took(&confirm).await;
+                if took.is_some() {
+                    self.paste_over(p.to.id);
+                }
                 crate::session_projectors::global().runner_told(p.to.id, row);
                 took.is_none().then(|| held::why_not_sent(agent, &p.echo, "unconfirmed"))
             }

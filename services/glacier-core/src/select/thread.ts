@@ -223,6 +223,18 @@ export function orchestratorTerminal(state: State, workspace: string): string | 
   return null
 }
 
+/// What keeps messages from `workspace`'s orchestrator, while something does (ov-2235).
+export const orchestratorHeld = (workspace: string) => (state: State): string | null => {
+  for (const agent of state.server.agent.byId.values()) if (agent.orchestrator && agentIn(agent, workspace)) return agent.note ? agent.detail ?? agent.note : null
+  return null
+}
+
+/// What the one question before a message goes over a draft says, and its yes.
+export function overAsks(over: NonNullable<Draft['over']>, words: ThreadWords['over']): { ask: string; yes: string } {
+  if (over.how === 'first') return { ask: words.askFirst, yes: words.yesFirst }
+  return { ask: over.words === null ? words.askHidden : words.askAside, yes: words.yesAside }
+}
+
 /// What `workspace`'s composer holds.
 export const draftOf = (workspace: string) => (state: State): Draft => state.ui.drafts[workspace] ?? NO_DRAFT
 
@@ -266,6 +278,8 @@ export interface ThreadWords {
   notSent: string
   /// A refused send's button: the same words, sent again (ov-1908).
   retry: string
+  /// Unsent words in the agent's own box (ov-2235): what to do with them, and the one question before it.
+  over: { first: string; aside: string; askFirst: string; askAside: string; askHidden: string; yesFirst: string; yesAside: string; cancel: string; held: string }
   /// Attaching files (ov-1895): the button, the list of what waits, a waiting
   /// file's own button ("Remove {name}"), and the pane while files are held over it.
   attach: string

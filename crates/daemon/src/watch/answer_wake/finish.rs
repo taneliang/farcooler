@@ -212,6 +212,7 @@ impl Watcher {
                 None => return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind))),
             },
         };
+        self.paste_over(to.id);
         self.settle(wake, Some(task), told(wake.kind, to, turn))
     }
 
@@ -248,7 +249,10 @@ impl Watcher {
         let _ = tokio::time::timeout_at(asked + OVER_DIALOG, runtime.send_bytes_hex(to.id, "0d")).await;
         self.mark_told(to.id);
         match self.queued_how(&witness, text).await {
-            Some(took) => self.settle(wake, Some(task), told(wake.kind, to, took)),
+            Some(took) => {
+                self.paste_over(to.id);
+                self.settle(wake, Some(task), told(wake.kind, to, took))
+            }
             None => self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind))),
         }
     }

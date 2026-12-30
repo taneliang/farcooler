@@ -1019,7 +1019,26 @@ impl WebRunner {
         self.0.compose_keyed(id, &text, &images, &files, &pasted, key.as_deref()).await.map_err(web_failure)
     }
 
-    /// What the composer may send, as JSON: `{images, once, files, each, total}`.
+    /// `composeImages` in place of the draft a person left in the agent's
+    /// box (ov-2235): `expected` is that draft as `boxDraft` gave it, and
+    /// undefined one it couldn't, which claude itself puts aside.
+    #[wasm_bindgen(js_name = composeOver)]
+    #[allow(clippy::too_many_arguments)]
+    pub async fn compose_over(&self, terminal: String, text: String, images: js_sys::Array, pasted: Vec<String>, files: js_sys::Array, expected: Option<String>, key: Option<String>) -> Result<bool, JsValue> {
+        let id = Uuid::parse_str(&terminal).map_err(|e| failure("protocol", &e.to_string()))?;
+        let images = attachments(&images, "mime")?;
+        let files = attachments(&files, "name")?;
+        self.0.compose_over(id, &text, &images, &files, &pasted, expected, key.as_deref()).await.map_err(web_failure)
+    }
+
+    /// The words a person left in the agent's box, unsent. Empty for none.
+    #[wasm_bindgen(js_name = boxDraft)]
+    pub async fn box_draft(&self, terminal: String) -> Result<String, JsValue> {
+        let id = Uuid::parse_str(&terminal).map_err(|e| failure("protocol", &e.to_string()))?;
+        self.0.box_draft(id).await.map_err(web_failure)
+    }
+
+    /// What the composer may send, as JSON: `{images, once, files, over, each, total}`.
     #[wasm_bindgen(js_name = composeLimits)]
     pub fn compose_limits(&self) -> String {
         serde_json::to_string(&self.0.compose_limits()).unwrap_or_default()

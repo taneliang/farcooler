@@ -723,6 +723,11 @@ pub mod capability {
     /// `terminal.compose`'s `staged_file` (ov-454): any file, written on the
     /// runner, its path typed before the text. An older runner drops the block.
     pub const COMPOSE_FILES: &str = "compose_files";
+    /// A message in place of a draft a person left in claude's box (ov-2235):
+    /// `AgentPrompt.over_draft` on `terminal.compose`, and
+    /// `BringDraft.theirs`. Fields on existing payloads, so a client names
+    /// this in the request, and offers neither choice where it's absent.
+    pub const COMPOSE_OVER_DRAFT: &str = "compose_over_draft";
     /// `message.send` (ov-455): a message between a workspace's orchestrator
     /// and its agents, queued and typed past the answer wake's gate, and the
     /// runner's own notice to the orchestrator when an agent stops without
@@ -891,7 +896,7 @@ pub mod capability {
             BOARD_LINE, BOARD_COST, LANDING, BOARD_RULING_ACTIONS, AGENT_ROWS, DRAFT_HOLD,
             PROJECTOR_SETTING, AGENT_COMPOSE,
             COMPOSE, COMPOSE_UPLOAD, TERMINAL_INTERRUPT, CODEX_VIEW, BRING_DRAFT, WEB_PANE,
-            AGENT_IMAGES, AGENT_FILES, COMPOSE_FILES,
+            AGENT_IMAGES, AGENT_FILES, COMPOSE_FILES, COMPOSE_OVER_DRAFT,
             AGENT_MESSAGES,
             SUBAGENT_ROWS, REPRESENTATIVES,
             REPO_SURVEY, MEMBER_ACCOUNTS, REP_SEARCH,
