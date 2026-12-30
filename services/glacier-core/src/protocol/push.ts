@@ -52,8 +52,9 @@ export interface TopicRead {
   /// The read holds only the newest of this kind (a ticket's notes): older
   /// ones a topic already had still stand.
   newest?: Kind
-  /// Part of it is what was read before, since reading that part failed: the
-  /// rest is delivered, and the topic is read again a little later.
+  /// Part of it isn't read yet, or is what was read before since reading that
+  /// part failed: the rest is delivered, and the topic is read again a little
+  /// later.
   partial?: boolean
 }
 
@@ -62,7 +63,8 @@ export interface TopicRead {
 export interface PushLink {
   /// `WebRunner.subscribe`: `listener` gets each event as JSON.
   subscribe(listener: (json: string) => void): void
-  /// An event that moves `topic` for this link alone, besides those `touches` names.
+  /// An event that moves `topic` for this link alone, besides those `touches` names. Asked of each open topic, so
+  /// the link may also start a read of its own that the event calls for.
   moves?(topic: Topic, event: RunnerEvent): boolean
   /// The whole topic as the runner has it now.
   read(topic: Topic): Promise<TopicRead>
@@ -141,6 +143,8 @@ interface Open {
   cursor: number
   /// What was last delivered, or null before the snapshot.
   held: Held | null
+  /// Whether what was last delivered was `partial`.
+  partial: boolean
   reading: boolean
   /// An event arrived during a read, which may not have seen it.
   stale: boolean
@@ -187,7 +191,7 @@ export class PushTransport implements Transport {
   open(topic: Topic, _cursor: string | null, deliver: (message: Message) => void): () => void {
     const key = topicKey(topic)
     this.drop(this.topics.get(key))
-    const open: Open = { topic, deliver, cursor: 0, held: null, reading: false, stale: false, failures: 0, cancelRetry: null, waiting: [] }
+    const open: Open = { topic, deliver, cursor: 0, held: null, partial: false, reading: false, stale: false, failures: 0, cancelRetry: null, waiting: [] }
     this.topics.set(key, open)
     void this.read(open)
     return () => this.drop(open)
@@ -432,9 +436,12 @@ export class PushTransport implements Transport {
     if (now.newest && open.held && !keepOlder(open.held, fresh, now.newest, !!now.more)) open.held = null
     // A followed topic's read is its newest page, not all of it: say it as a snapshot, so what was held beside it
     // goes and `more` is where the history above this page starts.
-    if (!open.held || now.after !== undefined) {
+    // A snapshot is what says a topic is partial, or no longer: a delta doesn't, and there may be none.
+    const partial = !!now.partial
+    if (!open.held || now.after !== undefined || partial !== open.partial) {
       open.held = fresh
-      open.deliver({ type: 'snapshot', topic, cursor: String(open.cursor), changes: now.changes, more: now.more })
+      open.partial = partial
+      open.deliver({ type: 'snapshot', topic, cursor: String(open.cursor), changes: now.changes, more: now.more, ...(partial && { partial }) })
       return
     }
     const changes = dropped(diff(open.held, fresh), now.changes)

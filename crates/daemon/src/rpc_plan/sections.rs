@@ -125,7 +125,7 @@ async fn compose(
 }
 
 /// What a section says, as a number that is never 0 (which says the caller holds none).
-fn digest(section: &impl prost::Message) -> u64 {
+pub(super) fn digest(section: &impl prost::Message) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     section.encode_to_vec().hash(&mut hasher);
     hasher.finish().max(1)

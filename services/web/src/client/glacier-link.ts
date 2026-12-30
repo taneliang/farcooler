@@ -279,27 +279,38 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     }
     return begun
   }
-  /// Each workspace's `plan.agents`, and what `moved` said as its read began. Read again only once something says they
-  /// moved: a terminal's own events don't. News during a read, the first one too, leaves its answer behind `moved`.
-  const engine = new Map<string, { agents: unknown[]; at: number }>()
-  let moved = 0
-  const movesEngine = (kind: string | undefined): boolean =>
-    kind === 'plan_changed' || kind === 'task_changed' || kind === 'fleet_changed' || kind === 'events_missed'
-  /// A read that fails serves what was read before, marked `partial` so it is tried again; with nothing before, the
-  /// topic is not read, and says so.
-  const engineSteps = async (workspace: string): Promise<{ agents: unknown[]; partial?: boolean }> => {
-    const held = engine.get(workspace)
-    if (!project.engineSteps || !runner.workflow_call) return { agents: [] }
-    if (held?.at === moved) return held
-    const at = moved
-    try {
-      const { agents } = JSON.parse(await runner.workflow_call('plan.agents', JSON.stringify({ workspace }))) as { agents: unknown[] }
-      engine.set(workspace, { agents, at })
-      return { agents }
-    } catch (error) {
-      if (held) return { agents: held.agents, partial: true }
-      throw error
-    }
+  /// Each workspace's engine steps (`plan.agents`), read apart from the Agents list, which never waits for them:
+  /// `agents` is what was last read, `stale` that the Plan has news since, `failed` that the last read didn't answer.
+  interface Steps { agents?: unknown[]; digest?: string; stale: boolean; failed: boolean; reading: boolean }
+  const engine = new Map<string, Steps>()
+  /// Read them if they may have moved, one read at a time, and say so when what the list shows of them did.
+  const readSteps = (workspace: string): Steps => {
+    let steps = engine.get(workspace)
+    if (!steps) engine.set(workspace, (steps = { stale: true, failed: false, reading: false }))
+    const held = steps
+    if (!held.stale || held.reading || !runner.workflow_call) return held
+    held.stale = false
+    held.reading = true
+    const moved = () => heard?.(JSON.stringify({ kind: 'engine_steps', workspace }))
+    void runner.workflow_call('plan.agents', JSON.stringify({ workspace, held: held.digest })).then(reply => {
+      const { digest, agents } = JSON.parse(reply) as { digest?: string; agents?: unknown[] }
+      held.reading = false
+      const news = !!agents || held.failed
+      held.failed = false
+      held.digest = digest
+      if (agents) held.agents = agents
+      // News that came during this read, which may not have seen it.
+      readSteps(workspace)
+      if (news) moved()
+    }, () => {
+      held.reading = false
+      held.stale = true
+      // Said once: the transport then reads the topic again, a little later each time, which reads these.
+      const news = !held.failed
+      held.failed = true
+      if (news) moved()
+    })
+    return held
   }
   const board = new BoardLink(runner, project)
   const landings = new LandingsLink(runner, project.landings)
@@ -321,7 +332,10 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       stops.push(eventFeed(runner).listen(json => {
         landings.hear(json)
         if (json.includes('"events_missed"')) landings.forget()
-        if (project.engineSteps && movesEngine((JSON.parse(json) as { kind?: string }).kind)) moved++
+        if (project.engineSteps && (json.includes('"plan_changed"') || json.includes('"events_missed"'))) {
+          const { workspace } = JSON.parse(json) as { workspace?: string }
+          for (const [id, steps] of engine) if (!workspace || workspace === id) steps.stale = true
+        }
         listener(json)
       }))
       // Of the runners behind it, what their asks and an open ticket of theirs hear.
@@ -332,9 +346,14 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         }))
       }
     },
-    // A step that starts, ends or pauses is told as the plan's news, which no terminal event is.
-    moves: (topic, event) => !!project.engineSteps && topic.kind === 'agents' && event.kind === 'plan_changed'
-      && (!event.workspace || event.workspace === topic.workspace),
+    // A step that starts, ends or pauses is told as the plan's news, which no terminal event is. So is much else, so
+    // that news reads the steps alone, and the list again only once they are seen to have moved.
+    moves: (topic, event) => {
+      if (!project.engineSteps || topic.kind !== 'agents') return false
+      if (event.workspace && event.workspace !== topic.workspace) return false
+      if ((event.kind as string) === 'plan_changed') readSteps(topic.workspace)
+      return (event.kind as string) === 'engine_steps'
+    },
     async read(topic: Topic): Promise<TopicRead> {
       if (topic.kind === 'needs') {
         const lists = await Promise.all([runner.needsYou(), ...beside.map(({ runner: other }) => other.needsYou().catch(() => null))])
@@ -348,10 +367,11 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         const [terminals, needs] = await fleet()
         const control = runner.may_operate?.() ?? true
         const whose = topic.kind === 'agents' ? { workspace: topic.workspace } : { ticket: topic.ticket }
-        const { agents: steps, partial } = topic.kind === 'agents' ? await engineSteps(topic.workspace) : { agents: [], partial: false }
-        const request = JSON.stringify({ ...whose, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs), ...(steps.length && { engine: steps }) })
+        const steps = project.engineSteps && topic.kind === 'agents' ? readSteps(topic.workspace) : null
+        const request = JSON.stringify({ ...whose, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs), ...(steps?.agents?.length && { engine: steps.agents }) })
         const read = JSON.parse(project.agents(request)) as TopicRead
-        return partial ? { ...read, partial } : read
+        // Steps never read, or not since a read of them failed.
+        return steps && (!steps.agents || steps.failed) ? { ...read, partial: true } : read
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)
       if (topic.kind === 'ticket') return ticket(topic)

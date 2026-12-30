@@ -193,6 +193,8 @@ fn shown(agent: &Live, stuck: &[crate::engine_stuck::Stuck]) -> pb::Agent {
 /// Add current native agents and the cards needed to resolve their keys. Runtime facts are never stored.
 pub(crate) fn annotate(store: &farcooler_store::Store, workspace: Uuid, plan: &mut pb::Plan) -> Result<()> {
     let mut agents: Vec<_> = LIVE.lock().map(|live| live.values().filter(|a| a.workspace == workspace.to_string()).cloned().collect()).unwrap_or_default();
+    // No step, no ticket to name: `plan.agents` is asked often (ov-2237).
+    if agents.is_empty() { return Ok(()); }
     agents.sort_by_key(|a| (a.row.started_at, a.row.id.clone()));
     let board = store.get_workspace(workspace)?;
     let tasks = store.list_tasks(farcooler_store::TaskScope::Workspace(board.id), None)?;
@@ -316,6 +318,27 @@ mod tests {
 
         paused(id, true);
         assert_eq!(row().await, (false, engine_step::PAUSED.into()));
+
+        // `plan.agents` answers the steps alone, and an unchanged answer is only its digest.
+        let peer = farcooler_transport::Peer { client_id: None, scope: pb::Scope::Read };
+        let rpc = crate::rpc::RpcFactory::new(svc.clone(), watcher.clone(), Arc::new(tokio::sync::Notify::new()), peer);
+        let read = async |digest: u64| {
+            let request = pb::Request { method: "plan.agents".into(), payload: Some(pb::request::Payload::PlanAgents(
+                pb::PlanAgentsRequest { workspace_id: crate::wire::id_bytes(workspace), digest })), ..Default::default() };
+            match rpc.handle(request).await.outcome {
+                Some(pb::response::Outcome::Result(pb::Result { value: Some(pb::result::Value::PlanAgents(a)) })) => a,
+                other => panic!("{other:?}"),
+            }
+        };
+        let first = read(0).await;
+        assert_eq!((first.agents.len(), &first.cards[0].key), (1, &task.key));
+        let same = read(first.digest).await;
+        assert_eq!(same, pb::PlanAgents { digest: first.digest, ..Default::default() });
+        assert!(prost::Message::encoded_len(&same) <= 9);
+        paused(id, false);
+        let moved = read(first.digest).await;
+        assert_ne!(moved.digest, first.digest);
+        assert!(moved.agents[0].working);
     }
 
     #[tokio::test]

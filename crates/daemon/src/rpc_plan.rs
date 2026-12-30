@@ -178,6 +178,17 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
             let Some(request::Payload::PlanSections(p)) = req.payload else { return Err(payload_missing()) };
             Ok(result::Value::PlanSections(sections::read(svc, watcher, p).await?))
         }
+        "plan.agents" => {
+            let Some(request::Payload::PlanAgents(p)) = req.payload else { return Err(payload_missing()) };
+            let mut plan = pb::Plan::default();
+            crate::engine_steering::annotate(&svc.store, required_id(&p.workspace_id)?, &mut plan)?;
+            let mut out = pb::PlanAgents { digest: 0, agents: plan.agents, cards: plan.cards };
+            out.digest = sections::digest(&out);
+            if out.digest == p.digest {
+                (out.agents, out.cards) = Default::default();
+            }
+            Ok(result::Value::PlanAgents(out))
+        }
         "landing.list" => {
             let Some(request::Payload::LandingList(p)) = req.payload else { return Err(payload_missing()) };
             let workspace = required_id(&p.workspace_id)?;

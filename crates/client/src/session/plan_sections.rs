@@ -16,7 +16,7 @@ struct Sections { workspace: Uuid, #[serde(default)] held: Held, #[serde(default
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Agents { workspace: Uuid }
+struct Agents { workspace: Uuid, #[serde(default)] held: Option<String> }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,16 +82,31 @@ impl Session {
         Ok(said)
     }
 
+    async fn plan_agents(&self, a: Agents) -> Result<serde_json::Value, SessionError> {
+        if !self.can(capability::PLAN_AGENTS) {
+            // Said once: a list that already has it hasn't moved.
+            return Ok(if a.held.as_deref() == Some("0") { json!({ "digest": "0" }) } else { json!({ "digest": "0", "agents": [] }) });
+        }
+        let held = digest(a.held.as_deref());
+        let payload = request::Payload::PlanAgents(pb::PlanAgentsRequest {
+            workspace_id: bytes::Bytes::copy_from_slice(a.workspace.as_bytes()), digest: held,
+        });
+        let read = match self.value("plan.agents", None, Some(payload)).await? {
+            result::Value::PlanAgents(read) => read,
+            other => return Err(wrong("plan_agents", &other)),
+        };
+        if read.digest == held { return Ok(json!({ "digest": read.digest.to_string() })); }
+        let mut plan = crate::plan_json::plan_json(&pb::Plan { agents: read.agents, cards: read.cards, ..Default::default() });
+        Ok(json!({ "digest": read.digest.to_string(), "agents": plan["agents"].take() }))
+    }
+
     /// The `plan.*` routes of [`Session::workflow_call`].
     pub(super) async fn plan_call(&self, method: &str, args: serde_json::Value) -> Result<serde_json::Value, SessionError> {
         match method {
-            // The board's agents, for the app's list of who is at work (ov-2237): an engine step is in no list of
-            // terminals. None from a runner without the plan.
+            // The engine's steps at work, for the app's list of who is (ov-2237): each is in no list of terminals.
+            // None from a runner that can't say them alone. No `agents` when they are the ones `held` digests.
             "plan.agents" => {
-                if !self.can(capability::BOARD_PLAN) { return Ok(json!({ "agents": [] })); }
-                let a: Agents = serde_json::from_value(args).map_err(|e| SessionError::Protocol(e.to_string()))?;
-                let mut plan = crate::plan_json::plan_json(&self.plan(a.workspace).await?);
-                Ok(json!({ "agents": plan["agents"].take() }))
+                self.plan_agents(serde_json::from_value(args).map_err(|e| SessionError::Protocol(e.to_string()))?).await
             }
             "plan.sections" => {
                 self.plan_sections(serde_json::from_value(args).map_err(|e| SessionError::Protocol(e.to_string()))?).await

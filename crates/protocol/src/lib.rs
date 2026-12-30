@@ -301,6 +301,9 @@ pub mod capability {
     /// the initiatives and the standing rulings, each sent only when it
     /// changed. A client without it reads `plan.get`.
     pub const PLAN_SECTIONS: &str = "plan_sections";
+    /// `plan.agents` (ov-2237): the engine's steps at work on a board, which
+    /// are in no list of terminals. A client without it lists none.
+    pub const PLAN_AGENTS: &str = "plan_agents";
     /// Worktrees, repositories and roots. The floor: a daemon without this is
     /// not a daemon, and every build that has ever existed has it.
     ///
@@ -893,7 +896,7 @@ pub mod capability {
             WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS, NOTICE_KEYS, PHONE_KEYS,
             MEMBER_DEVICES_READ, CRASH_REPORTS, APP_FAULTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
             CEREMONY_AUTHORITY, STEP_UP, PHONE_APPROVAL, AGENT_STOP, WORKSPACE_CHECK_IN, CHECK_IN_OCCURRENCE_CAS, TASK_CREATE_THEME, BOARD_THEME_LIST,
-            LANDING_UPDATE_LOCK,
+            LANDING_UPDATE_LOCK, PLAN_AGENTS,
         ];
 
     /// Names a runner once advertised and never will again, so none is ever
@@ -1184,6 +1187,7 @@ pub mod method {
         LandingList = "landing.list" => LANDING_LIST,
         LandingClose = "landing.close" => LANDING_CLOSE,
         PlanSections = "plan.sections" => PLAN_SECTIONS,
+        PlanAgents = "plan.agents" => PLAN_AGENTS,
         BoardThemeCreate = "board_theme.create" => BOARD_PLAN,
         BoardThemeUpdate = "board_theme.update" => BOARD_PLAN,
         BoardThemeCards = "board_theme.cards" => BOARD_PLAN,

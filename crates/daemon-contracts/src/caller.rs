@@ -114,6 +114,7 @@ pub fn rep_may(req: &Request) -> bool {
                 | M::PlanEvents
                 | M::LandingList
                 | M::PlanSections
+                | M::PlanAgents
                 | M::WorkspaceList
                 | M::WorkspaceCheckInShow
                 | M::WorkspaceCharter

@@ -206,7 +206,7 @@ export class Sync {
         open.paging = null
         this.store.replace(key, message.changes, open.opening ?? undefined)
         this.opened(open)
-        this.store.topic(key, { status: 'live', cursor: message.cursor, more: message.more ?? null })
+        this.store.topic(key, { status: 'live', cursor: message.cursor, more: message.more ?? null, partial: message.partial })
         return
       case 'delta':
         if (held?.status !== 'live' || held.cursor !== message.from) {

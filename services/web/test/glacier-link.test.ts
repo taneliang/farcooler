@@ -67,14 +67,14 @@ describe('runnerLink', () => {
     if (delta.type === 'delta') expect(delta.changes.agent?.put?.map(a => a.id)).toEqual(['a'])
   })
 
-  it('the app\'s agents have the engine\'s steps, read again only when the plan or a ticket says so (ov-2237)', async () => {
+  /// A `plan.agents` that answers when the test says, and the engine steps each projection was given.
+  const stepsOf = () => {
     const { runner, project, calls, say } = fake()
-    let reads = 0, fails = true, steps = [{ id: 'e1' }]
-    runner.workflow_call = async method => {
+    const reads: { held?: string; answer(reply: object): void; fail(): void }[] = []
+    runner.workflow_call = (method, args) => {
       expect(method).toBe('plan.agents')
-      reads++
-      if (fails) throw new Error('lost')
-      return JSON.stringify({ agents: steps })
+      const { held } = JSON.parse(args) as { held?: string }
+      return new Promise((done, fail) => reads.push({ held, answer: reply => done(JSON.stringify(reply)), fail: () => fail(new Error('lost')) }))
     }
     const asked: (unknown[] | undefined)[] = []
     const agents = (request: string) => { asked.push((JSON.parse(request) as { engine?: unknown[] }).engine); return project.agents(request) }
@@ -83,54 +83,84 @@ describe('runnerLink', () => {
     transport.connect(runnerLink(runner, { ...project, agents, engineSteps: true }))
     const got: Message[] = []
     transport.open({ kind: 'agents', workspace: 'w' }, null, message => got.push(message))
-    await settle()
-    // With nothing read before, the list is not said at all: never that no agent is at work.
-    expect(got).toEqual([])
-    fails = false
-    retries.shift()!()
-    await settle()
-    expect(got.map(m => m.type)).toEqual(['snapshot'])
-    expect(asked.at(-1)).toEqual([{ id: 'e1' }])
+    const last = () => got.at(-1) as Message & { partial?: boolean }
+    return { calls, say, reads, asked, retries, got, last }
+  }
 
+  it('the Agents list never waits for the engine\'s steps, and says it is partial until they are read (ov-2237)', async () => {
+    const { say, reads, asked, got, last, calls } = stepsOf()
+    await settle()
+    // The orchestrator's row is here before the steps answer.
+    expect([got.length, last().type, last().partial]).toEqual([1, 'snapshot', true])
     say({ kind: 'terminal_changed', terminal: 'a' })
     await settle()
-    expect([calls.terminals, reads]).toEqual([3, 2])
-
-    steps = [{ id: 'e2' }]
-    say({ kind: 'plan_changed', workspace: 'w' })
+    expect([calls.terminals, reads.length]).toEqual([2, 1])
+    // None at work: the answer is what says so.
+    reads[0].answer({ digest: '7', agents: [] })
     await settle()
-    expect([reads, asked.at(-1)]).toEqual([3, [{ id: 'e2' }]])
-
-    // A read that fails keeps the steps read before, and is tried again with no further news.
-    fails = true
-    retries.length = 0
-    say({ kind: 'task_changed', workspace: 'w' })
-    await settle()
-    expect([reads, asked.at(-1), retries.length]).toEqual([4, [{ id: 'e2' }], 1])
-    fails = false
-    steps = [{ id: 'e3' }]
-    retries.shift()!()
-    await settle()
-    expect([reads, asked.at(-1), retries.length]).toEqual([5, [{ id: 'e3' }], 0])
+    expect([last().type, last().partial]).toEqual(['snapshot', undefined])
+    expect(asked.at(-1)).toBeUndefined()
   })
 
-  it('news during the first read of the engine\'s steps reads them again (ov-2237)', async () => {
-    const { runner, project, say } = fake()
-    const answers: ((reply: string) => void)[] = []
-    runner.workflow_call = () => new Promise(done => answers.push(done))
-    const asked: (unknown[] | undefined)[] = []
-    const agents = (request: string) => { asked.push((JSON.parse(request) as { engine?: unknown[] }).engine); return project.agents(request) }
-    const transport = new PushTransport(delay)
-    transport.connect(runnerLink(runner, { ...project, agents, engineSteps: true }))
-    transport.open({ kind: 'agents', workspace: 'w' }, null, () => {})
+  it('the engine\'s steps are read on the plan\'s news alone, and the list again only when they moved (ov-2237)', async () => {
+    const { say, reads, asked, calls } = stepsOf()
     await settle()
-    say({ kind: 'plan_changed', workspace: 'w' })
-    answers[0](JSON.stringify({ agents: [] }))
+    reads[0].answer({ digest: '7', agents: [{ id: 'e1' }] })
     await settle()
-    expect(answers).toHaveLength(2)
-    answers[1](JSON.stringify({ agents: [{ id: 'e1' }] }))
+    const terminals = calls.terminals
+    say({ kind: 'terminal_changed', terminal: 'a' })
+    say({ kind: 'task_changed', workspace: 'w' })
+    say({ kind: 'plan_changed', workspace: 'other' })
     await settle()
+    expect(reads).toHaveLength(1)
     expect(asked.at(-1)).toEqual([{ id: 'e1' }])
+
+    // Plan news that moved no step costs the small read, and nothing of the list.
+    const before = calls.terminals
+    say({ kind: 'plan_changed', workspace: 'w' })
+    await settle()
+    expect(reads[1].held).toBe('7')
+    reads[1].answer({ digest: '7' })
+    await settle()
+    expect([calls.terminals, asked.at(-1)]).toEqual([before, [{ id: 'e1' }]])
+    expect(before).toBeGreaterThan(terminals)
+
+    // News during a read is read again, one at a time.
+    say({ kind: 'plan_changed', workspace: 'w' })
+    say({ kind: 'plan_changed', workspace: 'w' })
+    say({ kind: 'plan_changed', workspace: 'w' })
+    await settle()
+    expect(reads).toHaveLength(3)
+    reads[2].answer({ digest: '8', agents: [{ id: 'e2' }] })
+    await settle()
+    expect([reads.length, asked.at(-1)]).toEqual([4, [{ id: 'e2' }]])
+  })
+
+  it('a failed read of the engine\'s steps keeps those read before, and is tried again (ov-2237)', async () => {
+    const { say, reads, asked, retries, last } = stepsOf()
+    await settle()
+    reads[0].fail()
+    await settle()
+    // Nothing read yet: never that no agent is at work, and the rest is here.
+    expect([last().type, last().partial]).toEqual(['snapshot', true])
+    retries.pop()!()
+    await settle()
+    reads[1].answer({ digest: '7', agents: [{ id: 'e1' }] })
+    await settle()
+    expect([last().partial, asked.at(-1)]).toEqual([undefined, [{ id: 'e1' }]])
+
+    say({ kind: 'plan_changed', workspace: 'w' })
+    await settle()
+    retries.length = 0
+    reads[2].fail()
+    await settle()
+    expect([last().partial, asked.at(-1), retries.length]).toEqual([true, [{ id: 'e1' }], 1])
+    // With no further news. The answer is unchanged, and still ends the partial list.
+    retries.pop()!()
+    await settle()
+    reads[3].answer({ digest: '7' })
+    await settle()
+    expect([last().partial, asked.at(-1)]).toEqual([undefined, [{ id: 'e1' }]])
   })
 
   it('an engine step in the Agents list is never an open ticket\'s agent (ov-2237)', async () => {

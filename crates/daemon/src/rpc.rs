@@ -674,7 +674,7 @@ fn scope_of(method: Method) -> Scope {
         // `host_admin` (`rpc_plan::pb_line`). Its writes sit with the board
         // writes, for the same reason: an orchestrator has to be able to write
         // its own plan, and they touch no git data.
-        Method::PlanGet | Method::PlanEvents | Method::BoardThemeList | Method::LandingList | Method::PlanSections => Scope::Read,
+        Method::PlanGet | Method::PlanEvents | Method::BoardThemeList | Method::LandingList | Method::PlanSections | Method::PlanAgents => Scope::Read,
         Method::LineOrder
         | Method::BoardThemeCreate
         | Method::BoardThemeUpdate
@@ -1169,7 +1169,7 @@ impl Rpc {
                 crate::workflow_drafts::note(self, crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane), req).await?).await
             }
             // The plan layer (ov-268); the arms live in `rpc_plan`.
-            "plan.get" | "plan.sections" | "plan.events" | "landing.list" | "board_theme.list" | "board_theme.create" | "board_theme.update" | "board_theme.move"
+            "plan.get" | "plan.sections" | "plan.agents" | "plan.events" | "landing.list" | "board_theme.list" | "board_theme.create" | "board_theme.update" | "board_theme.move"
             | "board_theme.cards" | "line.set" | "line.order" | "agent.record" | "agent.work" | "agent.end"
             | "ruling.add" | "ruling.set" | "ruling.keep_all" | "landing.close" => {
                 crate::rpc_plan::dispatch(svc, &self.watcher, self.peer.scope, req).await

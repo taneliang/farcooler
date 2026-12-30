@@ -154,7 +154,8 @@ export const topicKey = (topic: Topic): string => {
 export const scopeOf = (key: string): string => (key.startsWith('board:') ? key.split(':', 2).join(':') : key)
 
 export type Message =
-  | { type: 'snapshot'; topic: string; cursor: string; changes: Changes; more?: string | null }
+  /// `partial`: part of the topic isn't read yet, so what is missing from it may still be there.
+  | { type: 'snapshot'; topic: string; cursor: string; changes: Changes; more?: string | null; partial?: boolean }
   | { type: 'delta'; topic: string; from: string; cursor: string; changes: Changes }
   | { type: 'reset'; topic: string }
 

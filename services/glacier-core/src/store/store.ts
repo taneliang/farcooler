@@ -172,6 +172,8 @@ export interface TopicState {
   readonly cursor: string | null
   /// Where older history starts, or null when it is all here.
   readonly more: string | null
+  /// Part of it isn't read yet: what is missing from it may still be there.
+  readonly partial?: boolean
 }
 
 export interface State {
@@ -351,7 +353,7 @@ export class Store {
   topic(key: string, change: Partial<TopicState>): void {
     const was = this.state.topics[key] ?? { status: 'opening', cursor: null, more: null }
     const next = { ...was, ...change }
-    if (was.status === next.status && was.cursor === next.cursor && was.more === next.more && this.state.topics[key]) return
+    if (was.status === next.status && was.cursor === next.cursor && was.more === next.more && was.partial === next.partial && this.state.topics[key]) return
     this.state = { ...this.state, topics: { ...this.state.topics, [key]: next } }
     this.changed()
   }

@@ -40,13 +40,16 @@ test('a list not read yet never says that nothing is there', () => {
 })
 
 test('an empty list still being read never says no agent is at work (ov-2237)', () => {
-  const state = (status, cursor, ids = []) => ({ topics: { 'agents:w': { status, cursor } },
+  const state = (status, cursor, ids = [], partial) => ({ topics: { 'agents:w': { status, cursor, partial } },
     server: { agent: { byId: new Map(ids.map((id, rank) => [id, { id, rank, workspace: 'w', terminal: id }])) } } })
   // The runner's word that there is none.
   assert.equal(agentsListed('w')(state('live', '1')), true)
   // A copy the app kept, or one being read again, with no agent in it.
   assert.equal(agentsListed('w')(state('resyncing', 'kept:5')), false)
   assert.equal(agentsListed('w')(state('opening', null)), false)
+  // One whose engine steps aren't read yet.
+  assert.equal(agentsListed('w')(state('live', '1', [], true)), false)
+  assert.equal(agentsListed('w')(state('live', '1', ['a'], true)), true)
   // One with agents in it is shown meanwhile.
   assert.equal(agentsListed('w')(state('resyncing', 'kept:5', ['a'])), true)
 })

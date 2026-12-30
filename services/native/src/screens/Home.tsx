@@ -34,11 +34,11 @@ const works = (agent: Entity<'agent'> | undefined): boolean => !!agent && !agent
 export const atWork = (workspace: string) => (state: State): string[] => agentIds(state, workspace).filter(id => works(agentOf(id)(state)))
 
 /// Whether the list can be shown: it has an agent, or the runner has said it has none. An empty copy the app kept
-/// (ov-2207), or one being read again, says nothing yet (ov-2237).
+/// (ov-2207), one being read again, or one still without the engine's steps says nothing yet (ov-2237).
 export const agentsListed = (workspace: string) => (state: State): boolean => {
   const topic = state.topics[`agents:${workspace}`]
   // A cursor comes with the first read, and stays through a loss.
-  return typeof topic?.cursor === 'string' && (topic.status === 'live' || atWork(workspace)(state).length > 0)
+  return typeof topic?.cursor === 'string' && ((topic.status === 'live' && !topic.partial) || atWork(workspace)(state).length > 0)
 }
 
 /// Home's lines, each `<kind>:<id>`. A list not read yet is null.

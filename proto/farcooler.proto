@@ -353,6 +353,8 @@ message Request {
     LandingClose landing_close = 701;
     // `plan.sections` (ov-1758), behind `plan_sections`.
     PlanSectionsRequest plan_sections = 710;
+    // `plan.agents` (ov-2237), behind `plan_agents`.
+    PlanAgentsRequest plan_agents = 711;
     LinkEnding link_ending = 670;
     // `link.opening` (ov-1623): why a client opened the link, for the same
     // log. Filed by the transport too, and answered by nothing. 681-689 are
@@ -632,6 +634,8 @@ message Result {
     LandingList landing_list = 700;
     // `plan.sections` (ov-1758).
     PlanSections plan_sections = 710;
+    // `plan.agents` (ov-2237).
+    PlanAgents plan_agents = 711;
     CheckInStatus check_in_status = 620;
     CheckInHoldList check_in_hold_list = 621;
   }
@@ -6501,6 +6505,24 @@ message PlanSectionsRequest {
   // At most this many of the tickets that are next; 0 asks for the runner's
   // default (50). A client nearing the end of its list asks for more.
   uint32 next_limit = 6;
+}
+
+// `plan.agents` (ov-2237), at `read`, behind `plan_agents`: the engine's steps
+// at work on the board, and nothing else of the Plan. Read when a list of who
+// is at work opens and again on `plan_changed`, which fires for much that moves
+// no step, so an unchanged answer is the digest alone.
+message PlanAgentsRequest {
+  bytes workspace_id = 1;
+  // `PlanAgents.digest` as last read; 0 with none held.
+  fixed64 digest = 2;
+}
+
+// `agents` and `cards` are empty when `digest` is the caller's.
+message PlanAgents {
+  fixed64 digest = 1;
+  repeated Agent agents = 2;
+  // The cards the agents' tickets name.
+  repeated PlanCard cards = 3;
 }
 
 // Each section is absent when it still has the digest the caller named.
