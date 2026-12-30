@@ -40,6 +40,8 @@ public enum Fault: String {
   case redraws
   /// The rows take no swipe.
   case still
+  /// It turns on its side as its first upright picture is taken, as a turn the Simulator takes late does (ov-2234).
+  case late
 }
 
 @MainActor public final class Pane {
@@ -80,14 +82,11 @@ public enum Fault: String {
   /// What the app was launched on.
   var opened = ""
 
-  /// How many of Needs you's questions are answered, and whether one is open: in one column the first always is.
+  /// How many of Needs you's questions wait: none where the launch says so.
   var answered = 0
-  var chosen = false
-  var oneColumn: Bool { size == "phone" || folded }
-  /// The answer that can be tapped.
-  var answer: String? { opened == "needs" && (oneColumn || chosen) && answered < said.answers.count ? said.answers[answered] : nil }
   var nothing: Bool { opened == "needs" && answered == said.answers.count }
-  func press(_ words: String) { if words == answer { answered += 1 } else if words.hasPrefix(said.question) { chosen = true } }
+  /// It was turned late once already.
+  var late = false
 
   /// Folds and turns iPhone Duo as bin/xcrun was last told to: `<hinge> <orientation>`, in $FC_POSES.
   func sync() {
@@ -99,7 +98,7 @@ public enum Fault: String {
     ProcessInfo.processInfo.environment["FC_POSES"].flatMap { try? String(contentsOfFile: "\($0)/\(name)", encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  func launch(_ screen: String) { answered = 0; chosen = false; sync(); opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0 }
+  func launch(_ screen: String, quiet: Bool) { answered = quiet ? said.answers.count : 0; sync(); opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0 }
 
   func choose(_ next: Int) {
     if tab != 0, next == 0 {
@@ -152,6 +151,7 @@ public enum Fault: String {
     let above: CGFloat = wide && size == "phone" ? 50 : 110
     return CGRect(x: screen.width - width, y: above, width: width, height: screen.height - above - 90)
   }
+  var oneColumn: Bool { size == "phone" || folded }
   /// The thread, then the open questions under it: cards, or a line each beside Needs you.
   var rows: [[String]] {
     if fault == .gone && turned { return [] }

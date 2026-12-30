@@ -10,16 +10,17 @@
 ///
 /// The system's own split view (react-native-screens' SplitHost) isn't used: reports/ov-2216 says why.
 
-import { CommonActions, createNavigatorFactory, StackActions, StackRouter, useNavigation, useNavigationBuilder } from '@react-navigation/native'
+import { CommonActions, createNavigatorFactory, StackActions, StackRouter, useIsFocused, useNavigation, useNavigationBuilder } from '@react-navigation/native'
 import { NativeStackView, type createNativeStackNavigator, type NativeStackNavigatorProps } from '@react-navigation/native-stack'
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
 import { StyleSheet, View, type ViewStyle } from 'react-native'
 
 import type { Columns } from '@farcooler/glacier-core/select/layout'
 import { BesideList, ColumnSides, type Opened } from '../screens/column'
-import { HEADER, toOrchestrator } from '../screens/header'
+import { HEADER, InSides, toOrchestrator } from '../screens/header'
 import { useTheme } from '../shared/theme'
 import { Room } from './bars'
+import { useFrontPass } from './settled'
 import type { Screens } from './stack'
 import { openedAt } from './tab-names'
 
@@ -85,6 +86,8 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
 
   // The orchestrator's page is none of the tab's, so nothing can close it, and no link or Back finds it.
   const onHead = here?.onHead, size = here?.size
+  // Its bar is made anew after a fold or a turn: one that kept the old size centred the title under the clock (ov-2234).
+  const pass = useFrontPass(size ?? '', useIsFocused())
   const empty = useMemo(() => {
     if (orchestrator === undefined || !onHead) return null
     // The tab in front alone: one behind it has no height, and would lay the pane over the title.
@@ -92,9 +95,9 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
     const route = { key: `${state.key} orchestrator`, name: 'Orchestrator' }
     return {
       state: { ...state, routes: [route], index: 0, preloadedRoutes: [] } as State,
-      descriptors: { [route.key]: { route, navigation, options: { ...HEADER, title: orchestrator }, render: () => <Room key={size} bar={false} onRoom={said} /> } } as unknown as ViewProps['descriptors'],
+      descriptors: { [route.key]: { route, navigation, options: { ...HEADER, title: orchestrator }, render: () => <ColumnSides.Provider value={RIGHT}><InSides><Room key={pass} bar={false} onRoom={said} /></InSides></ColumnSides.Provider> } } as unknown as ViewProps['descriptors'],
     }
-  }, [state.key, navigation, orchestrator, size, onHead])
+  }, [state.key, navigation, orchestrator, pass, onHead])
 
   const opened = open?.routes[0]
   const say = useMemo(() => here && { opened: opened ? { name: opened.name, params: opened.params as Opened['params'] } : null }, [!here, opened])
@@ -110,7 +113,7 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
         <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}>
           <ColumnSides.Provider value={openSides}>
             {open ? <NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />
-              : empty && <NativeStackView key="empty" {...rest} state={empty.state} navigation={forOpen} descriptors={empty.descriptors} describe={describe} />}
+              : empty && <NativeStackView key={`empty ${pass}`} {...rest} state={empty.state} navigation={forOpen} descriptors={empty.descriptors} describe={describe} />}
           </ColumnSides.Provider>
         </View>
       )}

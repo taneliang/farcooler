@@ -56,6 +56,7 @@ import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSendHeld, useSpins } from './Connection'
 import { Faded } from './faded'
 import { KeptList } from './kept-list'
+import { useKeyboardClosed } from './keyboard-closed'
 import { KitButton } from './kit-button'
 import { LineGlyph } from './needs-kit'
 import { Spinner } from './spinner'
@@ -110,6 +111,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const held = useSendHeld()
   const why = useRef<string | null>(null)
   if (held) why.current = held
+  const closed = useKeyboardClosed()
   const { log } = props
   const compose = useCompose<ComponentRef<typeof TextInput>>(workspace, terminal && !seat ? async (text, pasted, files, unheard) => {
     const why = await actions.say(terminal, text, pasted, files, unheard)
@@ -164,7 +166,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
   return (
-    <KeyboardAvoidingView style={styles.pane} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
+    <KeyboardAvoidingView style={styles.pane} enabled={!closed} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
       {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
       <ConnectionLine topic={reads} />
       {says.firstRun ? (

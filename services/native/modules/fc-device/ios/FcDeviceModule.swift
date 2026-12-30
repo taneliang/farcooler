@@ -26,7 +26,10 @@ public class FcDeviceModule: Module {
     View(FoldView.self) { Events("onFold") }
     Constant("folds") { () -> Bool in true }
     /// Puts a page's title on its content's edge (TitleEdge.swift, ov-2233).
-    View(TitleEdge.self) { Prop("edge") { (view: TitleEdge, edge: Double) in view.edge = edge } }
+    View(TitleEdge.self) {
+      Prop("edge") { (view: TitleEdge, edge: Double) in view.edge = edge }
+      Prop("column") { (view: TitleEdge, column: Bool) in view.column = column }
+    }
     Constant("edges") { () -> Bool in true }
     #endif
 

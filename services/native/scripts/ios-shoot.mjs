@@ -38,7 +38,6 @@ export const LIMITS = {
   look: 15, // light or dark
   fold: 30, // iPhone Duo, or open it
   hold: 20, // it another way up
-  answer: 20, // one question of Needs you
   start: 120, // xcodebuild, until the UI test names its first step
   launch: 75, // the app, until it draws
   turn: 45, // and until the app has the other shape
@@ -57,8 +56,8 @@ export const LIMITS = {
 export const USABLE_LOAD = 8
 /// And with this much memory free, or free for the asking: `available`, below.
 export const USABLE_MB = 500
-/// Seconds that the wait for a usable Mac leaves for the pictures: iPhone Duo's 40, by an estimate of 5 launches, 28
-/// answers, 20 poses and 20 changes of look.
+/// Seconds that the wait for a usable Mac leaves for the pictures: iPhone Duo's 40, by an estimate of 5 launches, 20
+/// poses, 20 changes of look and 40 pictures.
 export const PICTURES_SECONDS = 420
 
 /// Seconds from the set's start by which each size has its pictures.

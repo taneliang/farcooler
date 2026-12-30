@@ -34,7 +34,7 @@ const said = {
   thread,
   cards: items.map(item => [who(item), ...item.question.split('\n\n').map(worded), ...item.detail ? [worded(item.detail)] : [], item.actions.map(action => action.title).join(' ')]),
   lines: items.map(item => [`${who(item)}: ${worded(item.question.split('\n\n')[0])}`]),
-  // Needs you's: the answer that a test taps for each question, and the first question's line.
+  // How many there are of Needs you's questions, by the answer each has, and the first question's line.
   answers: items.toReversed().map(item => item.actions[0].title),
   question: worded(items.at(-1).question.split('\n\n')[0]),
 }
@@ -62,9 +62,6 @@ test('the UI test knows every row of the stand-in\'s thread by its words', () =>
   })
   assert.ok(items.at(-1).detail.startsWith('The command reads and writes only'), 'the newest question, which atNewest looks for')
   assert.ok(said.question.startsWith('Allow cargo test'))
-  // Every question has an answer that the test knows to tap.
-  const taps = readFileSync(join(app, 'scripts/ios-frame/FrameTests.swift'), 'utf8').match(/let answer = (\[.*?\])/)[1]
-  assert.deepEqual([...new Set(said.answers)].sort(), JSON.parse(taps).sort())
 })
 
 test('the builds refuse an SDK that leaves iPhone Duo\'s display unfilled', () => {
@@ -428,6 +425,14 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
       assert.match(stdout, /duo: 20 of 40 pictures; missing: /)
       assert.equal(taken(out, 'duo'), 20)
       assert.match(readFileSync(join(out, 'duo-turning.log'), 'utf8'), /error: .*the app did not turn/)
+    }
+
+    // A turn the Simulator takes late, after the pose was found: no file says upright of a view on its side (ov-2234).
+    {
+      const out = join(scratch, 'late')
+      const { status, stdout } = spawnSync(script, ['shoot', 'App.app', tests, out, 'phone'], { env: { ...env, FC_PANE: 'late' }, encoding: 'utf8' })
+      assert.equal(status, 0, stdout)
+      assert.equal(taken(out, 'phone'), shotsOf('phone').length)
     }
 
     const kept = run('none')

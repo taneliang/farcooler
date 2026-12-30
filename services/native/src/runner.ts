@@ -7,6 +7,7 @@ import type { Changes, Outcome, Repair } from '@farcooler/glacier-core/protocol/
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import { BUILDER, builderAgent, builderThread, reviewerAgent, ticketPages } from './fixture-ticket'
 import { LANDING_REPAIRS, ORCHESTRATOR, orchestratorAgent, orchestratorThread, WORKSPACE } from './fixture'
+import { testSetup } from './test-setup'
 
 /// The core's answers for the fixture, as JSON text: `glacierNeeds` of
 /// `needsList`, `glacierBoard` of `boardRead` and `glacierLandings` of
@@ -19,9 +20,10 @@ export interface Projected {
   plan?: string
 }
 
-/// How little the stand-in has, which only the screenshot scripts say (`localStorage['fc.quiet']`, as fold.web.tsx's fold):
+/// How little the stand-in has, which only the screenshot scripts say (`localStorage['fc.quiet']`, as fold.web.tsx's fold,
+/// and on an iPhone `-fcQuiet` at launch, in a test build):
 /// `needs`, nothing waits on the owner while agents work; `all`, no agent works either, and no list has anything.
-const quietly = (): string | null => typeof localStorage === 'undefined' ? null : localStorage.getItem('fc.quiet')
+const quietly = (): string | null => testSetup?.quiet ?? (typeof localStorage === 'undefined' ? null : localStorage.getItem('fc.quiet'))
 
 export function fixtureRunner(made: Projected): MemoryRunner {
   const quiet = quietly()

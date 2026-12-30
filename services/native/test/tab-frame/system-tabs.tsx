@@ -16,9 +16,9 @@
 
 import { HeaderHeightContext } from '@react-navigation/elements'
 import { createNavigatorFactory, TabRouter, useNavigationBuilder } from '@react-navigation/native'
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Pressable, Text, View, type ViewProps } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { SafeAreaFrameContext, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { os } from './platform'
 
@@ -26,10 +26,19 @@ const IOS = os === 'ios'
 const BAR = IOS ? 83 : 128
 const Edges = createContext({ top: 0, right: 0, bottom: 0, left: 0 })
 
-export function SafeAreaView({ edges, style, ...props }: ViewProps & { edges: Partial<Record<'top' | 'right' | 'bottom' | 'left', boolean>> }): ReactNode {
+/// iOS as the iPhone Duo's pictures had it (ov-2234), for duo-bars.test.mjs: the tabs take a new size late and it is said
+/// of once, as a page is made; and a badge stays at the index it was written at while its value is the same.
+let unsettled = false
+export const unsettle = (): void => { unsettled = true }
+/// How late.
+export const LATE_MS = 300
+
+export function SafeAreaView({ edges, style, onLayout, ...props }: ViewProps & { edges: Partial<Record<'top' | 'right' | 'bottom' | 'left', boolean>> }): ReactNode {
   const { top, right, bottom, left } = useContext(Edges)
   const header = useContext(HeaderHeightContext)
-  return <View {...props} style={[{ flex: 1 }, style, {
+  const said = useRef(false)
+  const heard: ViewProps['onLayout'] = unsettled && onLayout ? event => { if (!said.current) onLayout(event); said.current = true } : onLayout
+  return <View {...props} onLayout={heard} style={[{ flex: 1 }, style, {
     marginTop: edges.top ? (IOS && header) || top : 0, marginRight: edges.right ? right : 0, marginBottom: edges.bottom ? bottom : 0, marginLeft: edges.left ? left : 0,
   }]} />
 }
@@ -54,17 +63,29 @@ function Tabs({ children, screenOptions, screenListeners, initialRouteName, back
   if (!loaded.includes(chosen)) setLoaded([...loaded, chosen])
   const insets = useSafeAreaInsets()
   const edges = { ...insets, bottom: IOS ? BAR : 0 }
+  const window = useContext(SafeAreaFrameContext) ?? { width: 0, height: 0 }
+  const [size, setSize] = useState(window)
+  useEffect(() => {
+    const later = setTimeout(() => setSize(window), LATE_MS)
+    return () => clearTimeout(later)
+  }, [window.width, window.height])
+  const badge = useRef<{ value: unknown; at: number } | null>(null)
+  const needs = state.routes.findIndex((route: { name: string }) => route.name === 'NeedsTab')
+  const value = descriptors[state.routes[needs].key].options.tabBarBadge
+  if (value === undefined) badge.current = null
+  else if (badge.current?.value !== value) badge.current = { value, at: needs }
+  const badgeOf = (key: string, i: number): unknown => !unsettled ? descriptors[key].options.tabBarBadge : badge.current?.at === i ? badge.current!.value : undefined
   return render(
     <Edges.Provider value={edges}><View style={{ flex: 1 }}>
-      <View style={{ flex: 1 }}>
+      <View style={unsettled ? { width: size.width, height: size.height } : { flex: 1 }}>
         {state.routes.map(({ key, name }: { key: string; name: string }) => (
           <View key={key} testID={`tab-${name}`} style={key === chosen && (IOS || first.includes(key)) ? { flex: 1 } : { display: 'none' }}>{(key === chosen || loaded.includes(key) || descriptors[key].options.lazy === false) && descriptors[key].render()}</View>
         ))}
       </View>
       {options.tabBarStyle?.display !== 'none' && (
         <View testID="system-bar" style={[{ height: BAR, flexDirection: 'row' }, IOS && { position: 'absolute', left: 0, right: 0, bottom: 0 }]}>
-          {state.routes.map(({ key, name }: { key: string; name: string }) => (
-            <Pressable key={key} testID={`bar-${name}`} accessibilityRole="tab" accessibilityLabel={[descriptors[key].options.title, descriptors[key].options.tabBarBadge].filter(Boolean).join(', ')} onPress={() => { navigation.emit({ type: 'tabPress', target: key }); navigation.navigate(name) }}><Text>{descriptors[key].options.title}</Text></Pressable>
+          {state.routes.map(({ key, name }: { key: string; name: string }, i: number) => (
+            <Pressable key={key} testID={`bar-${name}`} accessibilityRole="tab" accessibilityLabel={[descriptors[key].options.title, badgeOf(key, i)].filter(Boolean).join(', ')} onPress={() => { navigation.emit({ type: 'tabPress', target: key }); navigation.navigate(name) }}><Text>{descriptors[key].options.title}</Text></Pressable>
           ))}
         </View>
       )}

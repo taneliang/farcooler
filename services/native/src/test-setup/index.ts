@@ -25,6 +25,8 @@ export interface TabsCheckProps {
 export interface TestSetup {
   /// The test build's own link scheme (test-build.js).
   scheme: string
+  /// How little the stand-in runner is to have, as a launch names it (runner.ts). Null when it names nothing.
+  quiet: string | null
   /// The link a launch names in its arguments, null when it names none (on.tsx).
   opened: string | null
   /// The walks' own runner link, which connects with no question (ov-2045): `runner?at=<address>&ask=0`.

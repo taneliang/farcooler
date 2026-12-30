@@ -5,5 +5,5 @@ import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modu
 import type { ComponentType } from 'react'
 import { Platform, type ViewProps } from 'react-native'
 
-export const TitleEdge: ComponentType<ViewProps & { edge: number }> | null =
+export const TitleEdge: ComponentType<ViewProps & { edge: number; column: boolean }> | null =
   Platform.OS === 'ios' && requireOptionalNativeModule<{ edges?: boolean }>('FcDevice')?.edges ? requireNativeViewManager('FcDevice', 'TitleEdge') : null

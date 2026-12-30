@@ -108,6 +108,9 @@ and comes back at its row. `test/kept-list.test.mjs` fails for a list that isn't
 one. A landing check runs both tests for a change to the app's source.
 `test/title-apart.test.mjs` holds the Board's tabs below iOS's large title in Chrome (ov-2233), under a
 stand-in header that changes height as the window turns and says so 100 ms late, as React Navigation does.
+`test/duo-bars.test.mjs` folds, opens and turns the app's frame on an iPhone Duo's sizes (ov-2234), over iOS as its
+pictures had it: a tab's new size comes late and is said once, a badge stays where it was written, and a keyboard
+goes unsaid. So what measures the system's bars is made anew once the window is at rest (`src/wiring/settled.ts`).
 `test/system-bars.test.mjs` holds what each system is asked for, and that every
 tab and header has a name.
 

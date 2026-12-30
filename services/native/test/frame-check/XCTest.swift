@@ -100,7 +100,7 @@ struct Node: XCUIElementSnapshot {
   let id: String
   init(id: String) { self.id = id }
   public var isHittable: Bool { true }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "g-page", "g-pane", "rows-said", "tabs-made"].contains(id) }
+  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "g-page", "g-pane", "rows-said", "tabs-made"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
   public var exists: Bool { id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : pane.listSays() }
   public func tap() { if let tab = Int(id) { pane.choose(tab) } }
@@ -110,23 +110,6 @@ struct Node: XCUIElementSnapshot {
   public var debugDescription: String { "what XCTest saw" }
   public var frame: CGRect { pane.sync(); return id == "rows-said" ? pane.rowsSaid : pane.screen }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
-}
-/// A button of Needs you. The orchestrator's pane has the same one, out of a finger's reach, and is asked first.
-@MainActor final class Button: XCUIElement {
-  let hidden: Bool
-  init(id: String, hidden: Bool = false) { self.hidden = hidden; super.init(id: id) }
-  override var exists: Bool { id == pane.answer }
-  override var isHittable: Bool { !hidden }
-  override var label: String { id }
-  override func tap() { if !hidden { pane.press(id) } }
-}
-@MainActor public struct Buttons {
-  let id: String
-  public func matching(identifier: String) -> Buttons { Buttons(id: identifier) }
-  public var firstMatch: XCUIElement { Button(id: id, hidden: true) }
-  public var allElementsBoundByIndex: [XCUIElement] {
-    id.isEmpty ? [Button(id: "\(pane.said.question), 7m")] : [Button(id: id, hidden: true), Button(id: id)]
-  }
 }
 @MainActor public struct XCUIElementQuery {
   let id: String
@@ -139,8 +122,10 @@ struct Node: XCUIElementSnapshot {
 @MainActor public final class XCUIApplication: XCUIElement {
   public init(bundleIdentifier: String) { super.init(id: "") }
   public var launchArguments: [String] = []
-  public func launch() { pane.launch(launchArguments.last ?? "") }
-  public var buttons: Buttons { Buttons(id: "") }
+  public func launch() {
+    let said = { (name: String) in self.launchArguments.firstIndex(of: name).map { self.launchArguments[$0 + 1] } }
+    pane.launch(said("-fcRun") ?? "", quiet: said("-fcQuiet") != nil)
+  }
   public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
   public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
   public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: .zero) }
@@ -176,6 +161,7 @@ public struct UIImage {
   public struct Shot { public let image: UIImage }
   public func screenshot() -> Shot {
     pane.sync()
+    if pane.fault == .late, !pane.late, !pane.wide { pane.late = true; pane.wide = true }
     guard pane.size == "duo", inner == pane.folded else {
       hang("picture")
       return Shot(image: UIImage(size: pane.screen.size, shows: "\(pane.opened) \(pane.said.answers.count - pane.answered) \(Pane.told("\(pane.size).look") ?? "light")"))

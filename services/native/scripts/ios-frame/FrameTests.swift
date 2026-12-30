@@ -25,10 +25,9 @@ final class FrameTests: XCTestCase {
       if parts[0] != at {
         at = parts[0]
         pose = ""
-        // One column opens the first question in the list, and the next as each is answered.
-        if at == "nothing", duo { _ = ask("fold closed") }
-        launch(["nothing": "needs", "ticket": "ticket/t-1951"][at] ?? at)
-        if at == "nothing" { answerAll() }
+        // The stand-in is told at launch to have nothing waiting: not every item can be answered on screen (ov-2234).
+        launch(["nothing": "needs", "ticket": "ticket/t-1951"][at] ?? at, quiet: at == "nothing" ? "needs" : nil)
+        if at == "nothing" { XCTAssertTrue(found("Nothing is waiting on you.").waitForExistence(timeout: 10), "Needs you still has a question") }
       }
       if parts[1] != pose {
         pose = parts[1]
@@ -40,15 +39,31 @@ final class FrameTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1) // the app draws itself again
       }
       let name = "\(size)-\(pose)-\(at)-\(parts[2])"
-      guard posed, look == parts[2] else {
+      guard posed, look == parts[2], let image = try still(pose, name) else {
         print("not taken: \(name), the Simulator is not \(pose) and \(parts[2])")
         continue
       }
-      step("picture \(name)")
       let file = "\(out)/ios-\(name).png"
-      try picture().write(to: URL(fileURLWithPath: file), options: .atomic)
+      try image.write(to: URL(fileURLWithPath: file), options: .atomic)
       print("shot \(file)")
     }
+  }
+
+  /// The picture of a pose, or nil where the app won't keep it: a turn the Simulator takes late changes the app after it
+  /// was found in place, and the file would say upright of a view on its side (ov-2234). So it is looked at again, before
+  /// and after the picture, and posed once more.
+  private func still(_ pose: String, _ name: String) throws -> Data? {
+    for _ in 1...2 {
+      guard shows(pose) || poses(pose) else { return nil }
+      step("picture \(name)")
+      let image = try picture()
+      if shows(pose) { return image }
+    }
+    return nil
+  }
+
+  private func shows(_ pose: String) -> Bool {
+    isWide == pose.hasSuffix("side") && (!duo || isFolded == pose.hasPrefix("folded"))
   }
 
   /// Turned and turned back, the thread has the same line at the top of its view.
@@ -182,29 +197,6 @@ final class FrameTests: XCTestCase {
     }
   }
 
-  /// Answers every question in Needs you, as a person would, until it says that there is none. The stand-in runner
-  /// forgets the answers when the app starts again.
-  private func answerAll() {
-    let first = "Allow cargo test"
-    for _ in 0..<60 {
-      step("answer")
-      if found("Nothing is waiting on you.").exists { return }
-      let answer = ["Approve", "Allow", "Keep it", "Frankfurt"].lazy.compactMap { self.button($0) }.first
-      // With two columns none is open until its line is tapped.
-      guard let next = answer ?? app.buttons.allElementsBoundByIndex.first(where: { $0.label.hasPrefix(first) && $0.isHittable }) else { break }
-      next.tap()
-      Thread.sleep(forTimeInterval: 0.5)
-    }
-    XCTAssertTrue(found("Nothing is waiting on you.").exists, "Needs you still has a question")
-  }
-
-  /// A button by its words, where a finger can reach it: the orchestrator's pane may have the same one out of sight.
-  private func button(_ words: String) -> XCUIElement? {
-    let all = app.buttons.matching(identifier: words)
-    guard all.firstMatch.exists else { return nil }
-    return all.firstMatch.isHittable ? all.firstMatch : all.allElementsBoundByIndex.first { $0.isHittable }
-  }
-
   /// A test that failed keeps the screen as it was, and everything XCTest saw on it, beside the log (ov-2121).
   override func tearDown() async throws {
     step("finish")
@@ -267,11 +259,11 @@ final class FrameTests: XCTestCase {
   }
 
   /// Starts the app on one screen (src/test-setup/on.tsx), and waits until it draws: the core's wasm loads first.
-  private func launch(_ screen: String) {
+  private func launch(_ screen: String, quiet: String? = nil) {
     continueAfterFailure = false
     // Inside the script's limit for a launch, when it holds one.
     let seconds: TimeInterval = env["FC_STEPS"] == nil ? 90 : 40
-    app.launchArguments = ["-fcRun", screen]
+    app.launchArguments = ["-fcRun", screen] + (quiet.map { ["-fcQuiet", $0] } ?? [])
     // Launched again when nothing came, as scripts/ios-smoke.sh does.
     for _ in 1...3 {
       step("launch \(screen)")
@@ -347,7 +339,8 @@ final class FrameTests: XCTestCase {
     let shape = "\(isFolded) \(wide)"
     for way in [held[shape]].compactMap({ $0 }) + ["portrait", "landscape-left", "landscape-right", "pud"] {
       guard ask("hold \(way)") else { return false }
-      if comes(in: 4, { isWide == wide }) {
+      // Its inner display has turned later than 4 s after it was asked (ov-2234).
+      if comes(in: 8, { isWide == wide }) {
         held[shape] = way
         return true
       }

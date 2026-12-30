@@ -68,10 +68,10 @@ export const useCovered = (): number => {
 /// Each of two columns keeps clear only at the window's side it reaches. iOS gives a column the whole window's edges, so
 /// the list left the Duo's side bar 84 points at the fold, and all in it was that much off its middle (ov-2228).
 export function InSides({ children }: { children: ReactNode }): ReactNode {
-  const reaches = useContext(ColumnSides) ?? SIDES
+  const sides = useContext(ColumnSides), reaches = sides ?? SIDES
   const { edge } = useTheme()
   // Last, so that iOS still finds the page's own list first, for the title that shrinks over it.
-  return IOS ? <SafeAreaView edges={reaches} style={styles.fill}>{children}{TitleEdge && <TitleEdge edge={edge} style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden />}</SafeAreaView> : children
+  return IOS ? <SafeAreaView edges={reaches} style={styles.fill}>{children}{TitleEdge && <TitleEdge edge={edge} column={sides !== null} style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden />}</SafeAreaView> : children
 }
 
 /// A page in its place under the header: whole for one that scrolls under it, else below it, and above the tab bar.

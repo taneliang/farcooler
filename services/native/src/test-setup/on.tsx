@@ -21,10 +21,12 @@ import { watchNeeds, watchThread } from './watch'
 /// `-fcRun needs`, `board` and `orchestrator` open the app there, on the stand-in runner (scripts/ios-shell-shots.sh).
 const run: unknown = Platform.OS === 'ios' ? Settings.get('fcRun') : null
 
+const quiet: unknown = Platform.OS === 'ios' ? Settings.get('fcQuiet') : null
 const opened = typeof run === 'string' && run ? `farcooler-spike-test://${run}?run=1` : null
 
 export const testSetup: TestSetup | null = {
   scheme: 'farcooler-spike-test',
+  quiet: typeof quiet === 'string' && quiet ? quiet : null,
   opened,
   unasked: url => /[?&]ask=0(?:[&#]|$)/.test(url),
   onOrchestrator: url => /:\/\/tabs(?:[?#]|$)/.test(url),

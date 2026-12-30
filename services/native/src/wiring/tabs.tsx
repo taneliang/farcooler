@@ -17,6 +17,7 @@
 /// A tab's `title` is its name to VoiceOver and TalkBack, and each adds the
 /// badge to it. A page's is its header's.
 
+import { useIsFocused } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import type { ComponentProps, ReactNode } from 'react'
 import { Platform, StyleSheet, View, type LayoutRectangle } from 'react-native'
@@ -28,6 +29,7 @@ import { HEADER, headerOf } from '../screens/header'
 import { stackMotion, tabMotion, useStill } from '../screens/motion'
 import { useTheme } from '../shared/theme'
 import { Free, Room } from './bars'
+import { useSettled } from './settled'
 import { TABS_CAN_GO, type Tabs } from './place'
 import { Stack } from './stack'
 import { ROOTS, TABS, tabsFor, tabTitles, type PageTab, type TabId } from './tab-names'
@@ -67,15 +69,21 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, columns, small
   const t = useTheme()
   const still = useStill()
   const count = useSelector(needCount)
+  // iOS draws a badge at its tab's index, and keeps it there as a tab is added before it: it is taken off while the
+  // window and the tabs change, and said again after (ov-2234). Android's stays: its window changes for a keyboard.
+  const { still: rested } = useSettled(`${size} ${docked}`)
+  const placed = !IOS || rested
+  // Held here, where a fold makes nothing anew: what measures is often made by the fold itself, and needs its second pass.
+  const { pass } = useSettled(size)
   const titles = tabTitles(words)
   const page = (tab: TabId): ReactNode => tab === 'Orchestrator' ? (
     <Conversation.Navigator screenOptions={{ ...HEADER, title: words.orchestrator }}>
-      <Conversation.Screen name="Conversation">{() => <Room bar={!ours} onRoom={onRoom} />}</Conversation.Screen>
+      <Conversation.Screen name="Conversation">{() => <InFront><Room key={pass} bar={!ours} onRoom={onRoom} /></InFront>}</Conversation.Screen>
     </Conversation.Navigator>
   ) : <>
     <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name, small, columns), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
     {/* Last, so that iOS still finds the page's own list first, for the title and the bar that shrink over it. */}
-    {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><Free key={size} onFree={onFree} /></View>}
+    {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><InFront><Free key={pass} onFree={onFree} /></InFront></View>}
   </>
   return (
     // The app opens on Needs you (ov-2117), and Android's Back ends there.
@@ -87,10 +95,16 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, columns, small
       tabBarStyle: IOS ? undefined : { backgroundColor: t.bgCard, display: ours ? 'none' : 'flex' },
     }}>
       {tabsFor(docked, TABS_CAN_GO).map(tab => (
-        <Tab.Screen key={tab} name={tab} options={{ title: titles[tab], tabBarIcon: tabBarIcon(TABS[tab].icon), tabBarBadge: (tab === 'NeedsTab' && count) || undefined }}>
+        <Tab.Screen key={tab} name={tab} options={{ title: titles[tab], tabBarIcon: tabBarIcon(TABS[tab].icon), tabBarBadge: (tab === 'NeedsTab' && placed && count) || undefined }}>
           {() => page(tab)}
         </Tab.Screen>
       ))}
     </Tab.Navigator>
   )
+}
+
+/// What measures what the bars leave, there only while its tab is in front: iOS lays out no tab behind it, so one there
+/// says the size the window had (ov-2234). It is made anew for each pass (settled.ts).
+function InFront({ children }: { children: ReactNode }): ReactNode {
+  return useIsFocused() ? children : null
 }

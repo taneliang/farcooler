@@ -68,6 +68,7 @@ function tabsOn(OS, { isPad = false, docked = false, ours = false, count = 3, st
     '../shared/theme': { useTheme: () => ({ accentText: 'accentText', accentSoft: 'accentSoft', textMuted: 'textMuted', bgCard: 'bgCard' }) },
     './place': { TABS_CAN_GO: OS === 'ios' }, './stack': { Stack: stack('Stack') }, './tab-names': { ROOTS, TABS, tabsFor, tabTitles },
     './tab-navigator': { createTabNavigator: () => Tab },
+    '@react-navigation/native': { useIsFocused: () => true }, './settled': { useSettled: () => ({ still: true, pass: 'still' }) },
   })
   const { type, props } = AppTabs({ words: plain, docked, ours, pages: { HomeTab: 'home', NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings' }, pageLayout: 'layout', columns, small, onRoom() {}, onFree() {}, onPress() {} })
   assert.equal(type, Tab.Navigator)
