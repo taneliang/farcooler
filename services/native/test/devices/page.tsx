@@ -2,6 +2,7 @@
 /// ends a row only when told to, on a page that scrolls as Account does. The question is the web export's sheet; on a phone it is the system's alert.
 
 import { useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ScrollView, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
@@ -74,7 +75,10 @@ async function walk(): Promise<object> {
   await until('the question gone', () => !document.body.innerText.includes('Revoke Lost?'))
   const afterCancel = [...ended]
 
+  // react-native-web hears that a button is enabled again in an effect, a moment after it is drawn so, and drops a press
+  // before that (ov-2231). React runs what effects are due before it draws again. A phone's Pressable hears as it is drawn.
   const press = async (id: string, words: string): Promise<void> => {
+    flushSync(draw)
     at(`device-end-${id}`)!.click()
     await until('the question', () => document.body.innerText.includes(`${words} ${id}?`))
     ;(await until(words, () => button(words)))!.click()
@@ -147,5 +151,7 @@ async function walk(): Promise<object> {
 
 const say = (type: string, data: object): void => (window as unknown as { ReactNativeWebView: { postMessage(m: string): void } }).ReactNativeWebView.postMessage(JSON.stringify({ type, data }))
 const root = document.body.appendChild(document.createElement('div'))
-createRoot(root).render(<SafeAreaProvider><Page /></SafeAreaProvider>)
+const drawn = createRoot(root)
+const draw = (): void => drawn.render(<SafeAreaProvider><Page /></SafeAreaProvider>)
+draw()
 walk().then(said => say('walked', { said }), (e: Error) => say('failed', { why: e.stack }))
