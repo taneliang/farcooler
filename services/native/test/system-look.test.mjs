@@ -413,12 +413,13 @@ test('a file with one system\'s own beside it has their ending, or Metro takes i
   }
 })
 
-// So with Reduce Transparency on, iOS makes everything see-through in the app solid itself.
-test('only the system\'s own bars are see-through', () => {
+// So with Reduce Transparency on, iOS makes everything see-through in the app solid itself. UIKit's Liquid Glass, behind the
+// message box and its + (ov-2254), is one of those: `UIGlassEffect` follows Reduce Transparency and Reduce Motion itself.
+test('only the system\'s own bars and glass are see-through', () => {
   const files = readdirSync(join(app, 'src'), { recursive: true }).map(String).filter(file => /\.tsx?$/.test(file) && !file.startsWith('dom/'))
   const blurs = files.filter(file => /BlurEffect:|BlurView|GlassView|backdropFilter|expo-blur|expo-glass/.test(read(join('src', file))))
-  assert.deepEqual(blurs.sort(), ['screens/header.tsx', 'wiring/tabs.tsx'])
-  assert.doesNotMatch(read('package.json'), /blur|glass-effect/)
+  assert.deepEqual(blurs.sort(), ['screens/glass.ios.tsx', 'screens/header.tsx', 'wiring/tabs.tsx'])
+  assert.doesNotMatch(read('package.json'), /blur/)
 })
 
 test('every size on iOS is a text style of iOS\'s, and the screens draw with the Text that says so', () => {

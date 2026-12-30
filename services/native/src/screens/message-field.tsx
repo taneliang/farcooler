@@ -1,6 +1,7 @@
 /// The message box (ov-2236): the field that grows with its words, and its Send. The orchestrator's conversation, a ticket
 /// and a reply on Needs you all have this one.
 ///
+/// - A touch is answered by the box: iOS's glass grows and shimmers, Material's field ripples (ov-2254).
 /// - iOS's is as Messages': a glass field with Send in it. Material's is Google Messages': a filled field with + in it, and
 ///   Send beside it.
 /// - Its padding is round the text view and not in it, where it scrolled away with the words, so a box of one line and one
@@ -17,8 +18,9 @@ import { Icon } from '../icons/Icon'
 import { boxPad, tallestBox } from '../pane'
 import type { IconName } from '../shared/icons'
 import { space, useTheme, type Theme } from '../shared/theme'
+import { useFieldTouch } from './field-touch'
 import { PageRoom } from './follows'
-import { Glass, GLASS } from './glass'
+import { Glass, GLASS, GlassGroup } from './glass'
 import { useKeyboard } from './keyboard'
 import { useStill } from './motion'
 import { Spinner } from './spinner'
@@ -68,22 +70,34 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
   const send = instead ?? (ready && (
     <Appears still={still}><RoundButton of="send" label={sendLabel} onPress={onSend} testID={`${testID}-send`} disabled={disabled} busy={busy} /></Appears>
   ))
-  return (
-    <View style={styles.row}>
-      {sendInside && before}
-      <View style={[styles.field, inCard && styles.inCard]} testID={`${testID}-field`}>
-        {sendInside && <Glass radius={theme.radius.box} />}
+  const { layer, touch } = useFieldTouch(theme.radius.box)
+  const inside = (
+    <>
+        {layer}
+        {/* A card's fill is in the glass, so that it grows with it. */}
+        {sendInside && GLASS && inCard && <View pointerEvents="none" style={styles.cardFill} />}
         {!sendInside && before}
-        <Pressable accessible={false} focusable={false} onPress={() => box.current?.focus()} style={[styles.words, { paddingVertical: pad }, !(before && !sendInside) && styles.alone]}>
+        <Pressable accessible={false} focusable={false} onPress={() => box.current?.focus()} {...touch} style={[styles.words, { paddingVertical: pad }, !(before && !sendInside) && styles.alone]}>
           <Growing line={lineHeight} still={still}>{onLayout => (
-            <TextInput ref={box} testID={`${testID}-box`} value={value} onChangeText={change} onLayout={onLayout} onBlur={onBlur}
+            <TextInput ref={box} testID={`${testID}-box`} value={value} onChangeText={change} onLayout={onLayout} onBlur={onBlur} {...touch}
               style={[styles.text, WEB, WEB && { lineHeight }, { fontSize, maxHeight: tallest }]}
               placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={editable} multiline submitBehavior="newline" />
           )}</Growing>
         </Pressable>
         {sendInside && <View style={styles.slot}>{send}</View>}
-      </View>
-      {!sendInside && send}
+    </>
+  )
+  // On iOS the + and the field are two pieces of glass side by side, in one group.
+  if (sendInside) return (
+    <GlassGroup spacing={space['1']} style={styles.row}>
+      {before}
+      <Glass style={[styles.field, inCard && !GLASS && styles.inCard]} testID={`${testID}-field`}>{inside}</Glass>
+    </GlassGroup>
+  )
+  return (
+    <View style={styles.row}>
+      <View style={[styles.field, inCard && styles.inCard]} testID={`${testID}-field`}>{inside}</View>
+      {send}
     </View>
   )
 }
@@ -145,7 +159,7 @@ export function RoundButton({ of, label, testID, disabled = false, busy = false,
 export function Beside({ children }: { children: ReactNode }): ReactNode {
   const theme = useTheme()
   const { sendInside } = theme.message
-  return <View style={sendInside && [stylesFor(theme).circle]}>{sendInside && <Glass radius={theme.touch / 2} />}{children}</View>
+  return sendInside ? <Glass style={stylesFor(theme).circle}>{children}</Glass> : <View>{children}</View>
 }
 
 type Styles = ReturnType<typeof make>
@@ -153,18 +167,21 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 const make = (t: Theme) => {
-  // The glass is the fill.
-  const fill = !t.message.sendInside ? t.fill : GLASS ? 'transparent' : t.bgCard
+  // The glass is the fill, and it grows under a finger: nothing round it clips.
+  const glass = t.message.sendInside && GLASS
+  const fill = !t.message.sendInside ? t.fill : glass ? 'transparent' : t.bgCard
+  const clip = glass ? 'visible' : 'hidden'
   return StyleSheet.create({
     row: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'] },
-    field: { flex: 1, minWidth: 0, minHeight: t.touch, flexDirection: 'row', alignItems: 'flex-end', borderRadius: t.radius.box, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: fill },
+    field: { flex: 1, minWidth: 0, minHeight: t.touch, flexDirection: 'row', alignItems: 'flex-end', borderRadius: t.radius.box, borderCurve: 'continuous', overflow: clip, backgroundColor: fill },
     inCard: { backgroundColor: t.fill },
+    cardFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: t.radius.box, borderCurve: 'continuous', backgroundColor: t.fill },
     words: { flex: 1, minWidth: 0, minHeight: t.touch, justifyContent: 'center' },
     // With nothing in the field before it.
     alone: { paddingLeft: space['4'] },
     text: { flexShrink: 0, padding: 0, paddingVertical: 0, paddingRight: t.message.sendInside ? 0 : space['4'], color: t.text, textAlignVertical: 'center' },
     slot: { width: t.touch, height: t.touch },
-    circle: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, overflow: 'hidden', backgroundColor: fill },
+    circle: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, overflow: clip, backgroundColor: fill },
     round: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, overflow: 'hidden' },
     roundFace: { position: 'absolute', top: (t.touch - t.message.send) / 2, left: (t.touch - t.message.send) / 2, width: t.message.send, height: t.message.send, borderRadius: t.message.send / 2 },
     roundPress: { flex: 1, alignItems: 'center', justifyContent: 'center' },

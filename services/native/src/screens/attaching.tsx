@@ -36,7 +36,7 @@ export function AttachButton({ draftKey, words, disabled, testID }: { draftKey: 
     }
   }
   return (
-    <Beside><Menu name={words.attach} id={testID} disabled={disabled} onSelect={from => void attach(from)} style={s.button}
+    <Beside><Menu name={words.attach} id={testID} disabled={disabled} onSelect={from => void attach(from)} style={s.button} round
       entries={[
         { id: 'photos', label: words.attachFrom.photos, icon: 'image' },
         ...(HAS_CAMERA ? [{ id: 'camera', label: words.attachFrom.camera, icon: 'camera' } as const] : []),

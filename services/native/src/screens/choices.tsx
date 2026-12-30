@@ -31,6 +31,8 @@ export interface MenuProps {
   /// A sheet's way out.
   cancel?: string
   disabled?: boolean
+  /// The button is a round mark: on Android it ripples in its circle.
+  round?: boolean
   /// The button's box, and what is drawn in it: marks and words the name says.
   style?: StyleProp<ViewStyle>
   children: ReactNode
@@ -50,11 +52,13 @@ export function split(style: StyleProp<ViewStyle>): { place: ViewStyle; box: Vie
 }
 
 /// The button of a menu that React Native draws.
-export function Opener({ name, id, disabled, style, onPress, children }: Pick<MenuProps, 'name' | 'id' | 'disabled' | 'style' | 'children'> & { onPress(): void }): ReactNode {
+export function Opener({ name, id, disabled, style, round, onPress, children }: Pick<MenuProps, 'name' | 'id' | 'disabled' | 'style' | 'round' | 'children'> & { onPress(): void }): ReactNode {
   const t = useTheme()
+  // A round mark ripples in its circle, where Material has a ripple. Any other changes its fill.
+  const ripple = round && t.ripple ? { color: t.ripple, borderless: true, radius: t.touch / 2 } : undefined
   return (
-    <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={name} aria-haspopup="menu" aria-disabled={!!disabled}
-      style={({ pressed }) => [style, pressed && { backgroundColor: t.bgPressed }, disabled && styles.off]}>
+    <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={name} aria-haspopup="menu" aria-disabled={!!disabled} android_ripple={ripple}
+      style={({ pressed }) => [style, pressed && !ripple && { backgroundColor: t.bgPressed }, disabled && styles.off]}>
       {children}
     </Pressable>
   )
