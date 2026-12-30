@@ -272,6 +272,9 @@ test('the next question on a ticket starts with no reply', () => {
 })
 
 const failing = error => async () => { throw Object.assign(new Error(error.message), error) }
+// The Enter between turns passes tmux's own error on (ov-2209).
+const timedOut = { message: 'refused', code: 'tmux-timed-out', what: '' }
+const gone = { message: 'refused', code: 'tmux-unavailable', what: '' }
 
 test('a reply nothing said the outcome of stays marked; one the runner refused does not', async () => {
   const lost = replying(failing({ message: 'closed' }))
@@ -281,7 +284,7 @@ test('a reply nothing said the outcome of stays marked; one the runner refused d
   asks(again, need(5))
   assert.equal(markOf(again), 'unsure')
 
-  for (const error of [{ message: 'refused', code: 'resource-conflict', what: 'unconfirmed' }, { message: 'refused', code: 'operation-failed' }]) {
+  for (const error of [{ message: 'refused', code: 'resource-conflict', what: 'unconfirmed' }, { message: 'refused', code: 'operation-failed' }, timedOut, gone]) {
     const sent = replying(failing(error))
     await sent.app.actions.answer('decision:t1', decide('yes, ship it'))
     assert.equal(markOf(sent.app), 'unsure')
@@ -299,6 +302,8 @@ for (const [what, error, unsure] of [
   ['nothing answered', { message: 'closed' }, true],
   ['the runner sent but never saw taken', { message: 'refused', code: 'resource-conflict', what: 'unconfirmed' }, true],
   ['whose Enter failed', { message: 'refused', code: 'operation-failed' }, true],
+  ['whose Enter timed out in tmux', timedOut, true],
+  ['whose Enter tmux failed', gone, true],
 ]) {
   test(`say tells apart a send ${what}`, async () => {
     const app = start(new Drafts(phone().kept), 'r1', { write: failing(error) })
@@ -348,7 +353,7 @@ for (const [what, error] of [['refuses it', refusal], ['never answers', closed]]
 const unconfirmed = { message: 'refused', code: 'resource-conflict', what: 'unconfirmed' }
 
 test('words that may have arrived come back marked; refused words do not', async () => {
-  for (const [error, unsure] of [[closed, true], [unconfirmed, true], [refusal, undefined]]) {
+  for (const [error, unsure] of [[closed, true], [unconfirmed, true], [timedOut, true], [gone, true], [refusal, undefined]]) {
     const disk = phone()
     const app = start(new Drafts(disk.kept), 'r1', { write: failing(error) })
     type(app, 'w1', 'hello')

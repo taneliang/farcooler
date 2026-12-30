@@ -15,10 +15,14 @@ import { NO_DRAFT, type Draft, type Refusal, type Repairing, type ReplyMark, typ
 import { admit, readFiles } from './attach'
 
 /// Whether a write that failed this way may have reached the agent all the
-/// same (ov-2209). A refusal carries the runner's code or word and says nothing
-/// was done, except `unconfirmed`, which is typed and entered but not seen
-/// taken, and `operation-failed`, which the Enter itself can answer.
-const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !what) || what === 'unconfirmed' || code === 'operation-failed'
+/// same (ov-2209). Most refusals carry the runner's code or word and say
+/// nothing was done. These don't: `unconfirmed` is typed and entered but not
+/// seen taken; `operation-failed` is a failed mid-turn Enter; and the Enter
+/// between turns passes tmux's own error on, `tmux-timed-out` or
+/// `tmux-unavailable`, when tmux may already have taken the key. The same two
+/// can come from before the Enter, where the note only asks for a look.
+const MAYBE_CODES = ['operation-failed', 'tmux-timed-out', 'tmux-unavailable']
+const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !what) || what === 'unconfirmed' || MAYBE_CODES.includes(code ?? '')
 
 export class Actions {
   constructor(private readonly store: Store, private readonly transport: Transport) {}
