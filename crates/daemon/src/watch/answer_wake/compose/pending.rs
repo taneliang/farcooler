@@ -64,6 +64,9 @@
 //! that emptied, or a key typed, may be the message sent by hand, from the
 //! Mac or straight in tmux: claude's transcript is read for it first, and if
 //! it's there the Queued row is taken back for claude's own.
+//! However it's given up, its words are put aside whole (`Settle`), and what
+//! of it is left in the box is taken out once the box can be typed in, so it
+//! never keeps the next message out (`leftover`, ov-2235).
 //!
 //! **Parked** (ov-827). A turn that outlasts `turn_begun_wait` no longer
 //! leaves the message in the box for good: the wait parks. It reads the pane
@@ -305,7 +308,7 @@ impl Watcher {
         };
         self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).pending.insert(token, waiting);
         let why = held::why_not_sent(held::agent_name(preset), echo, "enter_failed");
-        let mut settle = Settle { me: Arc::clone(&me), token, terminal, row, why: Some(why), ended: false };
+        let mut settle = Settle { me: Arc::clone(&me), token, terminal, row, words: echo.to_string(), why: Some(why), ended: false };
         let _task = tokio::spawn(async move {
             let why = wait(Arc::clone(&settle.me)).await;
             settle.says(why);
@@ -411,6 +414,8 @@ impl Watcher {
     /// so (review N-d).
     async fn taken_back(&self, p: &Pending) -> Option<&'static str> {
         let _typing = self.try_typing(p.to.id)?;
+        // Before a row of it goes; said once the wait ends (`Settle`).
+        self.keep_words(p.to.id, &p.echo)?;
         let to = self.bring_gate(p.to.id).ok()?;
         let (drawn, _) = self.bring_held(&to, None).await.ok()?;
         if drawn.is_empty() || !p.expected.shown_by(&Composer::Holds(drawn.clone())) {
@@ -828,6 +833,8 @@ struct Settle {
     token: Uuid,
     terminal: Uuid,
     row: String,
+    /// The message, put aside whole when it wasn't sent (`keep_words`).
+    words: String,
     why: Option<String>,
     ended: bool,
 }
@@ -842,6 +849,9 @@ impl Settle {
 
 impl Drop for Settle {
     fn drop(&mut self) {
+        let over = self.ended || std::thread::panicking();
+        // First, so a tick never finds its text in the box without them.
+        let aside = self.why.as_ref().filter(|_| over).and_then(|_| self.me.keep_words(self.terminal, &self.words));
         {
             let mut tellers = self.me.composed_held.lock().unwrap_or_else(|e| e.into_inner());
             tellers.pending.remove(&self.token);
@@ -850,13 +860,16 @@ impl Drop for Settle {
                 tellers.turns.remove(&self.terminal);
             }
         }
-        if !self.ended && !std::thread::panicking() {
+        if !over {
             return;
         }
         let _ = self.me.service.store.drop_compose_wait(self.token);
         if let Some(why) = &self.why {
             let row = &self.row;
             crate::session_projectors::global().runner_dropped(self.terminal, row, why, now_millis());
+        }
+        if let Some(aside) = aside {
+            super::super::leftover::say_words(&aside);
         }
     }
 }

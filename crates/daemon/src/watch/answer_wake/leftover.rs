@@ -23,7 +23,22 @@
 //! put it all back when anything else shows. A paste still waiting for its
 //! Enter (a pasted wake, `finish`; a composed message, `compose::pending`)
 //! is not a leftover. The ticket it was about, and the conversation, say it
-//! was taken out. One that can't be is left, tried again every
+//! was taken out.
+//!
+//! **A person's message** the runner pasted and never sent goes the same way,
+//! as it keeps the next one out just the same, but its words are theirs: the
+//! row holds them as written (`Kept.words`), and they're put aside in the
+//! store before the first ctrl+u and shown whole in the conversation, for a
+//! week, as a draft put aside is (`over`). So are those of a message whose
+//! wait or hold was given up, wherever its text is (`keep_words`): the notice
+//! of it quotes only its start.
+//!
+//! **Placeholders.** A long paste, or an image, shows only as a numbered
+//! placeholder, and the row learns which as soon as one is drawn, also when
+//! a key someone typed ends the read-back (`paste_drawn`, `drawn_late`): a
+//! person's own beside it has a higher number.
+//!
+//! One that can't be taken out is left, tried again every
 //! `STUCK_FOR_MS`, and still known for the runner's: a message meanwhile is
 //! refused as `leftover`, and its words are never offered as a person's.
 //!
@@ -47,11 +62,12 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use farcooler_core::composer::own::{self, Found, Paste};
+use farcooler_core::composer::drawn::collapses;
+use farcooler_core::composer::own::{Found, Paste};
 use farcooler_core::composer::{self, Composer, draft};
 use farcooler_protocol::v1::{self as pb, AgentActivity};
 use farcooler_store::models::{Actor, NoteKind, Terminal};
-use farcooler_store::{BoxPaste, PendingWake};
+use farcooler_store::{BoxPaste, PendingWake, PutAside};
 use uuid::Uuid;
 
 use super::bring::{KEY_SETTLES, TYPED_WITHIN_MS};
@@ -92,6 +108,9 @@ struct Kept {
     texts: Vec<String>,
     #[serde(default)]
     drawn: Vec<String>,
+    /// A person's message, as they wrote it: `None` for the runner's own.
+    #[serde(default)]
+    words: Option<String>,
     /// The ticket it was about.
     #[serde(default)]
     task: Option<Uuid>,
@@ -112,6 +131,14 @@ impl Kept {
     fn paste(&self) -> Paste {
         Paste { images: self.images, texts: self.texts.clone(), drawn: self.drawn.clone() }
     }
+}
+
+/// What a paste is.
+pub(super) enum Pasted<'a> {
+    /// The answer, notice or message of a wake. Its ticket has the words.
+    Wake(&'a PendingWake),
+    /// A person's composed message, as they wrote it.
+    Persons(String),
 }
 
 /// What the runner knows of the agents' boxes, in memory.
@@ -179,12 +206,17 @@ pub(super) enum Refused {
 impl Watcher {
     /// Keep what is about to be pasted into `to`'s claude, `pid`: the row's
     /// id, or `None` for an agent whose box isn't cleared here.
-    pub(super) fn keep_paste(&self, to: &Terminal, proven: &Proven, started: i64, images: usize, texts: &[String], wake: Option<&PendingWake>) -> Option<Uuid> {
+    pub(super) fn keep_paste(&self, to: &Terminal, proven: &Proven, started: i64, images: usize, texts: &[String], what: Option<Pasted<'_>>) -> Option<Uuid> {
         if proven.preset != "claude" {
             return None;
         }
         let id = Uuid::now_v7();
-        let kept = Kept { pid: proven.pid, started, images, texts: texts.to_vec(), drawn: Vec::new(), task: wake.map(|w| w.task), stashed: false, cut: false };
+        let (wake, words) = match what {
+            Some(Pasted::Wake(wake)) => (Some(wake), None),
+            Some(Pasted::Persons(words)) => (None, Some(words)),
+            None => (None, None),
+        };
+        let kept = Kept { pid: proven.pid, started, images, texts: texts.to_vec(), drawn: Vec::new(), words, task: wake.map(|w| w.task), stashed: false, cut: false };
         let json = serde_json::to_string(&kept).ok()?;
         self.boxes().pastes = true;
         match self.service.store.keep_box_paste(id, to.id, wake.map(|w| w.note), &json) {
@@ -196,17 +228,70 @@ impl Watcher {
         }
     }
 
-    /// The box showed the paste `id` as `held`: remember its placeholders.
-    pub(super) fn paste_drawn(&self, id: Option<Uuid>, held: &Composer) {
-        let (Some(id), Composer::Holds(held)) = (id, held) else { return };
-        let drawn = own::placeholders(held);
-        if drawn.is_empty() {
-            return;
+    /// The box shows the paste `id`, or its first pieces, as `held`: remember
+    /// its placeholders. True once there's none left to learn.
+    pub(super) fn paste_drawn(&self, id: Option<Uuid>, held: &Composer) -> bool {
+        let Some(row) = self.service.store.box_pastes().unwrap_or_default().into_iter().find(|row| Some(row.id) == id) else { return true };
+        let Ok(mut kept) = serde_json::from_str::<Kept>(&row.paste) else { return true };
+        let paste = kept.paste();
+        if !paste.draws_placeholders() {
+            return true;
         }
-        let Some(row) = self.service.store.box_pastes().unwrap_or_default().into_iter().find(|row| row.id == id) else { return };
-        let Ok(mut kept) = serde_json::from_str::<Kept>(&row.paste) else { return };
-        kept.drawn = drawn;
-        self.keep_again(&row, &kept);
+        let Composer::Holds(held) = held else { return false };
+        let drawn = paste.drawn_in(held);
+        // Once known they stay as first read.
+        if drawn.len() > kept.drawn.len() && drawn.starts_with(&kept.drawn) {
+            kept.drawn = drawn;
+            self.keep_again(&row, &kept);
+        }
+        kept.drawn.len() == paste.images + paste.texts.iter().filter(|text| collapses(text)).count()
+    }
+
+    /// The read-back of the paste `id` in `to`'s box ended without showing
+    /// it, on a key someone typed or at its deadline: read its placeholders
+    /// for a moment more, so it's still told from a person's.
+    pub(super) async fn drawn_late(&self, to: &Terminal, id: Option<Uuid>) {
+        let deadline = tokio::time::Instant::now() + KEY_SETTLES;
+        loop {
+            let screen = self.service.screen(to.id).await.map(|(screen, _, _)| screen).unwrap_or_default();
+            if self.paste_drawn(id, &composer::read("claude", &screen)) || tokio::time::Instant::now() >= deadline {
+                return;
+            }
+            tokio::time::sleep(PASTE_POLL).await;
+        }
+    }
+
+    /// Put `words`, a person's message to `terminal` that wasn't sent, or
+    /// isn't known to have been, aside in the store, whole. `None` when they
+    /// couldn't be kept.
+    pub(super) fn keep_words(&self, terminal: Uuid, words: &str) -> Option<PutAside> {
+        let aside = PutAside { id: Uuid::now_v7(), terminal, text: words.to_string(), at: now_millis() };
+        let kept = self.service.store.put_aside_once(aside);
+        kept.inspect_err(|e| tracing::warn!(%terminal, error = %e, "the words of a message not sent couldn't be kept")).ok()
+    }
+
+    /// Put aside the words of every message of a person's still kept for
+    /// `terminal`'s box, which is about to be emptied of them.
+    pub(super) fn keep_pasted_words(&self, terminal: Uuid) {
+        for row in self.pastes_of(terminal) {
+            let words = serde_json::from_str::<Kept>(&row.paste).ok().and_then(|kept| kept.words);
+            if let Some(aside) = words.and_then(|words| self.keep_words(terminal, &words)) {
+                say_words(&aside);
+            }
+        }
+    }
+
+    /// `terminal`'s box, which reads `held`, is about to be cleared by
+    /// another's keys (`bring`): a paste of the runner's that's all it holds
+    /// may be left cut short.
+    pub(super) fn clear_begins(&self, terminal: Uuid, held: &str) {
+        for row in self.pastes_of(terminal) {
+            let Ok(mut kept) = serde_json::from_str::<Kept>(&row.paste) else { continue };
+            if !kept.cut && kept.paste().found_in(held, false) == Found::Only {
+                kept.cut = true;
+                self.keep_again(&row, &kept);
+            }
+        }
     }
 
     fn keep_again(&self, row: &BoxPaste, kept: &Kept) {
@@ -347,12 +432,21 @@ impl Watcher {
                     if self.boxes().stuck.get(&row.id).is_some_and(|at| now_millis() - at < STUCK_FOR_MS) {
                         return Out::Stuck;
                     }
-                    if kept.drawn.is_empty() {
-                        kept.drawn = own::placeholders(&text);
+                    // A person's message is kept whole before any of it goes.
+                    let aside = match kept.words.as_deref().map(|words| self.keep_words(to.id, words)) {
+                        Some(None) => {
+                            self.boxes().stuck.insert(row.id, now_millis());
+                            return Out::Stuck;
+                        }
+                        kept => kept.flatten(),
+                    };
+                    let drawn = paste.drawn_in(&text);
+                    if drawn.len() > kept.drawn.len() {
+                        kept.drawn = drawn;
                     }
                     kept.cut = true;
                     self.keep_again(&row, &kept);
-                    let whole = kept.paste().squeezed().unwrap_or_default();
+                    let whole = kept.paste().squeezed();
                     let mut cleared = false;
                     for _ in 0..CLEARS {
                         cleared = self.clear_own(to, &whole).await;
@@ -370,6 +464,9 @@ impl Watcher {
                     }
                     self.brought.lock().unwrap_or_else(|e| e.into_inner()).insert(to.id, now_millis());
                     self.took_out(to, &row, &kept);
+                    if let Some(aside) = aside {
+                        say_words(&aside);
+                    }
                     return Out::Empty;
                 }
             }
@@ -461,7 +558,8 @@ impl Watcher {
         tracing::info!(terminal = %to.id, "text the runner left in the box was taken out, unsent");
         self.forget_paste(row.id);
         self.paste_over(to.id);
-        let quoted = super::compose::held::quoted(&kept.texts.join(""));
+        let texts = kept.texts.join("");
+        let quoted = super::compose::held::quoted(kept.words.as_deref().unwrap_or(&texts));
         let why = format!("Far Cooler took “{quoted}” back out of the message box. It wasn’t sent.");
         crate::session_projectors::global().runner_dropped(to.id, &format!("left:{}", row.id), &why, now_millis());
         let Some(task) = kept.task.and_then(|task| self.service.store.get_task(task).ok()) else { return };
@@ -628,7 +726,20 @@ impl Watcher {
 }
 
 /// Show words put aside in their pane's conversation, whole.
-pub(super) fn say_aside(aside: &farcooler_store::PutAside) {
-    let said = format!("Put aside from the message box, not sent: “{}”", aside.text);
-    crate::session_projectors::global().runner_put_aside(aside.terminal, &format!("aside:{}", aside.id), &said, aside.at);
+pub(super) fn say_aside(aside: &PutAside) {
+    show_aside(aside, true);
+}
+
+/// `say_aside` for a message whose own notice was just said: a conversation
+/// open now gets the words again only when that notice cut them short. One
+/// opened later, when the notice may be gone, always does.
+pub(super) fn say_words(aside: &PutAside) {
+    show_aside(aside, super::compose::held::cuts(&aside.text));
+}
+
+fn show_aside(aside: &PutAside, now: bool) {
+    // Also for a message that may have gone (`unconfirmed`), so it doesn't
+    // say it didn't.
+    let said = format!("Put aside here, whole: “{}”", aside.text);
+    crate::session_projectors::global().runner_put_aside(aside.terminal, &format!("aside:{}", aside.id), &said, aside.at, now);
 }

@@ -215,3 +215,47 @@ async fn compose_live_a_leftover_and_a_draft_are_told_apart() {
     }
     assert!(!told(&asked, "approved") && !told(&asked, "APPROVED"), "a leftover was sent");
 }
+
+/// A person's long message, drawn as a placeholder, that a key typed in the
+/// terminal kept from being sent: still known for the runner's paste, alone
+/// or with words typed after it, out of the way of the next, and whole in
+/// the store.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "starts the real claude against a stand-in model; run with FARCOOLER_LIVE_AGENTS=1 and --ignored"]
+async fn compose_live_a_message_a_key_interrupted_is_taken_out_and_kept() {
+    if !live::enabled("compose_live_a_message_a_key_interrupted_is_taken_out_and_kept") {
+        return;
+    }
+    let b = board().await;
+    let (port, asked) = model().await;
+    let pane = b.agent("Agent 2", "claude").await;
+    start(&b, &pane, port).await;
+    let interrupted = async |text: &str| {
+        let (root, id) = (b.svc.root_dir().to_path_buf(), pane.id);
+        *b.watcher.before_enter.lock().unwrap() = Some(Box::new(move || crate::runtime::mark_input(&root, id)));
+        let refused = b.watcher.compose_into(pane.id, text, &[]).await;
+        assert_eq!(super::super::tell_tests::refused_with(refused), "paste_left");
+        assert!(screen(&b, &pane).await.contains("[Pasted text #"), "{}", screen(&b, &pane).await);
+    };
+    let aside = || b.svc.store.words_put_aside(0).unwrap().into_iter().map(|a| a.text).collect::<Vec<_>>();
+
+    let first = "MINE one\ntwo\nthree\nfour\nfive";
+    interrupted(first).await;
+    tokio::time::sleep(Duration::from_millis(3_200)).await;
+    b.watcher.pump_leftovers().await;
+    assert_eq!(read_box(&b, &pane).await, Composer::Empty, "{}", screen(&b, &pane).await);
+    assert_eq!(aside(), [first]);
+
+    let second = "MINE 1\n2\n3\n4\n5";
+    // Past the 15 s a key holds a send for.
+    tokio::time::sleep(Duration::from_secs(16)).await;
+    interrupted(second).await;
+    types(&b, &pane, " WORDS of mine").await;
+    tokio::time::sleep(Duration::from_millis(3_200)).await;
+    b.watcher.pump_leftovers().await;
+    assert_eq!(b.watcher.their_draft(pane.id).await.unwrap(), "WORDS of mine");
+    over(&b, &pane, "WORDS of mine", Over::Words("WORDS of mine".into())).await.expect("sent");
+    reaches(&asked, "WORDS of mine").await;
+    assert_eq!(aside(), [first, second]);
+    assert!(!told(&asked, "MINE"), "sent after all");
+}

@@ -188,11 +188,11 @@ async fn a_parked_message_is_sent_after_a_runner_restart() {
 /// saying so: never left there for good (ov-827 review, S4). A box the
 /// take-back can't read as exactly the message (a claude that draws no
 /// cursor, which Bring Here's read needs) is not cleared, and the row says
-/// Claude stayed busy, the text still in its box.
+/// Claude stayed busy; a tick takes it out later (`leftover`, ov-2235).
 #[tokio::test]
 async fn a_message_parked_past_its_limit_is_taken_back_out_or_given_up() {
     let taken = "Not sent: “what did they find”. Claude stayed busy too long, so the runner took it back out of Claude’s box. Send it again when you’re ready.";
-    let left = "Not sent: “what did they find”. Claude stayed busy, so it’s still in Claude’s box.";
+    let left = "Not sent: “what did they find”. Claude stayed busy, so the runner is taking it back out of Claude’s box.";
     for (env, cleared, want) in [("STAND_IN_DRAFT=1", true, taken), ("", false, left)] {
         let b = board().await;
         let (clock, agent, si, _sink, _logging) = parked_with(&b, "working", env, PARKED).await;

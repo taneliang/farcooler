@@ -9,7 +9,9 @@
 //! its placeholder read when it was pasted, only that one is the runner's,
 //! since claude never gives a number twice in a session (measured on
 //! 2.1.358); without it, one with the same number of line breaks is, while
-//! nobody has typed there (`untouched`).
+//! nobody has typed there (`untouched`). Read late, with a person's own paste
+//! beside it, the runner's is the lower number: it went into an empty box, so
+//! claude read it first (`Paste::drawn_in`).
 
 use super::drawn::collapses;
 
@@ -84,7 +86,7 @@ impl Paste {
     /// start of it that `held` starts with is the runner's, and the rest a
     /// person's.
     pub fn start_in(&self, held: &str) -> Found {
-        let Some(whole) = self.squeezed() else { return Found::Nothing };
+        let whole = self.squeezed();
         let mut whole = whole.chars();
         let (mut same, mut end) = (0, 0);
         for (at, c) in held.char_indices().filter(|(_, c)| !c.is_whitespace()) {
@@ -131,18 +133,45 @@ impl Paste {
         (at > start).then_some(at)
     }
 
-    /// Its text as the box draws it, squeezed: `None` while a placeholder's
-    /// number isn't known.
-    pub fn squeezed(&self) -> Option<String> {
+    /// Whether the box draws any of it as a placeholder.
+    pub fn draws_placeholders(&self) -> bool {
+        self.images > 0 || self.texts.iter().any(|text| collapses(text))
+    }
+
+    /// Which placeholders in `held` are its own, in order, as far as they're
+    /// drawn, for a box that was empty when it was pasted: of those alike,
+    /// the lowest number, as claude numbers pastes in the order it reads them.
+    pub fn drawn_in(&self, held: &str) -> Vec<String> {
+        let mut shown = placeholders(held);
+        shown.sort_by_key(|one| number(one));
+        let images = std::iter::repeat_n(None, self.images);
+        let texts = self.texts.iter().filter(|text| collapses(text)).map(|text| Some(text.as_str()));
+        let mut drawn = Vec::new();
+        for text in images.chain(texts) {
+            let Some(at) = shown.iter().position(|one| is_placeholder(&squeezed(one), text)) else { break };
+            drawn.push(shown.remove(at));
+        }
+        drawn
+    }
+
+    /// Its text as the box draws it, squeezed, up to the first placeholder
+    /// whose number isn't known: that piece never showed in the box.
+    pub fn squeezed(&self) -> String {
         let mut drawn = self.drawn.iter();
         let mut out = String::new();
         for _ in 0..self.images {
-            out.push_str(&squeezed(drawn.next()?));
+            let Some(one) = drawn.next() else { return out };
+            out.push_str(&squeezed(one));
         }
         for text in &self.texts {
-            out.push_str(&if collapses(text) { squeezed(drawn.next()?) } else { squeezed(text) });
+            if !collapses(text) {
+                out.push_str(&squeezed(text));
+                continue;
+            }
+            let Some(one) = drawn.next() else { return out };
+            out.push_str(&squeezed(one));
         }
-        Some(out)
+        out
     }
 }
 
@@ -158,6 +187,12 @@ fn is_placeholder(shown: &str, text: Option<&str>) -> bool {
     };
     let number = shown.strip_prefix(head).and_then(|rest| rest.strip_suffix(tail.as_str()));
     number.is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// A placeholder's number, `[Image #3]`'s 3.
+fn number(placeholder: &str) -> u64 {
+    let after = placeholder.split_once('#').map_or("", |(_, after)| after);
+    after.chars().map_while(|c| c.to_digit(10)).fold(0, |n, d| n.saturating_mul(10).saturating_add(d.into()))
 }
 
 fn squeezed(s: &str) -> String {
@@ -212,12 +247,27 @@ mod tests {
         assert_eq!(own.found_in("[Pasted text #2 +3 lines]", true), Found::Only);
         assert_eq!(own.found_in("[Pasted text #2 +3 lines]", false), Found::Nothing, "it may be a person's");
         assert_eq!(own.found_in("[Pasted text #2 +4 lines]", true), Found::Nothing);
-        assert_eq!(own.squeezed(), None);
+        assert_eq!(own.squeezed(), "");
         own.drawn = placeholders("[Pasted text #1 +3\nlines]");
         assert_eq!(own.drawn, ["[Pasted text #1 +3 lines]"]);
         assert_eq!(own.found_in("[Pasted text #1 +3 lines] and mine", false), beside("and mine"));
         assert_eq!(own.found_in("[Pasted text #2 +3 lines]", true), Found::Nothing, "a person's own paste");
-        assert_eq!(own.squeezed().as_deref(), Some("[Pastedtext#1+3lines]"));
+        assert_eq!(own.squeezed(), "[Pastedtext#1+3lines]");
+    }
+
+    /// Read back late, with what a person pasted since.
+    #[test]
+    fn its_placeholders_are_the_first_claude_numbered() {
+        let long = "one\ntwo\nthree\nfour";
+        let own = paste(&[long]);
+        assert_eq!(own.drawn_in("hi [Pasted text #9 +3 lines]"), ["[Pasted text #9 +3 lines]"]);
+        assert_eq!(own.drawn_in("[Pasted text #10 +3 lines] [Pasted text #9 +3 lines]"), ["[Pasted text #9 +3 lines]"], "theirs in front");
+        assert_eq!(own.drawn_in("[Pasted text #9 +5 lines][Image #1]"), Vec::<String>::new());
+        assert_eq!(paste(&["short"]).drawn_in("[Pasted text #9 +3 lines]"), Vec::<String>::new());
+        let mut two = Paste { images: 1, ..paste(&[" what is", long]) };
+        assert_eq!(two.drawn_in("[Image #2] what is[Pasted text #3 +3 lines]"), ["[Image #2]", "[Pasted text #3 +3 lines]"]);
+        two.drawn = two.drawn_in("[Image #2]");
+        assert_eq!((two.found_in("[Image #2]", false), two.squeezed().as_str()), (Found::Only, "[Image#2]whatis"), "cut short after the image");
     }
 
     #[test]

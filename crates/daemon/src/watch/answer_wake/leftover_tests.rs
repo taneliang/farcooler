@@ -55,6 +55,7 @@ async fn a_refused_message_forgets_no_older_leftover() {
     let _typing = b.watcher.typing(agent.id).await;
     assert_eq!(b.watcher.take_out(&agent).await, super::super::leftover::Out::Empty, "{}", si.log());
     assert!(si.log().contains("CLEARROW") && si.submitted().is_empty(), "{}", si.log());
+    assert!(b.svc.store.words_put_aside(0).unwrap().is_empty(), "an approval of the runner's isn't a person's words");
 }
 
 const LEFT: &str = "The owner approved ov-2009.";

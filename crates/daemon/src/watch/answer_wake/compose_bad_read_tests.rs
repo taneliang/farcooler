@@ -81,7 +81,7 @@ async fn a_registry_that_stays_torn_ends_the_wait_after_the_cap() {
     assert!(enters(&si).is_empty(), "{}", si.log());
     assert_eq!(
         not_sent(agent.id),
-        ["The runner couldn’t tell whether Claude was free, so “what did they find” is still in Claude’s box. Check the terminal."]
+        ["Not sent: “what did they find”. The runner couldn’t tell whether Claude was free, so it’s taking it back out of Claude’s box."]
     );
 }
 

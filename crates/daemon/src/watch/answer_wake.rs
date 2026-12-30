@@ -680,7 +680,7 @@ impl Watcher {
         let started = now_millis();
         let ring = self.ring_end(to.id);
         // Before the paste, so a leftover is always known for the runner's.
-        self.keep_paste(to, &proven, started, 0, &[text.to_string()], Some(wake));
+        self.keep_paste(to, &proven, started, 0, &[text.to_string()], Some(leftover::Pasted::Wake(wake)));
         if self.fail_sends_for_tests() || runtime.paste_text(to.id, preset, text).await.is_err() {
             return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind)));
         }

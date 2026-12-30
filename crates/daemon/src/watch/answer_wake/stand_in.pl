@@ -273,6 +273,16 @@ sub whole {
 
 sub logged { my ($t) = @_; $t =~ s/\n/\\n/g; return $t }
 
+# A paste as claude draws it: a long one as its placeholder.
+sub collapsed {
+    my ($text) = @_;
+    my $breaks = () = $text =~ /\n/g;
+    return $text unless $agent eq 'claude' && ($breaks >= 3 || units($text) > 800);
+    $pasted++;
+    my $shown = $breaks ? "[Pasted text #$pasted +$breaks lines]" : "[Pasted text #$pasted]";
+    $whole{$shown} = $text;
+    return $shown;
+}
 sub units { my ($t) = @_; my $n = length $t; $n++ while $t =~ /[^\x{0}-\x{ffff}]/g; return $n }
 
 sub mode {
@@ -567,7 +577,7 @@ while (1) {
             $buf = substr($buf, $end + 6);
             $pasting = 0;
             if ($mode eq 'slow') {
-                ($late, $late_at) = ($text, Time::HiRes::time() + 1);
+                ($late, $late_at) = (collapsed($text), Time::HiRes::time() + 1);
             } elsif ($agent eq 'claude' && $mode ne 'mangle' && $text =~ m{^'?(/.*\.(?:png|jpe?g|gif|webp))'?$} && -f $1) {
                 $pasted++;
                 take("[Image #$pasted]");
@@ -578,14 +588,8 @@ while (1) {
                 my $shown = "[Pasted Content " . length($text) . " chars]";
                 $whole{$shown} = $text;
                 take($shown);
-            } elsif ($agent eq 'claude' && $mode ne 'mangle' && ((() = $text =~ /\n/g) >= 3 || units($text) > 800)) {
-                $pasted++;
-                my $breaks = () = $text =~ /\n/g;
-                my $shown = $breaks ? "[Pasted text #$pasted +$breaks lines]" : "[Pasted text #$pasted]";
-                $whole{$shown} = $text;
-                take($shown);
             } else {
-                take($mode eq 'mangle' ? "[Pasted text #1]" : $text);
+                take($mode eq 'mangle' ? "[Pasted text #1]" : collapsed($text));
             }
             logit("PASTE " . logged($text));
             if ($mode =~ /^(.+)-on-paste$/) {

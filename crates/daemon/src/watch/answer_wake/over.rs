@@ -8,12 +8,14 @@
 //!
 //! Both are one act here: empty the box, only while it holds exactly what
 //! the person was shown, and compose. The words go into the store before the
-//! box is touched. They're dropped once sent as the message itself, and
+//! box is touched. They're dropped once they are the message and it's sent,
+//! or kept whole by what waits to send it (a hold's row, a paste's), which
+//! puts them aside itself if it's given up (`leftover::keep_words`); and
 //! otherwise shown in the conversation, whole, for a week.
 //!
 //! A leftover of the runner's own beside them (`leftover`) goes with the
 //! clear and is never sent: the person is shown, and confirms, only their
-//! own words.
+//! own words. If it's an earlier message of theirs, its words are put aside.
 //!
 //! A draft that can't be read whole (a collapsed paste, a box too tall, a
 //! cursor moved back) can't be shown or kept, so it can only be put aside by
@@ -117,6 +119,9 @@ impl Watcher {
         self.quiet(to)?;
         let aside = PutAside { id: Uuid::now_v7(), terminal: to.id, text: words, at: now_millis() };
         self.service.store.put_aside(&aside)?;
+        if squeezed(&held.text) != squeezed(&aside.text) {
+            self.keep_pasted_words(to.id);
+        }
         if let Err(e) = self.clear(to, &held).await {
             // `partly`: some of it is gone from the box, so the copy stays.
             if matches!(e, DomainError::Conflict { what: "partly" }) {
@@ -134,7 +139,8 @@ impl Watcher {
     /// The message that went in place of a draft came to `composed`.
     pub(super) async fn went_over(&self, to: &Terminal, cleared: Cleared, composed: &Result<Turn>) {
         // An unconfirmed send may have arrived: the words are shown, as the
-        // message's own refusal says to check.
+        // message's own refusal says to check. One only held, or waiting for
+        // its Enter (`Turn::During`), has its words in its own row by now.
         let sent = composed.is_ok();
         match cleared {
             Cleared::Words { aside, own: true } if sent => {

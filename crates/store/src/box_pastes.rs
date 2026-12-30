@@ -2,8 +2,9 @@
 //! - `box_pastes`: text the runner pasted and hasn't seen sent, written
 //!   before the paste, so a leftover is known for the runner's own whatever
 //!   ended the send;
-//! - `put_aside`: a person's words taken out of the box at their word, so
-//!   another message could go, kept to be shown;
+//! - `put_aside`: a person's words that weren't sent, kept to be shown:
+//!   taken out of the box at their word, so another message could go, or a
+//!   message of theirs the runner gave up on;
 //! - `box_blocks`: a box that held something when a message was refused for
 //!   it, and since when.
 //!
@@ -114,6 +115,25 @@ impl Store {
             .map_err(map_err)
     }
 
+    /// `put_aside`, unless `aside`'s pane has the same words put aside
+    /// already: the row kept.
+    pub fn put_aside_once(&self, aside: PutAside) -> Result<PutAside> {
+        let conn = self.conn();
+        let (terminal, text) = (uuid_blob(aside.terminal), aside.text.as_str());
+        conn.execute(
+            "INSERT INTO put_aside (id, terminal_id, text, at)
+             SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM put_aside WHERE terminal_id = ?2 AND text = ?3)",
+            params![uuid_blob(aside.id), terminal, text, aside.at],
+        )
+        .map_err(map_err)?;
+        let (id, at) = conn
+            .query_row("SELECT id, at FROM put_aside WHERE terminal_id = ?1 AND text = ?2 ORDER BY at DESC LIMIT 1", params![terminal, text], |r| {
+                Ok((get_uuid(r, 0)?, r.get(1)?))
+            })
+            .map_err(map_err)?;
+        Ok(PutAside { id, at, ..aside })
+    }
+
     /// Words put aside since `since`, oldest first; older ones are deleted.
     pub fn words_put_aside(&self, since: i64) -> Result<Vec<PutAside>> {
         let conn = self.conn();
@@ -189,7 +209,11 @@ mod tests {
         store.put_aside(&old).unwrap();
         store.put_aside(&new).unwrap();
         assert_eq!(store.words_put_aside(15).unwrap(), std::slice::from_ref(&new));
-        assert_eq!(store.words_put_aside(0).unwrap(), [new], "the old one is gone");
+        assert_eq!(store.words_put_aside(0).unwrap(), std::slice::from_ref(&new), "the old one is gone");
+        assert_eq!(store.put_aside_once(PutAside { id: Uuid::now_v7(), at: 30, ..new.clone() }).unwrap(), new);
+        let other = PutAside { id: Uuid::now_v7(), text: "other".into(), ..new.clone() };
+        assert_eq!(store.put_aside_once(other.clone()).unwrap(), other);
+        assert_eq!(store.words_put_aside(0).unwrap(), [new, other]);
 
         store.keep_box_block(pane.id, 5, 6).unwrap();
         store.keep_box_block(pane.id, 5, 9).unwrap();

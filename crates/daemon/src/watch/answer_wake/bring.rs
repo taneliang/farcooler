@@ -172,6 +172,7 @@ impl Watcher {
         if last_input(self.service.root_dir(), to.id).is_some_and(|at| now_millis() - at < TYPED_WITHIN_MS) {
             return Err(conflict("typing"));
         }
+        self.clear_begins(to.id, &held.text);
         self.clear(to, &held).await?;
         self.brought.lock().unwrap_or_else(|e| e.into_inner()).insert(to.id, now_millis());
         Ok((held.text, true))

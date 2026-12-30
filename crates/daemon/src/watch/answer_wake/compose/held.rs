@@ -28,7 +28,8 @@
 //! **Shown.** While held, the pane's rows carry it as Queued
 //! (`Projection::runner_held`), which settles the Queued echo a view drew
 //! when it sent it; typed, that row is taken back, and claude's own shows
-//! it; given up, it's Withdrawn, with a notice saying why. codex is never
+//! it; given up, it's Withdrawn, with a notice saying why, and its words are
+//! put aside whole first (`leftover::keep_words`, ov-2235). codex is never
 //! held; it refuses mid-turn as before (`compose::codex`).
 
 use std::collections::{HashMap, HashSet};
@@ -375,6 +376,7 @@ impl Watcher {
     /// Give `hold` up, for `what`: gone from the line, and the pane's rows
     /// say why.
     fn give_up(&self, hold: &ComposeHold, what: &str) {
+        let aside = self.keep_words(hold.terminal, &echo(hold));
         let _ = self.service.store.drop_compose_hold(hold.id);
         let agent = self.service.store.get_terminal(hold.terminal).map(|t| agent_name(&t.command_preset)).unwrap_or("The agent");
         let why = why_not_sent(agent, &hold.text, what);
@@ -385,6 +387,9 @@ impl Watcher {
             projectors.runner_told(hold.terminal, &id);
         }
         projectors.runner_dropped(hold.terminal, &id, &why, now_millis());
+        if let Some(aside) = aside {
+            super::super::leftover::say_words(&aside);
+        }
     }
 }
 
@@ -435,7 +440,13 @@ pub(in crate::watch::answer_wake) fn quoted(text: &str) -> String {
     if start.len() < line.len() { format!("{start}…") } else { start }
 }
 
-/// What the pane's rows say of a held message given up for `what`.
+/// Whether `quoted` shows less of `text` than all of it, as written.
+pub(in crate::watch::answer_wake) fn cuts(text: &str) -> bool {
+    quoted(text) != text.trim()
+}
+
+/// What the pane's rows say of a held message given up for `what`. One left
+/// in claude's box is taken out as soon as it can be (`leftover`, ov-2235).
 pub(crate) fn why_not_sent(agent: &str, text: &str, what: &str) -> String {
     let quoted = quoted(text);
     match what {
@@ -443,13 +454,13 @@ pub(crate) fn why_not_sent(agent: &str, text: &str, what: &str) -> String {
         "unconfirmed" => format!("{agent} didn’t confirm it took “{quoted}”. Check the terminal before sending it again."),
         "expired" => format!("Not sent: “{quoted}”. {agent} didn’t take it within 4 hours."),
         "not_running" | "not_an_agent" => format!("Not sent: “{quoted}”. {agent} isn’t running in this pane anymore."),
-        "paste_left" | "dialog" => format!("Not sent: “{quoted}”. It didn’t land as typed, so it was left in {agent}’s box."),
-        super::super::PROCESS_UNREADABLE => format!("Not sent: “{quoted}”. The runner couldn’t read the agent pane’s processes as it typed, so part of it may be in {agent}’s box. Check the terminal."),
+        "paste_left" | "dialog" => format!("Not sent: “{quoted}”. It didn’t land as typed, so the runner is taking it back out of {agent}’s box."),
+        super::super::PROCESS_UNREADABLE => format!("Not sent: “{quoted}”. The runner couldn’t read the agent pane’s processes as it typed, so part of it may be in {agent}’s box until the runner can take it out."),
         "left_at_shell" => format!("Not sent: “{quoted}”. {agent} quit as it was typed."),
-        "stopped" => format!("Not sent: “{quoted}”. You stopped {agent}, so it’s still in {agent}’s box."),
-        "stayed_busy" => format!("Not sent: “{quoted}”. {agent} stayed busy, so it’s still in {agent}’s box."),
-        "stayed_agents" => format!("Not sent: “{quoted}”. {agent}’s background agents were still running, so it’s still in {agent}’s box."),
-        "interrupted" => format!("Not sent: “{quoted}”. {agent}’s turn was stopped, so it’s still in {agent}’s box."),
+        "stopped" => format!("Not sent: “{quoted}”. You stopped {agent}, so the runner is taking it back out of {agent}’s box."),
+        "stayed_busy" => format!("Not sent: “{quoted}”. {agent} stayed busy, so the runner is taking it back out of {agent}’s box."),
+        "stayed_agents" => format!("Not sent: “{quoted}”. {agent}’s background agents were still running, so the runner is taking it back out of {agent}’s box."),
+        "interrupted" => format!("Not sent: “{quoted}”. {agent}’s turn was stopped, so the runner is taking it back out of {agent}’s box."),
         "runner_down" => format!("Not sent: “{quoted}”. The runner was stopped while it waited. Check the terminal."),
         "stayed_blocked" => format!("Not sent: “{quoted}”. {agent} was still asking you something, so the runner didn’t send it. Check the terminal."),
         "taken_back" => format!("Not sent: “{quoted}”. {agent} stayed busy too long, so the runner took it back out of {agent}’s box. Send it again when you’re ready."),
@@ -460,8 +471,8 @@ pub(crate) fn why_not_sent(agent: &str, text: &str, what: &str) -> String {
         "agent_restarted" => format!("{agent} restarted while “{quoted}” waited, so the runner didn’t send it. Check the terminal."),
         "typed" => format!("Someone typed in {agent}’s terminal while “{quoted}” waited, so the runner didn’t send it. Check the terminal."),
         "box_changed" => format!("{agent}’s box changed while “{quoted}” waited, so the runner didn’t send it. Check the terminal."),
-        "unchecked" => format!("The runner couldn’t tell whether {agent} was free, so “{quoted}” is still in {agent}’s box. Check the terminal."),
-        "enter_failed" => format!("“{quoted}” is in {agent}’s box, but the runner couldn’t press Return. Check the terminal."),
+        "unchecked" => format!("Not sent: “{quoted}”. The runner couldn’t tell whether {agent} was free, so it’s taking it back out of {agent}’s box."),
+        "enter_failed" => format!("Not sent: “{quoted}”. The runner couldn’t press Return, so it’s taking it back out of {agent}’s box."),
         "queued_unseen" => format!("{agent} took “{quoted}” into its queue but never showed it ran. Check the terminal before sending it again."),
         _ => format!("Not sent: “{quoted}”. The runner couldn’t type it."),
     }

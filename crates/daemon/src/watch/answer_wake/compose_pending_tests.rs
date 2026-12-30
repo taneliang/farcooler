@@ -185,7 +185,7 @@ async fn a_turn_drawn_with_no_fence_gets_no_enter_and_is_left() {
     let said = logs_line(&sink, "a paste was left in the box").await;
     assert!(said.contains("check=\"not_idle\"") && said.contains("gate=Shells"), "{said}");
     waits_over(&b).await;
-    assert!(not_sent(agent.id).iter().any(|n| n.contains("Claude stayed busy, so it’s still in Claude’s box")), "{:?}", not_sent(agent.id));
+    assert!(not_sent(agent.id).iter().any(|n| n.contains("Claude stayed busy, so the runner is taking it back out of Claude’s box")), "{:?}", not_sent(agent.id));
 }
 
 /// A turn begun with no fence to be had, its registry `busy` beside shells:
@@ -239,7 +239,7 @@ async fn a_turn_still_running_past_the_wait_leaves_the_paste() {
     assert!(enters(&si).is_empty(), "{}", si.log());
     waits_over(&b).await;
     let rows = not_sent(agent.id);
-    assert!(rows.iter().any(|n| n == "Not sent: “what did they find”. Claude stayed busy, so it’s still in Claude’s box."), "{rows:?}");
+    assert!(rows.iter().any(|n| n == "Not sent: “what did they find”. Claude stayed busy, so the runner is taking it back out of Claude’s box."), "{rows:?}");
 }
 
 /// A `◯ ` in the message itself is no agent row: beside shells alone, a turn
@@ -325,7 +325,7 @@ async fn stop_during_the_wait_acts_at_once_and_the_wait_gives_up_unentered() {
     assert!(enters(&si).is_empty(), "{}", si.log());
     waits_over(&b).await;
     let rows = not_sent(agent.id);
-    assert!(rows.iter().any(|n| n == "Not sent: “what did they find”. You stopped Claude, so it’s still in Claude’s box."), "{rows:?}");
+    assert!(rows.iter().any(|n| n == "Not sent: “what did they find”. You stopped Claude, so the runner is taking it back out of Claude’s box."), "{rows:?}");
 }
 
 /// Type `keys` into `agent`'s pane straight, as someone at the terminal
@@ -659,7 +659,7 @@ async fn the_gates_agents_are_not_trusted_past_their_time() {
     assert!(enters(&si).is_empty(), "{}", si.log());
     // The gate saw agents and the screen is idle: the agents outlasted the
     // wait, not claude's turn (ov-816 review, N3).
-    assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. Claude’s background agents were still running, so it’s still in Claude’s box."]);
+    assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. Claude’s background agents were still running, so the runner is taking it back out of Claude’s box."]);
 }
 
 /// Prerequisite 4: the box cleared straight in tmux mid-turn is said at
@@ -810,7 +810,7 @@ async fn a_dialog_refused_gives_the_wait_up() {
         super::logs(&si, "MODE idle\n").await;
         run_until(&clock, SLOW, || "over".into(), || b.svc.store.compose_waits().unwrap().is_empty()).await;
         assert!(enters(&si).is_empty(), "{key}: {}", si.log());
-        assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. Claude’s turn was stopped, so it’s still in Claude’s box."], "{key}");
+        assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. Claude’s turn was stopped, so the runner is taking it back out of Claude’s box."], "{key}");
     }
 }
 
@@ -895,7 +895,7 @@ async fn a_resumed_wait_stops_trying_an_unreadable_claude_when_its_time_is_out()
         clock.advance(RETRY);
         waits_over(&b).await;
         assert!(enters(&si).is_empty(), "{read:?}: {}", si.log());
-        let want = "Not sent: “what did they find”. The runner couldn’t read the agent pane’s processes as it typed, so part of it may be in Claude’s box. Check the terminal.";
+        let want = "Not sent: “what did they find”. The runner couldn’t read the agent pane’s processes as it typed, so part of it may be in Claude’s box until the runner can take it out.";
         assert_eq!(not_sent(agent.id), [want], "{read:?}");
     }
 }
@@ -956,7 +956,7 @@ async fn a_resumed_wait_keeps_the_deadline_it_was_queued_with() {
     wait_tick(&b, &clock, agent.id, ms).await;
     waits_over(&b).await;
     assert!(enters(&si).is_empty(), "{}", si.log());
-    assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. Claude stayed busy, so it’s still in Claude’s box."]);
+    assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. Claude stayed busy, so the runner is taking it back out of Claude’s box."]);
 }
 
 #[path = "compose_bad_read_tests.rs"]
@@ -965,8 +965,11 @@ mod compose_bad_read_tests;
 #[path = "compose_parked_tests.rs"]
 mod compose_parked_tests;
 
+#[path = "kept_words_tests.rs"]
+mod kept_words_tests;
+
 /// The Enter of a wait that ends in tmux refusing the key: said in its own
-/// words, with the message still in the box, never as sent.
+/// words, never as sent.
 #[tokio::test]
 async fn an_enter_tmux_refuses_is_said_so() {
     let b = board().await;
@@ -974,5 +977,5 @@ async fn an_enter_tmux_refuses_is_said_so() {
     crate::watch::answer_wake::compose::fail_enter(agent.id);
     si.show("shells").await;
     run_until(&clock, POLL, || "over".into(), || b.svc.store.compose_waits().unwrap().is_empty()).await;
-    assert_eq!(not_sent(agent.id), ["“what did they find” is in Claude’s box, but the runner couldn’t press Return. Check the terminal."]);
+    assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. The runner couldn’t press Return, so it’s taking it back out of Claude’s box."]);
 }

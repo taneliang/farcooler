@@ -443,9 +443,9 @@ impl Watcher {
         // restart draws `expected` again from these (`pending`).
         let mut pastes = Vec::new();
         let mut held = Composer::Empty;
-        let mut first = true;
+        let mut first = Some(started);
         let mut paste = |text: String| {
-            let (runtime, tty, was_first) = (&runtime, proven.tty.as_str(), std::mem::replace(&mut first, false));
+            let (runtime, tty, was_first) = (&runtime, proven.tty.as_str(), first.take());
             async move { self.paste_checked(to, runtime, tty, preset, was_first, &text).await }
         };
         if self.fail_sends_for_tests() {
@@ -454,27 +454,39 @@ impl Watcher {
         // Before the first paste, so a leftover is always known for the
         // runner's own (`leftover`).
         let texts: Vec<String> = composed.command.iter().chain(&pieces).cloned().collect();
-        let kept = self.keep_paste(to, &proven, started, paths.len(), &texts, None);
+        let words = pending::echo(paths.len(), raw);
+        let kept = self.keep_paste(to, &proven, started, paths.len(), &texts, Some(super::leftover::Pasted::Persons(words)));
+        // Each piece read back, and known for the runner's own as drawn,
+        // whether or not the read-back ends well (`leftover`).
+        let read_back = async |expected: &Expected, command: Option<&str>| {
+            let shown = self.shown(to, &proven, started, expected, command).await;
+            match &shown {
+                Shown::Yes(held) => {
+                    self.paste_drawn(kept, held);
+                }
+                Shown::Typed | Shown::No => self.drawn_late(to, kept).await,
+            }
+            shown.left(&proven.tty, preset).await
+        };
         for path in &paths {
             paste(quoted(path)).await?;
             unpasted.0.clear();
             expected = expected.then_image();
-            held = self.shown(to, &proven, started, &expected, None).await.left(&proven.tty, preset).await?;
+            held = read_back(&expected, None).await?;
         }
         let placeholders = composer::drawn::images(&held);
         if let Some(name) = &composed.command {
             paste(name.clone()).await?;
             expected = expected.then_paste(name);
             pastes.push(name.clone());
-            held = self.shown(to, &proven, started, &expected, Some(name)).await.left(&proven.tty, preset).await?;
+            read_back(&expected, Some(name)).await?;
         }
         for piece in pieces {
             paste(piece.clone()).await?;
             expected = expected.then_paste(&piece);
             pastes.push(piece);
-            held = self.shown(to, &proven, started, &expected, None).await.left(&proven.tty, preset).await?;
+            read_back(&expected, None).await?;
         }
-        self.paste_drawn(kept, &held);
         let submitted = composed.submitted(&placeholders);
         let since = Instant::now();
         let queued_before = mid_turn::enqueued_before(&transcript, from, &submitted);
@@ -518,19 +530,24 @@ impl Watcher {
     /// before it: the agent in front (`foreground_agent`) and bracketed paste
     /// on. Between the gate and a paste, claude may have exited and a shell
     /// with no bracketed paste taken the pane, which would run a multi-line
-    /// text's lines. Refused before the `first` paste as the gate would be;
+    /// text's lines. Refused before the first paste as the gate would be, with
+    /// `first` when the send began: a key typed since is `typing`, nothing
+    /// pasted, so whatever claude numbers first is the runner's (`leftover`);
     /// after one, the text so far is left at a shell or in the box.
-    async fn paste_checked(&self, to: &Terminal, runtime: &Runtime, tty: &str, preset: &str, first: bool, text: &str) -> Result<()> {
+    async fn paste_checked(&self, to: &Terminal, runtime: &Runtime, tty: &str, preset: &str, first: Option<i64>, text: &str) -> Result<()> {
         #[cfg(test)]
         if let Some(run) = self.before_paste.lock().unwrap_or_else(|e| e.into_inner()).take() {
             run();
         }
-        if first {
+        if let Some(started) = first {
             // Nothing typed yet: a slow read holds the send (`held::SLOW_READ`).
             self.proven_again(to, tty, preset).await.map_err(|e| match e {
                 DomainError::Conflict { what: super::PROCESS_UNREADABLE } => DomainError::Conflict { what: held::SLOW_READ },
                 e => e,
             })?;
+            if last_input(self.service.root_dir(), to.id).is_some_and(|at| at >= started) {
+                return Err(DomainError::Conflict { what: "typing" });
+            }
         } else {
             let agent = foreground_agent(tty).await.map_err(refusal)? == Some(preset);
             if !agent || self.bracketed(to.id, preset).await.is_err() {

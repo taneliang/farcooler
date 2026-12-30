@@ -81,9 +81,9 @@ impl Watcher {
         let started = now_millis();
         let mut expected = Expected::default();
         let mut held = composer::Composer::Empty;
-        let mut first = true;
+        let mut first = Some(started);
         for path in paths {
-            self.paste_checked(to, &runtime, &proven.tty, preset, std::mem::replace(&mut first, false), &quoted(path)).await?;
+            self.paste_checked(to, &runtime, &proven.tty, preset, first.take(), &quoted(path)).await?;
             unpasted.0.clear();
             expected = expected.then_image();
             held = self.shown(to, proven, started, &expected, None).await.left(&proven.tty, preset).await?;
