@@ -23,6 +23,8 @@ export async function resolve(specifier, context, next) {
   let target = specifier
   const ours = Object.keys(packages).find(name => specifier.startsWith(name))
   if (ours) target = new URL(specifier.slice(ours.length), packages[ours]).href
+  // The web's `glacier/app` is its screens, which Node can't load. All its link takes from it at run time is the clock's.
+  else if (specifier === './glacier/app' && context.parentURL?.startsWith(webClient.href)) target = new URL('sync/clock.ts', core).href
   else if ((specifier.startsWith('./') || specifier.startsWith('../')) && context.parentURL?.startsWith('file:')) target = new URL(specifier, context.parentURL).href
   // Metro and esbuild take a JSON file as it is; Node wants to be told.
   if (target.endsWith('.json') && target.startsWith('file:') && context.parentURL?.startsWith(webClient.href)) {
