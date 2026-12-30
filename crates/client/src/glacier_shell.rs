@@ -471,8 +471,7 @@ pub fn agents(request: &Value) -> Value {
     if let Some(workspace) = workspace {
         let steps = request["engine"].as_array().unwrap_or(&empty);
         for (place, step) in steps.iter().filter(|step| engine_step(step, terminals)).enumerate() {
-            let id = step["id"].as_str().unwrap_or_default();
-            rows.push(entity_of(&step_row(step, workspace, place, asking(id))));
+            rows.push(entity_of(&step_row(step, workspace, place)));
         }
     }
     let mut changes = json!({ "agent": { "put": rows } });
@@ -492,7 +491,9 @@ fn engine_step(agent: &Value, terminals: &[Value]) -> bool {
 
 /// An engine step's row: its ticket's key, or the first and how many more, and what it is doing. The part is named only
 /// where that word doesn't say it, as when it is paused or asks.
-fn step_row(step: &Value, workspace: &str, place: usize, asks: bool) -> Agent {
+/// Whether it waits on the person is the runner's word: its Needs you item names no terminal. So it has no `calm`
+/// glyph either: nothing on Needs you answers it.
+fn step_row(step: &Value, workspace: &str, place: usize) -> Agent {
     let id = step["id"].as_str().unwrap_or_default();
     let tickets = step["tickets"].as_array().map(Vec::as_slice).unwrap_or_default();
     let keys: Vec<&str> = tickets.iter().filter_map(|t| t["key"].as_str()).filter(|key| !key.is_empty()).collect();
@@ -503,15 +504,20 @@ fn step_row(step: &Value, workspace: &str, place: usize, asks: bool) -> Agent {
         [first, more @ ..] => format!("{first} and {} more", more.len()),
     };
     let (role, doing) = if step["role"] == "reviewer" { ("Reviewer", "Reviewing") } else { ("Builder", "Building") };
-    let working = step["working"] != false;
-    let (calm, doing) = if working { ("run", doing.to_string()) } else { ("todo", format!("{role} paused")) };
+    let (glyph, doing) = if step["doing_now"] == farcooler_protocol::engine_step::NEEDS_YOU {
+        ("ask", format!("{role} needs you"))
+    } else if step["working"] == false {
+        ("todo", format!("{role} paused"))
+    } else {
+        ("run", doing.to_string())
+    };
     Agent {
         id: id.to_string(), terminal: id.to_string(), label: key.clone(), step: Some(true),
-        glyph: if asks { "ask" } else { calm }, rank: 500 + place as u64,
+        glyph, rank: 500 + place as u64,
         ticket: tickets.first().and_then(|t| t["task"].as_str()).map(str::to_string),
-        detail: Some(key), doing: Some(if asks { format!("{role} needs you") } else { doing.clone() }),
+        detail: Some(key), doing: Some(doing),
         harness: step["harness"].as_str().map(str::to_string), workspace: Some(workspace.to_string()),
-        calm: asks.then_some(calm), calm_doing: asks.then_some(doing),
+        calm: None, calm_doing: None,
         orchestrator: None, urgent: None, shell: None, progress: None, stopped: None,
         line: None, calm_line: None,
     }
@@ -904,7 +910,8 @@ mod tests {
     }
 
     /// ov-2237: the runner's `plan.agents` as it answered on Dec 30, while Home said no agent was at work. Its engine
-    /// steps are in no list of terminals. One is then paused as `engine_steering::paused` writes it, and one asks.
+    /// steps are in no list of terminals. They are then paused and waiting as the runner's `engine_steering` writes
+    /// them (its own test holds it to these), with the Needs you item `needs_you/engine.rs` sends: no terminal.
     #[test]
     fn lists_every_engine_step_running_paused_and_waiting() {
         let mut reply: Value = serde_json::from_str(include_str!("fixtures/engine-agents.json")).unwrap();
@@ -927,18 +934,28 @@ mod tests {
         assert!(running.get("stopped").is_none() && running.get("shell").is_none());
         assert_eq!(step(&rows, "ov-2143")["doing"], "Reviewing");
 
-        let paused = reply["agents"].as_array_mut().unwrap().iter_mut().find(|a| a["title"] == "Engine: ov-2235").unwrap();
-        paused["working"] = json!(false);
-        paused["doing_now"] = json!("Paused");
-        let asks = json!({ "items": [{ "terminal": { "id": step(&rows, "ov-2143")["terminal"] } }] });
-        let rows = of(&reply["agents"], asks);
+        use farcooler_protocol::engine_step;
+        let set = |reply: &mut Value, title: &str, working: bool, says: &str| {
+            let step = reply["agents"].as_array_mut().unwrap().iter_mut().find(|a| a["title"] == title).unwrap();
+            (step["working"], step["doing_now"]) = (json!(working), json!(says));
+        };
+        // ov-2235 is paused by hand, ov-2237 for a landing check, and ov-2143 asks.
+        set(&mut reply, "Engine: ov-2235", false, engine_step::PAUSED);
+        set(&mut reply, "Engine: ov-2237", false, engine_step::PAUSED_FOR_LANDING);
+        set(&mut reply, "Engine: ov-2143", true, engine_step::NEEDS_YOU);
+        let item = json!({ "items": [{ "id": "engine-stuck-w-ov-2143", "kind": "blocked", "terminal": null,
+            "task": { "id": "01a2a87e-4586-7a73-8029-9e4eb5d44e1f", "key": "ov-2143" } }] });
+        let rows = of(&reply["agents"], item);
         assert_eq!(rows.len(), 4);
-        let paused = step(&rows, "ov-2235");
-        assert_eq!((&paused["doing"], &paused["glyph"]), (&json!("Builder paused"), &json!("todo")));
-        assert!(paused.get("stopped").is_none(), "a paused step is still at work");
+        for key in ["ov-2235", "ov-2237"] {
+            let paused = step(&rows, key);
+            assert_eq!((&paused["doing"], &paused["glyph"]), (&json!("Builder paused"), &json!("todo")));
+            assert!(paused.get("stopped").is_none(), "a paused step is still at work");
+        }
         let waiting = step(&rows, "ov-2143");
-        assert_eq!((&waiting["doing"], &waiting["glyph"], &waiting["calm"], &waiting["calmDoing"]),
-            (&json!("Reviewer needs you"), &json!("ask"), &json!("run"), &json!("Reviewing")));
+        assert_eq!((&waiting["doing"], &waiting["glyph"]), (&json!("Reviewer needs you"), &json!("ask")));
+        // With no `calm`, the row keeps its glyph: the item names no terminal for it to be asked by.
+        assert!(waiting.get("calm").is_none() && waiting.get("calmDoing").is_none());
 
         // A step on a group names the first ticket and counts the rest.
         let mut group = reply["agents"].clone();

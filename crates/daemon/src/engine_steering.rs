@@ -23,6 +23,8 @@ struct Live {
     watched: bool,
     /// A message came since the turn's reader last looked at the agent.
     look: bool,
+    /// A landing gate holds it stopped (ov-2237).
+    held: bool,
 }
 /// Whether a message can get to the agent now, as its turn's reader last found it (ov-1749).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,7 +123,7 @@ pub(crate) fn publish(workspace: &str, item: &str, id: Uuid, harness: &str, mode
         role: if review { pb::AgentRole::Reviewer } else { pb::AgentRole::Builder } as i32,
         harness: harness.into(), model: model.unwrap_or_default(), title: format!("Engine: {item}"),
         started_at: now_ms(), working: true, ..Default::default() };
-    LIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Live { workspace:workspace.into(),item:item.into(),tickets,row,send,accepting_messages:true,reach:Reach::Working,watched:false,look:false });
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Live { workspace:workspace.into(),item:item.into(),tickets,row,send,accepting_messages:true,reach:Reach::Working,watched:false,look:false,held:false });
     told(workspace.parse().ok());
     Listed(id)
 }
@@ -160,9 +162,33 @@ pub(crate) async fn control(id: Uuid, op: Control) -> Result<()> {
 pub(crate) fn paused(id: Uuid, paused: bool) {
     if let Ok(mut live) = LIVE.lock() && let Some(agent) = live.get_mut(&id) {
         agent.row.working = !paused;
-        agent.row.doing_now = if paused { "Paused".into() } else { String::new() };
+        agent.row.doing_now = if paused { farcooler_protocol::engine_step::PAUSED.into() } else { String::new() };
     }
     told(workspace(id));
+}
+/// A landing gate stopped, or continued, the agents on `item`: their rows say so (ov-2237).
+pub(crate) fn held_for_landing(workspace: &str, item: &str, held: bool) {
+    let mut moved = false;
+    if let Ok(mut live) = LIVE.lock() {
+        for agent in live.values_mut().filter(|a| a.workspace == workspace && a.item == item && a.held != held) {
+            agent.held = held;
+            moved = true;
+        }
+    }
+    if moved { told(workspace.parse().ok()); }
+}
+/// A step's row as the plan says it (ov-2237): one the engine lists in Needs You waits on the person, held or not;
+/// else one a landing gate holds is paused.
+fn shown(agent: &Live, stuck: &[crate::engine_stuck::Stuck]) -> pb::Agent {
+    use farcooler_protocol::engine_step;
+    let mut row = agent.row.clone();
+    if stuck.iter().any(|s| s.workspace == agent.workspace && s.item == agent.item) {
+        row.doing_now = engine_step::NEEDS_YOU.into();
+    } else if agent.held {
+        row.working = false;
+        row.doing_now = engine_step::PAUSED_FOR_LANDING.into();
+    }
+    row
 }
 /// Add current native agents and the cards needed to resolve their keys. Runtime facts are never stored.
 pub(crate) fn annotate(store: &farcooler_store::Store, workspace: Uuid, plan: &mut pb::Plan) -> Result<()> {
@@ -170,7 +196,9 @@ pub(crate) fn annotate(store: &farcooler_store::Store, workspace: Uuid, plan: &m
     agents.sort_by_key(|a| (a.row.started_at, a.row.id.clone()));
     let board = store.get_workspace(workspace)?;
     let tasks = store.list_tasks(farcooler_store::TaskScope::Workspace(board.id), None)?;
+    let stuck = crate::engine_stuck::list();
     for mut a in agents {
+        a.row = shown(&a, &stuck);
         for key in &a.tickets {
             let Some(task) = tasks.iter().find(|t| &t.key == key) else { continue };
             a.row.tickets.push(pb::AgentTicket { task_id:crate::wire::id_bytes(task.id),
@@ -248,6 +276,46 @@ mod tests {
         settled(last.note, Some(STEP_ENDED));
         drop(listed);
         assert_eq!(delivery(id, last).await, Delivery::Failed(STEP_ENDED));
+    }
+
+    /// ov-2237: a step's row in the plan says that it waits on the person, as the runner lists it in Needs You with no
+    /// terminal, and that a landing gate holds it.
+    #[tokio::test]
+    async fn engine_rows_say_when_a_step_waits_or_a_landing_check_holds_it() {
+        use farcooler_protocol::engine_step;
+        let (_dir, svc, repo) = crate::test_support::fixture().await;
+        let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+        let task = svc.store.create_task(workspace, "Watch this build", Actor::User).unwrap();
+        let id = Uuid::now_v7();
+        let (send, _orders) = mpsc::channel(8);
+        let _listed = publish(&workspace.to_string(), &task.key, id, "claude", None, false, vec![task.key.clone()], send);
+        let watcher = crate::watch::Watcher::new(svc.clone());
+        let row = async || {
+            let plan = crate::rpc_plan::read_plan(&svc, &watcher, workspace, i64::MIN, true, true).await.unwrap();
+            let a = plan.agents.into_iter().find(|a| a.id.as_ref() == id.as_bytes()).unwrap();
+            (a.working, a.doing_now)
+        };
+        let yielding = crate::yielding::Yielding::default();
+        // No hold listens here, so stopping and continuing it signals nothing.
+        let builder = yielding.builder(crate::yielding::Target::Hold("/nonexistent/row.hold.sock".into()));
+        let startup = crate::engine_stuck::Startup::new(&workspace.to_string(), &task.key, "claude");
+        startup.observe(true, Some(&builder), None, false, None);
+        assert_eq!(row().await, (true, String::new()));
+
+        let gate = yielding.gate();
+        startup.observe(true, Some(&builder), None, false, None);
+        assert_eq!(row().await, (false, engine_step::PAUSED_FOR_LANDING.into()));
+        drop(gate);
+        startup.observe(true, Some(&builder), None, false, None);
+        assert_eq!(row().await, (true, String::new()));
+
+        startup.observe(true, Some(&builder), Some("Do you want to allow this?"), false, None);
+        assert_eq!(row().await, (true, engine_step::NEEDS_YOU.into()));
+        startup.observe(true, Some(&builder), None, false, None);
+        assert_eq!(row().await, (true, String::new()));
+
+        paused(id, true);
+        assert_eq!(row().await, (false, engine_step::PAUSED.into()));
     }
 
     #[tokio::test]

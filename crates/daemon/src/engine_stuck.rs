@@ -529,6 +529,7 @@ impl Startup {
         let (held_for, held) = yielded.map_or((Duration::ZERO, false), crate::yielding::BuilderGuard::held);
         let stalled = !heard && !held && self.opened.elapsed().saturating_sub(held_for) >= START_WITHIN;
         let quiet = quiet.filter(|_| !held);
+        crate::engine_steering::held_for_landing(&self.key.0, &self.key.1, held);
         let fallback = stalled.then(|| format!(
             "{} has not reported its start within {} seconds. The agent may be blocked during launch or waiting for input.",
             self.command, START_WITHIN.as_secs(),
@@ -568,11 +569,12 @@ fn set(key: &Key, question: String, now_ms: i64) {
         let new = Stuck { workspace: key.0.clone(), item: key.1.clone(), since_ms, question };
         m.insert(key.clone(), new.clone()).as_ref() != Some(&new)
     });
-    if changed { announce(); }
+    // The step's own row says it waits too (ov-2237).
+    if changed { announce_change(uuid::Uuid::parse_str(&key.0).ok()); }
 }
 
 fn clear(key: &Key) {
-    if table().lock().is_ok_and(|mut m| m.remove(key).is_some()) { announce(); }
+    if table().lock().is_ok_and(|mut m| m.remove(key).is_some()) { announce_change(uuid::Uuid::parse_str(&key.0).ok()); }
 }
 
 type Listeners = Mutex<Vec<std::sync::Weak<crate::watch::Watcher>>>;
