@@ -47,12 +47,14 @@ function List(props: BoardListProps): ReactNode {
   const t = useTheme()
   // How tall what is over the rows is, which every row's place counts from.
   const [above, setAbove] = useState(0)
+  // A search's results have no tabs over them, so the space they left is the list's own, as other lists have.
+  const padded = props.tab?.startsWith('search ') ? ABOVE : 0
   // Every height is known, so nothing is measured: a jump down a long board draws where it lands.
   const tops = useMemo(() => {
-    const at = [head ? above : 0]
+    const at = [head ? above : padded]
     for (const line of lines) at.push(at[at.length - 1] + (line.startsWith('head:') ? headHeight : props.rowHeight))
     return at
-  }, [lines, headHeight, props.rowHeight, head ? above : 0])
+  }, [lines, headHeight, props.rowHeight, head ? above : padded])
   // React Native counts what is over the rows as the list's first cell.
   const stuck = useMemo(() => head ? heads.map(at => at + 1) : heads as number[], [heads, !head])
   const near = useNearEnd(useCallback(() => tops[lines.length], [tops, lines]), lines, onNearEnd, nextPage)
@@ -75,7 +77,7 @@ function List(props: BoardListProps): ReactNode {
   const { scrolled } = near
   useEffect(() => { if ((head || props.tab?.startsWith('search ')) && scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
   return (
-    <KeptList ref={list} testID="board-list" style={styles.list} lines={lines} row={drawn} tops={tops} before={tops[0]} stickyHeaderIndices={stuck}
+    <KeptList ref={list} testID="board-list" style={styles.list} contentContainerStyle={padded ? styles.results : undefined} lines={lines} row={drawn} tops={tops} before={tops[0]} stickyHeaderIndices={stuck}
       initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
       // With the search field's keyboard up, one tap opens a row, and a drag puts the keyboard away.
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
@@ -93,8 +95,10 @@ export const boardKit: BoardKit = {
   Loading: ({ label }) => <View pointerEvents="none" style={styles.over}><Loading label={label} /></View>,
 }
 
+const ABOVE = space['2']
 const styles = StyleSheet.create({
   list: { flex: 1 },
+  results: { paddingTop: ABOVE },
   over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1 },
   foot: { height: space['6'] },
 })

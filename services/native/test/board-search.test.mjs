@@ -29,6 +29,8 @@ test('words typed give way to the tickets they find, closed ones too', { skip: !
   assert.ok(!number.text.includes('Up next'), number.text)
   assert.deepEqual(key.rows.map(row => row.split(' · ')[0]), ['ov-21', 'ov-2167', 'ov-2170'], 'the whole key first')
   assert.deepEqual(title.rows.map(row => row.split(' · ')[0]), ['ov-2170', 'ov-2167'], 'titles, the latest first')
+  // As much room over the first result as the app's other lists have, with no tabs to give it (space['2']).
+  assert.deepEqual([number.over, key.over, title.over], [8, 8, 8])
   assert.deepEqual(none.rows, [])
   // With the empty note's symbol before it.
   assert.ok(none.text.endsWith('No ticket has that.'), none.text)

@@ -33,6 +33,13 @@ describe('finding a ticket', () => {
     expect(keys('1897')).toEqual([[], []])
   })
 
+  it('orders a number\'s keys by the number across prefixes, before the most are cut', () => {
+    const other = (n: number): Entity<'ticket'> => ({ ...ticket(n, 'Moved in'), id: `f${n}`, key: `farcooler-${n}` })
+    const mixed = searchable([ticket(210, 'a'), ticket(211, 'b'), other(21), ticket(2167, 'c')])
+    expect(findTickets(mixed, '21', MOST, true).byKey.map(t => t.key)).toEqual(['farcooler-21', 'ov-210', 'ov-211', 'ov-2167'])
+    expect(findTickets(mixed, '21', 1, true).byKey.map(t => t.key)).toEqual(['farcooler-21'])
+  })
+
   it('takes title words in any order, with case and accents aside, the latest moved first', () => {
     expect(keys('invoice')).toEqual([[], ['ov-180', 'ov-18', 'ov-7']])
     expect(keys('  export   cafe ')).toEqual([[], ['ov-180']])

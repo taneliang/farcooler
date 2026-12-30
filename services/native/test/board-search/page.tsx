@@ -26,6 +26,8 @@ const host = document.body.appendChild(document.createElement('div'))
 const root = createRoot(host)
 const frame = (): Promise<unknown> => new Promise(done => requestAnimationFrame(done))
 
+const top = (selector: string): number => host.querySelector(selector)?.getBoundingClientRect().top ?? NaN
+
 /// What the page says once its list and words have stopped changing.
 async function said(query: string): Promise<object> {
   flushSync(() => root.render(
@@ -45,6 +47,8 @@ async function said(query: string): Promise<object> {
     // Each ticket's words, in the order drawn: its key where it says one, its title and its age.
     rows: [...host.querySelectorAll('[role="button"]')].map(row => [...row.querySelectorAll('[dir="auto"]')].map(each => each.textContent).join(' · ')),
     text: host.textContent,
+    // The room between the list's top and its first row.
+    over: top('[role="button"]') - top('[data-testid="board-list"]'),
   }
 }
 

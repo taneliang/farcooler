@@ -21,8 +21,13 @@ export function searchable(tickets: Iterable<Entity<'ticket'>>): Searchable[] {
   return Array.from(tickets, ticket => ({ ticket, key: fold(ticket.key), title: fold(ticket.title) }))
 }
 
+/// What follows a key's prefix.
+const numberOf = ({ key }: Searchable): string => key.slice(key.lastIndexOf('-') + 1)
+const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0
+
 export interface Found {
   /// The ticket with that key, then those whose key starts with it: the shortest first, so in number order.
+  /// By a number alone, the order is the number's, whatever each key's prefix.
   byKey: Entity<'ticket'>[]
   /// The rest whose title holds every word, the latest to move first.
   byTitle: Entity<'ticket'>[]
@@ -37,10 +42,12 @@ export function findTickets(index: readonly Searchable[], query: string, most: n
   const byKey: Searchable[] = []
   const byTitle: Searchable[] = []
   for (const each of index) {
-    if (each.key.startsWith(whole) || (number && each.key.slice(each.key.lastIndexOf('-') + 1).startsWith(whole))) byKey.push(each)
+    if (each.key.startsWith(whole) || (number && numberOf(each).startsWith(whole))) byKey.push(each)
     else if (words.every(word => each.title.includes(word))) byTitle.push(each)
   }
-  byKey.sort((a, b) => a.key.length - b.key.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  // A board may hold keys of two prefixes, so by a number the prefix waits: the shorter number is first, so the exact one.
+  if (number) byKey.sort((a, b) => numberOf(a).length - numberOf(b).length || compare(numberOf(a), numberOf(b)) || compare(a.key, b.key))
+  else byKey.sort((a, b) => a.key.length - b.key.length || compare(a.key, b.key))
   byTitle.sort((a, b) => b.ticket.since - a.ticket.since)
   const keys = byKey.slice(0, most).map(each => each.ticket)
   return { byKey: keys, byTitle: byTitle.slice(0, most - keys.length).map(each => each.ticket) }
