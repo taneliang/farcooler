@@ -7,6 +7,7 @@ import { test } from 'node:test'
 
 import { back, follow as link, launch, levelOf, needsNow, openIn, pickWorkspace, shown, tapRow, tapStrip, tapTab, toWork, turn } from '@farcooler/glacier-core/select/navigation'
 import { needCountIn, needLines, unsureIn } from '@farcooler/glacier-core/select/needs'
+import { questionLines } from '@farcooler/glacier-core/select/thread'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
 import { known, namedNow, unnamedIn } from '../src/wiring/known.ts'
 import { follow, heard } from '../src/wiring/routes.ts'
@@ -94,7 +95,12 @@ function told(needs, columns, at = 'a') {
     lists: workspace => [needLines(store.read(), workspace).map(line => line.replace('^', '')), needCountIn(workspace)(store.read())],
   }
 }
-const asks = (id, terminal, more = {}) => ({ id, v: 1, workspace: 'b', runner: '', group: 'yours', rank: Number(id.at(-1)), terminal, ...more })
+const asks = (id, terminal, more = {}) => ({
+  id, v: 1, workspace: 'b', runner: '', group: 'yours', rank: Number(id.at(-1)), since: 1, terminal,
+  answers: [{ id: 'yes', title: 'Yes', press: { how: 'ask', ask: id, option: 'yes' } }], ...more,
+})
+/// Nothing can be sent for it: it waits at a prompt in its terminal, didn't start, or its last turn failed.
+const blocked = (id, terminal) => asks(id, terminal, { answers: [{ id: 'open', title: 'Open', press: { how: 'open', terminal } }] })
 const seat = { id: 'seat', terminal: 'seat', orchestrator: true }, builder = { id: 'builder', terminal: 'builder' }
 
 test('a workspace picked before its agents are read stays on its work, whoever asked its first question', () => {
@@ -137,6 +143,28 @@ test('the orchestrator\'s question opened by its notification is asked in the ch
     assert.equal(app.open(), 'n1')
     app.agents('b', seat)
     assert.deepEqual([app.s.at, levelOf(app.s)], ['b', 'chat'])
+  }
+})
+
+test('what the orchestrator can only be opened for is a row that counts, as its chat has no line for it', () => {
+  for (const columns of [1, 2]) {
+    const app = told([blocked('n1', 'seat'), asks('n2', 'seat')], columns)
+    const says = () => [app.lists('b'), unsureIn('b')(app.store.read()), questionLines(app.store.read(), 'b')]
+    app.does(s => pickWorkspace(s, 'b'))
+    // Its agents say nothing of where it goes, so it doesn't wait for them.
+    assert.deepEqual([app.open(), says()[0]], [columns === 2 ? 'n1' : null, [['n1'], 1]])
+    app.agents('b', seat)
+    assert.deepEqual([app.open(), ...says()], [columns === 2 ? 'n1' : null, [['n1'], 1], false, ['need:n2']])
+    // Each of what waits is a row or a line of the chat, and never both.
+    assert.deepEqual(app.s.spaces.b.waiting.map(({ id, orchestrator }) => [id, !!orchestrator]), [['n1', false], ['n2', true]])
+
+    // Its notification opens it, and it stays open once the agents are read.
+    const tapped = told([blocked('n1', 'seat')], columns)
+    tapped.does(s => link(s, { workspace: 'b', thing: { kind: 'need', id: 'n1', ticket: null } }))
+    tapped.agents('b', seat)
+    assert.deepEqual([tapped.s.at, levelOf(tapped.s), tapped.open()], ['b', 'work', 'n1'])
+    tapped.does(s => link(s, { workspace: 'b', thing: { kind: 'need', id: 'n1', ticket: null } }))
+    assert.deepEqual([levelOf(tapped.s), tapped.open()], ['work', 'n1'])
   }
 })
 

@@ -38,9 +38,10 @@ export type Thing = Item | { readonly kind: 'workspaces' } | { readonly kind: 'l
 /// `workspace` is null for what is no workspace's: the account, the runner, this device.
 export interface Link { readonly workspace: string | null; readonly thing: Thing; readonly look?: Look }
 
-/// Something that waits for the person. The orchestrator's own question (`orchestrator`) is asked in its chat, and
-/// counts, but is no row of Needs you: beside that list it would be the orchestrator as a column. While it isn't known
-/// whose a question is (`unsure`), it is no row either, and only the person opens it, as from a notification.
+/// Something that waits for the person. The orchestrator's own question (`orchestrator`), where it can be answered
+/// here, is asked in its chat, and counts, but is no row of Needs you: beside that list it would be the orchestrator as a
+/// column. While it isn't known whose a question is (`unsure`), it is no row either, and only the person opens it, as
+/// from a notification.
 export interface Need { readonly id: string; readonly ticket: string | null; readonly orchestrator?: boolean; readonly unsure?: boolean }
 
 /// The one page each thing has. `ask` is the question at the top of a ticket opened for it.

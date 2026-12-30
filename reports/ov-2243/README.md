@@ -79,6 +79,8 @@ are a little smaller than before. `scripts/pane-shots.mjs` (225), which only dre
   orchestrator's, and only that workspace's Agents list says so. Until it is read the question is no row,
   isn't counted, and doesn't open by itself; an otherwise empty list says it is loading. Only a question
   the person opened gives way to the chat.
+- **What the orchestrator waits on in its terminal is a row of Needs you, and counts.** With only an Open
+  there is nothing to answer in the chat, which has no line for it. So it is a row at once, too, whoever's it is.
 - **A workspace made while the app is connected** is found by asking the runner for its workspaces again
   (`linkSpaces`), when a link or a question names one it hasn't. The app asks once for each by itself, and at
   every tap. A link to one that is gone still moves nothing, as Workspaces has no screen yet.

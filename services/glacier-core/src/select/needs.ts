@@ -8,7 +8,7 @@
 
 import type { Entity, NeedAnswer } from '../protocol/messages'
 import type { Refusal, State } from '../store/store'
-import { orchestratorTerminal } from './thread'
+import { orchestratorTerminal, sent } from './thread'
 
 /// One line of the list: an item's id, marked `^` when its group's head is
 /// drawn above it. Every line is an item, so J / K move from item to item.
@@ -37,15 +37,21 @@ export function needLines(state: State, workspace?: string): NeedLine[] {
 const needsIn = (state: State, workspace?: string): Entity<'need'>[] =>
   [...state.server.need.byId.values()].filter(need => !workspace || (need.workspace ? need.workspace === workspace : !need.runner))
 
+/// Whether an agent of `workspace` asked `need` with no ticket, and it can be answered from here. A chat draws only those
+/// (`questionLines`), so one with nothing but Open, as of an orchestrator stopped at a prompt in its terminal, is a row
+/// of Needs you whoever's it is: else it would show nowhere.
+const askedInChat = (need: Entity<'need'>, workspace: string): boolean =>
+  !need.task && !!need.terminal && need.workspace === workspace && sent(need).length > 0
+
 /// Whether `need` is a question of the orchestrator's own, which is asked in its chat and is no row of the app's Needs you.
 export const ownQuestion = (state: State, need: Entity<'need'>, workspace: string): boolean =>
-  !need.task && !!need.terminal && need.workspace === workspace && need.terminal === orchestratorTerminal(state, workspace)
+  askedInChat(need, workspace) && need.terminal === orchestratorTerminal(state, workspace)
 
 /// Whether `need` may be the orchestrator's own: an agent asked it with no ticket, and the Agents list of `workspace`,
 /// which is read only while that is on show, isn't here to say which agent. Until it is, the question is no row and no
 /// count, and nothing opens it by itself.
 const unsure = (state: State, need: Entity<'need'>, workspace: string): boolean =>
-  !need.task && !!need.terminal && need.workspace === workspace && typeof state.topics[`agents:${workspace}`]?.cursor !== 'string'
+  askedInChat(need, workspace) && typeof state.topics[`agents:${workspace}`]?.cursor !== 'string'
 
 const isRow = (state: State, need: Entity<'need'>, workspace: string): boolean => !unsure(state, need, workspace) && !ownQuestion(state, need, workspace)
 

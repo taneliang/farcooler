@@ -78,6 +78,8 @@ Where the model left a case open, the simplest rule was taken.
   fold keeps it. If you had come back to Workspaces from a full screen, opened the
   display, and use the chat there, full screen is off until you choose it again.
 - **The orchestrator's own question** counts in Workspaces and is no row of Needs you.
+  One with nothing to answer here, such as a prompt in its terminal or a turn that failed, is a
+  row like any other, as the chat has no line for it.
   A question an agent asked with no ticket may be the orchestrator's, and the app only knows
   once it has read that workspace's agents. Until then it is no row, and doesn't open by itself.
   A notification may open it before that. Once known, the chat shows instead, but only
