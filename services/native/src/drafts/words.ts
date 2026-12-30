@@ -1,7 +1,5 @@
 /// What a box says of a message restored after the app closed (ov-2209).
 
-export const MAYBE_SENT = 'This may already have been sent. Check before you send it again.'
-
 /// `unsure`: the message may have arrived, files and all, so attaching them again is only for one that didn't.
 export const saysDropped = (names: readonly string[], unsure: boolean): string => {
   const one = names.length === 1

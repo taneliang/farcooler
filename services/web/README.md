@@ -43,7 +43,8 @@ one stylesheet, both served from `/a/` under the strict CSP.
   model (protocol, store, sync, select) is `services/glacier-core`, shared with
   `services/native` and imported as `@farcooler/glacier-core/...` (ov-1961).
   `scripts/glacier-lint.mjs` checks its import layers and that no module
-  gains module-level state or a `setInterval`.
+  gains module-level state or a `setInterval`, and that the web reads no file
+  of the app's outside `services/native/src/shared` (ov-2238).
   A screen ported to React Native is the web's too, through react-native-web
   (ov-2005): Needs you is `services/native/src/shared/Needs.tsx`, handed the
   web's list and glyph by `glacier/screens/needs-kit.tsx`. ARCHITECTURE.md,

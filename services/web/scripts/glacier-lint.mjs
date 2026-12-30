@@ -29,6 +29,12 @@
 //    `setInterval`s: each file's count may only go down from
 //    scripts/glacier-lint-baseline.json. A new file starts at zero.
 //
+// 6. Of services/native, the web reads only src/shared (ov-2238). The app's
+//    packages aren't installed where the web is built, so any other file of
+//    the app's fails there on the app's own tsconfig, though it builds on a
+//    machine that has them. So the web's source and tests, services/common,
+//    glacier-core and the shared screens import code only from each other.
+//
 //   node scripts/glacier-lint.mjs [--self-test] [--update-baseline]
 //
 // --update-baseline writes today's counts where they went down; it refuses to
@@ -50,6 +56,13 @@ const CORE = resolve(web, '../glacier-core/src')
 export const CORE_PACKAGE = '@farcooler/glacier-core'
 /// The screens and the frame shared with services/native (ov-2005, ov-2025), for the layers that draw them.
 export const SCREENS_PACKAGE = '@farcooler/screens'
+/// Rule 6: the folders whose files the web bundles or its tests load, which may import only from each other.
+const SCREENS = resolve(web, '../native/src/shared')
+const WEB_READS = Object.freeze([join(web, 'src'), join(web, 'test'), resolve(web, '../common'), CORE, SCREENS])
+/// What else they may name: the web's own other files, the repository's tests and scripts, and data from anywhere
+/// (JSON, or a file's text), which needs no tsconfig or packages.
+const WEB_ALSO_READS = Object.freeze([web, resolve(web, '../../test'), resolve(web, '../../scripts')])
+const DATA = /\.json$|\?raw$/
 const CORE_LAYERS = Object.freeze(['protocol', 'store', 'sync', 'select'])
 const BASELINE = join(here, 'glacier-lint-baseline.json')
 /// The design system: Glacier's own components (ov-1741), importable by the
@@ -221,6 +234,22 @@ export function lintGlacier(file, text) {
   return problems
 }
 
+/// Rule 6, for one file the web reads: what it imports, in any form (`import()`, `require` and types too), from outside
+/// the folders the web may read.
+export function lintReach(file, text) {
+  const problems = []
+  for (const { fileName: spec, pos } of ts.preProcessFile(text, true, true).importedFiles) {
+    const target = spec.startsWith('.') ? resolve(dirname(file), spec)
+      : spec.startsWith(SCREENS_PACKAGE + '/') ? join(SCREENS, spec.slice(SCREENS_PACKAGE.length + 1))
+      : spec.startsWith(CORE_PACKAGE + '/') ? join(CORE, spec.slice(CORE_PACKAGE.length + 1))
+      : null
+    if (!target || DATA.test(spec) || [...WEB_READS, ...WEB_ALSO_READS].some(dir => target === dir || target.startsWith(dir + sep))) continue
+    const line = text.slice(0, pos).split('\n').length
+    problems.push(`${relative(web, file)}:${line}: the web may not read '${spec}': outside services/web it reads only services/common, glacier-core and services/native/src/shared; move what it needs there`)
+  }
+  return problems
+}
+
 /// Counts that may only go down, for one file outside Glacier, and its
 /// imports of Glacier modules other than app.tsx.
 export function lintLegacy(file, text) {
@@ -247,6 +276,11 @@ function main() {
   const baseline = JSON.parse(readFileSync(BASELINE, 'utf8'))
   const problems = []
   const now = {}
+  for (const dir of WEB_READS) {
+    for (const name of readdirSync(dir, { recursive: true })) {
+      if (/\.[cm]?[jt]sx?$/.test(name)) problems.push(...lintReach(join(dir, name), readFileSync(join(dir, name), 'utf8')))
+    }
+  }
   for (const file of [...sources(CLIENT), ...sources(CORE)]) {
     const text = readFileSync(file, 'utf8')
     if (file.startsWith(GLACIER + sep) || file.startsWith(CORE + sep)) {
@@ -333,6 +367,15 @@ function selfTest() {
   cases.push(['legacy counts', [legacy.counts.state === 2, legacy.counts.intervals === 1].filter(ok => !ok), 0])
   cases.push(['legacy may not import the model', lintLegacy(join(CLIENT, 'x.ts'), `import { Store } from '${P}/store/store'`).problems, 1])
   cases.push(['legacy may import glacier/app', lintLegacy(join(CLIENT, 'x.ts'), "import { mountGlacier } from './glacier/app'").problems, 0])
+  const r = (path, text) => lintReach(resolve(web, path), text)
+  cases.push(['a shared screen may not import the rest of the app', r('../native/src/shared/Needs.tsx', "import { MAYBE_SENT } from '../drafts/words'"), 1])
+  cases.push(['nor load it later', r('../native/src/shared/Needs.tsx', "const words = import('../drafts/words')"), 1])
+  cases.push(['nor re-export it', r('../native/src/shared/words.ts', "export * from '../drafts/words'"), 1])
+  cases.push(['a shared screen may import shared files, the model and packages', r('../native/src/shared/Needs.tsx', `import { a } from './words'\nimport { b } from '${P}/select/needs'\nimport { View } from 'react-native'`), 0])
+  cases.push(['the web may not import the rest of the app', r('src/client/a.ts', "import { a } from '../../../native/src/prose'"), 1])
+  cases.push(['nor through the shared name', r('src/client/a.ts', `import { a } from '${SCREENS_PACKAGE}/../prose'`), 1])
+  cases.push(['a web test may not either', r('test/a.test.ts', "import { a } from '../../native/src/prose'"), 1])
+  cases.push(['data may come from anywhere', r('test/a.test.ts', "import a from '../../native/app.json'\nimport b from '../../relay/wrangler.toml?raw'"), 0])
   let failed = 0
   for (const [what, problems, expected] of cases) {
     const ok = problems.length === expected
