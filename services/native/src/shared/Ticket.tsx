@@ -132,6 +132,8 @@ export interface TicketKit {
   Delivered?: ComponentType
   /// The app's: what the Activity and the box are in, which goes with a keyboard that is swiped away.
   Follows?: ComponentType<{ children: ReactNode }>
+  /// Round what is drawn only while the page has the room: what the agent does now, which the state line says too.
+  Spare?: ComponentType<{ children: ReactNode }>
   Tabs: ComponentType<{ label: string; items: readonly { id: string; label: string; count?: number }[]; value: string; onChange(tab: string): void }>
   Menu: ComponentType<{ label: string; entries: readonly MenuEntry[]; onSelect(id: string): void }>
   Dialog: ComponentType<TicketDialogProps>
@@ -613,6 +615,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   const { ticket, topic, terminal, view, words, kit, s, onAsks, onTab, onTerminal, places } = props
   const { actions, store, sync } = useGlacier()
   const { quiet, older } = view
+  const Spare = kit.Spare ?? Fragment
   const { runner, to, control } = props
   const out = useSelector(useMemo(() => (state: State) => state.ui.drafts[`ticket:${ticket}`]?.out, [ticket]))
   const lines = useMemo(() => withOutgoing(view.lines, out, to ? toThread(to) : toNotes(ticket)), [view.lines, out, to, ticket])
@@ -656,7 +659,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
     const [before, after] = WEB ? [] : [lines[i - 1], lines[i + 1]]
     if (line.startsWith('note:')) return <Note id={line.slice('note:'.length)} before={before} after={after} active={active} age={props.age} kit={kit} s={s} />
     if (line.startsWith('need:')) return <kit.Question id={line.slice('need:'.length)} active={active} asks={asks} />
-    if (line.startsWith(outLine(''))) return <Sent id={line.slice(outLine('').length)} ticket={ticket} runner={runner} to={to} control={control} refused={props.thread?.refused} kit={kit} />
+    if (line.startsWith(outLine(''))) return <Sent id={line.slice(outLine('').length)} ticket={ticket} runner={runner} to={to} control={control} refused={words.refused} kit={kit} />
     if (quiet[line]) return <Quiet id={line} run={quiet[line]} active={active} open={!!opened[line]} toggle={toggle} terminal={terminal} thread={props.thread} kit={kit} s={s} />
     return <Row id={line} ticket={ticket} before={before} after={after} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
   }, [lines, quiet, opened, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s, ticket, runner, to, control])
@@ -669,7 +672,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
         <kit.List label={words.activity} lines={lines} row={row} activeKey={activeKey} onActive={line => actions.activate(list, line)} onNearStart={page} onOpen={i => toggle(lines[i])} />
       </Minutes>
     </View>
-    {view.doing && <Text {...look(s.doing, { c: 'g-doing g-activity-doing', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{view.doing}…</Text>}
+    {view.doing && <Spare><Text {...look(s.doing, { c: 'g-doing g-activity-doing', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{view.doing}…</Text></Spare>}
   </>
 }
 

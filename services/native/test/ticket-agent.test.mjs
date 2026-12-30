@@ -34,6 +34,10 @@ test('a ticket in another workspace shows its agent, and offers to start one onl
   has('far', { unread: false, none: false, start: null, attached: ['term-far'], doing: true, bar: true })
   has('left', { unread: false, none: false, start: null, attached: ['term-left'], doing: true, bar: true })
 
+  // A message the runner refused says why in the ticket's own words, which name its agent (ov-2236).
+  has('toAgent', { agent: true, files: false, orchestrator: false })
+  has('toNotes', { agent: false, files: true, orchestrator: false })
+
   has('offered', { unread: false, none: true, start: 'on', unsent: false })
   has('unsent', { unsent: true, start: 'on', agent: 'Agent, Codex' })
   has('refused', { unsent: false, start: 'on' })

@@ -12,7 +12,7 @@
 import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
 import type { Attachable, Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
 import { NO_DRAFT, type Deliver, type Draft, type Outgoing, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
-import { arrivals, placeAt } from './arrivals'
+import { arrivals, Holds, placeAt } from './arrivals'
 import { admit, readFiles } from './attach'
 
 /// Whether a write that failed this way may have reached the agent all the
@@ -131,7 +131,7 @@ export class Actions {
   post(key: string, message: Pick<Outgoing, 'text' | 'files'>, to: string, deliver: Deliver, box: Partial<Draft> = {}): void {
     const state = this.store.read()
     // Behind another it has no place yet: `queue` gives it one as its turn comes.
-    const own: Outgoing = { ...message, id: `${Date.now().toString(36)}-${++this.posted}`, state: 'sending', to, ...(this.queues.has(key) ? {} : placeAt(state, to)) }
+    const own: Outgoing = { ...message, id: `${Date.now().toString(36)}-${++this.posted}`, state: 'sending', to, ...(this.queues.has(key) ? {} : placeAt(state, to, this.holds)) }
     this.draft(key, { ...box, out: [...(state.ui.drafts[key]?.out ?? []), own] })
     this.queue(key, own.id, deliver)
   }
@@ -162,6 +162,7 @@ export class Actions {
   /// Let go of each message whose own row is in its thread now. Called as the store changes (the app's glacier.ts).
   settleOutgoing(): void {
     const state = this.store.read()
+    this.holds.read(state)
     for (const [key, { out }] of Object.entries(state.ui.drafts)) {
       if (!out?.length) continue
       const { left, delivered } = arrivals(state, out)
@@ -169,6 +170,7 @@ export class Actions {
     }
   }
 
+  private readonly holds = new Holds()
   private posted = 0
   private readonly queues = new Map<string, Promise<void>>()
 
@@ -187,7 +189,7 @@ export class Actions {
       if (held?.state !== 'sending') return
       // The first try of one that may have arrived did, meanwhile.
       if (held.row !== undefined) return this.change(key, id, { state: 'sent', unsure: undefined })
-      if (held.after === undefined) this.change(key, id, placeAt(this.store.read(), held.to))
+      if (held.after === undefined) this.change(key, id, placeAt(this.store.read(), held.to, this.holds))
       let lost = false
       let why: string | null
       try {

@@ -65,7 +65,7 @@ import { LineGlyph } from './needs-kit'
 import { RoundButton } from './message-field'
 import { OutgoingBubble, useNewest } from './outgoing'
 import { Spinner } from './spinner'
-import { LineRow, LineWords, MessageBox, NotSent, Question, QuietLine, RowBody, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
+import { LineRow, LineWords, MessageBox, NotSent, Question, QuietLine, RowBody, Turn, stylesFor, type Asking, type Styles } from './thread-parts'
 import { ViewerHost } from './viewer'
 
 export interface NativeOrchestratorProps {
@@ -202,8 +202,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       ) : opening && !view.lines.length ? (
         <View style={styles.center}>{spins && <Spinner />}</View>
       ) : (
-        <Faded><ViewerHost><KeptList
-          {...threadPad}
+        <Faded>{pad => <ViewerHost><KeptList
+          {...pad}
           ref={thread}
           inverted
           lines={newestFirst}
@@ -216,7 +216,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           onEndReachedThreshold={0.5}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-        /></ViewerHost></Faded>
+        /></ViewerHost>}</Faded>
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}
       {says.doing && <Text style={styles.doing} accessibilityLiveRegion="polite">{says.doing}…</Text>}

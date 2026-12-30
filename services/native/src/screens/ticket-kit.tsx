@@ -21,7 +21,7 @@ import { Ask } from './ask'
 import { Faded } from './faded'
 import { Form } from './form'
 import { headerMenu, noHeaderButton, useHeader } from './header'
-import { Follows } from './follows'
+import { Follows, Spare } from './follows'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { KitButton } from './kit-button'
 import { Menu as SystemMenu } from './menu'
@@ -29,7 +29,7 @@ import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { OutgoingBubble, State, useNewest } from './outgoing'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
-import { MessageBox, Question, QuietLine, RowBody, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
+import { MessageBox, Question, QuietLine, RowBody, stylesFor as partsFor, type Asking } from './thread-parts'
 import { ViewerHost } from './viewer'
 
 const none = (): void => {}
@@ -50,10 +50,10 @@ function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode 
   useNewest(list, newestFirst)
   const drawn = useCallback((index: number) => row(newestFirst.length - 1 - index, false), [row, newestFirst.length])
   return (
-    <Faded><ViewerHost>
-      <KeptList ref={list} {...threadPad} inverted fromStart onScroll={scrolled} lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
+    <Faded>{pad => <ViewerHost>
+      <KeptList ref={list} {...pad} inverted fromStart onScroll={scrolled} lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
         onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" />
-    </ViewerHost></Faded>
+    </ViewerHost>}</Faded>
   )
 }
 
@@ -132,7 +132,7 @@ function Over({ children }: Props<'Over'>): ReactNode {
 }
 
 export const ticketKit: TicketKit = {
-  List, Body, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
+  List, Body, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
   // The navigator draws Back.
   Back: () => null,
   Scroll: Brief,

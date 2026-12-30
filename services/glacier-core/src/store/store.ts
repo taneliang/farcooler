@@ -90,11 +90,14 @@ export interface Outgoing {
   readonly to: string
   /// The newest line there when the runner was given it; null when that wasn't read, and none until the runner is given it.
   readonly after?: number | null
-  /// The words of the lines up to there that wait for the agent: each may come once more, as the turn it becomes.
-  readonly waits?: readonly string[]
+  /// The lines up to there that wait for the agent, and those that did and whose next line hasn't come.
+  readonly waits?: readonly Waited[]
   /// Its line there, drawn in its place, which came before the runner's answer.
   readonly row?: string
 }
+
+/// A line that waits for the agent, or did: it comes once more, as the turn it becomes. `came`: that has come, and this one is still to go.
+export interface Waited { readonly id: string; readonly text: string; readonly came?: true }
 
 /// Sends one message: null once the runner took it, else the word it was refused with, having called `unheard` first when it may
 /// have arrived all the same.

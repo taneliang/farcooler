@@ -54,7 +54,9 @@ over the questions, as before.
 - **A row takes no words with it.** A message still behind another isn't matched, as the runner doesn't have it yet. One whose
   row comes before the runner's answer is held until that answer, and is back as Not Delivered if it is a refusal. And a
   message to a busy agent, which is a row that waits and then a turn, counts once: the turn isn't taken for a second message
-  with the same words, also after the app was closed.
+  with the same words, also after the app was closed. Where the runner itself holds that row, the row goes in one change and the
+  agent's own comes in another, before or after. The app waits for it, so it still counts once. If the runner gave the held one
+  up, no row of it comes, and a later message with the same words that may have arrived stays as May Not Be Delivered.
 - **What is still a guess**: where nothing said whether a message arrived, and another device sent the very same words after it,
   that row is taken for it.
 
@@ -75,8 +77,9 @@ Folded, the keyboard up: each at one line, then full.
 ![Folded](shots/ios-duo-folded.png)
 ![Folded, Material](shots/android-duo-folded.png)
 
-Sent on the Duo with the keyboard up and questions waiting, with nothing scrolled by the script. A ticket there has so little
-room that a refused message shows its foot: why, Not Delivered and Edit. Its words are just above.
+Sent on the Duo with the keyboard up and questions waiting, with nothing scrolled by the script. A ticket there has little
+room, so what the agent does now is left out, as the line under the title says it too. A refused message then shows all of why,
+Not Delivered and Edit, also with the core's longest sentence. Its words may be partly above.
 
 ![Sent](shots/ios-duo-sent.png)
 ![Sent, Material](shots/android-duo-sent.png)
@@ -116,6 +119,7 @@ A message that a busy agent takes into the turn it is on leaves the thread once 
 - `shell-shots.mjs` and `duo-shots.mjs`, both looks, and `every-screen.mjs`. `duo-shots` now draws the box over a stand-in
   keyboard in all three places, and checks its padding, its height and that none of it is behind. Both scripts now check that a
   sent message and what became of it are on show with questions waiting, without scrolling to it: `duo-shots` with the
-  keyboard up, in the conversation and on a ticket.
+  keyboard up, in the conversation and on a ticket. It also checks that why a message was refused is whole, and names the
+  ticket's agent on a ticket. `ticket-agent.test.mjs` checks those words with `npm test`.
 - `services/web`: typecheck, token lint and the Glacier tests. `farcooler-client`: the thread's tests.
 - Changed but not run, as they need a runner or a device: `runner-walk.mjs` and `pane-shots.mjs`.

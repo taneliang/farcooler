@@ -24,7 +24,6 @@ import { AttachButton, Waiting } from './attaching'
 import { HELD_QUESTION_UPDATING } from '../account/words'
 import { useHeld } from './Connection'
 import { DELIVERED, saysDropped } from '../drafts/words'
-import { FADE } from './faded'
 import { KitButton } from './kit-button'
 import { MessageField } from './message-field'
 import { LINE_MARK, LineGlyph } from './needs-kit'
@@ -189,9 +188,6 @@ export function LineWords({ words, lines, sub, end, styles }: { words: ReactNode
     </>
   )
 }
-
-/// A thread's own padding, which clears the fade at each end of it (faded.tsx), and what its list (kept-list.tsx) is told of it.
-export const threadPad = { contentContainerStyle: { paddingVertical: FADE }, before: FADE }
 
 function Prose({ text, files, ...sending }: { text: string; files?: readonly RowFile[] } & Sending): ReactNode {
   const { styles } = sending

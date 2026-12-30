@@ -3,7 +3,7 @@
 /// the app's own Swift (modules/fc-device/ios/KeyboardFollow.swift). The box round the page has the rest
 /// (above-keyboard.tsx). Android has no such swipe, and neither has Google Messages.
 
-import { createContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { KeyboardFollow } from '../../modules/fc-device/keyboard-follow'
@@ -16,5 +16,9 @@ export function Follows({ children }: { children: ReactNode }): ReactNode {
   const [room, setRoom] = useState(Infinity)
   return <Box style={styles.fill} onLayout={({ nativeEvent: { layout } }) => { if (layout.height) setRoom(layout.height) }}><PageRoom.Provider value={room}>{children}</PageRoom.Provider></Box>
 }
+
+/// What a page leaves out while little of it shows over the keyboard, as on the open iPhone Duo's side.
+export const Spare = ({ children }: { children: ReactNode }): ReactNode => useContext(PageRoom) < SHORT ? null : children
+const SHORT = 240
 
 const styles = StyleSheet.create({ fill: { flex: 1, minHeight: 0 } })

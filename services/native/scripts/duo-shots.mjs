@@ -271,7 +271,7 @@ const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over 
   ]) {
     const { context, page, cdp, errors } = await open(name, scheme, 'needs', undefined, page => page.route(/\.js(\?|$)/, async route => {
       const response = await route.fetch()
-      await route.fulfill({ response, body: (await response.text()).replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(${write}.action==='say'){await window.__held;if(window.__fails)throw window.__fails==='refused'?Object.assign(new Error('refused'),{code:'resource-conflict',what:'not_an_agent'}):new Error(window.__fails)}`) })
+      await route.fulfill({ response, body: (await response.text()).replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(${write}.action==='say'){await window.__held;if(window.__fails)throw window.__fails.startsWith('refused ')?Object.assign(new Error('refused'),{code:'resource-conflict',what:window.__fails.slice(8)}):new Error(window.__fails)}`) })
     }))
     await to(page)
     const thread = page.getByTestId(list).filter({ visible: true }), sent = thread.getByTestId('outgoing')
@@ -296,7 +296,7 @@ const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over 
     await page.evaluate(() => window.__go())
     await shows('Delivered', 0)
     // One that fails as the conversation is read further up, with another sent after it.
-    await hold('refused')
+    await hold('refused not_an_agent')
     await send('And the tests')
     await shows('Sending', 0)
     await send('Then push it')
@@ -305,6 +305,21 @@ const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over 
     await page.evaluate(() => window.__go())
     await sent.filter({ hasText: 'Then push it' }).getByText(/^Not Delivered/).waitFor()
     await shows(/^Not Delivered/, 0)
+    // Why is there, whole, and names who it was sent to: the shortest of the core's sentences and the longest.
+    const why = async (says, nth) => {
+      const line = sent.nth(nth).getByText(says)
+      const [box, { y, height }] = [await thread.boundingBox(), await line.boundingBox()], fade = Math.min(20, Math.floor(box.height / 10))
+      assert.ok(y >= box.y + fade - 1 && y + height <= box.y + box.height - fade + 1, `${at}: why at ${y} to ${y + height}, in ${box.y + fade} to ${box.y + box.height - fade}`)
+    }
+    const who = at === 'pane' ? 'orchestrator' : 'agent'
+    await why(`The ${who} isn’t running in this pane.`, 0)
+    await hold('refused unproven')
+    await send('Once more')
+    await page.evaluate(() => window.__go())
+    await sent.first().getByText(/^Not Delivered/).waitFor()
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: join(out, `${name}-sent-${at}-longest-${scheme}.png`) })
+    await why(new RegExp(`whether the ${who} takes a paste`), 0)
     assert.deepEqual(errors, [])
     await context.close()
   }

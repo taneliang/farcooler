@@ -32,9 +32,9 @@ const needsWords = { title: 'Needs you', label: 'Waiting on you', empty: '', ope
 const words = {
   tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: 'Nothing yet', message: 'Message {key}', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '',
   terminal: { none: 'NO AGENT', unread: 'AGENTS NOT READ', unsent: 'NOT SENT: NO CONNECTION', bar: 'tmux · {key} · {columns} × {rows}', typing: 'Typing' },
-  copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
+  refused: { not_an_agent: 'THE AGENT ISN’T RUNNING', no_agent: 'ONLY AN AGENT TAKES FILES' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
 } as never
-const thread = { thread: 'Thread', composer: '', send: '', stop: '', attach: 'Attach files', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' }, refused: {}, firstRun: { asks: [] } } as never
+const thread = { thread: 'Thread', composer: '', send: '', stop: '', attach: 'Attach files', attached: 'Files to send', remove: 'Remove {name}', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' }, refused: { not_an_agent: 'THE ORCHESTRATOR ISN’T RUNNING' }, firstRun: { asks: [] } } as never
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
 
 /// A runner whose topics can each be kept from answering.
@@ -138,7 +138,7 @@ async function until(what: string, holds: () => unknown): Promise<void> {
 }
 
 /// Opens `ticket` from Needs you, on its Terminal tab, and hands `run` what to press and read.
-async function opened(id: string, prepare: (runner: Runner) => void, run: (at: { runner: Runner; press(name: string): void; says(text: string): boolean; seen(): object }) => Promise<void>): Promise<void> {
+async function opened(id: string, prepare: (runner: Runner) => void, run: (at: { runner: Runner; attach(): void; press(name: string): void; says(text: string): boolean; seen(): object }) => Promise<void>): Promise<void> {
   const runner = makeRunner()
   prepare(runner)
   const glacier = nativeGlacier(runner)
@@ -161,7 +161,7 @@ async function opened(id: string, prepare: (runner: Runner) => void, run: (at: {
     await until('its page', () => find('Terminal'))
     press('Terminal')
     await pause(100)
-    await run({ runner, press, says, seen: () => ({
+    await run({ runner, attach: () => glacier.actions.draft(`ticket:${id}`, { files: [{ id: 1, name: 'shot.png' }] } as never), press, says, seen: () => ({
       none: says('NO AGENT'), unread: says('AGENTS NOT READ'), start: button('Start agent'), unsent: says('NOT SENT: NO CONNECTION'), attached: [...attached],
       doing: says(`Building ${id}`), bar: says(`tmux · ${id} ·`), agent: document.querySelector('[data-testid="ticket-agent"]')?.getAttribute('aria-label') ?? null,
     }) })
@@ -171,6 +171,20 @@ async function opened(id: string, prepare: (runner: Runner) => void, run: (at: {
     glacier.dispose()
     attached.length = 0
   }
+}
+
+/// Types a message in the page's box and sends it, which the runner refuses with `what`: which of the core's sentences the bubble says.
+async function refusedSend(at: { runner: Runner; press(name: string): void; says(text: string): boolean }, what: string): Promise<object> {
+  const box = (): HTMLTextAreaElement | null => document.querySelector('textarea[data-testid="ticket-box"], input[data-testid="ticket-box"]')
+  at.runner.onWrite = async () => { throw Object.assign(new Error('refused'), { code: 'resource-conflict', what }) }
+  at.press('Activity')
+  await until('the box', box)
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box()), 'value')!.set!.call(box(), 'Read the address first')
+  box()!.dispatchEvent(new Event('input', { bubbles: true }))
+  await until('Send', () => document.querySelector('[data-testid="ticket-send"]'))
+  document.querySelector<HTMLElement>('[data-testid="ticket-send"]')!.click()
+  await until('that it failed', () => at.says('Not Delivered'))
+  return { agent: at.says('THE AGENT ISN’T RUNNING'), files: at.says('ONLY AN AGENT TAKES FILES'), orchestrator: at.says('THE ORCHESTRATOR ISN’T RUNNING') }
 }
 
 const on = (id: string): Topic => ({ kind: 'ticketAgents', ticket: id })
@@ -185,6 +199,7 @@ async function all(): Promise<object> {
   await opened('mn-1', nothing, async at => {
     await until('its terminal', () => attached.length && at.says('tmux · mn-1 ·'))
     out.first = at.seen()
+    out.toAgent = await refusedSend(at, 'not_an_agent')
   })
   await opened('mn-2', nothing, async at => {
     await until('its terminal', () => attached.length && at.says('tmux · mn-2 ·'))
@@ -201,6 +216,11 @@ async function all(): Promise<object> {
   await opened('sd-2', nothing, async at => {
     await until('the offer', () => at.says('Start agent'))
     out.offered = at.seen()
+    // A file that waited as its agent stopped: the app itself refuses it.
+    at.attach()
+    out.toNotes = await refusedSend(at, 'not_an_agent')
+    at.press('Terminal')
+    await until('the offer again', () => at.says('Start agent'))
     at.press('Agent, Claude Code')
     await until('the agents to pick', () => document.querySelector('[data-testid="choice-codex"]'))
     document.querySelector<HTMLElement>('[data-testid="choice-codex"]')!.click()

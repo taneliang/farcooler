@@ -2,24 +2,28 @@
 /// words is cut through. Layers of the page's own color, each a point shorter than the one under it: a gradient can't be
 /// made of the system's colors, which change by themselves, and needs a library, and strips side by side have seams.
 
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { useTheme } from '../shared/theme'
 
-/// How tall it is. A conversation keeps as much clear before its first line and after its last, so at rest neither is in it.
-export const FADE = 20
+/// How tall it is. A conversation keeps as much clear before its first line and after its last (`pad`), so at rest neither is in it.
+const FADE = 20
 /// Of what little of a conversation shows over the keyboard, no more than this part of its height is faded at each end: whole
 /// ones met over its one line, and cut through it (ov-2236).
 const PART = 10
 /// How far it goes past the box, whose own edge may be within a pixel.
 const OVER = 1
 
-export function Faded({ children }: { children: ReactNode }): ReactNode {
+/// A conversation's own padding, and what its list (kept-list.tsx) is told of it.
+export interface Pad { contentContainerStyle: { paddingVertical: number }; before: number }
+
+export function Faded({ children }: { children(pad: Pad): ReactNode }): ReactNode {
   const [fade, setFade] = useState(FADE)
+  const pad = useMemo(() => ({ contentContainerStyle: { paddingVertical: fade }, before: fade }), [fade])
   return (
     <View style={styles.fill} onLayout={({ nativeEvent: { layout: { height } } }) => setFade(Math.min(FADE, Math.floor(height / PART)))}>
-      {children}<Edge at="top" tall={fade} /><Edge at="bottom" tall={fade} />
+      {children(pad)}<Edge at="top" tall={fade} /><Edge at="bottom" tall={fade} />
     </View>
   )
 }

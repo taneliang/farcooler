@@ -39,9 +39,12 @@ function start(on = disk(), status = 'live') {
     drawn: () => withOutgoing([], app.box()?.out, 'thread:t').length,
     out: () => (app.box()?.out ?? []).map(({ text, state, unsure }) => [text, state, ...(unsure ? ['unsure'] : [])]),
     answer: async error => { waiting.shift()(error); await turn() },
-    row: (text, more = {}) => { ord += 1; glacier.store.apply({ row: { put: [{ id: `r${ord}`, v: 1, thread: 't', ord, kind: 'turn', text, ...more }] } }, 'thread:t'); return `r${ord}` },
-    /// A row that waits for a busy agent, and what it becomes: the turn, in the same change.
-    waiting: text => app.row(text, { note: 'Waiting to send' }),
+    row: (text, more = {}) => { ord += 1; const id = more.id ?? `r${ord}`; glacier.store.apply({ row: { put: [{ v: 1, thread: 't', ord, kind: 'turn', text, ...more, id }] } }, 'thread:t'); return id },
+    /// A row that waits in a busy agent's own queue, and what it becomes: the turn, in the same change.
+    waiting: text => app.row(text, { id: `queued:${ord + 1}`, note: 'Waiting to send' }),
+    /// One the runner holds. It goes by itself, and the agent's own row comes from its log.
+    held: text => app.row(text, { id: `held:${ord + 1}`, note: 'Waiting to send' }),
+    goes: row => glacier.store.apply({ row: { drop: [row] } }, 'thread:t'),
     becomes: (row, text) => { ord += 1; glacier.store.apply({ row: { put: [{ id: `r${ord}`, v: 1, thread: 't', ord, kind: 'turn', text }], drop: [row] } }, 'thread:t') },
     type: text => glacier.actions.draft('w', { text }),
     /// The box's own hook.
@@ -208,10 +211,99 @@ test('what waited and was taken into a turn under way becomes nothing, and the n
   const app = start(), first = app.waiting('ok')
   app.send('ok')
   await app.answer(lost)
-  app.store.apply({ row: { drop: [first] } }, 'thread:t')
+  app.goes(first)
   assert.equal(app.out().length, 1)
   app.row('ok')
   assert.deepEqual(app.out(), [])
+})
+
+/// What the runner held, and the agent's own row of it, in every order they come.
+const ORDERS = {
+  'it goes, then its turn comes': (app, held, text) => { app.goes(held); app.row(text) },
+  'its turn comes, then it goes': (app, held, text) => { app.row(text); app.goes(held) },
+  'it goes, then waits in the agent\'s queue': (app, held, text) => { app.goes(held); app.becomes(app.waiting(text), text) },
+  'it waits in the agent\'s queue, then goes': (app, held, text) => { const row = app.waiting(text); app.goes(held); app.becomes(row, text) },
+  'it waits in the agent\'s queue, is its turn, then goes': (app, held, text) => { app.becomes(app.waiting(text), text); app.goes(held) },
+}
+for (const [order, comes] of Object.entries(ORDERS)) {
+  const unsure = [['continue', 'failed', 'unsure']]
+  test(`what the runner held is one message with what it becomes: ${order}`, async () => {
+    const app = start()
+    app.send('continue')
+    await app.answer(null)
+    const held = app.held('continue')
+    assert.deepEqual(app.out(), [])
+    app.send('continue')
+    await app.answer(lost)
+    comes(app, held, 'continue')
+    assert.deepEqual(app.out(), unsure, 'only the first arrived')
+    app.row('continue')
+    assert.deepEqual(app.out(), [], 'the second\'s own')
+  })
+
+  test(`and so while the second is on its way: ${order}`, async () => {
+    for (const [answer, left] of [[lost, unsure], [refused, [['continue', 'failed']]]]) {
+      const app = start(), held = app.held('continue')
+      app.send('continue')
+      comes(app, held, 'continue')
+      await app.answer(answer)
+      assert.deepEqual(app.out(), left)
+      if (answer === lost) { app.row('continue'); assert.deepEqual(app.out(), []) }
+    }
+  })
+}
+
+test('a message sent after what the runner held has gone, and before its turn has come, isn\'t that turn', async () => {
+  const app = start(), held = app.held('continue')
+  app.goes(held)
+  app.send('continue')
+  await app.answer(lost)
+  // The app ends here, or doesn't.
+  const then = disk()
+  then.kept.set(app.on.kept.get())
+  app.row('continue')
+  assert.deepEqual(app.out(), [['continue', 'failed', 'unsure']])
+  const again = start(then, 'opening')
+  again.row('from before')
+  again.row('continue')
+  again.store.topic('thread:t', { status: 'live' })
+  assert.deepEqual(again.out(), [['continue', 'failed', 'unsure']])
+  for (const each of [app, again]) { each.row('continue'); assert.deepEqual(each.out(), []) }
+  // Once its turn is there, nothing is waited for.
+  app.send('continue')
+  await app.answer(lost)
+  app.row('continue')
+  assert.deepEqual(app.out(), [])
+})
+
+test('of two sent after what the runner held, its turn is neither\'s that may not have arrived', async () => {
+  const app = start(), held = app.held('ok')
+  app.send('ok')
+  await app.answer(null)
+  app.send('ok')
+  await app.answer(lost)
+  app.goes(held)
+  app.row('ok')
+  app.row('ok')
+  assert.deepEqual(app.out(), [['ok', 'failed', 'unsure']], 'the held one\'s, and the one\'s the runner took')
+  app.row('ok')
+  assert.deepEqual(app.out(), [])
+})
+
+test('another that the runner holds is another message, and one it gave up keeps no bubble there', async () => {
+  const app = start(), first = app.held('ok')
+  app.send('ok')
+  await app.answer(lost)
+  app.goes(first)
+  app.held('ok')
+  assert.deepEqual(app.out(), [], 'the second\'s own')
+  const next = start(), gone = next.held('push it')
+  next.goes(gone)
+  next.row('That wasn\'t sent.', { kind: 'notice' })
+  next.send('push it')
+  next.row('push it')
+  await next.answer(null)
+  assert.deepEqual(next.out(), [])
 })
 
 test('a message that is refused after a row with its words came is back, with its words', async () => {
