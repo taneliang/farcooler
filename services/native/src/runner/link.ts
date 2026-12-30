@@ -22,7 +22,7 @@ import { sendWithFiles } from './uploads'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'linkLook' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
 }
 
 /// A runner's workspace. `label` is the core's name for it in a list: "Main · farcooler", never a second "Main".
@@ -135,6 +135,18 @@ export interface ConnectionDeps {
   presence?: Presence
   /// What happened to the connection, for the local test setup's log.
   log?(what: string, detail: object): void
+}
+
+/// How often the app looks at its link while it is in front.
+export const LOOK_MS = 1000
+
+/// Look at the link each second while the app is in front, on the app's own clock (ov-2239). The link's quiet rule runs
+/// in the hidden component, whose timers may be late: a look makes it give up a dead path on time.
+export function lookWhileFront(core: LinkCalls, link: () => number | null, away: () => boolean, every: (run: () => void, ms: number) => () => void): () => void {
+  return every(() => {
+    const id = link()
+    if (id !== null && !away()) void core.call('linkLook', JSON.stringify({ link: id })).catch(() => {})
+  }, LOOK_MS)
 }
 
 const RETRY_MS = 1000

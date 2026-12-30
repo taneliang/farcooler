@@ -253,15 +253,17 @@ declare module 'fc-web' {
     agentImage(terminal: string, row: string, index: number): Promise<Uint8Array>
     /// Send a message as the person's; true when the agent was busy and it waits.
     /// `pasted` is what of `text` they pasted; the rest arrives as typed.
-    compose(terminal: string, text: string, pasted: string[]): Promise<boolean>
+    compose(terminal: string, text: string, pasted: string[], key?: string): Promise<boolean>
     /// `compose`, with images (`{mime, data}`) typed into the agent's box
     /// too, and `files` of any kind (ov-1895), whose paths on the runner are
     /// typed before the text. A refusal for size rejects with message
     /// `refused` and `what` of `image_too_large`, `images_too_large`,
     /// `file_too_large` or `files_too_large`.
-    composeImages(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[]): Promise<boolean>
+    composeImages(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[], key?: string): Promise<boolean>
     /// What the composer may send, as `{images, files, each, total}` JSON.
     composeLimits(): string
+    /// Look at the quiet-link rule now, from the caller's clock (ov-2239).
+    look(): void
     /// One task with its record (`farcooler task show --json`), as JSON.
     task(task: string): Promise<string>
     /// Add a note to a task as the person's.

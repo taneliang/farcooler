@@ -61,7 +61,7 @@ impl Runner {
     /// of it they pasted (ov-1739): the rest reaches the agent as typed. True
     /// when the agent was busy and the message waits in its queue.
     pub async fn compose(&self, terminal: Uuid, text: &str, pasted: &[String]) -> Result<bool, WebError> {
-        Ok(self.session.compose_marked(terminal, text, &[], &[], Some(pasted)).await?)
+        self.compose_keyed(terminal, text, &[], &[], pasted, None).await
     }
 
     /// `compose`, with `images` (MIME type and bytes) typed into the agent's
@@ -83,7 +83,21 @@ impl Runner {
         files: &[(String, Vec<u8>)],
         pasted: &[String],
     ) -> Result<bool, WebError> {
-        Ok(self.session.compose_marked(terminal, text, images, files, Some(pasted)).await?)
+        self.compose_keyed(terminal, text, images, files, pasted, None).await
+    }
+
+    /// `compose_with_files` under `key`, which a runner with `compose_once`
+    /// types once however often it is asked (ov-2239).
+    pub async fn compose_keyed(
+        &self,
+        terminal: Uuid,
+        text: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[(String, Vec<u8>)],
+        pasted: &[String],
+        key: Option<&str>,
+    ) -> Result<bool, WebError> {
+        Ok(self.session.compose_keyed(terminal, text, images, files, Some(pasted), key).await?)
     }
 
     /// What the runner takes from the composer: whether it takes images at
@@ -95,6 +109,7 @@ impl Runner {
         use farcooler_protocol::capability::{COMPOSE, COMPOSE_FILES, COMPOSE_UPLOAD};
         let upload = self.session.can(COMPOSE_UPLOAD);
         ComposeLimits {
+            once: self.session.can(farcooler_protocol::capability::COMPOSE_ONCE),
             images: self.session.can(COMPOSE),
             files: upload && self.session.can(COMPOSE_FILES),
             each: if upload { farcooler_protocol::MAX_PASTE_FILE_BYTES } else { farcooler_protocol::MAX_COMPOSE_IMAGE_BYTES as u64 },
@@ -113,6 +128,8 @@ impl Runner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ComposeLimits {
     pub images: bool,
+    /// Whether a message sent twice under one key is typed once (ov-2239).
+    pub once: bool,
     /// Whether it takes a file that isn't an image.
     pub files: bool,
     /// The most bytes in one image, or one file.

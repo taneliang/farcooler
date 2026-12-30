@@ -99,7 +99,36 @@ impl Session {
         files: &[(String, Vec<u8>)],
         pasted: Option<&[String]>,
     ) -> Result<bool, SessionError> {
-        use farcooler_protocol::capability::{AGENT_COMPOSE, COMPOSE, COMPOSE_FILES, COMPOSE_UPLOAD};
+        self.compose_keyed(terminal, text, images, files, pasted, None).await
+    }
+
+    /// `value_requiring`, with the request's `idempotency_key` when there is one.
+    async fn value_keyed(
+        &self,
+        method: &str,
+        target: Option<Uuid>,
+        payload: Option<request::Payload>,
+        required: Vec<String>,
+        key: Option<&str>,
+    ) -> Result<result::Value, SessionError> {
+        let mut request = self.request(method, target, payload, required);
+        request.idempotency_key = key.map(str::to_owned);
+        self.start_request(request)?.value().await
+    }
+
+    /// `compose_marked`, under `key` (ov-2239): a runner with `compose_once`
+    /// types a key's message once, so the same call may be made again when
+    /// no answer arrived. An older runner is sent no key.
+    pub async fn compose_keyed(
+        &self,
+        terminal: Uuid,
+        text: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[(String, Vec<u8>)],
+        pasted: Option<&[String]>,
+        key: Option<&str>,
+    ) -> Result<bool, SessionError> {
+        use farcooler_protocol::capability::{AGENT_COMPOSE, COMPOSE, COMPOSE_FILES, COMPOSE_ONCE, COMPOSE_UPLOAD};
         require(self.capabilities(), AGENT_COMPOSE, "terminal.compose")?;
         if !images.is_empty() || text.trim_end().contains(['\n', '\r']) {
             require(self.capabilities(), COMPOSE, "terminal.compose")?;
@@ -139,7 +168,8 @@ impl Session {
         }
         // Targeted, so it keeps its order against this terminal's other
         // input and runs beside every other pane's calls.
-        match self.value_requiring("terminal.compose", Some(terminal), Some(payload), required).await? {
+        let key = key.filter(|_| self.can(COMPOSE_ONCE));
+        match self.value_keyed("terminal.compose", Some(terminal), Some(payload), required, key).await? {
             result::Value::TerminalTold(told) => Ok(told.queued),
             other => Err(wrong("terminal_told", &other)),
         }

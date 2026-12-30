@@ -57,6 +57,7 @@
   "bin",
   "request_watchdog",
   "compose_log",
+  "compose_once",
   "shutdown"
  ],
  "modules": {

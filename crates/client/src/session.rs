@@ -1488,6 +1488,17 @@ impl Session {
         payload: Option<request::Payload>,
         required: Vec<String>,
     ) -> Result<Pending, SessionError> {
+        let request = self.request(method, target, payload, required);
+        self.start_request(request)
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        target: Option<Uuid>,
+        payload: Option<request::Payload>,
+        required: Vec<String>,
+    ) -> farcooler_protocol::v1::Request {
         let mut request = farcooler_transport::request(method);
         request.required_capabilities = required;
         // This build places an FYI (ov-756): the list is the one thing it adds
@@ -1501,7 +1512,7 @@ impl Session {
         if let Some(p) = payload {
             request.payload = Some(p);
         }
-        self.start_request(request)
+        request
     }
 
     fn start_request(&self, request: farcooler_protocol::v1::Request) -> Result<Pending, SessionError> {

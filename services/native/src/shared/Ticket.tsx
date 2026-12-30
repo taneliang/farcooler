@@ -527,15 +527,15 @@ const ActivityBox = ({ children }: { children: ReactNode }): ReactNode => <View 
 /// box for the Activity at once (ov-2236); the web's stays in it until it went.
 const useMessages = (ticket: string, runner: string, to: string | undefined): Compose<unknown> & Partial<Pick<Posting<unknown>, 'again' | 'takeBack' | 'remove'>> => {
   const { actions } = useGlacier()
-  const send = useCallback(async (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) =>
-    to ? actions.say(to, text, pasted, files, unheard) : files.length ? 'no_agent' : actions.note(ticket, runner, text, unheard),
+  const send = useCallback(async (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void, waiting: (on: boolean) => void) =>
+    to ? actions.say(to, text, pasted, files, unheard, waiting) : files.length ? 'no_agent' : actions.note(ticket, runner, text, unheard),
   [actions, to, ticket, runner])
   return useBox(`ticket:${ticket}`, to ? toThread(to) : toNotes(ticket), send)
 }
-type Send = (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) => Promise<string | null>
+type Send = (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void, waiting: (on: boolean) => void) => Promise<string | null>
 const useBox: (key: string, to: string, send: Send) => Compose<unknown> & Partial<Posting<unknown>> = WEB
   ? (key, _to, send) => useCompose<unknown>(key, send)
-  : (key, to, send) => usePosting<unknown>(key, to, (text, files, unheard) => send(text, [], files, unheard))
+  : (key, to, send) => usePosting<unknown>(key, to, (text, files, unheard, waiting) => send(text, [], files, unheard, waiting))
 
 /// A message of the app's between the box and its row.
 function Sent({ id, ticket, runner, to, control, refused, kit }: { id: string; ticket: string; runner: string; to?: string; control: boolean; refused?: ThreadWords['refused']; kit: TicketKit }): ReactNode {

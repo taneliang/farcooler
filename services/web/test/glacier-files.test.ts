@@ -68,7 +68,7 @@ describe('attach and say', () => {
     const runner = new MemoryRunner()
     const actions = new Actions(new Store(initialState()), runner)
     expect(await actions.say('t', 'hi')).toBeNull()
-    expect(runner.writes).toEqual([{ action: 'say', terminal: 't', text: 'hi', pasted: [] }])
+    expect(runner.writes).toEqual([{ action: 'say', terminal: 't', text: 'hi', pasted: [], key: expect.any(String) }])
     runner.onWrite = async () => { throw Object.assign(new Error('refused'), { what: 'images_too_large' }) }
     expect(await actions.say('t', 'hi')).toBe('images_too_large')
     runner.onWrite = async () => { throw new Error('closed') }
@@ -145,8 +145,8 @@ describe('runnerLink, files', () => {
     await link.write!({ action: 'say', terminal: 't', text: 'see', pasted: [], files: [
       { id: 1, name: 'a.png', mime: 'image/png', image: true, data }, { id: 2, name: 'b.md', mime: 'text/markdown', image: false, data }] })
     expect(asked.splice(0)).toEqual([
-      ['compose', 't', 'hi', ['h']],
-      ['composeImages', 't', 'see', [{ mime: 'image/png', data }], [], [{ name: 'b.md', data }]],
+      ['compose', 't', 'hi', ['h'], undefined],
+      ['composeImages', 't', 'see', [{ mime: 'image/png', data }], [], [{ name: 'b.md', data }], undefined],
     ])
     expect(link.limits!()).toEqual({ images: true, files: true, each: 5, total: 9 })
   })

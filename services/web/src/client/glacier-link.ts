@@ -65,9 +65,9 @@ export interface LinkedRunner extends BoardRunner, LandingsRunner {
   addNote?(task: string, body: string): Promise<void>
   board_intent?(workspace: string, intent: string): Promise<void>
   /// `pasted` is what of `text` the person pasted; a runner before ov-1739 takes the two arguments.
-  compose?(terminal: string, text: string, pasted: string[]): Promise<boolean>
+  compose?(terminal: string, text: string, pasted: string[], key?: string): Promise<boolean>
   /// `compose` with images and files beside the words, and what it takes of them (ov-1895).
-  composeImages?(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[]): Promise<boolean>
+  composeImages?(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[], key?: string): Promise<boolean>
   composeLimits?(): string
   /// The bytes of a file the agent sent, and of an image on a message, by their row and place.
   agentFile?(terminal: string, row: string, index: number): Promise<Uint8Array>
@@ -221,8 +221,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         if (files.length) {
           const images = files.filter(file => file.image).map(({ mime, data }) => ({ mime, data }))
           const others = files.filter(file => !file.image).map(({ name: called, data }) => ({ name: called, data }))
-          await runner.composeImages!(write.terminal, write.text, images, [...write.pasted], others)
-        } else await runner.compose!(write.terminal, write.text, [...write.pasted])
+          await runner.composeImages!(write.terminal, write.text, images, [...write.pasted], others, write.key)
+        } else await runner.compose!(write.terminal, write.text, [...write.pasted], write.key)
       } catch (error) {
         // The runner grants the lease before the agent's own checks: a message it refused for the agent's sake
         // (not running, a dialog) still made this device the writer.

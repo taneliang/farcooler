@@ -464,6 +464,13 @@ impl Runner {
         }
     }
 
+    /// Look at the quiet-link rule now (`Link::look`).
+    pub fn look(&self) {
+        if let Some(link) = &self.link {
+            link.look();
+        }
+    }
+
     /// Whether the watch has given up on this connection.
     pub fn lost(&self) -> bool {
         self.link.as_ref().is_some_and(|l| l.is_lost())

@@ -13,6 +13,7 @@ import { savePicture } from '../picture-file'
 import { notices, told } from '../notices/native'
 import { fixtureRunner, type Projected } from '../runner'
 import { remoteSource } from '../runner/remote'
+import { lookWhileFront } from '../runner/link'
 import { runnerSource, type RunnerSource } from '../runner/source'
 import type { Remote } from './runner-in-use'
 import { presence } from './presence'
@@ -40,6 +41,7 @@ export function useConnection(core: CoreValue, address: string | null, remote: R
   // screens draw, so a box never shows empty first.
   useLayoutEffect(() => at === null ? undefined : keepDrafts(at, glacier.store), [at, glacier])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
+  useEffect(() => source ? lookWhileFront(core, () => source.link, presence.away, (run, ms) => { const timer = setInterval(run, ms); return () => clearInterval(timer) }) : undefined, [source, core])
   useEffect(() => {
     if (at !== null && kept && source) return readAgain(topic => glacier.sync.want(topic), key => glacier.store.release(key), kept, source)
     // eslint-disable-next-line react-hooks/exhaustive-deps

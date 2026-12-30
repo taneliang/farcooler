@@ -338,6 +338,11 @@ function sessions(props: { current: Props }) {
       if (!held) throw new Error('closed')
       return JSON.parse(await held.runner.crashReport(JSON.stringify(report)))
     },
+    async linkLook(arg) {
+      const { link } = JSON.parse(arg) as { link: number }
+      links.get(link)?.runner.look()
+      return null
+    },
     async linkClose(arg) {
       const { link } = JSON.parse(arg) as { link: number }
       const held = links.get(link)

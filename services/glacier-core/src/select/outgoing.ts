@@ -26,3 +26,6 @@ export const failedAmong = (lines: readonly string[]) => (state: State): string 
 }
 
 export const outgoingOf = (key: string, id: string) => (state: State): Outgoing | undefined => state.ui.drafts[key]?.out?.find(each => each.id === id)
+
+/// Whether a message from the box `key` waits for the connection (ov-2239).
+export const waitsIn = (key: string) => (state: State): boolean => !!state.ui.drafts[key]?.out?.some(each => each.state === 'sending' && each.waiting)

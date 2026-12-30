@@ -161,7 +161,7 @@ function TerminalActivity(props: TerminalPageProps & { onWorking(working: { stop
   const view = useMemo(() => rowsView(term.id), [term.id])
   const { working, doing, empty } = useSelector(view, sameThread)
   const live = useSelector(state => state.topics[`thread:${term.id}`]?.status === 'live')
-  const compose = useCompose(`terminal:${term.id}`, (text, pasted, files) => actions.say(term.id, text, pasted, files))
+  const compose = useCompose(`terminal:${term.id}`, (text, pasted, files, unheard, waiting) => actions.say(term.id, text, pasted, files, unheard, waiting))
   const [failed, setFailed] = useState('')
   const sending = !!compose.draft.text.trim() || !!compose.draft.files?.length
   const { onPrimary } = props

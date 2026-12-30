@@ -36,7 +36,7 @@ export interface Glacier {
   actions: {
     answer(need: string, press: Sends): Promise<boolean>
     retry(ticket: string): Promise<boolean>
-    say(terminal: string, text: string, pasted?: readonly string[], files?: readonly Attachment[], unheard?: () => void): Promise<string | null>
+    say(terminal: string, text: string, pasted?: readonly string[], files?: readonly Attachment[], unheard?: () => void, waiting?: (on: boolean) => void): Promise<string | null>
     /// The app's messages between their box and the thread (ov-2236).
     post(key: string, message: Pick<Outgoing, 'text' | 'files'>, to: string, deliver: Deliver, box?: Partial<Draft>): void
     postAgain(key: string, id: string, to: string, deliver: Deliver): void

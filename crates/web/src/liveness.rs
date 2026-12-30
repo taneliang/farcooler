@@ -141,6 +141,8 @@ pub struct Link {
     /// The page is moving the connection to a new path (`Link::hold`).
     held: AtomicBool,
     lost_tx: tokio::sync::watch::Sender<bool>,
+    /// Somebody else's clock says to look (`Link::look`).
+    look: tokio::sync::Notify,
 }
 
 /// A foreground check under way: see [`Link::checking`].
@@ -165,6 +167,7 @@ impl Link {
             checks: AtomicUsize::new(0),
             held: AtomicBool::new(false),
             lost_tx,
+            look: tokio::sync::Notify::new(),
         })
     }
 
@@ -185,6 +188,15 @@ impl Link {
     /// Milliseconds since the last byte from the runner.
     pub fn idle_ms(&self) -> u64 {
         self.clock.now_ms().saturating_sub(self.heard_at.load(Ordering::SeqCst))
+    }
+
+    /// Look at the quiet-link rule now. A phone runs this link in a hidden
+    /// web view, whose timers it doesn't answer for, so the app calls this on
+    /// its own clock while it is in front (ov-2239): a timer that is late or
+    /// never fires then delays nothing. It changes no rule, and a look before
+    /// anything is due does nothing.
+    pub fn look(&self) {
+        self.look.notify_one();
     }
 
     /// Say that a foreground check is asking the runner. While one is, the
@@ -268,7 +280,8 @@ impl Link {
                     // the one the rule gives.
                 }
                 Step::Wait(ms) => {
-                    futures::future::select(self.clock.sleep(ms), Box::pin(self.lost())).await;
+                    let woken = futures::future::select(Box::pin(self.lost()), Box::pin(self.look.notified()));
+                    futures::future::select(self.clock.sleep(ms), woken).await;
                 }
             }
         }

@@ -871,6 +871,9 @@ pub mod capability {
     pub const CHECK_IN_OCCURRENCE_CAS: &str = "check_in_occurrence_cas";
     /// Landing effects take the local update interlock through settlement.
     pub const LANDING_UPDATE_LOCK: &str = "landing_update_lock";
+    /// `terminal.compose` with an `idempotency_key` is typed once, so a client
+    /// may send it again when no answer arrived (ov-2239).
+    pub const COMPOSE_ONCE: &str = "compose_once";
 
     /// Every capability this build has, in a stable order.
     ///
@@ -896,7 +899,7 @@ pub mod capability {
             WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS, NOTICE_KEYS, PHONE_KEYS,
             MEMBER_DEVICES_READ, CRASH_REPORTS, APP_FAULTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
             CEREMONY_AUTHORITY, STEP_UP, PHONE_APPROVAL, AGENT_STOP, WORKSPACE_CHECK_IN, CHECK_IN_OCCURRENCE_CAS, TASK_CREATE_THEME, BOARD_THEME_LIST,
-            LANDING_UPDATE_LOCK, PLAN_AGENTS,
+            LANDING_UPDATE_LOCK, PLAN_AGENTS, COMPOSE_ONCE,
         ];
 
     /// Names a runner once advertised and never will again, so none is ever

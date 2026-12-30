@@ -6,11 +6,19 @@
 //! with its length and the longest request in flight during it (ov-1500:
 //! before, 265 freezes in one evening all read as "about 10 s"). The freezes
 //! of the last hour are kept for the runner's health check (`recent`).
+//!
+//! A shorter stop, over `PAUSED_AFTER`, is a pause (ov-2239): a phone notices
+//! a dead link in seconds, so a pause is logged with what held it, as it is
+//! seen (the request, the threads that were running or in the kernel, and the
+//! machine's pressure), and again when it ends.
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex, atomic::{AtomicU64, Ordering}};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const STALLED_AFTER: Duration = Duration::from_secs(10);
+const PAUSED_AFTER: Duration = Duration::from_secs(2);
+/// How often each heartbeat ticks and the watchdog looks.
+const BEAT: Duration = Duration::from_millis(250);
 /// How far back the health check reports freezes.
 pub const REPORTED_FOR: Duration = Duration::from_secs(60 * 60);
 static ACTIVE: LazyLock<Mutex<HashMap<u64, Call>>> = LazyLock::new(Mutex::default);
@@ -85,6 +93,8 @@ enum Seen {
 
 /// The heartbeat as the watchdog last saw it, and the freeze under way.
 struct Watch {
+    /// How long without a beat is a freeze.
+    after: Duration,
     tick: u64,
     beat: Instant,
     /// The freeze under way, once it passed `STALLED_AFTER`: the longest
@@ -94,7 +104,11 @@ struct Watch {
 
 impl Watch {
     fn new(now: Instant) -> Watch {
-        Watch { tick: 0, beat: now, frozen: None }
+        Watch::after(now, STALLED_AFTER)
+    }
+
+    fn after(now: Instant, after: Duration) -> Watch {
+        Watch { after, tick: 0, beat: now, frozen: None }
     }
 
     /// One look, at `now` (Unix `now_ms`), with the heartbeat at `tick`.
@@ -105,10 +119,15 @@ impl Watch {
         if tick != self.tick {
             self.tick = tick;
             self.beat = now;
-            let worst = self.frozen.take()?;
+            let worst = match self.frozen.take() {
+                Some(worst) => worst,
+                // The watchdog didn't run either: the whole process stopped.
+                None if self.after < STALLED_AFTER && stalled_for >= self.after => None,
+                None => return None,
+            };
             return Some(Seen::Ended(Freeze { ended_ms: now_ms, length: stalled_for, worst: longer(worst, slowest) }));
         }
-        if stalled_for < STALLED_AFTER {
+        if stalled_for < self.after {
             return None;
         }
         match &mut self.frozen {
@@ -206,14 +225,62 @@ pub fn recent() -> Option<Recent> {
     FREEZES.lock().ok()?.recent(now_ms())
 }
 
-/// A heartbeat on `executor`, once a second.
+/// What a pause was held by, read as it is seen: the longest request in
+/// flight, this process's threads that were on a CPU or waiting in the kernel
+/// (Linux), and how much of the last ten seconds something waited for a CPU,
+/// the disk or memory.
+fn held_by(slowest: Option<(&'static str, Duration)>) -> String {
+    let request = slowest.map_or_else(|| "no request".into(), |(m, d)| format!("{m} at {} ms", d.as_millis()));
+    let me = std::fs::read_link("/proc/thread-self").ok().and_then(|p| p.file_name().map(|n| n.to_os_string()));
+    let mut threads: std::collections::BTreeMap<String, usize> = Default::default();
+    for task in std::fs::read_dir("/proc/self/task").into_iter().flatten().flatten() {
+        if Some(task.file_name()) == me {
+            continue;
+        }
+        let Ok(stat) = std::fs::read_to_string(task.path().join("stat")) else { continue };
+        let Some((name, rest)) = stat.split_once('(').and_then(|(_, s)| s.rsplit_once(") ")) else { continue };
+        let state = rest.chars().next().unwrap_or('?');
+        if !matches!(state, 'R' | 'D') {
+            continue;
+        }
+        let wchan = std::fs::read_to_string(task.path().join("wchan")).unwrap_or_default();
+        let wchan = if wchan.is_empty() || wchan == "0" { String::new() } else { format!(" in {wchan}") };
+        *threads.entry(format!("{name} {state}{wchan}")).or_default() += 1;
+    }
+    let mut threads: Vec<_> = threads.into_iter().collect();
+    threads.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    let threads = threads.iter().take(6).map(|(t, n)| format!("{n}x {t}")).collect::<Vec<_>>().join(", ");
+    let pressure = |what: &str| {
+        let text = std::fs::read_to_string(format!("/proc/pressure/{what}")).ok()?;
+        let some = text.lines().find(|l| l.starts_with("some "))?;
+        Some(format!("{what} {}", some.split_whitespace().find_map(|f| f.strip_prefix("avg10="))?))
+    };
+    let pressure = ["cpu", "io", "memory"].into_iter().filter_map(pressure).collect::<Vec<_>>().join(" ");
+    format!("{request}; threads: {}; pressure: {pressure}", if threads.is_empty() { "none busy" } else { &threads })
+}
+
+/// Say a pause of `executor`, as `watch` sees it begin and end.
+fn pause(executor: &str, watch: &mut Watch, now: Instant, tick: u64, slowest: Option<(&'static str, Duration)>) {
+    match watch.look(now, now_ms(), tick, slowest) {
+        Some(Seen::Stalled(so_far)) => {
+            tracing::warn!(executor, elapsed_ms = so_far.as_millis(), held_by = %held_by(slowest), "the runner paused");
+        }
+        Some(Seen::Ended(freeze)) => {
+            let worst = freeze.worst.map_or("", |(m, _)| m);
+            tracing::warn!(executor, length_ms = freeze.length.as_millis(), worst_method = worst, "the runner resumed after a pause");
+        }
+        None => {}
+    }
+}
+
+/// A heartbeat on `executor`.
 fn heartbeat(executor: &tokio::runtime::Handle) -> Arc<AtomicU64> {
     let beat = Arc::new(AtomicU64::new(0));
     let heartbeat = beat.clone();
     executor.spawn(async move {
         loop {
             heartbeat.fetch_add(1, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::time::sleep(BEAT).await;
         }
     });
     beat
@@ -228,8 +295,10 @@ pub fn start(requests: &tokio::runtime::Handle) {
     if let Err(error) = std::thread::Builder::new().name("request-watchdog".into()).spawn(move || {
         let mut watch = Watch::new(Instant::now());
         let mut work = Watch::new(Instant::now());
+        let mut request_pauses = Watch::after(Instant::now(), PAUSED_AFTER);
+        let mut work_pauses = Watch::after(Instant::now(), PAUSED_AFTER);
         loop {
-            std::thread::sleep(Duration::from_secs(1));
+            std::thread::sleep(BEAT);
             let now = Instant::now();
             let late = std::mem::take(&mut *LATE.lock().unwrap());
             let (calls, slowest) = {
@@ -237,6 +306,8 @@ pub fn start(requests: &tokio::runtime::Handle) {
                 let slowest = slowest(&active, late, now);
                 (overdue(&mut active, now), slowest)
             };
+            pause("requests", &mut request_pauses, now, beat.load(Ordering::Relaxed), slowest);
+            pause("work", &mut work_pauses, now, work_beat.load(Ordering::Relaxed), slowest);
             match watch.look(now, now_ms(), beat.load(Ordering::Relaxed), slowest) {
                 Some(Seen::Stalled(stalled_for)) => tracing::error!(elapsed_ms = stalled_for.as_millis(), "runner request executor stalled"),
                 Some(Seen::Ended(freeze)) => {

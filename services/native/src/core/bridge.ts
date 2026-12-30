@@ -26,7 +26,7 @@
 /// `linkCrash` sends one of the phone's own crash reports (ov-2103, faults/send.ts).
 export const CORE_CALLS = [
   'glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'glacierLandings', 'glacierLandingsWords', 'glacierPlan', 'glacierPlanWords', 'glacierTicketWords', 'terminalRules', 'sessionKeyNames',
-  'linkDial', 'linkSpaces', 'linkRead', 'linkMoves', 'linkFollow', 'linkOlder', 'linkWrite', 'linkPiece', 'linkSend', 'linkFile', 'linkFilePiece', 'linkRepairs', 'linkRepair', 'linkClose', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll', 'linkKeep', 'linkForget', 'linkDevices', 'linkRevoke', 'linkRemove', 'linkCrash',
+  'linkDial', 'linkSpaces', 'linkRead', 'linkMoves', 'linkFollow', 'linkOlder', 'linkWrite', 'linkPiece', 'linkSend', 'linkFile', 'linkFilePiece', 'linkRepairs', 'linkRepair', 'linkClose', 'linkLook', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll', 'linkKeep', 'linkForget', 'linkDevices', 'linkRevoke', 'linkRemove', 'linkCrash',
   'pageTerminals', 'pageAttach', 'pageWrite', 'pageResize', 'pageDetach', 'pageWriter', 'pageLeave', 'pageReview', 'pageApprove',
 ] as const
 export type CoreCall = (typeof CORE_CALLS)[number]

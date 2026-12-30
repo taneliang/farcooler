@@ -1004,6 +1004,14 @@ impl Store {
             .map_err(map_err)
     }
 
+    /// Let `key` be new again: what it was recorded for came to nothing.
+    pub fn forget_idempotency(&self, key: &str, client_id: Uuid) -> Result<()> {
+        self.conn()
+            .execute("DELETE FROM idempotency WHERE key = ?1 AND client_id = ?2", params![key, uuid_blob(client_id)])
+            .map_err(map_err)?;
+        Ok(())
+    }
+
     /// Deletes idempotency rows older than the 24h retention window as of
     /// `now_millis`. Returns the number of rows pruned.
     pub fn prune_idempotency(&self, now_millis: i64) -> Result<usize> {

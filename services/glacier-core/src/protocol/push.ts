@@ -157,6 +157,8 @@ interface Open {
 export class PushTransport implements Transport {
   private readonly topics = new Map<string, Open>()
   private link: PushLink | null = null
+  /// Writes waiting for a connection (`relinked`).
+  private readonly relinking = new Set<() => void>()
   private connected = false
   /// Orders reads against writes: each read takes a number as it starts, and each item answered one as the runner
   /// takes the answer. A read numbered below an item's can't have seen the answer.
@@ -182,10 +184,31 @@ export class PushTransport implements Transport {
       watch.stop?.()
       watch.stop = link.watchWriter?.(watch.terminal, watch.told) ?? null
     }
+    for (const done of [...this.relinking]) done()
     // Topics opened before the first connection have only to be read; after
     // that, whatever is held may be out of date.
     if (again) this.resetAll()
     else for (const open of this.topics.values()) void this.read(open)
+  }
+
+  linked(): object | null {
+    return this.link
+  }
+
+  relinked(than: object | null): Promise<void> {
+    if (this.link && this.link !== than) return Promise.resolve()
+    return new Promise(resolve => {
+      let cancel: (() => void) | null = null
+      const done = (): void => {
+        cancel?.()
+        this.relinking.delete(done)
+        resolve()
+      }
+      this.relinking.add(done)
+      // The write can fail before the loss is heard, and a slow answer is no loss: after a moment the same
+      // connection is tried again, unless it is gone by then.
+      if (this.link) cancel = this.delay.after(() => { if (this.link) done() }, RETRY_MS)
+    })
   }
 
   open(topic: Topic, _cursor: string | null, deliver: (message: Message) => void): () => void {

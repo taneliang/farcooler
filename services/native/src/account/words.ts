@@ -83,6 +83,8 @@ export const CURRENT = { says: 'Connected.', then: 'This list is up to date.' } 
 /// Why an answer can't be pressed on a list that isn't the runner's latest.
 export const HELD = 'You can answer once the runner is connected.'
 export const HELD_SEND = 'You can send once the runner is connected.'
+/// On a message that waits for the connection, and goes by itself (ov-2239).
+export const WAITING = 'Waiting for the connection. It will send by itself.'
 export const HELD_UPDATING = 'You can answer once this list has been updated.'
 /// The same two in the conversation, which is no list: a question's card there, and Send.
 export const HELD_QUESTION_UPDATING = 'You can answer once this question has been updated.'

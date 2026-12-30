@@ -7,6 +7,7 @@ pub(crate) mod activity_source;
 pub(crate) mod clock;
 pub mod code_identity;
 mod compose_log;
+mod compose_once;
 mod terminal_writers;
 mod attest;
 pub mod answered_for;

@@ -138,6 +138,7 @@
 /* Files waiting to go, above the box. */
 .g-composer { flex-wrap: wrap; }
 .g-attached { flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: var(--sp-2) 0 var(--sp-1); list-style: none; }
+.g-composer-waiting { flex: 0 0 100%; margin: 0; padding-top: var(--sp-1); color: var(--text-muted); font: var(--fs-sm)/var(--lh-prose) var(--font-ui); }
 .g-waiting { position: relative; display: flex; align-items: center; max-width: 100%; border-radius: var(--r-lg); background: var(--bg-selected); }
 .g-waiting[data-image] { width: var(--thumb); height: var(--thumb); }
 .g-waiting > img { width: 100%; height: 100%; border-radius: var(--r-lg); object-fit: cover; }

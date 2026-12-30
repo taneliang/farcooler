@@ -105,3 +105,29 @@ fn one_freeze_reads_as_once() {
          Requests waited until each freeze ended."
     );
 }
+
+/// A pause over `PAUSED_AFTER` is said as it is seen and as it ends (ov-2239),
+/// and so is one the watchdog slept through with the rest of the process.
+#[test]
+fn a_pause_over_two_seconds_is_said_and_a_shorter_one_is_not() {
+    let t0 = Instant::now();
+    let mut watch = Watch::after(t0, PAUSED_AFTER);
+    let ms = Duration::from_millis;
+    assert_eq!(watch.look(t0 + ms(1900), T0_MS, 0, None), None);
+    assert_eq!(watch.look(t0 + ms(2100), T0_MS, 0, None), Some(Seen::Stalled(ms(2100))));
+    assert_eq!(
+        watch.look(t0 + ms(8000), T0_MS, 1, None),
+        Some(Seen::Ended(Freeze { ended_ms: T0_MS, length: ms(8000), worst: None }))
+    );
+    assert_eq!(watch.look(t0 + ms(8250), T0_MS, 2, None), None);
+    assert!(matches!(watch.look(t0 + ms(16_250), T0_MS, 3, None), Some(Seen::Ended(f)) if f.length == ms(8000)));
+}
+
+/// What held a pause is one line a person can read: the request, the busy
+/// threads and the pressure.
+#[test]
+fn what_held_a_pause_names_the_request_and_the_pressure() {
+    let held = held_by(Some(("plan.get", secs(3))));
+    assert!(held.starts_with("plan.get at 3000 ms; threads: "), "{held}");
+    assert!(held.contains("; pressure: "), "{held}");
+}

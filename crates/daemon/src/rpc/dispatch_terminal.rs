@@ -502,8 +502,23 @@ impl Rpc {
                     return Err(DomainError::InvalidArgument { what: "payload" });
                 };
                 let id = wire::parse_id(&p.terminal_id).ok_or(DomainError::NotFound)?;
-                let _writer = self.terminal_write_admission(id, req.expected_lease_generation).await?;
                 let text = wire::prompt_text(&p.blocks);
+                // A keyed message is typed once (ov-2239): a resend is answered
+                // from the first try, before anything about this connection is asked.
+                let ticket = match req.idempotency_key.as_deref().filter(|_| req.method == "terminal.compose") {
+                    None => None,
+                    Some(key) => {
+                        let device = self.peer.client_id.as_deref().unwrap_or("local");
+                        match crate::compose_once::claim(&svc.store, device, key, id, &text).await? {
+                            crate::compose_once::Claim::Go(ticket) => Some(ticket),
+                            crate::compose_once::Claim::Had(came) => {
+                                return came.map(|queued| result::Value::TerminalTold(farcooler_protocol::v1::TerminalTold { queued }));
+                            }
+                        }
+                    }
+                };
+                let typed = async {
+                let _writer = self.terminal_write_admission(id, req.expected_lease_generation).await?;
                 let said = match req.method.as_str() {
                     "terminal.tell" => self.watcher.tell_into(id, &text, author).await?.into(),
                     "terminal.draft_prompt" => self.watcher.deliver(id, Delivery { author, ..Delivery::draft(&text, p.hold_behind_dialog) }).await?,
@@ -518,6 +533,13 @@ impl Rpc {
                         self.watcher.deliver(id, Delivery { parts, author, pasted, ..Delivery::prompt(&text) }).await?
                     }
                 };
+                Ok::<_, DomainError>(said)
+                }
+                .await;
+                if let Some(ticket) = ticket {
+                    ticket.came_to(&typed.as_ref().map(|said| matches!(said, Delivered::Queued)).map_err(Clone::clone));
+                }
+                let said = typed?;
                 match said {
                     Delivered::Drafted(crate::watch::answer_wake::draft_hold::Drafted::Held(hold)) => Ok(result::Value::DraftHold(hold)),
                     Delivered::Drafted(_) => self.terminal_result(id).await,

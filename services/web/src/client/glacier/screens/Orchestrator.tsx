@@ -69,7 +69,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
   const live = seat ? null : terminal
   // Another device took the orchestrator: this one only watches, with its draft kept, until it sends (ov-2034).
   const viewing = useSelector(state => live ? state.ui.viewing[live] : undefined)
-  const compose = useCompose(workspace, live ? (text, pasted, files) => actions.say(live, text, pasted, files) : null)
+  const compose = useCompose(workspace, live ? (text, pasted, files, unheard, waiting) => actions.say(live, text, pasted, files, unheard, waiting) : null)
   const { box, draft, send } = compose
 
   const reply = useCallback(() => box.current?.focus(), [box])

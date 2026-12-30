@@ -115,8 +115,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   if (held) why.current = held
   const keyboard = useKeyboardClosed()
   const { log } = props
-  const compose = usePosting<ComponentRef<typeof TextInput>>(workspace, toThread(terminal ?? ''), terminal && !seat ? async (text, files, unheard) => {
-    const why = await actions.say(terminal, text, [], files, unheard)
+  const compose = usePosting<ComponentRef<typeof TextInput>>(workspace, toThread(terminal ?? ''), terminal && !seat ? async (text, files, unheard, waiting) => {
+    const why = await actions.say(terminal, text, [], files, unheard, waiting)
     log?.('runner: sent', { ok: why === null, why })
     return why
   } : null)

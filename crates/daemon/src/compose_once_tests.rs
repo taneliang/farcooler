@@ -1,0 +1,76 @@
+use super::*;
+
+fn store() -> (tempfile::TempDir, Arc<Store>) {
+    let dir = tempfile::tempdir().expect("a folder");
+    let store = Arc::new(Store::open(dir.path().join("s.db")).expect("a store"));
+    (dir, store)
+}
+
+async fn go(map: &Map, store: &Arc<Store>, key: &str) -> Ticket {
+    match claim_in(map, store, "phone", key, Uuid::nil(), "hello").await.expect("claimed") {
+        Claim::Go(ticket) => ticket,
+        Claim::Had(_) => panic!("nothing had it yet"),
+    }
+}
+
+async fn had(map: &Map, store: &Arc<Store>, key: &str) -> Result<bool, DomainError> {
+    match claim_in(map, store, "phone", key, Uuid::nil(), "hello").await.expect("claimed") {
+        Claim::Had(came) => came,
+        Claim::Go(_) => panic!("typed twice"),
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_arrived_is_answered_again_and_never_typed_again() {
+    let ((_dir, store), map) = (store(), Map::default());
+    go(&map, &store, "k").await.came_to(&Ok(true));
+    assert!(had(&map, &store, "k").await.expect("the first answer"));
+}
+
+#[tokio::test]
+async fn a_resend_waits_for_the_try_still_typing() {
+    let ((_dir, store), map) = (store(), Map::default());
+    let ticket = go(&map, &store, "k").await;
+    let waiting = tokio::spawn({
+        let (map, store) = (map.clone(), store.clone());
+        async move { had(&map, &store, "k").await }
+    });
+    tokio::task::yield_now().await;
+    assert!(!waiting.is_finished());
+    ticket.came_to(&Ok(false));
+    assert!(!waiting.await.expect("answered").expect("taken"));
+}
+
+#[tokio::test]
+async fn a_refusal_that_typed_nothing_is_a_new_try() {
+    let ((_dir, store), map) = (store(), Map::default());
+    go(&map, &store, "k").await.came_to(&Err(DomainError::NotFound));
+    go(&map, &store, "k").await.came_to(&Ok(false));
+}
+
+#[tokio::test]
+async fn a_try_that_may_have_typed_is_not_typed_again() {
+    let ((_dir, store), map) = (store(), Map::default());
+    go(&map, &store, "timed-out").await.came_to(&Err(DomainError::TmuxTimedOut));
+    drop(go(&map, &store, "dropped").await);
+    for key in ["timed-out", "dropped"] {
+        assert!(matches!(had(&map, &store, key).await, Err(DomainError::Conflict { what: "unconfirmed" })));
+    }
+}
+
+#[tokio::test]
+async fn a_key_from_before_a_restart_is_not_typed_again() {
+    let ((_dir, store), map) = (store(), Map::default());
+    go(&map, &store, "k").await.came_to(&Ok(false));
+    // What a new process holds: nothing but the store's row.
+    assert!(matches!(had(&Map::default(), &store, "k").await, Err(DomainError::Conflict { what: "unconfirmed" })));
+}
+
+#[tokio::test]
+async fn a_key_names_one_message() {
+    let ((_dir, store), map) = (store(), Map::default());
+    go(&map, &store, "k").await.came_to(&Ok(false));
+    assert!(claim_in(&map, &store, "phone", "k", Uuid::nil(), "other words").await.is_err());
+    // Another device's same key is its own.
+    assert!(matches!(claim_in(&map, &store, "mac", "k", Uuid::nil(), "hello").await, Ok(Claim::Go(_))));
+}

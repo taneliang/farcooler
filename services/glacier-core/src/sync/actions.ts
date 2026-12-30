@@ -25,6 +25,13 @@ import { admit, readFiles } from './attach'
 const MAYBE_CODES = Object.freeze(['operation-failed', 'tmux-timed-out', 'tmux-unavailable'])
 const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !what) || what === 'unconfirmed' || MAYBE_CODES.includes(code ?? '')
 
+/// The most times one message is asked of a connection that is up and answers none of them.
+const TRIES = 5
+
+let keys = 0
+/// A name for one message, which this device's runner types once (ov-2239).
+const newKey = (): string => `${Date.now().toString(36)}-${(++keys).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
 export class Actions {
   constructor(private readonly store: Store, private readonly transport: Transport) {}
 
@@ -67,12 +74,57 @@ export class Actions {
   /// device keeps its draft and only watches, until it sends.
   ///
   /// `unheard` is called when it failed in a way that may have arrived (`mayHaveArrived`).
-  async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = [], unheard?: () => void): Promise<string | null> {
-    const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}) }
-    const refused = await this.plain(write, unheard)
+  ///
+  /// A message sent while the connection is down waits for it, and one whose answer the connection took with it is
+  /// sent again under the same key, to a runner that types a key once (ov-2239). `waiting` is told while it waits.
+  async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = [], unheard?: () => void, waiting?: (on: boolean) => void): Promise<string | null> {
+    const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}), key: newKey() }
+    const refused = await this.deliver(write, unheard, waiting)
     if (refused !== 'writer_busy' && refused !== 'writer_taken_over') return refused
     if (!(await this.transport.takeOver?.(terminal).catch(() => false))) return refused
-    return this.plain(write, unheard)
+    return this.deliver(write, unheard, waiting)
+  }
+
+  /// `write`, a message, until the runner answers it. Null once taken, else its word.
+  private async deliver(write: Write, unheard?: () => void, waiting?: (on: boolean) => void): Promise<string | null> {
+    const { transport } = this
+    let tried = 0
+    /// The last try got no answer, so it may have arrived.
+    let lost: string | null = null
+    for (;;) {
+      if (lost !== null || (transport.relinked && transport.linked?.() === null)) waiting?.(true)
+      if (lost === null && transport.relinked && transport.linked?.() === null) await transport.relinked(null)
+      const on = transport.linked?.() ?? null
+      const once = transport.limits?.()?.once === true
+      // A runner that would type it again is never asked twice.
+      if (lost !== null && !once) {
+        waiting?.(false)
+        unheard?.()
+        return lost
+      }
+      try {
+        await transport.write(write)
+        waiting?.(false)
+        return null
+      } catch (error) {
+        const { code, what, unsent } = error as { code?: string; what?: string; unsent?: boolean }
+        // Nothing carried this try, so it can't have arrived: it waits, however often that happens.
+        if (unsent && transport.relinked) {
+          waiting?.(true)
+          await transport.relinked(on)
+          continue
+        }
+        const word = what || (error instanceof Error ? error.message : String(error))
+        if (code || what || !once || !transport.relinked || ++tried >= TRIES) {
+          waiting?.(false)
+          if (mayHaveArrived(code, what) || lost !== null) unheard?.()
+          return word
+        }
+        lost = word
+      }
+      waiting?.(true)
+      await transport.relinked(on)
+    }
   }
 
   /// Keep `ui.viewing` for `terminal` as this device's hold on its input moves. Returns the function that stops it.
@@ -197,15 +249,15 @@ export class Actions {
       let lost = false
       let why: string | null
       try {
-        why = await deliver(held, () => { lost = true })
+        why = await deliver(held, () => { lost = true }, waiting => this.change(key, id, { waiting: waiting || undefined }))
       } catch (error) {
         lost = true
         why = error instanceof Error ? error.message : String(error)
       }
       // A second try that was refused says nothing of a first that may have arrived. Only one the runner took keeps the line that has its words (sync/arrivals.ts).
-      if (why === null) this.change(key, id, { state: 'sent', unsure: undefined })
-      else if (lost || held.unsure) this.change(key, id, { state: 'failed', why, unsure: true, row: undefined })
-      else this.change(key, id, { state: 'failed', why, row: undefined })
+      if (why === null) this.change(key, id, { state: 'sent', unsure: undefined, waiting: undefined })
+      else if (lost || held.unsure) this.change(key, id, { state: 'failed', why, unsure: true, row: undefined, waiting: undefined })
+      else this.change(key, id, { state: 'failed', why, row: undefined, waiting: undefined })
     }
     const last = this.queues.get(key)
     const next = last ? last.then(go) : go()
@@ -378,7 +430,7 @@ export class Actions {
     } catch (error) {
       const { code, what, unsent } = error as { code?: string; what?: string; unsent?: boolean }
       if (!unsent && mayHaveArrived(code, what)) unheard?.()
-      return (write.action === 'say' && what) || (error instanceof Error ? error.message : String(error))
+      return error instanceof Error ? error.message : String(error)
     }
   }
 

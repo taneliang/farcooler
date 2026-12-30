@@ -434,6 +434,55 @@ async fn a_closed_connection_is_a_socket_close() {
     assert_eq!(link.ended().map(|e| (e.cause, e.idle_ms)), Some(("socket-close", 700)));
 }
 
+/// A clock whose timers never fire, as a hidden web view's may not: only
+/// `now_ms` moves.
+#[derive(Default)]
+struct NoTimers(std::sync::atomic::AtomicU64);
+
+impl farcooler_web::liveness::Clock for NoTimers {
+    fn now_ms(&self) -> u64 {
+        self.0.load(Ordering::SeqCst)
+    }
+    fn sleep(&self, _: u64) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        Box::pin(std::future::pending())
+    }
+}
+
+/// ov-2239: the app looks once a second on its own clock, so a dead path is
+/// given up nine seconds after its last byte even where no timer fires. The
+/// runner's end waits for ICE's consent check, some 30 s, so the app is the
+/// end that notices first. Goes red without `Link::look`.
+#[tokio::test(start_paused = true)]
+async fn a_path_is_given_up_within_ten_seconds_by_the_apps_looks_alone() {
+    let clock = Arc::new(NoTimers::default());
+    let link = Link::new(clock.clone(), Liveness::TUNNEL);
+    let probes = Arc::new(AtomicUsize::new(0));
+    let watching = tokio::spawn({
+        let (link, probes) = (link.clone(), probes.clone());
+        async move {
+            link.run(
+                move || {
+                    probes.fetch_add(1, Ordering::SeqCst);
+                },
+                || false,
+            )
+            .await
+        }
+    });
+    for second in 1..=10 {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        clock.0.store(second * 1_000, Ordering::SeqCst);
+        link.look();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        if link.is_lost() {
+            break;
+        }
+    }
+    assert_eq!(link.ended().map(|e| (e.cause, e.idle_ms)), Some(("silence", 9_000)));
+    assert_eq!(probes.load(Ordering::SeqCst), 2);
+    watching.await.expect("the watch ended with the link");
+}
+
 /// A runner the page let go of is not a loss: reconnecting drops the old one
 /// and must not be told the old one died.
 #[tokio::test(start_paused = true)]

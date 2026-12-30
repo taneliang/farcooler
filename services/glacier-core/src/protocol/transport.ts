@@ -22,6 +22,11 @@ export interface Transport {
   write(action: Write): Promise<Message | null>
   /// The bytes of a file a thread's row draws (ov-1895).
   file?(terminal: string, file: RowFile): Promise<Uint8Array>
+  /// The connection in use, or null while there is none; only ever compared.
+  linked?(): object | null
+  /// Resolves when a write that got no answer on `than` is worth making again (ov-2239): on the next connection, or
+  /// shortly, should `than` still be in use.
+  relinked?(than: object | null): Promise<void>
   /// What the runner takes beside a message, or null when it can't say.
   limits?(): Limits | null
   /// What a landing's ⋯ menu offers now, asked when it opens (ov-1759).
@@ -50,6 +55,8 @@ export interface LandingAt { readonly workspace: string; readonly landing: strin
 export interface Limits {
   readonly images: boolean
   readonly files: boolean
+  /// Whether a message sent twice under one `key` is typed once (ov-2239).
+  readonly once?: boolean
   /// The most bytes in one, and in all of a message's images or of its files.
   readonly each: number
   readonly total: number
@@ -79,7 +86,7 @@ export type Write =
   /// A message to an agent, as the person typed it (ov-1739): `pasted` is
   /// what of `text` they pasted, which the runner puts in as a paste.
   /// `files` is what they attached, when they did.
-  | { action: 'say'; terminal: string; text: string; pasted: readonly string[]; files?: readonly Attachment[] }
+  | { action: 'say'; terminal: string; text: string; pasted: readonly string[]; files?: readonly Attachment[]; key?: string }
   /// Add a note to a ticket, on the runner it is on ("" for the one in front).
   | { action: 'note'; ticket: string; runner: string; text: string }
   /// An open ticket was read, up to `through` by the runner's clock.

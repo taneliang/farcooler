@@ -454,7 +454,7 @@ describe('runnerLink', () => {
     const link = runnerLink(front, project)
     await link.write({ action: 'say', terminal: 'seat', text: '  two\n\nlines  ', pasted: ['lines'] })
     await link.write({ action: 'stop', terminal: 'seat' })
-    expect(sent).toEqual([['compose', 'seat', '  two\n\nlines  ', ['lines']], ['interrupt', 'seat']])
+    expect(sent).toEqual([['compose', 'seat', '  two\n\nlines  ', ['lines'], undefined], ['interrupt', 'seat']])
   })
 })
 

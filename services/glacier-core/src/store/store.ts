@@ -50,6 +50,8 @@ export interface Draft {
   /// What of `text` was pasted, as ranges of it (ov-1739).
   readonly pasted: readonly { readonly start: number; readonly end: number }[]
   readonly sending: boolean
+  /// The message on its way waits for the connection (ov-2239).
+  readonly waiting?: boolean
   /// The last send was refused, and the word it was refused with.
   readonly notSent: boolean
   readonly why?: string
@@ -96,11 +98,13 @@ export interface Outgoing {
   readonly waits?: readonly string[]
   /// Its line there, drawn in its place, which came before the runner's answer.
   readonly row?: string
+  /// On its way, it waits for the connection (ov-2239).
+  readonly waiting?: boolean
 }
 
 /// Sends one message: null once the runner took it, else the word it was refused with, having called `unheard` first when it may
 /// have arrived all the same.
-export type Deliver = (message: Outgoing, unheard: () => void) => Promise<string | null>
+export type Deliver = (message: Outgoing, unheard: () => void, waiting: (on: boolean) => void) => Promise<string | null>
 
 export const NO_DRAFT: Draft = Object.freeze({ text: '', pasted: Object.freeze([]), sending: false, notSent: false })
 

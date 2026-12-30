@@ -9,7 +9,8 @@ import { Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewS
 
 import type { Posting } from '@farcooler/glacier-core/select/compose'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
-import { failedAmong, outgoingOf } from '@farcooler/glacier-core/select/outgoing'
+import { failedAmong, outgoingOf, waitsIn } from '@farcooler/glacier-core/select/outgoing'
+import { WAITING } from '../account/words'
 import { ASK_AGAIN, ASK_REMOVE, DELIVERED, EDIT, REMOVE, saysOutgoing, SENDING } from '../drafts/words'
 import { Icon } from '../icons/Icon'
 import { Text } from '../shared/text'
@@ -31,6 +32,8 @@ export function OutgoingBubble({ id, posting, refused, bubble, said }: {
   const { draftKey, again, takeBack, remove } = posting
   const [asks, setAsks] = useState<'again' | 'remove' | null>(null)
   const message = useSelector(useMemo(() => outgoingOf(draftKey, id), [draftKey, id]))
+  // They go one at a time, so while one waits for the connection so do those behind it (ov-2239).
+  const waits = useSelector(useMemo(() => waitsIn(draftKey), [draftKey]))
   if (!message) return null
   const { text, files = [], dropped = [], state } = message
   const names = [...files.map(({ name }) => name), ...dropped]
@@ -40,7 +43,7 @@ export function OutgoingBubble({ id, posting, refused, bubble, said }: {
       {names.map((name, i) => <View key={i} style={s.file}><Icon of="paperclip" like={s.fileText} /><Text style={[s.fileText, s.shrinks]} numberOfLines={1} ellipsizeMode="middle">{name}</Text></View>)}
     </>
   )
-  if (state !== 'failed') return <View style={s.row} testID="outgoing">{drawn}<State said={state === 'sending' ? SENDING : DELIVERED} /></View>
+  if (state !== 'failed') return <View style={s.row} testID="outgoing">{drawn}<State said={state === 'sent' ? DELIVERED : waits ? WAITING : SENDING} /></View>
   const says = saysOutgoing(message, refused)
   // Its files went with the app, so it goes back to the box, which says which to attach again.
   // What became of it is its last line, with Edit: over a keyboard a conversation can be two lines tall, and rests at its foot.

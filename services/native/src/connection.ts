@@ -33,3 +33,23 @@ export function saidOf(status: SourceStatus | null): Said {
     spins: status.state === 'signing-in' || (status.state === 'dialing' && status.why === undefined),
   }
 }
+
+/// How long a loss may take to mend before the line says it (ov-2239).
+export const QUIET_MS = 3000
+
+/// Whether a line that has something to say is due: not until it has had it for `QUIET_MS` without a break, so a
+/// connection moved to another path sooner is never seen. `changed` is told when it falls due.
+export function lateLine(after: (run: () => void, ms: number) => () => void, changed: () => void): { say(pending: boolean): void; due(): boolean } {
+  let cancel: (() => void) | null = null
+  let due = false
+  return {
+    say(pending) {
+      if (!pending) {
+        cancel?.()
+        cancel = null
+        due = false
+      } else if (!due && !cancel) cancel = after(() => { cancel = null; due = true; changed() }, QUIET_MS)
+    },
+    due: () => due,
+  }
+}

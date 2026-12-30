@@ -86,6 +86,7 @@ export function Composer(props: {
   const waiting = draft.files ?? []
   return (
     <form className={props.className ? `g-composer ${props.className}` : 'g-composer'} onSubmit={onSubmit} aria-label={props.label}>
+      {draft.waiting && draft.sending && <p className="g-composer-waiting" role="status">Waiting for the connection. It will send by itself.</p>}
       {words && waiting.length > 0 && <ul className="g-attached" aria-label={words.attached}>
         {waiting.map(file => <Waiting key={file.id} file={file} remove={words.remove.replace('{name}', file.name)} onRemove={() => actions.detach(draftKey, file.id)} />)}
       </ul>}

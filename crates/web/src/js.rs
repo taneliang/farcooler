@@ -702,6 +702,11 @@ impl WebRunner {
         runner.remove_device(&device, &key_a, &host_key, |statement| signer.approve(statement)).await.map_err(web_failure)
     }
 
+    /// Look at the quiet-link rule now, from the app's clock (ov-2239).
+    pub fn look(&self) {
+        self.0.look()
+    }
+
     /// Whether the runner answers right now. The page asks when the tab comes
     /// back and when the browser comes online; false means the connection is
     /// over and `on_lost` is called.
@@ -995,9 +1000,9 @@ impl WebRunner {
 
     /// Send `text` to an agent as the person's message. True when the agent
     /// was busy and the message waits in its queue.
-    pub async fn compose(&self, terminal: String, text: String, pasted: Vec<String>) -> Result<bool, JsValue> {
+    pub async fn compose(&self, terminal: String, text: String, pasted: Vec<String>, key: Option<String>) -> Result<bool, JsValue> {
         let id = Uuid::parse_str(&terminal).map_err(|e| failure("protocol", &e.to_string()))?;
-        self.0.compose(id, &text, &pasted).await.map_err(web_failure)
+        self.0.compose_keyed(id, &text, &[], &[], &pasted, key.as_deref()).await.map_err(web_failure)
     }
 
     /// Send `text` and `images` to an agent as the person's message, with
@@ -1007,14 +1012,14 @@ impl WebRunner {
     /// with `refused` and `what` of `image_too_large`, `images_too_large`,
     /// `file_too_large` or `files_too_large`.
     #[wasm_bindgen(js_name = composeImages)]
-    pub async fn compose_images(&self, terminal: String, text: String, images: js_sys::Array, pasted: Vec<String>, files: Option<js_sys::Array>) -> Result<bool, JsValue> {
+    pub async fn compose_images(&self, terminal: String, text: String, images: js_sys::Array, pasted: Vec<String>, files: Option<js_sys::Array>, key: Option<String>) -> Result<bool, JsValue> {
         let id = Uuid::parse_str(&terminal).map_err(|e| failure("protocol", &e.to_string()))?;
         let images = attachments(&images, "mime")?;
         let files = files.map_or(Ok(Vec::new()), |files| attachments(&files, "name"))?;
-        self.0.compose_with_files(id, &text, &images, &files, &pasted).await.map_err(web_failure)
+        self.0.compose_keyed(id, &text, &images, &files, &pasted, key.as_deref()).await.map_err(web_failure)
     }
 
-    /// What the composer may send, as JSON: `{images, files, each, total}`.
+    /// What the composer may send, as JSON: `{images, once, files, each, total}`.
     #[wasm_bindgen(js_name = composeLimits)]
     pub fn compose_limits(&self) -> String {
         serde_json::to_string(&self.0.compose_limits()).unwrap_or_default()

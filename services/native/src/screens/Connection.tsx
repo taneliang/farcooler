@@ -6,13 +6,13 @@
 /// `useSpins`, so none turns once a connection has failed.
 
 import { useIsFocused } from '@react-navigation/native'
-import { createContext, useContext, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { keptAt, writesHeld } from '@farcooler/glacier-core/select/kept'
 import { CURRENT, HELD, HELD_SEND, HELD_SEND_UPDATING, HELD_UPDATING, saysRead, STALE, UPDATING } from '../account/words'
-import { CONNECTED, saidOf, type Said } from '../connection'
+import { CONNECTED, lateLine, saidOf, type Said } from '../connection'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
@@ -61,8 +61,19 @@ function useLine(topic: string): Line | null {
   const updating = useSelector(state => state.topics[topic]?.status === 'resyncing')
   // Or another is, and nothing can be sent yet: every screen says it is updating, a ticket's too.
   const held = useSelector(writesHeld)
-  if (line === null && !(read && (updating || held))) return null
+  const pending = line !== null || (read && (updating || held))
+  // What waits for the person, and a kept list's age, are said at once; a loss only once it has lasted (ov-2239).
+  const now = waits || !!kept
+  const due = useLate(pending && !now)
+  if (!pending || !(now || due)) return null
   return { says: line ?? UPDATING, then: kept ? saysRead(kept, Date.now()) : read && line !== null ? STALE : null, again: waits ? again : undefined }
+}
+function useLate(pending: boolean): boolean {
+  const [, changed] = useReducer((n: number) => n + 1, 0)
+  const [late] = useState(() => lateLine((run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }, changed))
+  useEffect(() => late.say(pending), [late, pending])
+  useEffect(() => () => late.say(false), [late])
+  return pending && late.due()
 }
 interface Line { says: string; then: string | null; again?(): void }
 

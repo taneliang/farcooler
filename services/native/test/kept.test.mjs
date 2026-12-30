@@ -213,12 +213,14 @@ function screenLine(store, topic) {
   const react = {
     createContext: () => ({ Provider: 'Provider' }), useContext: () => connected, useMemo: run => run(),
     useRef: current => refs[at++] ??= { current }, useSyncExternalStore: (_, get) => get(),
+    // The line's quiet time (ov-2239) is waiting-send.test.mjs's: here every line is due.
+    useState: make => [make(), () => {}], useReducer: () => [0, () => {}], useEffect() {},
   }
   const { Connected } = load('src/screens/Connection.tsx', {
     react, '@react-navigation/native': { useIsFocused: () => true }, 'react-native': { StyleSheet: { create: of => of }, View: 'View' },
     '@farcooler/glacier-core/select/hooks': { useSelector: select => select(store.read()) },
     '@farcooler/glacier-core/select/kept': { keptAt, writesHeld },
-    '../account/words': words, '../connection': { CONNECTED: connected }, '../shared/text': { Text: 'Text' },
+    '../account/words': words, '../connection': { CONNECTED: connected, lateLine: () => ({ say() {}, due: () => true }) }, '../shared/text': { Text: 'Text' },
     '../shared/theme': { space: {} }, './Button': {}, './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false },
   })
   return () => {

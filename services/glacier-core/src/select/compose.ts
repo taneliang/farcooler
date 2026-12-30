@@ -25,7 +25,7 @@ export interface Compose<Box = HTMLTextAreaElement> {
 /// once the runner took it, else the word it was refused with, calling
 /// `unheard` first when it may have arrived anyway; it is null while there is
 /// nobody to send to.
-export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver: ((text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) => Promise<string | null>) | null): Compose<Box> {
+export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver: ((text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void, waiting: (on: boolean) => void) => Promise<string | null>) | null): Compose<Box> {
   const { actions, store } = useGlacier()
   const box = useRef<Box>(null)
   const select = useMemo(() => draftOf(draftKey), [draftKey])
@@ -38,7 +38,7 @@ export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver:
     actions.draft(draftKey, { sending: true, aside: !own, notSent: false, notAttached: null })
     let lost = false
     // The words go as typed (ov-1739): nothing trimmed or rewrapped, and what was pasted said so.
-    const why = await deliver(text, pasted, files, () => { lost = true })
+    const why = await deliver(text, pasted, files, () => { lost = true }, waiting => actions.draft(draftKey, { waiting }))
     // The page may have moved on by now: what follows is the store's, not this box's.
     const { text: now, files: waiting } = held()
     // An empty box takes back what went, its own or not (a first-run ask), and the mark goes with the words.
@@ -66,12 +66,12 @@ export interface Posting<Box> extends Compose<Box> {
 const EMPTY: Partial<Draft> = Object.freeze({ text: '', pasted: [], files: [], dropped: undefined, unsure: false, notAttached: null, notSent: false })
 
 /// `to` is where the messages go (select/outgoing.ts). `deliver` is as `useCompose`'s.
-export function usePosting<Box>(draftKey: string, to: string, deliver: ((text: string, files: readonly Attachment[], unheard: () => void) => Promise<string | null>) | null): Posting<Box> {
+export function usePosting<Box>(draftKey: string, to: string, deliver: ((text: string, files: readonly Attachment[], unheard: () => void, waiting: (on: boolean) => void) => Promise<string | null>) | null): Posting<Box> {
   const { actions, store } = useGlacier()
   const box = useRef<Box>(null)
   const select = useMemo(() => draftOf(draftKey), [draftKey])
   const draft = useSelector(select)
-  const go = deliver && ((message: Outgoing, unheard: () => void) => deliver(message.text, message.files ?? [], unheard))
+  const go = deliver && ((message: Outgoing, unheard: () => void, waiting: (on: boolean) => void) => deliver(message.text, message.files ?? [], unheard, waiting))
   const post = (text: string, files: readonly Attachment[], after?: Partial<Draft>): void => {
     if (go && (text.trim() || files.length)) actions.post(draftKey, { text, ...(files.length ? { files } : {}) }, to, go, after)
   }
