@@ -20,6 +20,10 @@
 ///   in its queue, comes from the agent's log in a change before or after. So
 ///   what the runner held is waited for until that line has come, also by a
 ///   message sent in between (`Holds`).
+/// - A line's place isn't for good: a runner that reads the thread again puts
+///   what it holds at the end (`Holds::replay`,
+///   crates/daemon/src/session_projectors_holds.rs). So a line that waited
+///   before a message is known by its id, and is never that message's own.
 ///
 /// One the runner took is also let go for the next line nobody else has,
 /// whatever that says: an agent's log has its own way to write a file. Nor does
@@ -145,9 +149,9 @@ export function arrivals(state: State, out: readonly Outgoing[]): { left: readon
     if (!mine.length) continue
     const said = saidAt(state, to), used = new Set<string>()
     const befores = new Map(mine.map(each => [each.id, each.after === null ? [] : followed(each, said)]))
-    /// `sure`: also without those that may be a held line's which is gone.
+    /// Without what waited before it, wherever that is now, and what that became. `sure`: also without those that may be a held line's which is gone.
     const free = (message: Outgoing, after: number, sure = true): Said[] => said.filter(line => line.at > after && !used.has(line.id)
-      && !befores.get(message.id)!.some(each => each.line === line && (sure || each.here || inQueue(each.waited))))
+      && !befores.get(message.id)!.some(each => each.waited.id === line.id || (each.line === line && (sure || each.here || inQueue(each.waited)))))
     let newest = -1
     const take = (message: Outgoing, line: Said): void => {
       used.add(line.id)

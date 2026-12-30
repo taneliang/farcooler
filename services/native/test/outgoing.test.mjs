@@ -44,6 +44,8 @@ function start(on = disk(), status = 'live') {
     waiting: text => app.row(text, { id: `queued:${ord + 1}`, note: 'Waiting to send' }),
     /// One the runner holds. It goes by itself, and the agent's own row comes from its log.
     held: text => app.row(text, { id: `held:${ord + 1}`, note: 'Waiting to send' }),
+    /// The runner reads the thread again: what it holds is the newest line there, under the id it had.
+    moves: row => { ord += 1; glacier.store.apply({ row: { put: [{ ...glacier.store.read().server.row.byId.get(row), v: ord, ord }] } }, 'thread:t') },
     goes: row => glacier.store.apply({ row: { drop: [row] } }, 'thread:t'),
     becomes: (row, text) => { ord += 1; glacier.store.apply({ row: { put: [{ id: `r${ord}`, v: 1, thread: 't', ord, kind: 'turn', text }], drop: [row] } }, 'thread:t') },
     type: text => glacier.actions.draft('w', { text }),
@@ -252,6 +254,42 @@ for (const [order, comes] of Object.entries(ORDERS)) {
     }
   })
 }
+
+test('what the runner held is never a later message, wherever a new reading of the thread puts it', async () => {
+  // Each: what the runner says of the second message, and what is left of it.
+  for (const [answer, left] of [[lost, [['continue', 'failed', 'unsure']]], [refused, [['continue', 'failed']]], [null, [['continue', 'sent']]]]) {
+    for (const when of ['on its way', 'answered']) {
+      const app = start()
+      app.send('continue')
+      await app.answer(null)
+      const held = app.held('continue')
+      app.row('still on the first thing', { kind: 'prose' })
+      app.send('continue')
+      if (when === 'on its way') app.moves(held)
+      assert.equal(app.drawn(), 1, 'the old row isn\'t drawn for it')
+      await app.answer(answer)
+      app.moves(held)
+      assert.deepEqual(app.out(), left, when)
+      if (answer !== lost) continue
+      // Its words are kept, and are there when the app is opened again.
+      const again = start(app.on, 'opening')
+      for (const text of ['one', 'two', 'three']) again.row(text, { kind: 'prose' })
+      again.row('continue', { id: held, note: 'Waiting to send' })
+      again.store.topic('thread:t', { status: 'live' })
+      for (const each of [app, again]) {
+        assert.deepEqual(each.out(), left)
+        // The held one's turn comes, it is put last once more, and it goes.
+        each.row('continue')
+        each.moves(held)
+        assert.deepEqual(each.out(), left)
+        each.goes(held)
+        assert.deepEqual(each.out(), left, 'only the first arrived')
+        each.held('continue')
+        assert.deepEqual(each.out(), [], 'the second\'s own')
+      }
+    }
+  }
+})
 
 test('a message sent after what the runner held has gone, and before its turn has come, isn\'t that turn', async () => {
   const app = start(), held = app.held('continue')
