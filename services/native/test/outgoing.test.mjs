@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 
-import { usePosting } from '@farcooler/glacier-core/select/compose'
+import { usePosting, waysPast } from '@farcooler/glacier-core/select/compose'
 import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
 import { failedAmong, toNotes, toThread, withOutgoing } from '@farcooler/glacier-core/select/outgoing'
 
@@ -24,8 +24,10 @@ const disk = () => { const it = { value: null }; it.kept = { get: () => it.value
 /// The app over `disk`, its thread `t` read and empty. Each write waits for `answers.shift()`: null takes it, else it is what the runner says.
 function start(on = disk(), status = 'live') {
   const written = [], waiting = []
-  const glacier = nativeGlacier({ subscribe: () => () => {}, write: what => {
+  const overs = [], agent = { box: '' }
+  const glacier = nativeGlacier({ subscribe: () => () => {}, limits: () => ({ over: true }), boxDraft: async () => { if (agent.box instanceof Error) throw agent.box; return agent.box }, write: what => {
     written.push(what.text)
+    overs.push(what.over?.expected)
     return new Promise((done, fail) => waiting.push(error => error ? fail(Object.assign(new Error(error.message), error)) : done(null)))
   } })
   const timers = []
@@ -33,7 +35,7 @@ function start(on = disk(), status = 'live') {
   glacier.store.topic('thread:t', { status, cursor: 'c' })
   let ord = 0
   const app = {
-    ...glacier, on, keeper, written,
+    ...glacier, on, keeper, written, overs, agent,
     box: () => glacier.store.read().ui.drafts.w,
     /// The bubbles that are drawn: one whose row is in the thread already isn't.
     drawn: () => withOutgoing([], app.box()?.out, 'thread:t').length,
@@ -58,7 +60,7 @@ function start(on = disk(), status = 'live') {
     /// The box's own hook.
     get compose() {
       let compose
-      const Box = () => { compose = usePosting('w', toThread('t'), (text, files, unheard) => glacier.actions.say('t', text, [], files, unheard)); return null }
+      const Box = () => { compose = usePosting('w', toThread('t'), (text, files, unheard, over) => glacier.actions.say('t', text, [], files, unheard, over), 't'); return null }
       renderToStaticMarkup(createElement(GlacierContext.Provider, { value: glacier }, createElement(Box)))
       return compose
     },
@@ -415,4 +417,66 @@ test('what is said under a failed one: surely or not, why, and what a tap does',
   assert.deepEqual([saysOutgoing({ text: 'a', why: 'not_running', unsure: true }, words).state, saysOutgoing({ text: 'a', unsure: true }, words).why], ['May Not Be Delivered', null])
   assert.equal(saysOutgoing({ text: 'a', dropped: ['a.png'] }).hint, 'Tap to put it back in the box.')
   assert.ok(MAYBE_SENT)
+})
+
+// Words left in the agent's own box (ov-2235).
+
+const drafted = { message: 'refused', code: 'resource-conflict', what: 'draft' }
+const kept = async (box, what = drafted) => {
+  const app = start()
+  app.agent.box = box
+  app.send('mine')
+  await app.answer(what)
+  return { app, id: app.box().out[0].id }
+}
+
+test('a message a draft kept out can go in its place, once, with the words that were asked about', async () => {
+  const { app, id } = await kept('theirs')
+  const asked = await app.compose.past.look(id, 'aside')
+  assert.deepEqual([asked, app.written], [{ how: 'aside', words: 'theirs' }, ['mine']], 'nothing goes before the answer')
+  app.compose.past.go(id, asked)
+  app.compose.past.go(id, asked)
+  await turn()
+  assert.deepEqual([app.written, app.overs], [['mine', 'mine'], [undefined, 'theirs']])
+  await app.answer(null)
+  assert.deepEqual(app.out(), [['mine', 'sent']])
+})
+
+test('the draft goes first, then the message; a draft that is refused keeps the message back', async () => {
+  const { app, id } = await kept('theirs')
+  app.compose.past.go(id, await app.compose.past.look(id, 'first'))
+  await turn()
+  assert.deepEqual([app.written, app.overs], [['mine', 'theirs'], [undefined, 'theirs']])
+  await app.answer({ ...drafted, what: 'changed' })
+  assert.deepEqual([app.out(), app.box().out[0].why, app.written.length], [[['mine', 'failed']], 'changed', 2])
+  app.compose.past.go(id, await app.compose.past.look(id, 'first'))
+  await turn()
+  await app.answer(null)
+  assert.deepEqual([app.written.slice(2), app.overs.slice(2)], [['theirs', 'mine'], ['theirs', undefined]])
+  await app.answer(null)
+  assert.deepEqual(app.out(), [['mine', 'sent']])
+})
+
+test('with no answer to the draft that goes first, the message surely wasn\'t sent', async () => {
+  const { app, id } = await kept('theirs')
+  app.compose.past.go(id, await app.compose.past.look(id, 'first'))
+  await turn()
+  await app.answer(lost)
+  assert.deepEqual([app.out(), app.written.length], [[['mine', 'failed']], 2])
+})
+
+test('a draft that can\'t be shown is only put aside, and one that is gone asks nothing', async () => {
+  const { app, id } = await kept(Object.assign(new Error('refused'), { what: 'too_tall' }))
+  assert.equal(await app.compose.past.look(id, 'first'), null)
+  assert.equal(app.box().out[0].why, 'too_tall:box')
+  assert.deepEqual([[...waysPast('too_tall:box')], [...waysPast('leftover')], [...waysPast('draft')], [...waysPast('not_running')]], [['aside'], ['aside'], ['first', 'aside'], []])
+  const asked = await app.compose.past.look(id, 'aside')
+  assert.deepEqual(asked, { how: 'aside', words: null })
+  app.compose.past.go(id, asked)
+  await turn()
+  assert.deepEqual(app.overs, [undefined, null])
+  await app.answer(drafted)
+  app.agent.box = ''
+  assert.equal(await app.compose.past.look(id, 'aside'), 'clear')
+  assert.deepEqual(app.written.length, 2)
 })
