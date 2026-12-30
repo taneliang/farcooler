@@ -8,8 +8,8 @@
 
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
+import { ScrollView, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { useLarge } from '../shared/large'
@@ -32,13 +32,21 @@ import { ViewerHost } from './viewer'
 const none = (): void => {}
 type Props<K extends keyof TicketKit> = ComponentProps<Required<TicketKit>[K]>
 
+/// How far the Activity or the Brief has been scrolled from where it rests, for the page's title (large-title.ts).
+export const Scrolled = createContext<(y: number) => void>(none)
+const useScrolled = (): ((event: NativeSyntheticEvent<NativeScrollEvent>) => void) => {
+  const say = useContext(Scrolled)
+  return useCallback(event => say(event.nativeEvent.contentOffset.y), [say])
+}
+
 function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode {
+  const scrolled = useScrolled()
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...lines].reverse(), [lines])
   const drawn = useCallback((index: number) => row(newestFirst.length - 1 - index, false), [row, newestFirst.length])
   return (
     <Faded><ViewerHost>
-      <KeptList {...threadPad} inverted lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
+      <KeptList {...threadPad} inverted onScroll={scrolled} lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
         onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" />
     </ViewerHost></Faded>
   )
@@ -117,7 +125,11 @@ export const ticketKit: TicketKit = {
   List, Body, Quiet, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
   // The navigator draws Back.
   Back: () => null,
-  Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief">{children}</ScrollView>,
+  Scroll: Brief,
+}
+
+function Brief({ label, children }: Props<'Scroll'>): ReactNode {
+  return <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief" onScroll={useScrolled()} scrollEventThrottle={16}>{children}</ScrollView>
 }
 
 const marks = StyleSheet.create({

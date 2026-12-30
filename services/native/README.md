@@ -23,7 +23,7 @@ most there can be, so a new screen gets a row on Home (ov-2095). The orchestrato
 empty: `shell.tsx` lays the one pane in the room the bars leave there, or docks it
 beside the tabs. `place.ts` says where the app is and moves it: use its `go` and
 `openTicket`, since a screen is inside its tab. A page whose title shrinks on iOS
-must start with its scroll view (`src/screens/header.tsx`). `AppNav` is Android's
+must start with its scroll view (`src/screens/header.tsx`). A ticket's can't, so its page says when it shrinks (`src/screens/large-title.ts`). `AppNav` is Android's
 rail and the web export's bar.
 
 `src/App.tsx` only puts the app together (ov-2136). A screen registers from its

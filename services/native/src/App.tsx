@@ -58,7 +58,7 @@ import { useConnection } from './wiring/connection'
 import { useFaults, wayBack } from './wiring/faults'
 import { useKeeper, useKept } from './wiring/kept'
 import { HeadHeight, useFrame, useNavigatorTheme } from './wiring/frame'
-import { connected, linking, SCHEME, signedOut } from './wiring/linking'
+import { connected, linking, signedOut } from './wiring/linking'
 import { useLoaded } from './wiring/loaded'
 import { useTapped, useWanted } from './wiring/notices'
 import { useOpening } from './wiring/opening'
@@ -169,7 +169,7 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
   return (
     <GlacierContext.Provider value={glacier}>
       {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board'} pane={dock !== null ? !columns || !place.opened : whole} wanted={wanted} onWanted={found} onOpen={columns ? opening.openNeed : undefined} />}
-      <Connection source={source} scheme={SCHEME}><AppLayout.Provider value={layout}>
+      <Connection source={source}><AppLayout.Provider value={layout}>
         <Shell frame={frame} place={place} words={words} colors={theme} linking={address || runner.remote?.ask ? connected : runner.remote ? linking : signedOut}
           pages={tabPages} pageLayout={pageLayout} space={spaceOf(app)} onReady={() => setReady(true)} onLeave={found}
           after={TabsCheck && (room => <TabsCheck tab={tab} docked={dock !== null} room={room} words={words} />)}>

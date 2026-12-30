@@ -32,14 +32,18 @@ import { Menu, type Choice, type MenuProps } from './menu'
 const IOS = Platform.OS === 'ios'
 const GLASS = IOS && parseInt(String(Platform.Version), 10) >= 26
 
-export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible: false }
+/// The web export's own header lets a long title run under iPhone Duo's side column; a phone's bars don't.
+const WEB_TITLE = Platform.OS === 'web' ? { headerTitleContainerStyle: { flexShrink: 1, minWidth: 0 } } : null
+
+export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible: false, ...WEB_TITLE }
   : GLASS ? { headerTransparent: true, scrollEdgeEffects: { bottom: 'hard' } } : { headerTransparent: true, headerBlurEffect: 'systemChromeMaterial' }
 
 /// The tabs' first pages, whose title is large on iOS and shrinks into the bar as the page scrolls (ov-2091): iOS does it
 /// for a scroll view that starts at the page's top, so each is in SCROLLS too. A page opened from one has a small title.
 /// So has every page where a tab has two `columns` (ov-2228): beside a small title a large one starts lower, in another size.
 const LARGE: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings'])
-export const headerOf = (screen: string, columns = false): NativeStackNavigationOptions => IOS && !columns && LARGE.has(screen) ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
+/// A ticket's title is large too, and the page itself says when it shrinks (large-title.ts).
+export const headerOf = (screen: string, columns = false): NativeStackNavigationOptions => IOS && !columns && (LARGE.has(screen) || screen === 'Ticket') ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
 /// How tall a header with a small title is, under the status bar: the docked orchestrator's own is as tall.
 export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
 

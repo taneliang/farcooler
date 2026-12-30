@@ -329,10 +329,12 @@ const ticketPages = async colorScheme => {
         })
         assert.deepEqual(past, [])
       }
-      // Not the row of the Board under it, which stays there for Back.
-      const title = ticket.getByRole('heading', { name: 'Board: keep the tab across a reload' })
-      await title.waitFor()
-      const { x: edge } = await boxOf(title)
+      // The header alone has the title (ov-2224); not the row of the Board under it, which stays there for Back.
+      await ticket.getByRole('heading', { name: 'Board: keep the tab across a reload' }).waitFor()
+      const quiet = ticket.getByText(/^ov-1951 · /)
+      await quiet.waitFor()
+      assert.equal(await ticket.getByText('Board: keep the tab across a reload', { exact: true }).filter({ visible: true }).count(), 1, 'the title, once')
+      const { x: edge } = await boxOf(quiet)
       const { x: from, width: across } = await boxOf(ticket)
       const margin = marginAt(width, height)
       assert.equal(edge, from + margin)
@@ -406,6 +408,7 @@ const ticketPages = async colorScheme => {
       await page.getByText('Typing goes to the agent').waitFor()
       await edges(page.locator('.g-term-bar > span').first(), page.locator('.g-term-bar > span').last(), 'the terminal')
       const screen = await boxOf(page.locator('.g-term-host'))
+      await edges(page.locator('.g-term-host'), page.locator('.g-term-host'), "the terminal's box")
       assert.ok(screen.height > 200 && screen.y + screen.height <= y + tall, `the terminal: ${JSON.stringify(screen)}`)
       await whole()
       await shot('terminal')
@@ -486,10 +489,10 @@ const notStopped = async colorScheme => {
       assert.equal(await ticket.getByText(unsent).count(), 1, 'the message says its own, once')
       // The words themselves, not the padded box they are in; on the right, where they have to wrap (a line's last space hangs past it).
       const words = locator => locator.evaluate(n => { const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect(); return { left: Math.round(r.left), right: n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight), top: r.top, bottom: r.bottom } })
-      const [line, title, branch, tabs] = [await words(said), await words(ticket.getByRole('heading', { name: 'Board: keep the tab across a reload' })), await words(ticket.getByText('ov-1951-keep-tab', { exact: true })), await boxOf(page.getByTestId('ticket-tab-activity'))]
+      const [line, quiet, branch, tabs] = [await words(said), await words(ticket.getByText(/^ov-1951 · /)), await words(ticket.getByText('ov-1951-keep-tab', { exact: true })), await boxOf(page.getByTestId('ticket-tab-activity'))]
       const around = await boxOf(ticket)
       const margin = marginAt(width, 844)
-      assert.deepEqual([line.left, title.left], [around.x + margin, around.x + margin], "on the title's edge")
+      assert.deepEqual([line.left, quiet.left], [around.x + margin, around.x + margin], "on the state line's edge")
       assert.ok(line.right <= around.x + around.width - margin, `inside the page: ${JSON.stringify({ line, around })}`)
       assert.ok(line.top >= branch.bottom + 4 && tabs.y >= line.bottom + 4, `clear of the state line and the tabs: ${JSON.stringify({ branch, line, tabs })}`)
       await page.waitForTimeout(300)

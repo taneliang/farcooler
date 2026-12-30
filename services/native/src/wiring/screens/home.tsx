@@ -1,9 +1,9 @@
 import { useMemo, type ReactElement, type ReactNode } from 'react'
 
 import { saysBriefly } from '../../account/words'
-import { originOf } from '../../runner/choice'
 import { Connected, useStatus } from '../../screens/Connection'
 import { Home, WAY_ICONS, type Way } from '../../screens/Home'
+import { runnerCalled } from '../../screens/Runner'
 import { testSetup } from '../../test-setup'
 import { FromList, type Open } from '../columns'
 import { Stack, type Wired } from '../stack'
@@ -21,7 +21,7 @@ function HomePage({ open, loaded: { words }, connection: { source }, workspace }
     const way = (to: keyof typeof WAY_ICONS, title: string, about?: string): Way => ({ id: to, icon: WAY_ICONS[to], title, about, go: () => open(to as 'Plan', undefined) })
     return [
       way('Plan', words.screens.plan),
-      way('Runner', source ? originOf(source.address) ?? source.address : 'Runner', saysBriefly(status)),
+      way('Runner', runnerCalled(source, status?.state === 'live')?.value ?? 'Runner', saysBriefly(status)),
       way('Account', 'Account', 'Sign in and runners'),
       // A test build's checks have this device among them.
       ...testSetup?.screens.map(({ name, title, about }): Way => ({ id: name, icon: 'smartphone', title, about, go: () => open(name as 'Core', {}) }))

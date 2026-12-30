@@ -84,9 +84,10 @@ async function test(name, run) {
 const lyingIn = (page, box, controls = true) => page.evaluate(([box, controls]) => {
   const found = []
   const seen = node => { for (let n = node; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.visibility === 'hidden' || s.display === 'none' || s.opacity === '0') return false } return true }
+  // From the words' own element, which cuts a title that has one line.
   const clip = (node, r) => {
     let { left, top, right, bottom } = r
-    for (let n = node.parentElement; n; n = n.parentElement) if (getComputedStyle(n).overflow !== 'visible') { const c = n.getBoundingClientRect(); left = Math.max(left, c.left); top = Math.max(top, c.top); right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom) }
+    for (let n = node; n; n = n.parentElement) if (getComputedStyle(n).overflow !== 'visible') { const c = n.getBoundingClientRect(); left = Math.max(left, c.left); top = Math.max(top, c.top); right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom) }
     return { left, top, right, bottom }
   }
   const look = (node, rects, what) => {
@@ -124,7 +125,7 @@ const inOpen = page => page.getByTestId('column-open').filter({ visible: true })
 /// What each tab opens, the row that does, and words that say it is open.
 const TABS = {
   needs: { tab: 'nav-Needs', row: page => page.getByTestId('g-page').getByRole('button', { name: /^Keep the old Plan screen/ }).first(), shows: page => page.getByTestId('need-page'), key: 'ov-1949', name: 'Needs you' },
-  board: { tab: 'nav-Board', row: page => page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first(), shows: page => page.getByTestId('ticket-tab-activity'), key: 'ov-1951', name: 'Board',
+  board: { tab: 'nav-Board', row: page => page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first(), shows: page => page.getByTestId('ticket-tab-activity'), key: 'Board: keep the tab across a reload', name: 'Board',
     // One with an agent, so with a ⋯ menu.
     folds: page => page.getByTestId('board-list').getByText('Composer: keep pasted files on a reload').first() },
   landings: { tab: 'nav-Landings', row: page => page.getByTestId('landings-list').getByRole('button', { name: /^Failed · ov-1958/ }).first(), shows: page => page.getByTestId('landing-page'), key: 'ov-1958', name: 'Landings' },
@@ -287,7 +288,7 @@ const folding = (at, from) => test(`${at}: folding from ${from} and opening agai
   await list.evaluate(node => { for (const n of node.querySelectorAll('*')) if (n.scrollHeight > n.clientHeight + 40 && getComputedStyle(n).overflowY !== 'visible') n.scrollTop = 40 })
   await page.waitForTimeout(200)
   const place = await scrolled()
-  // Each header on show, in the order of the columns: the item's own key, with its list's name beside it alone.
+  // Each header on show, in the order of the columns: the item's own key (a ticket's is its name), with its list's name beside it alone.
   const heads = () => page.getByRole('heading').filter({ visible: true }).evaluateAll(all => all.map(each => [each.getBoundingClientRect().left, each.textContent]).sort((a, b) => a[0] - b[0]).map(([, words]) => words))
   const titled = async (to, columns) => {
     const now = await heads()

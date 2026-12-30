@@ -49,9 +49,9 @@ export const saysWhy = (word: string): string => Object.hasOwn(FAILED, word) ? F
 export const saysFailure = (word: string, otherwise = FAILED.failed!): string => Object.hasOwn(FAILED, word) ? saysWhy(word) : otherwise
 
 const NOT_CONNECTED = 'The connection to the runner failed.'
-/// How the connection stands, in a line. `scheme` is the app's own, for the link that opens a runner's address.
-export const saysStatus = (status: SourceStatus | null, scheme: string): string =>
-  !status ? `The native screens read the stand-in runner. Sign in under Account to use yours, or open ${scheme}://runner?at=<the address farcooler web printed>.`
+/// How the connection stands, in a line. With no runner the screens show the stand-in's.
+export const saysStatus = (status: SourceStatus | null): string =>
+  !status ? 'You’re seeing sample data. Sign in under Account to use your runner.'
     : status.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(labelOf).join(', ') || 'none'}.`
     : status.state === 'stopped' ? saysFailure(status.why, NOT_CONNECTED)
     : status.state === 'lost' ? `${saysFailure(status.why, NOT_CONNECTED)} Trying again in ${Math.round(status.retryMs / 1000)}\u00a0s.`
@@ -134,5 +134,8 @@ const NOTICES: Partial<Record<Standing, string>> = {
   unavailable: 'Far Cooler’s relay can’t send notifications to the app yet.',
   failed: 'Notifications couldn’t be set up.',
 }
+const NOTICES_BRIEFLY: Partial<Record<Standing, string>> = { ask: 'Off', on: 'On', denied: 'Off', unavailable: 'Not available', failed: 'Off' }
+/// The same in a word, at the end of the row the sentence is under.
+export const saysNoticesBriefly = (standing: Standing): string => NOTICES_BRIEFLY[standing] ?? ''
 /// How notifications stand, or null when there is nothing to say (ov-2075).
 export const saysNotices = (standing: Standing): string | null => NOTICES[standing] ?? null

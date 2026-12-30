@@ -17,6 +17,7 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Button } from './Button'
 import { BelowHeader, Clear } from './header'
+import { Act, Apart, Foot } from './rows'
 
 /// A number that changes when this phone's keys may read differently: as one changes, each minute and when the app comes to the front.
 function useKeyBeat(phone: Phone | null): number {
@@ -61,16 +62,21 @@ export function KeyOffer({ phone, older, children, ...renews }: Renews & { phone
 
 function Offered({ offer: { runner, key, left, ends, lacks }, ...renews }: Renews & { offer: Offer }): ReactNode {
   const t = useTheme()
+  const { said, button } = useRenew({ id: 'key-renew', runner: runner.id, ...renews })
+  const words = lacks ? saysWordless(runner.label, lacks, ends ? left : null) : saysOffer(runner.label, left, key.notices === true)
   return (
     <View testID="key-offer" style={[styles.offer, { paddingHorizontal: t.edge, backgroundColor: t.bgPanel, borderBottomColor: t.border }]}>
-      <Renew key={runner.id} id="key-renew" runner={runner.id} words={lacks ? saysWordless(runner.label, lacks, ends ? left : null) : saysOffer(runner.label, left, key.notices === true)} {...renews} />
+      <Text style={[t.type.detail, { color: t.text }]}>{words}</Text>
+      {said !== null && <Text testID="key-renew-said" style={[t.type.detail, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
+      <Button {...button} />
     </View>
   )
 }
 
-/// Why `runner`'s key wants renewing, and the button that does it. `makes`: this phone has no current key for it, so there is none to renew.
-export function Renew({ id, runner, words, makes = false, current, source, onRenew }: Renews & { id: string; runner: string; words: string; makes?: boolean }): ReactNode {
-  const t = useTheme()
+type Renewal = Renews & { id: string; runner: string; /** This phone has no current key for it, so there is none to renew. */ makes?: boolean }
+
+/// The button that renews `runner`'s key, and why the last try didn't.
+function useRenew({ id, runner, makes = false, current, source, onRenew }: Renewal) {
   const state = useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.status.state ?? null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
@@ -81,16 +87,22 @@ export function Renew({ id, runner, words, makes = false, current, source, onRen
     setSaid(null)
     here().catch(e => setSaid(saysNotRenewed((e as Error).message, makes))).finally(() => setBusy(false))
   }
+  return { said, button: { id, title: saysRenew(makes, busy), onPress: renew, disabled: busy || (!!here && state === 'dialing') } }
+}
+
+/// The same on Account: the button as a row, and why `runner`'s key wants renewing under it.
+export function Renew({ words, ...renewal }: Renewal & { words: string }): ReactNode {
+  const { said, button } = useRenew(renewal)
   return (
-    <View style={styles.renew}>
-      <Text style={[t.type.detail, { color: t.text }]}>{words}</Text>
-      {said !== null && <Text testID={`${id}-said`} style={[t.type.detail, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
-      <Button id={id} title={saysRenew(makes, busy)} onPress={renew} disabled={busy || (!!here && state === 'dialing')} />
-    </View>
+    <>
+      <Apart />
+      <Act {...button} first last />
+      <Foot>{words}</Foot>
+      {said !== null && <Foot id={`${renewal.id}-said`} bad>{said}</Foot>}
+    </>
   )
 }
 
 const styles = StyleSheet.create({
-  offer: { paddingVertical: space['4'], borderBottomWidth: StyleSheet.hairlineWidth },
-  renew: { gap: space['3'] },
+  offer: { paddingVertical: space['4'], gap: space['3'], borderBottomWidth: StyleSheet.hairlineWidth },
 })

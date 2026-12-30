@@ -3,7 +3,9 @@
 /// natively on Android and iOS and through react-native-web on the web. The
 /// title, the state line, then four tabs: Activity, Terminal, Brief and
 /// Changes. On the web a head is above them (Back to the Board, Stop, ⋯);
-/// natively the navigator's header is, and Stop and ⋯ are beside the title.
+/// natively the title is the navigator's header's alone (ov-2224), the key is
+/// in the quiet line under it, Stop is beside the state, ⋯ is in the header,
+/// and the Brief has the whole name, which a header may cut short.
 /// Above 1440 px the Brief stands beside the Activity and has no tab.
 ///
 /// - The page reads `ticket:<id>` (its record and newest notes) and, while an
@@ -304,7 +306,7 @@ export function Ticket(props: TicketProps): ReactNode {
       {WEB && <Head {...props} title={page?.key ?? ''}>{controls}</Head>}
       {!page ? <kit.Loading label={words.loading} /> : <>
         {WEB ? <Text {...look(undefined, { c: 'g-ticket-title', role: 'heading', 'aria-level': 2 })}>{page.title}</Text>
-          : <Over><View style={s.top}><Text style={s.title} accessibilityRole="header">{page.title}</Text>{controls}</View>{state}</Over>}
+          : <Over><View style={s.top}><View style={s.fill}>{state}</View>{controls}</View></Over>}
         {WEB && state}
         {notStopped && notStopped.terminal === terminal && view.working && <Text {...look([s.failed, s.notStopped], { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{notStopped.words}</Text>}
         <View {...look(s.tabs, { c: 'g-ticket-tabs' })}><kit.Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></View>
@@ -369,7 +371,7 @@ function StateLine({ page, agent, age, kit, s }: { page: Page; agent?: Agent; ag
   const state = own ? (glyph === agent.glyph ? agent.doing : agent.calmDoing ?? agent.doing) ?? page.state : page.state
   if (!WEB) {
     // The state, then the rest as one line of words, which wraps as words do.
-    const rest = [agent && (agent.harness ?? agent.label), page.branch && <Text>{page.branch}</Text>, page.since && <SinceWords since={page.since} age={age} />].filter(Boolean)
+    const rest = [page.key, agent && (agent.harness ?? agent.label), page.branch && <Text>{page.branch}</Text>, page.since && <SinceWords since={page.since} age={age} />].filter(Boolean)
     return (
       <View style={s.meta}>
         <View style={s.state}><kit.Glyph status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} /><Text style={s.stateText}>{state}</Text></View>
@@ -403,6 +405,7 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
   )
   return (
     <kit.Scroll className="g-brief" label={page.tabs.find(tab => tab.id === 'brief')?.label}>
+      {!WEB && <Name title={page.title} s={s} />}
       {page.brief.map(section => WEB ? (
         <View key={section.id} {...look(undefined, { c: 'g-brief-part' })}>
           <Text {...look(undefined, { role: 'heading', 'aria-level': 3 })}>{section.title}</Text>
@@ -414,6 +417,12 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
       ) : <Section key={section.id} section={section} words={words} kit={kit} s={s} />)}
     </kit.Scroll>
   )
+}
+
+/// The ticket's whole name, in the app: the header that titles the page has one line for it.
+function Name({ title, s }: { title: string; s: Styles }): ReactNode {
+  const t = useTheme()
+  return <View style={[partOf(t, true, true), s.name]}><Text style={s.text} selectable>{title}</Text></View>
 }
 
 /// A part of the Brief in the app: its name over a group of rows, a line to each.
@@ -717,11 +726,10 @@ const make = (t: Theme) => {
   const beside = { lineHeight: t.type.body.lineHeight }
   return { ...headOf(t), ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
     screen: { flex: 1, backgroundColor: t.bgPanel },
-    top: { flexDirection: 'row', alignItems: 'flex-start', gap: space['1'], paddingHorizontal: t.edge, paddingTop: space['2'] },
-    // Its first line is level with a button beside it.
-    title: { ...t.type.title, flex: 1, color: t.text, paddingVertical: Math.floor((t.touch - t.type.title.lineHeight) / 2) },
+    top: { flexDirection: 'row', alignItems: 'flex-start', paddingTop: space['2'] },
     // A ghost button's words end where the page's content does.
-    halt: { marginRight: -space['4'] },
+    halt: { marginRight: t.edge - space['4'] },
+    name: { marginTop: space['2'], padding: space['4'] },
     meta: { gap: space['0'], paddingHorizontal: t.edge },
     state: { flexDirection: 'row', alignItems: 'flex-start', gap: space['2'], marginLeft: -DOT_IN },
     stateText: { ...t.type.body, flexShrink: 1, minWidth: 0, color: t.text },

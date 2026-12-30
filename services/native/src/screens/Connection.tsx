@@ -26,10 +26,9 @@ export function useStatus(source: RunnerSource | null): RunnerSource['status'] |
   return useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.status ?? null)
 }
 
-/// `scheme` is the app's own, for the words.
-export function Connection({ source, scheme, children }: { source: RunnerSource | null; scheme: string; children: ReactNode }): ReactNode {
+export function Connection({ source, children }: { source: RunnerSource | null; children: ReactNode }): ReactNode {
   const status = useStatus(source)
-  const value = useMemo(() => ({ ...saidOf(status, scheme), again: source?.again }), [status, scheme, source])
+  const value = useMemo(() => ({ ...saidOf(status), again: source?.again }), [status, source])
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 

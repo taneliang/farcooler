@@ -10,6 +10,7 @@ import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from
 import { useCallback, useEffect, useMemo, useRef, type Ref } from 'react'
 
 import { pageBox } from './embedded-css'
+import './terminal.css'
 import { TerminalScreen } from '@farcooler/web-client/terminal-screen'
 import { mountTicketTerminal, type TerminalTold, type TicketTerminal } from '@farcooler/web-client/ticket-terminal'
 import type { WebPane, WebRunner } from 'fc-web'

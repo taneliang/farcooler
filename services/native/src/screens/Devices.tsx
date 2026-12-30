@@ -11,7 +11,7 @@
 ///   button, and a success in the row's place. Either is brought into view.
 
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-native'
 
 import { asksEnd, DEVICES, saysEnd, saysEnded, saysMine, saysNotEnded, saysRow, saysUnread } from '../account/device-words'
 import type { NewKey } from '../notices/shown'
@@ -20,7 +20,8 @@ import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { Ask } from './ask'
-import { Button } from './Button'
+import { partOf } from '../shared/group'
+import { Act, Apart, Foot, Head } from './rows'
 
 export interface DevicesProps {
   /// The runner's name, and this phone's others.
@@ -106,42 +107,54 @@ export function Devices({ runner, others, source, wanted, onFound, onSaid }: Dev
   const words = useRef<ComponentRef<typeof View>>(null)
   // Its place once it is drawn, as what was said before it is gone from above it.
   useEffect(() => { if (said && section.current) words.current?.measureLayout(section.current, (_, y) => onSaid(y)) }, [said])
-  const saying = said && <View key="said" ref={words}><Text testID="devices-said" style={[t.type.body, { color: said.bad ? t.dangerText : t.text }]} accessibilityLiveRegion="polite">{said.words}</Text></View>
+  const saying = said && <View ref={words}><Text testID="devices-said" style={[t.type.detail, { color: said.bad ? t.dangerText : t.text }]} accessibilityLiveRegion="polite">{said.words}</Text></View>
   // Where the row was: also for a failure whose row has gone since, as after a lost connection.
   const saidAt = saying && !saidOf ? Math.min(said.place, rows?.length ?? 0) : null
   const quiet = [t.type.detail, { color: t.textMuted }]
+  // The group's parts: the rows, and what is said in place of one.
+  const count = (rows?.length ?? 0) + (saidAt === null ? 0 : 1)
+  const at = (i: number): number => i + (saidAt !== null && i >= saidAt ? 1 : 0)
+  const inPlace = saidAt !== null && <View key="said" style={[partOf(t, saidAt === 0, saidAt === count - 1), styles.words]}>{saying}</View>
   return (
-    <View ref={section} testID="account-devices" style={styles.section}>
-      <Text style={[t.type.heading, { color: t.text }]} accessibilityRole="header">{DEVICES.title(runner)}</Text>
-      <Text style={quiet}>{DEVICES.about(runner)}</Text>
-      {answered && !found && <Text testID="devices-wanted" style={[t.type.body, { color: t.text }]}>{wanted.key ? DEVICES.gone(runner) : DEVICES.look}</Text>}
-      {link === null ? <Text style={quiet}>{DEVICES.away(runner)}</Text>
-        : unread ? <><Text style={[t.type.body, { color: t.dangerText }]}>{saysUnread(runner)}</Text><Button id="devices-again" title={DEVICES.again} onPress={() => void read()} /></>
-        : (!rows || (wanted && !answered && !found)) && <View style={styles.reading}><ActivityIndicator /><Text style={quiet}>{DEVICES.reading}</Text></View>}
+    <View ref={section} testID="account-devices">
+      <Head title={DEVICES.title(runner)} />
+      {answered && !found && <Text testID="devices-wanted" style={[t.type.body, styles.note, { marginHorizontal: t.edge, color: t.text }]}>{wanted.key ? DEVICES.gone(runner) : DEVICES.look}</Text>}
+      {link === null ? <Foot>{DEVICES.away(runner)}</Foot>
+        : unread ? <><Act id="devices-again" title={DEVICES.again} onPress={() => void read()} first last /><Foot bad>{saysUnread(runner)}</Foot><Apart /></>
+        : (!rows || (wanted && !answered && !found)) && <View style={[styles.reading, { marginHorizontal: t.edge }]}><ActivityIndicator /><Text style={quiet}>{DEVICES.reading}</Text></View>}
       {rows?.map((row, i) => <Fragment key={row.id}>
-        {saidAt === i && saying}
+        {saidAt === i && inPlace}
         <View testID={`device-${row.id}`} onLayout={({ nativeEvent }) => { places.current.set(row.id, nativeEvent.layout.y); if (row === found) show() }}
-          style={[styles.row, { borderRadius: t.radius.group, backgroundColor: t.bgCard, borderColor: row === found ? t.accent : t.bgCard }]}>
+          style={[partOf(t, at(i) === 0, at(i) === count - 1), row === found && { backgroundColor: t.accentSoft }]}>
           <View style={styles.words}>
             {row === found && <Text style={[t.type.detail, { color: t.accentText }]}>{DEVICES.added}</Text>}
-            <Text style={[t.type.heading, { color: t.text }]}>{row.name}</Text>
+            <Text style={[t.type.body, { color: t.text }]}>{row.name}</Text>
             {row.mine && <Text style={[t.type.detail, { color: t.text }]}>{saysMine(row)}</Text>}
             <Text style={quiet}>{saysRow(row, now)}</Text>
+            {row === saidOf && saying}
           </View>
-          {row === saidOf && saying}
-          {!row.mine && <Button id={`device-end-${row.id}`} title={saysEnd(row, ending === row.id)} label={`${saysEnd(row)} ${row.name}`} onPress={() => setAsked(row)} disabled={ending !== null || link === null} />}
+          {!row.mine && <Pressable testID={`device-end-${row.id}`} onPress={() => setAsked(row)} disabled={ending !== null || link === null}
+            accessibilityRole="button" accessibilityLabel={`${saysEnd(row)} ${row.name}`} accessibilityState={{ disabled: ending !== null || link === null }}
+            android_ripple={t.ripple ? { color: t.ripple } : undefined}
+            style={({ pressed }) => [styles.end, { minHeight: t.touch, opacity: ending !== null || link === null ? 0.5 : 1 }, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>
+            {t.list.line && <View style={[styles.line, styles.above, { backgroundColor: t.border }]} />}
+            <Text style={[t.type.body, { color: t.dangerText }]}>{saysEnd(row, ending === row.id)}</Text>
+          </Pressable>}
+          {t.list.line && at(i) < count - 1 && <View style={[styles.line, { backgroundColor: t.border }]} />}
         </View>
       </Fragment>)}
-      {saidAt === (rows?.length ?? 0) && saying}
+      {saidAt === (rows?.length ?? 0) && inPlace}
+      <Foot>{DEVICES.about(runner)}</Foot>
       {asked && <Ask id="device-ask" {...asksEnd(asked, runner)} dismiss="Cancel" destructive onClose={() => setAsked(null)} onSubmit={() => end(asked)} />}
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  section: { gap: space['3'] },
-  reading: { flexDirection: 'row', alignItems: 'center', gap: space['3'] },
-  // The mark's border is out of the padding, so a row's words are in line with the runners' above.
-  row: { padding: space['4'] - 1, gap: space['3'], borderWidth: 1 },
-  words: { gap: space['1'] },
+  note: { paddingHorizontal: space['4'], paddingBottom: space['2'] },
+  reading: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'], paddingBottom: space['2'] },
+  words: { padding: space['4'], gap: space['1'] },
+  end: { justifyContent: 'center', paddingHorizontal: space['4'] },
+  line: { position: 'absolute', bottom: 0, left: space['4'], right: 0, height: StyleSheet.hairlineWidth },
+  above: { top: 0, bottom: undefined },
 })

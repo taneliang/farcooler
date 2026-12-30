@@ -108,3 +108,12 @@ test('an agent\'s row says which ticket, and one on none says its own name', () 
   // A terminal named for its ticket isn't said twice.
   assert.deepEqual(agentWords('Keep the tab', 'Keep the tab', 'Building'), { title: 'Keep the tab', sub: 'Building' })
 })
+
+test('a developer\'s address is shown to no one who isn\'t connected (ov-2224)', () => {
+  const origin = 'http://127.0.0.1:7433'
+  const { runnerCalled } = load('src/screens/Runner.tsx', { 'react-native': { StyleSheet: { create: styles => styles } }, '../shared/theme': { space: {} }, '../runner/choice': { originOf: address => address.startsWith(origin) ? origin : null } })
+  assert.equal(runnerCalled(null, false), null)
+  for (const address of [`${origin}/#launch=abc`, 'http://192.168.1.4:9/odd']) assert.equal(runnerCalled({ address }, false), null, address)
+  assert.deepEqual(runnerCalled({ address: `${origin}/#launch=abc` }, true), { title: 'Address', value: origin })
+  assert.deepEqual(runnerCalled({ address: 'studio' }, false), { title: 'Name', value: 'studio' })
+})

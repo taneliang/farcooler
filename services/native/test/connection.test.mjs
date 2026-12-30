@@ -12,11 +12,10 @@ import { saidOf } from '../src/connection.ts'
 import { nativeGlacier } from '../src/glacier.ts'
 import { connectRunner } from '../src/runner/link.ts'
 
-const SCHEME = 'farcooler'
 const settle = () => new Promise(done => setImmediate(done))
 
 test('connected, or on the stand-in runner, no line is drawn', () => {
-  for (const status of [null, { state: 'live', workspaces: [] }, { state: 'closed' }]) assert.deepEqual(saidOf(status, SCHEME), { line: null, waits: false, spins: true })
+  for (const status of [null, { state: 'live', workspaces: [] }, { state: 'closed' }]) assert.deepEqual(saidOf(status), { line: null, waits: false, spins: true })
 })
 
 test('every other state has The runner\'s own sentence, and Connect only where the person is waited for', () => {
@@ -29,10 +28,10 @@ test('every other state has The runner\'s own sentence, and Connect only where t
     [{ state: 'stopped', why: 'passkey_needed' }, true, false],
     [{ state: 'stopped', why: 'signaling' }, true, false],
     [{ state: 'refused', why: 'x' }, false, false],
-  ]) assert.deepEqual(saidOf(status, SCHEME), { line: saysStatus(status, SCHEME), waits, spins }, JSON.stringify(status))
-  assert.equal(saidOf({ state: 'stopped', why: 'passkey_needed' }, SCHEME).line, 'This phone has no current key for the runner. Connect to use your passkey.')
-  assert.equal(saidOf({ state: 'dialing', tries: 1 }, SCHEME).line, 'Connecting…')
-  assert.equal(saidOf({ state: 'dialing', tries: 2, why: 'signaling' }, SCHEME).line, 'Far Cooler’s relay couldn’t be reached. Connecting…')
+  ]) assert.deepEqual(saidOf(status), { line: saysStatus(status), waits, spins }, JSON.stringify(status))
+  assert.equal(saidOf({ state: 'stopped', why: 'passkey_needed' }).line, 'This phone has no current key for the runner. Connect to use your passkey.')
+  assert.equal(saidOf({ state: 'dialing', tries: 1 }).line, 'Connecting…')
+  assert.equal(saidOf({ state: 'dialing', tries: 2, why: 'signaling' }).line, 'Far Cooler’s relay couldn’t be reached. Connecting…')
 })
 
 test('nothing spins from the first failure until the runner is back, or the person asks', async () => {
@@ -44,7 +43,7 @@ test('nothing spins from the first failure until the runner is back, or the pers
     core: { call: async () => 'null' }, connect() {}, after: run => { due.push(run); return () => {} }, stops: () => stops,
     dial: async () => { if (fails) throw new Error('signaling'); return { link: 1, workspaces: [{ id: 'w1' }] } },
   })
-  const now = () => saidOf(connection.status, SCHEME)
+  const now = () => saidOf(connection.status)
   connection.onStatus(() => seen.push([connection.status.state, now().spins]))
   assert.equal(now().spins, true, 'the first try')
   await settle()

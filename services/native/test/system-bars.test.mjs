@@ -176,7 +176,7 @@ test('the first page of each tab has a large title on iOS, and what opens from i
     // Beside another column's title, each is the same small one (ov-2228).
     assert.deepEqual(ios.headerOf(page, true), ios.HEADER, page)
   }
-  for (const page of ['Ticket', 'Plan', 'Runner', 'Account', 'Device']) assert.deepEqual(ios.headerOf(page), ios.HEADER, page)
+  for (const page of ['Plan', 'Runner', 'Account', 'Device']) assert.deepEqual(ios.headerOf(page), ios.HEADER, page)
   assert.equal(tabsOn('ios').page.header, 'Landings')
 })
 

@@ -42,8 +42,8 @@ test('the devices in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME
   await t.test('what came of it is said in view: a failure in its row, and a success where the row was', () => {
     assert.deepEqual(said.place, { after: true, before: true })
   })
-  await t.test('a row\'s words are 16 from its edge, as a runner\'s are, and its button 12 below them', () => {
-    assert.deepEqual(said.look, { inset: 16, gap: 12 })
+  await t.test('a row\'s words are 16 from its edge, as a runner\'s are, and its button\'s line is 16 below them', () => {
+    assert.deepEqual(said.look, { inset: 16, gap: 16 })
   })
   await t.test('a new key isn\'t said to be gone by a list from before the tap: away, while it is read, or unread', () => {
     assert.deepEqual(said.stale, { away: '', silent: '', unread: '' })

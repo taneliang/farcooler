@@ -24,10 +24,10 @@ export const CONNECTED: Said = { line: null, waits: false, spins: true }
 export const waitsForPress = (status: SourceStatus | null): boolean =>
   status?.state === 'stopped' || (status?.state === 'lost' && status.why === 'key_locked')
 
-export function saidOf(status: SourceStatus | null, scheme: string): Said {
+export function saidOf(status: SourceStatus | null): Said {
   if (!status || status.state === 'live' || status.state === 'closed') return CONNECTED
   return {
-    line: saysStatus(status, scheme),
+    line: saysStatus(status),
     waits: waitsForPress(status),
     // A dial after a failed one says why that failed.
     spins: status.state === 'signing-in' || (status.state === 'dialing' && status.why === undefined),

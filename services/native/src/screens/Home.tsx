@@ -9,7 +9,7 @@
 ///   the line over the screen says why (Connection.tsx).
 
 import { useCallback, useMemo, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentIds, agentOf, glyphOf } from '@farcooler/glacier-core/select/agents'
@@ -20,7 +20,7 @@ import { SCREEN_ICONS, type IconName } from '../shared/icons'
 import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
 import { KeptList } from './kept-list'
-import { Head, Quiet, Row } from './rows'
+import { Apart, Head, Quiet, Row } from './rows'
 
 /// The core's words (`glacier_shell::home_words`).
 export interface HomeWords { label: string; atWork: string; idle: string; reading: string }
@@ -64,7 +64,7 @@ export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode
     const line = lines[index], id = idOf(line)
     const place = { first: kindOf(lines[index - 1]) === 'head', last: index === lines.length - 1 || kindOf(lines[index + 1]) === 'head' }
     switch (kindOf(line)) {
-      case 'head': return id === 'agents' ? <Head title={words.atWork} note={agents.length} /> : <View style={styles.apart} />
+      case 'head': return id === 'agents' ? <Head title={words.atWork} note={agents.length} /> : <Apart />
       case 'reading': return <Quiet>{words.reading}</Quiet>
       case 'none': return <Quiet>{words.idle}</Quiet>
       case 'agent': return <AgentRow id={id} {...place} onTicket={onTicket} />
@@ -105,4 +105,4 @@ export function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean;
 /// The icons of the ways that aren't the test setup's.
 export const WAY_ICONS = { Plan: SCREEN_ICONS.plan, Runner: 'server', Account: 'user', Device: 'smartphone' } as const satisfies Record<string, IconName>
 
-const styles = StyleSheet.create({ list: { paddingBottom: space['6'] }, apart: { height: space['5'] } })
+const styles = StyleSheet.create({ list: { paddingBottom: space['6'] } })

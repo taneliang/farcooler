@@ -1,4 +1,4 @@
-/// The rows of the app's own lists (ov-2095): Home's and the Plan's. Each is its part of its group's card
+/// The rows of the app's own lists (ov-2095): Home's, the Plan's, Account's and the runner's. Each is its part of its group's card
 /// (shared/group.ts), under its group's head, as the shared screens' are.
 
 import type { ReactNode } from 'react'
@@ -48,24 +48,33 @@ export interface RowProps {
   /// At the row's end: words, or an age that moves with the time.
   end?: string
   since?: number
+  /// What it is set to, at the row's end as `end` is, at the title's size: a settings row's "On".
+  value?: string
   /// It opens a page, which iOS marks with a chevron.
   opens?: boolean
+  /// On a page with no marks, its words start at the card's own side.
+  bare?: boolean
+  /// Its words are never cut.
+  whole?: boolean
+  selected?: boolean
+  disabled?: boolean
   /// Its place in its group's card.
   first: boolean
   last: boolean
   onPress?(): void
 }
 
-export function Row({ id, title, sub, warns, glyph, icon, end, since, opens, first, last, onPress }: RowProps): ReactNode {
+export function Row({ id, title, sub, warns, glyph, icon, end, value, since, opens, bare, whole, selected, disabled, first, last, onPress }: RowProps): ReactNode {
   const t = useTheme()
   const large = useLarge()
-  const most = large ? undefined : 2
+  const most = large || whole ? undefined : 2
   const { fontScale } = useWindowDimensions()
-  const ends = end !== undefined ? <Text style={[t.type.meta, styles.end, !large && styles.beside, { color: t.textMuted }]}>{end}</Text> : !!since && <Since at={since} />
+  const said = value ?? end
+  const ends = said !== undefined ? <Text style={[value === undefined ? t.type.meta : t.type.body, styles.end, !large && styles.beside, { color: t.textMuted }]}>{said}</Text> : !!since && <Since at={since} />
   const parts = (
     <>
       <View style={styles.parts}>
-        {glyph ? <LineGlyph {...glyph} /> : !icon && <View style={styles.none} />}
+        {glyph ? <LineGlyph {...glyph} /> : !icon && !bare && <View style={styles.none} />}
         {!glyph && icon && <View style={[styles.icon, iconBox(fontScale), { height: t.type.body.lineHeight * Math.max(1, fontScale) }]}><Icon of={icon} like={t.type.body} color={t.textMuted} maxFontSizeMultiplier={GROWS} /></View>}
         <View style={styles.told}>
           <View style={styles.words}>
@@ -85,16 +94,47 @@ export function Row({ id, title, sub, warns, glyph, icon, end, since, opens, fir
   return (
     <View style={partOf(t, first, last)}>
       {onPress ? (
-        <Pressable testID={id} onPress={onPress} accessibilityRole="button" android_ripple={t.ripple ? { color: t.ripple } : undefined}
+        <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, selected }} android_ripple={t.ripple ? { color: t.ripple } : undefined}
           style={({ pressed }) => [line, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>{parts}</Pressable>
       ) : <View testID={id} accessible style={line}>{parts}</View>}
-      <Under last={last} />
+      <Under last={last} bare={bare} />
     </View>
   )
 }
 
-function Under({ last }: { last: boolean }): ReactNode {
-  const style = lineUnder(useTheme(), last)
+/// A thing to do, as a row of its own in the accent, or in red for one that ends something. Its page has no marks.
+/// `inside`: it is the last line of a card whose words are above it.
+export function Act({ id, title, label, onPress, disabled, danger, first, last }: {
+  id: string; title: string; /** What a screen reader says, where the title alone doesn't tell it from another. */ label?: string
+  onPress(): void; disabled?: boolean; danger?: boolean; first: boolean; last: boolean
+}): ReactNode {
+  const t = useTheme()
+  return (
+    <View style={partOf(t, first, last)}>
+      <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+        android_ripple={t.ripple ? { color: t.ripple } : undefined}
+        style={({ pressed }) => [styles.line, { minHeight: t.list.row, opacity: disabled ? 0.5 : 1 }, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>
+        <Text style={[t.type.body, styles.words, { color: danger ? t.dangerText : t.accentText }]}>{title}</Text>
+      </Pressable>
+      <Under last={last} bare />
+    </View>
+  )
+}
+
+/// Under a group, what explains it, level with its rows' words. `bad`: why something didn't happen.
+export function Foot({ id, bad, children }: { id?: string; bad?: boolean; children: ReactNode }): ReactNode {
+  const t = useTheme()
+  return (
+    <Text testID={id} style={[t.type.detail, styles.foot, { marginHorizontal: t.edge, color: bad ? t.dangerText : t.textMuted }]}
+      accessibilityLiveRegion={bad ? 'polite' : undefined}>{children}</Text>
+  )
+}
+
+/// Between a group and one with no words over it.
+export const Apart = (): ReactNode => <View style={styles.apart} />
+
+function Under({ last, bare }: { last: boolean; bare?: boolean }): ReactNode {
+  const style = lineUnder(useTheme(), last, bare ? 0 : undefined)
   return style && <View style={style} />
 }
 
@@ -122,4 +162,6 @@ const styles = StyleSheet.create({
   end: { fontVariant: ['tabular-nums'] },
   beside: { maxWidth: '40%' },
   shrinks: { flexShrink: 1 },
+  foot: { paddingHorizontal: space['4'], paddingTop: space['2'] },
+  apart: { height: space['5'] },
 })

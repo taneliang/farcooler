@@ -4,7 +4,7 @@
 /// Its message box, its terminal and the review's own fields stay above the keyboard by the box round
 /// the page (above-keyboard.tsx).
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { StyleSheet, useWindowDimensions } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
@@ -20,8 +20,10 @@ import { ChangesPage, TerminalPage } from '../dom/pages'
 import { CHANGES_CALLS, pagePort, TERMINAL_CALLS, type PageRunner, type Said } from '../runner/pages'
 import { Ticket, type MenuAction } from '../shared/Ticket'
 import { useTheme } from '../shared/theme'
+import { ColumnSides } from './column'
+import { shrinks, titled } from './large-title'
 import { useOnShow } from './on-show'
-import { ticketKit } from './ticket-kit'
+import { Scrolled, ticketKit } from './ticket-kit'
 
 export interface TicketScreenProps {
   ticket: string
@@ -38,8 +40,8 @@ export interface TicketScreenProps {
   /// The page is a phone's width.
   narrow: boolean
   notTaken(refusal: Refusal): string
-  /// The header's title, once the ticket is read.
-  onKey(key: string): void
+  /// The header's title, once the ticket is read, and whether it is large (iOS).
+  onTitle(title: string | undefined, large: boolean): void
   onReply(need: Entity<'need'>): void
   /// This ticket's questions are on show here, or no longer.
   onAsks(ticket: string | null): void
@@ -66,8 +68,15 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   const hidden = !useOnShow()
   // Its questions are Needs you's, which may not be on the stack.
   useTopic({ kind: 'needs' })
-  const key = useSelector(useMemo(() => state => pageOf(ticket)(state)?.key, [ticket]))
-  useEffect(() => { if (key) latest.current.onKey(key) }, [key])
+  const title = useSelector(useMemo(() => state => pageOf(ticket)(state)?.title, [ticket]))
+  const [shrunk, setShrunk] = useState(false)
+  // Another tab's list starts at rest.
+  useEffect(() => setShrunk(false), [props.tab])
+  const scrolled = useCallback((y: number) => setShrunk(was => shrinks(was, y)), [])
+  // Small in one of two columns, as every title there is (header.tsx's headerOf).
+  const column = useContext(ColumnSides) !== null
+  const large = !column && !shrunk && titled(props.tab)
+  useEffect(() => latest.current.onTitle(title, large), [title, large])
   const asked = useCallback((shown: boolean) => latest.current.onAsks(shown ? ticket : null), [ticket])
   const primary = useCallback((held: boolean) => latest.current.onPrimary(held), [])
   // A page taken away with its script can't say it let go.
@@ -79,9 +88,9 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
     <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} onPrimary={primary} />
   ) : null, [ticket, narrow, rules, runner, onTab, primary])
   return (
-    <Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+    <Scrolled.Provider value={scrolled}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
       age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS} typed={names}
-      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />
+      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} /></Scrolled.Provider>
   )
 }
 
