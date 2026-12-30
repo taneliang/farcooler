@@ -11,7 +11,7 @@
 
 import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
 import type { Attachable, Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
-import { NO_DRAFT, type Draft, type Refusal, type Repairing, type Store } from '../store/store'
+import { NO_DRAFT, type Draft, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
 import { admit, readFiles } from './attach'
 
 export class Actions {
@@ -22,10 +22,21 @@ export class Actions {
   /// it is drawn (the screen and the pane's card read one store), and the
   /// agent that asked shows its glyph without the ask. A refusal puts it back.
   /// The words being written back to it go only once the runner has taken it.
+  /// While they are on their way they are marked, and stay marked when the
+  /// runner never said (ov-2209).
   async answer(need: string, press: Sends): Promise<boolean> {
-    const held = this.store.read().server.need.byId.get(need)
+    const { server, ui } = this.store.read()
+    const held = server.need.byId.get(need)
+    const writing = press.how === 'decide' && ui.replies[need]?.trim() === press.body
+    const was = ui.replyMarks[need]
+    if (writing) this.mark(need, 'sending')
     const taken = await this.send({ action: 'answer', need, runner: held?.runner ?? '', press }, { need: { drop: [need] } }, need)
     if (taken && this.store.read().ui.replies[need] !== undefined) this.reply(need, null)
+    // The runner's own refusal carries its code. Anything else may have arrived.
+    else if (!taken && writing && this.store.read().ui.replyMarks[need] === 'sending') {
+      const refused = this.store.read().ui.refused.some(each => each.need === need && each.code)
+      this.mark(need, refused && was !== 'unsure' ? null : 'unsure')
+    }
     return taken
   }
 
@@ -44,12 +55,14 @@ export class Actions {
   ///
   /// Sending is writing: a terminal another device writes to is taken from it, and the message goes (ov-2034). That
   /// device keeps its draft and only watches, until it sends.
-  async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = []): Promise<string | null> {
+  ///
+  /// `unheard` is called when it failed with no refusal from the runner, so it may have arrived.
+  async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = [], unheard?: () => void): Promise<string | null> {
     const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}) }
-    const refused = await this.plain(write)
+    const refused = await this.plain(write, unheard)
     if (refused !== 'writer_busy' && refused !== 'writer_taken_over') return refused
     if (!(await this.transport.takeOver?.(terminal).catch(() => false))) return refused
-    return this.plain(write)
+    return this.plain(write, unheard)
   }
 
   /// Keep `ui.viewing` for `terminal` as this device's hold on its input moves. Returns the function that stops it.
@@ -102,8 +115,8 @@ export class Actions {
   }
 
   /// Add `text` as a note on `ticket`. It comes back as the Activity's own line. Null once taken, as `say`.
-  note(ticket: string, runner: string, text: string): Promise<string | null> {
-    return this.plain({ action: 'note', ticket, runner, text })
+  note(ticket: string, runner: string, text: string, unheard?: () => void): Promise<string | null> {
+    return this.plain({ action: 'note', ticket, runner, text }, unheard)
   }
 
   /// `ticket` was opened: read on every device, up to `through`. Nothing here shows it, so a failure is nobody's to say.
@@ -210,6 +223,12 @@ export class Actions {
   reply(need: string, text: string | null): void {
     const { [need]: _, ...others } = this.store.read().ui.replies
     this.store.ui({ replies: text === null ? others : { ...others, [need]: text } })
+    if (text === null) this.mark(need, null)
+  }
+
+  private mark(need: string, mark: ReplyMark | null): void {
+    const { [need]: was, ...others } = this.store.read().ui.replyMarks
+    if ((was ?? null) !== mark) this.store.ui({ replyMarks: mark === null ? others : { ...others, [need]: mark } })
   }
 
   /// Move the keyboard's row in the list `list` to the row keyed `key`.
@@ -253,12 +272,13 @@ export class Actions {
 
   /// A write with nothing to show before the runner answers. A refusal is
   /// the caller's to show: the runner's own word for it, else the failure's.
-  private async plain(write: Write): Promise<string | null> {
+  private async plain(write: Write, unheard?: () => void): Promise<string | null> {
     try {
       await this.transport.write(write)
       return null
     } catch (error) {
-      const { what } = error as { what?: string }
+      const { code, what } = error as { code?: string; what?: string }
+      if (!code && !what) unheard?.()
       return (write.action === 'say' && what) || (error instanceof Error ? error.message : String(error))
     }
   }

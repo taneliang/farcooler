@@ -77,7 +77,8 @@ export function MessageBox(props: {
   )
   return (
     <View>
-      <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} onDismiss={() => actions.draft(draftKey, { unsure: false, dropped: undefined })} styles={styles} />
+      {/* Not while these words are on their way: what it says is of the last time. */}
+      {!(draft.sending && !draft.aside) && <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} onDismiss={() => actions.draft(draftKey, { unsure: false, dropped: undefined })} styles={styles} />}
       {words && <Waiting draftKey={draftKey} files={waiting} words={words} />}
       <View style={styles.composer}>
         {sendInside && attach}

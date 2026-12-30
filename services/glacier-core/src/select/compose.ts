@@ -22,9 +22,10 @@ export interface Compose<Box = HTMLTextAreaElement> {
 }
 
 /// The composer's state under `draftKey`. `deliver` sends, and answers null
-/// once the runner took it, else the word it was refused with; it is null
-/// while there is nobody to send to.
-export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver: ((text: string, pasted: readonly string[], files: readonly Attachment[]) => Promise<string | null>) | null): Compose<Box> {
+/// once the runner took it, else the word it was refused with, calling
+/// `unheard` first when it may have arrived anyway; it is null while there is
+/// nobody to send to.
+export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver: ((text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) => Promise<string | null>) | null): Compose<Box> {
   const { actions, store } = useGlacier()
   const box = useRef<Box>(null)
   const select = useMemo(() => draftOf(draftKey), [draftKey])
@@ -32,14 +33,17 @@ export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver:
   const held = () => select(store.read())
   const send = async (text: string, pasted: readonly string[], files: readonly Attachment[] = []): Promise<void> => {
     if (!deliver || held().sending || (!text.trim() && !files.length)) return
-    actions.draft(draftKey, { sending: true, notSent: false, notAttached: null, unsure: false, dropped: undefined })
+    // Only a send of the box's own words says anything of their mark and dropped names (ov-2209).
+    const own = held().text === text
+    actions.draft(draftKey, { sending: true, aside: !own, notSent: false, notAttached: null })
+    let lost = false
     // The words go as typed (ov-1739): nothing trimmed or rewrapped, and what was pasted said so.
-    const why = await deliver(text, pasted, files)
+    const why = await deliver(text, pasted, files, () => { lost = true })
     // The page may have moved on by now: what follows is the store's, not this box's.
     const { text: now, files: waiting } = held()
-    if (why !== null) return actions.draft(draftKey, { sending: false, notSent: true, why, ...(now ? {} : { text }) })
+    if (why !== null) return actions.draft(draftKey, { sending: false, notSent: true, why, ...(now ? {} : { text }), ...(own && lost ? { unsure: true } : {}) })
     // Words typed and files attached while it was going wait for the next message.
-    actions.draft(draftKey, { sending: false, files: waiting?.filter(file => !files.includes(file)), ...(now === text ? { text: '', pasted: [] } : {}) })
+    actions.draft(draftKey, { sending: false, files: waiting?.filter(file => !files.includes(file)), ...(now === text ? { text: '', pasted: [] } : {}), ...(own ? { unsure: false, dropped: undefined } : {}) })
   }
   const submit = (): void => {
     const now = held()

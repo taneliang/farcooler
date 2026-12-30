@@ -59,8 +59,10 @@ export interface Draft {
   /// The app's (ov-2209): the files that waited when it last closed, by name, until they are attached again or the
   /// message goes.
   readonly dropped?: readonly string[]
-  /// The app's: these words were on their way when it closed, so they may have arrived.
+  /// The app's: these words were on their way and nothing said whether they arrived.
   readonly unsure?: boolean
+  /// The message on its way isn't the box's own words (a first-run ask), so it says nothing of them.
+  readonly aside?: boolean
   /// Why the last file wasn't attached, as a word; null once that is past.
   readonly notAttached?: string | null
   /// The last Stop failed: the runner's word, and the turn it was to stop.
@@ -105,6 +107,8 @@ export interface UiState {
   /// runner takes it: an item leaving the list, a refusal or another screen
   /// loses none of it.
   readonly replies: Readonly<Record<string, string>>
+  /// The replies that may have arrived, by the same ids: one on its way now, or one nothing said the outcome of.
+  readonly replyMarks: Readonly<Record<string, ReplyMark>>
   /// The restarts and starts asked for (ov-1896), by terminal, workspace or ticket id:
   /// on its way, or why the runner refused it.
   readonly launches: Readonly<Record<string, Launch>>
@@ -117,6 +121,8 @@ export interface UiState {
   /// ("Viewer · Another client took over this terminal."). Its next message takes the terminal back (ov-2034).
   readonly viewing: Readonly<Record<string, string>>
 }
+
+export type ReplyMark = 'sending' | 'unsure'
 
 export interface Refusal {
   readonly action: string
@@ -146,7 +152,7 @@ export function initialState(): State {
   for (const kind of KINDS) server[kind] = { byId: new Map() }
   return {
     server: server as ServerState,
-    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, launches: {}, repairs: {}, opened: {}, viewing: {} },
+    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, replyMarks: {}, launches: {}, repairs: {}, opened: {}, viewing: {} },
     topics: {},
   }
 }

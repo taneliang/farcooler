@@ -3,10 +3,18 @@
 // "restart" is a new store over the same one.
 
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
+
+import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
+import { useCompose } from '@farcooler/glacier-core/select/compose'
 
 import { Drafts, MOST_REPLIES } from '../src/drafts/keep.ts'
 import { nativeGlacier } from '../src/glacier.ts'
+
+const require = createRequire(import.meta.url)
+const { createElement } = require('react')
+const { renderToStaticMarkup } = require('react-dom/server')
 
 const phone = () => {
   const it = { value: null, locked: false, writes: 0 }
@@ -196,6 +204,144 @@ test('a locked phone loses nothing: not what is kept, nor what is typed', () => 
   const again = start(new Drafts(disk.kept))
   assert.equal(again.box('w1').text, 'kept')
   assert.equal(again.box('w2').text, 'typed while unreadable')
+})
+
+/// A runner asking about `ticket`: the Needs you item as it is read, and one that leaves a reply's write unsettled.
+const need = (since, id = 'decision:t1') => ({ id, v: since, runner: '', since })
+const asks = (app, ...needs) => {
+  app.store.apply({ need: { put: needs } })
+  app.store.topic('needs', { status: 'live', cursor: null, more: null })
+}
+const decide = body => ({ how: 'decide', task: 't1', body })
+const replyOf = app => app.store.read().ui.replies['decision:t1']
+const markOf = app => app.store.read().ui.replyMarks['decision:t1']
+
+/// The app with a reply to `need(5)` written, then `write` behind Send.
+function replying(write) {
+  const disk = phone()
+  const app = start(new Drafts(disk.kept), 'r1', { write })
+  asks(app, need(5))
+  app.actions.reply('decision:t1', 'yes, ship it')
+  app.tick()
+  return { disk, app }
+}
+
+test('a reply on its way when the app ended comes back marked, on its own question', () => {
+  const { disk, app } = replying(() => new Promise(() => {}))
+  void app.actions.answer('decision:t1', decide('yes, ship it'))
+  const sent = []
+  const again = start(new Drafts(disk.kept), 'r1', { write: async write => { sent.push(write) } })
+  asks(again, need(5))
+  assert.equal(replyOf(again), 'yes, ship it')
+  assert.equal(markOf(again), 'unsure')
+  assert.deepEqual(sent, [])
+})
+
+for (const [what, needs] of [['another question has its place', [need(9)]], ['its question is gone', []]]) {
+  test(`a kept reply goes once ${what}`, () => {
+    const { disk, app } = replying(() => new Promise(() => {}))
+    void app.actions.answer('decision:t1', decide('yes, ship it'))
+    const again = start(new Drafts(disk.kept))
+    assert.equal(replyOf(again), 'yes, ship it', 'not before Needs you is read')
+    asks(again, ...needs)
+    assert.equal(replyOf(again), undefined)
+    assert.equal(markOf(again), undefined)
+    assert.deepEqual(start(new Drafts(disk.kept)).store.read().ui.replies, {})
+  })
+}
+
+test('the next question on a ticket starts with no reply', () => {
+  const { app, disk } = replying(async () => null)
+  asks(app, need(9))
+  assert.equal(replyOf(app), undefined)
+  assert.deepEqual(start(new Drafts(disk.kept)).store.read().ui.replies, {})
+})
+
+const failing = error => async () => { throw Object.assign(new Error(error.message), error) }
+
+test('a reply nothing said the outcome of stays marked; one the runner refused does not', async () => {
+  const lost = replying(failing({ message: 'closed' }))
+  assert.equal(await lost.app.actions.answer('decision:t1', decide('yes, ship it')), false)
+  assert.equal(markOf(lost.app), 'unsure')
+  const again = start(new Drafts(lost.disk.kept))
+  asks(again, need(5))
+  assert.equal(markOf(again), 'unsure')
+
+  const refused = replying(failing({ message: 'refused', code: 'resource-conflict' }))
+  await refused.app.actions.answer('decision:t1', decide('yes, ship it'))
+  assert.equal(markOf(refused.app), undefined)
+  assert.equal(replyOf(refused.app), 'yes, ship it')
+})
+
+/// What `useCompose` writes to the store around a send, over the real store and actions.
+for (const [what, error, unsure] of [['the runner refused', { message: 'refused', what: 'not_running' }, false], ['nothing answered', { message: 'closed' }, true]]) {
+  test(`say tells apart a send ${what}`, async () => {
+    const app = start(new Drafts(phone().kept), 'r1', { write: failing(error) })
+    let lost = false
+    await app.actions.say('term', 'hello', [], [], () => { lost = true })
+    assert.equal(lost, unsure)
+  })
+}
+
+test("another message going doesn't mark the box's words", () => {
+  const disk = phone()
+  const app = start(new Drafts(disk.kept))
+  type(app, 'w1', 'mine, unsent')
+  app.actions.draft('w1', { sending: true, aside: true })
+  assert.equal(start(new Drafts(disk.kept)).box('w1').unsure, undefined)
+})
+
+/// The composer's own `send` and `submit` under `key`, delivering through the runner's `say`.
+function composer(app, key) {
+  let compose
+  const Box = () => {
+    compose = useCompose(key, (text, pasted, files, unheard) => app.actions.say('term', text, pasted, files, unheard))
+    return null
+  }
+  renderToStaticMarkup(createElement(GlacierContext.Provider, { value: app }, createElement(Box)))
+  return compose
+}
+
+const closed = { message: 'closed' }, refusal = { message: 'refused', what: 'not_running' }
+
+for (const [what, error] of [['refuses it', refusal], ['never answers', closed]]) {
+  test(`a restored message sent again keeps its mark and names when the runner ${what}`, async () => {
+    const disk = phone()
+    const app = start(new Drafts(disk.kept))
+    app.actions.draft('w1', { text: 'look', files: [shot('shot.png')] })
+    app.actions.draft('w1', { sending: true })
+    const again = start(new Drafts(disk.kept), 'r1', { write: failing(error) })
+    composer(again, 'w1').submit()
+    await new Promise(done => setImmediate(done))
+    assert.equal(again.box('w1').notSent, true)
+    const third = start(new Drafts(disk.kept))
+    assert.equal(third.box('w1').unsure, true)
+    assert.deepEqual(third.box('w1').dropped, ['shot.png'])
+  })
+}
+
+test('words whose send nothing answered come back marked; refused words do not', async () => {
+  for (const [error, unsure] of [[closed, true], [refusal, undefined]]) {
+    const disk = phone()
+    const app = start(new Drafts(disk.kept), 'r1', { write: failing(error) })
+    type(app, 'w1', 'hello')
+    await composer(app, 'w1').send('hello', [])
+    assert.equal(start(new Drafts(disk.kept)).box('w1').unsure, unsure)
+  }
+})
+
+test('a first-run ask that goes leaves the mark and names of the words still in the box', async () => {
+  const disk = phone()
+  const app = start(new Drafts(disk.kept), 'r1', { write: async () => null })
+  app.actions.draft('w1', { text: 'restored', unsure: true, dropped: ['shot.png'] })
+  await composer(app, 'w1').send('what is next?', [])
+  assert.equal(app.box('w1').text, 'restored')
+  assert.equal(app.box('w1').unsure, true)
+  assert.deepEqual(app.box('w1').dropped, ['shot.png'])
+  // And the box's own words going take them.
+  await composer(app, 'w1').send('restored', [])
+  assert.equal(app.box('w1').unsure, false)
+  assert.equal(app.box('w1').dropped, undefined)
 })
 
 test('the oldest replies are what a full list loses', () => {

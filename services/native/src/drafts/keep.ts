@@ -5,9 +5,13 @@
 /// - **Words and names only.** Files waiting beside them are not kept: their
 ///   names are, so the box can say which to attach again.
 /// - **Never sent twice by the app.** Nothing is sent on a restore. A message,
-///   words or files, that was on its way when the app ended may have arrived, so
-///   it comes back marked `unsure`, with no Retry, and the box says so. That mark
-///   is written before the runner is asked (`sending` is written at once).
+///   words, files or reply, that was on its way when the app ended may have
+///   arrived, so it comes back marked `unsure`, with no Retry, and the box says
+///   so. That mark is written before the runner is asked.
+/// - **A reply is its question's.** An item's id is its ticket's, so the next
+///   question there has it too. A reply is kept with its question's `since`, and
+///   goes once another question has the id, or, restored, once Needs you is read
+///   and has none.
 /// - **A write reads first**, and changes only what changed here: a phone that
 ///   couldn't be read, being locked, keeps what it has.
 ///
@@ -31,7 +35,14 @@ interface Words {
   unsure?: true
 }
 
-interface Runner { drafts: Record<string, Words>; replies: Record<string, string> }
+interface Reply {
+  text: string
+  /// The `since` of the question it was written to.
+  since?: number
+  unsure?: true
+}
+
+interface Runner { drafts: Record<string, Words>; replies: Record<string, Reply> }
 
 interface All { account: string | null; runners: Record<string, Runner> }
 
@@ -51,7 +62,7 @@ function wordsOf(draft: Draft): Words | null {
     ...(draft.pasted.length ? { pasted: draft.pasted } : {}),
     ...(files.length ? { files } : {}),
     // Files can go with no words (compose.ts), so a name is as much a message as they are.
-    ...(draft.sending || draft.unsure ? { unsure: true as const } : {}),
+    ...((draft.sending && !draft.aside) || draft.unsure ? { unsure: true as const } : {}),
   }
 }
 
@@ -107,6 +118,9 @@ export class Drafts {
     const born = this.generation
     const drafts = new Set<string>(), replies = new Set<string>()
     let restored = false
+    /// The question each reply was written to, by its `since`; and those restored that no read has placed yet.
+    const about = new Map<string, number | undefined>()
+    const unplaced = new Set<string>()
     let cancel: (() => void) | null = null
     let held = store.read().ui
 
@@ -119,11 +133,43 @@ export class Drafts {
         const now = store.read().ui
         // What is in a box already was typed since, and stays.
         const words = Object.fromEntries(Object.entries(was.drafts ?? {}).filter(([id]) => !now.drafts[id]).map(([id, each]) => [id, draftFrom(each)]))
-        store.ui({ drafts: { ...words, ...now.drafts }, replies: { ...was.replies, ...now.replies } })
+        const back = Object.entries(was.replies ?? {}).filter(([id]) => now.replies[id] === undefined)
+        for (const [id, each] of back) {
+          about.set(id, each.since)
+          unplaced.add(id)
+        }
+        store.ui({
+          drafts: { ...words, ...now.drafts },
+          replies: { ...Object.fromEntries(back.map(([id, each]) => [id, each.text])), ...now.replies },
+          replyMarks: { ...Object.fromEntries(back.filter(([, each]) => each.unsure).map(([id]) => [id, 'unsure' as const])), ...now.replyMarks },
+        })
         held = store.read().ui
       } catch {
         // Locked: `flush` tries again.
       }
+    }
+
+    /// Drop each reply whose question is another now, or is gone.
+    const place = (): void => {
+      const { ui, server, topics } = store.read()
+      for (const id of about.keys()) if (ui.replies[id] === undefined) { about.delete(id); unplaced.delete(id) }
+      const gone: string[] = []
+      for (const id of Object.keys(ui.replies)) {
+        const need = server.need.byId.get(id)
+        if (!need) {
+          if (!about.has(id)) about.set(id, undefined)
+          if (unplaced.has(id) && topics.needs?.status === 'live') gone.push(id)
+          continue
+        }
+        unplaced.delete(id)
+        const since = about.get(id)
+        if (since === undefined) about.set(id, need.since)
+        else if (since !== need.since) gone.push(id)
+      }
+      if (!gone.length) return
+      for (const id of gone) { about.delete(id); unplaced.delete(id) }
+      const without = <T,>(all: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(all).filter(([id]) => !gone.includes(id)))
+      store.ui({ replies: without(ui.replies), replyMarks: without(ui.replyMarks) })
     }
 
     const write = (): void => {
@@ -142,7 +188,8 @@ export class Drafts {
         for (const id of replies) {
           // Deleted first, so the latest written is last, and the oldest is what a full list loses.
           delete mine.replies[id]
-          if (ui.replies[id]) mine.replies[id] = ui.replies[id]
+          const text = ui.replies[id], since = about.get(id)
+          if (text) mine.replies[id] = { text, ...(since === undefined ? {} : { since }), ...(ui.replyMarks[id] ? { unsure: true as const } : {}) }
         }
         for (const id of Object.keys(mine.replies).slice(0, -MOST_REPLIES)) delete mine.replies[id]
         all.runners[runner] = mine
@@ -155,22 +202,25 @@ export class Drafts {
     }
 
     const changed = (): void => {
+      place()
       const { ui } = store.read()
-      if (ui.drafts === held.drafts && ui.replies === held.replies) return
+      if (ui.drafts === held.drafts && ui.replies === held.replies && ui.replyMarks === held.replyMarks) return
       const was = held
       held = ui
       // A send starting or ending, and words taken away, can't wait.
       let now = false
       for (const id of Object.keys(ui.drafts)) {
         const a = was.drafts[id] ?? NO_DRAFT, b = ui.drafts[id]
-        if (a.text === b.text && a.pasted === b.pasted && a.sending === b.sending && a.unsure === b.unsure && a.files === b.files && a.dropped === b.dropped) continue
+        if (a.text === b.text && a.pasted === b.pasted && a.sending === b.sending && a.unsure === b.unsure && a.files === b.files && a.dropped === b.dropped && a.aside === b.aside) continue
         drafts.add(id)
         now ||= a.sending !== b.sending || (!b.text && !!a.text)
       }
       for (const id of new Set([...Object.keys(was.replies), ...Object.keys(ui.replies)])) {
-        if (was.replies[id] === ui.replies[id]) continue
+        const marked = was.replyMarks[id] !== ui.replyMarks[id]
+        if (was.replies[id] === ui.replies[id] && !marked) continue
         replies.add(id)
-        now ||= !ui.replies[id] && !!was.replies[id]
+        // As a send: the mark can't wait, nor can words taken away.
+        now ||= marked || (!ui.replies[id] && !!was.replies[id])
       }
       if (now) write()
       else if ((drafts.size || replies.size) && !cancel) cancel = after(write, WAIT)
@@ -178,6 +228,8 @@ export class Drafts {
 
     restore()
     const unsubscribe = store.subscribe(changed)
+    // Needs you may be read already.
+    changed()
     return {
       flush() { restore(); write() },
       stop() { write(); unsubscribe() },

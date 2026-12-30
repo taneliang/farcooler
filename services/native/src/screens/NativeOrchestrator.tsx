@@ -111,8 +111,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const why = useRef<string | null>(null)
   if (held) why.current = held
   const { log } = props
-  const compose = useCompose<ComponentRef<typeof TextInput>>(workspace, terminal && !seat ? async (text, pasted, files) => {
-    const why = await actions.say(terminal, text, pasted, files)
+  const compose = useCompose<ComponentRef<typeof TextInput>>(workspace, terminal && !seat ? async (text, pasted, files, unheard) => {
+    const why = await actions.say(terminal, text, pasted, files, unheard)
     log?.('runner: sent', { ok: why === null, why })
     return why
   } : null)

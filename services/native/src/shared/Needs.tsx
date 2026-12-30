@@ -46,6 +46,7 @@ import { keptAt } from '@farcooler/glacier-core/select/kept'
 import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, notTakenIn, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
+import { MAYBE_SENT } from '../drafts/words'
 import { Action, lastAlone, tip, useAnswerSize, type AnswerSize } from './Action'
 import { coded } from './coded'
 import { headOf, lineUnder, MARK, partOf, wordsAt } from './group'
@@ -541,6 +542,8 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
   // Kept in the store, so they outlast this row: undefined is no reply being written.
   const text = useSelector(useCallback(state => state.ui.replies[need.id], [need.id]))
   const writing = text !== undefined
+  // A reply the app never heard the end of (ov-2209). The web keeps none past a reload, and says nothing of it.
+  const unsure = useSelector(useCallback(state => state.ui.replyMarks[need.id] === 'unsure', [need.id]))
   const field = props.field
   useLayoutEffect(() => {
     const node = field.current
@@ -587,6 +590,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
       {paragraphs.map((paragraph, i) => <Text key={i} {...look(s.text, { c: 'g-need-text', role: 'paragraph' })}>{coded(paragraph, theme)}</Text>)}
       {writing && need.reply ? (
         <View {...look(s.reply, { c: 'g-need-reply' })}>
+          {!WEB && unsure && <Text {...look(s.noteText)} accessibilityRole="alert">{MAYBE_SENT}</Text>}
           <TextInput ref={field} multiline numberOfLines={2} value={text} placeholder={words.replyLabel} accessibilityLabel={words.replyLabel}
             onChangeText={(value: string) => actions.reply(need.id, value)}
             {...look(s.field)}

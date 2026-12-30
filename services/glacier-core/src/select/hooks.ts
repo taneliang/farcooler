@@ -36,14 +36,14 @@ export interface Glacier {
   actions: {
     answer(need: string, press: Sends): Promise<boolean>
     retry(ticket: string): Promise<boolean>
-    say(terminal: string, text: string, pasted?: readonly string[], files?: readonly Attachment[]): Promise<string | null>
+    say(terminal: string, text: string, pasted?: readonly string[], files?: readonly Attachment[], unheard?: () => void): Promise<string | null>
     /// Keep `ui.viewing` for `terminal` while this device's hold on its input moves; returns what stops it.
     watchWriter(terminal: string): () => void
     attach(workspace: string, files: readonly Attachable[]): Promise<void>
     detach(workspace: string, id: number): void
     open(row: string, on: boolean): void
     stop(terminal: string): Promise<string | null>
-    note(ticket: string, runner: string, text: string): Promise<string | null>
+    note(ticket: string, runner: string, text: string, unheard?: () => void): Promise<string | null>
     seen(workspace: string, ticket: string, through: number): void
     terminal(write: { action: 'rename'; terminal: string; name: string } | { action: 'close'; terminal: string }): Promise<string | null>
     restart(terminal: string): Promise<void>

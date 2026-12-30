@@ -512,8 +512,8 @@ function TicketComposer(props: { ticket: string; runner: string; page: Page; age
   const { actions } = useGlacier()
   const to = agent?.terminal
   const compose = useCompose<unknown>(`ticket:${ticket}`, useCallback(
-    async (text: string, pasted: readonly string[], files: readonly Attachment[]) =>
-      to ? actions.say(to, text, pasted, files) : files.length ? 'no_agent' : actions.note(ticket, runner, text),
+    async (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) =>
+      to ? actions.say(to, text, pasted, files, unheard) : files.length ? 'no_agent' : actions.note(ticket, runner, text, unheard),
     [actions, to, ticket, runner]))
   const { draft } = compose
   const refused = refusedOf(draft, draft.files?.length || draft.notAttached ? words.refused : {}, to ? words.notSent : words.notAdded)
