@@ -82,9 +82,10 @@ describe('runnerLink', () => {
     const transport = new PushTransport({ after: run => { retries.push(run); return () => {} } })
     transport.connect(runnerLink(runner, { ...project, agents, engineSteps: true }))
     const got: Message[] = []
-    transport.open({ kind: 'agents', workspace: 'w' }, null, message => got.push(message))
+    const open = () => transport.open({ kind: 'agents', workspace: 'w' }, null, message => got.push(message))
+    const close = open()
     const last = () => got.at(-1) as Message & { partial?: boolean }
-    return { calls, say, reads, asked, retries, got, last }
+    return { calls, say, reads, asked, retries, got, last, open, close }
   }
 
   it('the Agents list never waits for the engine\'s steps, and says it is partial until they are read (ov-2237)', async () => {
@@ -161,6 +162,65 @@ describe('runnerLink', () => {
     reads[3].answer({ digest: '7' })
     await settle()
     expect([last().partial, asked.at(-1)]).toEqual([undefined, [{ id: 'e1' }]])
+  })
+
+  it('a list opened again after a step started says it is partial until the steps are read again (ov-2237)', async () => {
+    const { say, reads, got, last, open, close } = stepsOf()
+    await settle()
+    reads[0].answer({ digest: '7', agents: [] })
+    await settle()
+    close()
+    // Nothing follows the news, so it costs no read.
+    say({ kind: 'plan_changed', workspace: 'w' })
+    await settle()
+    expect(reads).toHaveLength(1)
+    got.length = 0
+    open()
+    await settle()
+    expect([got.length, last().partial, reads.length]).toEqual([1, true, 2])
+    // News during that read doesn't hold the list partial past its answer, even an unchanged one.
+    say({ kind: 'plan_changed', workspace: 'w' })
+    reads[1].answer({ digest: '7' })
+    await settle()
+    expect([last().partial, reads.length]).toEqual([undefined, 3])
+  })
+
+  it('missed events leave the list partial until the steps are read again (ov-2237)', async () => {
+    for (const inFlight of [false, true]) {
+      const { say, reads, got, last, open } = stepsOf()
+      await settle()
+      reads[0].answer({ digest: '7', agents: [] })
+      await settle()
+      if (inFlight) say({ kind: 'plan_changed', workspace: 'w' })
+      say({ kind: 'events_missed' })
+      await settle()
+      // The sync layer opens a reset topic again.
+      expect(last().type).toBe('reset')
+      got.length = 0
+      open()
+      await settle()
+      expect(last().partial).toBe(true)
+      // A read begun before the gap says nothing of it.
+      if (inFlight) {
+        reads[1].answer({ digest: '7' })
+        await settle()
+        expect(last().partial).toBe(true)
+      }
+      expect(reads).toHaveLength(inFlight ? 3 : 2)
+      reads.at(-1)!.answer({ digest: '7' })
+      await settle()
+      expect(last().partial).toBeUndefined()
+    }
+  })
+
+  it('news that came while no list was open is not followed by read after read (ov-2237)', async () => {
+    const { say, reads, close } = stepsOf()
+    await settle()
+    close()
+    say({ kind: 'plan_changed', workspace: 'w' })
+    reads[0].answer({ digest: '7', agents: [] })
+    await settle()
+    expect(reads).toHaveLength(1)
   })
 
   it('an engine step in the Agents list is never an open ticket\'s agent (ov-2237)', async () => {

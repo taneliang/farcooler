@@ -281,26 +281,35 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   }
   /// Each workspace's engine steps (`plan.agents`), read apart from the Agents list, which never waits for them:
   /// `agents` is what was last read, `stale` that the Plan has news since, `failed` that the last read didn't answer.
-  interface Steps { agents?: unknown[]; digest?: string; stale: boolean; failed: boolean; reading: boolean }
+  /// `followed` is that an open list heard news during the read in flight, so another follows it. `gap` is that news
+  /// went unread while no list followed it (it was closed, or events were missed), until a read begun since answers:
+  /// until then, none held is not none at work.
+  interface Steps { agents?: unknown[]; digest?: string; gap?: object; followed: boolean; stale: boolean; failed: boolean; reading: boolean }
   const engine = new Map<string, Steps>()
   /// Read them if they may have moved, one read at a time, and say so when what the list shows of them did.
   const readSteps = (workspace: string): Steps => {
     let steps = engine.get(workspace)
-    if (!steps) engine.set(workspace, (steps = { stale: true, failed: false, reading: false }))
+    if (!steps) engine.set(workspace, (steps = { followed: false, stale: true, failed: false, reading: false }))
     const held = steps
     if (!held.stale || held.reading || !runner.workflow_call) return held
     held.stale = false
+    held.followed = false
     held.reading = true
+    const gap = held.gap
     const moved = () => heard?.(JSON.stringify({ kind: 'engine_steps', workspace }))
     void runner.workflow_call('plan.agents', JSON.stringify({ workspace, held: held.digest })).then(reply => {
       const { digest, agents } = JSON.parse(reply) as { digest?: string; agents?: unknown[] }
       held.reading = false
-      const news = !!agents || held.failed
+      const failed = held.failed
+      const filled = !!gap && held.gap === gap
+      if (filled) held.gap = undefined
       held.failed = false
       held.digest = digest
       if (agents) held.agents = agents
-      // News that came during this read, which may not have seen it.
-      readSteps(workspace)
+      // An unchanged answer is news too where the list was partial for want of it.
+      const news = !!agents || failed || (filled && !held.agents?.length)
+      // News that came during this read, which may not have seen it, for a list still following.
+      if (held.followed || held.gap) readSteps(workspace)
       if (news) moved()
     }, () => {
       held.reading = false
@@ -334,7 +343,12 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         if (json.includes('"events_missed"')) landings.forget()
         if (project.engineSteps && (json.includes('"plan_changed"') || json.includes('"events_missed"'))) {
           const { workspace } = JSON.parse(json) as { workspace?: string }
-          for (const [id, steps] of engine) if (!workspace || workspace === id) steps.stale = true
+          const missed = json.includes('"events_missed"')
+          for (const [id, steps] of engine) {
+            if (workspace && workspace !== id) continue
+            steps.stale = true
+            if (missed) steps.gap = {}
+          }
         }
         listener(json)
       }))
@@ -351,7 +365,11 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     moves: (topic, event) => {
       if (!project.engineSteps || topic.kind !== 'agents') return false
       if (event.workspace && event.workspace !== topic.workspace) return false
-      if ((event.kind as string) === 'plan_changed') readSteps(topic.workspace)
+      if ((event.kind as string) === 'plan_changed') {
+        const held = engine.get(topic.workspace)
+        if (held?.reading) held.followed = true
+        else readSteps(topic.workspace)
+      }
       return (event.kind as string) === 'engine_steps'
     },
     async read(topic: Topic): Promise<TopicRead> {
@@ -367,11 +385,17 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         const [terminals, needs] = await fleet()
         const control = runner.may_operate?.() ?? true
         const whose = topic.kind === 'agents' ? { workspace: topic.workspace } : { ticket: topic.ticket }
-        const steps = project.engineSteps && topic.kind === 'agents' ? readSteps(topic.workspace) : null
+        let steps: Steps | null = null
+        if (project.engineSteps && topic.kind === 'agents') {
+          // News no read has taken up: the list was closed when it came.
+          const held = engine.get(topic.workspace)
+          if (held?.stale && !held.reading && !held.failed) held.gap = {}
+          steps = readSteps(topic.workspace)
+        }
         const request = JSON.stringify({ ...whose, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs), ...(steps?.agents?.length && { engine: steps.agents }) })
         const read = JSON.parse(project.agents(request)) as TopicRead
-        // Steps never read, or not since a read of them failed.
-        return steps && (!steps.agents || steps.failed) ? { ...read, partial: true } : read
+        // Steps never read, not since a read of them failed, or none held from before news nothing followed.
+        return steps && (!steps.agents || steps.failed || (steps.gap && !steps.agents.length)) ? { ...read, partial: true } : read
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)
       if (topic.kind === 'ticket') return ticket(topic)
