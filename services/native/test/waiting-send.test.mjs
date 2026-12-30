@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import * as outgoing from '@farcooler/glacier-core/select/outgoing'
 import { PushTransport } from '@farcooler/glacier-core/protocol/push'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
@@ -188,10 +189,11 @@ test('a message to a ticket\'s agent sent while the link is down says it waits',
   const actions = new Actions(store, transport)
   const hooks = { useGlacier: () => ({ actions, store }), useSelector: select => select(store.read()) }
   const react = { createContext: () => ({}), memo: of => of, useCallback: of => of, useMemo: run => run(), useRef: current => ({ current }) }
-  const { useCompose } = load('../glacier-core/src/select/compose.ts', { react, './hooks': hooks, './pasted': { Pasted }, './thread': { draftOf } })
+  const { usePosting } = load('../glacier-core/src/select/compose.ts', { react, './hooks': hooks, './pasted': { Pasted }, './thread': { draftOf } })
   const { TicketComposer } = load('src/shared/Ticket.tsx', {
     react, 'react-native': { StyleSheet: { create: of => of }, View: 'View' }, './web': { WEB: false },
-    '@farcooler/glacier-core/select/hooks': hooks, '@farcooler/glacier-core/select/compose': { useCompose },
+    '@farcooler/glacier-core/select/hooks': hooks, '@farcooler/glacier-core/select/compose': { usePosting },
+    '@farcooler/glacier-core/select/outgoing': outgoing,
     '@farcooler/glacier-core/select/thread': { refusedOf: () => null }, '@farcooler/glacier-core/select/ticket': { fill: of => of },
     './look': { look: () => ({}) },
   })
@@ -203,10 +205,43 @@ test('a message to a ticket\'s agent sent while the link is down says it waits',
   drawn.find(each => each?.type === 'Composer').props.compose.submit()
   await settle()
   const draft = () => store.read().ui.drafts['ticket:x']
-  assert.deepEqual([draft().sending, draft().waiting, typed], [true, true, []])
+  const bubbles = () => draft().out.map(({ text, state, waiting }) => [text, state, !!waiting])
+  assert.deepEqual([draft().text, bubbles(), typed], ['', [['Test', 'sending', true]], []])
   transport.connect(link())
   await settle()
-  assert.deepEqual([draft().sending, draft().waiting, draft().text, typed], [false, false, '', ['Test']])
+  assert.deepEqual([bubbles(), typed], [[['Test', 'sent', false]], ['Test']])
+})
+
+test('messages sent from the app while the link is down say they wait, and go once each, in order', async () => {
+  const { typed, link } = runner()
+  const transport = new PushTransport({ after: () => () => {} })
+  const store = new Store(initialState())
+  const actions = new Actions(store, transport)
+  const first = link()
+  transport.connect(first)
+  lose(first, transport)
+  const deliver = (message, unheard, waiting) => actions.say('t', message.text, [], [], unheard, waiting)
+  for (const text of ['one', 'two']) actions.post('w', { text }, outgoing.toThread('t'), deliver)
+  await settle()
+  const out = () => store.read().ui.drafts.w.out.map(({ text, state }) => [text, state])
+  assert.deepEqual([out(), outgoing.waitsIn('w')(store.read()), typed], [[['one', 'sending'], ['two', 'sending']], true, []])
+  transport.connect(link())
+  await settle()
+  assert.deepEqual([out(), outgoing.waitsIn('w')(store.read()), typed], [[['one', 'sent'], ['two', 'sent']], false, ['one', 'two']])
+})
+
+test('a write nothing carried waits, however often, and is not said to have arrived', async () => {
+  const { typed, link } = runner(false)
+  const { transport, send, said, later } = app()
+  const held = link()
+  let old = 8
+  const write = held.write
+  held.write = async what => { if (old-- > 0) throw Object.assign(new Error('closed'), { unsent: true }); return write(what) }
+  transport.connect(held)
+  let came
+  void send().then(word => { came = word })
+  for (let i = 0; i < 20 && came === undefined; i++) { await settle(); later() }
+  assert.deepEqual([came, typed, said.unsure], [null, ['Test'], false])
 })
 
 test('a message waits for the runner it was written for, and goes to no other', async () => {
