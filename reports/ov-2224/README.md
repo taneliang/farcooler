@@ -16,6 +16,11 @@ picture-only build with a made-up phone and runner, which isn't committed.
 | Runner, sample data | ![](runner.png) | ![](duo-runner.png) |
 | Runner, connected | ![](connected.png) | |
 
+**The pictures were taken before this work was rebased over ov-2228 and ov-2223**, which changed iPhone Duo's two
+columns, the rows and the Activity's margin. The Duo column pictures in particular show the older layout. In two columns
+a ticket's title is now small on iOS, as every other title there is (ov-2228); it is large only where the page has the
+window.
+
 Account signed out is as it was in the export: it can't sign in there, and shows its "Something went wrong" page before
 and after ([account.png](account.png)). On a phone it is now one "Sign In" row with a line under it.
 
