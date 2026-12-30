@@ -854,6 +854,7 @@ NATIVE_TEST = ("npm ci --no-audit --no-fund\n"
 # the tests open by path. All of each source folder, not the files read today: a new one is what breaks it.
 NATIVE_TEST_READS = (
     "services/native/", "services/glacier-core/", "services/web/src/", "services/web/scripts/native-theme.mjs",
+    "services/web/test/browser/budget.json", "services/web/wrangler.toml",
     "services/common/", "crates/client/src/testdata/recovery-view.json", "crates/daemon/src/attest.rs",
     "proto/android-apps.json", "test/fixtures/crash-report/", "test/fixtures/notice-seal.json",
     "test/fixtures/removal-statement.json", ".github/workflows/native.yml", ".github/workflows/testflight.yml",

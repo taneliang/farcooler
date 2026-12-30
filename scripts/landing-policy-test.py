@@ -229,9 +229,35 @@ class LandingTests(unittest.TestCase):
             self.assertEqual(len(steps([path])), 1, path)
         for path in policy.NATIVE_TEST_READS:
             self.assertTrue((ROOT / path).exists(), path)
+            self.assertIn("wire", self.script_reach([path]), path)  # the job that holds the step
         for path in ("services/native/README.md", "services/web/package.json", "crates/daemon/src/git.rs",
                      "test/fixtures/passkey-proof.json", "reports/ov-2092/README.md"):
             self.assertEqual(steps([path]), [], path)
+
+    def test_the_app_step_is_selected_by_every_path_its_tests_name(self):
+        """ov-2211: budget.json and wrangler.toml were read by tests and missing from the list, which a loop over
+        the list cannot see. So take the `../` paths from the tests that run, and their helpers, and ask for each."""
+        app = ROOT / "services/native"
+        left_out = {f"{name}.test.mjs" for name in policy.NATIVE_ONLY_TESTS}
+        named = {}
+        for source in (app / "test").rglob("*.mjs"):
+            if source.name in left_out:
+                continue
+            text = source.read_text()
+            for said in re.findall(r"""['"`]((?:\.\./)+[\w.@/-]+)['"`]""", text):
+                for base in (app, source.parent):  # tests join them to the app, imports to their own folder
+                    path = Path(os.path.normpath(base / said))
+                    if path.is_relative_to(ROOT) and not path.is_relative_to(app) and path.exists():
+                        name = path.relative_to(ROOT).as_posix()
+                        if name == ".github/workflows":  # the files are named apart from the folder
+                            names = [f"{name}/{file}" for file in re.findall(r"""['"]([\w-]+\.yml)['"]""", text)]
+                        else:
+                            names = [name + "/" if path.is_dir() else name]
+                        named.update(dict.fromkeys(names, source.name))
+        # It finds them in both forms; a pattern that matched nothing would pass.
+        self.assertLessEqual({"services/web/test/browser/budget.json", "services/web/wrangler.toml",
+                              "test/fixtures/notice-seal.json", ".github/workflows/testflight.yml"}, named.keys())
+        self.assertEqual({path: source for path, source in named.items() if not policy.native_tests_read(path)}, {})
 
     def test_the_app_step_runs_every_test_but_the_named_ones(self):
         """ov-2211: the shell loop in NATIVE_TEST, run for real, with `node` and npm's tools only saying their words."""

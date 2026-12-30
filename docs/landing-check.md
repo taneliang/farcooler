@@ -52,7 +52,8 @@ them again.
 A change to the app (`services/native`, its Markdown aside), the shared core (`services/glacier-core`), the web client it
 imports (`services/web/src`) or a file its tests open, `native.yml` and `testflight.yml` among them, runs in
 `services/native`: `npm ci`, the type check, the token check, and every `test/*.test.mjs` but six. `NATIVE_TEST_READS` in
-`scripts/landing_policy.py` has the paths. It takes two to three minutes beside the builds, so it is not run before a
+`scripts/landing_policy.py` has the paths. `landing-policy-test.py` fails on a `../` path named in a
+test that the list leaves out. It takes two to three minutes beside the builds, so it is not run before a
 review. These run only in Native, after landing (`NATIVE_ONLY_TESTS`):
 
 - `lock-walk`, `pane-walk`, `parts-walk`: walks on stand-in phones, 100 s to 300 s each.
