@@ -645,6 +645,24 @@ await test('check-ins in a row are one quiet line, which a press or Enter opens 
   assert.match(await line.innerText(), /^Check-in, \d/)
 }))
 
+await test('history that ends in a check-in joins the first line without moving the view or closing it (ov-2229)', () => withPage({ query: '?state=rich', height: 420 }, async page => {
+  const list = page.locator(`${pane} .v-list`)
+  await page.evaluate(() => window.__pane.before(-100, { text: 'Newer look.', quiet: true }))
+  await settled(page)
+  await list.evaluate(n => { n.scrollTop = 0 })
+  for (let i = 0; i < 4; i++) await settled(page)
+  const line = page.locator(`${pane} .g-call-line`).filter({ hasText: /heck-in/ }).last()
+  await line.click()
+  for (let i = 0; i < 4; i++) await settled(page)
+  const was = (await line.boundingBox()).y
+  await page.evaluate(() => window.__pane.before(-200, ...Array.from({ length: 40 }, (_, i) => ({ text: `Old answer ${i}.` })), { text: 'Older look.', quiet: true }))
+  for (let i = 0; i < 4; i++) await settled(page)
+  assert.match(await line.innerText(), /^2 check-ins/)
+  assert.equal(await line.getAttribute('aria-expanded'), 'true')
+  const is = (await line.boundingBox()).y
+  assert.ok(Math.abs(is - was) < 2, `the line stays at ${was}, and is at ${is}`)
+}))
+
 await test('a call opened at the bottom of the thread keeps its line in view (ov-1895)', () => withPage({ query: '?state=rich', height: 420 }, async page => {
   const list = page.locator(`${pane} .v-list`)
   await page.evaluate(() => window.__pane.call(Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n')))

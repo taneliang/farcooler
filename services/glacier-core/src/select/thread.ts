@@ -11,7 +11,8 @@
 ///   and one the runner places in no workspace is in no thread.
 ///
 /// Turns nobody typed (a check-in, a background task's end) are one line however
-/// many are in a row (ov-2229): the first one's key, with all of them in `quiet`.
+/// many are in a row (ov-2229), with all of them in `quiet`. Its key is the first one's when it is first drawn, and stays
+/// that as the run grows at either end, so history paged in above it moves nothing and leaves it open or active.
 ///
 /// A list selector returns keys, never entities; each line selects its own.
 /// The rows' part is O(rows) and is worked out again only when the rows or
@@ -55,22 +56,27 @@ export const sameRuns = (a: QuietRuns, b: QuietRuns): boolean => {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameItems(a[key], b[key]))
 }
 
-/// `lines` with each run of quiet rows as its first one's line, and the runs. `was`, the runs before, gives the ones
-/// that still stand, so a line draws again only when its own run grows.
+/// `lines` with each run of quiet rows as one line, and the runs. `was`, the runs before, gives a run the key it had
+/// (a new one takes its first row's), and the ones that still stand, so a line draws again only when its own run grows.
 export function foldQuiet(rows: Collection<Entity<'row'>>, lines: readonly ThreadLine[], was: QuietRuns = {}): { lines: ThreadLine[]; quiet: QuietRuns } {
   const out: ThreadLine[] = []
-  const runs: Record<ThreadLine, string[]> = {}
-  let run: string[] | null = null
-  for (const line of lines) {
-    if (!rows.byId.get(line)?.quiet) run = null
-    else if (run) {
-      run.push(line)
-      continue
-    } else run = runs[line] = [line]
-    out.push(line)
+  const quiet: Record<ThreadLine, readonly string[]> = {}
+  let run: string[] = []
+  const end = (): void => {
+    if (!run.length) return
+    const key = run.find(id => Object.hasOwn(was, id)) ?? run[0]
+    quiet[key] = Object.hasOwn(was, key) && sameItems(was[key], run) ? was[key] : run
+    out.push(key)
+    run = []
   }
-  const quiet: Record<ThreadLine, readonly string[]> = runs
-  for (const key in runs) if (Object.hasOwn(was, key) && sameItems(was[key], runs[key])) quiet[key] = was[key]
+  for (const line of lines) {
+    if (rows.byId.get(line)?.quiet) run.push(line)
+    else {
+      end()
+      out.push(line)
+    }
+  }
+  end()
   return { lines: out, quiet: sameRuns(was, quiet) ? was : quiet }
 }
 

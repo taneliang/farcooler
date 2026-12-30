@@ -352,6 +352,12 @@ window.__pane = {
       { id: `new${ord}`, v: 1, thread: SEAT, ord: ord++, kind: 'notice' as const, turn: true, quiet: { one: 'Check-in', many: 'check-ins' }, text, at: now }
     )) } })
   },
+  /// Older history paged in above the first row, oldest first: a check-in where `quiet`, else an answer.
+  before(from: number, ...put: { text: string; quiet?: boolean }[]) {
+    runner.push({ kind: 'thread', terminal: SEAT }, { row: { put: put.map(({ text, quiet }, i) => (
+      { id: `old${from + i}`, v: 1, thread: SEAT, ord: from + i, text, at: 1000 + from + i, ...(quiet ? { kind: 'notice' as const, turn: true, quiet: { one: 'Check-in', many: 'check-ins' } } : { kind: 'prose' as const }) }
+    )) } })
+  },
   /// The started agent moves on: its glyph fills and its words change, in place.
   step(progress: number, line: string) {
     steps++

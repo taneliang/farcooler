@@ -133,6 +133,17 @@ describe('turns nobody typed (ov-2229)', () => {
     expect(three.quiet).toEqual(one.quiet)
   })
 
+  it('keep their line\'s key as older ones page in above it, so the view and what is open stay', () => {
+    const select = threadView('seat')
+    const state = seen(quiet('b', 2, 3), row('p', 3, 'prose', 4), quiet('c', 4, 5))
+    expect(select(state).lines).toEqual(['b', 'p', 'c'])
+    const paged = withChanges(state, { row: { put: [row('o', 0, 'prose', 1), quiet('a', 1, 2)] } })
+    expect(select(paged).lines).toEqual(['o', 'b', 'p', 'c'])
+    expect(select(paged).quiet).toEqual({ b: ['a', 'b'], c: ['c'] })
+    // One more arrives at the end, and the line is still the same one.
+    expect(select(withChanges(paged, { row: { put: [quiet('d', 5, 6)] } })).lines).toEqual(['o', 'b', 'p', 'c'])
+  })
+
   it('say what they are and when, by the newest', () => {
     const at = (h: number, m: number): number => new Date(2026, 11, 29, h, m).getTime()
     const time = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })

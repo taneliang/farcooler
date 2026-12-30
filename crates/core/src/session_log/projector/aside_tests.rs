@@ -66,6 +66,48 @@ fn a_check_in_on_its_way_is_not_shown_as_typed() {
     assert!(p.rows().iter().any(|r| matches!(&r.kind, RowKind::Queued(q) if q.text == "And the other one?")));
 }
 
+/// A message a running turn takes becomes no turn of its own, so its `Queued` row is all that shows it: one a person
+/// typed in a check-in's exact words is there, and only the transcript's word that nobody typed it takes it away. The
+/// lines have the real transcript's fields and order.
+#[test]
+fn a_persons_message_in_a_check_ins_words_taken_mid_turn_still_shows() {
+    let sent = |reason: &str, attachment: Option<serde_json::Value>| {
+        let mut p = fold(THREAD);
+        let mut lines = vec![
+            json!({ "type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-29T22:45:00.000Z", "content": CHECK }),
+            json!({ "type": "queue-operation", "operation": "remove", "timestamp": "2026-12-29T22:45:05.000Z", "content": CHECK, "reason": reason, "commandUuid": "quiet-c", "deliveryId": "quiet-d" }),
+        ];
+        if let Some(mut attachment) = attachment {
+            attachment["type"] = "queued_command".into();
+            attachment["commandMode"] = "prompt".into();
+            attachment["source_uuid"] = "quiet-c".into();
+            lines.push(json!({ "type": "attachment", "uuid": "u-taken", "timestamp": "2026-12-29T22:45:05.010Z", "attachment": attachment }));
+        }
+        for line in lines {
+            p.fold_line(line.to_string().as_bytes());
+        }
+        let shown = p.rows().iter().filter(|r| !r.retracted);
+        shown.filter_map(|r| match &r.kind { RowKind::Queued(q) => Some((q.text.clone(), q.state)), _ => None }).collect::<Vec<_>>()
+    };
+    let theirs = [(CHECK.to_string(), QueuedState::Sent)];
+    // Its prompt is a list of blocks when they sent a picture, and often when they didn't.
+    let blocks = json!([{ "type": "text", "text": CHECK }]);
+    for prompt in [json!(CHECK), blocks] {
+        assert_eq!(sent("absorbed_mid_turn", Some(json!({ "prompt": prompt, "origin": { "kind": "human" }, "humanTurn": true }))), theirs);
+    }
+    // With no word of who sent it, it may be theirs.
+    assert_eq!(sent("absorbed_mid_turn", Some(json!({ "prompt": CHECK }))), theirs);
+    assert_eq!(sent("delivered_to_agent", None), theirs);
+    // The schedule's own, by any of the ways the transcript says so.
+    for says in [json!({ "isMeta": true }), json!({ "humanTurn": false }), json!({ "origin": { "kind": "scheduled" } })] {
+        let mut attachment = says.clone();
+        attachment["prompt"] = CHECK.into();
+        assert_eq!(sent("absorbed_mid_turn", Some(attachment)), [], "{says}");
+    }
+    // Taken back to the input box: never sent.
+    assert_eq!(sent("", None), []);
+}
+
 /// An older daemon's rows don't say; the client works out the same answer.
 #[test]
 fn an_older_daemons_rows_are_named_the_same() {

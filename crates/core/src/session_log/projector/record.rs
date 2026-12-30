@@ -323,6 +323,9 @@ pub(super) struct Record<'a> {
     /// `delivered_to_agent`.
     #[serde(borrow)]
     pub reason: Str<'a>,
+    /// The message a `queue-operation remove` took: its attachment's `source_uuid`.
+    #[serde(rename = "commandUuid", borrow)]
+    pub command_uuid: Str<'a>,
 }
 
 /// The one attachment the fold reads: `queued_command`, a queued message
@@ -334,6 +337,32 @@ pub(super) struct Attachment<'a> {
     pub kind: Str<'a>,
     #[serde(borrow)]
     pub prompt: Str<'a>,
+    #[serde(borrow)]
+    pub source_uuid: Str<'a>,
+    /// A person sent it: claude writes `true` on theirs.
+    #[serde(rename = "humanTurn")]
+    pub human_turn: Bool,
+    #[serde(rename = "isMeta")]
+    pub is_meta: Bool,
+    #[serde(borrow)]
+    pub origin: Obj<Origin<'a>>,
+}
+
+impl Attachment<'_> {
+    /// The transcript says no person wrote it. One it says nothing about may be a person's.
+    pub fn nobody_typed(&self) -> bool {
+        let origin = self.origin.0.as_ref().and_then(|o| o.kind.get());
+        let person = self.human_turn.yes() || origin == Some("human");
+        !person && (self.human_turn.0 == Some(false) || self.is_meta.yes() || origin.is_some())
+    }
+}
+
+/// Who a message came from: `human`, `task-notification`, `peer`.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub(super) struct Origin<'a> {
+    #[serde(borrow)]
+    pub kind: Str<'a>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]

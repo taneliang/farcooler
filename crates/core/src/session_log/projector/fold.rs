@@ -55,7 +55,8 @@ struct QueueEntry {
     content: String,
     /// Its first words, for matching the prompt a dequeue delivered.
     key: String,
-    /// Its `Queued` row, when it is a person's message.
+    /// Its `Queued` row, when it is a person's message. One in a check-in's
+    /// words has none until a running turn takes it.
     row: Option<usize>,
 }
 
@@ -88,6 +89,10 @@ pub struct Projection {
     /// and tells the hook of it, with nothing to say no person typed it: the
     /// same words again are the schedule's until the transcript says (ov-2229).
     pub(super) scheduled: HashSet<String>,
+    /// Rows made for messages in a check-in's words that a running turn took,
+    /// each with its `commandUuid` and text, until its attachment says who
+    /// sent it.
+    unsure: Vec<(Option<String>, String, usize)>,
     changed: Vec<usize>,
     /// The turn the TRANSCRIPT is in. Hooks arrive ahead of the transcript, so
     /// a hook's turn is found by its own `prompt_id` rather than by this, or
@@ -817,6 +822,17 @@ impl Projection {
         if let Some(body) = prompt.strip_prefix("<task-notification>") {
             self.task_notification(body, at);
         }
+        let source = attachment.source_uuid.get();
+        let found = self.unsure.iter().position(|(uuid, text, _)| match (uuid.as_deref(), source) {
+            (Some(uuid), Some(source)) => uuid == source,
+            _ => Some(text.as_str()) == attachment.prompt.get(),
+        });
+        if let Some(n) = found {
+            let (_, _, row) = self.unsure.remove(n);
+            if attachment.nobody_typed() {
+                self.retract(row);
+            }
+        }
     }
 
     fn assistant(&mut self, record: &Record<'_>, at: Option<i64>) {
@@ -1280,6 +1296,14 @@ impl Projection {
                 let sent = matches!(record.reason.get(), Some("absorbed_mid_turn" | "delivered_to_agent"));
                 if let Some(i) = entry.row {
                     self.set_queued(i, if sent { QueuedState::Sent } else { QueuedState::Withdrawn });
+                } else if sent && !machine_queued(content) {
+                    // Held back for having a check-in's words, but no turn will
+                    // follow to show it: a person's until its attachment says
+                    // otherwise, or what they typed is lost (ov-2229).
+                    let id = format!("queued:{}", self.next_seq());
+                    let queued = Queued { text: squeeze(content, LINE_CHARS), state: QueuedState::Sent, at_ms: at };
+                    let row = self.push(id, self.turn, false, RowKind::Queued(queued));
+                    self.unsure.push((record.command_uuid.get().map(str::to_string), content.to_string(), row));
                 }
             }
             // Everything waiting goes back to the input box.
