@@ -62,7 +62,7 @@ export function Shell({ frame, place, words, colors, linking, pages, pageLayout,
   const [head, setHead] = useState<{ of: string; end: number } | null>(null)
   const onHead = useCallback((end: number) => setHead(was => was?.of === size && was.end === end ? was : { of: size, end }), [size])
   const under = head?.of === size ? head.end : Platform.OS === 'ios' ? inside.y + HEAD : headHeight || insets.top + HEAD
-  const here = useMemo(() => columns && { columns, left: inside.x, orchestrator: words.orchestrator, onHead }, [columns, inside, words.orchestrator, onHead])
+  const here = useMemo(() => columns && { columns, left: inside.x, orchestrator: words.orchestrator, size, onHead }, [columns, inside, words.orchestrator, size, onHead])
   const second = columns && (columns.stack ? { left: edges.page.left + inside.x, top: under, width: inside.width, height: columns.stack.top - under }
     : { left: edges.page.left + inside.x + columns.list + columns.gap, top: under, width: inside.width - columns.list - columns.gap, height: inside.y + inside.height - under })
   // Android's own bar can't lose the orchestrator's tab while that is docked, on an open foldable with its tabs at the foot either.
@@ -74,7 +74,7 @@ export function Shell({ frame, place, words, colors, linking, pages, pageLayout,
       nav={SYSTEM_BAR && !ours ? null : navOf({ loaded: { words }, frame, place }, onLeave)}
       page={
         <NavigationContainer ref={place.nav} linking={linking} theme={colors} onReady={() => { place.onReady(); onReady?.() }} onStateChange={place.moved}>
-          <ColumnsHere.Provider value={here}><AppTabs words={words} docked={docked} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} onRoom={onRoom} onFree={onFree} onPress={onLeave} /></ColumnsHere.Provider>
+          <ColumnsHere.Provider value={here}><AppTabs words={words} docked={docked} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} size={size} onRoom={onRoom} onFree={onFree} onPress={onLeave} /></ColumnsHere.Provider>
         </NavigationContainer>
       }
       pane={

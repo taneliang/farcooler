@@ -14,6 +14,10 @@ and 2 don't show in the "before" pictures as they did in the owner's.
 | Nothing is cut through a line above the message box | The conversation fades over its last 20 points at each end, and rests clear of the fade. A ticket's Activity does too |
 | With nothing waiting, one line, the agents at work and the latest landings | New: `src/screens/Meanwhile.tsx`. Up to five landings, each opened beside the list. Folded and on phones it is the plain empty state |
 
+Found while retaking the pictures on the newer main, and fixed here: a window that changed
+size and changed back before it was laid out left the conversation the whole window's height,
+with its message box under the tabs. Main had it too. `duo-shots.mjs` now fails for it.
+
 ## On its side, as in the screenshot (951 x 669)
 
 Needs you, nothing waiting:

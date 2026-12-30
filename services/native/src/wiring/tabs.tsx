@@ -44,7 +44,7 @@ const IOS = Platform.OS === 'ios'
 /// An iPhone's bar stays a bar on Duo's open display too: the orchestrator needs the sidebar's width.
 const MODE = IOS && (Platform as { isPad?: boolean }).isPad ? 'tabSidebar' : 'tabBar'
 
-export function AppTabs({ words, docked, ours, pages, pageLayout, columns, onRoom, onFree, onPress }: {
+export function AppTabs({ words, docked, ours, pages, pageLayout, columns, size, onRoom, onFree, onPress }: {
   words: TabWords
   docked: boolean
   /// The navigation is ours (nav.tsx): Android's bar is hidden.
@@ -56,6 +56,9 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, columns, onRoo
   /// Each tab has two columns, and says what room there is for them.
   columns: boolean
   onFree(room: LayoutRectangle): void
+  /// The window's. Each is measured anew: one that changes and changes back before a layout says nothing, and the pane
+  /// would keep the whole window's height, with its message box under the tabs (ov-2228).
+  size: string
   /// A press on the system's bar.
   onPress(): void
 }): ReactNode {
@@ -70,7 +73,7 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, columns, onRoo
   ) : <>
     <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name, columns), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
     {/* Last, so that iOS still finds the page's own list first, for the title and the bar that shrink over it. */}
-    {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><Free onFree={onFree} /></View>}
+    {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><Free key={size} onFree={onFree} /></View>}
   </>
   return (
     // The app opens on Needs you (ov-2117), and Android's Back ends there.

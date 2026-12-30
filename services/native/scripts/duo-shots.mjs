@@ -153,6 +153,8 @@ const margins = async (page, name) => {
   const start = fold?.active ? fold.x + fold.width : list.x + list.width
   const edge = look === 'android' && Math.min(width, SIZES[name].height) >= 600 ? 24 : 16
   const row = await page.getByTestId('pane-attach').first().boundingBox(), send = await page.getByTestId('pane-field').boundingBox()
+  // A window that changed and changed back once left the pane its whole height.
+  assert.ok(await page.getByTestId('pane-field').evaluate(node => { const r = node.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (node.contains(hit) || hit.contains(node) && hit.getBoundingClientRect().height < 100) }), 'the message box is on show')
   const last = look === 'android' ? await page.getByTestId('pane-send').boundingBox() : send
   const first = look === 'android' ? send : row
   assert.ok(Math.abs(first.x - start - edge) <= 1 && Math.abs(end - last.x - last.width - edge) <= 1, `the conversation's margins: ${first.x - start} and ${end - last.x - last.width}, not ${edge}`)

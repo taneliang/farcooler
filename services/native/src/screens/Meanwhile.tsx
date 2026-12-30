@@ -41,6 +41,8 @@ export interface MeanwhileProps {
 export function Meanwhile({ workspace, words, onTicket, onLanding }: MeanwhileProps): ReactNode {
   const t = useTheme()
   useTopic(useMemo(() => ({ kind: 'agents', workspace }) as const, [workspace]))
+  // Its agents' tickets' titles, as Home reads them.
+  useTopic(useMemo(() => ({ kind: 'board', workspace }) as const, [workspace]))
   useTopic(useMemo(() => ({ kind: 'landings', workspace }) as const, [workspace]))
   // A cursor comes with the first read, and stays through a loss.
   const read = useSelector(state => typeof state.topics[`agents:${workspace}`]?.cursor === 'string')

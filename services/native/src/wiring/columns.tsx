@@ -24,7 +24,7 @@ import type { Screens } from './stack'
 import { openedAt } from './tab-names'
 
 /// Where the two columns are in a tab's page, whose own room starts at `left`. Null where there is one.
-export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number; readonly orchestrator: string; /** How far down the second column's header ends. */ onHead(end: number): void } | null>(null)
+export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number; readonly orchestrator: string; /** The window's, for which the second is measured. */ readonly size: string; /** How far down the second column's header ends. */ onHead(end: number): void } | null>(null)
 
 type ViewProps = ComponentProps<typeof NativeStackView>
 type Built = ViewProps & { render(children: ReactNode): ReactNode }
@@ -84,7 +84,7 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   }, [descriptors, open, orchestrator, navigation, state.key])
 
   // The orchestrator's page is none of the tab's, so nothing can close it, and no link or Back finds it.
-  const onHead = here?.onHead
+  const onHead = here?.onHead, size = here?.size
   const empty = useMemo(() => {
     if (orchestrator === undefined || !onHead) return null
     // The tab in front alone: one behind it has no height, and would lay the pane over the title.
@@ -92,9 +92,9 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
     const route = { key: `${state.key} orchestrator`, name: 'Orchestrator' }
     return {
       state: { ...state, routes: [route], index: 0, preloadedRoutes: [] } as State,
-      descriptors: { [route.key]: { route, navigation, options: { ...HEADER, title: orchestrator }, render: () => <Room bar={false} onRoom={said} /> } } as unknown as ViewProps['descriptors'],
+      descriptors: { [route.key]: { route, navigation, options: { ...HEADER, title: orchestrator }, render: () => <Room key={size} bar={false} onRoom={said} /> } } as unknown as ViewProps['descriptors'],
     }
-  }, [state.key, navigation, orchestrator, onHead])
+  }, [state.key, navigation, orchestrator, size, onHead])
 
   const opened = open?.routes[0]
   const say = useMemo(() => here && { opened: opened ? { name: opened.name, params: opened.params as Opened['params'] } : null }, [!here, opened])
