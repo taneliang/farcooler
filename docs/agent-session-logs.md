@@ -93,6 +93,26 @@ to one. Prose and a tool call share a record twice in 31 thousand, so a reader
 that must choose between them is choosing on the 5623 records where there is
 nothing to choose.
 
+**Since claude 2.1.337 much of that narration is a `thinking` block.** The API
+calls these [progress updates](https://platform.claude.com/docs/en/build-with-claude/thinking/progress-updates/reference).
+Claude Code asks for them with the `updates` display and writes it on the
+record as `thinkingDisplay: "updates"`; private thinking then comes back as an
+empty block, so on such a record a `thinking` block with text is a note to the
+reader. Counted 2026-12-30 over every transcript on carson (3,661 files): all
+but 7 of about 5,800 `thinking` blocks with text were so marked, and those 7
+carried no display at all, so nothing tells them from private thinking. A
+short remark is still a `text` block, and one turn can hold both kinds.
+`MessageDisplay` fires for a `text` block only, never for an update
+(2.1.346), so the transcript is the one place an update can be read.
+
+**`MessageDisplay` is not in order.** Every hook is a process of its own. It
+can arrive after the `PreToolUse` of the call that follows the text, and a
+message's last flush (`index` 1) can arrive before its first (2.1.346 and
+2.1.358). Order a message's flushes by `index`.
+
+**A prompt can be a picture and no text**: its `user` record has only `image`
+blocks, with `promptSource` and `promptId` as usual.
+
 **Other record types seen:** `assistant`, `attachment`, `ai-title`,
 `agent-name`, `mode`, `permission-mode`, `last-prompt`, `queue-operation`,
 `file-history-snapshot`, `file-history-delta`, `bridge-session`, `pr-link`.

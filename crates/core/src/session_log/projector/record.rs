@@ -4,8 +4,7 @@
 //! every string in the record, and claude writes lines over a megabyte whose
 //! bulk is a base64 image or a file dump nobody draws. Here a field the fold
 //! does not name is skipped by the parser without being copied: an image
-//! block's `source.data`, a thinking block's text, a tool result's `content`,
-//! an attachment's whole body.
+//! block's `source.data`, a tool result's `content`, an attachment's whole body.
 //!
 //! Lenient in the shape of each field, too. A field that holds the wrong JSON
 //! type (a `content` that is a number, a `toolUseResult` that is a string,
@@ -317,6 +316,10 @@ pub(super) struct Record<'a> {
     /// the model speaking (`model: "<synthetic>"`, `stop_sequence`).
     #[serde(rename = "isApiErrorMessage")]
     pub is_api_error: Bool,
+    /// What an `assistant` record's `thinking` block may hold: under
+    /// `updates`, any text in one is a note written for the reader (ov-2241).
+    #[serde(rename = "thinkingDisplay", borrow)]
+    pub thinking_display: Str<'a>,
     #[serde(borrow)]
     pub attachment: Obj<Attachment<'a>>,
     /// A `queue-operation remove`'s reason: `absorbed_mid_turn`,
@@ -326,6 +329,17 @@ pub(super) struct Record<'a> {
     /// The message a `queue-operation remove` took: its attachment's `source_uuid`.
     #[serde(rename = "commandUuid", borrow)]
     pub command_uuid: Str<'a>,
+}
+
+impl Record<'_> {
+    /// The progress update `block` holds, if it is one: what claude said
+    /// between two tool calls, which it writes as a `thinking` block. Only
+    /// the `updates` display tells one from private thinking, whose block is
+    /// then empty; under any other display a block with text stays private.
+    pub fn update<'b>(&self, block: &'b Block<'_>) -> Option<&'b str> {
+        let updates = self.thinking_display.get() == Some(crate::session_log::claude::UPDATES);
+        block.thinking.get().filter(|t| updates && block.kind.get() == Some("thinking") && !t.trim().is_empty())
+    }
 }
 
 /// The one attachment the fold reads: `queued_command`, a queued message
@@ -405,6 +419,9 @@ pub(super) struct Block<'a> {
     pub kind: Str<'a>,
     #[serde(borrow)]
     pub text: Str<'a>,
+    /// A `thinking` block's text. Private unless `Record::update` says not.
+    #[serde(borrow)]
+    pub thinking: Str<'a>,
     #[serde(borrow)]
     pub id: Str<'a>,
     #[serde(borrow)]

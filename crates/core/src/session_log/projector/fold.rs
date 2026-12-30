@@ -126,11 +126,13 @@ pub struct Projection {
     seen_lines: HashSet<u64>,
     /// Turns a `turn_duration` has already timed. A second one is not theirs.
     timed: HashSet<usize>,
-    /// Hook `message_id` to the prose row it became or matched,
-    /// and the last `index` applied to it.
-    pub(super) hook_messages: HashMap<String, (usize, Option<u64>)>,
+    /// Each hook message by its `message_id`, as far as it has arrived.
+    pub(super) hook_messages: HashMap<String, super::said::HookMessage>,
     /// The rows in `hook_messages`, so a match need not walk it.
     pub(super) claimed: HashSet<usize>,
+    /// Prose rows made from progress updates, which fire no `MessageDisplay`:
+    /// a hook's words are never paired with one by its place alone.
+    pub(super) updates: HashSet<usize>,
     /// The turn row showing `activity`, so a new one clears just that one.
     activity_shown: Option<usize>,
     /// The next prompt claude's box suggests, read off the screen (ov-409),
@@ -621,10 +623,24 @@ impl Projection {
     ///
     /// Also when the transcript's turn is over and timed but claude carries
     /// on with no prompt record (seen in real sessions: a run of replies and
-    /// a second `turn_duration` with no prompt between them). That work is a
-    /// turn of its own, and its `turn_duration` is not the last turn's.
+    /// a second `turn_duration` with no prompt between them). Unless a hook
+    /// heard a prompt since, that work is a turn of its own, and its
+    /// `turn_duration` is not the last turn's.
     fn ensure_turn(&mut self, at: Option<i64>) -> usize {
         if let Some(i) = self.turn.filter(|i| !self.timed.contains(i)) {
+            return i;
+        }
+        // A hook heard the prompt this answers, and its record is one the
+        // fold couldn't read: the work is that turn's, not a nameless one's.
+        let heard = self.hook_turns.iter().rev().copied().find(|&i| {
+            self.turn.is_none_or(|t| i > t)
+                && self.rows[i].provisional
+                && matches!(&self.rows[i].kind, RowKind::Turn(t) if t.started_ms <= at && t.outcome != Some(TurnOutcome::Unrecorded))
+        });
+        if let Some(i) = heard {
+            self.rows[i].provisional = false;
+            self.touch(i);
+            self.enter_turn(i, at);
             return i;
         }
         let id = format!("turn:resumed:{}", self.next_seq());
@@ -724,7 +740,14 @@ impl Projection {
             self.turn_clock = at.or(self.turn_clock);
             return;
         }
-        let Some(text) = text else { return };
+        // A prompt of pictures alone is a prompt: skipped, its turn stayed the
+        // hook's while the replies went to another, and each reply's late
+        // hook, finding no match in its own turn, drew it again (ov-2241).
+        let text = match text {
+            Some(text) => text,
+            None if record.prompt_source.get().is_some() && !images.is_empty() => "",
+            None => return,
+        };
         let trimmed = text.trim_start();
         if trimmed.starts_with("[Request interrupted by user") {
             if let Some(turn) = self.turn {
@@ -795,6 +818,10 @@ impl Projection {
             return;
         }
         self.pending_dequeues -= 1;
+        // Pictures alone: claude queues no words for them, so no entry is theirs.
+        if prompt.trim().is_empty() {
+            return;
+        }
         let key = queue_key(prompt);
         let found = self
             .queue
@@ -868,6 +895,11 @@ impl Projection {
                         let Some(text) = block.text.get().filter(|t| !t.trim().is_empty()) else { continue };
                         self.prose(turn, format!("prose:{uuid}:{n}"), text, ends && Some(n) == last_text, at);
                     }
+                    Some("thinking") if record.update(block).is_some() => {
+                        let text = record.update(block).unwrap_or_default();
+                        let i = self.prose(turn, format!("prose:{uuid}:{n}"), text, false, at);
+                        self.updates.insert(i);
+                    }
                     Some("thinking") | Some("redacted_thinking") => {
                         let started = self.turn_clock;
                         let kind = RowKind::Thinking(Thinking { started_ms: started, ended_ms: clamp_end(started, at) });
@@ -882,32 +914,6 @@ impl Projection {
             self.end_turn(turn, at, TurnOutcome::Finished);
         }
         self.turn_clock = at.or(self.turn_clock);
-    }
-
-    /// A text block, confirming the hook's provisional prose for it when one
-    /// is waiting: the oldest unconfirmed row in this turn whose words are the
-    /// start of these.
-    fn prose(&mut self, turn: usize, id: String, text: &str, conclusion: bool, at: Option<i64>) {
-        let turn_id = self.rows[turn].id.clone();
-        let words = squeeze(text, usize::MAX);
-        let waiting = self.since_turn(turn).find(|&i| {
-            let row = &self.rows[i];
-            row.provisional
-                && row.turn.as_deref() == Some(&turn_id)
-                && matches!(&row.kind, RowKind::Prose(p) if !p.text.is_empty() && words.starts_with(&squeeze(&p.text, usize::MAX)))
-        });
-        let prose = Prose { text: text.to_string(), conclusion, at_ms: at, images: Vec::new() };
-        match waiting {
-            Some(i) => {
-                self.rows[i].provisional = false;
-                self.rows[i].kind = RowKind::Prose(prose);
-                self.index.insert(id, i);
-                self.touch(i);
-            }
-            None => {
-                self.push(id, Some(turn), false, RowKind::Prose(prose));
-            }
-        }
     }
 
     /// An `Agent`, a question, a plan exit, or any other tool. `provisional`

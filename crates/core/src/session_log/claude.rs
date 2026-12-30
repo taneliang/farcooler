@@ -88,6 +88,10 @@ fn turn_start(record: &Value) -> Option<TurnEvent> {
     Some(TurnEvent::Started { at_ms: at_ms(record) })
 }
 
+/// The `thinkingDisplay` under which a `thinking` block's text is a note to
+/// the reader, and private thinking is left empty.
+pub(crate) const UPDATES: &str = "updates";
+
 /// What an assistant line said, and what it did: every `text` block in its
 /// content, and the first `tool_use`.
 ///
@@ -120,7 +124,8 @@ fn turn_start(record: &Value) -> Option<TurnEvent> {
 fn assistant_record(record: &Value) -> Vec<TurnEvent> {
     let Some(message) = record.get("message") else { return Vec::new() };
     let Some(content) = message.get("content").and_then(Value::as_array) else { return Vec::new() };
-    let mut events = said(message, content);
+    let updates = record.get("thinkingDisplay").and_then(Value::as_str) == Some(UPDATES);
+    let mut events = said(message, content, updates);
     let tool_uses =
         content.iter().filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_use"));
     for (n, tool_use) in tool_uses.enumerate() {
@@ -184,23 +189,30 @@ fn did(tool_use: &Value) -> Option<TurnEvent> {
 ///
 /// Whitespace-only prose yields nothing rather than an empty `Said`, which
 /// would push a real line out of a three-line window to say nothing at all.
-/// `thinking` is not read at all, here or anywhere: it is the agent talking to
-/// itself, and it is not what it SENT.
-fn said(message: &Value, content: &[Value]) -> Vec<TurnEvent> {
+/// `thinking` is the agent talking to itself, and is not what it SENT, with
+/// one exception (ov-2241): since claude 2.1.337 most of what it says between
+/// tool calls is written as a `thinking` block too, and the record says so
+/// with `thinkingDisplay: "updates"`. The API then leaves private thinking
+/// empty, so there a block with text is a note to the reader; under any other
+/// display nothing tells the two apart, and neither is read.
+fn said(message: &Value, content: &[Value], updates: bool) -> Vec<TurnEvent> {
     let ends_turn = message.get("stop_reason").and_then(Value::as_str) == Some("end_turn");
-    let texts: Vec<&str> = content
+    let texts: Vec<(&str, bool)> = content
         .iter()
-        .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
-        .filter_map(|block| block.get("text").and_then(Value::as_str))
-        .filter(|text| !text.trim().is_empty())
+        .filter_map(|block| match block.get("type").and_then(Value::as_str) {
+            Some("text") => Some((block.get("text")?.as_str()?, false)),
+            Some("thinking") if updates => Some((block.get("thinking")?.as_str()?, true)),
+            _ => None,
+        })
+        .filter(|(text, _)| !text.trim().is_empty())
         .collect();
-    let last = texts.len().saturating_sub(1);
+    let answer = texts.iter().rposition(|(_, update)| !update);
     texts
         .into_iter()
         .enumerate()
-        .map(|(n, text)| TurnEvent::Said {
+        .map(|(n, (text, _))| TurnEvent::Said {
             text: text.to_string(),
-            conclusion: ends_turn && n == last,
+            conclusion: ends_turn && Some(n) == answer,
         })
         .collect()
 }

@@ -8,10 +8,11 @@
 //! (branch agent-architecture, 27bd9f83).
 //!
 //! - `record`: one line, decoded leniently and without copying what no row
-//!   needs (base64 images, file dumps, thinking text).
+//!   needs (base64 images, file dumps).
 //! - `rows`: the row vocabulary, with ids that never change.
 //! - `fold`: transcript records into rows.
 //! - `hooks`: hook payloads into provisional rows.
+//! - `said`: claude's words from a hook and the transcript, as one row.
 //! - `files`: the session's files read as they grow, half-written lines held.
 //! - `follow`: a page of rows, and what changed after a revision (ov-366).
 //! - `asks`: a held permission tied to the one call it holds.
@@ -40,6 +41,7 @@ mod follow;
 pub mod hooks;
 mod nested;
 mod runner_holds;
+mod said;
 pub mod prompt_images;
 pub mod record;
 mod record_types;
@@ -107,3 +109,6 @@ mod literal_operation_tests;
 
 #[cfg(test)]
 mod codex_children_tests;
+#[cfg(test)]
+mod own_words_tests;
+

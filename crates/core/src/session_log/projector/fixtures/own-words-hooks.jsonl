@@ -1,0 +1,30 @@
+{"t": 1798634014274, "event": "UserPromptSubmit", "p": {"prompt_id": "p1", "prompt": "Count the frogs."}}
+{"t": 1798634023001, "event": "PreToolUse", "p": {"prompt_id": "p1", "tool_use_id": "toolu_1", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 1"}}}
+{"t": 1798634023005, "event": "MessageDisplay", "p": {"prompt_id": "p1", "turn_id": "t-p1", "message_id": "m-u3", "index": 0, "final": true, "delta": "All done with the shelf."}}
+{"t": 1798634027636, "event": "PostToolUse", "p": {"prompt_id": "p1", "tool_use_id": "toolu_1"}}
+{"t": 1798634033256, "event": "PreToolUse", "p": {"prompt_id": "p1", "tool_use_id": "toolu_2", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 2"}}}
+{"t": 1798634033671, "event": "PostToolUse", "p": {"prompt_id": "p1", "tool_use_id": "toolu_2"}}
+{"t": 1798634036372, "event": "MessageDisplay", "p": {"prompt_id": "p1", "turn_id": "t-p1", "message_id": "m-u9", "index": 0, "final": true, "delta": "First words: looking at the pond."}}
+{"t": 1798634036470, "event": "Stop", "p": {"prompt_id": "p1"}}
+{"t": 1798634133195, "event": "UserPromptSubmit", "p": {"prompt_id": "p2", "prompt": "[Image #1]"}}
+{"t": 1798634140212, "event": "PreToolUse", "p": {"prompt_id": "p2", "tool_use_id": "toolu_3", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 3"}}}
+{"t": 1798634140216, "event": "MessageDisplay", "p": {"prompt_id": "p2", "turn_id": "t-p2", "message_id": "m-u14", "index": 0, "final": true, "delta": "The pond is clear, and nine frogs were counted."}}
+{"t": 1798634140463, "event": "PostToolUse", "p": {"prompt_id": "p2", "tool_use_id": "toolu_3"}}
+{"t": 1798634149902, "event": "PreToolUse", "p": {"prompt_id": "p2", "tool_use_id": "toolu_4", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 4"}}}
+{"t": 1798634150080, "event": "PostToolUse", "p": {"prompt_id": "p2", "tool_use_id": "toolu_4"}}
+{"t": 1798634158862, "event": "PreToolUse", "p": {"prompt_id": "p2", "tool_use_id": "toolu_5", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 5"}}}
+{"t": 1798634159155, "event": "PostToolUse", "p": {"prompt_id": "p2", "tool_use_id": "toolu_5"}}
+{"t": 1798634176148, "event": "PreToolUse", "p": {"prompt_id": "p2", "tool_use_id": "toolu_6", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 6"}}}
+{"t": 1798634178974, "event": "PostToolUse", "p": {"prompt_id": "p2", "tool_use_id": "toolu_6"}}
+{"t": 1798634183745, "event": "MessageDisplay", "p": {"prompt_id": "p2", "turn_id": "t-p2", "message_id": "m-u32", "index": 0, "final": true, "delta": "I'm sorting the seeds next."}}
+{"t": 1798634184339, "event": "Stop", "p": {"prompt_id": "p2"}}
+{"t": 1798634189337, "event": "UserPromptSubmit", "p": {"prompt_id": "p3", "prompt": "[Image #1] Another picture, with words."}}
+{"t": 1798634202218, "event": "PreToolUse", "p": {"prompt_id": "p3", "tool_use_id": "toolu_7", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 7"}}}
+{"t": 1798634202222, "event": "MessageDisplay", "p": {"prompt_id": "p3", "turn_id": "t-p3", "message_id": "m-u37", "index": 0, "final": true, "delta": "Every seed is sorted, and two jars are left."}}
+{"t": 1798634202904, "event": "PostToolUse", "p": {"prompt_id": "p3", "tool_use_id": "toolu_7"}}
+{"t": 1798634219396, "event": "PreToolUse", "p": {"prompt_id": "p3", "tool_use_id": "toolu_8", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 8"}}}
+{"t": 1798634226059, "event": "PostToolUse", "p": {"prompt_id": "p3", "tool_use_id": "toolu_8"}}
+{"t": 1798634232403, "event": "PreToolUse", "p": {"prompt_id": "p3", "tool_use_id": "toolu_9", "tool_name": "Bash", "tool_input": {"command": "true", "description": "Step 9"}}}
+{"t": 1798634237774, "event": "PostToolUse", "p": {"prompt_id": "p3", "tool_use_id": "toolu_9"}}
+{"t": 1798634242737, "event": "MessageDisplay", "p": {"prompt_id": "p3", "turn_id": "t-p3", "message_id": "m-u47", "index": 0, "final": true, "delta": "Next is the kettle, then the lamp."}}
+{"t": 1798634243044, "event": "Stop", "p": {"prompt_id": "p3"}}

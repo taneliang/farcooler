@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::fold::{clip, squeeze, Projection, PROMPT_CHARS};
+use super::fold::{clip, Projection, PROMPT_CHARS};
 use super::record::{Block, Bool, Input, List, Str, ToolInput};
 use super::rows::*;
 
@@ -40,7 +40,7 @@ pub enum HookEffect {
     Rebind { session_id: String, transcript_path: Option<PathBuf>, source: String },
 }
 
-fn text<'v>(payload: &'v Value, key: &str) -> Option<&'v str> {
+pub(super) fn text<'v>(payload: &'v Value, key: &str) -> Option<&'v str> {
     payload.get(key).and_then(Value::as_str)
 }
 
@@ -219,109 +219,6 @@ impl Projection {
             sub.last_ms = sub.last_ms.max(Some(now));
         }
         self.touch(i);
-    }
-
-    fn message_display(&mut self, payload: &Value, now: i64) {
-        let Some(message) = text(payload, "message_id") else { return };
-        let delta = text(payload, "delta").unwrap_or_default();
-        let index = payload.get("index").and_then(Value::as_u64);
-        let turn = self.hook_turn(payload, now);
-        if let Some(&(i, last)) = self.hook_messages.get(message) {
-            // A repeat or a straggler (`index` at or below the last one
-            // applied), the assembler's own rule.
-            if index.is_some_and(|n| last.is_some_and(|l| n <= l)) {
-                return;
-            }
-            self.hook_messages.insert(message.to_string(), (i, index.or(last)));
-            if self.rows[i].provisional {
-                if let RowKind::Prose(p) = &mut self.rows[i].kind {
-                    p.text.push_str(delta);
-                }
-                self.touch(i);
-            }
-            return;
-        }
-        if delta.trim().is_empty() {
-            return;
-        }
-        // The transcript may already have written this message; then the hook
-        // has nothing to add, and later flushes of it are dropped too. Its row
-        // is the first in this turn that the transcript wrote, that no other
-        // message has claimed, and whose words BEGIN with these: hooks and
-        // records each arrive in order. Matching these words anywhere inside
-        // a row bound a short first flush ("I'll") to an earlier row that
-        // happened to contain it (ov-363 review 1, finding 10).
-        let turn_id = self.rows[turn].id.clone();
-        let words = squeeze(delta, usize::MAX);
-        let written = self.since_turn(turn).find(|&i| {
-            let row = &self.rows[i];
-            !row.provisional
-                && !row.retracted
-                && row.turn.as_deref() == Some(&turn_id)
-                && !self.claimed.contains(&i)
-                && matches!(&row.kind, RowKind::Prose(p) if squeeze(&p.text, usize::MAX).starts_with(&words))
-        });
-        // A turn the transcript has closed has all its words written: a flush
-        // that matches none of them is not news, and a row for it would wait
-        // for a record that never comes.
-        let closed = !self.rows[turn].provisional && matches!(&self.rows[turn].kind, RowKind::Turn(t) if t.outcome.is_some());
-        let i = match written {
-            Some(i) => i,
-            None if closed => return,
-            None => {
-                let id = format!("hprose:{message}");
-                let prose = Prose { text: delta.to_string(), conclusion: false, at_ms: Some(now), images: Vec::new() };
-                self.push(id, Some(turn), true, RowKind::Prose(prose))
-            }
-        };
-        self.hook_messages.insert(message.to_string(), (i, index));
-        self.claimed.insert(i);
-    }
-
-    /// The transcript has closed `turn`, so every word it will write for it
-    /// is in, and a hook's prose still waiting will never be confirmed.
-    ///
-    /// Each such row is paired with a row the transcript wrote in the turn
-    /// that no hook message has claimed: the one whose words hold its words
-    /// or begin them, else the oldest, since both arrive in order. That
-    /// covers a display that changed the words (claude's `MessageDisplay`
-    /// delta is what was drawn, not what was stored). A paired row is
-    /// retracted as a copy. One left over was shown and never written, as
-    /// when a reply is cut off, and stands as the only record of it.
-    pub(super) fn settle_prose(&mut self, turn: usize) {
-        let turn_id = self.rows[turn].id.clone();
-        let in_turn = |row: &Row| row.turn.as_deref() == Some(turn_id.as_str()) && !row.retracted && matches!(row.kind, RowKind::Prose(_));
-        let waiting: Vec<usize> = self.since_turn(turn).filter(|&i| self.rows[i].provisional && in_turn(&self.rows[i])).collect();
-        if waiting.is_empty() {
-            return;
-        }
-        let mut unclaimed: Vec<usize> =
-            self.since_turn(turn).filter(|&i| !self.rows[i].provisional && in_turn(&self.rows[i]) && !self.claimed.contains(&i)).collect();
-        let words = |row: &Row| match &row.kind {
-            RowKind::Prose(p) => squeeze(&p.text, usize::MAX),
-            _ => String::new(),
-        };
-        for i in waiting {
-            let shown = words(&self.rows[i]);
-            let by_words = unclaimed.iter().position(|&j| {
-                let written = words(&self.rows[j]);
-                !written.is_empty() && (written.contains(&shown) || shown.starts_with(&written))
-            });
-            match by_words.or((!unclaimed.is_empty()).then_some(0)) {
-                Some(n) => {
-                    let written = unclaimed.remove(n);
-                    self.retract(i);
-                    for entry in self.hook_messages.values_mut().filter(|(row, _)| *row == i) {
-                        entry.0 = written;
-                    }
-                    self.claimed.insert(written);
-                }
-                None => {
-                    self.rows[i].provisional = false;
-                    self.touch(i);
-                }
-            }
-        }
     }
 
     /// End every subagent still running as stopped, and say whether one
