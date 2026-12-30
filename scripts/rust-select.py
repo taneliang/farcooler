@@ -62,6 +62,7 @@ def graph(metadata):
 EVERY = None
 READERS = {
     "crates/agent-hooks/tests/fixtures/": "agent-hooks core",
+    "crates/client/src/fixtures/": "client",  # glacier_shell.rs reads it (ov-2237).
     "crates/client/src/testdata/": "cli client daemon",
     "crates/core/captures/": "client core daemon",
     "crates/core/fixtures/": "core daemon store",
