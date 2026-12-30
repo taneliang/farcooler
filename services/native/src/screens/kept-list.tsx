@@ -20,6 +20,9 @@
 /// - A turn isn't over as the hold ends (ov-2180). A scroll of React Native's own that came just after it was read as the
 ///   person's: one to the start is a list at rest, with no place, so nothing took it back. So for a while longer a scroll that
 ///   no finger made is undone, and the list is put at its place once more at the end. A finger ends that at once.
+/// - A list `fromStart` isn't held as its height alone changes, and stays as far from its start as it was, so an inverted
+///   one's newest rows don't move. A ticket's Activity is: iOS's large title gives it its room as it is scrolled
+///   (large-title.ts), and put back by its top row it undid the person's own scroll (ov-2224).
 /// - At rest, at its start, there is nothing to hold: what arrives there is seen.
 ///
 /// It finds out for itself whether it shows. Its size can't say: a browser gives a hidden list none, but React Native lays
@@ -65,11 +68,13 @@ export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'key
   /// Holds a list on show at its place as rows come or go before the one being read, and as this changes, which says how
   /// those are drawn. Undefined where nothing does. Not while it scrolls, and not as a row is opened or grows.
   steady?: unknown
+  /// As its height alone changes, it keeps its offset and not the row at its top.
+  fromStart?: boolean
   /// Where a row is, as it is laid out. Not with `tops`.
   onRow?(line: string, place: { y: number; height: number }): void
 }
 
-export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
+export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart, onRow, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
   const list = useRef<FlatList<string>>(null)
   const drawn = useRef(new Map<string, Drawn>()).current
   const cells = useRef(new Map<string, { offsetTop: number }>()).current
@@ -179,7 +184,8 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
     // A browser's list with no size loses its scroll, so the place is put back when it has one again.
     if (!width || !height) at.hidden = true
     else {
-      const turned = at.hidden || (at.width !== 0 && (width !== at.width || height !== at.height))
+      const taller = at.width !== 0 && height !== at.height
+      const turned = at.hidden || (at.width !== 0 && width !== at.width) || (taller && !fromStart)
       if (width !== at.width) at.wrap = null
       if (at.width && width !== at.width) {
         at.turned = true
@@ -187,6 +193,8 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, onRow, onS
       }
       Object.assign(at, { width, height, hidden: false })
       if (turned && at.place && !at.away) hold()
+      // The place is another row's now. Where the list got shorter at its end, the system has moved it there.
+      else if (taller && !turned && at.offset !== null && !at.holding && !at.checking && !at.away) take(Math.min(at.offset, Math.max(0, at.total - height)))
     }
     onLayout?.(event)
   }

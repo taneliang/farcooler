@@ -46,7 +46,7 @@ function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode 
   const drawn = useCallback((index: number) => row(newestFirst.length - 1 - index, false), [row, newestFirst.length])
   return (
     <Faded><ViewerHost>
-      <KeptList {...threadPad} inverted onScroll={scrolled} lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
+      <KeptList {...threadPad} inverted fromStart onScroll={scrolled} lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
         onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" />
     </ViewerHost></Faded>
   )
