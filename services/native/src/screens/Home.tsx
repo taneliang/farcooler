@@ -32,6 +32,14 @@ export interface Way { id: string; icon: IconName; title: string; about?: string
 const works = (agent: Entity<'agent'> | undefined): boolean => !!agent && !agent.orchestrator && !agent.shell && !agent.stopped
 export const atWork = (workspace: string) => (state: State): string[] => agentIds(state, workspace).filter(id => works(agentOf(id)(state)))
 
+/// Whether the list can be shown: it has an agent, or the runner has said it has none. An empty copy the app kept
+/// (ov-2207), or one being read again, says nothing yet (ov-2237).
+export const agentsListed = (workspace: string) => (state: State): boolean => {
+  const topic = state.topics[`agents:${workspace}`]
+  // A cursor comes with the first read, and stays through a loss.
+  return typeof topic?.cursor === 'string' && (topic.status === 'live' || atWork(workspace)(state).length > 0)
+}
+
 /// Home's lines, each `<kind>:<id>`. A list not read yet is null.
 export function homeLines(agents: readonly string[] | null, ways: readonly string[], reading: boolean): string[] {
   const work = agents?.length ? agents.map(id => `agent:${id}`) : agents ? ['none:agents'] : reading ? ['reading:agents'] : null
@@ -55,8 +63,7 @@ export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode
   useTopic({ kind: 'agents', workspace })
   // Its tickets' titles.
   useTopic({ kind: 'board', workspace })
-  // A cursor comes with the first read, and stays through a loss.
-  const readAgents = useSelector(state => typeof state.topics[`agents:${workspace}`]?.cursor === 'string')
+  const readAgents = useSelector(useMemo(() => agentsListed(workspace), [workspace]))
   const agents = useSelector(useMemo(() => atWork(workspace), [workspace]), sameItems)
   const reading = useSpins()
   const lines = useMemo(() => homeLines(readAgents ? agents : null, ways.map(way => way.id), reading), [readAgents, agents, ways, reading])

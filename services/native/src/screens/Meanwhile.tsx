@@ -10,7 +10,7 @@ import type { State } from '@farcooler/glacier-core/store/store'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
-import { AgentRow, atWork, type HomeWords } from './Home'
+import { AgentRow, agentsListed, atWork, type HomeWords } from './Home'
 import { KeptList } from './kept-list'
 import { Head, Quiet, Row } from './rows'
 
@@ -44,8 +44,7 @@ export function Meanwhile({ workspace, words, onTicket, onLanding }: MeanwhilePr
   // Its agents' tickets' titles, as Home reads them.
   useTopic(useMemo(() => ({ kind: 'board', workspace }) as const, [workspace]))
   useTopic(useMemo(() => ({ kind: 'landings', workspace }) as const, [workspace]))
-  // A cursor comes with the first read, and stays through a loss.
-  const read = useSelector(state => typeof state.topics[`agents:${workspace}`]?.cursor === 'string')
+  const read = useSelector(useMemo(() => agentsListed(workspace), [workspace]))
   const agents = useSelector(useMemo(() => atWork(workspace), [workspace]), sameItems)
   const landings = useSelector(useMemo(() => latestLandings(workspace), [workspace]), sameItems)
   const reading = useSpins()

@@ -108,7 +108,11 @@ static LIVE: LazyLock<Mutex<HashMap<Uuid, Live>>> = LazyLock::new(Default::defau
 /// Dropped before the private server is reaped, so a stale id can never steer a replacement step.
 pub(crate) struct Listed(Uuid);
 impl Drop for Listed {
-    fn drop(&mut self) { if let Ok(mut live) = LIVE.lock() { live.remove(&self.0); } }
+    fn drop(&mut self) {
+        let board = workspace(self.0);
+        if let Ok(mut live) = LIVE.lock() { live.remove(&self.0); }
+        told(board);
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn publish(workspace: &str, item: &str, id: Uuid, harness: &str, model: Option<String>,
@@ -118,7 +122,12 @@ pub(crate) fn publish(workspace: &str, item: &str, id: Uuid, harness: &str, mode
         harness: harness.into(), model: model.unwrap_or_default(), title: format!("Engine: {item}"),
         started_at: now_ms(), working: true, ..Default::default() };
     LIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Live { workspace:workspace.into(),item:item.into(),tickets,row,send,accepting_messages:true,reach:Reach::Working,watched:false,look:false });
+    told(workspace.parse().ok());
     Listed(id)
+}
+/// Who is at work moved: what lists the engine's steps reads them again (ov-2237).
+fn told(board: Option<Uuid>) {
+    if let Some(board) = board { crate::engine_stuck::announce_agents_moved(board); }
 }
 pub(crate) fn workspace(id: Uuid) -> Option<Uuid> {
     LIVE.lock().ok()?.get(&id)?.workspace.parse().ok()
@@ -153,6 +162,7 @@ pub(crate) fn paused(id: Uuid, paused: bool) {
         agent.row.working = !paused;
         agent.row.doing_now = if paused { "Paused".into() } else { String::new() };
     }
+    told(workspace(id));
 }
 /// Add current native agents and the cards needed to resolve their keys. Runtime facts are never stored.
 pub(crate) fn annotate(store: &farcooler_store::Store, workspace: Uuid, plan: &mut pb::Plan) -> Result<()> {

@@ -361,6 +361,10 @@ pub(crate) fn entity_of(model: &impl serde::Serialize) -> Value {
 /// their own link to it and whatever workspace each is in (ov-2114): a ticket
 /// moved to another board leaves its agent's terminal in the one it was opened
 /// in. Each row is the same as in its own workspace's list.
+///
+/// With `engine`, the workspace's `plan.agents` (ov-2237): an engine step runs
+/// in no terminal of the runner's list, so each is a row of its own, paused or
+/// not.
 pub fn agents(request: &Value) -> Value {
     let workspace = request["workspace"].as_str();
     let ticket = request["ticket"].as_str();
@@ -458,11 +462,47 @@ pub fn agents(request: &Value) -> Value {
         }
         rows.push(entity_of(&row));
     }
+    if let Some(workspace) = workspace {
+        let steps = request["engine"].as_array().unwrap_or(&empty);
+        for (place, step) in steps.iter().filter(|step| engine_step(step, terminals)).enumerate() {
+            let id = step["id"].as_str().unwrap_or_default();
+            rows.push(entity_of(&step_row(step, workspace, place, asking(id))));
+        }
+    }
     let mut changes = json!({ "agent": { "put": rows } });
     if let Some(workspace) = workspace.filter(|w| !w.is_empty() && !running) {
         changes["seat"] = json!({ "put": [entity_of(&seat(workspace, ended, control))] });
     }
     json!({ "changes": changes })
+}
+
+/// Whether a `plan.agents` row is an engine step: the runner lists one under its
+/// session's id as its terminal too, titled `Engine: <item>`, and in no list of
+/// terminals. A builder in a pane, a subagent and the orchestrator are not.
+fn engine_step(agent: &Value, terminals: &[Value]) -> bool {
+    agent["title"].as_str().is_some_and(|title| title.starts_with("Engine: "))
+        && agent["id"].as_str().is_some_and(|id| agent["terminal"].as_str() == Some(id) && !terminals.iter().any(|t| t["id"] == id))
+}
+
+/// An engine step's row: its ticket's key and its part, and whether it is paused or asks.
+fn step_row(step: &Value, workspace: &str, place: usize, asks: bool) -> Agent {
+    let id = step["id"].as_str().unwrap_or_default();
+    let tickets = step["tickets"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let keys: Vec<&str> = tickets.iter().filter_map(|t| t["key"].as_str()).filter(|key| !key.is_empty()).collect();
+    let key = if keys.is_empty() { step["title"].as_str().unwrap_or_default().trim_start_matches("Engine: ").to_string() } else { keys.join(", ") };
+    let (role, doing) = if step["role"] == "reviewer" { ("Reviewer", "Reviewing") } else { ("Builder", "Building") };
+    let working = step["working"] != false;
+    let (calm, doing) = if working { ("run", doing) } else { ("todo", "Paused") };
+    Agent {
+        id: id.to_string(), terminal: id.to_string(), label: format!("{key} · {role}"),
+        glyph: if asks { "ask" } else { calm }, rank: 500 + place as u64,
+        ticket: tickets.first().and_then(|t| t["task"].as_str()).map(str::to_string),
+        detail: Some(key), doing: Some(if asks { "Needs you" } else { doing }.to_string()),
+        harness: step["harness"].as_str().map(str::to_string), workspace: Some(workspace.to_string()),
+        calm: asks.then_some(calm), calm_doing: asks.then(|| doing.to_string()),
+        orchestrator: None, urgent: None, shell: None, progress: None, stopped: None,
+        line: None, calm_line: None,
+    }
 }
 
 /// A stopped terminal's state, as its row says it.
@@ -853,6 +893,46 @@ mod tests {
 
     /// ov-1896: agents that failed or exited are listed last, with their state and a Restart, and the seat says
     /// why nothing runs in it.
+    /// ov-2237: the runner's `plan.agents` as it answered on Dec 30, while Home said no agent was at work. Its engine
+    /// steps are in no list of terminals. One is then paused as `engine_steering::paused` writes it, and one asks.
+    #[test]
+    fn lists_every_engine_step_running_paused_and_waiting() {
+        let mut reply: Value = serde_json::from_str(include_str!("fixtures/engine-agents.json")).unwrap();
+        let orchestrator = json!({ "id": "01a1c47d-b225-7921-a31b-1a742ba2df8c", "title": "orchestrator", "state": "running",
+            "orchestrator": true, "agent": true, "workspace": "w" });
+        let of = |engine: &Value, needs: Value| agents(&json!({ "workspace": "w", "terminals": [orchestrator], "needs": needs, "engine": engine }))
+            ["changes"]["agent"]["put"].as_array().unwrap().clone();
+        let without = of(&Value::Null, Value::Null);
+        assert_eq!(without.len(), 1, "the terminals alone have only the orchestrator");
+        let step = |rows: &[Value], key: &str| rows.iter().find(|r| r["detail"] == key).cloned().unwrap();
+
+        let rows = of(&reply["agents"], Value::Null);
+        let keys: Vec<_> = rows[1..].iter().map(|r| r["detail"].as_str().unwrap()).collect();
+        assert_eq!(keys, ["ov-2235", "ov-2143", "ov-2237"], "every step, and no terminal's agent twice");
+        let running = step(&rows, "ov-2235");
+        assert_eq!((&running["label"], &running["doing"], &running["glyph"]), (&json!("ov-2235 · Builder"), &json!("Building"), &json!("run")));
+        assert_eq!((&running["ticket"], &running["workspace"]), (&json!("01a2c677-66a1-7d42-97ad-fa9ca44a5a1b"), &json!("w")));
+        assert!(running.get("stopped").is_none() && running.get("shell").is_none());
+        assert_eq!(step(&rows, "ov-2143")["doing"], "Reviewing");
+
+        let paused = reply["agents"].as_array_mut().unwrap().iter_mut().find(|a| a["title"] == "Engine: ov-2235").unwrap();
+        paused["working"] = json!(false);
+        paused["doing_now"] = json!("Paused");
+        let asks = json!({ "items": [{ "terminal": { "id": step(&rows, "ov-2143")["terminal"] } }] });
+        let rows = of(&reply["agents"], asks);
+        assert_eq!(rows.len(), 4);
+        let paused = step(&rows, "ov-2235");
+        assert_eq!((&paused["doing"], &paused["glyph"]), (&json!("Paused"), &json!("todo")));
+        assert!(paused.get("stopped").is_none(), "a paused step is still at work");
+        let waiting = step(&rows, "ov-2143");
+        assert_eq!((&waiting["doing"], &waiting["glyph"], &waiting["calm"], &waiting["calmDoing"]),
+            (&json!("Needs you"), &json!("ask"), &json!("run"), &json!("Reviewing")));
+
+        // A ticket's own page reads terminals, and takes no step: it has none to open.
+        let ticket = agents(&json!({ "ticket": "01a2c677-66a1-7d42-97ad-fa9ca44a5a1b", "terminals": [], "engine": reply["agents"] }));
+        assert_eq!(ticket["changes"]["agent"]["put"], json!([]));
+    }
+
     #[test]
     fn lists_stopped_agents_and_an_empty_seat() {
         let terminals = vec![

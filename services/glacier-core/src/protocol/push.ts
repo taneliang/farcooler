@@ -59,6 +59,8 @@ export interface TopicRead {
 export interface PushLink {
   /// `WebRunner.subscribe`: `listener` gets each event as JSON.
   subscribe(listener: (json: string) => void): void
+  /// An event that moves `topic` for this link alone, besides those `touches` names.
+  moves?(topic: Topic, event: RunnerEvent): boolean
   /// The whole topic as the runner has it now.
   read(topic: Topic): Promise<TopicRead>
   /// For a topic `read` answered `after` for: what changed since, held by the
@@ -311,7 +313,7 @@ export class PushTransport implements Transport {
     }
     if (event.kind === 'events_missed') return this.resetAll()
     for (const open of this.topics.values()) {
-      if (touches(open.topic, event)) void this.read(open)
+      if (touches(open.topic, event) || link.moves?.(open.topic, event)) void this.read(open)
     }
   }
 

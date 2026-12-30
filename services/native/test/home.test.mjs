@@ -16,7 +16,7 @@ import { load } from './load.mjs'
 
 const app = resolve(import.meta.dirname, '..')
 const read = file => readFileSync(join(app, file), 'utf8')
-const { agentWords, atWork, homeLines, WAY_ICONS } = load('src/screens/Home.tsx', {
+const { agentWords, agentsListed, atWork, homeLines, WAY_ICONS } = load('src/screens/Home.tsx', {
   '@farcooler/glacier-core/select/agents': agents, '../shared/icons': { SCREEN_ICONS }, '../shared/theme': { space: {} }, 'react-native': { StyleSheet: { create: styles => styles } },
 })
 const WAYS = ['Plan', 'Runner', 'Account', 'Device']
@@ -37,6 +37,18 @@ test('a list not read yet never says that nothing is there', () => {
   assert.deepEqual(homeLines(null, WAYS, false), ways)
   // What was read before the connection went stays.
   assert.deepEqual(homeLines(['x'], WAYS, false), ['head:agents', 'agent:x', ...ways])
+})
+
+test('an empty list still being read never says no agent is at work (ov-2237)', () => {
+  const state = (status, cursor, ids = []) => ({ topics: { 'agents:w': { status, cursor } },
+    server: { agent: { byId: new Map(ids.map((id, rank) => [id, { id, rank, workspace: 'w', terminal: id }])) } } })
+  // The runner's word that there is none.
+  assert.equal(agentsListed('w')(state('live', '1')), true)
+  // A copy the app kept, or one being read again, with no agent in it.
+  assert.equal(agentsListed('w')(state('resyncing', 'kept:5')), false)
+  assert.equal(agentsListed('w')(state('opening', null)), false)
+  // One with agents in it is shown meanwhile.
+  assert.equal(agentsListed('w')(state('resyncing', 'kept:5', ['a'])), true)
 })
 
 test('what Home says of the runner fits on a line, however the connection stands', () => {

@@ -107,6 +107,9 @@ export interface Projections extends BoardCore {
   rowsFollow?(answer: string, thread: string, epoch: number): string
   landings?(request: string): string
   plan?(request: string): string
+  /// The Agents list has the engine's steps too (ov-2237): the app's Home lists who is at work, and an engine step is in
+  /// no list of terminals. The web's own list opens a terminal from each row, so it takes none.
+  engineSteps?: boolean
   /// A refused restart or start, as a sentence (`workFailure`).
   failure?(word: string, code: string, what: string): string
   /// A ticket the runner won't show, as a sentence (`boardFailure`).
@@ -276,6 +279,28 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     }
     return begun
   }
+  /// Each workspace's `plan.agents`, read again only once something says they moved: a terminal's own events don't.
+  const engine = new Map<string, unknown[]>()
+  const stale = new Set<string>()
+  let moved = 0
+  const movesEngine = (kind: string | undefined): boolean =>
+    kind === 'plan_changed' || kind === 'task_changed' || kind === 'fleet_changed' || kind === 'events_missed'
+  /// A read that fails keeps what was read before; with nothing before, the topic is not read, and says so.
+  const engineSteps = async (workspace: string): Promise<unknown[]> => {
+    const held = engine.get(workspace)
+    if (!project.engineSteps || !runner.workflow_call) return []
+    if (held && !stale.has(workspace)) return held
+    const began = moved
+    try {
+      const { agents } = JSON.parse(await runner.workflow_call('plan.agents', JSON.stringify({ workspace }))) as { agents: unknown[] }
+      engine.set(workspace, agents)
+      if (began === moved) stale.delete(workspace)
+      return agents
+    } catch (error) {
+      if (held) return held
+      throw error
+    }
+  }
   const board = new BoardLink(runner, project)
   const landings = new LandingsLink(runner, project.landings)
   const plan = new PlanLink(runner, project.plan)
@@ -296,6 +321,10 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       stops.push(eventFeed(runner).listen(json => {
         landings.hear(json)
         if (json.includes('"events_missed"')) landings.forget()
+        if (project.engineSteps && movesEngine((JSON.parse(json) as { kind?: string }).kind)) {
+          moved++
+          for (const workspace of engine.keys()) stale.add(workspace)
+        }
         listener(json)
       }))
       // Of the runners behind it, what their asks and an open ticket of theirs hear.
@@ -306,6 +335,9 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         }))
       }
     },
+    // A step that starts, ends or pauses is told as the plan's news, which no terminal event is.
+    moves: (topic, event) => !!project.engineSteps && topic.kind === 'agents' && event.kind === 'plan_changed'
+      && (!event.workspace || event.workspace === topic.workspace),
     async read(topic: Topic): Promise<TopicRead> {
       if (topic.kind === 'needs') {
         const lists = await Promise.all([runner.needsYou(), ...beside.map(({ runner: other }) => other.needsYou().catch(() => null))])
@@ -319,7 +351,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         const [terminals, needs] = await fleet()
         const control = runner.may_operate?.() ?? true
         const whose = topic.kind === 'agents' ? { workspace: topic.workspace } : { ticket: topic.ticket }
-        const request = JSON.stringify({ ...whose, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs) })
+        const steps = topic.kind === 'agents' ? await engineSteps(topic.workspace) : []
+        const request = JSON.stringify({ ...whose, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs), ...(steps.length && { engine: steps }) })
         return JSON.parse(project.agents(request)) as TopicRead
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)

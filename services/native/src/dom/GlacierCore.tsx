@@ -48,7 +48,7 @@ import type { PasskeySignature, Signature } from '../signin/bridge-signers'
 import { pageSession, type PageWords } from './page-sessions'
 
 const PROJECTIONS: Projections = {
-  agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard,
+  agents: glacierAgents, engineSteps: true, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard,
   reads: glacierBoardReads, landings: glacierLandings, plan: glacierPlan, failure: workFailure, ticketFailure: boardFailure,
 }
 

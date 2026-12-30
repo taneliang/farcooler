@@ -67,6 +67,47 @@ describe('runnerLink', () => {
     if (delta.type === 'delta') expect(delta.changes.agent?.put?.map(a => a.id)).toEqual(['a'])
   })
 
+  it('the app\'s agents have the engine\'s steps, read again only when the plan or a ticket says so (ov-2237)', async () => {
+    const { runner, project, calls, say } = fake()
+    let reads = 0, fails = true, steps = [{ id: 'e1' }]
+    runner.workflow_call = async method => {
+      expect(method).toBe('plan.agents')
+      reads++
+      if (fails) throw new Error('lost')
+      return JSON.stringify({ agents: steps })
+    }
+    const asked: (unknown[] | undefined)[] = []
+    const agents = (request: string) => { asked.push((JSON.parse(request) as { engine?: unknown[] }).engine); return project.agents(request) }
+    const retries: (() => void)[] = []
+    const transport = new PushTransport({ after: run => { retries.push(run); return () => {} } })
+    transport.connect(runnerLink(runner, { ...project, agents, engineSteps: true }))
+    const got: Message[] = []
+    transport.open({ kind: 'agents', workspace: 'w' }, null, message => got.push(message))
+    await settle()
+    // With nothing read before, the list is not said at all: never that no agent is at work.
+    expect(got).toEqual([])
+    fails = false
+    retries.shift()!()
+    await settle()
+    expect(got.map(m => m.type)).toEqual(['snapshot'])
+    expect(asked.at(-1)).toEqual([{ id: 'e1' }])
+
+    say({ kind: 'terminal_changed', terminal: 'a' })
+    await settle()
+    expect([calls.terminals, reads]).toEqual([3, 2])
+
+    steps = [{ id: 'e2' }]
+    say({ kind: 'plan_changed', workspace: 'w' })
+    await settle()
+    expect([reads, asked.at(-1)]).toEqual([3, [{ id: 'e2' }]])
+
+    // A read that fails keeps the steps read before.
+    fails = true
+    say({ kind: 'task_changed', workspace: 'w' })
+    await settle()
+    expect([reads, asked.at(-1)]).toEqual([4, [{ id: 'e2' }]])
+  })
+
   it('an open ticket\'s agents are asked for by the ticket, whatever workspace it or the page is in (ov-2114)', async () => {
     const { runner, calls, say } = fake()
     // The ticket is on `side`'s board; its agent's terminal stayed in `main`, where it was opened.

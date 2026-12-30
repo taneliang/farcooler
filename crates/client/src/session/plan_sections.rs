@@ -16,6 +16,10 @@ struct Sections { workspace: Uuid, #[serde(default)] held: Held, #[serde(default
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Agents { workspace: Uuid }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ThemeMove { theme: Uuid, to: u32 }
 
 /// A digest as text: a JS number would round it.
@@ -81,6 +85,14 @@ impl Session {
     /// The `plan.*` routes of [`Session::workflow_call`].
     pub(super) async fn plan_call(&self, method: &str, args: serde_json::Value) -> Result<serde_json::Value, SessionError> {
         match method {
+            // The board's agents, for the app's list of who is at work (ov-2237): an engine step is in no list of
+            // terminals. None from a runner without the plan.
+            "plan.agents" => {
+                if !self.can(capability::BOARD_PLAN) { return Ok(json!({ "agents": [] })); }
+                let a: Agents = serde_json::from_value(args).map_err(|e| SessionError::Protocol(e.to_string()))?;
+                let mut plan = crate::plan_json::plan_json(&self.plan(a.workspace).await?);
+                Ok(json!({ "agents": plan["agents"].take() }))
+            }
             "plan.sections" => {
                 self.plan_sections(serde_json::from_value(args).map_err(|e| SessionError::Protocol(e.to_string()))?).await
             }
