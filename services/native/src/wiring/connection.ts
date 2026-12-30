@@ -37,7 +37,7 @@ export function useConnection(core: CoreValue, address: string | null, remote: R
   }, [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
   useEffect(() => {
-    if (at !== null && kept && source) return readAgain(topic => glacier.sync.want(topic), kept, source)
+    if (at !== null && kept && source) return readAgain(topic => glacier.sync.want(topic), key => glacier.store.release(key), kept, source)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [glacier, source])
   useEffect(() => {

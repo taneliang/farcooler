@@ -10,12 +10,14 @@ import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import { keptAt, writesHeld } from '@farcooler/glacier-core/select/kept'
 import { needLines } from '@farcooler/glacier-core/select/needs'
 
-import { saysRead } from '../src/account/words.ts'
+import * as words from '../src/account/words.ts'
 import { nativeGlacier } from '../src/glacier.ts'
 import { keeper, readAgain, readKept, restore } from '../src/kept/lists.ts'
 import { Vault } from '../src/kept/vault.ts'
 import { connectRunner } from '../src/runner/link.ts'
 import { load } from './load.mjs'
+
+const { saysRead } = words
 
 const settle = () => new Promise(done => setImmediate(done))
 const need = (id, rank, v = rank) => ({ id, v, rank, group: 'yours', title: id, answers: [] })
@@ -172,7 +174,7 @@ test('nothing is sent to a kept agent either, until the lists are read again', a
   assert.equal(writesHeld(glacier.store.read()), true)
   assert.equal(await glacier.actions.answer('a', { how: 'decide', task: 't', body: 'yes' }), false)
   // No screen reads either list: the app does, so they become current.
-  const stop = readAgain(topic => glacier.sync.want(topic), { workspace: WS, topics: {} }, sourceOf())
+  const stop = readAgain(topic => glacier.sync.want(topic), () => {}, { workspace: WS, topics: {} }, sourceOf())
   await settle()
   assert.equal(await glacier.actions.stop('x'), null)
   assert.deepEqual(sent, ['stop'])
@@ -180,14 +182,77 @@ test('nothing is sent to a kept agent either, until the lists are read again', a
   glacier.dispose()
 })
 
-test('a kept workspace the runner no longer names is let go', () => {
-  const unwanted = []
+test('a kept workspace the runner no longer names is let go, and holds nothing from then', async () => {
+  const runner = new MemoryRunner()
+  runner.push({ kind: 'needs' }, { need: { put: [need('a', 1)] } })
+  // The runner has nothing to say of a workspace it no longer names.
+  const glacier = nativeGlacier(new Proxy(runner, { get: (of, name) => {
+    const value = Reflect.get(of, name)
+    if (name === 'open') return (topic, ...rest) => topic.workspace === WS ? () => {} : of.open(topic, ...rest)
+    return typeof value === 'function' ? value.bind(of) : value
+  } }))
+  const lists = { v: 1, workspace: WS, workspaces: SPACES, topics: { needs: { at: 1, changes: {} }, [`agents:${WS}`]: { at: 1, changes: {} }, [`board:${WS}`]: { at: 1, changes: {} } } }
+  restore(glacier.store, lists)
   const source = sourceOf('connecting')
   source.workspaces = [{ id: 'w2', label: 'Other' }]
-  readAgain(topic => () => unwanted.push(topic.kind), { workspace: WS }, source)
-  assert.deepEqual(unwanted, [])
+  const stop = readAgain(topic => glacier.sync.want(topic), key => glacier.store.release(key), lists, source)
+  await settle()
+  assert.equal(writesHeld(glacier.store.read()), true)
   source.now('live')
-  assert.deepEqual(unwanted, ['agents', 'board'])
+  assert.equal(writesHeld(glacier.store.read()), false)
+  assert.deepEqual(Object.keys(glacier.store.read().topics), ['needs'])
+  stop()
+  glacier.dispose()
+})
+
+/// screens/Connection.tsx's line, drawn over `store` as one screen's `Connected` keeps it between draws.
+function screenLine(store, topic) {
+  const refs = []
+  let at = 0
+  const connected = { line: null, spins: false, waits: false }
+  const react = {
+    createContext: () => ({ Provider: 'Provider' }), useContext: () => connected, useMemo: run => run(),
+    useRef: current => refs[at++] ??= { current }, useSyncExternalStore: (_, get) => get(),
+  }
+  const { Connected } = load('src/screens/Connection.tsx', {
+    react, '@react-navigation/native': { useIsFocused: () => true }, 'react-native': { StyleSheet: { create: of => of }, View: 'View' },
+    '@farcooler/glacier-core/select/hooks': { useSelector: select => select(store.read()) },
+    '@farcooler/glacier-core/select/kept': { keptAt, writesHeld },
+    '../account/words': words, '../connection': { CONNECTED: connected }, '../shared/text': { Text: 'Text' },
+    '../shared/theme': { space: {} }, './Button': {}, './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false },
+  })
+  return () => {
+    at = 0
+    const below = Connected({ topic, children: null }).props.children[0]
+    if (!below) return null
+    const { says, then } = below.props.children.props
+    return { says, then }
+  }
+}
+
+test('the line over a kept list keeps both its sentences while the lists come in, in any order, on every screen', () => {
+  const lists = ['needs', `agents:${WS}`, `board:${WS}`]
+  const orders = lists.flatMap(a => lists.filter(b => b !== a).map(b => [a, b, lists.find(c => c !== a && c !== b)]))
+  // Needs you, Home and the Board.
+  for (const screen of lists) {
+    for (const order of orders) {
+      const glacier = nativeGlacier(new MemoryRunner())
+      restore(glacier.store, { v: 1, workspace: WS, workspaces: SPACES, topics: Object.fromEntries(lists.map(key => [key, { at: 1000, changes: {} }])) })
+      const line = screenLine(glacier.store, screen)
+      const drawn = [line()]
+      for (const key of order) {
+        glacier.store.topic(key, { status: 'live', cursor: 'c1' })
+        drawn.push(line())
+      }
+      const said = JSON.stringify([screen, order, drawn])
+      assert.ok(drawn.every(each => each?.says && each.then), said)
+      assert.deepEqual(drawn.at(-1), { ...words.CURRENT }, said)
+      // Behind again later, the time it was first read says nothing of the list on show.
+      glacier.store.topic(screen, { status: 'resyncing' })
+      assert.deepEqual(line(), { says: words.UPDATING, then: words.STALE }, said)
+      glacier.dispose()
+    }
+  }
 })
 
 test('the line says the time, and the day where it isn\'t today\'s', () => {
@@ -231,7 +296,7 @@ test('on a list that is behind, the answers that send are off and say why, and k
   const state = { server: { need: { byId: new Map([['a', item]]) } }, topics: { needs: { status: 'live' } }, ui: { replies: {}, refused: [] } }
   const react = {
     memo: of => of, useCallback: of => of, useEffect() {}, useLayoutEffect() {}, useState: value => [value, () => {}],
-    useRef: current => refs[at] ?? (refs[at++] = { current }), useSyncExternalStore: (_, get) => get(),
+    useRef: current => refs[at++] ??= { current }, useSyncExternalStore: (_, get) => get(),
   }
   const { NeedItem } = load('src/shared/Needs.tsx', {
     react, 'react-native': { StyleSheet: { create: of => of }, View: 'View', Text: 'Text', Pressable: 'Pressable', TextInput: 'TextInput' },

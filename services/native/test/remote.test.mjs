@@ -433,10 +433,10 @@ test('C-6: one key per runner; the runner\'s refusal deletes it, and by itself t
   assert.deepEqual(asked, [], 'no sheet by itself')
   assert.equal(phone.session('r1'), null)
   assert.ok(!device.keys.has(first.alias), 'the key itself is gone')
-  // With no key at all, nothing is even dialed.
+  // With no key at all, nothing is even dialed: only the directory is asked whether the runner is still the account's.
   relayed.length = 0
   await assert.rejects(remote.dial(false), /passkey_needed/)
-  assert.deepEqual(relayed, [])
+  assert.deepEqual(relayed.map(each => each.route), ['directory/me', 'directory/teams/runners'])
   // One verified touch: the next key takes its place.
   await remote.dial(true)
   await keyKept(2)
@@ -845,5 +845,32 @@ test('ov-2207: a runner the account no longer lists is told of, and one that is 
     }
     await assert.rejects(remoteRunner('r1', deps).dial(true))
     assert.equal(refused, gone, JSON.stringify([listing, directoryDown]))
+  }
+})
+
+test('ov-2207: with no session key to dial with, a removed runner is still told of, and nothing is signaled', async () => {
+  for (const ended of [false, true]) {
+    for (const [listing, directoryDown, gone] of [[{ name: 'another' }, false, 1], [{}, false, 0], [{ name: 'another' }, true, 0]]) {
+      const { deps, phone, clock, asked, page, relayed, keyKept } = await setup({ listing })
+      if (ended) {
+        await deps.remote.dial(true)
+        await keyKept(1)
+        clock.now += 8 * 86_400_000
+      }
+      assert.equal(phone.session('r1'), null)
+      let refused = 0
+      deps.refused = () => refused++
+      if (directoryDown) {
+        const { call } = deps
+        deps.call = async (route, body) => route.startsWith('directory/') ? { status: 500, body: null } : call(route, body)
+      }
+      asked.length = 0
+      relayed.length = 0
+      page.calls.length = 0
+      await assert.rejects(remoteRunner('r1', deps).dial(false), /passkey_needed/)
+      const said = JSON.stringify([ended, listing, directoryDown])
+      assert.equal(refused, gone, said)
+      assert.deepEqual([asked, page.calls, relayed.filter(each => each.route.startsWith('rtc/'))], [[], [], []], said)
+    }
   }
 })

@@ -52,14 +52,16 @@ export function restore(store: Store, lists: KeptLists): void {
 const keys = (workspace: string): string[] => ['needs', `agents:${workspace}`, `board:${workspace}`]
 
 /// Reads every restored list again, whichever screen is on show: nothing is written while one is still the kept copy
-/// (glacier.ts). A workspace the runner no longer names is let go, which drops its copy. Returns the function that stops.
-export function readAgain(want: (topic: Topic) => () => void, lists: KeptLists, source: Pick<KeeperDeps['source'], 'status' | 'workspaces' | 'onStatus'>): () => void {
+/// (glacier.ts). A workspace the runner no longer names is let go, and `drop` takes its copy at once: the topics
+/// themselves linger unread (sync.ts), and would hold every write until then. Returns the function that stops.
+export function readAgain(want: (topic: Topic) => () => void, drop: (key: string) => void, lists: KeptLists, source: Pick<KeeperDeps['source'], 'status' | 'workspaces' | 'onStatus'>): () => void {
   const { workspace } = lists
   const topics: Topic[] = [{ kind: 'needs' }, { kind: 'agents', workspace }, { kind: 'board', workspace }]
   const held = topics.map(topic => ({ topic, unwant: want(topic) }))
   const check = (): void => {
     if (source.status.state !== 'live' || source.workspaces.some(each => each.id === workspace)) return
     for (const each of held) if (each.topic.kind !== 'needs') each.unwant()
+    for (const key of keys(workspace)) if (key !== 'needs') drop(key)
   }
   const unheard = source.onStatus(check)
   check()

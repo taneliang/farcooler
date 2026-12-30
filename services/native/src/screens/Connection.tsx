@@ -11,7 +11,7 @@ import { StyleSheet, View } from 'react-native'
 
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { keptAt, writesHeld } from '@farcooler/glacier-core/select/kept'
-import { CURRENT, HELD, HELD_UPDATING, saysRead, STALE, UPDATING } from '../account/words'
+import { CURRENT, HELD, HELD_SEND, HELD_SEND_UPDATING, HELD_UPDATING, saysRead, STALE, UPDATING } from '../account/words'
 import { CONNECTED, saidOf, type Said } from '../connection'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
@@ -37,12 +37,18 @@ export function Connection({ source, scheme, children }: { source: RunnerSource 
 export const useSpins = (): boolean => useContext(Context).spins
 
 /// Why an answer can't be pressed on a row of Needs you now, or null: the runner isn't connected, or its list isn't
-/// read again yet (ov-2207). The button says it.
-export function useHeld(): string | null {
+/// read again yet (ov-2207). The button says it, with `behindSays` for the second.
+export function useHeld(behindSays: string = HELD_UPDATING): string | null {
   const { line } = useContext(Context)
   const behind = useSelector(state => { const topic = state.topics.needs; return !!topic && topic.status !== 'live' && typeof topic.cursor === 'string' })
   const held = useSelector(writesHeld)
-  return line !== null ? HELD : behind || held ? HELD_UPDATING : null
+  return line !== null ? HELD : behind || held ? behindSays : null
+}
+
+/// Why nothing can be sent to the conversation now, or null: a kept list is still on show (ov-2207).
+export function useSendHeld(): string | null {
+  const { line } = useContext(Context)
+  return useSelector(writesHeld) ? line !== null ? HELD_SEND : HELD_SEND_UPDATING : null
 }
 
 /// What the line says on a screen that reads the topic `topic` (its key); null while there is nothing to say.
@@ -84,7 +90,8 @@ function Drawn({ says, then, again }: Line): ReactNode {
 /// made again never makes the screen again.
 ///
 /// A screen that opened on a kept list keeps its line once the runner's list is in, saying so, until it is left: the
-/// line going would move every row up under the finger (ov-2207).
+/// line going would move every row up under the finger (ov-2207). For the same reason the line keeps its second
+/// sentence until then: the lists come in one at a time, and this screen's may be first, with another still to come.
 export function Connected({ topic, children }: { topic: string; children: ReactNode }): ReactNode {
   const now = useLine(topic)
   const focused = useIsFocused()
@@ -92,7 +99,10 @@ export function Connected({ topic, children }: { topic: string; children: ReactN
   const stays = useRef(false)
   if (!focused) stays.current = false
   else if (kept) stays.current = true
-  const line: Line | null = now ?? (stays.current ? CURRENT : null)
+  const said = useRef<string | null>(null)
+  if (now === null) said.current = null
+  else if (now.then !== null) said.current = now.then
+  const line: Line | null = !stays.current ? now : now ? { ...now, then: now.then ?? said.current ?? STALE } : CURRENT
   const clear = useClearOfHeader()
   return (
     <View style={styles.screen}>

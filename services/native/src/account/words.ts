@@ -84,6 +84,9 @@ export const CURRENT = { says: 'Connected.', then: 'This list is up to date.' } 
 export const HELD = 'You can answer once the runner is connected.'
 export const HELD_SEND = 'You can send once the runner is connected.'
 export const HELD_UPDATING = 'You can answer once this list has been updated.'
+/// The same two in the conversation, which is no list: a question's card there, and Send.
+export const HELD_QUESTION_UPDATING = 'You can answer once this question has been updated.'
+export const HELD_SEND_UPDATING = 'You can send once this conversation has been updated.'
 
 /// What a phone that reads a runner's notices misses once its key ends (ov-2115): what still arrives says only the relay's fixed words.
 const MISSED = 'notifications won’t say what needs you, and you won’t hear of landings, a red main or resumed work'

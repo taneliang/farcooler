@@ -22,6 +22,7 @@ import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
+import { HELD_QUESTION_UPDATING } from '../account/words'
 import { useHeld } from './Connection'
 import { FADE } from './faded'
 import { KitButton } from './kit-button'
@@ -270,7 +271,7 @@ export function Question({ id, first = true, last = true, shared }: { id: string
   useEffect(() => { if (refusal) setAnswering(null) }, [refusal])
   const { styles, onPlace, onPrimary } = shared
   // Off on an old list, saying why, and the room for that stays (ov-2207).
-  const held = useHeld()
+  const held = useHeld(HELD_QUESTION_UPDATING)
   const why = useRef<string | null>(null)
   if (held) why.current = held
   const large = useLarge()
@@ -338,6 +339,7 @@ const make = (t: Theme) => StyleSheet.create({
   row: { paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['1'] },
   text: { ...t.type.body, color: t.text },
   muted: { ...t.type.meta, color: t.textMuted },
+  held: { ...t.type.meta, color: t.textMuted, paddingHorizontal: t.edge, paddingBottom: space['2'] },
   unsaid: { opacity: 0 },
   notice: { ...t.type.detail, color: t.textMuted, fontStyle: 'italic' },
   quiet: { ...t.type.meta, color: t.textFaint },

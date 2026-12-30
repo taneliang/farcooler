@@ -293,14 +293,19 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     }
   }
 
+  /// Removed on the web, the phone keeps its pin: only the directory says the runner is gone. One that can't be read
+  /// says nothing.
+  const unlisted = async (grant: Grant): Promise<void> => {
+    if (!(await dialer.listed(grant).catch(() => true))) deps.refused?.()
+  }
+
   /// The runner's pin, its passkey and a connection to it, signed in by `login`.
   const open = async <T extends LoggedIn>(by: (runner: Runner, conn: number) => Promise<T>): Promise<{ runner: Runner; value: T }> => {
     const runner = phone.runner(id)
     if (!runner?.host_key || !passkey) throw new Error('no_pin')
     const grant: Grant = { id: runner.id, label: runner.label }
     const { value } = await dialer.open(grant, conn => by(runner, (conn as unknown as { conn: number }).conn)).catch(async (e: unknown) => {
-      // Removed on the web, the phone keeps its pin: only the directory says it is gone.
-      if (!(await dialer.listed(grant).catch(() => true))) deps.refused?.()
+      await unlisted(grant)
       throw e
     })
     return { runner, value }
@@ -328,8 +333,13 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       return await deps.call(route, body)
     },
     async dial(ask) {
-      // Known before anything is sent: it would only reach the runner to stop at its door.
-      if (!ask && phone.runner(id)?.host_key && passkey && !phone.session(id)) throw needed()
+      // Known before anything is signaled: it would only reach the runner to stop at its door. The directory is still
+      // asked, or a removed runner's kept lists would stay for as long as no key was made (ov-2207).
+      const runner = phone.runner(id)
+      if (!ask && runner?.host_key && passkey && !phone.session(id)) {
+        await unlisted({ id: runner.id, label: runner.label })
+        throw needed()
+      }
       const { value: { link, workspaces, limits } } = await open((runner, conn) => login(runner, conn, ask))
       return { link, workspaces, limits }
     },
