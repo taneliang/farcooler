@@ -859,6 +859,28 @@ await test('words left in the orchestrator\'s box are sent first or put aside, e
   assert.deepEqual(await page.locator(`${pane} .g-not-sent button`).allTextContents(), ['Retry'])
 }))
 
+await test('asking about words left in the box takes no second primary beside a question card (ov-2235)', async () => {
+  for (const colorScheme of out ? ['light', 'dark'] : ['light']) {
+    for (const width of [390, 768, 1024, 1280]) {
+      await withPage({ width, height: 844, colorScheme, query: '?state=question' }, async page => {
+        if (!await box(page).isVisible()) await page.evaluate(() => window.__pane.nav.go({ workspace: 'w', screen: 'orchestrator', ticket: null, tab: null }))
+        const press = name => page.locator(`${pane} .g-not-sent`).getByRole('button', { name, exact: true })
+        const primaries = () => page.locator('.ui-button[data-variant="primary"]:visible').allInnerTexts()
+        await page.evaluate(() => { window.__pane.takes({ over: true }); window.__pane.leave('Ship it on Friday') })
+        await box(page).fill('What is next?')
+        await page.keyboard.press('Enter')
+        for (const [way, yes, shot] of [['Send it first', 'Send both', 'first'], ['Put it aside', 'Send mine', 'aside']]) {
+          await press(way).click()
+          await press(yes).waitFor()
+          assert.deepEqual(await primaries(), ['Run 50 times'], `${width}: ${yes}`)
+          if (out) await page.screenshot({ path: `${out}/pane-question-ask-${shot}-${width}-${colorScheme}.png` })
+          await press('Cancel').click()
+        }
+      })
+    }
+  }
+})
+
 await test('a half-written message survives a reload, its paste still one; a sent one does not come back (ov-1895)', () => withPage({ query: '?state=talking&two&keep' }, async page => {
   const reload = async () => {
     await page.reload()

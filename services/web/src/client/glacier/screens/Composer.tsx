@@ -126,7 +126,8 @@ function Attach({ label, onFiles }: { label: string; onFiles(files: FileList | n
 }
 
 /// Why the last send didn't go, with Retry while its words are still in the box (ov-1908). A draft left in the agent's
-/// own box gives two ways past it instead, and asks once, showing it (ov-2235).
+/// own box gives two ways past it instead, and asks once, showing it (ov-2235). Its answer isn't filled: a question card in
+/// the thread above may hold the window's one primary.
 export function NotSent({ compose, said, words }: { compose: Compose; said: string; words: Pick<ThreadWords, 'retry' | 'over'> }): ReactNode {
   const { draft, over, submit } = compose
   if (over && draft.over) {
@@ -136,7 +137,7 @@ export function NotSent({ compose, said, words }: { compose: Compose; said: stri
         <span>{ask}</span>
         {draft.over.words !== null && <blockquote aria-label={words.over.held} tabIndex={0}>{draft.over.words}</blockquote>}
         <div className="g-not-sent-ways">
-          <Button variant="primary" loading={draft.sending} onClick={over.go}>{yes}</Button>
+          <Button loading={draft.sending} onClick={over.go}>{yes}</Button>
           <Button variant="ghost" disabled={draft.sending} onClick={over.cancel}>{words.over.cancel}</Button>
         </div>
       </div>
