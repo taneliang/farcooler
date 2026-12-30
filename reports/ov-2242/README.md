@@ -47,6 +47,8 @@ device. Files are under `services/native/src/` unless they say otherwise.
 
 - The model holds places and ids. The caller tells it what waits (`needsNow`), which
   workspaces there are (`workspacesNow`) and what has gone (`gone`), from the store.
+- A read of what waits takes time. Note `opens` as it begins and give it to `needsNow`,
+  so a question opened meanwhile from its notification isn't taken as gone.
 - While a runner hasn't named its workspaces, wait before calling `follow`: a
   workspace the model doesn't know is taken as gone.
 - The sketch's **+**, which starts a workspace, is no part of this model.

@@ -53,7 +53,7 @@ ticket opens that ticket's page.
 | **Open** | The other column joins what shows. On Workspaces that is the chat you came from, even with full screen on | Already open |
 | **Turn** | As Open, if there is now room | As Fold, if there is no longer room |
 | **A workspace that is gone** | Workspaces, if it was on show or a link names it | The same, with "Nothing opened" beside it |
-| **A thing that is gone** | Its page stays and says so, until you leave it. A ticket's page opened from an agent, landing or question that is gone just stays. Behind another list, it closes | The same |
+| **A thing that is gone** | Its page stays and says so, until you go to another list, the chat or another workspace. Then it closes, and Needs you has its next question. A ticket's page opened from an agent, landing or question that is gone just stays until then. If it goes while you are elsewhere, it closes | The same |
 | **Sign out** | Workspaces, empty, offering to sign in. Nothing of the account is kept | The same, with "Nothing opened" beside it |
 
 ## Names
@@ -84,6 +84,10 @@ Where the model left a case open, the simplest rule was taken.
   workspaces. One answer clears them all.
 - **A question answered on another device** doesn't bring up the next, which would
   come under your finger.
+- **The chat over the work, the menu and a fold don't leave a page,** so one that says
+  its thing is gone is still there after them. Opening the app again does leave it.
+- **A question newer than the list as last read** isn't gone, only not known yet. It is
+  asked, and can be answered. Only a read begun after you opened it can say it is gone.
 - **A notification about several workspaces** opens Workspaces, since no list has them all.
 - **The runner, the account and this device** are the same pages in every Home.
 - **With no workspaces there is no Home,** so a notification about the account or the

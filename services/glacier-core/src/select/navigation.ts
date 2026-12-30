@@ -55,8 +55,11 @@ export interface Open {
   readonly spot: Spot | null
   /// The person opened it. False for the first question, which two columns open by themselves: with one, the list still shows.
   readonly chosen: boolean
-  /// It has left its list. On show it stays until the person moves on, and a page of its own says so.
+  /// It has left its list. It stays while the person is at that list, and a page of its own says so. Leaving closes it (`left`).
   readonly gone: boolean
+  /// Which of the launch's openings this was (`Nav.opens`): a read of the list begun before it can't say that it is gone.
+  /// 0 for one opened from a list just read, or kept from an earlier launch: any read can.
+  readonly nth: number
 }
 export interface List { readonly spot: Spot | null; readonly open: Open | null }
 
@@ -92,6 +95,8 @@ export interface Nav {
   readonly listing: boolean
   /// The strip's list of workspaces is open, over the work.
   readonly menu: boolean
+  /// How many times something has been opened since the launch. Whoever reads what waits notes it first, for `needsNow`.
+  readonly opens: number
   /// Where Workspaces is scrolled to.
   readonly spot: Spot | null
 }
@@ -167,7 +172,7 @@ export function shown(s: Nav): Shown {
 // Changing it.
 
 const opened = (item: Item, look: Look = {}, chosen = true): Open => ({
-  item, part: look.part ?? (item.kind === 'landing' && item.ticket !== null ? 'landing' : null), agent: look.agent ?? (item.kind === 'agent' ? item.id : null), spot: null, chosen, gone: false,
+  item, part: look.part ?? (item.kind === 'landing' && item.ticket !== null ? 'landing' : null), agent: look.agent ?? (item.kind === 'agent' ? item.id : null), spot: null, chosen, gone: false, nth: 0,
 })
 const needItem = ({ id, ticket }: Need): Item => ({ kind: 'need', id, ticket })
 const sameItem = (a: Item, b: Item): boolean => a.kind === b.kind && (a as { id?: string }).id === (b as { id?: string }).id
@@ -188,34 +193,44 @@ function settled(s: Nav): Nav {
   return first ? withSpace(s, s.at!, withList(space!, 'needs', { open: opened(needItem(first), {}, false) })) : s
 }
 
+/// The person is at `place` of `workspace`'s Work. The chat over the work, the menu and a fold don't take them from it.
+const isAt = (s: Nav, workspace: string, place: Place): boolean => s.at === workspace && levelOf(s) === 'work' && here(s)!.place === place
+/// From `s` to `to`. If that leaves a list, what had gone from it is closed. Every way out of a list comes through here.
+function left(s: Nav, to: Nav): Nav {
+  const space = here(s)
+  if (!space || levelOf(s) !== 'work' || isAt(to, s.at!, space.place)) return to
+  const now = to.spaces[s.at!]
+  return now?.lists[space.place].open?.gone ? withSpace(to, s.at!, withList(now, space.place, { open: null })) : to
+}
+
 /// `workspace` on show, with `part` of it changed.
-const enter = (s: Nav, workspace: string, part: Partial<Space>): Nav => settled(withSpace({ ...s, at: workspace, listing: false, menu: false }, workspace, part))
+const enter = (s: Nav, workspace: string, part: Partial<Space>): Nav => settled(left(s, withSpace({ ...s, at: workspace, listing: false, menu: false }, workspace, part)))
 /// The person uses the chat that shows beside Workspaces, so it is what they are on, and what a fold keeps. If they had come
 /// back to Workspaces from a full screen, that ends here: else the column would go from beside them at the first letter.
 const inChat = (s: Nav): Nav => s.listing && s.columns === 2 ? { ...s, listing: false, full: false } : s
 /// No workspace on show: Workspaces, with nothing beside it.
-const leave = (s: Nav): Nav => ({ ...s, at: null, listing: false, menu: false })
-
-/// Another list of `space`. What had gone from the one left is let go with it.
-const toPlace = (space: Space, place: Place): Pick<Space, 'place' | 'lists'> =>
-  ({ place, lists: space.place !== place && space.lists[space.place].open?.gone ? withList(space, space.place, { open: null }).lists : space.lists })
+const leave = (s: Nav): Nav => left(s, { ...s, at: null, listing: false, menu: false })
 
 /// `item` open in its own list of `workspace`. One that is open already stays as it is, unless a part of it is asked for.
+/// A question that isn't in the list as last read may have been asked since, so only a later read says that it is gone.
 function openIn(s: Nav, workspace: string, item: Item, look?: Look): Nav {
-  const space = s.spaces[workspace], place = placeOf(item), was = space.lists[place].open
-  const gone = item.kind === 'need' && space.waiting !== null && !space.waiting.some(({ id }) => id === item.id)
-  const open = was && sameItem(was.item, item) && !look?.part && !look?.agent ? { ...was, chosen: true, gone } : { ...opened(item, look), gone }
-  const at = { ...space, ...toPlace(space, place) }
-  return enter(s, workspace, { level: 'work', over: false, place, ...withList(at, place, { open }) })
+  const space = s.spaces[workspace], place = placeOf(item), was = space.lists[place].open, opens = s.opens + 1
+  const open = was && sameItem(was.item, item) && !look?.part && !look?.agent ? { ...was, chosen: true, gone: false } : opened(item, look)
+  return enter({ ...s, opens }, workspace, { level: 'work', over: false, place, ...withList(space, place, { open: { ...open, nth: opens } }) })
 }
 
 // Opening the app, and the account.
 
 /// The app as it opens: the chat of the workspace it was last on, or Workspaces where there is none. `kept` is the state
-/// as it was written down: what it had open, typed and scrolled is behind each chat.
+/// as it was written down: what it had open, typed and scrolled is behind each chat, but nothing that had gone. What waited
+/// is only what was last known, until it is read again. A read begun before a launch is not for the state after it.
 export function launch({ workspaces, last, columns, kept }: { workspaces: readonly string[]; last: string | null; columns: 1 | 2; kept?: Pick<Nav, 'full' | 'spaces'> }): Nav {
-  const spaces = Object.fromEntries(workspaces.map(id => [id, { ...(kept?.spaces[id] ?? EMPTY), level: 'chat', over: false } as Space]))
-  return { columns, full: kept?.full ?? false, order: workspaces, spaces, at: last !== null && workspaces.includes(last) ? last : null, listing: false, menu: false, spot: null }
+  const still = ({ spot, open }: List): List => ({ spot, open: open && !open.gone ? { ...open, nth: 0 } : null })
+  const spaces = Object.fromEntries(workspaces.map(id => {
+    const space = kept?.spaces[id] ?? EMPTY, { needs, board, landings, home } = space.lists
+    return [id, { ...space, level: 'chat', over: false, lists: { needs: still(needs), board: still(board), landings: still(landings), home: still(home) } } as Space]
+  }))
+  return { columns, full: kept?.full ?? false, order: workspaces, spaces, at: last !== null && workspaces.includes(last) ? last : null, listing: false, menu: false, opens: 0, spot: null }
 }
 /// Signed out: Workspaces, with none in it, which offers to sign in. Nothing of the account is left. Signing in is `launch`.
 export const signOut = (s: Nav): Nav => launch({ workspaces: [], last: null, columns: s.columns })
@@ -238,7 +253,7 @@ export const tapRow = (s: Nav, item: Item, look?: Look): Nav => s.at !== null &&
 export function tapTab(s: Nav, place: Place): Nav {
   const space = here(s)
   if (!space || levelOf(s) !== 'work') return s
-  if (space.place !== place) return enter(s, s.at!, { over: false, ...toPlace(space, place) })
+  if (space.place !== place) return enter(s, s.at!, { over: false, place })
   return enter(s, s.at!, { over: false, ...withList(space, place, { spot: null, ...(s.columns === 1 && { open: null }) }) })
 }
 
@@ -259,7 +274,7 @@ export function follow(s: Nav, { workspace, thing, look }: Link): Nav {
   if (!space) return leave(s)
   if (thing.kind === 'chat' || (thing.kind === 'need' && space.waiting?.some(({ id, orchestrator }) => id === thing.id && orchestrator))) return enter(s, to, { level: 'chat', over: false })
   if (thing.kind !== 'list') return openIn(s, to, thing, look)
-  return enter(s, to, { level: 'work', over: false, place: thing.place, ...withList({ ...space, ...toPlace(space, thing.place) }, thing.place, EMPTY_LIST) })
+  return enter(s, to, { level: 'work', over: false, place: thing.place, ...withList(space, thing.place, EMPTY_LIST) })
 }
 
 // The strip.
@@ -298,38 +313,41 @@ export function back(s: Nav): Nav | null {
   if (space!.over) return swipeDown(s)
   // With two columns the list and what is open are one step.
   if (s.columns === 1 && openOn(s)) return withSpace(s, s.at!, withList(space!, space!.place, { open: null }))
-  return withSpace(s, s.at!, { level: 'chat' })
+  return left(s, withSpace(s, s.at!, { level: 'chat' }))
 }
 
 // Answers, and what goes.
 
 /// A question answered here. It is gone from every list it was in, and where it was open the next one opens, or after the
 /// last the list. Anywhere else, as on its ticket's page from the Board, nothing moves. The reply stays typed until `sent`.
+/// One just opened from its notification may not be in the list yet: after it comes the list's first.
 export function answer(s: Nav, need: string): Nav {
   let next = s
   for (const id of s.order) {
     const space = s.spaces[id], { open } = space.lists.needs
-    if (!space.waiting?.some(each => each.id === need)) continue
-    const rows = needRows(space), waiting = space.waiting.filter(each => each.id !== need)
-    if (open?.item.kind !== 'need' || open.item.id !== need) { next = withSpace(next, id, { waiting }); continue }
-    const after = id === s.at && space.place === 'needs' ? nextOpen(rows.map(row => row.id), need) : null
+    const listed = space.waiting?.some(each => each.id === need) ?? false, isOpen = open?.item.kind === 'need' && open.item.id === need && !open.gone
+    if (!listed && !isOpen) continue
+    const rows = needRows(space), waiting = space.waiting?.filter(each => each.id !== need) ?? null
+    if (!isOpen) { next = withSpace(next, id, { waiting }); continue }
+    const after = id === s.at && space.place === 'needs' ? listed ? nextOpen(rows.map(row => row.id), need) : rows[0]?.id : null
     const row = rows.find(each => each.id === after)
     next = withSpace(next, id, { waiting, ...withList(space, 'needs', { open: row ? opened(needItem(row), {}, open.chosen) : null }) })
   }
   return settled(next)
 }
 
-/// What is open in a list has left it. On show, its page stays and says so, and nothing moves under a finger that was
-/// about to press. Behind another list, or never opened by the person, it is closed.
-const lost = (s: Nav, space: Space, place: Place): Pick<Space, 'lists'> => {
-  const { open } = space.lists[place]
-  return withList(space, place, { open: open && space.place === place && (open.chosen || s.columns === 2) ? { ...open, gone: true } : null })
+/// What is open in a list has left it. If the person is at that list, its page stays and says so, and nothing moves under a
+/// finger that was about to press. Anywhere else, or never opened by the person and not on show, it is closed.
+const lost = (s: Nav, workspace: string, place: Place): Pick<Space, 'lists'> => {
+  const space = s.spaces[workspace], { open } = space.lists[place]
+  return withList(space, place, { open: open && isAt(s, workspace, place) && (open.chosen || s.columns === 2) ? { ...open, gone: true } : null })
 }
 
 /// What waits in a workspace, each time its list is read. A question that was answered elsewhere has gone (`lost`). One whose
 /// answer was refused is back. One opened by a notification before anything was read may be the orchestrator's own, which
 /// is asked in the chat: if it is what shows, the chat does instead, and if the person has moved on, it only closes.
-export function needsNow(s: Nav, workspace: string, waiting: readonly Need[]): Nav {
+/// `begun` is what `opens` was when that read began. A question opened since then and not in it is not known yet, so it stays.
+export function needsNow(s: Nav, workspace: string, waiting: readonly Need[], begun: number): Nav {
   const space = s.spaces[workspace]
   if (!space) return s
   const open = space.lists.needs.open, item = open?.item
@@ -338,14 +356,15 @@ export function needsNow(s: Nav, workspace: string, waiting: readonly Need[]): N
     const closed = { waiting, ...withList(space, 'needs', { open: null }) }
     return s.at === workspace && space.place === 'needs' && onStrip(s) ? enter(s, workspace, { ...closed, level: 'chat' }) : settled(withSpace(s, workspace, closed))
   }
-  const lists = !open || there !== open.gone ? {} : there ? withList(space, 'needs', { open: { ...open, gone: false } }) : lost(s, space, 'needs')
+  const lists = !open ? {} : there ? withList(space, 'needs', { open: { ...open, gone: false } }) : open.gone || begun >= open.nth ? lost(s, workspace, 'needs') : {}
   return settled(withSpace(s, workspace, { waiting, ...lists }))
 }
 
-/// Any other row that has gone from its list: a ticket that moved to another workspace, a landing that was withdrawn.
+/// Any other row that has gone from its list: a ticket that moved to another workspace, a landing that was withdrawn. One
+/// that isn't in a list read before it was opened hasn't gone, so the caller reads again before it says so.
 export function gone(s: Nav, workspace: string, item: Item): Nav {
   const space = s.spaces[workspace], place = placeOf(item), open = space?.lists[place].open
-  return open && !open.gone && sameItem(open.item, item) ? settled(withSpace(s, workspace, lost(s, space, place))) : s
+  return open && !open.gone && sameItem(open.item, item) ? settled(withSpace(s, workspace, lost(s, workspace, place))) : s
 }
 
 /// The workspaces there are, in their order. All that was one's goes with it, and if it was on show, Workspaces shows.

@@ -6,10 +6,13 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 
 import {
-  answer, ask, back, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow, pickWorkspace, placeOf, PLACES, scrolled, sent,
+  answer, ask, back, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow as needsRead, pickWorkspace, placeOf, PLACES, scrolled, sent,
   showPart, shown, signOut, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, type, unask, unfold, workspacesNow,
 } from '@farcooler/glacier-core/select/navigation'
 import { workspaceNames } from '@farcooler/glacier-core/select/workspace-names'
+
+/// What waits, read just now, unless the read `begun` earlier.
+const needsNow = (s, workspace, waiting, begun = s.opens) => needsRead(s, workspace, waiting, begun)
 
 const photo = { id: 'n1', ticket: 't5' }, key = { id: 'n2', ticket: 't7' }, login = { id: 'n3', ticket: null }, plan = { id: 'n4', ticket: null, orchestrator: true }
 const need = ({ id, ticket }) => ({ kind: 'need', id, ticket })
@@ -266,7 +269,9 @@ row('A thing that is gone', columns => {
   const asked = tapRow(toWork(opens(columns)), need(login))
   shows(needsNow(asked, 'fc', [photo, key]), either(columns, 'need n3 gone', 'needs fc | need n3 gone'))
   shows(needsNow(tapRow(asked, need(photo)), 'fc', [key]), either(columns, 'ticket t5', 'needs fc | ticket t5'))
-  shows(follow(opens(columns), { workspace: 'fc', thing: need({ id: 'old', ticket: null }) }), either(columns, 'need old gone', 'needs fc | need old gone'))
+  // A link to an old question: it is gone once the list has been read since.
+  const old = follow(opens(columns), { workspace: 'fc', thing: need({ id: 'old', ticket: null }) })
+  shows(needsNow(old, 'fc', [photo, key]), either(columns, 'need old gone', 'needs fc | need old gone'))
 })
 
 row('Sign out', columns => {
@@ -279,6 +284,81 @@ row('Sign out', columns => {
 after(() => {
   const page = readFileSync(new URL('../../../docs/app-navigation.md', import.meta.url), 'utf8')
   assert.deepEqual([...page.matchAll(/^\| \*\*(.+?)\*\*/gm)].map(([, name]) => name), rows, 'the table and these tests have the same rows, in one order')
+})
+
+test('a thing that is gone is closed by every way of leaving it', () => {
+  const link = (workspace, thing) => s => follow(s, { workspace, thing })
+  // Each way out, and the way in again.
+  const ways = {
+    'the chat': [s => back(s.columns === 1 ? back(s) ?? s : s), toWork],
+    'a swipe': [s => swipeStrip(s, 1), s => swipeStrip(s, -1)],
+    'the menu': [s => pickWorkspace(holdStrip(s), 'idea'), s => pickWorkspace(s, 'fc')],
+    'a tab': [s => tapTab(s, 'home'), (s, place) => tapTab(s, place)],
+    'a link to its chat': [link('fc', { kind: 'chat' }), toWork],
+    'a link to another workspace': [link('verdela', ticket('v3')), s => pickWorkspace(s, 'fc')],
+    'a link to its Home': [link('fc', { kind: 'plan' }), (s, place) => tapTab(s, place)],
+    'a link to Workspaces': [link(null, { kind: 'workspaces' }), s => tapWorkspace(s, 'fc')],
+    'a link to no workspace': [link('never', ticket('x')), s => tapWorkspace(s, 'fc')],
+    'a launch': [s => launch({ workspaces: s.order, last: 'fc', columns: s.columns, kept: s }), toWork],
+  }
+  for (const [name, [out, into]] of Object.entries(ways)) for (const columns of [1, 2]) {
+    const is = (s, one, two) => assert.equal(say(s), either(columns, one, two), `${name}, ${columns}`)
+    const again = (s, place) => into(out(s), place)
+    // The first question, unasked with two columns, then one the person opened: on show as it goes.
+    const unasked = needsNow(toWork(opens(columns)), 'fc', [key])
+    is(unasked, 'needs fc', 'needs fc | ticket t5')
+    is(again(unasked, 'needs'), 'needs fc', 'needs fc | ticket t7 ask n2')
+    const chosen = needsNow(tapRow(toWork(opens(columns)), need(login)), 'fc', [key])
+    is(chosen, 'need n3 gone', 'needs fc | need n3 gone')
+    is(again(chosen, 'needs'), 'needs fc', 'needs fc | ticket t7 ask n2')
+    // On the Board.
+    const moved = gone(tapRow(board(columns), ticket('t5')), 'fc', ticket('t5'))
+    is(again(moved, 'board'), 'board fc', 'board fc | nothing')
+    // It goes after the person has left.
+    if (name === 'a launch') continue
+    is(into(needsNow(out(toWork(opens(columns))), 'fc', [key]), 'needs'), 'needs fc', 'needs fc | ticket t7 ask n2')
+    is(into(gone(out(tapRow(board(columns), ticket('t5'))), 'fc', ticket('t5')), 'board'), 'board fc', 'board fc | nothing')
+  }
+})
+
+test('the chat over the work, the menu and a fold leave nothing', () => {
+  for (const columns of [1, 2]) {
+    const s = tapRow(toWork(opens(columns)), need(login)), read = at => needsNow(at, 'fc', [key]), was = read(s)
+    for (const after of [swipeDown(tapStrip(was)), swipeDown(read(tapStrip(s))), back(holdStrip(was)), turn(turn(was, 3 - columns), columns)]) assert.deepEqual(after, was)
+  }
+  // Folded, the one opened unasked is not on show, so the next read closes it.
+  const folded = fold(needsNow(toWork(opens(2)), 'fc', [key]))
+  shows(unfold(folded), 'needs fc | ticket t5')
+  shows(unfold(needsNow(folded, 'fc', [key])), 'needs fc | ticket t7 ask n2')
+})
+
+test('a question newer than the list as last read is asked, not gone', () => {
+  for (const columns of [1, 2]) for (const [asked, page, after] of [[{ id: 'n9', ticket: null }, 'need n9', 'need n9 gone'], [{ id: 'n9', ticket: 't9' }, 'ticket t9 ask n9', 'ticket t9']]) {
+    const link = { workspace: 'fc', thing: need(asked) }, on = words => either(columns, words, `needs fc | ${words}`)
+    const warm = opens(columns), kept = tapRow(toWork(warm), need(login))
+    // Tapped in the running app, and from a launch that kept what was last read.
+    for (const before of [warm, kept, launch({ workspaces: ['fc'], last: 'fc', columns, kept })]) {
+      const s = follow(before, link)
+      shows(s, on(page))
+      // A read that was under way knows nothing of it. The next one does.
+      const late = needsNow(s, 'fc', [photo], before.opens)
+      shows(late, on(page))
+      shows(needsNow(late, 'fc', [photo, asked]), on(page))
+      shows(needsNow(late, 'fc', [photo]), on(after))
+      // Tapped again, it is asked until the list is read again.
+      shows(follow(needsNow(late, 'fc', [photo]), link), on(page))
+      // It can be answered before any read has it.
+      const done = answer(s, 'n9')
+      shows(done, on('ticket t5 ask n1'))
+      shows(needsNow(done, 'fc', [photo]), on('ticket t5 ask n1'))
+    }
+    // Before anything was read at all, there is no next.
+    shows(answer(follow(launch({ workspaces: ['fc'], last: null, columns }), link), 'n9'), either(columns, 'needs fc', 'needs fc | nothing'))
+    // Kept over a launch, the first read of that launch says whether it is still there.
+    const again = launch({ workspaces: ['fc'], last: 'fc', columns, kept: follow(kept, link) })
+    shows(toWork(again), on(page))
+    shows(toWork(needsNow(again, 'fc', [photo])), either(columns, 'needs fc', 'needs fc | ticket t5 ask n1'))
+  }
 })
 
 test("the orchestrator's question, once known for one, moves nobody who has left it", () => {
@@ -333,7 +413,8 @@ const items = w => [
   { kind: 'plan' }, { kind: 'runner' }, { kind: 'account' }, { kind: 'device' },
 ]
 
-function moves(r) {
+/// `read` is told when the newest read of each workspace began.
+function moves(r, read = {}) {
   const pick = from => from[Math.floor(r() * from.length)], some = from => from.filter(() => r() < 0.6)
   const thing = w => r() < 0.7 ? pick(items(w)) : pick([{ kind: 'chat' }, { kind: 'list', place: pick(PLACES) }, need({ id: `${w}-n3`, ticket: null })])
   const waits = w => some([{ id: `${w}-n1`, ticket: `${w}-t1` }, { id: `${w}-n2`, ticket: null }, { id: `${w}-n3`, ticket: null, orchestrator: true }])
@@ -351,15 +432,21 @@ function moves(r) {
     tapTab: s => tapTab(s, pick(PLACES)), showPart: s => showPart(s, pick(['changes', 'terminal', null])),
     follow: s => r() < 0.9 ? follow(s, { workspace: w, thing: thing(w) }) : follow(s, { workspace: null, thing: { kind: pick(['account', 'runner', 'device', 'workspaces']) } }),
     swipeStrip: s => swipeStrip(s, pick([1, -1])), pickWorkspace: s => pickWorkspace(s, w), back: s => back(s) ?? s,
-    answer: s => answer(s, `${w}-n${pick([1, 2, 3])}`), needsNow: s => needsNow(s, w, waits(w)), gone: s => gone(s, w, pick(items(w))),
+    answer: s => answer(s, `${w}-n${pick([1, 2, 3])}`), needsNow: s => {
+      // It may have begun before the last things were opened.
+      const begun = r() < 0.5 ? s.opens : Math.max(0, s.opens - Math.floor(r() * 3))
+      read[w] = Math.max(read[w] ?? 0, begun)
+      return needsNow(s, w, waits(w), begun)
+    },
+    gone: s => gone(s, w, pick(items(w))),
     workspacesNow: s => r() < 0.3 ? workspacesNow(s, some(ALL)) : workspacesNow(s, ALL), turn: s => turn(s, pick([1, 2])),
     type: s => type(s, pick(['chat', 'search', `ticket:${w}-t1`]), 'x'), sent: s => sent(s, w, 'chat'),
     scrolled: s => scrolled(s, pick(['workspaces', 'chat', 'list', 'page']), { line: 'x', into: 1 }),
-    signOut: s => r() < 0.1 ? launch({ workspaces: ALL, last: pick([w, null]), columns: signOut(s).columns }) : s,
+    signOut: s => r() < 0.1 ? launch({ workspaces: ALL, last: pick([w, null]), columns: signOut(s).columns, ...(r() < 0.5 && { kept: s }) }) : s,
   }
 }
 
-function holds(s) {
+function holds(s, read) {
   const now = shown(s), { columns, over, level, tab } = now
   assert.ok(columns.length === 1 || (columns.length === 2 && s.columns === 2))
   assert.equal(level, levelOf(s))
@@ -375,7 +462,7 @@ function holds(s) {
       assert.equal(placeOf(page.item), page.place)
       for (const { id } of [page.item, page.page]) assert.ok(id === undefined || id.startsWith(`${s.at}-`), 'an item is of the workspace on show')
       // A question that is no longer one isn't at the top of its ticket.
-      if (page.page.ask) assert.ok(needRows(s.spaces[s.at]).some(({ id }) => id === page.page.ask) || s.spaces[s.at].waiting === null)
+      if (page.page.ask) assert.ok(needRows(s.spaces[s.at]).some(({ id }) => id === page.page.ask) || s.spaces[s.at].lists.needs.open.nth > (read[s.at] ?? -1))
     }
     if (s.columns === 2) {
       assert.deepEqual(kinds, ['list', page ? 'page' : 'nothing'])
@@ -385,6 +472,10 @@ function holds(s) {
     }
   } else {
     assert.ok(!kinds.includes('list') && !kinds.includes('page') && over === null && tab === null && !now.menu)
+  }
+  // What has gone is kept only at the list the person is at.
+  for (const [id, space] of Object.entries(s.spaces)) for (const place of PLACES) {
+    if (space.lists[place].open?.gone) assert.ok(id === s.at && level === 'work' && place === space.place, `${place} of ${id} keeps what has gone`)
   }
   // Using the chat that shows moves no column, and a fold then keeps it.
   if (kinds.includes('chat')) for (const used of [type(s, 'chat', 'y'), scrolled(s, 'chat', { line: 'y', into: 2 })]) {
@@ -411,13 +502,20 @@ function holds(s) {
 test('no sequence of actions breaks a rule', () => {
   const seen = new Set()
   for (let seed = 1; seed <= 300; seed++) {
-    const r = random(seed), done = []
+    const r = random(seed), done = [], read = {}
     let s = launch({ workspaces: ALL, last: seed % 5 ? 'a' : null, columns: 1 + seed % 2 })
     for (let i = 0; i < 120; i++) {
-      const all = moves(r), name = Object.keys(all)[Math.floor(r() * Object.keys(all).length)]
+      const all = moves(r, read), name = Object.keys(all)[Math.floor(r() * Object.keys(all).length)]
       const next = all[name](s)
       done.push(name)
-      try { holds(next) } catch (e) { e.message = `seed ${seed}, after ${done.slice(-12).join(', ')}: ${e.message}`; throw e }
+      // A launch reads everything anew.
+      if (name === 'signOut' && next !== s) for (const id of ALL) delete read[id]
+      try {
+        holds(next, read)
+        // Whoever comes to a list from elsewhere finds nothing there that has gone.
+        const from = s.spaces[s.at], to = next.spaces[next.at]
+        if (levelOf(next) === 'work' && (levelOf(s) !== 'work' || s.at !== next.at || from.place !== to.place)) assert.ok(!to.lists[to.place].open?.gone, 'arrived at what has gone')
+      } catch (e) { e.message = `seed ${seed}, after ${done.slice(-12).join(', ')}: ${e.message}`; throw e }
       // What the runner says moves nobody, but from the orchestrator's own question to its chat.
       if (name === 'needsNow' || name === 'gone') for (const id of s.order) {
         const asked = id === s.at && shown(s).columns.some(c => c.kind === 'page' && c.item.id === `${id}-n3`)
