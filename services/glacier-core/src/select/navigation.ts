@@ -301,10 +301,16 @@ export const holdStrip = (s: Nav): Nav => onStrip(s) && !s.menu ? { ...s, menu: 
 /// One of those: its work, as a swipe has it.
 export const pickWorkspace = (s: Nav, workspace: string): Nav => s.spaces[workspace] ? enter(s, workspace, { level: 'work', over: false }) : s
 
-/// Ask: the strip's tap, with the message starting with the ticket on show. What was typed stays after it.
-export function ask(s: Nav): Nav {
+/// The ticket that Ask is about: the one whose page is on show with the strip under it.
+export function askable(s: Nav): string | null {
   const open = openOn(s), page = open && pageOf(open)
-  return page?.kind === 'ticket' && onStrip(s) ? enter(s, s.at!, { over: true, about: page.id }) : tapStrip(s)
+  return page?.kind === 'ticket' && onStrip(s) ? page.id : null
+}
+/// Ask: the strip's tap, with the message starting with the ticket on show. What was typed stays after it. With no ticket
+/// on show it is the tap alone, and the message stays as it was, whatever ticket it starts with.
+export function ask(s: Nav): Nav {
+  const about = askable(s)
+  return about === null ? tapStrip(s) : enter(s, s.at!, { over: true, about })
 }
 /// The ticket taken off the message.
 export const unask = (s: Nav): Nav => here(s)?.about ? withSpace(inChat(s), s.at!, { about: null }) : s

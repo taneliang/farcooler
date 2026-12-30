@@ -9,6 +9,7 @@ import { back, follow as link, launch, levelOf, needsNow, openIn, pickWorkspace,
 import { needCountIn, needLines, unsureIn } from '@farcooler/glacier-core/select/needs'
 import { questionLines } from '@farcooler/glacier-core/select/thread'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
+import { asking } from '../src/wiring/asking.ts'
 import { known, namedNow, unnamedIn } from '../src/wiring/known.ts'
 import { follow, heard } from '../src/wiring/routes.ts'
 
@@ -194,4 +195,14 @@ test('a question of a workspace the runner hasn\'t named names it', () => {
   const state = store([need('n1'), need('n2', { workspace: 'new' }), need('n3', { workspace: 'new' }), need('n4', { workspace: undefined }), need('n5', { workspace: 'far', runner: 'other' })])
   assert.deepEqual(unnamedIn(state, [{ id: 'w' }]), ['new'])
   assert.deepEqual(unnamedIn(state, [{ id: 'w' }, { id: 'new' }]), [])
+})
+
+test('Ask starts the message with its ticket once, in place of the one it put there, and keeps every other word', () => {
+  for (const [says, ...of] of [
+    ['ov-1 ', '', 'ov-1'], ['ov-1 why?', 'why?', 'ov-1'], ['ov-1 why?', 'ov-1 why?', 'ov-1', 'ov-1'], ['ov-2 why?', 'ov-1 why?', 'ov-2', 'ov-1'],
+    // Kept from the last launch, or typed.
+    ['ov-1 why?', 'ov-1 why?', 'ov-1'], ['ov-1 ', 'ov-1', 'ov-1'], ['ov-2 ov-1 why?', 'ov-1 why?', 'ov-2'],
+    // Another ticket's key that only starts alike.
+    ['ov-1 ov-12 why?', 'ov-12 why?', 'ov-1', 'ov-1'], ['ov-2 my own', 'my own', 'ov-2', 'ov-1'],
+  ]) assert.equal(asking(...of), says)
 })

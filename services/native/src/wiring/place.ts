@@ -12,7 +12,7 @@ import { CommonActions, useNavigationContainerRef, type NavigatorScreenParams } 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BackHandler, Keyboard, Linking, Platform } from 'react-native'
 
-import { answer, ask, back, follow, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
+import { answer, ask, askable, back, follow, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
@@ -21,6 +21,7 @@ import type { nativeGlacier } from '../glacier'
 import { linkTo } from '../links'
 import { addressOf, type RunnerSource } from '../runner/source'
 import { testSetup } from '../test-setup'
+import { asking, startsWith } from './asking'
 import { known, namedNow, needsRead, unnamedIn } from './known'
 import { follow as shownBy, heard, type Routes } from './routes'
 import type { Screens } from './stack'
@@ -97,6 +98,9 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     if (link?.workspace && ids.includes(link.workspace)) go(link)
   }, [named, workspace, move, go])
 
+  /// The ticket key that Ask put at the start of each workspace's message, while it is still there.
+  const asked = useRef<Record<string, string | undefined>>({})
+
   // What waits, what has gone and what is typed.
   useEffect(() => {
     let was: State | null = null, begun = 0
@@ -104,6 +108,7 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
       const now = glacier.store.read()
       move(s => known(s, was, now, begun))
       if (needsRead(was, now)) begun = held.read().opens
+      if (was?.ui.drafts !== now.ui.drafts) for (const [id, key] of Object.entries(asked.current)) if (key && !startsWith(now.ui.drafts[id]?.text ?? '', key)) delete asked.current[id]
       was = now
     }
     read()
@@ -152,16 +157,15 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     if (Platform.OS !== 'ios' && s.at !== null && s.spaces[s.at].place === place) tab(place)
   }, [held, tab])
 
-  /// The strip's Ask: the chat, with its message starting with the ticket on show, in place of one asked of before.
-  const about = useRef('')
+  /// The strip's Ask: the chat, with its message starting with the ticket on show. With none on show the message is let be.
   const askOf = useCallback((): void => {
-    act(ask)
-    const { at, spaces } = held.read(), ticket = at && spaces[at].about, key = ticket && pageOf(ticket)(glacier.store.read())?.key
-    if (!at || !key || !spaces[at].over) return
-    const { text = '' } = glacier.store.read().ui.drafts[at] ?? {}
-    const own = about.current && text.startsWith(about.current) ? text.slice(about.current.length) : text
-    about.current = `${key} `
-    glacier.actions.draft(at, { text: about.current + own })
+    let ticket: string | null = null
+    act(s => { ticket = askable(s); return ask(s) })
+    const { at } = held.read(), key = ticket && pageOf(ticket)(glacier.store.read())?.key
+    if (!at || !key) return
+    const { text = '' } = glacier.store.read().ui.drafts[at] ?? {}, next = asking(text, key, asked.current[at])
+    asked.current[at] = key
+    if (next !== text) glacier.actions.draft(at, { text: next })
   }, [act, held, glacier])
 
   const does = useMemo(() => ({

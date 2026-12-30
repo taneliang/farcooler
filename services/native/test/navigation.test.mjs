@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 
 import {
-  answer, ask, back, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow as needsRead, pickWorkspace, placeOf, PLACES, scrolled, sent,
+  answer, ask, askable, back, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow as needsRead, pickWorkspace, placeOf, PLACES, scrolled, sent,
   showPart, shown, signOut, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, type, unask, unfold, workspacesNow,
 } from '@farcooler/glacier-core/select/navigation'
 import { workspaceNames } from '@farcooler/glacier-core/select/workspace-names'
@@ -169,6 +169,10 @@ row('Ask', columns => {
   assert.deepEqual([done.about, done.typed.chat], [null, undefined])
   // With no ticket on show it is the tap.
   assert.equal(ask(board(columns)).spaces.fc.about, null)
+  // So it is after an Ask on one, too.
+  const later = tapTab(swipeDown(s), 'home')
+  assert.deepEqual([askable(swipeDown(s)), askable(later)], ['t5', null])
+  assert.deepEqual(ask(later), tapStrip(later))
 })
 
 row('Swipe down, or Work', columns => {

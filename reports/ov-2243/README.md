@@ -8,7 +8,7 @@ The model is [docs/app-navigation.md](../../docs/app-navigation.md) (ov-2242). T
 
 | Acceptance item | State |
 |---|---|
-| Every row about one workspace holds, with one column and two, walked by a script | Done in Chromium. `scripts/nav-walk.mjs` does 833 actions at the sizes of the Duo, iPads, phones and Android, in both looks, and compares what shows with the model after each |
+| Every row about one workspace holds, with one column and two, walked by a script | Done in Chromium. `scripts/nav-walk.mjs` does 1,029 actions at the sizes of the Duo, iPads, phones and Android, in both looks, and compares what shows with the model after each |
 | The chat is at a comfortable width on the open Duo; the strip and going back follow the finger, and both sides stay as they were | Done, shown in Chromium: 672 points at most. How it feels under a finger needs a device |
 | The strip is the system's own bar accessory where it has one, and speaks plain words | Written for iOS 26 and later (`strip.tsx`). Drawn at the list's foot elsewhere. **Not seen on iOS** |
 | No code puts the orchestrator in a column of Work in the app; the lines saved are named | Done, below |
@@ -79,6 +79,8 @@ are a little smaller than before. `scripts/pane-shots.mjs` (225), which only dre
   orchestrator's, and only that workspace's Agents list says so. Until it is read the question is no row,
   isn't counted, and doesn't open by itself; an otherwise empty list says it is loading. Only a question
   the person opened gives way to the chat.
+- **Ask changes the message only on a ticket.** There it starts with that ticket once, in place of the key an
+  earlier Ask put there. Anywhere else Ask is the strip's tap, and the message stays as it is.
 - **What the orchestrator waits on in its terminal is a row of Needs you, and counts.** With only an Open
   there is nothing to answer in the chat, which has no line for it. So it is a row at once, too, whoever's it is.
 - **A workspace made while the app is connected** is found by asking the runner for its workspaces again

@@ -317,9 +317,43 @@ const WALKS = {
     await app.ask()
     assert.match((await seen(app.page)).typed, /^ov-1952 $/)
     await app.work()
+    // Elsewhere it is the tap: the message stays as it is, whether it still starts with that ticket or is all one's own.
+    const types = async (text, says) => {
+      await app.on('pane-box').fill(text)
+      app.nav = model.type(app.nav, 'chat', text)
+      await app.work()
+      await app.ask()
+      assert.equal((await seen(app.page)).typed, says)
+      await app.work()
+    }
     await app.tab('home')
     await app.ask()
+    assert.equal((await seen(app.page)).typed, 'ov-1952 ')
+    await types('ov-1952 why?', 'ov-1952 why?')
+    await app.ask()
+    await types('my own words', 'my own words')
+    await app.tab('landings')
+    await app.row('a landing of three', MANY, list => list.getByRole('button', { name: /ov-1940/ }))
+    await app.ask()
+    assert.equal((await seen(app.page)).typed, 'my own words')
     await app.work()
+    // On a ticket again it starts with that one, before one's own words, and with another in its place.
+    await app.tab('board')
+    await app.ask()
+    assert.equal((await seen(app.page)).typed, 'ov-1952 my own words')
+    await app.work()
+    if (!app.two) await app.back()
+    await app.ticketRow('Relay regions', 't-1956')
+    await app.ask()
+    assert.equal((await seen(app.page)).typed, 'ov-1956 my own words')
+    await app.work()
+    // With the list alone, or nothing beside it, its ticket is no longer on show.
+    if (!app.two) {
+      await app.back()
+      await app.ask()
+      assert.equal((await seen(app.page)).typed, 'ov-1956 my own words')
+      await app.work()
+    }
   },
   'An answer': async app => {
     await app.work()
