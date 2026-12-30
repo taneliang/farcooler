@@ -33,4 +33,6 @@ and after ([account.png](account.png)). On a phone it is now one "Sign In" row w
 - The Runner page no longer tells someone who isn't connected to open a developer link, and Home's runner row shows no
   address until it is connected.
 - Stop is beside the ticket's state, where the title was.
-- The terminal has 43 columns at a phone's width, from 44.
+- The terminal has the columns it had, or one fewer: 44 at a phone's width in these pictures, as before, and in Duo's
+  second column 56 from 56 on iOS and 55 from 56 on Android. At a 24 px margin its text is 4 px from the box's left edge.
+- A settings row's value may take up to 70% of the row, so the runner's address stays on one line.
