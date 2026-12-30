@@ -4,10 +4,10 @@
 ///
 /// - **Words and names only.** Files waiting beside them are not kept: their
 ///   names are, so the box can say which to attach again.
-/// - **Never sent twice by the app.** Nothing is sent on a restore. Words that
-///   were on their way when the app ended may have arrived, so they come back
-///   marked `unsure`, with no Retry, and the box says so. That mark is written
-///   before the runner is asked (`sending` is written at once).
+/// - **Never sent twice by the app.** Nothing is sent on a restore. A message,
+///   words or files, that was on its way when the app ended may have arrived, so
+///   it comes back marked `unsure`, with no Retry, and the box says so. That mark
+///   is written before the runner is asked (`sending` is written at once).
 /// - **A write reads first**, and changes only what changed here: a phone that
 ///   couldn't be read, being locked, keeps what it has.
 ///
@@ -27,7 +27,7 @@ interface Words {
   pasted?: Draft['pasted']
   /// The names of the files that waited.
   files?: readonly string[]
-  /// On their way, or once were and nothing said whether they arrived.
+  /// The words or files were on their way, or once were and nothing said whether they arrived.
   unsure?: true
 }
 
@@ -50,8 +50,8 @@ function wordsOf(draft: Draft): Words | null {
     text: draft.text,
     ...(draft.pasted.length ? { pasted: draft.pasted } : {}),
     ...(files.length ? { files } : {}),
-    // With no words there is nothing to send twice.
-    ...(draft.text && (draft.sending || draft.unsure) ? { unsure: true as const } : {}),
+    // Files can go with no words (compose.ts), so a name is as much a message as they are.
+    ...(draft.sending || draft.unsure ? { unsure: true as const } : {}),
   }
 }
 

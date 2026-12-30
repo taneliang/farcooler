@@ -105,6 +105,58 @@ test('waiting files are named, not kept, until one is attached again', async () 
   assert.equal(again.box('w1').dropped, undefined)
 })
 
+const shot = name => ({ id: name, name, image: true, data: 'x' })
+const picked = name => ({ name, type: 'image/png', size: 1, arrayBuffer: async () => new Uint8Array([1]).buffer })
+
+for (const [what, text] of [['files alone', ''], ['words and files', 'look']]) {
+  test(`${what} on their way when the app ended come back marked, past a second restart`, () => {
+    const disk = phone()
+    const app = start(new Drafts(disk.kept))
+    app.actions.draft('w1', { text, files: [shot('shot.png')] })
+    app.actions.draft('w1', { sending: true })
+    const again = start(new Drafts(disk.kept))
+    assert.equal(again.box('w1').unsure, true)
+    assert.deepEqual(again.box('w1').dropped, ['shot.png'])
+    // Something else changes the box, so it is written again.
+    again.actions.draft('w1', { notSent: false, dropped: [...again.box('w1').dropped] })
+    again.tick()
+    const third = start(new Drafts(disk.kept))
+    assert.equal(third.box('w1').unsure, true)
+    // Words emptied, the names are still there, and so is the mark.
+    type(third, 'w1', '')
+    assert.equal(third.box('w1').unsure, true)
+    third.actions.draft('w1', { unsure: false, dropped: undefined })
+    third.tick()
+    assert.equal(start(new Drafts(disk.kept)).box('w1'), undefined, 'dismissed')
+  })
+}
+
+test('words cleared while files are on their way leave the mark', () => {
+  const disk = phone()
+  const app = start(new Drafts(disk.kept))
+  app.actions.draft('w1', { text: 'look', files: [shot('shot.png')] })
+  app.actions.draft('w1', { sending: true })
+  type(app, 'w1', '')
+  assert.equal(start(new Drafts(disk.kept)).box('w1').unsure, true)
+})
+
+test('a mark with nothing left beside it goes', () => {
+  const app = start(new Drafts(phone().kept))
+  app.actions.draft('w1', { text: 'x', unsure: true })
+  type(app, 'w1', '')
+  assert.equal(app.box('w1').unsure, false)
+})
+
+test('attaching one of two dropped files leaves the other named', async () => {
+  const app = start(new Drafts(phone().kept))
+  app.actions.draft('w1', { dropped: ['a.png', 'b.png'], unsure: true })
+  await app.actions.attach('w1', [picked('a.png')])
+  assert.deepEqual(app.box('w1').dropped, ['b.png'])
+  await app.actions.attach('w1', [picked('b.png')])
+  assert.equal(app.box('w1').dropped, undefined)
+  assert.equal(app.box('w1').unsure, true, 'still said, until sent')
+})
+
 test('Sign Out forgets, and a keeper from before writes nothing after it', () => {
   const disk = phone(), drafts = new Drafts(disk.kept)
   const app = start(drafts)

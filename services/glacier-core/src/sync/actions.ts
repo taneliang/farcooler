@@ -74,7 +74,13 @@ export class Actions {
     const { read, unreadable, refused: unread } = await readFiles(files, limits)
     const held = this.store.read().ui.drafts[workspace]?.files ?? []
     const { files: next, refused } = admit(held, read, limits)
-    this.draft(workspace, { files: next, notAttached: unread ?? refused ?? (unreadable ? 'unreadable' : null), notSent: false, ...(next.length > held.length ? { dropped: undefined } : {}) })
+    // A file attached again stops being named as dropped (ov-2209), one name a file.
+    const dropped = [...(this.store.read().ui.drafts[workspace]?.dropped ?? [])]
+    for (const { name } of next.slice(held.length)) {
+      const at = dropped.indexOf(name)
+      if (at >= 0) dropped.splice(at, 1)
+    }
+    this.draft(workspace, { files: next, notAttached: unread ?? refused ?? (unreadable ? 'unreadable' : null), notSent: false, dropped: dropped.length ? dropped : undefined })
   }
 
   /// Take a waiting file out of `workspace`'s message.
@@ -193,7 +199,10 @@ export class Actions {
   /// Change what `workspace`'s composer holds.
   draft(workspace: string, change: Partial<Draft>): void {
     const drafts = this.store.read().ui.drafts
-    this.store.ui({ drafts: { ...drafts, [workspace]: { ...(drafts[workspace] ?? NO_DRAFT), ...change } } })
+    const next = { ...(drafts[workspace] ?? NO_DRAFT), ...change }
+    // With no words, files or names left, there is nothing that could be sent twice.
+    const empty = !next.text && !next.files?.length && !next.dropped?.length
+    this.store.ui({ drafts: { ...drafts, [workspace]: next.unsure && empty ? { ...next, unsure: false } : next } })
   }
 
   /// What is being written back to the Needs you item `need`; null when there

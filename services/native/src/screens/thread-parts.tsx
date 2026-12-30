@@ -77,13 +77,13 @@ export function MessageBox(props: {
   )
   return (
     <View>
-      <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} styles={styles} />
+      <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} onDismiss={() => actions.draft(draftKey, { unsure: false, dropped: undefined })} styles={styles} />
       {words && <Waiting draftKey={draftKey} files={waiting} words={words} />}
       <View style={styles.composer}>
         {sendInside && attach}
         <View style={styles.field} testID={`${props.testID}-field`}>
           {!sendInside && attach}
-          <TextInput ref={box} testID={`${props.testID}-box`} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false, ...(text ? {} : { unsure: false }) })}
+          <TextInput ref={box} testID={`${props.testID}-box`} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
             style={[styles.box, !(attach && !sendInside) && styles.boxAlone, GROWS, GROWS && { lineHeight }, { fontSize, paddingVertical: pad, maxHeight: tallestBox(height, lineHeight * fontScale, pad) }]}
             placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
           {sendInside && send}
@@ -95,12 +95,14 @@ export function MessageBox(props: {
 }
 
 /// What a restored message has to say for itself (ov-2209, drafts/keep.ts).
-function KeptNote({ unsure, dropped, styles }: { unsure: boolean; dropped?: readonly string[]; styles: Styles }): ReactNode {
+function KeptNote({ unsure, dropped, onDismiss, styles }: { unsure: boolean; dropped?: readonly string[]; onDismiss(): void; styles: Styles }): ReactNode {
   if (!unsure && !dropped?.length) return null
   return (
     <View style={styles.kept} testID="draft-kept" accessibilityRole="alert">
       {unsure && <Text style={styles.muted}>{MAYBE_SENT}</Text>}
-      {!!dropped?.length && <Text style={styles.muted}>{saysDropped(dropped)}</Text>}
+      {!!dropped?.length && <Text style={styles.muted}>{saysDropped(dropped, unsure)}</Text>}
+      {/* Files that went, or aren't wanted now, would otherwise be named until the next send. */}
+      <KitButton variant="ghost" label="Dismiss" onPress={onDismiss} />
     </View>
   )
 }
