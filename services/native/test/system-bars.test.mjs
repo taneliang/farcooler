@@ -173,9 +173,21 @@ test('the first page of each tab has a large title on iOS, and what opens from i
     // It shrinks only over a scroll view that starts under it.
     assert.ok(ios.SCROLLS.has(page), page)
     assert.deepEqual(android.headerOf(page), android.HEADER, page)
+    // Beside another column's title, each is the same small one (ov-2228).
+    assert.deepEqual(ios.headerOf(page, true), ios.HEADER, page)
   }
   for (const page of ['Ticket', 'Plan', 'Runner', 'Account', 'Device']) assert.deepEqual(ios.headerOf(page), ios.HEADER, page)
   assert.equal(tabsOn('ios').page.header, 'Landings')
+})
+
+test('a column leaves the system\'s edge only at the side of the window it reaches', () => {
+  for (const [column, edges] of [[null, { left: true, right: true }], [{ left: true, right: false }, { left: true, right: false }], [{ left: false, right: true }, { left: false, right: true }]]) {
+    const { InSides } = load('src/screens/header.tsx', {
+      react: { createContext: () => null, useContext: () => column }, 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
+      'react-native': { Platform: { OS: 'ios', Version: '27.1' }, StyleSheet: { create: styles => styles } },
+    })
+    assert.deepEqual(InSides({ children: 'page' }).props.edges, edges)
+  }
 })
 
 test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/core-module.mjs)' }, async () => {

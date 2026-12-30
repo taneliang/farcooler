@@ -113,7 +113,7 @@ export function Frame(props: FrameProps): ReactNode {
           // Always a view of its own: React Native leaves one out of the system's tree when it can, which `display: none`
           // stops, so hiding the pane took its list out of the window and put it back in another view (ov-2168).
           collapsable={WEB ? undefined : false}
-          accessibilityLabel={WEB ? undefined : words.pane} pointerEvents={whole && over ? 'box-none' : undefined}>
+          accessibilityLabel={WEB ? undefined : words.pane} pointerEvents={laid ? 'box-none' : undefined}>
             <PaneShows.Provider value={mode !== 'hidden'}>{props.pane}</PaneShows.Provider>
           </View>
         )}

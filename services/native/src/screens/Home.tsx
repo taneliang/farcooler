@@ -88,7 +88,8 @@ export function agentWords(name: string, ticket: string | undefined, doing: stri
   return ticket && ticket !== name ? { title: ticket, sub: [name, doing].filter(Boolean).join(' · ') } : { title: name, sub: doing }
 }
 
-function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; onTicket(ticket: string, agent: string): void }): ReactNode {
+/// Needs you has it too, while nothing waits (Meanwhile.tsx).
+export function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; onTicket(ticket: string, agent: string): void }): ReactNode {
   const agent = useSelector(useMemo(() => agentOf(id), [id]))
   const glyph = useSelector(useMemo(() => glyphOf(id), [id]))
   const on = agent?.ticket

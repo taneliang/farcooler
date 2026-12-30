@@ -35,15 +35,15 @@ export const paneOf = (app: Wired): ReactNode => {
   )
 }
 
-export const spaceOf = ({ loaded: { words }, connection: { source }, frame: { dock } }: Wired): ReactNode => (
-  <SpaceSwitch source={source} label={words.switchWorkspace} id="pane" style={dock !== null || !SYSTEM_BAR ? styles.paneSpace : styles.lineSpace} />
+export const spaceOf = ({ loaded: { words }, connection: { source }, frame: { dock, layout } }: Wired): ReactNode => (
+  <SpaceSwitch source={source} label={words.switchWorkspace} id="pane" style={layout.list === undefined && (dock !== null || !SYSTEM_BAR) ? styles.paneSpace : styles.lineSpace} />
 )
 
 /// What the pane's box holds: its own head, level with the page's, with the workspace's name (`space`), and the thread within the safe area's edges. With
 /// tabs at the foot, those have the bottom edge. `left` and `right` are its own sides' (edgesOf). With no `title` the head is the system's own, over the first
 /// `top` of the box: the box still starts at the window's top, where the keyboard's height is counted from, and lets a touch there through.
 export function Pane({ title, top, headTop, space, headHeight, foot, left, right, children }: {
-  title: string | null; top: number; /** What is over its own head: the status bar, and an iPad's tabs. */ headTop: number; space: ReactNode; headHeight: number; foot: boolean; left: number; right: number; children: ReactNode
+  title: string | null; top: number; /** What is over its own head: the status bar. */ headTop: number; space: ReactNode; headHeight: number; foot: boolean; left: number; right: number; children: ReactNode
 }): ReactNode {
   const t = useTheme()
   const insets = useSafeAreaInsets()

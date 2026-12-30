@@ -17,11 +17,9 @@
 /// A tab's `title` is its name to VoiceOver and TalkBack, and each adds the
 /// badge to it. A page's is its header's.
 
-import { useHeaderHeight } from '@react-navigation/elements'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import type { ComponentProps, ReactNode } from 'react'
 import { Platform, StyleSheet, View, type LayoutRectangle } from 'react-native'
-import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { needCount } from '@farcooler/glacier-core/select/agents'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
@@ -29,6 +27,7 @@ import { tabBarIcon } from '../icons/tabs'
 import { HEADER, headerOf } from '../screens/header'
 import { stackMotion, tabMotion, useStill } from '../screens/motion'
 import { useTheme } from '../shared/theme'
+import { Free, Room } from './bars'
 import { TABS_CAN_GO, type Tabs } from './place'
 import { Stack } from './stack'
 import { ROOTS, TABS, tabsFor, tabTitles, type PageTab, type TabId } from './tab-names'
@@ -69,7 +68,7 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, columns, onRoo
       <Conversation.Screen name="Conversation">{() => <Room bar={!ours} onRoom={onRoom} />}</Conversation.Screen>
     </Conversation.Navigator>
   ) : <>
-    <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
+    <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name, columns), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
     {/* Last, so that iOS still finds the page's own list first, for the title and the bar that shrink over it. */}
     {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><Free onFree={onFree} /></View>}
   </>
@@ -90,23 +89,3 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, columns, onRoo
     </Tab.Navigator>
   )
 }
-
-/// The orchestrator's empty page, and the room the system's bars and the device leave in it, from the page's own corner.
-/// SafeAreaView's edges are a margin of its own, so it is asked for its box: a view inside it is at 0, 0 (ov-2121).
-/// iOS's header is over the page and in its safe area. Android's is above the page, and the frame has its sides.
-function Room({ bar, onRoom }: { bar: boolean; onRoom(room: LayoutRectangle): void }): ReactNode {
-  const header = useHeaderHeight()
-  const above = IOS ? 0 : header
-  const said = ({ nativeEvent: { layout } }: { nativeEvent: { layout: LayoutRectangle } }): void => onRoom({ ...layout, y: layout.y + above })
-  // Asked again when the header's height comes: it moves the page and not its box.
-  return IOS || bar ? <SafeAreaView key={above} edges={IOS ? ALL : FOOT} style={styles.fill} onLayout={said} /> : <View key={above} style={styles.fill} onLayout={said} />
-}
-/// The same of a tab with two columns. Nothing is over it but the bars: each column has a header of its own.
-function Free({ onFree }: { onFree(room: LayoutRectangle): void }): ReactNode {
-  const said = ({ nativeEvent: { layout } }: { nativeEvent: { layout: LayoutRectangle } }): void => onFree(layout)
-  return IOS ? <SafeAreaView edges={ALL} style={styles.fill} onLayout={said} /> : <View style={styles.fill} onLayout={said} />
-}
-const ALL = { top: true, right: true, bottom: true, left: true }
-const FOOT = { bottom: true }
-
-const styles = StyleSheet.create({ fill: { flex: 1 } })

@@ -7,3 +7,5 @@ import { createContext } from 'react'
 export interface Opened { readonly name: string; readonly params?: { readonly id?: string } }
 /// Set round a tab's list while what is opened from it goes beside it. `opened` is null while that is the orchestrator.
 export const BesideList = createContext<{ readonly opened: Opened | null } | null>(null)
+/// The window's sides that a page's column reaches (header.tsx's InSides). Null where the page has the window.
+export const ColumnSides = createContext<{ readonly left: boolean; readonly right: boolean } | null>(null)

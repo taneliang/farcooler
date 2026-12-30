@@ -46,6 +46,9 @@ opened from it, or the orchestrator. Each tab is still one stack, which
 `src/wiring/columns.tsx` draws as two of the system's. Open a page from a list with
 `FromList`'s `open`, not `navigate`, so it takes the place of what is there. The
 columns part at the fold, which iOS says (`src/screens/fold.tsx`), by `columnsOf`.
+Open flat they meet on its middle. Both titles are the system's own small ones, so with
+nothing opened the second column has an empty page with the orchestrator's header, and
+the pane is laid under that (ov-2228; [the report](../../reports/ov-2228/README.md)).
 
 The look is each system's own (ov-2089; [the report](../../reports/ov-2089/README.md)).
 `src/shared/theme.ios.ts` names UIKit's colors and `theme.android.ts` Material's

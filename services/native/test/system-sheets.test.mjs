@@ -203,11 +203,13 @@ test('a menu\'s button is placed by its host, and its box is drawn inside it', (
 
     const { SpaceSwitch } = load('src/screens/Spaces.tsx', { ...themed, './menu': { Menu }, '../runner/link': { labelOf: ({ id }) => id }, react: { ...hooks(), useSyncExternalStore: (_, now) => now() } })
     const spaceOf = SYSTEM_BAR => load('src/wiring/pane.tsx', { ...themed, '../screens/Spaces': { SpaceSwitch }, './tab-navigator': { SYSTEM_BAR } }).spaceOf
-    const name = (dock, bar) => drawn(Menu, spaceOf(bar)({ loaded: { words: {} }, connection: { source }, frame: { dock } }))
+    const name = (dock, bar, layout = {}) => drawn(Menu, spaceOf(bar)({ loaded: { words: {} }, connection: { source }, frame: { dock, layout } }))
     const docked = name(340, true)
     assert.deepEqual(docked.host, { alignSelf: 'center', flexShrink: 1, maxWidth: '100%', marginLeft: 'auto', marginRight: -12 }, `${OS}: the docked head`)
     assert.deepEqual([docked.box.minHeight, docked.box.paddingHorizontal, docked.box.flexDirection, docked.box.marginRight, docked.box.alignSelf], [44, 12, 'row', undefined, undefined], `${OS}: the docked head`)
     assert.deepEqual(name(null, true).host, { alignSelf: 'flex-start', maxWidth: '100%', marginHorizontal: -12 }, `${OS}: the pane's own line`)
+    // In the second of two columns the header is the system's, so the name has a line under it, as on a phone (ov-2228).
+    assert.deepEqual(name(340, true, { list: 320 }).host, name(null, true).host, `${OS}: two columns`)
     // The Board's is given the page's margin, less what its press shows round it.
     assert.deepEqual(drawn(Menu, SpaceSwitch({ source, label: '', id: 'board', style: { marginHorizontal: 4 } })).host.marginHorizontal, 4, `${OS}: the Board`)
   }

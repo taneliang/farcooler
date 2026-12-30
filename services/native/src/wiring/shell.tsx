@@ -6,14 +6,14 @@
 /// stay, with nothing to restore.
 ///
 /// With two columns (ov-2216, columns.tsx) the tabs have the whole window, and the pane is laid over the second column
-/// while nothing is open there.
+/// while nothing is open there, under a header of the system's like the list's (ov-2228).
 
 import { NavigationContainer, type LinkingOptions, type Theme as Colors } from '@react-navigation/native'
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Platform, type LayoutRectangle } from 'react-native'
 
 import { columnsOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
-import { Clear } from '../screens/header'
+import { Clear, HEAD } from '../screens/header'
 import { Frame } from '../shared/Frame'
 import { ColumnsHere } from './columns'
 import type { useFrame } from './frame'
@@ -58,9 +58,13 @@ export function Shell({ frame, place, words, colors, linking, pages, pageLayout,
       : { x: 0, y: 0, width: width - side - edges.page.left - edges.page.right, height }, [free, size, insets, width, height, side, edges])
   const start = side + edges.page.left
   const columns = useMemo(() => layout.list === undefined ? null : columnsOf(layout.list, { left: start + inside.x, width: inside.width, height: inside.y + inside.height }, fold), [layout, start, inside, fold])
-  const here = useMemo(() => columns && { columns, left: inside.x, orchestrator: words.orchestrator }, [columns, inside, words.orchestrator])
-  const second = columns && (columns.stack ? { left: edges.page.left + inside.x, top: 0, width: inside.width, height: columns.stack.top }
-    : { left: edges.page.left + inside.x + columns.list + columns.gap, top: 0, width: inside.width - columns.list - columns.gap, height: inside.y + inside.height })
+  /// Where the second column's header ends, as it last said, and the window it said it of. Until then it is reckoned.
+  const [head, setHead] = useState<{ of: string; end: number } | null>(null)
+  const onHead = useCallback((end: number) => setHead(was => was?.of === size && was.end === end ? was : { of: size, end }), [size])
+  const under = head?.of === size ? head.end : Platform.OS === 'ios' ? inside.y + HEAD : headHeight || insets.top + HEAD
+  const here = useMemo(() => columns && { columns, left: inside.x, orchestrator: words.orchestrator, onHead }, [columns, inside, words.orchestrator, onHead])
+  const second = columns && (columns.stack ? { left: edges.page.left + inside.x, top: under, width: inside.width, height: columns.stack.top - under }
+    : { left: edges.page.left + inside.x + columns.list + columns.gap, top: under, width: inside.width - columns.list - columns.gap, height: inside.y + inside.height - under })
   // Android's own bar can't lose the orchestrator's tab while that is docked, on an open foldable with its tabs at the foot either.
   const ours = SYSTEM_BAR && Platform.OS !== 'ios' && (docked || layout.nav !== 'tabs')
   const over = second ? second : SYSTEM_BAR ? room && { left: room.x + edges.page.left, top: room.y, width: room.width, height: room.height } : undefined
@@ -74,8 +78,8 @@ export function Shell({ frame, place, words, colors, linking, pages, pageLayout,
         </NavigationContainer>
       }
       pane={
-        // In the room the bars leave, the system's own header has the title, over this.
-        <Pane title={docked || !SYSTEM_BAR ? words.orchestrator : null} top={docked || !over ? 0 : over.top} headTop={columns && Platform.OS === 'ios' ? inside.y : insets.top} headHeight={headHeight}
+        // In the room the bars leave, and in the second column, the system's own header has the title, over this.
+        <Pane title={!columns && (docked || !SYSTEM_BAR) ? words.orchestrator : null} top={(docked && !columns) || !over ? 0 : over.top} headTop={insets.top} headHeight={headHeight}
           foot={columns ? true : docked ? layout.nav === 'tabs' && Platform.OS !== 'ios' : !!over || layout.nav === 'tabs'} left={columns ? 0 : docked || !over ? edges.pane.left : 0} right={columns ? 0 : docked || !over ? edges.pane.right : 0} space={space}>
           {/* Below the header, wherever it is: nothing in it is to leave the header's height again. */}
           <Clear of>{children}</Clear>

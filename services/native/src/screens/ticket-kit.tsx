@@ -17,6 +17,7 @@ import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
 import { Ask } from './ask'
+import { Faded } from './faded'
 import { Form } from './form'
 import { headerMenu, noHeaderButton, useHeader } from './header'
 import { KeptList } from './kept-list'
@@ -36,10 +37,10 @@ function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode 
   const newestFirst = useMemo(() => [...lines].reverse(), [lines])
   const drawn = useCallback((index: number) => row(newestFirst.length - 1 - index, false), [row, newestFirst.length])
   return (
-    <ViewerHost>
+    <Faded><ViewerHost>
       <KeptList {...threadPad} inverted lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
         onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" />
-    </ViewerHost>
+    </ViewerHost></Faded>
   )
 }
 

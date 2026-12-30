@@ -2,7 +2,8 @@
 ///
 /// Each tab is one stack, as it was: its first page is the list, and what is opened goes on top. Where the window has
 /// two columns that one stack is drawn as two of the system's, side by side: the list, and everything over it. With
-/// nothing over it the second column is empty, and the orchestrator's one pane is laid there (shell.tsx). So folding
+/// nothing over it the second column has an empty page with the orchestrator's name in its header, and the one pane is laid
+/// under that (shell.tsx): both titles are then the system's own, in one style and at one height (ov-2228). So folding
 /// and opening the display changes no page, Back, links and notifications work as they do on a phone, and the list is
 /// never made again. What was opened is, as it moves from one of the system's stacks to the other: what is typed in it
 /// is in the store.
@@ -15,14 +16,15 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { StyleSheet, View, type ViewStyle } from 'react-native'
 
 import type { Columns } from '@farcooler/glacier-core/select/layout'
-import { BesideList, type Opened } from '../screens/column'
-import { toOrchestrator } from '../screens/header'
+import { BesideList, ColumnSides, type Opened } from '../screens/column'
+import { HEADER, toOrchestrator } from '../screens/header'
 import { useTheme } from '../shared/theme'
+import { Room } from './bars'
 import type { Screens } from './stack'
 import { openedAt } from './tab-names'
 
 /// Where the two columns are in a tab's page, whose own room starts at `left`. Null where there is one.
-export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number; readonly orchestrator: string } | null>(null)
+export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number; readonly orchestrator: string; /** How far down the second column's header ends. */ onHead(end: number): void } | null>(null)
 
 type ViewProps = ComponentProps<typeof NativeStackView>
 type Built = ViewProps & { render(children: ReactNode): ReactNode }
@@ -81,22 +83,42 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
     })) }
   }, [descriptors, open, orchestrator, navigation, state.key])
 
+  // The orchestrator's page is none of the tab's, so nothing can close it, and no link or Back finds it.
+  const onHead = here?.onHead
+  const empty = useMemo(() => {
+    if (orchestrator === undefined || !onHead) return null
+    // The tab in front alone: one behind it has no height, and would lay the pane over the title.
+    const said = ({ y }: { y: number }): void => { if (navigation.isFocused()) onHead(y) }
+    const route = { key: `${state.key} orchestrator`, name: 'Orchestrator' }
+    return {
+      state: { ...state, routes: [route], index: 0, preloadedRoutes: [] } as State,
+      descriptors: { [route.key]: { route, navigation, options: { ...HEADER, title: orchestrator }, render: () => <Room bar={false} onRoom={said} /> } } as unknown as ViewProps['descriptors'],
+    }
+  }, [state.key, navigation, orchestrator, onHead])
+
   const opened = open?.routes[0]
   const say = useMemo(() => here && { opened: opened ? { name: opened.name, params: opened.params as Opened['params'] } : null }, [!here, opened])
   const [first, second] = boxes(here)
+  // One over the other, each has both of the window's sides.
+  const [listSides, openSides] = !here ? [null, null] : here.columns.stack ? [BOTH, BOTH] : [LEFT, RIGHT]
   return render(
     <View style={[styles.fill, here?.columns.stack ? styles.stacked : styles.beside]} collapsable={false}>
-      <View testID="column-list" style={[first, here && !here.columns.stack && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }]} collapsable={false}>
-        <BesideList.Provider value={say}><NativeStackView {...rest} state={list} navigation={forList} descriptors={descriptors} describe={describe} /></BesideList.Provider>
+      <View testID="column-list" style={[first, here && !here.columns.stack && !here.columns.gap && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }]} collapsable={false}>
+        <ColumnSides.Provider value={listSides}><BesideList.Provider value={say}><NativeStackView {...rest} state={list} navigation={forList} descriptors={descriptors} describe={describe} /></BesideList.Provider></ColumnSides.Provider>
       </View>
       {here && (
         <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}>
-          {open && <NativeStackView {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />}
+          <ColumnSides.Provider value={openSides}>
+            {open ? <NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />
+              : empty && <NativeStackView key="empty" {...rest} state={empty.state} navigation={forOpen} descriptors={empty.descriptors} describe={describe} />}
+          </ColumnSides.Provider>
         </View>
       )}
     </View>,
   )
 }
+
+const [LEFT, RIGHT, BOTH] = [{ left: true, right: false }, { left: false, right: true }, { left: true, right: true }]
 
 /// The two boxes. Each reaches the window's own side, and its page keeps clear of what the system has there (header.tsx's InSides).
 function boxes(here: { columns: Columns; left: number } | null): [ViewStyle, ViewStyle] {

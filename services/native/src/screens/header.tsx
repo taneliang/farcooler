@@ -26,6 +26,7 @@ import { SafeAreaView } from 'react-native-screens/experimental'
 import { Icon } from '../icons/Icon'
 import { ICONS, TAB_ICONS, type IconName, type TabName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
+import { ColumnSides } from './column'
 import { Menu, type Choice, type MenuProps } from './menu'
 
 const IOS = Platform.OS === 'ios'
@@ -36,8 +37,9 @@ export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible
 
 /// The tabs' first pages, whose title is large on iOS and shrinks into the bar as the page scrolls (ov-2091): iOS does it
 /// for a scroll view that starts at the page's top, so each is in SCROLLS too. A page opened from one has a small title.
+/// So has every page where a tab has two `columns` (ov-2228): beside a small title a large one starts lower, in another size.
 const LARGE: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings'])
-export const headerOf = (screen: string): NativeStackNavigationOptions => IOS && LARGE.has(screen) ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
+export const headerOf = (screen: string, columns = false): NativeStackNavigationOptions => IOS && !columns && LARGE.has(screen) ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
 /// How tall a header with a small title is, under the status bar: the docked orchestrator's own is as tall.
 export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
 
@@ -55,8 +57,11 @@ export const useCovered = (): number => {
 
 /// A page between the system's edges and bars at its sides (iPhone Duo's are there, ov-2091). What is above and under it
 /// is UnderHeader's and the scroll view's. Elsewhere the frame's boxes leave the sides.
+/// Each of two columns keeps clear only at the window's side it reaches. iOS gives a column the whole window's edges, so
+/// the list left the Duo's side bar 84 points at the fold, and all in it was that much off its middle (ov-2228).
 export function InSides({ children }: { children: ReactNode }): ReactNode {
-  return IOS ? <SafeAreaView edges={SIDES} style={styles.fill}>{children}</SafeAreaView> : children
+  const reaches = useContext(ColumnSides) ?? SIDES
+  return IOS ? <SafeAreaView edges={reaches} style={styles.fill}>{children}</SafeAreaView> : children
 }
 
 /// A page in its place under the header: whole for one that scrolls under it, else below it, and above the tab bar.

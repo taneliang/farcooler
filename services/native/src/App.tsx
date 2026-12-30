@@ -155,7 +155,7 @@ function Main({ loaded, runner, tap, address }: Started & { address: string | nu
       {checkScreens()}
       {sheetScreen(app)}
     </>,
-    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{needScreen(app)}</>,
+    NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{needScreen(app)}{landingScreen(app)}</>,
     BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}{sheetScreen(app)}</>,
     LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{landingScreen(app)}</>,
   }

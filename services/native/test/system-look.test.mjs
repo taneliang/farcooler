@@ -228,7 +228,7 @@ function outside(source, name) {
     if (ts.isJsxText(node)) return node.text.trim() ? stray() : undefined
     if (node.kind === ts.SyntaxKind.NullKeyword) return
     // Drawn where the component is used, so read there.
-    if (/^(props\.)?children$/.test(node.getText(file))) return
+    if (/^(props\.)?children$|^props\.idle$/.test(node.getText(file))) return
     // The Board's tabs are over the list only where `headScrolls` is off, and on iOS it is on.
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return ['WEB', '!kit.headScrolls'].includes(node.left.getText(file)) ? undefined : draws(node.right, fn)
     if (ts.isConditionalExpression(node)) {
@@ -265,10 +265,23 @@ test('a screen under iOS\'s header draws nothing outside its scroll view, which 
     if (kit) assert.deepEqual(outside(read(kit), 'List'), { strays: [], lists: 1 }, `${screen}'s list`)
   }
   assert.deepEqual(outside(read('src/test-setup/Device.tsx'), 'Device'), { strays: [], lists: 1 }, 'the test build\'s Device')
+  assert.deepEqual(outside(read('src/screens/Meanwhile.tsx'), 'Meanwhile'), { strays: [], lists: 1 }, 'Needs you with nothing waiting, `props.idle`')
   // What a kit's Notes and Question, and the Board's tabs, are let by for.
   assert.match(read('src/screens/board-kit.tsx'), /headScrolls: Platform\.OS === 'ios'/)
   assert.match(read('src/screens/needs-kit.tsx'), /needsKit: NeedsKit = \{[^}]*Notes: BelowHeader\b/)
   assert.match(read('src/screens/landings-kit.tsx'), /function Question[\s\S]*?return field === null \? <Ask [^>]*> : <Sheet open/)
+})
+
+// On iOS a symbol is a view of its own, which `textAlign` doesn't move: the owner's Duo had it at the words' left (ov-2228).
+test('an empty place centers its symbol as it does its words', () => {
+  let places = 0
+  for (const file of ['Board', 'Landings', 'Needs', 'Plan', 'Ticket'].map(name => read(`src/shared/${name}.tsx`))) for (const [, style] of file.matchAll(/look\(([^,]*), \{ c: 'ui-empty' \}/g)) {
+    places++
+    const name = /^s\.(\w+)$/.exec(style)?.[1]
+    assert.ok(name, `an empty place has a style of its own, not ${style}`)
+    assert.match(file.match(new RegExp(`^ +${name}: \\{([^\\n]*)`, 'm'))[1], /alignItems: 'center'/, name)
+  }
+  assert.equal(places, 5)
 })
 
 test('the offer to renew a key is below iOS\'s header, and what is under it leaves the header\'s height once', () => {

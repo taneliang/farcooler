@@ -5,7 +5,7 @@
 
 import type { Changes, Outcome, Repair } from '@farcooler/glacier-core/protocol/messages'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
-import { BUILDER, builderAgent, builderThread, ticketPages } from './fixture-ticket'
+import { BUILDER, builderAgent, builderThread, reviewerAgent, ticketPages } from './fixture-ticket'
 import { LANDING_REPAIRS, ORCHESTRATOR, orchestratorAgent, orchestratorThread, WORKSPACE } from './fixture'
 
 /// The core's answers for the fixture, as JSON text: `glacierNeeds` of
@@ -19,15 +19,22 @@ export interface Projected {
   plan?: string
 }
 
-export function fixtureRunner(projected: Projected): MemoryRunner {
+/// How little the stand-in has, which only the screenshot scripts say (`localStorage['fc.quiet']`, as fold.web.tsx's fold):
+/// `needs`, nothing waits on the owner while agents work; `all`, no agent works either, and no list has anything.
+const quietly = (): string | null => typeof localStorage === 'undefined' ? null : localStorage.getItem('fc.quiet')
+
+export function fixtureRunner(made: Projected): MemoryRunner {
+  const quiet = quietly()
+  const projected: Projected = quiet === 'all' ? { needs: '{}', board: JSON.stringify({ changes: { group: JSON.parse(made.board).changes.group } }), landings: '{}' } : quiet ? { ...made, needs: '{}' } : made
   const changes = (json: string): Changes => (JSON.parse(json) as { changes?: Changes }).changes ?? {}
   const runner = new MemoryRunner()
   runner.push({ kind: 'needs' }, changes(projected.needs))
   runner.push({ kind: 'board', workspace: WORKSPACE }, changes(projected.board))
   runner.push({ kind: 'landings', workspace: WORKSPACE }, changes(projected.landings))
   runner.push({ kind: 'plan', workspace: WORKSPACE }, changes(projected.plan ?? '{}'))
-  const builder = builderAgent() as { ticket: string }
-  runner.push({ kind: 'agents', workspace: WORKSPACE }, { agent: { put: [orchestratorAgent(), builder] } } as Changes)
+  const builder = { ...builderAgent(), ...(quiet && { glyph: 'run', doing: 'Building · step 3 of 4' }) } as { ticket: string }
+  const working = quiet === 'all' ? [] : quiet ? [builder, reviewerAgent()] : [builder]
+  runner.push({ kind: 'agents', workspace: WORKSPACE }, { agent: { put: [orchestratorAgent(), ...working] } } as Changes)
   runner.push({ kind: 'ticketAgents', ticket: builder.ticket }, { agent: { put: [builder] } } as Changes)
   runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: orchestratorThread() } } as Changes)
   const now = Date.now()

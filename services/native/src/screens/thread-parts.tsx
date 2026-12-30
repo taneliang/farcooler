@@ -22,6 +22,7 @@ import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
+import { FADE } from './faded'
 import { KitButton } from './kit-button'
 import { LINE_MARK, LineGlyph } from './needs-kit'
 import { Picture } from './pictures'
@@ -216,9 +217,8 @@ export function LineWords({ words, lines, sub, end, styles }: { words: ReactNode
   )
 }
 
-const PAD = 12
-/// A thread's own padding, and what its list (kept-list.tsx) is told of it.
-export const threadPad = { contentContainerStyle: { paddingVertical: PAD }, before: PAD }
+/// A thread's own padding, which clears the fade at each end of it (faded.tsx), and what its list (kept-list.tsx) is told of it.
+export const threadPad = { contentContainerStyle: { paddingVertical: FADE }, before: FADE }
 
 function Prose({ text, files, ...sending }: { text: string; files?: readonly RowFile[] } & Sending): ReactNode {
   const { styles } = sending

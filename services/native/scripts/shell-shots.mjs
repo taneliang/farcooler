@@ -105,7 +105,8 @@ const heads = page => page.evaluate(() => {
     const at = words?.getBoundingClientRect()
     return at ? at.top + at.height / 2 : null
   }
-  const pane = middle('g-pane', 'Orchestrator')
+  // Beside a list the header over it is the system's, in the page (ov-2228).
+  const pane = middle('g-pane', 'Orchestrator') ?? middle('column-open', 'Orchestrator')
   const own = middle('g-page', 'Needs you')
   return { middle: pane && Math.round(pane), level: pane !== null && own !== null && Math.abs(pane - own) <= 1 }
 })

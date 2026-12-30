@@ -119,6 +119,8 @@ export interface NeedsProps {
   notes?: readonly NeedsNote[]
   /// Where an item opens beside the list, and not in it (the app's two columns, ov-2216): the one open there, and how to open one.
   beside?: { chosen: string | null; onChoose(need: string): void }
+  /// What to show while nothing waits, in place of the empty page's words (the app's two columns, ov-2228).
+  idle?: ReactNode
 }
 
 export interface NeedsNote {
@@ -331,9 +333,9 @@ export function Needs(props: NeedsProps): ReactNode {
       <View ref={body} {...look(s.body, { c: 'g-body', 'aria-busy': opening, onKeyDown })}>
         <Keys text={words.keys} target={body} />
         {opening && !lines.length ? <kit.Loading label={words.opening} />
-          : !lines.length ? (
+          : !lines.length && props.idle ? props.idle : !lines.length ? (
             <View {...look(s.center, { c: 'g-needs-empty' })}>
-              <View {...look(undefined, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+              <View {...look(s.empty, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
             </View>
           ) : (
             <kit.List
@@ -450,7 +452,7 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   )
 })
 
-export interface NeedItemProps extends Omit<NeedsProps, 'notes' | 'beside' | 'ticketHref'> {
+export interface NeedItemProps extends Omit<NeedsProps, 'notes' | 'beside' | 'idle' | 'ticketHref'> {
   id: string
   /// It was answered: the next one, or null where none is left.
   onNext(need: string | null): void
@@ -630,6 +632,7 @@ const make = (t: Theme) => ({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
+  empty: { alignItems: 'center', gap: space['3'] },
   note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, marginHorizontal: t.edge, marginTop: space['2'], borderRadius: t.radius.group, overflow: 'hidden', paddingHorizontal: space['4'], paddingVertical: space['2'] },
   whyNot: { marginTop: 0, marginBottom: space['3'] },
   noteText: { ...t.type.detail, flexShrink: 1, color: t.text },

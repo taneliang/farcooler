@@ -103,12 +103,13 @@ export interface Columns { readonly list: number; readonly gap: number; readonly
 /// The least a side of the fold has for it to part the columns: the app's narrowest page.
 const SIDE_MIN = 280
 
-/// `room` is what the system's bars leave of the window's width. A fold that runs down it parts the columns, flat or
-/// not, so that nothing moves as the display is folded.
+/// `room` is what the system's bars leave of the window's width. A fold that runs down it parts the columns. Open flat they
+/// meet on its middle, so each has the same margin on both its sides (ov-2228): the region with its margins is 40 wide on an
+/// iPhone Duo, and all of it was on the conversation's one side. Partly folded, each ends where the region starts.
 export function columnsOf(list: number, room: { readonly left: number; readonly width: number; readonly height: number }, fold: Fold | null): Columns {
   if (fold && fold.height > fold.width) {
     const before = fold.x - room.left, after = room.left + room.width - fold.x - fold.width
-    if (before >= SIDE_MIN && after >= SIDE_MIN) return { list: before, gap: fold.width, stack: null }
+    if (before >= SIDE_MIN && after >= SIDE_MIN) return fold.active ? { list: before, gap: fold.width, stack: null } : { list: before + fold.width / 2, gap: 0, stack: null }
   } else if (fold?.active && fold.y >= SIDE_MIN && room.height - fold.y - fold.height >= SIDE_MIN) {
     return { list: room.width, gap: 0, stack: { top: fold.y, gap: fold.height } }
   }

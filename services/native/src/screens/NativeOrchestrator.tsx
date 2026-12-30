@@ -54,6 +54,7 @@ import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSpins } from './Connection'
+import { Faded } from './faded'
 import { KeptList } from './kept-list'
 import { KitButton } from './kit-button'
 import { LineGlyph } from './needs-kit'
@@ -180,7 +181,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       ) : opening && !view.lines.length ? (
         <View style={styles.center}>{spins && <Spinner />}</View>
       ) : (
-        <ViewerHost><KeptList
+        <Faded><ViewerHost><KeptList
           {...threadPad}
           inverted
           lines={newestFirst}
@@ -193,7 +194,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           onEndReachedThreshold={0.5}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-        /></ViewerHost>
+        /></ViewerHost></Faded>
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}
       {says.doing && <Text style={styles.doing} accessibilityLiveRegion="polite">{says.doing}…</Text>}

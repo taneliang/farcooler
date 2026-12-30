@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // iPhone Duo's two columns (ov-2216), in the app's web export on the stand-in runner, in headless Chromium: Needs you,
-// the Board and Landings with nothing opened and with something, at the display's sizes, light and dark.
+// the Board and Landings with nothing opened and with something, and Home, at the display's sizes, light and dark. Needs
+// you again with nothing waiting, and each list with nothing in it (ov-2228).
 //
 // It fails where a control or a line of words lies on the fold, or under the system's column, where the list or what was
 // opened isn't on show, where one tap doesn't lead back to the orchestrator, and where folding or opening the display
-// loses what was opened, the place in the list, or what is typed.
+// loses what was opened, the place in the list, or what is typed. And where the two columns' titles differ in style or
+// height, their margins aren't equal, an empty place isn't centered in its column, or a line of words is cut over the
+// message box.
 //
 //   npx expo export --platform web --output-dir DIR
-//   node scripts/duo-shots.mjs DIR --out SHOTS [--look android] [--before]
+//   node scripts/duo-shots.mjs DIR --out SHOTS [--look android] [--only REGEX] [--before]
 //
 // `--before` only takes the pictures, of an export with no columns. The sizes are Apple's; the fold's region is made up
-// here (src/screens/fold.web.tsx), as wide as one with its margins might be: a browser has none, and the app asks UIKit.
+// here (src/screens/fold.web.tsx), as wide as the owner's own Duo has it with its margins (ov-2228): a browser has none, and the app asks UIKit.
 
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -21,7 +24,7 @@ import { extname, join, resolve } from 'node:path'
 // The web client's own browser: this package has none.
 const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright-core')
 const said = (name, or) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or
-const dir = resolve(process.argv[2]), out = resolve(said('--out')), look = said('--look', 'ios'), before = process.argv.includes('--before')
+const dir = resolve(process.argv[2]), out = resolve(said('--out')), look = said('--look', 'ios'), only = new RegExp(said('--only', '')), before = process.argv.includes('--before')
 mkdirSync(out, { recursive: true })
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf' }
@@ -36,8 +39,8 @@ const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath
 const failures = []
 
 /// The system's column is 84 wide, on either side; the home indicator is at the foot.
-const upright = { width: 669, height: 951, insets: { top: 24, bottom: 21 }, fold: { x: 0, y: 465, width: 669, height: 20, active: false } }
-const side = { width: 951, height: 669, insets: { right: 84, bottom: 21 }, fold: { x: 465, y: 0, width: 20, height: 669, active: false } }
+const upright = { width: 669, height: 951, insets: { top: 24, bottom: 21 }, fold: { x: 0, y: 455.5, width: 669, height: 40, active: false } }
+const side = { width: 951, height: 669, insets: { right: 84, bottom: 21 }, fold: { x: 455.5, y: 0, width: 40, height: 669, active: false } }
 const SIZES = {
   upright, side,
   'upright-half-folded': { ...upright, fold: { ...upright.fold, active: true } },
@@ -49,6 +52,7 @@ const SIZES = {
 const two = name => name !== 'folded' && name !== 'split'
 
 async function size(cdp, page, name) {
+  page.halfFolded = name.endsWith('half-folded')
   const { width, height, insets, fold } = SIZES[name]
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0, ...insets } })
   await page.evaluate(fold => { if (fold) localStorage.setItem('fc.fold', fold); else localStorage.removeItem('fc.fold') }, fold ? JSON.stringify(fold) : null)
@@ -56,27 +60,28 @@ async function size(cdp, page, name) {
   await page.setViewportSize({ width, height })
   await page.waitForTimeout(400)
 }
-async function open(name, colorScheme, at) {
+async function open(name, colorScheme, at, quiet) {
   const { width, height } = SIZES[name]
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 1.5 })
   context.setDefaultTimeout(8000)
   const page = await context.newPage(), cdp = await context.newCDPSession(page), errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.addInitScript(look => localStorage.setItem('fc.look', look), look)
+  await page.addInitScript(([look, quiet]) => { localStorage.setItem('fc.look', look); if (quiet) localStorage.setItem('fc.quiet', quiet) }, [look, quiet])
   await page.goto(`${origin}/${at}`)
   await page.getByTestId('nav-Needs').waitFor({ timeout: 60_000 })
   await size(cdp, page, name)
   return { context, page, cdp, errors }
 }
 async function test(name, run) {
+  if (!only.test(name)) return
   try { await run(); console.log(`ok   ${name}`) } catch (error) {
     failures.push(name)
-    console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 6).join(' ')}`)
+    console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 14).join(' ')}`)
   }
 }
 
 /// Every control and line of words on show that lies in a box: [words, left, top, width, height].
-const lyingIn = (page, box) => page.evaluate(box => {
+const lyingIn = (page, box, controls = true) => page.evaluate(([box, controls]) => {
   const found = []
   const seen = node => { for (let n = node; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.visibility === 'hidden' || s.display === 'none' || s.opacity === '0') return false } return true }
   const clip = (node, r) => {
@@ -102,12 +107,14 @@ const lyingIn = (page, box) => page.evaluate(box => {
     range.selectNodeContents(text)
     look(text.parentElement, range.getClientRects(), text.textContent)
   }
-  for (const node of document.querySelectorAll('[role="button"], [role="tab"], button, input, textarea')) look(node, [node.getBoundingClientRect()], node.getAttribute('aria-label') ?? node.textContent)
+  if (controls) for (const node of document.querySelectorAll('[role="button"], [role="tab"], button, input, textarea')) look(node, [node.getBoundingClientRect()], node.getAttribute('aria-label') ?? node.textContent)
   return found
-}, box)
+}, [box, controls])
 const clear = async (page, name) => {
   const { width, height, insets, fold } = SIZES[name]
-  if (fold && (fold.active || fold.height > fold.width)) assert.deepEqual(await lyingIn(page, fold), [], 'on the fold')
+  // Partly folded, the whole region is kept clear. Flat, the columns meet on its middle, and nothing is near that.
+  if (fold?.active) assert.deepEqual(await lyingIn(page, fold), [], 'on the fold')
+  else if (fold && fold.height > fold.width) assert.deepEqual(await lyingIn(page, { ...fold, x: fold.x + fold.width / 2 - 8, width: 16 }, false), [], 'words on the fold')
   for (const [side, x] of [['left', 0], ['right', width - (insets.right ?? 0)]]) if (insets[side]) assert.deepEqual(await lyingIn(page, { x, y: 0, width: insets[side], height }), [], 'under the system\'s column')
 }
 const box = async locator => { const b = await locator.boundingBox(); return b && Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v)])) }
@@ -123,6 +130,118 @@ const TABS = {
   landings: { tab: 'nav-Landings', row: page => page.getByTestId('landings-list').getByRole('button', { name: /^Failed · ov-1958/ }).first(), shows: page => page.getByTestId('landing-page'), key: 'ov-1958', name: 'Landings' },
 }
 
+/// The two columns' titles are in one style, on one line. One over the other, as half folded upright, only the style can be.
+const stacked = page => page.viewportSize().width === upright.width && page.halfFolded
+const level = async (page, what) => {
+  const covered = await page.getByRole('heading').filter({ visible: true }).evaluateAll(nodes => nodes.filter(n => { const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !hit || !n.contains(hit) && !hit.contains(n) }).map(n => n.textContent))
+  assert.deepEqual(covered, [], `${what}: titles with something over them`)
+  const all = await page.getByRole('heading').filter({ visible: true }).evaluateAll(nodes => nodes.map(n => { const s = getComputedStyle(n), r = n.getBoundingClientRect(); return { words: n.textContent, at: [r.top, r.height].map(Math.round), style: [s.fontSize, s.fontWeight, s.lineHeight, s.fontFamily, s.color] } })
+    .filter(({ at }, _, all) => at[0] === Math.min(...all.map(each => each.at[0]).filter(top => (top < 455) === (at[0] < 455)))))
+  if (stacked(page)) {
+    assert.deepEqual([all.length, all[0]?.style], [2, all[1]?.style], `${what}: the titles' style: ${JSON.stringify(all)}`)
+    return
+  }
+  const titles = all.filter(({ at }) => at[0] < 120)
+  assert.equal(titles.length, 2, `${what}: two titles at one height: ${JSON.stringify(all)}`)
+  assert.deepEqual([titles[0].at, titles[0].style], [titles[1].at, titles[1].style], `${what}: the titles' style and line`)
+}
+/// How far the conversation's words and message box are from their column's sides, and a list's cards from theirs.
+const margins = async (page, name) => {
+  const { width, insets, fold } = SIZES[name]
+  if (fold?.active && fold.width > fold.height) return
+  const list = await page.getByTestId('column-list').filter({ visible: true }).boundingBox(), end = width - (insets.right ?? 0)
+  const start = fold?.active ? fold.x + fold.width : list.x + list.width
+  const edge = look === 'android' && Math.min(width, SIZES[name].height) >= 600 ? 24 : 16
+  const row = await page.getByTestId('pane-attach').first().boundingBox(), send = await page.getByTestId('pane-field').boundingBox()
+  const last = look === 'android' ? await page.getByTestId('pane-send').boundingBox() : send
+  const first = look === 'android' ? send : row
+  assert.ok(Math.abs(first.x - start - edge) <= 1 && Math.abs(end - last.x - last.width - edge) <= 1, `the conversation's margins: ${first.x - start} and ${end - last.x - last.width}, not ${edge}`)
+}
+/// Where an empty place's symbol and words are across: on one axis, the column's middle.
+const centered = async (page, box, words) => {
+  const at = await box.evaluate((node, words) => {
+    const text = [...node.querySelectorAll('[dir="auto"]')].find(n => n.textContent === words && n.getClientRects().length)
+    const middle = r => r.left + r.width / 2, icon = document.createRange()
+    icon.selectNodeContents(text.parentElement.firstElementChild)
+    return [middle(node.getBoundingClientRect()), middle(text.getBoundingClientRect()), middle(icon.getBoundingClientRect())]
+  }, words)
+  for (const each of at) assert.ok(Math.abs(each - at[0]) <= 1, `"${words}": column, words and symbol at ${at}`)
+}
+/// Over the message box the conversation fades: at rest its last line ends before that starts, and scrolled, what the box's edge would cut is faded out.
+const fades = async (page, list) => {
+  const seen = await page.getByTestId(list).filter({ visible: true }).evaluate(node => {
+    const box = node.getBoundingClientRect(), fade = [...document.querySelectorAll('[data-testid="fade-bottom"]')].map(n => n.getBoundingClientRect()).find(r => r.height && Math.abs(r.bottom - box.bottom) < 1 && r.left <= box.left && r.right >= box.right)
+    const ends = [...node.querySelectorAll('[dir="auto"]')].map(n => n.getBoundingClientRect().bottom)
+    return { fade: fade && [fade.top, fade.height], last: Math.max(...ends) }
+  })
+  assert.ok(seen.fade && seen.fade[1] === 20 && seen.last <= seen.fade[0] + 1, `the fade over the message box: ${JSON.stringify(seen)}`)
+}
+
+const NOTHING = 'Nothing is waiting on you.'
+/// Nothing waits on the owner while agents work: two columns say so on one line over the agents and the latest landings, each a
+/// tap away; one column has the plain empty page.
+const quiet = (name, scheme) => test(`${name}, ${scheme}: nothing is waiting`, async () => {
+  const { context, page, errors } = await open(name, scheme, 'needs', 'needs')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(out, `${name}-quiet-${scheme}.png`) })
+  if (before) return void await context.close()
+  const list = page.getByTestId('column-list').filter({ visible: true })
+  if (!two(name)) {
+    assert.equal(await page.getByTestId('needs-meanwhile').count(), 0)
+    await centered(page, list, NOTHING)
+    return void await context.close()
+  }
+  await clear(page, name)
+  await level(page, name)
+  await margins(page, name)
+  await fades(page, 'pane-thread')
+  assert.ok((await page.getByTestId('needs-nothing').boundingBox()).height < 48, 'on one line')
+  assert.equal(await list.getByTestId(/^home-agent-/).count(), 2)
+  assert.equal(await list.getByTestId(/^meanwhile-/).count(), 5)
+  await list.getByTestId('meanwhile-l-1940').tap()
+  await page.getByTestId('landing-page').waitFor()
+  await page.waitForTimeout(300)
+  await level(page, 'a landing')
+  await page.screenshot({ path: join(out, `${name}-quiet-landing-${scheme}.png`) })
+  await list.getByTestId('home-agent-builder-1').tap()
+  await page.getByTestId('ticket-tab-activity').waitFor()
+  await page.waitForTimeout(300)
+  await level(page, 'an agent\'s ticket')
+  await clear(page, name)
+  await page.getByTestId('to-orchestrator').filter({ visible: true }).tap()
+  await page.waitForTimeout(300)
+  assert.ok(await pane(page) && await page.getByTestId('needs-nothing').isVisible())
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+/// Each list with nothing in it: what it says is in the middle of its own column.
+const nothing = name => test(`${name}: empty lists`, async () => {
+  const { context, page, errors } = await open(name, 'light', 'needs', 'all')
+  for (const tab of ['board', 'landings']) {
+    await page.getByTestId(TABS[tab].tab).tap()
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: join(out, `${name}-${tab}-empty.png`) })
+    if (before) continue
+    const list = page.getByTestId('column-list').filter({ visible: true })
+    const words = await list.locator('[dir="auto"]').evaluateAll(all => all.map(n => n.textContent).filter(text => /^(No|Nothing)\b.*\.$/.test(text)))
+    assert.equal(words.length, 1, `${tab} says it is empty: ${words}`)
+    await centered(page, list, words[0])
+    if (two(name)) await level(page, tab)
+  }
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+const home = (name, scheme) => test(`${name}, ${scheme}: Home`, async () => {
+  const { context, page, errors } = await open(name, scheme, 'home')
+  await page.getByTestId('home-list').waitFor()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: join(out, `${name}-home-${scheme}.png`) })
+  if (!before) await clear(page, name)
+  if (!before && two(name)) { await level(page, 'home'); await margins(page, name) }
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
 const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
   const { context, page, errors } = await open(name, scheme, 'needs')
   for (const [at, { tab, row, shows }] of Object.entries(TABS)) {
@@ -130,13 +249,18 @@ const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
     await page.waitForTimeout(400)
     await page.screenshot({ path: join(out, `${name}-${at}-${scheme}.png`) })
     if (!before) await clear(page, name)
-    if (!before && two(name)) assert.ok(await pane(page), `${at}: the orchestrator is in the second column`)
+    if (!before && two(name)) {
+      assert.ok(await pane(page), `${at}: the orchestrator is in the second column`)
+      await level(page, at)
+      await margins(page, name)
+    }
     await row(page).tap()
     await page.waitForTimeout(500)
     await page.screenshot({ path: join(out, `${name}-${at}-open-${scheme}.png`) })
     if (before) continue
     await clear(page, name)
     if (!two(name)) { assert.equal(await inOpen(page).count(), 0); continue }
+    await level(page, `${at}, opened`)
     assert.ok(await shows(page).isVisible(), `${at}: what was opened`)
     assert.ok(await row(page).isVisible(), `${at}: its list`)
     assert.ok(!await pane(page), `${at}: the orchestrator made way`)
@@ -216,7 +340,7 @@ const answering = () => test('an answer beside the list opens the next question'
   await context.close()
 })
 
-const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].map(scheme => () => pictures(name, scheme))), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(() => opening('needs'), () => opening('landings'), answering)]
+const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].flatMap(scheme => [() => pictures(name, scheme), () => quiet(name, scheme), () => home(name, scheme)])), ...Object.keys(SIZES).map(name => () => nothing(name)), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(() => opening('needs'), () => opening('landings'), answering)]
 await Promise.all([1, 2, 3, 4].map(async () => { while (jobs.length) await jobs.shift()() }))
 await browser.close()
 server.close()
