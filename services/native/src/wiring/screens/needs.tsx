@@ -2,6 +2,7 @@ import { useMemo, type ReactElement, type ReactNode } from 'react'
 
 import { needOf } from '@farcooler/glacier-core/select/needs'
 import type { nativeGlacier } from '../../glacier'
+import { ScrollsAboveKeyboard } from '../../screens/above-keyboard'
 import type { Opened } from '../../screens/column'
 import { Connected, useHeld } from '../../screens/Connection'
 import { ItemPage } from '../../screens/item-page'
@@ -25,7 +26,7 @@ const leads = ({ loaded: { words }, clock, opening: { ticketOn } }: Wired, open:
 
 export const needsScreen = (app: Wired): ReactElement => (
   <Stack.Screen name="Needs" options={{ title: app.loaded.words.needs.title }}>
-    {() => <Connected topic="needs"><FromList>{(open, opened) => <List app={app} open={open} opened={opened} />}</FromList></Connected>}
+    {() => <ScrollsAboveKeyboard><Connected topic="needs"><FromList>{(open, opened) => <List app={app} open={open} opened={opened} />}</FromList></Connected></ScrollsAboveKeyboard>}
   </Stack.Screen>
 )
 

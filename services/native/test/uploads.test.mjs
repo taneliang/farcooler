@@ -88,10 +88,12 @@ test('the app holds files to the runner\'s own limits, and a refused send keeps 
   assert.deepEqual([draft().text, draft().files.length], ['look', 1])
 })
 
-test('the app asks for no camera, microphone or storage on Android, and says why on an iPhone', () => {
+test('the app asks for the camera alone on Android, for +, and says why on an iPhone', () => {
   const { ios, android } = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8')).expo
   // What expo-image-picker's own manifest and plugin would add.
-  for (const name of ['CAMERA', 'RECORD_AUDIO', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) assert.ok(android.blockedPermissions.includes(`android.permission.${name}`), name)
+  assert.ok(android.permissions.includes('android.permission.CAMERA') && !android.blockedPermissions.includes('android.permission.CAMERA'))
+  assert.match(ios.infoPlist.NSCameraUsageDescription, /photo you take/)
+  for (const name of ['RECORD_AUDIO', 'READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']) assert.ok(android.blockedPermissions.includes(`android.permission.${name}`), name)
   // Apple refuses an upload whose code could ask for one of these and doesn't say why.
   for (const name of ['PhotoLibrary', 'Camera', 'Microphone']) assert.ok(ios.infoPlist[`NS${name}UsageDescription`], name)
 })

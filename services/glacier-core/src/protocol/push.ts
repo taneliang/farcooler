@@ -207,7 +207,8 @@ export class PushTransport implements Transport {
   }
 
   async write(action: Write): Promise<Message | null> {
-    if (!this.link) throw new Error('closed')
+    // `unsent`: with nothing to carry it, it can't have arrived (sync/actions.ts).
+    if (!this.link) throw Object.assign(new Error('closed'), { unsent: true })
     // The writes that name an item on Needs you take it off.
     const need = 'need' in action ? action.need : null
     if (need === null) {

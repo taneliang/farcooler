@@ -25,13 +25,15 @@ test("the app's rail and sidebar are as wide as the web's (tokens.css)", () => {
   assert.ok(tokens.includes(`--sidebar-w: ${NAV_WIDTH.full}px;`))
 })
 
-test('the message box is a touch tall, and grows to six lines, or to three tenths of a short window, by whole lines', () => {
-  for (const [touch, line, aside] of [[44, 22, 4], [48, 24, 3]]) {
+test('the message box is a touch tall, and grows to eight lines, or to four tenths of the room over the keyboard, by whole lines', () => {
+  for (const [touch, line, aside] of [[44, 22, 2], [48, 24, 2]]) {
     const pad = boxPad(touch, line)
     assert.equal(line + 2 * pad, touch)
-    assert.equal(tallestBox(844, line, pad), 6 * line + 2 * pad, 'a phone upright')
-    assert.equal(tallestBox(390, line, pad), aside * line + 2 * pad, 'on its side')
-    assert.equal(tallestBox(390, line * 3, pad), 2 * line * 3 + 2 * pad, 'with the largest text: two lines at least')
+    assert.equal(tallestBox(844 - 336, 450, line, pad), Math.floor((508 * 0.4 - 2 * pad) / line) * line, 'a phone upright, over its keyboard')
+    assert.equal(tallestBox(844, 700, line, pad), 8 * line, 'with none')
+    assert.equal(tallestBox(390 - 200, 130, line, pad), aside * line, 'on its side')
+    assert.equal(tallestBox(384, 200, line, pad), (100 - 2 * pad - (100 - 2 * pad) % line), 'on a ticket, half of what its title and tabs leave')
+    assert.equal(tallestBox(390, 300, line * 4, pad), 2 * line * 4, 'with the largest text: two lines at least')
   }
 })
 
@@ -48,13 +50,13 @@ test('on a launch address the pane says it is a local runner, and which', () => 
 
 const WORDS = {
   thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', older: '', quiet: { one: '{what}, {time}', many: '{n} {what}, {time}', mixed: 'updates' }, reply: 'Reply', openOnNeeds: '', openLanding: '',
-  notSent: 'Not sent.', retry: 'Retry', attach: '', attachFrom: { photos: '', files: '' }, attached: '', remove: '', drop: '',
+  notSent: 'Not sent.', retry: 'Retry', attach: '', attachFrom: { photos: '', camera: '', files: '' }, attached: '', remove: '', drop: '',
   refused: { too_long: 'Too long to send.', 'too_long:command': 'A command can\'t be that long.' },
   files: {}, noOrchestrator: 'No orchestrator yet.', firstRun: { intro: 'i', prompt: 'p', asks: ['a', 'b', 'c'] },
 }
 const VIEW = { lines: [], quiet: {}, working: false, turn: null, doing: null, empty: true }
 
-test('the pane says first run, Stop, what it is doing and why a message did not go, as the web pane does', () => {
+test('the pane says first run, Stop, what it is doing and why a file was not attached', () => {
   // First run only once the Agents list is read, and not while an ended orchestrator's thread stays.
   assert.equal(paneSays(VIEW, NO_DRAFT, undefined, null, true, WORDS).firstRun, false)
   assert.equal(paneSays(VIEW, NO_DRAFT, undefined, null, false, WORDS).firstRun, true)
@@ -62,18 +64,16 @@ test('the pane says first run, Stop, what it is doing and why a message did not 
   // Working: Send is Stop while the box is empty; a message typed meanwhile still sends.
   const working = { ...VIEW, lines: ['r1'], empty: false, working: true, turn: 'r1', doing: 'Reading the gate log' }
   const says = paneSays(working, NO_DRAFT, undefined, 't', false, WORDS)
-  assert.deepEqual({ stopping: says.stopping, doing: says.doing, live: says.live, notSent: says.notSent }, { stopping: true, doing: 'Reading the gate log', live: true, notSent: null })
+  assert.deepEqual({ stopping: says.stopping, doing: says.doing, live: says.live, notAttached: says.notAttached }, { stopping: true, doing: 'Reading the gate log', live: true, notAttached: null })
   assert.equal(paneSays(working, { ...NO_DRAFT, text: 'and then?' }, undefined, 't', false, WORDS).stopping, false)
   // Nothing running in the orchestrator's place: nothing to send to, nothing to stop.
   const seat = { id: 'w', v: 1, state: 'none', line: 'No orchestrator runs here.' }
-  assert.deepEqual(paneSays(working, NO_DRAFT, seat, 't', false, WORDS), { firstRun: false, stopping: false, doing: null, notSent: null, live: false })
-  // A refusal in the core's words, a slash command's apart, any other word the plain one.
-  const refused = { ...NO_DRAFT, notSent: true, why: 'too_long' }
-  assert.equal(paneSays(working, { ...refused, text: 'long' }, undefined, 't', false, WORDS).notSent, 'Too long to send.')
-  assert.equal(paneSays(working, { ...refused, text: ' /compact' }, undefined, 't', false, WORDS).notSent, 'A command can\'t be that long.')
-  assert.equal(paneSays(working, { ...refused, why: 'gone' }, undefined, 't', false, WORDS).notSent, 'Not sent.')
-  // A file that wasn't attached says why too, and files alone are a message: Send, not Stop.
-  assert.equal(paneSays(working, { ...NO_DRAFT, notAttached: 'too_long' }, undefined, 't', false, WORDS).notSent, 'Too long to send.')
+  assert.deepEqual(paneSays(working, NO_DRAFT, seat, 't', false, WORDS), { firstRun: false, stopping: false, doing: null, notAttached: null, live: false })
+  // A message says why it didn't go itself (outgoing.test.mjs), and one in the thread is no first run.
+  assert.equal(paneSays(working, { ...NO_DRAFT, notSent: true, why: 'too_long' }, undefined, 't', false, WORDS).notAttached, null)
+  assert.equal(paneSays(VIEW, { ...NO_DRAFT, out: [{ id: 'a', text: 'hi', state: 'sending', to: 'thread:t', after: -1 }] }, undefined, null, false, WORDS).firstRun, false)
+  // A file that wasn't attached says why, and files alone are a message: Send, not Stop.
+  assert.equal(paneSays(working, { ...NO_DRAFT, notAttached: 'too_long' }, undefined, 't', false, WORDS).notAttached, 'Too long to send.')
   assert.equal(paneSays(working, { ...NO_DRAFT, files: [{ id: 1, name: 'a.png' }] }, undefined, 't', false, WORDS).stopping, false)
 })
 

@@ -25,7 +25,7 @@
 // - the Board leaves the id out where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list;
 // - the orchestrator's conversation (ov-2094): its bubbles and cards, a message box that grows and then scrolls, Stop,
-//   a send that fails and its Retry, and a question answered on its card;
+//   a message in the thread as Sending, Delivered or Not Delivered, and a question answered on its card;
 // - Landings says each landing's state, reason and tickets, opens a row in
 //   place, asks before a repair, and is where the thread's landing line leads.
 //
@@ -365,13 +365,19 @@ const ticketPages = async colorScheme => {
       const at = await boxOf(box)
       const { y, height: tall } = await boxOf(ticket)
       assert.ok(at.y + at.height <= y + tall && at.y > y + tall / 2, `the message box: ${JSON.stringify(at)}`)
-      // The row starts with Attach and ends with Send, or with the field that has one of them in it (ov-2094).
+      // The row starts with Attach and ends with Send, or with the field that has one of them in it (ov-2094). Send is there
+      // with the first character (ov-2236).
       const send = page.getByTestId('ticket-send')
+      assert.equal(await send.count(), 0, 'nothing to send')
+      const empty = await boxOf(page.getByTestId('ticket-field'))
+      assert.equal(await box.getAttribute('placeholder'), 'Message ov-1951’s agent')
+      await box.fill('R')
+      await page.waitForTimeout(300)
+      if (look === 'ios') assert.deepEqual(await boxOf(page.getByTestId('ticket-field')), empty, 'the box is the same with Send in it')
       const [plus, sends] = [await boxOf(page.getByTestId('ticket-attach')), await boxOf(send)]
       const field = await boxOf(page.getByTestId('ticket-field'))
       assert.deepEqual(look === 'android' ? [field.x, sends.x + sends.width] : [plus.x, field.x + field.width], [edge, from + across - margin], "the message row keeps the page's edges")
       assert.equal(plus.y + plus.height / 2, sends.y + sends.height / 2, 'Attach is level with Send')
-      assert.equal(await box.getAttribute('placeholder'), 'Message ov-1951’s agent')
       await box.fill('Read the address first')
       // Rename and Close: named, labeled, and a way out that changes nothing. The web's stand-in for a system sheet or alert.
       for (const [entry, name, field] of [[/Rename/, 'Rename Terminal', 1], [/Close/, 'Close Terminal', 0]]) {
@@ -402,6 +408,7 @@ const ticketPages = async colorScheme => {
       assert.equal(await box.inputValue(), 'Read the address first')
       await page.getByTestId('ticket-send').tap()
       await page.waitForFunction(() => document.querySelector('[data-testid="ticket-box"]').value === '')
+      await page.getByTestId('outgoing').filter({ hasText: 'Read the address first' }).getByText('Delivered').waitFor()
       // The terminal is made as its tab opens, takes keys, and is gone as it closes.
       await tab('terminal')
       await page.waitForFunction(() => /tmux · ov-1951 · \d+ × \d+/.test(document.querySelector('.g-term-bar')?.textContent))
@@ -485,7 +492,7 @@ const notStopped = async colorScheme => {
       })
       const ticket = await ticketBox(page)
       const stop = ticket.getByRole('button', { name: 'Stop', exact: true })
-      const unsent = 'Not sent. The words are still in the box.'
+      const unsent = /^May Not Be Delivered\./
       await page.evaluate(() => { window.__fails = 'unreachable' })
       await page.getByTestId('ticket-box').fill('Read the address first')
       await page.getByTestId('ticket-send').tap()
@@ -801,7 +808,7 @@ const repairs = () => test('Landings: Retry and a repair say what came of them, 
 })
 
 /// The orchestrator's conversation (ov-2094): the person's words in the accent at their side, agents at work in one card, a
-/// box that grows, and Send, Retry, Stop and an answer, each saying what it is doing.
+/// box that grows, a sent message and what became of it, and Stop and an answer, each saying what it is doing.
 const conversation = async colorScheme => {
   for (const [width, height] of [[390, 844], [844, 390], [1024, 1366], [1280, 800]]) {
     await test(`the conversation, ${width} x ${height}, ${colorScheme}`, async () => {
@@ -809,7 +816,7 @@ const conversation = async colorScheme => {
         await page.route(/\.js(\?|$)/, async route => {
           const response = await route.fetch()
           const body = (await response.text())
-            .replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(/^(stop|say|answer)$/.test(${write}.action)){await window.__held;if(window.__fails)throw new Error(window.__fails)}`)
+            .replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(/^(stop|say|answer)$/.test(${write}.action)){await window.__held;if(window.__fails)throw window.__fails==='refused'?Object.assign(new Error('refused'),{code:'resource-conflict',what:'not_an_agent'}):new Error(window.__fails)}`)
             .replace(/(\w+)\.onWrite=async/g, (all, runner) => `window.__runner=${runner},${all}`)
           await route.fulfill({ response, body })
         })
@@ -868,31 +875,61 @@ const conversation = async colorScheme => {
       assert.deepEqual(await pressed(stop), { w: whole, h: whole, hit: true }, 'Stop takes a whole touch')
       // The box is one touch tall, a line taller for each line typed, and stops growing with the thread still there.
       const [touch, line] = look === 'android' ? [48, 24] : [44, 22]
-      const tall = async text => { await box.fill(text); return (await boxOf(field)).height }
+      const tall = async text => { await box.fill(text); await page.waitForTimeout(150); return (await boxOf(field)).height }
       assert.equal(await tall('One'), touch)
+      await page.waitForTimeout(300)
       assert.deepEqual(await pressed(send), { w: whole, h: whole, hit: true }, 'and so does Send')
       assert.equal(await tall('One\nTwo'), touch + line)
       const most = await tall('A line\n'.repeat(30))
-      assert.ok(most > touch && most <= Math.max(touch + 5 * line, height * 0.3), `the tallest box: ${most}`)
+      assert.ok(most > touch && most <= Math.max(touch + line, touch + 7 * line, height * 0.4) && (most - touch) % line === 0, `the tallest box: ${most}`)
       assert.ok(await box.evaluate(n => n.scrollHeight > n.clientHeight), 'then it scrolls')
+      // As far from the box's edges when it scrolls as with one line.
+      const [within, around] = [await boxOf(box), await boxOf(field)]
+      assert.deepEqual([within.y - around.y, around.y + around.height - within.y - within.height], [(touch - line) / 2, (touch - line) / 2], 'even padding')
       const at = [await boxOf(send), await boxOf(field)]
       assert.ok(at[0].y > at[1].y + at[1].height - touch - 1 && at[0].y + at[0].height <= at[1].y + at[1].height, 'Send stays at the foot of the box')
       if (colorScheme === 'light') await page.screenshot({ path: join(out, `native-${width}-conversation-long.png`) })
-      // Not taken: the words stay, and Retry sends them.
-      await box.fill('Read the address first')
-      await page.evaluate(() => { window.__fails = 'unreachable' })
-      await send.tap()
-      await g.getByText('Not sent. The words are still in the box.').waitFor()
-      assert.equal(await box.inputValue(), 'Read the address first')
-      await page.screenshot({ path: join(out, `native-${width}-conversation-not-sent-${colorScheme}.png`) })
-      await page.evaluate(() => { window.__fails = null })
+      // Send is there with the first character, and gone with the last.
+      await box.fill('')
+      assert.equal(await send.count(), 0)
+      // The message is in the thread at once, and out of the box.
+      const sent = g.getByTestId('outgoing')
+      const picture = async state => { if (height > 500) await sent.last().scrollIntoViewIfNeeded(); await page.screenshot({ path: join(out, `native-${width}-conversation-${state}-${colorScheme}.png`) }) }
       await hold()
-      await g.getByRole('button', { name: 'Retry' }).tap()
-      await page.waitForFunction(() => document.querySelector('[data-testid="pane-send"]').getAttribute('aria-busy') === 'true')
-      assert.equal(await g.getByRole('button', { name: 'Retry' }).count(), 0, 'a retry is a send: its line goes, and Send has the spinner')
+      await box.fill('Read the address first')
+      await send.tap()
+      await sent.getByText('Sending').waitFor()
+      assert.deepEqual([await box.inputValue(), await sent.count(), await send.count()], ['', 1, 0])
+      await page.waitForTimeout(300)
+      await picture('sending')
       await go()
-      await page.waitForFunction(() => document.querySelector('[data-testid="pane-box"]').value === '')
-      assert.equal(await g.getByRole('button', { name: 'Retry' }).count(), 0)
+      await sent.getByText('Delivered').waitFor()
+      await picture('delivered')
+      // Its own row takes its place, once.
+      await page.evaluate(() => window.__runner.push({ kind: 'thread', terminal: 'orchestrator' }, { row: { put: [{ id: 'q3', v: 1, thread: 'orchestrator', ord: 950, kind: 'turn', text: 'Read the address first' }] } }))
+      await sent.waitFor({ state: 'detached' })
+      assert.equal(await g.getByText('Read the address first', { exact: true }).count(), 1)
+      await g.getByTestId('outgoing-state').getByText('Delivered').waitFor()
+      // Refused: it stays, says so, and a tap sends it again. Nobody answered: a tap asks first.
+      for (const [word, state] of [['refused', 'Not Delivered.'], ['unreachable', 'May Not Be Delivered.']]) {
+        await page.evaluate(word => { window.__fails = word }, word)
+        await box.fill('And the tests')
+        await send.tap()
+        await sent.getByText(state).waitFor()
+        assert.equal(await box.inputValue(), '')
+        await page.waitForTimeout(300)
+        await picture(word === 'refused' ? 'not-delivered' : 'unsure')
+        await page.evaluate(() => { window.__fails = null })
+        await page.getByTestId('outgoing-again').tap()
+        if (word === 'unreachable') {
+          await page.getByText('Send It Again?').waitFor()
+          await page.waitForTimeout(400)
+          await page.getByRole('button', { name: 'Send Again' }).tap()
+        }
+        await sent.getByText('Delivered').waitFor()
+        await page.evaluate(id => window.__runner.push({ kind: 'thread', terminal: 'orchestrator' }, { row: { put: [{ id, v: 1, thread: 'orchestrator', ord: id === 'q4' ? 951 : 952, kind: 'turn', text: 'And the tests' }] } }), word === 'refused' ? 'q4' : 'q5')
+        await sent.waitFor({ state: 'detached' })
+      }
       // A question is answered on its card, which then goes.
       const allow = g.getByRole('button', { name: 'Allow', exact: true })
       assert.equal((await boxOf(allow)).height, look === 'android' ? 48 : 44, "the system's button")

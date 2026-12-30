@@ -15,9 +15,10 @@
 /// - A tool call with something behind it opens to what it was called with,
 ///   changed and answered, as on the web; which are open is the store's.
 /// - The composer is a native box. What is typed is the store's, by
-///   workspace, so leaving the pane (a phone's screen) loses none of it, and
-///   a refused send keeps it, with Retry. Send is Stop while the orchestrator
-///   works and the box is empty.
+///   workspace, so leaving the pane (a phone's screen) loses none of it. Sent,
+///   it is a bubble in the thread at once, and what becomes of it is said there
+///   (outgoing.tsx, ov-2236). Send is Stop while the orchestrator works and the
+///   box is empty.
 /// - First run: what it does, and three asks. With nothing running in the
 ///   orchestrator's place (ov-1896): why, and Restart or Start.
 ///
@@ -41,8 +42,9 @@ import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
-import { useCompose } from '@farcooler/glacier-core/select/compose'
+import { usePosting, type Posting } from '@farcooler/glacier-core/select/compose'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { toThread, withOutgoing } from '@farcooler/glacier-core/select/outgoing'
 import { draftOf, landingOf, needOf, orchestratorTerminal, rowsOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
@@ -55,12 +57,15 @@ import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { ConnectionLine, useSendHeld, useSpins } from './Connection'
 import { Faded } from './faded'
-import { KeptList } from './kept-list'
+import { Follows } from './follows'
+import { KeptList, type KeptListHandle } from './kept-list'
 import { useKeyboardClosed } from './keyboard-closed'
 import { KitButton } from './kit-button'
 import { LineGlyph } from './needs-kit'
+import { RoundButton } from './message-field'
+import { OutgoingBubble, useNewest } from './outgoing'
 import { Spinner } from './spinner'
-import { LineRow, LineWords, MessageBox, NotSent, Question, QuietLine, RoundButton, RowBody, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
+import { LineRow, LineWords, MessageBox, NotSent, Question, QuietLine, RowBody, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
 import { ViewerHost } from './viewer'
 
 export interface NativeOrchestratorProps {
@@ -113,12 +118,17 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   if (held) why.current = held
   const keyboard = useKeyboardClosed()
   const { log } = props
-  const compose = useCompose<ComponentRef<typeof TextInput>>(workspace, terminal && !seat ? async (text, pasted, files, unheard) => {
-    const why = await actions.say(terminal, text, pasted, files, unheard)
+  const compose = usePosting<ComponentRef<typeof TextInput>>(workspace, toThread(terminal ?? ''), terminal && !seat ? async (text, files, unheard) => {
+    const why = await actions.say(terminal, text, [], files, unheard)
     log?.('runner: sent', { ok: why === null, why })
     return why
   } : null)
-  const { box, submit } = compose
+  const { box } = compose
+  // A bubble is drawn again only as it changes, not as the box is typed in.
+  const latest = useRef(compose)
+  latest.current = compose
+  const sends = !!compose.again && !held
+  const posting = useMemo((): Shared['posting'] => ({ draftKey: workspace, again: sends ? id => latest.current.again?.(id) : null, takeBack: id => latest.current.takeBack(id) }), [workspace, sends])
 
   // Until the runner has it: the button says so, and takes no second press.
   const [halting, setHalting] = useState(false)
@@ -146,11 +156,14 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
     actions.open(id, !store.read().ui.opened[id])
   }, [actions, store, list])
   const shared: Shared = useMemo(() => ({
-    words, workspace, terminal, styles, theme, onToggle, openOnNeeds: props.openOnNeeds, onOpenNeeds: props.onOpenNeeds, openWhere: props.openWhere, pagePrimary: props.pagePrimary,
+    words, workspace, terminal, posting, styles, theme, onToggle, openOnNeeds: props.openOnNeeds, onOpenNeeds: props.onOpenNeeds, openWhere: props.openWhere, pagePrimary: props.pagePrimary,
     onOpenTicket: props.onOpenTicket, onOpenLanding: props.onOpenLanding, onReply: () => box.current?.focus(), age: props.age, notTaken: props.notTaken,
-  }), [words, workspace, terminal, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
+  }), [words, workspace, terminal, posting, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
-  const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])
+  const { out } = draft
+  const newestFirst = useMemo(() => [...withOutgoing(view.lines, out, toThread(terminal ?? ''))].reverse(), [view.lines, out, terminal])
+  const thread = useRef<KeptListHandle>(null)
+  useNewest(thread, newestFirst)
   const { quiet } = view
   // The questions drawn as a line, since the page beside the pane has them open.
   const { openOnNeeds } = props
@@ -166,9 +179,10 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
   return (
-    <KeyboardAvoidingView ref={keyboard.avoiding} style={styles.pane} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
+    <KeyboardAvoidingView testID="above-keyboard" ref={keyboard.avoiding} style={styles.pane} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
       {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
       <ConnectionLine topic={reads} />
+      <Follows>
       {says.firstRun ? (
         <View style={styles.first}>
           <Text style={styles.firstText}>{words.firstRun.intro}</Text>
@@ -190,6 +204,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       ) : (
         <Faded><ViewerHost><KeptList
           {...threadPad}
+          ref={thread}
           inverted
           lines={newestFirst}
           row={line}
@@ -205,13 +220,14 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}
       {says.doing && <Text style={styles.doing} accessibilityLiveRegion="polite">{says.doing}…</Text>}
-      {says.notSent && <NotSent said={says.notSent} retry={words.retry} onRetry={draft.notSent ? submit : undefined} styles={styles} theme={theme} />}
-      {notStopped && <NotSent said={notStopped} styles={styles} theme={theme} />}
+      {says.notAttached && <NotSent said={says.notAttached} styles={styles} />}
+      {notStopped && <NotSent said={notStopped} styles={styles} />}
       {why.current !== null &&
         <Text testID="pane-held" style={[styles.held, !held && styles.unsaid]} accessibilityElementsHidden={!held} importantForAccessibility={held ? 'auto' : 'no-hide-descendants'}>{why.current}</Text>}
       <MessageBox compose={compose} testID="pane" files={words} attach
-        label={words.composer} onBlur={keyboard.blurred} sendLabel={words.send} disabled={!says.live || !!held} editable={says.live || !terminal} styles={styles} theme={theme}
-        instead={says.stopping ? <RoundButton of="square" stop label={words.stop} testID="pane-stop" busy={halting} onPress={() => void stop()} styles={styles} theme={theme} /> : undefined} />
+        label={words.composer} onBlur={keyboard.blurred} sendLabel={words.send} disabled={!says.live || !!held} editable={says.live || !terminal} styles={styles}
+        instead={says.stopping ? <RoundButton of="square" stop label={words.stop} testID="pane-stop" busy={halting} onPress={() => void stop()} /> : undefined} />
+      </Follows>
     </KeyboardAvoidingView>
   )
 }
@@ -220,6 +236,7 @@ interface Shared extends Asking {
   workspace: string
   /// Whose rows these are.
   terminal: string | null
+  posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack'>
   onToggle(row: string): void
   onOpenTicket(id: string): void
   onOpenLanding(id: string): void
@@ -234,6 +251,7 @@ const Line = memo(function Line({ line, run, first, last, shared }: { line: stri
   if (prefix === 'agent') return <AgentLine id={id} first={first} last={last} shared={shared} />
   if (prefix === 'need') return <Question id={id} first={first} last={last} shared={shared} />
   if (prefix === 'landing') return <LandingLine id={id} first={first} last={last} shared={shared} />
+  if (prefix === 'out') return <OutgoingBubble id={id} posting={shared.posting} refused={shared.words.refused} bubble={shared.styles.turn} said={shared.styles.turnText} />
   return <Row id={line} shared={shared} />
 })
 
@@ -248,10 +266,12 @@ function Quiet({ id, run, shared }: { id: string; run: readonly string[]; shared
 function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
   const row = useSelector(useMemo(() => rowOf(id), [id]))
   const open = useSelector(useCallback(state => state.ui.opened[id] === true, [id]))
+  const { workspace } = shared
+  const delivered = useSelector(useCallback(state => state.ui.drafts[workspace]?.delivered === id, [workspace, id]))
   const large = useLarge()
   const { styles, theme, terminal, words } = shared
   if (!row) return null
-  if (row.kind === 'turn') return <Turn row={row} terminal={terminal} words={words} styles={styles} />
+  if (row.kind === 'turn') return <Turn row={row} delivered={delivered} terminal={terminal} words={words} styles={styles} />
   if (row.kind === 'tool') {
     const mark = row.state === 'fail' ? theme.danger : row.state === 'run' ? theme.accent : theme.textFaint
     const line = (

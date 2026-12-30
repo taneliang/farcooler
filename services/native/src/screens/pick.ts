@@ -3,13 +3,13 @@
 /// only when its bytes are asked for, so one too large never is
 /// (glacier-core's sync/attach.ts).
 ///
-/// Neither asks for a permission: the picker is the system's own, and the app
+/// The camera (ov-2236) is the system's too, and does ask, the first time it is chosen. The other two don't: the picker is the system's own, and the app
 /// gets only what was chosen. A picker leaves a copy in the app's cache, which
 /// goes once it has been read, or refused.
 
 import { getDocumentAsync } from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'
-import { launchImageLibraryAsync, UIImagePickerPreferredAssetRepresentationMode } from 'expo-image-picker'
+import { launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync, UIImagePickerPreferredAssetRepresentationMode } from 'expo-image-picker'
 import { Platform } from 'react-native'
 
 import type { Attachable } from '@farcooler/glacier-core/protocol/transport'
@@ -27,6 +27,18 @@ export async function pickPhotos(most: number): Promise<Picked[]> {
   })
   return (assets ?? []).map(({ uri, fileName, mimeType, fileSize, file }) =>
     picked(uri, fileName || `Photo${/\.\w+$/.exec(uri)?.[0] ?? ''}`, mimeType, fileSize, file))
+}
+
+/// Older Androids give the camera a place to write only with a permission to the phone's storage, which the app never asks for.
+export const HAS_CAMERA = Platform.OS !== 'android' || Number(Platform.Version) >= 29
+
+/// The person has said no to the camera, here or in Settings.
+export class NoCamera extends Error {}
+
+export async function takePhoto(): Promise<Picked[]> {
+  if (!(await requestCameraPermissionsAsync()).granted) throw new NoCamera()
+  const { assets } = await launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 })
+  return (assets ?? []).map(({ uri, mimeType, fileSize, file }) => picked(uri, `Photo${/\.\w+$/.exec(uri)?.[0] ?? '.jpg'}`, mimeType, fileSize, file))
 }
 
 export async function pickFiles(): Promise<Picked[]> {

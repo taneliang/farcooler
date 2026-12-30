@@ -8,6 +8,8 @@
 ///   words, files or reply, that was on its way when the app ended may have
 ///   arrived, so it comes back marked `unsure`, with no Retry, and the box says
 ///   so. That mark is written before the runner is asked.
+/// - **Nor is a message that left its box** (ov-2236). One on its way when the app ended is in the thread again, as one that
+///   may have arrived; one that failed, as it was. One the runner took isn't kept: the thread has it.
 /// - **A reply is its question's.** An item's id is its ticket's, so the next
 ///   question there has it too. A reply is kept with its question's `since`, and
 ///   goes once another question has the id. An id missing from Needs you says
@@ -20,7 +22,7 @@
 /// Only type imports and the store's empty draft: the Node tests load this file
 /// as it is.
 
-import { NO_DRAFT, type Draft, type Store } from '@farcooler/glacier-core/store/store'
+import { NO_DRAFT, type Draft, type Outgoing, type Store } from '@farcooler/glacier-core/store/store'
 
 /// Where it is kept. Either call may throw while the phone is locked.
 export interface Kept {
@@ -34,6 +36,13 @@ interface Words {
   /// The names of the files that waited.
   files?: readonly string[]
   /// The words or files were on their way, or once were and nothing said whether they arrived.
+  unsure?: true
+  out?: readonly Sent[]
+}
+
+/// A message in the thread that the runner didn't say it took.
+interface Sent extends Pick<Outgoing, 'id' | 'text' | 'to' | 'after' | 'why'> {
+  files?: readonly string[]
   unsure?: true
 }
 
@@ -58,8 +67,13 @@ const namesOf = (draft: Draft): string[] => [...(draft.dropped ?? []), ...(draft
 
 function wordsOf(draft: Draft): Words | null {
   const files = namesOf(draft)
-  if (!draft.text && !files.length) return null
+  const out = (draft.out ?? []).filter(each => each.state !== 'sent').map(({ id, text, to, after, why, state, unsure, files = [], dropped = [] }): Sent => {
+    const names = [...dropped, ...files.map(file => file.name)]
+    return { id, text, to, after, ...(why ? { why } : {}), ...(names.length ? { files: names } : {}), ...(state === 'sending' || unsure ? { unsure: true } : {}) }
+  })
+  if (!draft.text && !files.length && !out.length) return null
   return {
+    ...(out.length ? { out } : {}),
     text: draft.text,
     ...(draft.pasted.length ? { pasted: draft.pasted } : {}),
     ...(files.length ? { files } : {}),
@@ -68,13 +82,17 @@ function wordsOf(draft: Draft): Words | null {
   }
 }
 
-function draftFrom({ text, pasted, files, unsure }: Words): Draft {
+const outFrom = (out: readonly Sent[] = []): Outgoing[] =>
+  out.map(({ files, ...each }) => ({ ...each, state: 'failed', ...(files?.length ? { dropped: files } : {}) }))
+
+function draftFrom({ text, pasted, files, unsure, out }: Words): Draft {
   return {
     ...NO_DRAFT,
     text,
     pasted: (pasted ?? []).filter(r => r.start >= 0 && r.start < r.end && r.end <= text.length),
     ...(files?.length ? { dropped: files } : {}),
     ...(unsure ? { unsure: true } : {}),
+    ...(out?.length ? { out: outFrom(out) } : {}),
   }
 }
 
@@ -134,10 +152,15 @@ export class Drafts {
         const now = store.read().ui
         // What is in a box already was typed since, and stays.
         const words = Object.fromEntries(Object.entries(was.drafts ?? {}).filter(([id]) => !now.drafts[id]).map(([id, each]) => [id, draftFrom(each)]))
+        // Its messages in the thread are, too, before the ones sent since.
+        const both = Object.fromEntries(Object.entries(now.drafts).map(([id, each]) => {
+          const out = outFrom(was.drafts?.[id]?.out).filter(({ id }) => !each.out?.some(other => other.id === id))
+          return [id, out.length ? { ...each, out: [...out, ...(each.out ?? [])] } : each]
+        }))
         const back = Object.entries(was.replies ?? {}).filter(([id]) => now.replies[id] === undefined)
         for (const [id, each] of back) about.set(id, each.since)
         store.ui({
-          drafts: { ...words, ...now.drafts },
+          drafts: { ...words, ...both },
           replies: { ...Object.fromEntries(back.map(([id, each]) => [id, each.text])), ...now.replies },
           replyMarks: { ...Object.fromEntries(back.filter(([, each]) => each.unsure).map(([id]) => [id, 'unsure' as const])), ...now.replyMarks },
         })
@@ -168,6 +191,8 @@ export class Drafts {
     const write = (): void => {
       cancel?.()
       cancel = null
+      // A phone that was locked as this began has what would be written over.
+      restore()
       if (born !== this.generation || (!drafts.size && !replies.size)) return
       const { ui } = store.read()
       try {
@@ -204,9 +229,9 @@ export class Drafts {
       let now = false
       for (const id of Object.keys(ui.drafts)) {
         const a = was.drafts[id] ?? NO_DRAFT, b = ui.drafts[id]
-        if (a.text === b.text && a.pasted === b.pasted && a.sending === b.sending && a.unsure === b.unsure && a.files === b.files && a.dropped === b.dropped && a.aside === b.aside) continue
+        if (a.text === b.text && a.pasted === b.pasted && a.sending === b.sending && a.unsure === b.unsure && a.files === b.files && a.dropped === b.dropped && a.aside === b.aside && a.out === b.out) continue
         drafts.add(id)
-        now ||= a.sending !== b.sending || (!b.text && !!a.text)
+        now ||= a.sending !== b.sending || a.out !== b.out || (!b.text && !!a.text)
       }
       for (const id of new Set([...Object.keys(was.replies), ...Object.keys(ui.replies)])) {
         const marked = was.replyMarks[id] !== ui.replyMarks[id]

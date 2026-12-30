@@ -63,10 +63,32 @@ export interface Draft {
   readonly unsure?: boolean
   /// The message on its way isn't the box's own words (a first-run ask), so it says nothing of them.
   readonly aside?: boolean
+  /// The app's (ov-2236): the messages sent from this box that the thread has no row of yet, oldest first.
+  readonly out?: readonly Outgoing[]
+  /// The app's: the thread's row of the last one that arrived.
+  readonly delivered?: string
   /// Why the last file wasn't attached, as a word; null once that is past.
   readonly notAttached?: string | null
   /// The last Stop failed: the runner's word, and the turn it was to stop.
   readonly notStopped?: { readonly word: string; readonly turn: string | null } | null
+}
+
+/// A message the app has taken from its box (ov-2236): a bubble in the thread from then on, until the thread's own row of
+/// it arrives. A `failed` one stays until it is sent again or taken back.
+export interface Outgoing {
+  readonly id: string
+  readonly text: string
+  readonly files?: readonly Attachment[]
+  /// The names of its files that weren't kept when the app closed: it can only be taken back.
+  readonly dropped?: readonly string[]
+  readonly state: 'sending' | 'sent' | 'failed'
+  /// The word it was refused with.
+  readonly why?: string
+  /// Nothing said whether it arrived, so it isn't sent again unasked.
+  readonly unsure?: boolean
+  /// Where it went (select/outgoing.ts's `Place`), and the newest line there when it did; null when that wasn't read.
+  readonly to: string
+  readonly after: number | null
 }
 
 export const NO_DRAFT: Draft = Object.freeze({ text: '', pasted: Object.freeze([]), sending: false, notSent: false })

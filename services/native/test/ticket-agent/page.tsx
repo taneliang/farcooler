@@ -34,7 +34,7 @@ const words = {
   terminal: { none: 'NO AGENT', unread: 'AGENTS NOT READ', unsent: 'NOT SENT: NO CONNECTION', bar: 'tmux · {key} · {columns} × {rows}', typing: 'Typing' },
   copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
 } as never
-const thread = { thread: 'Thread', composer: '', send: '', stop: '', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
+const thread = { thread: 'Thread', composer: '', send: '', stop: '', attach: 'Attach files', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' }, refused: {}, firstRun: { asks: [] } } as never
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
 
 /// A runner whose topics can each be kept from answering.

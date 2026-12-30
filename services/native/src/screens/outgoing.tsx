@@ -1,0 +1,101 @@
+/// A message of the person's that the thread has no row of yet (ov-2236): a bubble from the moment it leaves the box, with
+/// what became of it under it, as Messages and Google Messages have it. Sending, then Delivered once the runner has it, and
+/// the thread's own row takes its place. One that failed stays, and a tap sends it again; one that may have arrived asks
+/// first, so nothing is sent twice unasked. Edit takes a failed one back into the box, which is also how it is let go.
+
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
+
+import type { Posting } from '@farcooler/glacier-core/select/compose'
+import { useSelector } from '@farcooler/glacier-core/select/hooks'
+import { outgoingOf } from '@farcooler/glacier-core/select/outgoing'
+import { ASK_AGAIN, DELIVERED, EDIT, saysOutgoing, SENDING } from '../drafts/words'
+import { Icon } from '../icons/Icon'
+import { Text } from '../shared/text'
+import { space, useTheme, type Theme } from '../shared/theme'
+import { MAYBE_SENT } from '../shared/words'
+import { Ask } from './ask'
+import type { KeptListHandle } from './kept-list'
+
+type Again = Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack'>
+
+export function OutgoingBubble({ id, posting, refused, bubble, said }: {
+  id: string; posting: Again
+  /// The core's sentence for each word a message is refused with.
+  refused?: Readonly<Record<string, string>>
+  /// The look of a person's words in this thread.
+  bubble: StyleProp<ViewStyle>; said: StyleProp<TextStyle>
+}): ReactNode {
+  const s = stylesFor(useTheme())
+  const { draftKey, again, takeBack } = posting
+  const [asks, setAsks] = useState(false)
+  const message = useSelector(useMemo(() => outgoingOf(draftKey, id), [draftKey, id]))
+  if (!message) return null
+  const { text, files = [], dropped = [], state } = message
+  const names = [...files.map(({ name }) => name), ...dropped]
+  const drawn = (
+    <>
+      {!!text && <View style={bubble}><Text style={said} selectable={state !== 'failed'}>{text}</Text></View>}
+      {names.map((name, i) => <View key={i} style={s.file}><Icon of="paperclip" like={s.fileText} /><Text style={[s.fileText, s.shrinks]} numberOfLines={1} ellipsizeMode="middle">{name}</Text></View>)}
+    </>
+  )
+  if (state !== 'failed') return <View style={s.row} testID="outgoing">{drawn}<State said={state === 'sending' ? SENDING : DELIVERED} /></View>
+  const says = saysOutgoing(message, refused)
+  // Its files went with the app, so it goes back to the box, which says which to attach again.
+  const retry = dropped.length ? () => takeBack(id) : again && (() => { if (message.unsure) setAsks(true); else again(id) })
+  return (
+    <View style={s.row} testID="outgoing">
+      <Pressable onPress={retry ?? undefined} disabled={!retry} accessibilityRole="button" accessibilityLabel={[text, ...names, says.state, says.why].filter(Boolean).join('. ')} accessibilityHint={says.hint}
+        style={({ pressed }) => [s.failed, pressed && s.pressed]} testID="outgoing-again">
+        <View style={s.beside}>
+          <View style={s.held}>{drawn}</View>
+          <Icon of="circle-alert" like={s.mark} />
+        </View>
+        <Text style={s.failedText} accessibilityRole="alert">{says.state}. <Text style={s.hint}>{says.hint}</Text></Text>
+        {says.why && <Text style={s.why}>{says.why}</Text>}
+      </Pressable>
+      {!dropped.length && <Pressable onPress={() => takeBack(id)} accessibilityRole="button" hitSlop={8} style={({ pressed }) => [s.edit, pressed && s.pressed]}><Text style={s.editText}>{EDIT}</Text></Pressable>}
+      {asks && <Ask id="outgoing-ask" title={ASK_AGAIN.title} text={MAYBE_SENT} primary={ASK_AGAIN.yes} dismiss={ASK_AGAIN.no} onClose={() => setAsks(false)} onSubmit={() => { setAsks(false); again?.(id) }} />}
+    </View>
+  )
+}
+
+/// What became of a message, under it.
+export function State({ said }: { said: string }): ReactNode {
+  return <Text style={stylesFor(useTheme()).state} accessibilityLiveRegion="polite" testID="outgoing-state">{said}</Text>
+}
+
+/// A list goes to its newest line as the person sends something, wherever they were reading.
+export function useNewest(list: RefObject<KeptListHandle | null>, newestFirst: readonly string[]): void {
+  const last = newestFirst.find(line => line.startsWith('out:'))
+  const was = useRef(last)
+  useEffect(() => {
+    // One that goes leaves an older one last: only a new one is newer than all that were there.
+    if (last && last !== was.current && !seen.has(last)) list.current?.goTo(0)
+    if (last) seen.add(last)
+    was.current = last
+  }, [list, last])
+}
+const seen = new Set<string>()
+
+type Styles = ReturnType<typeof make>
+const cache = new WeakMap<Theme, Styles>()
+const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
+
+const make = (t: Theme) => StyleSheet.create({
+  row: { paddingHorizontal: t.edge, paddingVertical: space['2'], alignItems: 'flex-end', gap: space['1'] },
+  failed: { alignSelf: 'stretch', alignItems: 'flex-end', gap: space['1'] },
+  pressed: { opacity: 0.6 },
+  beside: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: space['2'] },
+  held: { flex: 1, alignItems: 'flex-end', gap: space['1'] },
+  mark: { fontSize: 20, color: t.dangerText },
+  state: { ...t.type.small, color: t.textMuted, alignSelf: 'flex-end' },
+  failedText: { ...t.type.small, color: t.dangerText, textAlign: 'right' },
+  hint: { color: t.textMuted },
+  why: { ...t.type.small, color: t.textMuted, textAlign: 'right' },
+  edit: { minHeight: t.touch, justifyContent: 'center', marginVertical: -space['2'] },
+  editText: { ...t.type.detail, color: t.accentText },
+  file: { flexDirection: 'row', alignItems: 'center', gap: space['2'], maxWidth: '100%', paddingHorizontal: space['3'], paddingVertical: space['2'], borderRadius: t.radius.code, backgroundColor: t.bgCard },
+  fileText: { ...t.type.detail, color: t.text },
+  shrinks: { flexShrink: 1 },
+})

@@ -31,6 +31,9 @@ public class FcDeviceModule: Module {
       Prop("column") { (view: TitleEdge, column: Bool) in view.column = column }
     }
     Constant("edges") { () -> Bool in true }
+    /// Moves a conversation and its box with a keyboard that is dragged away (KeyboardFollow.swift, ov-2236).
+    View(KeyboardFollow.self) {}
+    Constant("follows") { () -> Bool in true }
     #endif
 
     /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).

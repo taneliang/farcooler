@@ -6,7 +6,7 @@
 import { useMemo, useRef, type RefObject } from 'react'
 
 import type { Attachment } from '../protocol/transport'
-import type { Draft } from '../store/store'
+import type { Draft, Outgoing } from '../store/store'
 import { useGlacier, useSelector } from './hooks'
 import { Pasted } from './pasted'
 import { draftOf } from './thread'
@@ -51,4 +51,36 @@ export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver:
     void send(now.text, new Pasted(now.text, now.pasted).standing(), now.files)
   }
   return { draftKey, draft, box, send, submit }
+}
+
+/// The app's box (ov-2236): a message leaves it for the thread as it is sent, and what becomes of it is said there.
+export interface Posting<Box> extends Compose<Box> {
+  /// Send one that failed again; null while there is nobody to send to.
+  again: ((id: string) => void) | null
+  /// Take one that failed back into the box.
+  takeBack(id: string): void
+}
+
+const EMPTY: Partial<Draft> = Object.freeze({ text: '', pasted: [], files: [], dropped: undefined, unsure: false, notAttached: null, notSent: false })
+
+/// `to` is where the messages go (select/outgoing.ts). `deliver` is as `useCompose`'s.
+export function usePosting<Box>(draftKey: string, to: string, deliver: ((text: string, files: readonly Attachment[], unheard: () => void) => Promise<string | null>) | null): Posting<Box> {
+  const { actions, store } = useGlacier()
+  const box = useRef<Box>(null)
+  const select = useMemo(() => draftOf(draftKey), [draftKey])
+  const draft = useSelector(select)
+  const go = deliver && ((message: Outgoing, unheard: () => void) => deliver(message.text, message.files ?? [], unheard))
+  const post = (text: string, files: readonly Attachment[], after?: Partial<Draft>): void => {
+    if (go && (text.trim() || files.length)) actions.post(draftKey, { text, ...(files.length ? { files } : {}) }, to, go, after)
+  }
+  return {
+    draftKey, draft, box,
+    send: async (text, _pasted, files = []) => { post(text, files) },
+    submit: () => {
+      const { text, files = [] } = select(store.read())
+      post(text, files, EMPTY)
+    },
+    again: go && (id => actions.postAgain(draftKey, id, to, go)),
+    takeBack: id => actions.takeBack(draftKey, id),
+  }
 }

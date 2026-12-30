@@ -4,7 +4,8 @@
 /// has it, and is simply there on Android, where the person asked for no
 /// animation at all. A swipe back still follows the finger.
 ///
-/// The app moves nothing else: its lists jump to a place (kept-list.tsx), and
+/// The message box moves as the systems' own do: it grows, and Send comes, unless Reduce Motion is on (message-field.tsx,
+/// ov-2236). The app moves nothing else: its lists jump to a place (kept-list.tsx), and
 /// a spinner is the system's own, which goes on turning as in every other app.
 
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack'

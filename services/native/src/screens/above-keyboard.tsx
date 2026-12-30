@@ -10,10 +10,16 @@
 
 import { useHeaderHeight } from '@react-navigation/elements'
 import type { ReactNode } from 'react'
-import { KeyboardAvoidingView, StyleSheet } from 'react-native'
+import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native'
 
 export function AboveKeyboard({ children }: { children: ReactNode }): ReactNode {
-  return <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={useHeaderHeight()} style={styles.page}>{children}</KeyboardAvoidingView>
+  return <KeyboardAvoidingView testID="above-keyboard" behavior="padding" keyboardVerticalOffset={useHeaderHeight()} style={styles.page}>{children}</KeyboardAvoidingView>
+}
+
+/// The same for a page that is one list or scroll view, with a field in it. iOS insets that itself, and scrolls to the field,
+/// by `automaticallyAdjustKeyboardInsets`, which the page is given.
+export function ScrollsAboveKeyboard({ children }: { children: ReactNode }): ReactNode {
+  return Platform.OS === 'ios' ? children : <AboveKeyboard>{children}</AboveKeyboard>
 }
 
 const styles = StyleSheet.create({ page: { flex: 1 } })

@@ -133,8 +133,8 @@ an icon drawn another way.
 
 ## A photo or a file with a message (ov-2112)
 
-The orchestrator's box and a ticket's have a + that opens the system's photo or
-file picker (`src/screens/attaching.tsx`, `pick.ts`). What is chosen waits above
+The orchestrator's box and a ticket's have a + that opens the system's photo
+picker, camera or file picker (`src/screens/attaching.tsx`, `pick.ts`). What is chosen waits above
 the box, a photo as a small picture and any other file by name, and goes with the
 message.
 
@@ -145,12 +145,25 @@ message.
   (`src/runner/uploads.ts`). The hidden page sends it as the web does.
 - **An iPhone's photo** arrives as a JPEG: agents don't read its own format. A
   screenshot stays a PNG.
-- **No permission is asked for.** The pickers are the system's. `app.json` gives
-  Apple the three usage texts it checks an upload for, and blocks the Android
-  permissions `expo-image-picker` would add.
+- **Only the camera asks for a permission**, the first time it is chosen
+  (ov-2236). The pickers are the system's. `app.json` gives Apple the three usage
+  texts it checks an upload for, and blocks the other Android permissions
+  `expo-image-picker` would add.
 - The pickers are native code: this needs a new build, not an update.
 - **To see it work with no device:** the `attach` flow of
   `reports/ov-2104/src/app-walk.mjs`.
+
+## The message box (ov-2236)
+
+The orchestrator's conversation, a ticket and a reply on Needs you have one box
+(`src/screens/message-field.tsx`). A message leaves it for the thread at once, as
+a bubble that says Sending, Delivered or Not Delivered
+(`src/screens/outgoing.tsx`). Its state is `glacier-core`'s (`Draft.out`,
+`select/outgoing.ts`), and is kept on the phone. The web keeps its own box.
+
+On iOS the box goes down with a keyboard that is swiped away
+(`modules/fc-device/ios/KeyboardFollow.swift`), which needs a new build.
+`scripts/duo-shots.mjs` draws the box over a stand-in keyboard.
 
 ## Pictures in a conversation (ov-2205)
 

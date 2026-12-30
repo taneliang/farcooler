@@ -172,10 +172,11 @@ pub struct RowFile {
 }
 
 /// What the composer says for each word a message or a file is refused with:
-/// the conversation's own sentences, and the two only this composer needs.
+/// the conversation's own sentences, and the three only this composer needs.
 pub(crate) fn refusals(said: &Words) -> Value {
     let mut out = json!({
         "unreadable": "That file couldn’t be read, so it wasn’t attached.",
+        "camera": "Far Cooler can’t use the camera. You can allow it in Settings.",
         "runner_too_old": "This runner needs a newer Far Cooler to take that. Update it, then try again.",
     });
     for (word, text) in &said.refused {
@@ -190,7 +191,7 @@ pub fn words() -> Value {
     let phrase = |name: &str| Style::Material.from_title(said.phrases.get(name).map_or("", String::as_str));
     json!({
         "attach": "Attach files",
-        "attachFrom": { "photos": "Choose photos", "files": "Choose files" },
+        "attachFrom": { "photos": "Photos", "camera": "Camera", "files": "Files" },
         "attached": "Files to send",
         "remove": "Remove {name}",
         "drop": "Drop files to attach",
@@ -578,11 +579,11 @@ mod tests {
         assert!(put[3].get("files").is_none());
     }
 
-    /// The composer's refusals are the conversation's, plus its own two.
+    /// The composer's refusals are the conversation's, plus its own three.
     #[test]
     fn every_word_a_file_is_refused_with_has_a_sentence() {
         let words = words();
-        for word in ["image_too_large", "images_too_large", "images", "file_too_large", "files_too_large", "files", "file", "image", "unreadable", "runner_too_old"] {
+        for word in ["image_too_large", "images_too_large", "images", "file_too_large", "files_too_large", "files", "file", "image", "unreadable", "camera", "runner_too_old"] {
             assert!(words["refused"][word].as_str().is_some_and(|s| s.ends_with('.')), "{word}");
         }
         for (name, text) in words["files"].as_object().unwrap() {

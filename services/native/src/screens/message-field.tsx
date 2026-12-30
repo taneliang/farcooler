@@ -1,0 +1,174 @@
+/// The message box (ov-2236): the field that grows with its words, and its Send. The orchestrator's conversation, a ticket
+/// and a reply on Needs you all have this one.
+///
+/// - iOS's is as Messages': a glass field with Send in it. Material's is Google Messages': a filled field with + in it, and
+///   Send beside it.
+/// - Its padding is round the text view and not in it, where it scrolled away with the words, so a box of one line and one
+///   that scrolls have the same.
+/// - The text view is as tall as its words at once, in a window that grows to it (`Growing`): the box, and the thread over
+///   it, move there together, and the words never scroll on the way.
+/// - Send comes with the first character. On iOS its room is there before it, so the words don't wrap anew.
+/// - The keyboard's Return is a new line, as in both. So it isn't drawn as Send, which it was.
+
+import { useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
+import { Animated, Easing, LayoutAnimation, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native'
+
+import { Icon } from '../icons/Icon'
+import { boxPad, tallestBox } from '../pane'
+import type { IconName } from '../shared/icons'
+import { space, useTheme, type Theme } from '../shared/theme'
+import { PageRoom } from './follows'
+import { Glass, GLASS } from './glass'
+import { useKeyboard } from './keyboard'
+import { useStill } from './motion'
+import { Spinner } from './spinner'
+
+const MOVE_MS = 200
+
+/// What is laid out next moves there. Not with Reduce Motion on.
+export const moveNext = (still: boolean): void => {
+  if (!still) LayoutAnimation.configureNext({ duration: MOVE_MS, update: { type: 'easeInEaseOut' } })
+}
+
+export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur, ready, disabled, busy, editable, before, instead, inCard, box, testID }: {
+  value: string
+  onChange(value: string): void
+  label: string
+  sendLabel: string
+  onSend(): void
+  onBlur?(): void
+  /// There is something to send: Send is there.
+  ready: boolean
+  /// It can't go now.
+  disabled?: boolean
+  busy?: boolean
+  editable?: boolean
+  /// The +.
+  before?: ReactNode
+  /// In Send's place (Stop, while the orchestrator works).
+  instead?: ReactNode
+  /// On a card, whose fill the field's would be lost in.
+  inCard?: boolean
+  box: RefObject<ComponentRef<typeof TextInput> | null>
+  testID: string
+}): ReactNode {
+  const theme = useTheme()
+  const styles = stylesFor(theme)
+  const still = useStill()
+  const { height, fontScale } = useWindowDimensions()
+  const { sendInside } = theme.message
+  const { fontSize, lineHeight } = theme.type.body
+  const pad = boxPad(theme.touch, lineHeight)
+  const tallest = tallestBox(height - useKeyboard(), useContext(PageRoom), lineHeight * fontScale, pad)
+  // Beside the field, Send takes room from it as it comes. The next words laid out are the ones that brought it.
+  const change = (next: string): void => {
+    if (!sendInside && !!next.trim() !== !!value.trim()) moveNext(still)
+    onChange(next)
+  }
+  const send = instead ?? (ready && (
+    <Appears still={still}><RoundButton of="send" label={sendLabel} onPress={onSend} testID={`${testID}-send`} disabled={disabled} busy={busy} /></Appears>
+  ))
+  return (
+    <View style={styles.row}>
+      {sendInside && before}
+      <View style={[styles.field, inCard && styles.inCard]} testID={`${testID}-field`}>
+        {sendInside && <Glass radius={theme.radius.box} />}
+        {!sendInside && before}
+        <Pressable accessible={false} focusable={false} onPress={() => box.current?.focus()} style={[styles.words, { paddingVertical: pad }, !(before && !sendInside) && styles.alone]}>
+          <Growing line={lineHeight} still={still}>{onLayout => (
+            <TextInput ref={box} testID={`${testID}-box`} value={value} onChangeText={change} onLayout={onLayout} onBlur={onBlur}
+              style={[styles.text, WEB, WEB && { lineHeight }, { fontSize, maxHeight: tallest }]}
+              placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={editable} multiline submitBehavior="newline" />
+          )}</Growing>
+        </Pressable>
+        {sendInside && <View style={styles.slot}>{send}</View>}
+      </View>
+      {!sendInside && send}
+    </View>
+  )
+}
+
+/// A browser's text view grows with its words by this, in the app's web export (the pictures). A phone's does by itself.
+const WEB = (Platform.OS === 'web' ? { fieldSizing: 'content', outlineStyle: 'none', display: 'block' } : null) as object | null
+
+/// A window on the text view, which moves to its height.
+function Growing({ line, still, children }: { line: number; still: boolean; children(onLayout: (event: { nativeEvent: { layout: { height: number } } }) => void): ReactNode }): ReactNode {
+  const [tall, setTall] = useState<number | null>(null)
+  const was = useRef<number | null>(null)
+  return (
+    // Shorter than a line of the design's, one line is in the middle.
+    <View style={[gone.window, { height: tall === null ? undefined : Math.max(tall, line), minHeight: line, justifyContent: tall !== null && tall >= line ? 'flex-start' : 'center' }]}>
+      {children(({ nativeEvent: { layout: { height } } }) => {
+        if (!height || height === was.current) return
+        if (was.current !== null) moveNext(still)
+        was.current = height
+        setTall(height)
+      })}
+    </View>
+  )
+}
+const gone = StyleSheet.create({ window: { overflow: 'hidden' } })
+
+/// Send as it comes: Messages' grows from its middle, and so does Material's.
+function Appears({ still, children }: { still: boolean; children: ReactNode }): ReactNode {
+  const [at] = useState(() => new Animated.Value(0))
+  useEffect(() => {
+    if (still) at.setValue(1)
+    else Animated.timing(at, { toValue: 1, duration: MOVE_MS, easing: Easing.bezier(0.05, 0.7, 0.1, 1), useNativeDriver: Platform.OS !== 'web' }).start()
+  }, [at, still])
+  return <Animated.View style={{ opacity: at, transform: [{ scale: at.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) }] }}>{children}</Animated.View>
+}
+
+/// Send, and Stop in its place: a filled circle. Under way it has a spinner. In a field the circle is smaller than the
+/// finger's touch it takes: the pressed square is a whole touch itself, since iOS gives no `hitSlop` past a view that clips.
+export function RoundButton({ of, label, testID, disabled = false, busy = false, stop = false, onPress }: {
+  of: IconName; label: string; testID?: string; disabled?: boolean; busy?: boolean; stop?: boolean; onPress(): void
+}): ReactNode {
+  const theme = useTheme()
+  const styles = stylesFor(theme)
+  const quiet = disabled && !busy
+  const color = quiet ? theme.textFaint : stop ? theme.bgPanel : theme.onAccent
+  return (
+    <View style={styles.round}>
+      {/* Under the pressed square, so Android's ripple is drawn over it. */}
+      <View style={[styles.roundFace, { backgroundColor: quiet ? theme.fill : stop ? theme.text : theme.accent }]} />
+      <Pressable onPress={onPress} disabled={disabled || busy} accessibilityRole="button" accessibilityLabel={label} aria-busy={busy} testID={testID}
+        android_ripple={theme.ripple ? { color: theme.ripple } : undefined}
+        style={({ pressed }) => [styles.roundPress, pressed && !theme.ripple && styles.dim]}>
+        {busy ? <Spinner small color={color} /> : <Icon of={of} like={styles.roundMark} color={color} maxFontSizeMultiplier={1.3} />}
+      </Pressable>
+    </View>
+  )
+}
+
+/// The box a + is in on iOS: a circle of glass beside the field. Material's is a mark in the field.
+export function Beside({ children }: { children: ReactNode }): ReactNode {
+  const theme = useTheme()
+  const { sendInside } = theme.message
+  return <View style={sendInside && [stylesFor(theme).circle]}>{sendInside && <Glass radius={theme.touch / 2} />}{children}</View>
+}
+
+type Styles = ReturnType<typeof make>
+const cache = new WeakMap<Theme, Styles>()
+const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
+
+const make = (t: Theme) => {
+  // The glass is the fill.
+  const fill = !t.message.sendInside ? t.fill : GLASS ? 'transparent' : t.bgCard
+  return StyleSheet.create({
+    row: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'] },
+    field: { flex: 1, minWidth: 0, minHeight: t.touch, flexDirection: 'row', alignItems: 'flex-end', borderRadius: t.radius.box, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: fill },
+    inCard: { backgroundColor: t.fill },
+    words: { flex: 1, minWidth: 0, minHeight: t.touch, justifyContent: 'center' },
+    // With nothing in the field before it.
+    alone: { paddingLeft: space['4'] },
+    text: { flexShrink: 0, padding: 0, paddingVertical: 0, paddingRight: t.message.sendInside ? 0 : space['4'], color: t.text, textAlignVertical: 'center' },
+    slot: { width: t.touch, height: t.touch },
+    circle: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, overflow: 'hidden', backgroundColor: fill },
+    round: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, overflow: 'hidden' },
+    roundFace: { position: 'absolute', top: (t.touch - t.message.send) / 2, left: (t.touch - t.message.send) / 2, width: t.message.send, height: t.message.send, borderRadius: t.message.send / 2 },
+    roundPress: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    roundMark: { fontSize: 18, fontWeight: '600' },
+    dim: { opacity: 0.7 },
+  })
+}

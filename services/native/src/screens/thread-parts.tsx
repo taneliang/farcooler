@@ -4,20 +4,18 @@
 /// message box and its Send. Their list is kept-list.tsx's.
 
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
-import { Linking, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, View, type TextInput } from 'react-native'
 
 import type { Entity, NeedAnswer, Press, RowFile } from '@farcooler/glacier-core/protocol/messages'
 import type { Compose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needOf, primaryQuestion, quietLine, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
-import { boxPad, tallestBox } from '../pane'
 import { blocks, linkOf, placed, type Span } from '../prose'
 import { Icon } from '../icons/Icon'
 import { lastAlone, useAnswerSize } from '../shared/Action'
 import { coded } from '../shared/coded'
 import { DOT_IN, lineUnder, partOf } from '../shared/group'
-import type { IconName } from '../shared/icons'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { space, type Theme } from '../shared/theme'
@@ -25,12 +23,13 @@ import { MAYBE_SENT } from '../shared/words'
 import { AttachButton, Waiting } from './attaching'
 import { HELD_QUESTION_UPDATING } from '../account/words'
 import { useHeld } from './Connection'
-import { saysDropped } from '../drafts/words'
+import { DELIVERED, saysDropped } from '../drafts/words'
 import { FADE } from './faded'
 import { KitButton } from './kit-button'
+import { MessageField } from './message-field'
 import { LINE_MARK, LineGlyph } from './needs-kit'
+import { State } from './outgoing'
 import { Picture } from './pictures'
-import { Spinner } from './spinner'
 
 /// What a question's card is told by the thread around it.
 export interface Asking {
@@ -58,39 +57,23 @@ export interface Asking {
 /// An answer that only opens something: the agent's terminal, or a review's changes.
 const place = (press: Press): press is Extract<Press, { how: 'open' | 'changes' }> => press.how === 'open' || press.how === 'changes'
 
-/// The message box and what sends it. `instead` is drawn in Send's place (Stop, while the orchestrator works).
+/// The message box and what waits beside it. `instead` is drawn in Send's place (Stop, while the orchestrator works).
 /// `files`, its words, says files can wait beside the message (ov-2112), and `attach` that more can be added.
 export function MessageBox(props: {
   compose: Compose<ComponentRef<typeof TextInput>>; label: string; sendLabel: string; disabled?: boolean; editable?: boolean; instead?: ReactNode; onBlur?(): void
-  files?: ThreadWords; attach?: boolean; testID: string; styles: Styles; theme: Theme
+  files?: ThreadWords; attach?: boolean; testID: string; styles: Styles
 }): ReactNode {
-  const { compose: { draftKey, draft, box, submit }, styles, theme, label, files: words } = props
+  const { compose: { draftKey, draft, box, submit }, styles, label, files: words, testID } = props
   const { actions } = useGlacier()
-  const { height, fontScale } = useWindowDimensions()
   const waiting = draft.files ?? []
-  const off = !!props.disabled || (!draft.text.trim() && !waiting.length)
-  const { sendInside } = theme.message
-  const { fontSize, lineHeight } = theme.type.body
-  const pad = boxPad(theme.touch, lineHeight)
-  const attach = words && props.attach && <AttachButton draftKey={draftKey} words={words} disabled={props.editable === false} testID={`${props.testID}-attach`} />
-  const send = props.instead ?? (
-    <RoundButton of="arrow-up" label={props.sendLabel} onPress={submit} testID={`${props.testID}-send`} disabled={off} busy={!!draft.sending} styles={styles} theme={theme} />
-  )
   return (
     <View>
-      {/* Not while these words are on their way: what it says is of the last time. */}
-      {!(draft.sending && !draft.aside) && <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} onDismiss={() => actions.draft(draftKey, { unsure: false, dropped: undefined })} styles={styles} />}
+      <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} onDismiss={() => actions.draft(draftKey, { unsure: false, dropped: undefined })} styles={styles} />
       {words && <Waiting draftKey={draftKey} files={waiting} words={words} />}
       <View style={styles.composer}>
-        {sendInside && attach}
-        <View style={styles.field} testID={`${props.testID}-field`}>
-          {!sendInside && attach}
-          <TextInput ref={box} testID={`${props.testID}-box`} onBlur={props.onBlur} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
-            style={[styles.box, !(attach && !sendInside) && styles.boxAlone, GROWS, GROWS && { lineHeight }, { fontSize, paddingVertical: pad, maxHeight: tallestBox(height, lineHeight * fontScale, pad) }]}
-            placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
-          {sendInside && send}
-        </View>
-        {!sendInside && send}
+        <MessageField box={box} testID={testID} value={draft.text} onChange={text => actions.draft(draftKey, { text, pasted: [] })} label={label} sendLabel={props.sendLabel} onSend={submit} onBlur={props.onBlur}
+          ready={!!draft.text.trim() || !!waiting.length} disabled={props.disabled} editable={props.editable} instead={props.instead}
+          before={words && props.attach && <AttachButton draftKey={draftKey} words={words} disabled={props.editable === false} testID={`${testID}-attach`} />} />
       </View>
     </View>
   )
@@ -109,49 +92,20 @@ function KeptNote({ unsure, dropped, onDismiss, styles }: { unsure: boolean; dro
   )
 }
 
-/// A phone's text view grows by itself. A browser's grows so, in the app's web export (the pictures).
-const GROWS = (Platform.OS === 'web' ? { fieldSizing: 'content', outlineStyle: 'none' } : null) as object | null
-
-/// Send, and Stop in its place: a filled circle. With nothing to send it is there, quiet, and takes no press; under way it
-/// has a spinner. In a field the circle is smaller than the finger's touch it takes: the pressed square is a whole touch
-/// itself, since iOS gives no `hitSlop` past a view that clips.
-export function RoundButton({ of, label, testID, disabled = false, busy = false, stop = false, styles, theme, onPress }: {
-  of: IconName; label: string; testID?: string; disabled?: boolean; busy?: boolean; stop?: boolean; styles: Styles; theme: Theme; onPress(): void
-}): ReactNode {
-  const quiet = disabled && !busy
-  const color = quiet ? theme.textFaint : stop ? theme.bgPanel : theme.onAccent
-  return (
-    <View style={styles.round}>
-      {/* Under the pressed square, so Android's ripple is drawn over it. */}
-      <View style={[styles.roundFace, { backgroundColor: quiet ? theme.fill : stop ? theme.text : theme.accent }]} />
-      <Pressable onPress={onPress} disabled={disabled || busy} accessibilityRole="button" accessibilityLabel={label} aria-busy={busy} testID={testID}
-        android_ripple={theme.ripple ? { color: theme.ripple } : undefined}
-        style={({ pressed }) => [styles.roundPress, pressed && !theme.ripple && styles.dim]}>
-        {busy ? <Spinner small color={color} /> : <Icon of={of} like={styles.roundMark} color={color} maxFontSizeMultiplier={1.3} />}
-      </Pressable>
-    </View>
-  )
-}
-
-/// Why a message, a file or Stop didn't go, beside the box, with Retry while its words are still there. Once pressed it is
-/// a send like any other: this line goes, and Send has the spinner.
-export function NotSent({ said, retry, onRetry, styles, theme }: { said: string; retry?: string; onRetry?(): void; styles: Styles; theme: Theme }): ReactNode {
-  return (
-    <View style={styles.notSent} accessibilityRole="alert">
-      <Text style={styles.notSentText}>{said}</Text>
-      {retry && onRetry && <KitButton variant="secondary" label={retry} onPress={onRetry} mark={<Icon of="rotate-ccw" like={theme.type.button} color={theme.text} />} />}
-    </View>
-  )
+/// Why a file or Stop didn't go, over the box.
+export function NotSent({ said, styles }: { said: string; styles: Styles }): ReactNode {
+  return <View style={styles.notSent} accessibilityRole="alert"><Text style={styles.notSentText}>{said}</Text></View>
 }
 
 /// A person's message: a bubble at their side, in the accent, as each system's own messages are.
-export function Turn({ row, ...files }: { row: Entity<'row'> } & Sending): ReactNode {
+/// `delivered` is said of the last one sent from here.
+export function Turn({ row, delivered, ...files }: { row: Entity<'row'>; delivered?: boolean } & Sending): ReactNode {
   const { styles } = files
   return (
     <View style={styles.turnRow}>
       {!!row.text && <View style={styles.turn}><Text style={styles.turnText} selectable>{row.text}</Text></View>}
       <Files files={row.files} {...files} />
-      {row.note && <Text style={styles.note}>{row.note}</Text>}
+      {row.note ? <Text style={styles.note}>{row.note}</Text> : delivered && <State said={DELIVERED} />}
     </View>
   )
 }
@@ -407,14 +361,5 @@ const make = (t: Theme) => StyleSheet.create({
   notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
   kept: { gap: space['1'], paddingHorizontal: t.edge, paddingTop: space['2'] },
   notSentText: { ...t.type.detail, flex: 1, color: t.dangerText },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
-  field: { flex: 1, minWidth: 0, minHeight: t.touch, flexDirection: 'row', alignItems: 'flex-end', borderRadius: t.radius.box, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: t.message.sendInside ? t.bgCard : t.fill },
-  box: { flex: 1, minWidth: 0, minHeight: t.touch, paddingRight: space['4'], color: t.text },
-  // With nothing in the field before it.
-  boxAlone: { paddingLeft: space['4'] },
-  round: { width: t.touch, height: t.touch, borderRadius: t.touch / 2, overflow: 'hidden' },
-  roundFace: { position: 'absolute', top: (t.touch - t.message.send) / 2, left: (t.touch - t.message.send) / 2, width: t.message.send, height: t.message.send, borderRadius: t.message.send / 2 },
-  roundPress: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  roundMark: { fontSize: 18, fontWeight: '600' },
-  dim: { opacity: 0.7 },
+  composer: { paddingHorizontal: t.edge, paddingVertical: space['2'] },
 })

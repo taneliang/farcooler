@@ -106,7 +106,13 @@ test('a page and a tab come and go as the system has them, and with Reduce Motio
   // And the app moves nothing by itself.
   for (const file of readdirSync(join(app, 'src'), { recursive: true }).filter(file => /\.tsx?$/.test(file) && !file.startsWith('dom/'))) {
     // The Board's heads stick, on iOS by where its list is: they follow the finger (sticky.ios.tsx).
-    if (file !== 'screens/sticky.ios.tsx') assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
+    // The message box grows and its Send comes, and neither moves with Reduce Motion (ov-2236).
+    if (file === 'screens/message-field.tsx') {
+      const source = read(`src/${file}`)
+      assert.equal(source.match(/LayoutAnimation\.|Animated\.timing/g).length, 2)
+      assert.match(source, /if \(!still\) LayoutAnimation/)
+      assert.match(source, /if \(still\) at\.setValue\(1\)\s+else Animated\.timing/)
+    } else if (file !== 'screens/sticky.ios.tsx') assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
   }
 })
 

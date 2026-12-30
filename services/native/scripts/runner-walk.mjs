@@ -49,6 +49,7 @@ import { answersOf, needLines } from '@farcooler/glacier-core/select/needs'
 import { orchestratorTerminal, threadView } from '@farcooler/glacier-core/select/thread'
 import { NO_DRAFT } from '@farcooler/glacier-core/store/store'
 import { paneSays } from '../src/pane.ts'
+import { saysOutgoing } from '../src/drafts/words.ts'
 import { corePage } from './walk-page.mjs'
 import { makeScratch, startWorkday } from './workday.mjs'
 
@@ -209,14 +210,13 @@ try {
     report.sayMs = Math.round(performance.now() - sentAt)
     report.sayAnswer = why
     const words = JSON.parse(await bridge.words()).thread
-    const draft = { ...NO_DRAFT, text: said, notSent: why !== null, why: why ?? undefined }
-    report.paneSaid = paneSays(view(state()), draft, state().server.seat.byId.get(ws), terminal, false, words).notSent
+    report.paneSaid = why === null ? null : saysOutgoing({ text: said, why }, words.refused).why
     if (why === null) {
       const row = await until('the turn', () => [...state().server.row.byId.values()].find(r => r.thread === terminal && r.text.includes(said)), 15_000).catch(() => null)
       check('a message from the pane was taken, and came back as the thread\'s own row', !!row && view(state()).lines.includes(row.id), `${report.sayMs} ms`)
     } else {
       check('a message from the pane reached the runner\'s gate, which answered with its word', why === 'not_an_agent', `${why}, ${report.sayMs} ms after the send`)
-      check('the pane says it in the core\'s own sentence, not the plain one', !!report.paneSaid && report.paneSaid !== words.notSent, report.paneSaid ?? '')
+      check('the pane says it in the core\'s own sentence', !!report.paneSaid, report.paneSaid ?? '')
     }
     report.readsForTheMessage = [...read]
     report.eventsForTheMessage = [...new Set(events)]

@@ -172,21 +172,21 @@ try {
   await page.evaluate(`document.querySelector('textarea').focus()`)
   await page.send('Input.insertText', { text: said })
   await sleep(300)
-  // Attach is the row's first button, and Send its last.
-  await page.evaluate(`[...document.querySelector('textarea').parentElement.querySelectorAll('[role="button"]')].at(-1)?.click()`)
+  await page.evaluate(`document.querySelector('[data-testid="pane-send"]').click()`)
   // The workday core's orchestrator is its stub (a sleep, not claude), so the runner's gate refuses the message
-  // (runner-walk.mjs says why): the pane says so in the core's words, and the words stay in the box for Retry.
+  // (runner-walk.mjs says why): the message is in the thread as one that wasn't delivered, with why in the core's words (ov-2236).
   const answered = `(() => {
     const alert = document.querySelector('[role="alert"]')
-    const drawn = [...document.querySelectorAll('*')].some(e => e.tagName !== 'TEXTAREA' && !e.children.length && e.textContent === ${JSON.stringify(said)})
-    return alert ? { refused: alert.innerText, kept: document.querySelector('textarea').value } : drawn ? { drawn: true, kept: document.querySelector('textarea').value } : null
+    const sent = document.querySelector('[data-testid="outgoing"]')
+    const drawn = !sent && [...document.querySelectorAll('*')].some(e => e.tagName !== 'TEXTAREA' && !e.children.length && e.textContent === ${JSON.stringify(said)})
+    return alert && sent ? { refused: alert.innerText, bubble: sent.innerText, kept: document.querySelector('textarea').value } : drawn ? { drawn: true, kept: document.querySelector('textarea').value } : null
   })()`
   const sentEnd = Date.now() + 15_000
   let outcome = null
   while (Date.now() < sentEnd && !(outcome = await page.evaluate(answered))) await sleep(250)
   report.sent = outcome
   if (outcome?.drawn) check('the message sent from the pane is drawn in its thread, and the box is empty', outcome.kept === '')
-  else check('the runner\'s refusal is said in the pane, and the words stay in the box', !!outcome?.refused && outcome.kept === said, JSON.stringify(outcome))
+  else check('the runner\'s refusal is said under the message in the thread, and the box is empty', !!outcome?.refused && outcome.bubble.includes(said) && outcome.kept === '', JSON.stringify(outcome))
 
   const widths = [['744-upright.png', 744, 1133, 340], ['1133-landscape.png', 1133, 744, 400], ['1280-landscape.png', 1280, 800, 456], ['1376-landscape.png', 1376, 1032, 456], ['390-phone.png', 390, 844, null]]
   report.shots = []

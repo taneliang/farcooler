@@ -97,6 +97,8 @@ export interface NeedsKit {
   EmptyMark?: ComponentType
   /// The notes above the list, clear of a header the page is drawn under (iOS's). There only while there is a note.
   Notes: ComponentType<{ children: ReactNode }>
+  /// Where a reply is written, with its Send: the app's message box (ov-2236). Without one it is a plain field over a button.
+  Reply?: ComponentType<{ value: string; onChange(value: string): void; label: string; sendLabel: string; onSend(): void; disabled: boolean; box: RefObject<ComponentRef<typeof TextInput> | null> }>
 }
 
 export interface NeedsProps {
@@ -535,7 +537,7 @@ function GroupHead(props: { group: string; title: string; s: Styles }): ReactNod
 /// answers, the recommended one filled. A key or click inside it stays inside
 /// it: Enter on a button presses the button, not the list's Enter.
 function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
-  const { need, words } = props
+  const { need, words, kit } = props
   const { actions } = useGlacier()
   const theme = useTheme()
   const s = stylesFor(theme)
@@ -567,7 +569,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
     props.onAnswer(need, { how: 'decide', task: need.reply.task, body })
   }
   const offered = answersOf(need, props.canOpen)
-  const labels = writing ? [words.send, words.cancel] : [...offered.map(a => a.title), ...(need.link ? [words.onGitHub] : []), ...(need.reply ? [words.reply] : [])]
+  const labels = writing ? [...(kit.Reply ? [] : [words.send]), words.cancel] : [...offered.map(a => a.title), ...(need.link ? [words.onGitHub] : []), ...(need.reply ? [words.reply] : [])]
   const size = useAnswerSize(labels)
   const paragraphs = need.body.split(/\n\s*\n/).filter(p => p.trim())
   const href = need.task && need.ticket ? props.ticketHref?.(need) : undefined
@@ -591,7 +593,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
       {writing && need.reply ? (
         <View {...look(s.reply, { c: 'g-need-reply' })}>
           {!WEB && unsure && <Text {...look(s.noteText)} accessibilityRole="alert">{MAYBE_SENT}</Text>}
-          <TextInput ref={field} multiline numberOfLines={2} value={text} placeholder={words.replyLabel} accessibilityLabel={words.replyLabel}
+          {kit.Reply ? <kit.Reply value={text} onChange={value => actions.reply(need.id, value)} label={words.replyLabel} sendLabel={words.send} onSend={send} disabled={!!props.held} box={field} /> : <TextInput ref={field} multiline numberOfLines={2} value={text} placeholder={words.replyLabel} accessibilityLabel={words.replyLabel}
             onChangeText={(value: string) => actions.reply(need.id, value)}
             {...look(s.field)}
             {...(WEB ? {
@@ -602,9 +604,9 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
                 if (event.key === 'Escape') { event.preventDefault(); props.onCancelReply() }
                 else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
               },
-            } as object : { placeholderTextColor: theme.placeholder })} />
+            } as object : { placeholderTextColor: theme.placeholder })} />}
           <View {...look(s.answers, { c: 'g-need-answers' })}>
-            <Action variant="primary" label={words.send} disabled={!text.trim() || !!props.held} hint={props.held ?? undefined} answer={size} onPress={send} />
+            {!kit.Reply && <Action variant="primary" label={words.send} disabled={!text.trim() || !!props.held} hint={props.held ?? undefined} answer={size} onPress={send} />}
             <Action variant="ghost" label={words.cancel} answer={size} onPress={props.onCancelReply} />
           </View>
         </View>

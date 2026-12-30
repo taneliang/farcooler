@@ -11,6 +11,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
 import { ScrollView, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
+import { DELIVERED } from '../drafts/words'
 import { Icon } from '../icons/Icon'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
@@ -20,10 +21,12 @@ import { Ask } from './ask'
 import { Faded } from './faded'
 import { Form } from './form'
 import { headerMenu, noHeaderButton, useHeader } from './header'
-import { KeptList } from './kept-list'
+import { Follows } from './follows'
+import { KeptList, type KeptListHandle } from './kept-list'
 import { KitButton } from './kit-button'
 import { Menu as SystemMenu } from './menu'
 import { EmptyMark, LineGlyph, Loading } from './needs-kit'
+import { OutgoingBubble, State, useNewest } from './outgoing'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
 import { MessageBox, Question, QuietLine, RowBody, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
@@ -43,10 +46,12 @@ function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode 
   const scrolled = useScrolled()
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...lines].reverse(), [lines])
+  const list = useRef<KeptListHandle>(null)
+  useNewest(list, newestFirst)
   const drawn = useCallback((index: number) => row(newestFirst.length - 1 - index, false), [row, newestFirst.length])
   return (
     <Faded><ViewerHost>
-      <KeptList {...threadPad} inverted fromStart onScroll={scrolled} lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
+      <KeptList ref={list} {...threadPad} inverted fromStart onScroll={scrolled} lines={newestFirst} row={drawn} accessibilityLabel={label} testID="ticket-activity"
         onEndReached={onNearStart} onEndReachedThreshold={0.5} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" />
     </ViewerHost></Faded>
   )
@@ -67,7 +72,12 @@ function Asked({ id, asks }: Props<'Question'>): ReactNode {
 
 function Composer({ compose, label, sendLabel, files, attach }: Props<'Composer'>): ReactNode {
   const theme = useTheme()
-  return <MessageBox compose={compose} label={label} sendLabel={sendLabel} files={files} attach={attach} testID="ticket" styles={partsFor(theme)} theme={theme} />
+  return <MessageBox compose={compose} label={label} sendLabel={sendLabel} files={files} attach={attach} testID="ticket" styles={partsFor(theme)} />
+}
+
+function Outgoing(props: Props<'Outgoing'>): ReactNode {
+  const { turn, turnText } = partsFor(useTheme())
+  return <OutgoingBubble {...props} bubble={turn} said={turnText} />
 }
 
 const Tabs = (props: Props<'Tabs'>): ReactNode => <Segments {...props} id="ticket-tab" />
@@ -122,7 +132,7 @@ function Over({ children }: Props<'Over'>): ReactNode {
 }
 
 export const ticketKit: TicketKit = {
-  List, Body, Quiet, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
+  List, Body, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
   // The navigator draws Back.
   Back: () => null,
   Scroll: Brief,

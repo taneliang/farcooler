@@ -195,11 +195,15 @@ test('a menu\'s button is placed by its host, and its box is drawn inside it', (
   }
   const source = { onStatus() {}, workspaces: [{ id: 'a' }, { id: 'b' }], workspace: 'a' }
   for (const [OS, Menu] of Object.entries(menus())) {
-    const { AttachButton } = load('src/screens/attaching.tsx', { ...themed, './menu': { Menu }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ actions: {} }) } })
+    const { AttachButton } = load('src/screens/attaching.tsx', { ...themed, './menu': { Menu }, './pick': { HAS_CAMERA: true }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ actions: {} }) } })
     const attach = drawn(Menu, AttachButton({ draftKey: 'a', words: { attach: 'Attach', attachFrom: {} }, testID: 'attach' }))
     // No `alignSelf`, so the message box's row has it at its foot, beside Send.
     assert.deepEqual(attach.host, {}, `${OS}: Attach`)
-    assert.deepEqual([attach.box.width, attach.box.height, attach.box.borderRadius, 'backgroundColor' in attach.box], [44, 44, 22, true], `${OS}: Attach`)
+    // Its fill is the glass under it (message-field.tsx).
+    assert.deepEqual([attach.box.width, attach.box.height, attach.box.borderRadius, 'backgroundColor' in attach.box], [44, 44, 22, false], `${OS}: Attach`)
+    // + opens Photos, Camera and Files, each with its icon (ov-2236).
+    const [plus] = parts(AttachButton({ draftKey: 'a', words: { attach: 'Attach', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' } }, testID: 'attach' })).filter(each => each.type === Menu)
+    assert.deepEqual(plus.props.entries.map(({ label, icon }) => [label, icon]), [['Photos', 'image'], ['Camera', 'camera'], ['Files', 'folder']], `${OS}: Attach`)
 
     const { SpaceSwitch } = load('src/screens/Spaces.tsx', { ...themed, './menu': { Menu }, '../runner/link': { labelOf: ({ id }) => id }, react: { ...hooks(), useSyncExternalStore: (_, now) => now() } })
     const spaceOf = SYSTEM_BAR => load('src/wiring/pane.tsx', { ...themed, '../screens/Spaces': { SpaceSwitch }, './tab-navigator': { SYSTEM_BAR } }).spaceOf

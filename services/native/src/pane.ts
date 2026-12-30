@@ -13,11 +13,13 @@ import { refusedOf, type ThreadWords } from '@farcooler/glacier-core/select/thre
 /// The room above and under the message box's words, so one line is as tall as a finger's touch.
 export const boxPad = (touch: number, line: number): number => (touch - line) / 2
 
-/// How tall the message box grows with what is typed before it scrolls: six whole lines, or as many as keep it to three
-/// tenths of the window (a phone on its side, or large text), but two at least. `line` is a line at the person's text size.
-export function tallestBox(window: number, line: number, pad: number): number {
-  const fit = Math.floor((window * 0.3 - 2 * pad) / line)
-  return Math.round(Math.max(2, Math.min(6, fit)) * line + 2 * pad)
+/// How tall the message box's words grow before they scroll: eight whole lines, or as many as keep the box to four tenths of
+/// `room`, the window over the keyboard, and to half of `page`, what the box and its conversation have of that (a ticket's
+/// title and tabs are over them). But two at least. `line` is a line at the person's text size, and `pad` the box's room
+/// above and under the words.
+export function tallestBox(room: number, page: number, line: number, pad: number): number {
+  const fit = Math.floor((Math.min(room * 0.4, page / 2) - 2 * pad) / line)
+  return Math.round(Math.max(2, Math.min(8, fit)) * line)
 }
 
 /// Where a line is in the card it shares with the lines like it next to it: agents at work, landings, or the questions
@@ -42,8 +44,8 @@ export interface PaneSays {
   stopping: boolean
   /// The faint last line: what it is doing.
   doing: string | null
-  /// Why the last message didn't go or the last file wasn't attached, in the core's words; null when it did.
-  notSent: string | null
+  /// Why the last file wasn't attached, in the core's words; null when it was. A message says its own (screens/outgoing.tsx).
+  notAttached: string | null
   /// There is an orchestrator to send to.
   live: boolean
 }
@@ -52,10 +54,10 @@ export interface PaneSays {
 export function paneSays(view: ThreadView, draft: Draft, seat: Entity<'seat'> | undefined, terminal: string | null, opening: boolean, words: ThreadWords): PaneSays {
   const empty = !draft.text.trim() && !(draft.files ?? []).length
   return {
-    firstRun: view.empty && !opening && seat?.state !== 'ended',
+    firstRun: view.empty && !draft.out?.length && !opening && seat?.state !== 'ended',
     stopping: !seat && view.working && empty,
     doing: !seat ? view.doing : null,
-    notSent: refusedOf(draft, words.refused, words.notSent),
+    notAttached: refusedOf({ ...draft, notSent: false }, words.refused, words.refused.unreadable ?? words.notSent),
     live: !seat && terminal !== null,
   }
 }

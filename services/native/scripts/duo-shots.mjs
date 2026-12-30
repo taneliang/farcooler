@@ -12,6 +12,8 @@
 //   npx expo export --platform web --output-dir DIR
 //   node scripts/duo-shots.mjs DIR --out SHOTS [--look android] [--only REGEX] [--before]
 //
+// The message box is also drawn over a stand-in keyboard (ov-2236): the conversation's, a ticket's and a reply's.
+//
 // `--before` only takes the pictures, of an export with no columns. The sizes are Apple's; the fold's region is made up
 // here (src/screens/fold.web.tsx), as wide as the owner's own Duo has it with its margins (ov-2228): a browser has none, and the app asks UIKit.
 
@@ -156,7 +158,7 @@ const margins = async (page, name) => {
   const row = await page.getByTestId('pane-attach').first().boundingBox(), send = await page.getByTestId('pane-field').boundingBox()
   // A window that changed and changed back once left the pane its whole height.
   assert.ok(await page.getByTestId('pane-field').evaluate(node => { const r = node.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (node.contains(hit) || hit.contains(node) && hit.getBoundingClientRect().height < 100) }), 'the message box is on show')
-  const last = look === 'android' ? await page.getByTestId('pane-send').boundingBox() : send
+  const last = look === 'android' ? await page.getByTestId('pane-stop').or(page.getByTestId('pane-send')).or(page.getByTestId('pane-field')).last().boundingBox() : send
   const first = look === 'android' ? send : row
   assert.ok(Math.abs(first.x - start - edge) <= 1 && Math.abs(end - last.x - last.width - edge) <= 1, `the conversation's margins: ${first.x - start} and ${end - last.x - last.width}, not ${edge}`)
 }
@@ -199,6 +201,64 @@ const wide = async page => {
   })
   assert.ok(Math.abs((card.left - box.left) - (box.right - card.right)) <= 1, `the list's margins: ${card.left - box.left} and ${box.right - card.right}`)
 }
+
+/// The message box with the keyboard up (ov-2236), which a browser has none of: a gray box as tall as the display's own there,
+/// said to the app as its fold is, and given up by the pages as React Native's KeyboardAvoidingView does on a phone.
+const KEYBOARD = { side: 285, upright: 330, folded: 290 }
+const keyboard = async (cdp, page, name) => {
+  const tall = KEYBOARD[name]
+  await page.evaluate(tall => localStorage.setItem('fc.keyboard', String(tall)), tall)
+  await size(cdp, page, name)
+  await page.evaluate(tall => {
+    for (const page of document.querySelectorAll('[data-testid="above-keyboard"]')) {
+      page.style.paddingBottom = '0px'
+      page.style.paddingBottom = `${Math.max(0, tall - (innerHeight - page.getBoundingClientRect().bottom))}px`
+    }
+    document.body.insertAdjacentHTML('beforeend', `<div id="keyboard" style="position:fixed;left:0;right:0;bottom:0;height:${tall}px;background:#9aa0a8"></div>`)
+  }, tall)
+  await page.waitForTimeout(500)
+}
+/// The conversation's, a ticket's and a reply's: the same box, all of it over the keyboard, with even padding at one line and
+/// when it scrolls, and with some of what it is about over it.
+const typing = (name, scheme) => test(`${name}, ${scheme}: the message box over the keyboard`, async () => {
+  const measured = {}
+  for (const [at, to, id] of [
+    ['pane', async page => { if (!two(name)) await page.getByTestId('nav-orchestrator').tap() }, 'pane'],
+    ['ticket', async page => { await page.getByTestId('nav-Board').tap(); await TABS.board.folds(page).tap() }, 'ticket'],
+    ['reply', async page => { await TABS.needs.row(page).tap(); await page.getByRole('button', { name: /^Reply/ }).filter({ visible: true }).last().tap() }, 'reply'],
+  ]) {
+    const { context, page, cdp, errors } = await open(name, scheme, 'needs')
+    await to(page)
+    const [words, field] = ['box', 'field'].map(part => page.getByTestId(`${id}-${part}`).filter({ visible: true }))
+    await field.waitFor()
+    await keyboard(cdp, page, name)
+    const pads = async () => {
+      await page.waitForTimeout(300)
+      const [text, round] = [await words.boundingBox(), await field.boundingBox()]
+      return { tall: Math.round(round.height), top: Math.round(text.y - round.y), foot: Math.round(round.y + round.height - text.y - text.height), y: round.y, ends: round.y + round.height }
+    }
+    await words.fill('One line')
+    const one = await pads()
+    await page.screenshot({ path: join(out, `${name}-typing-${at}-one-${scheme}.png`) })
+    await words.fill('The words go on, and on, for as long as the person has something more to say about it. '.repeat(12))
+    const many = await pads()
+    await page.screenshot({ path: join(out, `${name}-typing-${at}-many-${scheme}.png`) })
+    const over = SIZES[name].height - KEYBOARD[name]
+    assert.deepEqual([one.top, one.foot], [many.top, many.foot], `${at}: the same padding, scrolling: ${JSON.stringify({ one, many })}`)
+    assert.ok(Math.abs(one.top - one.foot) <= 1, `${at}: as much over the words as under: ${JSON.stringify(one)}`)
+    assert.ok(many.tall > one.tall && many.tall <= over * 0.4, `${at}: ${many.tall} of ${over}`)
+    for (const { ends } of [one, many]) assert.ok(ends <= over, `${at}: over the keyboard: ${ends} of ${over}`)
+    if (id !== 'reply') {
+      const thread = await page.getByTestId(id === 'pane' ? 'pane-thread' : 'ticket-activity').filter({ visible: true }).boundingBox()
+      // Two lines are the least the box has, under a ticket's title and tabs on the open display's side.
+      assert.ok(thread.height >= 36, `${at}: ${thread.height} of the conversation is left`)
+    }
+    measured[at] = [one.tall, one.top, one.foot]
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+  assert.deepEqual([measured.ticket, measured.reply], [measured.pane, measured.pane], 'one box, wherever it is')
+})
 
 const NOTHING = 'Nothing is waiting on you.'
 /// Nothing waits on the owner while agents work: two columns say so on one line over the agents and the latest landings, each a
@@ -320,7 +380,7 @@ const folding = (at, from) => test(`${at}: folding from ${from} and opening agai
   await titled(from, true)
   let field = null
   if (at === 'board') field = page.getByTestId('ticket-box')
-  if (at === 'needs') { await page.getByTestId('need-page').getByRole('button', { name: /^Reply/ }).tap(); field = page.getByTestId('need-page').locator('textarea, input') }
+  if (at === 'needs') { await page.getByTestId('need-page').getByRole('button', { name: /^Reply/ }).tap(); field = page.getByTestId('need-page').getByTestId('reply-box') }
   if (field) await field.fill('Keep these words')
   for (const [to, columns] of [['folded', false], [from, true], ['folded', false]]) {
     await size(cdp, page, to)
@@ -364,7 +424,7 @@ const answering = () => test('an answer beside the list opens the next question'
   await context.close()
 })
 
-const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].flatMap(scheme => [() => pictures(name, scheme), () => quiet(name, scheme), () => home(name, scheme)])), ...Object.keys(SIZES).map(name => () => nothing(name)), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(() => opening('needs'), () => opening('landings'), answering)]
+const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].flatMap(scheme => [() => pictures(name, scheme), () => quiet(name, scheme), () => home(name, scheme)])), ...Object.keys(SIZES).map(name => () => nothing(name)), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(['side', 'upright', 'folded'].flatMap(name => ['light', 'dark'].map(scheme => () => typing(name, scheme))), () => opening('needs'), () => opening('landings'), answering)]
 await Promise.all([1, 2, 3, 4].map(async () => { while (jobs.length) await jobs.shift()() }))
 await browser.close()
 server.close()

@@ -41,11 +41,12 @@ import type { Entity, Press, Topic } from '@farcooler/glacier-core/protocol/mess
 import { agentOf, agentOfTicket, agentsRead, glyphOf, launchOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
-import { useCompose, type Compose } from '@farcooler/glacier-core/select/compose'
+import { useCompose, usePosting, type Compose, type Posting } from '@farcooler/glacier-core/select/compose'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { BRIEF_BESIDE_MIN } from '@farcooler/glacier-core/select/layout'
 import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
 import { refusedOf, rowsOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
+import { outLine, toNotes, toThread, withOutgoing } from '@farcooler/glacier-core/select/outgoing'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Launch, Refusal, State } from '@farcooler/glacier-core/store/store'
 import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt } from './group'
@@ -126,6 +127,11 @@ export interface TicketKit {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   /// `files`, the pane's words, draws the files waiting beside the message (ov-2112), and `attach` lets more be added.
   Composer: ComponentType<{ compose: Compose<any>; label: string; sendLabel: string; files?: ThreadWords; attach?: boolean }>
+  /// The app's (ov-2236): a message sent from the box that the thread has no row of yet, and what became of one that arrived.
+  Outgoing?: ComponentType<{ id: string; posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack'>; refused?: Readonly<Record<string, string>> }>
+  Delivered?: ComponentType
+  /// The app's: what the Activity and the box are in, which goes with a keyboard that is swiped away.
+  Follows?: ComponentType<{ children: ReactNode }>
   Tabs: ComponentType<{ label: string; items: readonly { id: string; label: string; count?: number }[]; value: string; onChange(tab: string): void }>
   Menu: ComponentType<{ label: string; entries: readonly MenuEntry[]; onSelect(id: string): void }>
   Dialog: ComponentType<TicketDialogProps>
@@ -223,6 +229,7 @@ export function Ticket(props: TicketProps): ReactNode {
   const files = useSelector(useMemo(() => changedFiles(ticket), [ticket]))
   const wide = useBeside() && !phone
   const Over = kit.Over ?? Fragment
+  const Together = kit.Follows ?? ActivityBox
 
   // On show: read on every device, as far as the runner's clock had it.
   const seen = page?.seen
@@ -315,12 +322,12 @@ export function Ticket(props: TicketProps): ReactNode {
           {tab === 'activity' && (
             <View {...look(s.body, { c: 'g-ticket-split', data: { wide: wide || undefined } })}>
               {wide && <Brief page={page} words={words} kit={kit} s={s} />}
-              <View {...look(s.body, { c: 'g-ticket-activity' })}>
-                <Activity key={terminal ?? ''} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age} kit={kit} s={s}
+              <Together>
+                <Activity key={terminal ?? ''} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age} kit={kit} s={s} runner={runner} to={running ? terminal ?? undefined : undefined} control={!!page.control}
                   notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} onReply={props.onReply} places={page.tabs} onTab={onTab} onTerminal={props.onTerminal} />
                 {agent?.stopped && <Stopped agent={agent} words={words} kit={kit} s={s} />}
                 {page.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} thread={props.thread} kit={kit} s={s} />}
-              </View>
+              </Together>
             </View>
           )}
           {tab === 'brief' && <Brief page={page} words={words} kit={kit} s={s} />}
@@ -504,17 +511,36 @@ function Seat({ line, why, failed, s, children }: { line: string; why?: string; 
   )
 }
 
+/// The web's box round the Activity and its message box.
+const ActivityBox = ({ children }: { children: ReactNode }): ReactNode => <View {...look(undefined, { c: 'g-ticket-activity' })}>{children}</View>
+
+/// The ticket's message box, to its agent at `to`, or a note on the ticket with none. A message sent from the app's leaves the
+/// box for the Activity at once (ov-2236); the web's stays in it until it went.
+const useMessages = (ticket: string, runner: string, to: string | undefined): Compose<unknown> & Partial<Pick<Posting<unknown>, 'again' | 'takeBack'>> => {
+  const { actions } = useGlacier()
+  const send = useCallback(async (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) =>
+    to ? actions.say(to, text, pasted, files, unheard) : files.length ? 'no_agent' : actions.note(ticket, runner, text, unheard),
+  [actions, to, ticket, runner])
+  return useBox(`ticket:${ticket}`, to ? toThread(to) : toNotes(ticket), send)
+}
+type Send = (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) => Promise<string | null>
+const useBox: (key: string, to: string, send: Send) => Compose<unknown> & Partial<Posting<unknown>> = WEB
+  ? (key, _to, send) => useCompose<unknown>(key, send)
+  : (key, to, send) => usePosting<unknown>(key, to, (text, files, unheard) => send(text, [], files, unheard))
+
+/// A message of the app's between the box and its row.
+function Sent({ id, ticket, runner, to, control, refused, kit }: { id: string; ticket: string; runner: string; to?: string; control: boolean; refused?: ThreadWords['refused']; kit: TicketKit }): ReactNode {
+  const { draftKey, again = null, takeBack = none } = useMessages(ticket, runner, to)
+  return kit.Outgoing && <kit.Outgoing id={id} posting={{ draftKey, again: control ? again : null, takeBack }} refused={refused} />
+}
+
 /// One line: a message to the agent, or a note on the ticket when none runs.
 /// In the app files go with a message (ov-2112). A note takes none: ones still
 /// waiting as the agent stops hold it back, saying so, until they are taken out.
 function TicketComposer(props: { ticket: string; runner: string; page: Page; agent?: Agent; words: TicketWords; thread?: ThreadWords; kit: TicketKit; s: Styles }): ReactNode {
   const { ticket, runner, page, agent, words, kit, s } = props
-  const { actions } = useGlacier()
   const to = agent?.terminal
-  const compose = useCompose<unknown>(`ticket:${ticket}`, useCallback(
-    async (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) =>
-      to ? actions.say(to, text, pasted, files, unheard) : files.length ? 'no_agent' : actions.note(ticket, runner, text, unheard),
-    [actions, to, ticket, runner]))
+  const compose = useMessages(ticket, runner, to)
   const { draft } = compose
   const refused = refusedOf(draft, draft.files?.length || draft.notAttached ? words.refused : {}, to ? words.notSent : words.notAdded)
   const box = <kit.Composer key="box" compose={compose} sendLabel={words.send} label={fill(to ? words.message : words.note, { key: page.key })}
@@ -573,6 +599,10 @@ const answerOf = (row: Entity<'row'>): string | undefined => row.detail?.result?
 /// Each line selects its own entity, so a row growing redraws that row.
 function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPrimary' | 'onAsks' | 'onReply' | 'onTab' | 'onTerminal' | 'words' | 'kit'> & {
   ticket: string
+  runner: string
+  /// The running agent's terminal, where a message goes, and whether one can be sent.
+  to?: string
+  control: boolean
   topic: Extract<Topic, { kind: 'ticket' }>
   terminal: string | null
   view: ActivityView
@@ -582,7 +612,10 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
 }): ReactNode {
   const { ticket, topic, terminal, view, words, kit, s, onAsks, onTab, onTerminal, places } = props
   const { actions, store, sync } = useGlacier()
-  const { lines, quiet, older } = view
+  const { quiet, older } = view
+  const { runner, to, control } = props
+  const out = useSelector(useMemo(() => (state: State) => state.ui.drafts[`ticket:${ticket}`]?.out, [ticket]))
+  const lines = useMemo(() => withOutgoing(view.lines, out, to ? toThread(to) : toNotes(ticket)), [view.lines, out, to, ticket])
   const list = `ticket:${ticket}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   // Calls opened or closed by hand: the rest show what they answered only when they failed.
@@ -623,9 +656,10 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
     const [before, after] = WEB ? [] : [lines[i - 1], lines[i + 1]]
     if (line.startsWith('note:')) return <Note id={line.slice('note:'.length)} before={before} after={after} active={active} age={props.age} kit={kit} s={s} />
     if (line.startsWith('need:')) return <kit.Question id={line.slice('need:'.length)} active={active} asks={asks} />
+    if (line.startsWith(outLine(''))) return <Sent id={line.slice(outLine('').length)} ticket={ticket} runner={runner} to={to} control={control} refused={props.thread?.refused} kit={kit} />
     if (quiet[line]) return <Quiet id={line} run={quiet[line]} active={active} open={!!opened[line]} toggle={toggle} terminal={terminal} thread={props.thread} kit={kit} s={s} />
-    return <Row id={line} before={before} after={after} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
-  }, [lines, quiet, opened, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s])
+    return <Row id={line} ticket={ticket} before={before} after={after} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
+  }, [lines, quiet, opened, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s, ticket, runner, to, control])
   const live = useSelector(state => state.topics[`ticket:${ticket}${topic.runner ? `@${topic.runner}` : ''}`]?.status === 'live')
 
   return <>
@@ -663,19 +697,20 @@ const Quiet = memo(function Quiet(props: {
 })
 
 const Row = memo(function Row(props: {
-  id: string; before?: string; after?: string; active: boolean; age(ms: number): string; isOpen(row: Entity<'row'>): boolean; toggle(id: string): void; words: TicketWords
+  id: string; ticket: string; before?: string; after?: string; active: boolean; age(ms: number): string; isOpen(row: Entity<'row'>): boolean; toggle(id: string): void; words: TicketWords
   terminal: string | null; thread?: ThreadWords; kit: TicketKit; s: Styles
 }): ReactNode {
   const { active, kit, s } = props
   const large = useLarge()
   const row = useSelector(useMemo(() => rowOf(props.id), [props.id]))
+  const delivered = useSelector(useMemo(() => (state: State) => state.ui.drafts[`ticket:${props.ticket}`]?.delivered === props.id, [props.ticket, props.id]))
   const part = usePart(props.before, props.after, s)
   if (!row) return null
   if (row.kind !== 'tool') {
     const turn = row.kind === 'turn'
     return box(turn ? s.turnLine : s.said, { className: 'g-act-line', 'data-kind': row.kind, 'data-active': active },
       box(turn ? s.turn : undefined, { className: 'g-act-words' }, <kit.Body key="body" row={row} terminal={props.terminal} words={props.thread} active={active} />),
-      row.note && say(s.time, { className: 'g-row-note' }, row.note))
+      row.note ? say(s.time, { className: 'g-row-note' }, row.note) : delivered && kit.Delivered && <kit.Delivered />)
   }
   const open = props.isOpen(row)
   const answer = answerOf(row)

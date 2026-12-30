@@ -11,7 +11,8 @@
 
 import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
 import type { Attachable, Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
-import { NO_DRAFT, type Draft, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
+import { arrivals, newestAt } from '../select/outgoing'
+import { NO_DRAFT, type Draft, type Outgoing, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
 import { admit, readFiles } from './attach'
 
 /// Whether a write that failed this way may have reached the agent all the
@@ -23,6 +24,10 @@ import { admit, readFiles } from './attach'
 /// can come from before the Enter, where the note only asks for a look.
 const MAYBE_CODES = Object.freeze(['operation-failed', 'tmux-timed-out', 'tmux-unavailable'])
 const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !what) || what === 'unconfirmed' || MAYBE_CODES.includes(code ?? '')
+
+/// Sends one message: null once the runner took it, else the word it was refused with, having called `unheard` first when it may
+/// have arrived all the same.
+export type Deliver = (message: Outgoing, unheard: () => void) => Promise<string | null>
 
 export class Actions {
   constructor(private readonly store: Store, private readonly transport: Transport) {}
@@ -121,6 +126,83 @@ export class Actions {
   /// it, else the word it failed with, for the caller to say.
   stop(terminal: string): Promise<string | null> {
     return this.plain({ action: 'stop', terminal })
+  }
+
+  /// Put a message in the thread at once, as the app does (ov-2236), and send it by `deliver`, which answers as `say`.
+  /// One box's go one at a time, in the order they were sent. What becomes of it is the store's (`Draft.out`), so it
+  /// goes on when the screen it was sent from is gone. `box` is what the box changes to in the same write, so the words are never
+  /// in both or neither, nor kept so (drafts/keep.ts), whenever the app ends.
+  post(key: string, message: Pick<Outgoing, 'text' | 'files'>, to: string, deliver: Deliver, box: Partial<Draft> = {}): void {
+    const state = this.store.read()
+    const own: Outgoing = { ...message, id: `${Date.now().toString(36)}-${++this.posted}`, state: 'sending', to, after: newestAt(state, to) }
+    this.draft(key, { ...box, out: [...(state.ui.drafts[key]?.out ?? []), own] })
+    this.queue(key, own.id, deliver)
+  }
+
+  /// Send a message that failed again. One that may have arrived is the caller's to ask about first.
+  postAgain(key: string, id: string, to: string, deliver: Deliver): void {
+    const held = this.outgoing(key, id)
+    if (held?.state !== 'failed' || held.dropped?.length) return
+    // The first try of one that may have arrived is still looked for from where the thread was then.
+    const after = held.unsure && held.to === to ? held.after : newestAt(this.store.read(), to)
+    this.change(key, id, { state: 'sending', why: undefined, to, after })
+    this.queue(key, id, deliver)
+  }
+
+  /// Take a message that failed back into its box, before what is typed there now.
+  takeBack(key: string, id: string): void {
+    const held = this.outgoing(key, id)
+    if (held?.state !== 'failed') return
+    const now = this.store.read().ui.drafts[key]!
+    const files = [...(held.files ?? []), ...(now.files ?? [])].map((file, i) => ({ ...file, id: i + 1 }))
+    const dropped = [...(held.dropped ?? []), ...(now.dropped ?? [])]
+    this.draft(key, {
+      text: [held.text, now.text].filter(Boolean).join('\n'), pasted: [], files, dropped: dropped.length ? dropped : undefined,
+      unsure: held.unsure || now.unsure, out: now.out!.filter(each => each.id !== id),
+    })
+  }
+
+  /// Let go of each message whose own row is in its thread now. Called as the store changes (the app's glacier.ts).
+  settleOutgoing(): void {
+    const state = this.store.read()
+    for (const [key, { out }] of Object.entries(state.ui.drafts)) {
+      if (!out?.length) continue
+      const { left, delivered } = arrivals(state, out)
+      if (left !== out) this.draft(key, { out: left, ...(delivered === undefined ? {} : { delivered }) })
+    }
+  }
+
+  private posted = 0
+  private readonly queues = new Map<string, Promise<void>>()
+
+  private outgoing(key: string, id: string): Outgoing | undefined {
+    return this.store.read().ui.drafts[key]?.out?.find(each => each.id === id)
+  }
+
+  private change(key: string, id: string, change: Partial<Outgoing>): void {
+    const out = this.store.read().ui.drafts[key]?.out
+    if (out?.some(each => each.id === id)) this.draft(key, { out: out.map(each => each.id === id ? { ...each, ...change } : each) })
+  }
+
+  private queue(key: string, id: string, deliver: Deliver): void {
+    const go = async (): Promise<void> => {
+      const held = this.outgoing(key, id)
+      if (held?.state !== 'sending') return
+      let lost = false
+      let why: string | null
+      try {
+        why = await deliver(held, () => { lost = true })
+      } catch (error) {
+        lost = true
+        why = error instanceof Error ? error.message : String(error)
+      }
+      // A second try that was refused says nothing of a first that may have arrived.
+      this.change(key, id, why === null ? { state: 'sent', unsure: undefined } : { state: 'failed', why, unsure: lost || held.unsure || undefined })
+    }
+    const last = this.queues.get(key)
+    const next = last ? last.then(go) : go()
+    this.queues.set(key, next)
+    void next.then(() => { if (this.queues.get(key) === next) this.queues.delete(key) })
   }
 
   /// Add `text` as a note on `ticket`. It comes back as the Activity's own line. Null once taken, as `say`.
@@ -286,8 +368,8 @@ export class Actions {
       await this.transport.write(write)
       return null
     } catch (error) {
-      const { code, what } = error as { code?: string; what?: string }
-      if (mayHaveArrived(code, what)) unheard?.()
+      const { code, what, unsent } = error as { code?: string; what?: string; unsent?: boolean }
+      if (!unsent && mayHaveArrived(code, what)) unheard?.()
       return (write.action === 'say' && what) || (error instanceof Error ? error.message : String(error))
     }
   }

@@ -9,7 +9,8 @@ import { createContext, useContext, useEffect, useRef, useSyncExternalStore } fr
 
 import type { Repair, RowFile, Sends, Topic } from '../protocol/messages'
 import type { Attachable, Attachment, LandingAt, PlanWrite } from '../protocol/transport'
-import type { Draft, Refusal, State, Store } from '../store/store'
+import type { Draft, Outgoing, Refusal, State, Store } from '../store/store'
+import type { Deliver } from '../sync/actions'
 
 /// A picture a thread draws: its bytes, and its own size once it has been drawn.
 export interface Picture {
@@ -37,6 +38,10 @@ export interface Glacier {
     answer(need: string, press: Sends): Promise<boolean>
     retry(ticket: string): Promise<boolean>
     say(terminal: string, text: string, pasted?: readonly string[], files?: readonly Attachment[], unheard?: () => void): Promise<string | null>
+    /// The app's messages between their box and the thread (ov-2236).
+    post(key: string, message: Pick<Outgoing, 'text' | 'files'>, to: string, deliver: Deliver, box?: Partial<Draft>): void
+    postAgain(key: string, id: string, to: string, deliver: Deliver): void
+    takeBack(key: string, id: string): void
     /// Keep `ui.viewing` for `terminal` while this device's hold on its input moves; returns what stops it.
     watchWriter(terminal: string): () => void
     attach(workspace: string, files: readonly Attachable[]): Promise<void>

@@ -5,7 +5,7 @@
 /// failed, and filling from its foot where it is given how far it is (Landings);
 /// loading is the spinner. The Board's and Landings' kits draw with both too.
 
-import { useCallback, useImperativeHandle, useMemo, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useImperativeHandle, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
@@ -16,7 +16,9 @@ import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
 import { BelowHeader } from './header'
-import { KeptList } from './kept-list'
+import { KeptList, type KeptListHandle } from './kept-list'
+import { MessageField } from './message-field'
+import { Revealed, useReveals } from './reveal'
 import { Spinner } from './spinner'
 
 const none = (): void => {}
@@ -25,8 +27,10 @@ function List(props: NeedsListProps): ReactNode {
   useImperativeHandle(props.handle, () => ({ claim: none, give: none, idle: () => false }), [])
   const { count, keyOf, row } = props
   const lines = useMemo(() => Array.from({ length: count }, (_, i) => keyOf(i)), [count, keyOf])
+  const list = useRef<KeptListHandle>(null)
+  const { onScroll, reveals } = useReveals(offset => list.current?.goTo(offset))
   return (
-    <KeptList lines={lines} row={useCallback((index: number) => row(index, false), [row])}
+    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => reveals(row(index, false)), [row, reveals])}
       accessibilityLabel={props.label} before={ABOVE} contentContainerStyle={styles.list} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
   )
 }
@@ -60,7 +64,12 @@ export function EmptyMark({ of }: { of: IconName }): ReactNode {
   return <Icon of={of} like={{ fontSize: 48, color: useTheme().textFaint }} maxFontSizeMultiplier={1.3} />
 }
 
-export const needsKit: NeedsKit = { List, Glyph: LineGlyph, Loading, Notes: BelowHeader, EmptyMark: () => <EmptyMark of={SCREEN_ICONS.needs} /> }
+/// In a card, so the field has a fill of its own under its glass.
+const Reply = (props: ComponentProps<NonNullable<NeedsKit['Reply']>>): ReactNode => (
+  <Revealed><MessageField {...props} ready={!!props.value.trim()} inCard testID="reply" /></Revealed>
+)
+
+export const needsKit: NeedsKit = { List, Reply, Glyph: LineGlyph, Loading, Notes: BelowHeader, EmptyMark: () => <EmptyMark of={SCREEN_ICONS.needs} /> }
 
 const ABOVE = space['2']
 const styles = StyleSheet.create({

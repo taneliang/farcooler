@@ -47,10 +47,19 @@ export function nativeGlacier(transport: Transport, feel: (what: Felt) => void =
   const sync = new Sync(store, transport, { files: new Files(transport, pictureKeeper(save)) as unknown as Files })
   // While a kept list is on show, nothing is written (ov-2207).
   const old = (): boolean => writesHeld(store.read())
-  const write: Transport['write'] = what => what.action !== 'seen' && old() ? Promise.reject(new Error('closed')) : transport.write(what)
+  const write: Transport['write'] = what => what.action !== 'seen' && old() ? Promise.reject(Object.assign(new Error('closed'), { unsent: true })) : transport.write(what)
   const writes = new Proxy(transport, { get: (of, name) => { if (name === 'write') return write; const value = Reflect.get(of, name); return typeof value === 'function' ? value.bind(of) : value } })
   const actions = new FeltActions(store, writes, feel, old)
   const clock = new Clock()
+  // A message's bubble goes as the thread's own row of it comes, wherever the app is by then (ov-2236).
+  let was: readonly unknown[] = []
+  store.subscribe(() => {
+    const { server: { row, note }, topics, ui: { drafts } } = store.read()
+    const now = [row, note, topics, drafts]
+    if (now.every((each, i) => each === was[i])) return
+    was = now
+    actions.settleOutgoing()
+  })
   /// Whether the runner is connected, each time that moves. While it isn't, what was read stays (`Sync.connected`).
   /// Once it is, again or for the first time: an answer that didn't reach it is back on its list, and the
   /// line that said so has nothing left to say (ov-2111). What the runner itself refused carries its code, and stays.
