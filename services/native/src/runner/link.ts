@@ -22,7 +22,7 @@ import { sendWithFiles } from './uploads'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
 }
 
 /// A runner's workspace. `label` is the core's name for it in a list: "Main · farcooler", never a second "Main".
@@ -54,6 +54,14 @@ export function bridgedLink(core: LinkCalls, link: number, limits: Limits | null
     subscribe: heard => { listener = heard },
     hear: json => listener?.(json),
     read: topic => ask<TopicRead>('linkRead', { topic }),
+    // The component's link reads the engine's steps on the plan's news (ov-2237), and says `engine_steps` when what the
+    // Agents list shows of them moved. Only this side knows the list is open, so it asks. A call that fails is a session
+    // that is going: the next one reads everything again.
+    moves(topic, event) {
+      if (topic.kind !== 'agents' || (event.workspace && event.workspace !== topic.workspace)) return false
+      if (event.kind === 'plan_changed') void ask<boolean>('linkMoves', { topic, event }).catch(() => {})
+      return event.kind === 'engine_steps'
+    },
     follow: (topic, after) => ask<{ changes: Changes; after: string } | null>('linkFollow', { topic, after }),
     older: (topic: Topic, before: string) => ask<Page>('linkOlder', { topic, before }),
     async write(action: Write) {

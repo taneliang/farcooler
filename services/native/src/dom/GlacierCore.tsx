@@ -41,6 +41,7 @@ import type { Answer, CoreCall, Fault } from '../core/bridge'
 import { readRules } from '../core/terminal-rules'
 import { Downloads, type Take, type Wanted } from '../runner/downloads'
 import type { Space } from '../runner/link'
+import { linkReads } from '../runner/link-reads'
 import type { Heard, PageCall } from '../runner/pages'
 import { Uploads, type Piece, type Send } from '../runner/uploads'
 import { fromBase64, toBase64 } from '../runner/wire'
@@ -282,10 +283,7 @@ function sessions(props: { current: Props }) {
       await heldAt(link).runner.removeDevice(clientId, keyA, hostKey, async (_challenge, statement) => signedOf(await props.current.removalSign(removal, toBase64(statement))))
       return null
     },
-    async linkRead(arg) {
-      const { link, topic } = JSON.parse(arg) as { link: number; topic: Topic }
-      return await linkOf(link).read(topic)
-    },
+    ...linkReads(linkOf),
     async linkFollow(arg) {
       const { link, topic, after } = JSON.parse(arg) as { link: number; topic: Topic; after: string }
       return await linkOf(link).follow(topic, after)

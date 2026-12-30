@@ -12,6 +12,9 @@ import { Store } from '@farcooler/glacier-core/store/store'
 import { Sync } from '@farcooler/glacier-core/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 import { eventFeed } from '../src/client/runner-events'
+import { makeBridge } from '../../native/src/core/bridge'
+import { bridgedLink } from '../../native/src/runner/link'
+import { linkReads } from '../../native/src/runner/link-reads'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 const delay: Delay = { after: () => () => {} }
@@ -134,6 +137,55 @@ describe('runnerLink', () => {
     reads[2].answer({ digest: '8', agents: [{ id: 'e2' }] })
     await settle()
     expect([reads.length, asked.at(-1)]).toEqual([4, [{ id: 'e2' }]])
+  })
+
+  // The app's own path: its PushTransport never sees `runnerLink`, only `bridgedLink`, the DOM bridge, and the calls
+  // dom/GlacierCore.tsx answers on the component's side.
+  it('in the app, over the DOM bridge, the list follows the engine\'s steps as the plan\'s news says (ov-2237)', async () => {
+    const { runner, project, say } = fake()
+    let steps: string[] = []
+    let asked = 0
+    runner.workflow_call = async (_method, args) => {
+      asked++
+      const digest = steps.join()
+      return JSON.stringify((JSON.parse(args) as { held?: string }).held === digest ? { digest } : { digest, agents: steps.map(id => ({ id })) })
+    }
+    const agents = (request: string) => {
+      const { engine = [] } = JSON.parse(request) as { engine?: { id: string }[] }
+      return JSON.stringify({ changes: { agent: { put: engine.map(({ id }) => ({ id, v: 1, terminal: id, label: id, glyph: 'run', rank: 0, step: true })) } } })
+    }
+    const link = runnerLink(runner, { ...project, agents, engineSteps: true })
+    const reads = linkReads(() => link)
+    const calls: string[] = []
+    const bridge = makeBridge((id, call, arg) => {
+      calls.push(call)
+      void reads[call as keyof typeof reads](arg!).then(out => bridge.answer({ id, out: JSON.stringify(out), computeMs: 0 }))
+    })
+    bridge.ready(1)
+    const native = bridgedLink(bridge, 4)
+    const transport = new PushTransport(delay)
+    transport.connect(native)
+    link.subscribe(json => native.hear(json))
+    const store = new Store()
+    const close = new Sync(store, transport).want({ kind: 'agents', workspace: 'w' })
+    const listed = () => [...store.read().server.agent.byId.keys()]
+    const plan = async (next: string[], workspace = 'w') => { steps = next; say({ kind: 'plan_changed', workspace }); await settle(); await settle() }
+    await settle()
+    expect(listed()).toEqual([])
+    await plan(['e1'])
+    expect(listed()).toEqual(['e1'])
+    await plan(['e2'])
+    expect(listed()).toEqual(['e2'])
+
+    // News that moved no step costs the small read, and none of the topic's. Another workspace's asks nothing.
+    const before = { asked, reads: calls.filter(call => call === 'linkRead').length }
+    await plan(['e2'])
+    await plan(['e2'], 'other')
+    expect({ asked, reads: calls.filter(call => call === 'linkRead').length }).toEqual({ ...before, asked: before.asked + 1 })
+
+    await plan([])
+    expect(listed()).toEqual([])
+    close()
   })
 
   it('a failed read of the engine\'s steps keeps those read before, and is tried again (ov-2237)', async () => {
