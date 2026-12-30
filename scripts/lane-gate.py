@@ -862,6 +862,7 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
     if landing:
         command = bound_network_commands(command)
         e["FARCOOLER_LANDING_PYTHON"] = sys.executable
+        e["FARCOOLER_LANDING_CHECK"] = "1"  # one-export.mjs waits 5 minutes at most for its turn (ov-2232)
     with (active_step(logdir, step) if landing else contextlib.nullcontext()), open(log, "w") as f:
         # The supervisor owns the step's session, including when the gate dies.
         # It also reaps children before returning a failure to fail-fast callers.

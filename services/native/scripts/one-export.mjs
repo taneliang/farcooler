@@ -15,6 +15,10 @@
 // pause ends only when the check does. The next export takes a spare turn, and
 // with every turn's holder stopped it runs beside them. So a .part in the store
 // may be a paused export's, half written: each has its maker's process in its name.
+//
+// Who holds a turn isn't in /proc/locks: that names the python that took the lock, which has ended. Nor can one
+// agent's view read another's open files (its own user namespace, under AppArmor). So expo names its turn on its
+// command line, which every view can read (ov-2232). And a landing check that has waited PATIENCE runs without a turn.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -35,6 +39,10 @@ export const BESIDE = ['../glacier-core', '../web/src/client', '../../proto']
 const DAY = 24 * 60 * 60 * 1000
 const REMIND = 60 * 1000
 const LOOK = 2 * 1000
+/// How long a landing check waits for a turn, at most (lane-gate.py sets FARCOOLER_LANDING_CHECK).
+const PATIENCE = process.env.FARCOOLER_LANDING_CHECK ? 5 * 60 * 1000 : Infinity
+/// Node's own flag, before expo's script: a condition no package has, so it changes nothing but the command line.
+const holding = turn => `--conditions=fc-export-turn:${turn}`
 
 const say = line => console.error(`expo export: ${line}`)
 const seconds = since => `${Math.round((Date.now() - since) / 1000)} s`
@@ -43,11 +51,11 @@ const seconds = since => `${Math.round((Date.now() - since) / 1000)} s`
 export const updateArgs = platform => ['export', '--platform', platform]
 
 /// Runs `expo <args>` in `app` (an `export` or an `export:embed`, without its output flag) and leaves what it wrote in
-/// the folder `to`; an `export:embed` writes page.js there. `lock` (a file, or the turns in order) and `store` are for
-/// this file's own test.
-export async function expoExport(args, to, { app = resolve(import.meta.dirname, '..'), env = process.env, share = false, lock = TURNS, store = STORE } = {}) {
+/// the folder `to`; an `export:embed` writes page.js there. `lock` (a file, or the turns in order), `store` and
+/// `patience` are for this file's own test.
+export async function expoExport(args, to, { app = resolve(import.meta.dirname, '..'), env = process.env, share = false, lock = TURNS, store = STORE, patience = PATIENCE } = {}) {
   const what = `expo ${args.join(' ')} in ${app}`
-  if (!share) return void await inTurn(lock, what, turn => run(args, to, { app, env, turn, what }))
+  if (!share) return void await inTurn(lock, patience, what, (turn, path) => run(args, to, { app, env, turn, path, what }))
 
   mkdirSync(store, { recursive: true })
   env = { ...sharedEnv(env), ...withCore(app, env, store) }
@@ -56,7 +64,7 @@ export async function expoExport(args, to, { app = resolve(import.meta.dirname, 
   const kept = () => { const tree = `${mine}${treeOf(app)}-`; return { tree, dir: join(store, `${tree}${digest(JSON.stringify([args, settings(env), coreOf(env)]))}`) } }
   const reuse = () => { const { dir } = kept(); if (!take(dir, to)) return false; say(`shared, nothing changed since it was made: ${what}`); return true }
   if (reuse()) return
-  await inTurn(lock, what, async turn => {
+  await inTurn(lock, patience, what, async (turn, path) => {
     if (reuse()) return // made while this one waited
     const { tree, dir } = kept()
     for (const name of readdirSync(store)) {
@@ -66,7 +74,7 @@ export async function expoExport(args, to, { app = resolve(import.meta.dirname, 
       if (name.endsWith('.part') ? !(maker && alive(maker)) : (name.startsWith(mine) && !name.startsWith(tree)) || (/^\w+-\w+-\w+$/.test(name) && old())) drop(join(store, name))
     }
     const part = `${dir}.${process.pid}.part`
-    await run(args, part, { app, env, turn, what })
+    await run(args, part, { app, env, turn, path, what })
     cpSync(part, to, { recursive: true })
     // A file changed while Metro read it: this caller has what it would have had, and no one else gets it.
     if (kept().dir !== dir) { say(`not shared, a file changed meanwhile: ${what}`); drop(part) }
@@ -94,14 +102,14 @@ function alive(pid) {
   try { process.kill(Number(pid), 0); return true } catch (error) { return error.code !== 'ESRCH' }
 }
 
-async function run(args, to, { app, env, turn, what }) {
+async function run(args, to, { app, env, turn, path, what }) {
   rmSync(to, { recursive: true, force: true })
   mkdirSync(to, { recursive: true })
   const output = args[0] === 'export:embed' ? ['--bundle-output', join(to, 'page.js')] : ['--output-dir', to]
   const started = Date.now()
   let said = ''
   // expo itself, not npx: its process then holds the turn, and ends with the signal meant for it.
-  const child = spawn(process.execPath, [join(app, 'node_modules/expo/bin/cli'), ...args, ...output, '--max-workers', String(WORKERS)], { cwd: app, env, stdio: ['ignore', 'pipe', 'pipe', turn] })
+  const child = spawn(process.execPath, [...(path ? [holding(path)] : []), join(app, 'node_modules/expo/bin/cli'), ...args, ...output, '--max-workers', String(WORKERS)], { cwd: app, env, stdio: ['ignore', 'pipe', 'pipe', turn] })
   const stop = () => child.kill()
   process.once('exit', stop)
   try {
@@ -120,17 +128,22 @@ async function run(args, to, { app, env, turn, what }) {
 const FLOCK = 'import fcntl, sys\ntry: fcntl.flock(3, fcntl.LOCK_EX | (fcntl.LOCK_NB if sys.argv[1] == "now" else 0))\nexcept BlockingIOError: sys.exit(75)'
 
 /// Runs `work` holding a turn: the first one's, unless its holder is stopped, then the next's. With every holder
-/// stopped, `work` gets no turn and runs beside them.
-async function inTurn(turns, what, work) {
+/// stopped, or after `patience` of waiting, `work` gets no turn and runs beside them.
+async function inTurn(turns, patience, what, work) {
   const paths = [turns].flat()
+  const until = Date.now() + patience
   for (const [i, path] of paths.entries()) {
     const fd = openSync(path, 'r')
     try {
       const now = spawnSync('python3', ['-c', FLOCK, 'now'], { stdio: ['ignore', 'ignore', 'pipe', fd], encoding: 'utf8' })
       if (now.status !== 0 && now.status !== 75) throw new Error(`no turn to export, python3 could not lock ${path}: ${now.error?.message ?? now.stderr}`)
-      const stopped = now.status === 75 && await wait(path, fd, what)
-      if (!stopped) return await work(fd)
-      say(`not waiting for ${stopped}, which is stopped (paused): ${i + 1 < paths.length ? 'taking a spare turn' : 'running beside it'}; next: ${what}`)
+      const passed = now.status === 75 && await wait(path, fd, until, what)
+      if (!passed) return await work(fd, path)
+      if (passed.late) {
+        say(`this landing check has waited ${Math.round(patience / 1000)} s for a turn: running without one, beside ${passed.late}; next: ${what}`)
+        break
+      }
+      say(`not waiting for ${passed.stopped}, which is stopped (paused): ${i + 1 < paths.length ? 'taking a spare turn' : 'running beside it'}; next: ${what}`)
     } finally {
       closeSync(fd)
     }
@@ -138,48 +151,58 @@ async function inTurn(turns, what, work) {
   return await work('ignore')
 }
 
-/// Waits for `fd` to have the lock. Gives the holder's name instead, without the lock, once the holder is stopped.
-async function wait(path, fd, what) {
+/// Waits for `fd` to have the lock. Without the lock, gives `stopped`, the holder's name, once the holder is stopped,
+/// or `late` at the time `until`.
+async function wait(path, fd, until, what) {
   const first = holder(path)
-  if (first?.stopped) return first.name
+  if (first?.stopped) return { stopped: first.name }
   const started = Date.now()
-  const tell = () => say(`waiting${Date.now() - started > 1000 ? `, ${seconds(started)} so far,` : ''} for ${holder(path)?.name ?? 'another export on this machine'} to end, as one runs at a time on a machine; next: ${what}`)
+  const name = () => holder(path)?.name ?? 'another export on this machine'
+  const tell = () => say(`waiting${Date.now() - started > 1000 ? `, ${seconds(started)} so far,` : ''} for ${name()} to end, as one runs at a time on a machine; next: ${what}`)
   tell()
   const again = setInterval(tell, REMIND)
   const child = spawn('python3', ['-c', FLOCK, 'wait'], { stdio: ['ignore', 'ignore', 'inherit', fd] })
   const stop = () => child.kill()
   process.once('exit', stop)
-  let stopped // the holder, once it is paused while this one waits
+  let passed // why this one stops waiting
+  const give = why => { passed = why; child.kill() }
   const look = setInterval(() => {
     const held = holder(path)
-    if (held?.stopped) { stopped = held.name; child.kill() }
+    if (held?.stopped) give({ stopped: held.name })
   }, LOOK)
+  const late = until < Infinity ? setTimeout(() => give({ late: name() }), Math.max(0, until - Date.now())) : undefined
   try {
     const code = await new Promise((done, fail) => { child.once('error', fail); child.once('close', (c, signal) => done(c ?? signal)) })
     if (code === 0) return
-    if (stopped) return stopped
+    if (passed) return passed
     throw new Error(`no turn to export: waiting for ${path} ended with ${code}`)
   } finally {
     clearInterval(again)
     clearInterval(look)
+    clearTimeout(late)
     process.off('exit', stop)
   }
 }
 
-/// The export that has the turn, and whether every process of it that holds the lock is stopped. The lock's file can't be written to, so this asks Linux which process has it locked.
-/// Undefined where that can't be seen: on macOS, and from inside a review, which sees no process but its own.
+/// The export that has the turn, and whether every process of it that can be told is stopped: the ones with the lock's
+/// file open and locked, where this view may see that, and the expo that names the turn. Undefined where neither shows:
+/// on macOS, and from inside a review, which sees no process but its own.
 function holder(path) {
-  const attempt = (read, otherwise) => { try { return read() } catch { return otherwise } } // a process that ended, or another user's
+  const attempt = (read, otherwise) => { try { return read() } catch { return otherwise } } // a process that ended, or another view's
   const file = attempt(() => realpathSync(path))
-  const holding = attempt(() => readdirSync('/proc'), []).filter(pid => /^\d+$/.test(pid) && attempt(() => readdirSync(`/proc/${pid}/fd`), []).some(fd =>
-    attempt(() => readlinkSync(`/proc/${pid}/fd/${fd}`) === file && /^lock:.*FLOCK/m.test(readFileSync(`/proc/${pid}/fdinfo/${fd}`, 'utf8')), false)))
-  const found = holding.flatMap(pid => attempt(() => [{ pid, args: readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean), cwd: readlinkSync(`/proc/${pid}/cwd`) }], []))
+  const locked = pid => attempt(() => readdirSync(`/proc/${pid}/fd`), []).some(fd =>
+    attempt(() => readlinkSync(`/proc/${pid}/fd/${fd}`) === file && /^lock:.*FLOCK/m.test(readFileSync(`/proc/${pid}/fdinfo/${fd}`, 'utf8')), false))
+  const found = attempt(() => readdirSync('/proc'), []).filter(pid => /^\d+$/.test(pid)).flatMap(pid => {
+    const args = attempt(() => readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean), [])
+    const cli = args.findIndex(arg => arg.endsWith('/node_modules/expo/bin/cli'))
+    return (cli > 0 && args.includes(holding(path))) || locked(pid) ? [{ pid, args, cli }] : []
+  })
   // T in /proc/<pid>/stat, after the name in its brackets.
   const stopped = found.length > 0 && found.every(({ pid }) => attempt(() => /^.*\) T /s.test(readFileSync(`/proc/${pid}/stat`, 'utf8')), false))
   // Its caller has the turn too, and alone before expo starts.
-  const expo = found.find(({ args }) => args[1]?.endsWith('/expo/bin/cli'))
-  if (expo) return { stopped, name: `expo ${expo.args.slice(2).join(' ').replace(/ --(output-dir|bundle-output) .*/, '')} in ${expo.cwd} (process ${expo.pid})` }
-  return found[0] && { stopped, name: `the export of process ${found[0].pid} in ${found[0].cwd}` }
+  const expo = found.find(({ cli }) => cli > 0)
+  if (expo) return { stopped, name: `expo ${expo.args.slice(expo.cli + 1).join(' ').replace(/ --(output-dir|bundle-output) .*/, '')} in ${expo.args[expo.cli].replace(/\/node_modules\/expo\/bin\/cli$/, '')} (process ${expo.pid})` }
+  return found[0] && { stopped, name: `the export of process ${found[0].pid}` }
 }
 
 // ---- What makes two exports the same ----------------------------------------

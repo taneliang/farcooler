@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -61,10 +61,10 @@ const wrote = dir => JSON.parse(readFileSync(join(dir, 'out.txt'), 'utf8'))
 const env = (t, more = {}) => ({ PATH: process.env.PATH, EXPO_NOTES: t.notes, ...more })
 
 /// The same call from a process of its own, as another test file or another agent makes it; `inside` is what to run it in.
-function elsewhere(t, more, opts = {}, inside = []) {
+function elsewhere(t, more, opts = {}, inside = [], node = process.execPath) {
   const to = out()
   const script = `import(${JSON.stringify(join(real, 'scripts/one-export.mjs'))}).then(m => m.expoExport(${JSON.stringify(ANDROID)}, ${JSON.stringify(to)}, ${JSON.stringify({ ...t.opts, ...opts, env: env(t, more) })}))`
-  const [command, ...args] = [...inside, process.execPath, '-e', script]
+  const [command, ...args] = [...inside, node, '-e', script]
   const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] })
   const ran = { child, to, said: '' }
   child.stderr.setEncoding('utf8').on('data', d => { ran.said += d })
@@ -143,10 +143,10 @@ const state = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s
 
 /// An export under way, stopped as the engine pauses an agent for a landing check: its caller and expo. Each is
 /// continued and ended when the test is done, however it went.
-async function paused(context, t, more, opts, stop = true) {
+async function paused(context, t, more, opts, stop = true, node) {
   const go = join(scratch, `go-paused-${++outs}`)
   const before = t.exports()
-  const first = elsewhere(t, { ...more, EXPO_UNTIL: go }, opts)
+  const first = elsewhere(t, { ...more, EXPO_UNTIL: go }, opts, [], node)
   await until('the export to pause', () => t.exports() === before + 1)
   const pids = [first.child.pid, t.heard().filter(n => n.what === 'start').at(-1).pid]
   const signal = name => pids.forEach(pid => { try { process.kill(pid, name) } catch (error) { if (error.code !== 'ESRCH') throw error } })
@@ -186,6 +186,44 @@ for (const changed of [false, true]) {
     assert.deepEqual(readdirSync(t.opts.store).filter(f => f.endsWith('.part')), [])
   })
 }
+
+/// As another agent's view is to this one (its own user namespace, under AppArmor): its processes' command lines and
+/// states can be read, their open files can't. A program that may be run and not read makes such a process.
+function unseen() {
+  const node = join(scratch, 'node-unseen')
+  if (!existsSync(node)) { copyFileSync(process.execPath, node); chmodSync(node, 0o111) }
+  return node
+}
+
+test("a stopped export in another view, whose open files can't be read, is not waited for", { skip: linux || (process.getuid() === 0 && 'root reads every process'), timeout: 60_000 }, async context => {
+  const t = tree()
+  t.opts.lock = [t.opts.lock, `${t.opts.lock}-spare`]
+  writeFileSync(t.opts.lock[1], '', { mode: 0o444 })
+  const held = await paused(context, t, {}, {}, true, unseen())
+  for (const pid of held.pids) assert.throws(() => readdirSync(`/proc/${pid}/fd`).forEach(fd => readlinkSync(`/proc/${pid}/fd/${fd}`)), { code: 'EACCES' })
+  // The python that took the lock has ended: what /proc/locks names is no one.
+  const { ino } = statSync(t.opts.lock[0])
+  const named = readFileSync('/proc/locks', 'utf8').split('\n').map(line => line.split(/\s+/)).find(f => f[1] === 'FLOCK' && f[5]?.endsWith(`:${ino}`))
+  if (named) assert.equal(existsSync(`/proc/${named[4]}`), false)
+  const second = elsewhere(t, {})
+  assert.equal(await second.ended, 0, second.said)
+  assert.match(second.said, /not waiting for expo export --platform android in .+ \(process \d+\), which is stopped \(paused\): taking a spare turn; next: /)
+  assert.equal(state(held.pids[1]), 'T')
+  await held.resume()
+})
+
+test('a landing check that has waited long enough runs without a turn, and says so', { timeout: 60_000 }, async context => {
+  const t = tree()
+  const go = join(scratch, 'go-patience')
+  const first = elsewhere(t, { EXPO_UNTIL: go })
+  context.after(() => { writeFileSync(go, ''); first.child.kill() })
+  await until('the first export', () => t.exports() === 1)
+  const second = elsewhere(t, {}, { patience: 1000 })
+  assert.equal(await second.ended, 0, second.said)
+  assert.match(second.said, /this landing check has waited 1 s for a turn: running without one, beside .+; next: /)
+  writeFileSync(go, '')
+  assert.equal(await first.ended, 0, first.said)
+})
 
 test('an export already waiting goes on once the holder is stopped', { skip: linux, timeout: 60_000 }, async context => {
   const t = tree()
