@@ -52,6 +52,9 @@ export interface TopicRead {
   /// The read holds only the newest of this kind (a ticket's notes): older
   /// ones a topic already had still stand.
   newest?: Kind
+  /// Part of it is what was read before, since reading that part failed: the
+  /// rest is delivered, and the topic is read again a little later.
+  partial?: boolean
 }
 
 /// One connection to a runner: the reads, and the event stream. The app layer
@@ -360,6 +363,7 @@ export class PushTransport implements Transport {
     this.unschedule(open)
     open.reading = true
     let after: string | undefined
+    let partial: boolean | undefined
     try {
       do {
         open.stale = false
@@ -370,7 +374,9 @@ export class PushTransport implements Transport {
         this.release(open, began)
         if (now.again && open.topic.kind === 'board') this.resetTabs(open.topic.workspace)
         after = now.after
+        partial = now.partial
       } while (open.stale)
+      if (partial) return this.retry(open, link)
       // A followed topic is well only once its follow answers, or one that
       // always fails would be read again every second.
       if (after === undefined) open.failures = 0

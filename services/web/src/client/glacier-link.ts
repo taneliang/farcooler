@@ -279,25 +279,25 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     }
     return begun
   }
-  /// Each workspace's `plan.agents`, read again only once something says they moved: a terminal's own events don't.
-  const engine = new Map<string, unknown[]>()
-  const stale = new Set<string>()
+  /// Each workspace's `plan.agents`, and what `moved` said as its read began. Read again only once something says they
+  /// moved: a terminal's own events don't. News during a read, the first one too, leaves its answer behind `moved`.
+  const engine = new Map<string, { agents: unknown[]; at: number }>()
   let moved = 0
   const movesEngine = (kind: string | undefined): boolean =>
     kind === 'plan_changed' || kind === 'task_changed' || kind === 'fleet_changed' || kind === 'events_missed'
-  /// A read that fails keeps what was read before; with nothing before, the topic is not read, and says so.
-  const engineSteps = async (workspace: string): Promise<unknown[]> => {
+  /// A read that fails serves what was read before, marked `partial` so it is tried again; with nothing before, the
+  /// topic is not read, and says so.
+  const engineSteps = async (workspace: string): Promise<{ agents: unknown[]; partial?: boolean }> => {
     const held = engine.get(workspace)
-    if (!project.engineSteps || !runner.workflow_call) return []
-    if (held && !stale.has(workspace)) return held
-    const began = moved
+    if (!project.engineSteps || !runner.workflow_call) return { agents: [] }
+    if (held?.at === moved) return held
+    const at = moved
     try {
       const { agents } = JSON.parse(await runner.workflow_call('plan.agents', JSON.stringify({ workspace }))) as { agents: unknown[] }
-      engine.set(workspace, agents)
-      if (began === moved) stale.delete(workspace)
-      return agents
+      engine.set(workspace, { agents, at })
+      return { agents }
     } catch (error) {
-      if (held) return held
+      if (held) return { agents: held.agents, partial: true }
       throw error
     }
   }
@@ -321,10 +321,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       stops.push(eventFeed(runner).listen(json => {
         landings.hear(json)
         if (json.includes('"events_missed"')) landings.forget()
-        if (project.engineSteps && movesEngine((JSON.parse(json) as { kind?: string }).kind)) {
-          moved++
-          for (const workspace of engine.keys()) stale.add(workspace)
-        }
+        if (project.engineSteps && movesEngine((JSON.parse(json) as { kind?: string }).kind)) moved++
         listener(json)
       }))
       // Of the runners behind it, what their asks and an open ticket of theirs hear.
@@ -351,9 +348,10 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         const [terminals, needs] = await fleet()
         const control = runner.may_operate?.() ?? true
         const whose = topic.kind === 'agents' ? { workspace: topic.workspace } : { ticket: topic.ticket }
-        const steps = topic.kind === 'agents' ? await engineSteps(topic.workspace) : []
+        const { agents: steps, partial } = topic.kind === 'agents' ? await engineSteps(topic.workspace) : { agents: [], partial: false }
         const request = JSON.stringify({ ...whose, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs), ...(steps.length && { engine: steps }) })
-        return JSON.parse(project.agents(request)) as TopicRead
+        const read = JSON.parse(project.agents(request)) as TopicRead
+        return partial ? { ...read, partial } : read
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)
       if (topic.kind === 'ticket') return ticket(topic)

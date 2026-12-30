@@ -70,12 +70,13 @@ export const orchestratorUrgent = (workspace?: string) => (state: State): Entity
 /// one, or ones that stopped): `asked`, a terminal, is the one
 /// chosen while it is on the ticket; otherwise the newest live one, else the
 /// newest that stopped. Ids are UUIDv7, so the highest is the newest. Null
-/// with no ticket, or no agent on it.
+/// with no ticket, or no agent on it. An engine step is never it (ov-2237): it
+/// has no terminal for the page to read or write.
 export const agentOfTicket = (ticket: string | null, asked: string | null = null) => (state: State): string | null => {
   if (!ticket) return null
   let best: Entity<'agent'> | null = null
   for (const agent of state.server.agent.byId.values()) {
-    if (agent.ticket !== ticket) continue
+    if (agent.ticket !== ticket || agent.step) continue
     if (agent.terminal === asked) return agent.id
     if (!best || (!agent.stopped === !best.stopped ? agent.id > best.id : !agent.stopped)) best = agent
   }

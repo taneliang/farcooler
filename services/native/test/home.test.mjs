@@ -51,6 +51,10 @@ test('an empty list still being read never says no agent is at work (ov-2237)', 
   assert.equal(agentsListed('w')(state('resyncing', 'kept:5', ['a'])), true)
 })
 
+test('a line never starts with the dot between who and what (ov-2237)', () => {
+  assert.equal(agentWords('ov-1', 'A title', 'Builder paused').sub, 'ov-1\u00a0· Builder paused')
+})
+
 test('what Home says of the runner fits on a line, however the connection stands', () => {
   for (const status of [null, ...['live', 'stopped', 'lost', 'refused', 'dialing', 'closed', 'signing-in'].map(state => ({ state, why: 'host_key_changed', retryMs: 9000, workspaces: [] }))]) {
     const said = saysBriefly(status)
@@ -114,7 +118,7 @@ test('both systems play their own haptic for each, and the app asks for no permi
 })
 
 test('an agent\'s row says which ticket, and one on none says its own name', () => {
-  assert.deepEqual(agentWords('Claude · Opus', 'Keep the tab', 'Building'), { title: 'Keep the tab', sub: 'Claude · Opus · Building' })
+  assert.deepEqual(agentWords('Claude · Opus', 'Keep the tab', 'Building'), { title: 'Keep the tab', sub: 'Claude · Opus\u00a0· Building' })
   assert.deepEqual(agentWords('Claude · Opus', 'Keep the tab', undefined), { title: 'Keep the tab', sub: 'Claude · Opus' })
   assert.deepEqual(agentWords('Claude · Opus', undefined, 'Building'), { title: 'Claude · Opus', sub: 'Building' })
   // A terminal named for its ticket isn't said twice.

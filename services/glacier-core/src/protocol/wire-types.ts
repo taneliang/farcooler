@@ -43,6 +43,12 @@ export interface Agent {
 	/** A plain shell, not an agent: drawn with a terminal icon, not a glyph. */
 	shell?: boolean;
 	/**
+	 * An engine step (ov-2237): it has no terminal in the runner's list, so
+	 * nothing opens a thread or a Terminal tab on it, and a ticket's page
+	 * doesn't take it for its agent.
+	 */
+	step?: boolean;
+	/**
 	 * The ticket this agent works, by id, when it has one: what its row
 	 * opens, and what a ticket page highlights in the sidebar.
 	 */

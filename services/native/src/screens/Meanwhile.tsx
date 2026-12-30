@@ -34,7 +34,7 @@ export interface MeanwhileProps {
   workspace: string
   /// The core's: `empty` is Needs you's own, and `landings` the screen's name.
   words: HomeWords & { empty: string; landings: string }
-  onTicket(ticket: string, agent: string): void
+  onTicket(ticket: string, agent?: string): void
   onLanding(landing: string): void
 }
 

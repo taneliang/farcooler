@@ -51,6 +51,11 @@ pub struct Agent {
     /// A plain shell, not an agent: drawn with a terminal icon, not a glyph.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shell: Option<bool>,
+    /// An engine step (ov-2237): it has no terminal in the runner's list, so
+    /// nothing opens a thread or a Terminal tab on it, and a ticket's page
+    /// doesn't take it for its agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<bool>,
     /// The ticket this agent works, by id, when it has one: what its row
     /// opens, and what a ticket page highlights in the sidebar.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -421,6 +426,7 @@ pub fn agents(request: &Value) -> Value {
             orchestrator: orchestrator.then_some(true),
             urgent: (orchestrator && glyph != "run").then_some(true),
             shell: (!orchestrator && !agent).then_some(true),
+            step: None,
             // The ticket it works, by the id that opens it (ov-1757): the terminal's own, or on a runner that doesn't
             // say, its ask's.
             ticket: terminal["task"].as_str().or_else(|| asked_on(id, "id")).filter(|_| agent && !orchestrator).map(str::to_string),
@@ -484,22 +490,28 @@ fn engine_step(agent: &Value, terminals: &[Value]) -> bool {
         && agent["id"].as_str().is_some_and(|id| agent["terminal"].as_str() == Some(id) && !terminals.iter().any(|t| t["id"] == id))
 }
 
-/// An engine step's row: its ticket's key and its part, and whether it is paused or asks.
+/// An engine step's row: its ticket's key, or the first and how many more, and what it is doing. The part is named only
+/// where that word doesn't say it, as when it is paused or asks.
 fn step_row(step: &Value, workspace: &str, place: usize, asks: bool) -> Agent {
     let id = step["id"].as_str().unwrap_or_default();
     let tickets = step["tickets"].as_array().map(Vec::as_slice).unwrap_or_default();
     let keys: Vec<&str> = tickets.iter().filter_map(|t| t["key"].as_str()).filter(|key| !key.is_empty()).collect();
-    let key = if keys.is_empty() { step["title"].as_str().unwrap_or_default().trim_start_matches("Engine: ").to_string() } else { keys.join(", ") };
+    // Short, so the state after it is never cut: a group may have 32 tickets.
+    let key = match keys.as_slice() {
+        [] => step["title"].as_str().unwrap_or_default().trim_start_matches("Engine: ").to_string(),
+        [one] => one.to_string(),
+        [first, more @ ..] => format!("{first} and {} more", more.len()),
+    };
     let (role, doing) = if step["role"] == "reviewer" { ("Reviewer", "Reviewing") } else { ("Builder", "Building") };
     let working = step["working"] != false;
-    let (calm, doing) = if working { ("run", doing) } else { ("todo", "Paused") };
+    let (calm, doing) = if working { ("run", doing.to_string()) } else { ("todo", format!("{role} paused")) };
     Agent {
-        id: id.to_string(), terminal: id.to_string(), label: format!("{key} · {role}"),
+        id: id.to_string(), terminal: id.to_string(), label: key.clone(), step: Some(true),
         glyph: if asks { "ask" } else { calm }, rank: 500 + place as u64,
         ticket: tickets.first().and_then(|t| t["task"].as_str()).map(str::to_string),
-        detail: Some(key), doing: Some(if asks { "Needs you" } else { doing }.to_string()),
+        detail: Some(key), doing: Some(if asks { format!("{role} needs you") } else { doing.clone() }),
         harness: step["harness"].as_str().map(str::to_string), workspace: Some(workspace.to_string()),
-        calm: asks.then_some(calm), calm_doing: asks.then(|| doing.to_string()),
+        calm: asks.then_some(calm), calm_doing: asks.then_some(doing),
         orchestrator: None, urgent: None, shell: None, progress: None, stopped: None,
         line: None, calm_line: None,
     }
@@ -908,7 +920,9 @@ mod tests {
         let keys: Vec<_> = rows[1..].iter().map(|r| r["detail"].as_str().unwrap()).collect();
         assert_eq!(keys, ["ov-2235", "ov-2143", "ov-2237"], "every step, and no terminal's agent twice");
         let running = step(&rows, "ov-2235");
-        assert_eq!((&running["label"], &running["doing"], &running["glyph"]), (&json!("ov-2235 · Builder"), &json!("Building"), &json!("run")));
+        assert_eq!((&running["label"], &running["doing"], &running["glyph"]), (&json!("ov-2235"), &json!("Building"), &json!("run")));
+        assert_eq!(running["step"], true);
+        assert!(rows[0].get("step").is_none());
         assert_eq!((&running["ticket"], &running["workspace"]), (&json!("01a2c677-66a1-7d42-97ad-fa9ca44a5a1b"), &json!("w")));
         assert!(running.get("stopped").is_none() && running.get("shell").is_none());
         assert_eq!(step(&rows, "ov-2143")["doing"], "Reviewing");
@@ -920,11 +934,18 @@ mod tests {
         let rows = of(&reply["agents"], asks);
         assert_eq!(rows.len(), 4);
         let paused = step(&rows, "ov-2235");
-        assert_eq!((&paused["doing"], &paused["glyph"]), (&json!("Paused"), &json!("todo")));
+        assert_eq!((&paused["doing"], &paused["glyph"]), (&json!("Builder paused"), &json!("todo")));
         assert!(paused.get("stopped").is_none(), "a paused step is still at work");
         let waiting = step(&rows, "ov-2143");
         assert_eq!((&waiting["doing"], &waiting["glyph"], &waiting["calm"], &waiting["calmDoing"]),
-            (&json!("Needs you"), &json!("ask"), &json!("run"), &json!("Reviewing")));
+            (&json!("Reviewer needs you"), &json!("ask"), &json!("run"), &json!("Reviewing")));
+
+        // A step on a group names the first ticket and counts the rest.
+        let mut group = reply["agents"].clone();
+        let step_of = group.as_array_mut().unwrap().iter_mut().find(|a| a["title"] == "Engine: ov-2235").unwrap();
+        let one = step_of["tickets"][0].clone();
+        step_of["tickets"] = Value::Array(std::iter::repeat_n(one, 32).collect());
+        assert_eq!(step(&of(&group, Value::Null), "ov-2235 and 31 more")["label"], "ov-2235 and 31 more");
 
         // A ticket's own page reads terminals, and takes no step: it has none to open.
         let ticket = agents(&json!({ "ticket": "01a2c677-66a1-7d42-97ad-fa9ca44a5a1b", "terminals": [], "engine": reply["agents"] }));

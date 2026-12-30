@@ -2,7 +2,8 @@
 /// the Plan, the runner, the account and this device. What needs the owner is Needs
 /// you's, which has the count on its tab.
 ///
-/// - An agent opens the ticket it is on. One on no ticket opens nothing.
+/// - An agent opens the ticket it is on. One on no ticket opens nothing. An engine step opens its ticket with no
+///   agent chosen: it has no terminal (ov-2237).
 /// - An agent's row is its ticket's title, with the agent and what it is doing
 ///   under it. On no ticket it is the agent's own name (ov-2223).
 /// - A list nobody has read yet says so, and with no connection it isn't here:
@@ -53,7 +54,7 @@ export interface HomeProps {
   workspace: string
   words: HomeWords
   ways: readonly Way[]
-  onTicket(ticket: string, agent: string): void
+  onTicket(ticket: string, agent?: string): void
 }
 
 export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode {
@@ -89,14 +90,17 @@ export function Home({ workspace, words, ways, onTicket }: HomeProps): ReactNode
   )
 }
 
+/// The dot is held to the words before it, so no line starts with it.
+const BEFORE_DOT = '\u00a0· '
+
 /// What an agent's row says: its ticket's title, and under it who is on it and what they are doing. With no ticket,
 /// or none whose title is read, it is the agent's name.
 export function agentWords(name: string, ticket: string | undefined, doing: string | undefined): { title: string; sub?: string } {
-  return ticket && ticket !== name ? { title: ticket, sub: [name, doing].filter(Boolean).join(' · ') } : { title: name, sub: doing }
+  return ticket && ticket !== name ? { title: ticket, sub: [name, doing].filter(Boolean).join(BEFORE_DOT) } : { title: name, sub: doing }
 }
 
 /// Needs you has it too, while nothing waits (Meanwhile.tsx).
-export function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; onTicket(ticket: string, agent: string): void }): ReactNode {
+export function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; onTicket(ticket: string, agent?: string): void }): ReactNode {
   const agent = useSelector(useMemo(() => agentOf(id), [id]))
   const glyph = useSelector(useMemo(() => glyphOf(id), [id]))
   const on = agent?.ticket
@@ -106,7 +110,7 @@ export function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean;
   // Once its question is answered, it does what it did before it asked.
   const doing = glyph !== agent.glyph && agent.calmDoing ? agent.calmDoing : agent.doing
   return <Row id={`home-agent-${terminal}`} glyph={{ status: glyph ?? agent.glyph, progress: agent.progress }} {...agentWords(agent.label, title, doing ?? agent.detail)} opens={!!ticket} {...row}
-    onPress={ticket ? () => onTicket(ticket, terminal) : undefined} />
+    onPress={ticket ? () => onTicket(ticket, agent.step ? undefined : terminal) : undefined} />
 }
 
 /// The icons of the ways that aren't the test setup's.

@@ -101,11 +101,57 @@ describe('runnerLink', () => {
     await settle()
     expect([reads, asked.at(-1)]).toEqual([3, [{ id: 'e2' }]])
 
-    // A read that fails keeps the steps read before.
+    // A read that fails keeps the steps read before, and is tried again with no further news.
     fails = true
+    retries.length = 0
     say({ kind: 'task_changed', workspace: 'w' })
     await settle()
-    expect([reads, asked.at(-1)]).toEqual([4, [{ id: 'e2' }]])
+    expect([reads, asked.at(-1), retries.length]).toEqual([4, [{ id: 'e2' }], 1])
+    fails = false
+    steps = [{ id: 'e3' }]
+    retries.shift()!()
+    await settle()
+    expect([reads, asked.at(-1), retries.length]).toEqual([5, [{ id: 'e3' }], 0])
+  })
+
+  it('news during the first read of the engine\'s steps reads them again (ov-2237)', async () => {
+    const { runner, project, say } = fake()
+    const answers: ((reply: string) => void)[] = []
+    runner.workflow_call = () => new Promise(done => answers.push(done))
+    const asked: (unknown[] | undefined)[] = []
+    const agents = (request: string) => { asked.push((JSON.parse(request) as { engine?: unknown[] }).engine); return project.agents(request) }
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(runner, { ...project, agents, engineSteps: true }))
+    transport.open({ kind: 'agents', workspace: 'w' }, null, () => {})
+    await settle()
+    say({ kind: 'plan_changed', workspace: 'w' })
+    answers[0](JSON.stringify({ agents: [] }))
+    await settle()
+    expect(answers).toHaveLength(2)
+    answers[1](JSON.stringify({ agents: [{ id: 'e1' }] }))
+    await settle()
+    expect(asked.at(-1)).toEqual([{ id: 'e1' }])
+  })
+
+  it('an engine step in the Agents list is never an open ticket\'s agent (ov-2237)', async () => {
+    const { runner, project } = fake()
+    runner.workflow_call = async () => JSON.stringify({ agents: [{ id: 'e1' }] })
+    // What the core answers: the list has the step, flagged; a ticket's own agents take none.
+    const agents = (request: string) => {
+      const { ticket, engine = [] } = JSON.parse(request) as { ticket?: string; engine?: { id: string }[] }
+      const put = ticket ? [] : engine.map(({ id }) => ({ id, v: 1, terminal: id, label: id, glyph: 'run', rank: 0, ticket: 't', step: true }))
+      return JSON.stringify({ changes: { agent: { put } } })
+    }
+    const transport = new PushTransport(delay)
+    transport.connect(runnerLink(runner, { ...project, agents, engineSteps: true }))
+    const store = new Store()
+    const sync = new Sync(store, transport)
+    const closes = [sync.want({ kind: 'agents', workspace: 'w' }), sync.want({ kind: 'ticketAgents', ticket: 't' })]
+    await settle()
+    expect(store.read().server.agent.byId.get('e1')?.ticket).toBe('t')
+    expect(agentOfTicket('t')(store.read())).toBeNull()
+    expect(agentOfTicket('t', 'e1')(store.read())).toBeNull()
+    closes.forEach(close => close())
   })
 
   it('an open ticket\'s agents are asked for by the ticket, whatever workspace it or the page is in (ov-2114)', async () => {
