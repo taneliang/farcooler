@@ -41,11 +41,13 @@ import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
+import { writesHeld } from '@farcooler/glacier-core/select/kept'
 import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { draftOf, landingOf, needOf, orchestratorTerminal, rowsOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
+import { HELD_SEND } from '../account/words'
 import { inCard, localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
 import { useLayout } from '../shared/Frame'
@@ -105,6 +107,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const seat = useSelector(useMemo(() => seatOf(workspace), [workspace]))
   const draft = useSelector(useMemo(() => draftOf(workspace), [workspace]))
   const says = paneSays(view, draft, seat, terminal, opening, words)
+  // While a kept list is on show nothing is sent, and the pane says why (ov-2207).
+  const old = useSelector(writesHeld)
   const { log } = props
   const compose = useCompose<ComponentRef<typeof TextInput>>(workspace, terminal && !seat ? async (text, pasted, files) => {
     const why = await actions.say(terminal, text, pasted, files)
@@ -124,7 +128,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
     if (word !== null) actions.draft(workspace, { notStopped: { word, turn } })
   }
   const ask = (text: string): void => {
-    if (says.live) void compose.send(text, [])
+    if (says.live && !old) void compose.send(text, [])
     else {
       actions.draft(workspace, { text, pasted: [], notSent: false })
       box.current?.focus()
@@ -200,8 +204,9 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       {says.doing && <Text style={styles.doing} accessibilityLiveRegion="polite">{says.doing}…</Text>}
       {says.notSent && <NotSent said={says.notSent} retry={words.retry} onRetry={draft.notSent ? submit : undefined} styles={styles} theme={theme} />}
       {notStopped && <NotSent said={notStopped} styles={styles} theme={theme} />}
+      {old && <Text testID="pane-held" style={styles.muted}>{HELD_SEND}</Text>}
       <MessageBox compose={compose} testID="pane" files={words} attach
-        label={words.composer} sendLabel={words.send} disabled={!says.live} editable={says.live || !terminal} styles={styles} theme={theme}
+        label={words.composer} sendLabel={words.send} disabled={!says.live || old} editable={says.live || !terminal} styles={styles} theme={theme}
         instead={says.stopping ? <RoundButton of="square" stop label={words.stop} testID="pane-stop" busy={halting} onPress={() => void stop()} styles={styles} theme={theme} /> : undefined} />
     </KeyboardAvoidingView>
   )

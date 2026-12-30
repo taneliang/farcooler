@@ -278,6 +278,20 @@ export class Store {
     this.recompute()
   }
 
+  /// What `topic` holds, as the runner last said it, without what is only
+  /// shown ahead of it: what the app keeps of a list between launches
+  /// (ov-2207). Null for a topic that was never read.
+  held(topic: string): Changes | null {
+    const owned = this.owned.get(topic)
+    if (!owned) return null
+    const out: Record<string, Change> = {}
+    for (const [kind, ids] of owned) {
+      const byId = this.truth[kind].byId as ReadonlyMap<string, Versioned>
+      out[kind] = { put: [...ids.keys()].flatMap(id => byId.get(id) ?? []) }
+    }
+    return out as Changes
+  }
+
   /// Forget a topic nobody reads any more, and the entities only it held.
   release(topic: string): void {
     const held = this.owned.get(topic)

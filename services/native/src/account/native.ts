@@ -10,6 +10,7 @@ import { Platform } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
 import { faultsOf, forgetFaults } from '../faults/native'
+import { vault } from '../kept/native'
 import { installPinCrypto } from '../signin/web-crypto'
 import { CANARY } from './channel'
 import { Phone } from './phone'
@@ -55,13 +56,25 @@ let phone: Phone | null = null
 export function phoneNow(): Phone | null {
   const { account } = relay
   if (phone && phone.account !== account) phone = null
-  if (account && !phone) phone = new Phone({ kept, device: FcDevice, call: relay.call, random: getRandomBytes, now: () => Date.now(), rpId: CANARY.appHost }, account)
+  if (account && !phone) {
+    const made = phone = new Phone({ kept, device: FcDevice, call: relay.call, random: getRandomBytes, now: () => Date.now(), rpId: CANARY.appHost }, account)
+    prune(made)
+    made.onChange(() => prune(made))
+  }
   return phone
 }
 
-/// Sign out: every key and pin list on this phone first, with what it kept of its crashes (ov-2103), then the account's tokens and its notifications.
+/// A sign-in the relay ended takes the kept lists with it (ov-2207).
+relay.onAccount(() => { if (!relay.account) vault.clear() })
+
+/// The kept lists of runners the account's pins no longer name go. Not while the pins can't be read: a locked phone
+/// reads none, and every file would look like a stranger's.
+const prune = (of: Phone): void => { if (of.passkey) vault.drop(of.runners.map(runner => runner.id)) }
+
+/// Sign out: the kept lists (ov-2207), every key and pin list on this phone first, with what it kept of its crashes (ov-2103), then the account's tokens and its notifications.
 /// `pushToken` is where Apple reaches this phone (notices/native.ts `leaveNotices`).
 export async function signOut(pushToken: string | null): Promise<void> {
+  vault.clear()
   phoneNow()?.forget()
   forgetFaults()
   await relay.signOut(pushToken)

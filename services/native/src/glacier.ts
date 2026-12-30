@@ -6,11 +6,13 @@
 import type { Sends } from '@farcooler/glacier-core/protocol/messages'
 import type { Transport } from '@farcooler/glacier-core/protocol/transport'
 import type { Glacier } from '@farcooler/glacier-core/select/hooks'
+import { writesHeld } from '@farcooler/glacier-core/select/kept'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
 import { Clock } from '@farcooler/glacier-core/sync/clock'
 import { Files } from '@farcooler/glacier-core/sync/files'
 import { Sync } from '@farcooler/glacier-core/sync/sync'
+import { HELD_SEND } from './account/words'
 import { pictureKeeper, type LocalPicture, type Save } from './local-picture'
 
 /// What the phone's own haptics say (modules/fc-device, ov-2095): an answer was pressed, or the runner didn't take one.
@@ -19,9 +21,16 @@ export type Felt = 'answered' | 'refused'
 /// Every answer to a question goes through here, wherever it is pressed, so each is felt. It is, as its item leaves the
 /// list, which is before the runner has it; one that then comes back is felt too.
 class FeltActions extends Actions {
-  constructor(store: Store, transport: Transport, private readonly feel: (what: Felt) => void) { super(store, transport) }
+  constructor(store: Store, transport: Transport, private readonly feel: (what: Felt) => void, private readonly old: () => boolean) { super(store, transport) }
+
+  /// Rename and Close show what they are told as it is: a sentence, not the transport's word.
+  override async terminal(write: Parameters<Actions['terminal']>[0]): Promise<string | null> {
+    return this.old() ? HELD_SEND : super.terminal(write)
+  }
 
   override async answer(need: string, press: Sends): Promise<boolean> {
+    // Nothing is sent from a list the app kept (ov-2207), whatever pressed it: the screens' buttons are off.
+    if (this.old()) return false
     this.feel('answered')
     const taken = await super.answer(need, press)
     if (!taken) this.feel('refused')
@@ -36,7 +45,11 @@ const noPictures: Save = () => Promise.reject(new Error('unsupported'))
 export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}, save: Save = noPictures): Glacier & { connected(live: boolean): void; dispose(): void } {
   const store = new Store(initialState())
   const sync = new Sync(store, transport, { files: new Files(transport, pictureKeeper(save)) as unknown as Files })
-  const actions = new FeltActions(store, transport, feel)
+  // While a kept list is on show, nothing is written (ov-2207).
+  const old = (): boolean => writesHeld(store.read())
+  const write: Transport['write'] = what => what.action !== 'seen' && old() ? Promise.reject(new Error('closed')) : transport.write(what)
+  const writes = new Proxy(transport, { get: (of, name) => { if (name === 'write') return write; const value = Reflect.get(of, name); return typeof value === 'function' ? value.bind(of) : value } })
+  const actions = new FeltActions(store, writes, feel, old)
   const clock = new Clock()
   /// Whether the runner is connected, each time that moves. While it isn't, what was read stays (`Sync.connected`).
   /// Once it is, again or for the first time: an answer that didn't reach it is back on its list, and the

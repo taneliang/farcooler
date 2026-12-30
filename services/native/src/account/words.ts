@@ -72,6 +72,18 @@ export const saysBriefly = (status: SourceStatus | null): string =>
 /// Beside that line, over a list read before (ov-2111); and once connected again, until it has been read anew.
 export const STALE = 'What’s shown here may be out of date.'
 export const UPDATING = 'Connected. Updating…'
+/// Over a list drawn from what the app kept (ov-2207): when it was read, and once the runner's has taken its place.
+export const saysRead = (at: number, now: number): string => {
+  const then = new Date(at)
+  const time = then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const day = then.toDateString() === new Date(now).toDateString() ? '' : `${then.toLocaleDateString([], { month: 'short', day: 'numeric' })} `
+  return `Read ${day}at ${time}. It may be out of date.`
+}
+export const CURRENT = { says: 'Connected.', then: 'This list is up to date.' } as const
+/// Why an answer can't be pressed on a list that isn't the runner's latest.
+export const HELD = 'You can answer once the runner is connected.'
+export const HELD_SEND = 'You can send once the runner is connected.'
+export const HELD_UPDATING = 'You can answer once this list has been updated.'
 
 /// What a phone that reads a runner's notices misses once its key ends (ov-2115): what still arrives says only the relay's fixed words.
 const MISSED = 'notifications won’t say what needs you, and you won’t hear of landings, a red main or resumed work'

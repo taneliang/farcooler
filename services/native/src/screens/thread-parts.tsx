@@ -3,7 +3,7 @@
 /// ov-2072): an agent's Markdown, a question's card, the status glyph, and the
 /// message box and its Send. Their list is kept-list.tsx's.
 
-import { useEffect, useMemo, useState, type ComponentRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
 import { Linking, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native'
 
 import type { Entity, NeedAnswer, Press, RowFile } from '@farcooler/glacier-core/protocol/messages'
@@ -22,6 +22,7 @@ import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
+import { useHeld } from './Connection'
 import { FADE } from './faded'
 import { KitButton } from './kit-button'
 import { LINE_MARK, LineGlyph } from './needs-kit'
@@ -268,6 +269,10 @@ export function Question({ id, first = true, last = true, shared }: { id: string
   const [answering, setAnswering] = useState<string | null>(null)
   useEffect(() => { if (refusal) setAnswering(null) }, [refusal])
   const { styles, onPlace, onPrimary } = shared
+  // Off on an old list, saying why, and the room for that stays (ov-2207).
+  const held = useHeld()
+  const why = useRef<string | null>(null)
+  if (held) why.current = held
   const large = useLarge()
   const holds = primary && !!need && !shared.openOnNeeds(need)
   useEffect(() => {
@@ -291,6 +296,7 @@ export function Question({ id, first = true, last = true, shared }: { id: string
   const answer = async (option: NeedAnswer): Promise<void> => {
     const { press } = option
     if (place(press)) return onPlace?.(press)
+    if (held) return
     setAnswering(option.id)
     // On success the card goes with the item; on a refusal it is back, and its buttons with it.
     if (!(await actions.answer(need.id, press))) setAnswering(null)
@@ -307,10 +313,13 @@ export function Question({ id, first = true, last = true, shared }: { id: string
       <View style={[styles.answers, replies && lastAlone(answers.length + 1, size) && styles.endsQuiet]}>
         {answers.map(option => (
           <KitButton key={option.id} variant={primary && option.marked ? 'primary' : 'secondary'} destructive={option.destructive} label={option.title} answer={size}
-            disabled={answering !== null} busy={answering === option.id} onPress={() => void answer(option)} />
+            disabled={answering !== null || (!!held && !place(option.press))} hint={held && !place(option.press) ? held : undefined}
+            busy={answering === option.id} onPress={() => void answer(option)} />
         ))}
         {replies && <KitButton variant="ghost" label={shared.words.reply} answer={size} onPress={() => shared.onReply(need)} />}
       </View>
+      {why.current !== null && answers.some(option => !place(option.press)) &&
+        <Text testID="need-held" style={[styles.muted, !held && styles.unsaid]} accessibilityElementsHidden={!held} importantForAccessibility={held ? 'auto' : 'no-hide-descendants'}>{why.current}</Text>}
       {refusal && <Text style={styles.dangerText} accessibilityRole="alert">{shared.notTaken(refusal)}</Text>}
     </View>
   )
@@ -329,6 +338,7 @@ const make = (t: Theme) => StyleSheet.create({
   row: { paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['1'] },
   text: { ...t.type.body, color: t.text },
   muted: { ...t.type.meta, color: t.textMuted },
+  unsaid: { opacity: 0 },
   notice: { ...t.type.detail, color: t.textMuted, fontStyle: 'italic' },
   quiet: { ...t.type.meta, color: t.textFaint },
   quietRow: { gap: space['0'], paddingBottom: space['2'] },

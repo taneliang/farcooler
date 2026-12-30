@@ -833,3 +833,17 @@ test('a fingerprint is ssh-keygen\'s', async () => {
   assert.match(fingerprintOf(passkey.line), /^SHA256:[A-Za-z0-9+/]{43}$/)
   assert.equal(fingerprintOf('nonsense'), '')
 })
+
+test('ov-2207: a runner the account no longer lists is told of, and one that is only away is not', async () => {
+  for (const [listing, directoryDown, gone] of [[{ name: 'another' }, false, 1], [{}, false, 0], [{ name: 'another' }, true, 0]]) {
+    let refused = 0
+    const { deps } = await setup({ listing, login: () => Promise.reject(new Error('no_answer')) })
+    deps.refused = () => refused++
+    if (directoryDown) {
+      const { call } = deps
+      deps.call = async (route, body) => route.startsWith('directory/') ? { status: 500, body: null } : call(route, body)
+    }
+    await assert.rejects(remoteRunner('r1', deps).dial(true))
+    assert.equal(refused, gone, JSON.stringify([listing, directoryDown]))
+  }
+})

@@ -27,6 +27,9 @@
 /// A screen that fails to draw shows a sentence and a way on, and the rest of the
 /// app stays (ov-2103, faults/Held.tsx). What failed goes to the owner's runner.
 ///
+/// The next launch opens with the last lists, said to be old, until the runner's arrive (ov-2207, kept/lists.ts).
+/// Nothing on them can be answered before then.
+///
 /// This file only puts the app together (ov-2136). Each screen registers from its own file in wiring/screens/, and each
 /// thing they share (the connection, notifications, the workspace, the window) is wired in its own in wiring/, so two
 /// tickets on two of them don't meet here. Files on a message are wired where they are drawn and sent
@@ -40,6 +43,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
 import { CoreProvider, useCore } from './core/CoreProvider'
 import { Held } from './faults/Held'
+import type { KeptLists } from './kept/lists'
 import { Watch } from './notices/Watch'
 import { AskRunner } from './screens/AskRunner'
 import { Connection } from './screens/Connection'
@@ -52,6 +56,7 @@ import { space, useTheme } from './shared/theme'
 import { testSetup } from './test-setup'
 import { useConnection } from './wiring/connection'
 import { useFaults, wayBack } from './wiring/faults'
+import { useKeeper, useKept } from './wiring/kept'
 import { HeadHeight, useFrame, useNavigatorTheme } from './wiring/frame'
 import { connected, linking, SCHEME, signedOut } from './wiring/linking'
 import { useLoaded } from './wiring/loaded'
@@ -96,10 +101,11 @@ function Starting(): ReactNode {
   const tap = useTapped(runner.current, runner.pick)
   const loaded = useLoaded(core)
   const { address, asked } = runner
-  if (loaded && address !== undefined) {
+  const kept = useKept(runner.remote?.id ?? null, runner.key)
+  if (loaded && address !== undefined && kept !== undefined) {
     return (
       <>
-        <Main key={runner.key} loaded={loaded} runner={runner} tap={tap} address={address} />
+        <Main key={runner.key} loaded={loaded} runner={runner} tap={tap} address={address} kept={kept} />
         {asked !== null && <AskRunner asked={asked} onConnect={() => runner.connect(asked)} onCancel={runner.cancel} />}
       </>
     )
@@ -111,11 +117,12 @@ function Starting(): ReactNode {
   )
 }
 
-function Main({ loaded, runner, tap, address }: Started & { address: string | null }): ReactNode {
+function Main({ loaded, runner, tap, address, kept }: Started & { address: string | null; kept: KeptLists | null }): ReactNode {
   const { words, boardWords, projected, rules } = loaded
   const core = useCore()
-  const connection = useConnection(core, address, runner.remote, projected)
+  const connection = useConnection(core, address, runner.remote, projected, kept)
   const { at, source, glacier } = connection
+  useKeeper(at, source, glacier, kept)
   useFaults(core, at, source)
   const pages = usePages(core, source, rules)
   const clock = useNeedsClock(glacier)

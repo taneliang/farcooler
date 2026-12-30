@@ -363,6 +363,8 @@ const STANDS = {
     export { randomUUID } from 'node:crypto'
     export const getRandomBytes = n => new Uint8Array(randomBytes(n))`,
   'expo-web-browser': `export const openAuthSessionAsync = async (url, to) => ({ type: 'success', url: to + '?code=c&state=' + new URL(url).searchParams.get('state') })`,
+  // The kept lists' vault (ov-2207), which counts what clears it.
+  '../kept/native': `export const vault = { clear() { phone.cleared = (phone.cleared ?? 0) + 1 }, keepOnly() {}, forget() {} }`,
   'expo-updates': `export const isEnabled = true, isEmbeddedLaunch = false, updateId = '3f2a1b2c-0000-4000-8000-000000000000'`,
   'expo-secure-store': `
     export const AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY = 1, WHEN_UNLOCKED_THIS_DEVICE_ONLY = 2
@@ -424,6 +426,7 @@ test('another account signing in after the first\'s sign-in ended is sent and sh
   phone.handler(thrown('TypeError', 'SENTINEL', HERMES), false)
   await end()
   assert.equal(faults.items.length, 1)
+  assert.equal(phone.cleared, 1, 'a sign-in the relay ended takes the kept lists')
   await signIn('a')
   assert.equal(faults.items.length, 1, 'the same account finds its own')
   await end()

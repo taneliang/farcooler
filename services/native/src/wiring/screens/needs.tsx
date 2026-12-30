@@ -3,11 +3,11 @@ import { useMemo, type ReactElement, type ReactNode } from 'react'
 import { needOf } from '@farcooler/glacier-core/select/needs'
 import type { nativeGlacier } from '../../glacier'
 import type { Opened } from '../../screens/column'
-import { Connected } from '../../screens/Connection'
+import { Connected, useHeld } from '../../screens/Connection'
 import { ItemPage } from '../../screens/item-page'
 import { Meanwhile } from '../../screens/Meanwhile'
 import { needsKit } from '../../screens/needs-kit'
-import { NeedItem, Needs, type NeedsProps } from '../../shared/Needs'
+import { NeedItem, Needs, type NeedItemProps, type NeedsProps } from '../../shared/Needs'
 import { FromList, type Open } from '../columns'
 import { Stack, type Wired } from '../stack'
 
@@ -16,7 +16,7 @@ export const useNeedsClock = (glacier: ReturnType<typeof nativeGlacier>) =>
   useMemo(() => ({ read: () => Date.now(), subscribe: (listener: () => void) => glacier.clock.onMinute(listener) }), [glacier])
 
 /// What a question leads to, whichever way it is open.
-const leads = ({ loaded: { words }, clock, opening: { ticketOn } }: Wired, open: (ticket: { id: string; tab?: string; agent?: string }) => void): Omit<NeedsProps, 'beside' | 'idle'> => ({
+const leads = ({ loaded: { words }, clock, opening: { ticketOn } }: Wired, open: (ticket: { id: string; tab?: string; agent?: string }) => void): Omit<NeedsProps, 'beside' | 'idle' | 'held'> => ({
   words: words.needs, kit: needsKit, clock, canOpen: (_need, terminal) => ticketOn(terminal) !== null,
   onTicket: need => { if (need.task) open({ id: need.task }) },
   onChanges: need => { if (need.task) open({ id: need.task, tab: 'changes' }) },
@@ -35,15 +35,17 @@ function List({ app, open, opened }: { app: Wired; open: Open; opened: Opened | 
   const { loaded: { words }, workspace } = app
   const said = useMemo(() => ({ ...words.homePage, empty: words.needs.empty, landings: words.screens.landings }), [words])
   const idle = useMemo(() => columns ? <Meanwhile workspace={workspace} words={said} onTicket={(id, agent) => open('Ticket', { id, agent })} onLanding={id => open('Landing', { id })} /> : undefined, [columns, workspace, said, open])
-  return <Needs {...leads(app, ticket => open('Ticket', ticket))} beside={beside} idle={idle} />
+  return <Needs {...leads(app, ticket => open('Ticket', ticket))} held={useHeld()} beside={beside} idle={idle} />
 }
+
+const Item = (props: Omit<NeedItemProps, 'held'>): ReactNode => <NeedItem {...props} held={useHeld()} />
 
 /// A question beside the list (ov-2216), or over it once the display is folded. Answered, the next takes its place, and
 /// after the last the list has the page to itself again.
 export const needScreen = (app: Wired): ReactElement => (
   <Stack.Screen name="Need" options={{ title: app.loaded.words.needs.title }}>
     {({ navigation, route: { params } }) => <ItemPage topic="needs" titled={state => needOf(params.id)(state)?.key} title={app.loaded.words.needs.title}>
-      <NeedItem id={params.id} {...leads(app, ticket => navigation.navigate('Ticket', ticket))} onNext={id => id === null ? navigation.popToTop() : navigation.setParams({ id })} />
+      <Item id={params.id} {...leads(app, ticket => navigation.navigate('Ticket', ticket))} onNext={id => id === null ? navigation.popToTop() : navigation.setParams({ id })} />
     </ItemPage>}
   </Stack.Screen>
 )

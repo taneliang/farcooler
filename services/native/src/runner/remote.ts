@@ -51,7 +51,7 @@ import { type DeviceModule, sessionKey } from '../signin/device'
 import { type BridgeSigners, bridgeSigners } from '../signin/bridge-signers'
 import { clientIdOf, fingerprintOf, loginName } from '../signin/fingerprint'
 import { devicesOf, type Devices } from './devices'
-import { connectRunner, type Dialed, type LinkCalls, type Presence } from './link'
+import { connectRunner, type ConnectionDeps, type Dialed, type LinkCalls, type Presence } from './link'
 import { needsHeard, type NeedsRead } from '../notices/shown'
 import type { Host, RunnerSource, SourceStatus } from './source'
 
@@ -73,6 +73,8 @@ export interface RemoteDeps {
   label: string
   /// Which directory runner each pinned one is, kept between dials.
   memory: { get(key: string): string | null; set(key: string, value: string): void; remove(key: string): void }
+  /// The runner refused this phone's key, or the account no longer lists it: what the app kept of its lists goes (ov-2207).
+  refused?(): void
   /// The relay has been told which keys' notices this phone opens now (notices/register.ts). Never rejects.
   told?(): Promise<void>
   log?(what: string, detail: object): void
@@ -180,7 +182,11 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     const enrolls = next && 'line' in next ? next.line : undefined
     const held = signers.open({ rpId: deps.rpId, user: enrolls ? loginName(runner.user, enrolls) : runner.user, passkey: passkey!, session, ask }, {
       // Only the key that was refused: one renewed since is another, which the runner holds.
-      sessionRefused: () => { if (phone.session(runner.id)?.line === session?.line) phone.forgetSession(runner.id) },
+      sessionRefused: () => {
+        if (phone.session(runner.id)?.line !== session?.line) return
+        phone.forgetSession(runner.id)
+        deps.refused?.()
+      },
     })
     try {
       const out = JSON.parse(await core.call('linkLogin', JSON.stringify({
@@ -292,7 +298,11 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     const runner = phone.runner(id)
     if (!runner?.host_key || !passkey) throw new Error('no_pin')
     const grant: Grant = { id: runner.id, label: runner.label }
-    const { value } = await dialer.open(grant, conn => by(runner, (conn as unknown as { conn: number }).conn))
+    const { value } = await dialer.open(grant, conn => by(runner, (conn as unknown as { conn: number }).conn)).catch(async (e: unknown) => {
+      // Removed on the web, the phone keeps its pin: only the directory says it is gone.
+      if (!(await dialer.listed(grant).catch(() => true))) deps.refused?.()
+      throw e
+    })
     return { runner, value }
   }
 
@@ -355,7 +365,7 @@ const LEAVE_MS = 3000
 /// Glacier's push link to the account's runner `id`, starting now. `ask`: the
 /// person just chose it, so its first dial may show the passkey's sheet.
 /// `renews`: they chose to renew its key, so that dial takes the passkey for a new one.
-export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; presence?: Presence; notices?: NeedsRead; renews?: boolean }): RunnerSource & { again(): void; renew(): Promise<void>; leave(): Promise<void>; readonly devices: Devices } {
+export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; presence?: Presence; notices?: NeedsRead; renews?: boolean; before?: ConnectionDeps['before'] }): RunnerSource & { again(): void; renew(): Promise<void>; leave(): Promise<void>; readonly devices: Devices } {
   const transport = new PushTransport({ after: deps.after })
   const { told } = deps
   // A relay that doesn't answer holds no renewal up: it is told again the next time anything is.
@@ -379,6 +389,7 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
     // this one failed, and never reach the runner. So it stops here, on the reason, and Connect tries again.
     stops: why => STOPS.has(why) || !deps.phone.session(id),
     remembered: { get: () => deps.phone.space(id), set: workspace => deps.phone.keepSpace(id, workspace) },
+    before: deps.before,
   })
   deps.host.events.add(connection.hear)
   let renewing: Promise<void> | null = null

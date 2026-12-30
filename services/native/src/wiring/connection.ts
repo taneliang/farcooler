@@ -6,6 +6,8 @@ import { FcDevice } from '../../modules/fc-device'
 import { remoteParts } from '../account/native'
 import type { CoreValue } from '../core/CoreProvider'
 import { nativeGlacier, type Felt } from '../glacier'
+import { readAgain, restore, type KeptLists } from '../kept/lists'
+import { vault } from '../kept/native'
 import { savePicture } from '../picture-file'
 import { notices, told } from '../notices/native'
 import { fixtureRunner, type Projected } from '../runner'
@@ -17,17 +19,27 @@ import { note } from './test-log'
 
 const felt = (what: Felt): void => FcDevice.feel?.(what)
 
-export function useConnection(core: CoreValue, address: string | null, remote: Remote | null, projected: Projected) {
+/// `kept`: the lists this launch opens with, for the account's runner (kept.ts).
+export function useConnection(core: CoreValue, address: string | null, remote: Remote | null, projected: Projected, kept: KeptLists | null) {
   // A real runner when the app was opened with one's address or the owner picked one, else the stand-in. Main's key starts this over for another.
   const at = remote?.id ?? null
   const source = useMemo((): RunnerSource | null => {
     const after = (run: () => void, ms: number) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }
     const log = note ?? undefined
     if (address) return runnerSource(address, { core, host: core.runner, fetch: (url, init) => fetch(url, init), after, presence, log })
-    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, presence, log, notices, told, renews: remote.renews }) : null
+    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, presence, log, notices, told, renews: remote.renews, before: kept ?? undefined, refused: () => vault.forget(remote.id) }) : null
   }, [address, at, core])
-  const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected), felt, savePicture), [source, projected])
+  const glacier = useMemo(() => {
+    const made = nativeGlacier(source?.transport ?? fixtureRunner(projected), felt, savePicture)
+    if (at !== null && kept) restore(made.store, kept)
+    return made
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
+  useEffect(() => {
+    if (at !== null && kept && source) return readAgain(topic => glacier.sync.want(topic), kept, source)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [glacier, source])
   useEffect(() => {
     if (!source) return
     const told = (): void => glacier.connected(source.status.state === 'live')

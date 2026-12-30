@@ -98,6 +98,15 @@ export class RunnerDialer {
     return pick(await this.rows(directory, me), grant, await grantKeyOf(grant.id))
   }
 
+  /// Whether the account still lists `grant`'s runner: by its key, or by its name where the runner has none. A dial
+  /// tries the others too (`pick`); this doesn't. Rejects when the directory can't be read.
+  async listed(grant: Grant): Promise<boolean> {
+    const rows = await this.rows(this.directory, await this.directory('directory/me', {}))
+    const key = await grantKeyOf(grant.id)
+    const label = grant.label.trim().toLowerCase()
+    return rows.some(r => r.grantKey === key || (!r.grantKey && r.name.trim().toLowerCase() === label))
+  }
+
   /// `grants` by the names the account has for them now (ov-1885), for links.
   /// A grant the relay has no runner for keeps only the name it was saved by,
   /// and so do they all when the directory can't be read.

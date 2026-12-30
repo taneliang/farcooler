@@ -5,11 +5,13 @@
 /// was read before stays under it, said to be old. The kits' spinners ask
 /// `useSpins`, so none turns once a connection has failed.
 
-import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { useIsFocused } from '@react-navigation/native'
+import { createContext, useContext, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
-import { STALE, UPDATING } from '../account/words'
+import { keptAt, writesHeld } from '@farcooler/glacier-core/select/kept'
+import { CURRENT, HELD, HELD_UPDATING, saysRead, STALE, UPDATING } from '../account/words'
 import { CONNECTED, saidOf, type Said } from '../connection'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
@@ -34,17 +36,30 @@ export function Connection({ source, scheme, children }: { source: RunnerSource 
 /// Whether what isn't read yet may still be on its way.
 export const useSpins = (): boolean => useContext(Context).spins
 
+/// Why an answer can't be pressed on a row of Needs you now, or null: the runner isn't connected, or its list isn't
+/// read again yet (ov-2207). The button says it.
+export function useHeld(): string | null {
+  const { line } = useContext(Context)
+  const behind = useSelector(state => { const topic = state.topics.needs; return !!topic && topic.status !== 'live' && typeof topic.cursor === 'string' })
+  const held = useSelector(writesHeld)
+  return line !== null ? HELD : behind || held ? HELD_UPDATING : null
+}
+
 /// What the line says on a screen that reads the topic `topic` (its key); null while there is nothing to say.
 function useLine(topic: string): Line | null {
   const { line, waits, again } = useContext(Context)
   // A cursor comes with the first read, and stays through a loss.
   const read = useSelector(state => typeof state.topics[topic]?.cursor === 'string')
+  // When the list on show was read, while it is the copy the app kept.
+  const kept = useSelector(state => keptAt(state.topics[topic]?.cursor))
   // Connected again, and the list is still the one from before.
   const updating = useSelector(state => state.topics[topic]?.status === 'resyncing')
-  if (line === null && !(read && updating)) return null
-  return { says: line ?? UPDATING, stale: read && line !== null, again: waits ? again : undefined }
+  // Or another is, and nothing can be sent yet: every screen says it is updating, a ticket's too.
+  const held = useSelector(writesHeld)
+  if (line === null && !(read && (updating || held))) return null
+  return { says: line ?? UPDATING, then: kept ? saysRead(kept, Date.now()) : read && line !== null ? STALE : null, again: waits ? again : undefined }
 }
-interface Line { says: string; stale: boolean; again?(): void }
+interface Line { says: string; then: string | null; again?(): void }
 
 /// The line itself, where nothing is drawn over it: the orchestrator's pane.
 export function ConnectionLine({ topic }: { topic: string }): ReactNode {
@@ -52,13 +67,13 @@ export function ConnectionLine({ topic }: { topic: string }): ReactNode {
   return line && <Drawn {...line} />
 }
 
-function Drawn({ says, stale, again }: Line): ReactNode {
+function Drawn({ says, then, again }: Line): ReactNode {
   const t = useTheme()
   return (
     <View testID="connection" style={[styles.line, { paddingHorizontal: t.edge, backgroundColor: t.bgCard, borderBottomColor: t.border }]}>
       <View style={styles.words} accessibilityLiveRegion="polite">
         <Text style={[t.type.detail, { color: t.text }]}>{says}</Text>
-        {stale && <Text testID="connection-stale" style={[t.type.meta, { color: t.textMuted }]}>{STALE}</Text>}
+        {then !== null && <Text testID="connection-stale" style={[t.type.meta, { color: t.textMuted }]}>{then}</Text>}
       </View>
       {again && <Button id="connection-again" title="Connect" onPress={again} />}
     </View>
@@ -67,8 +82,17 @@ function Drawn({ says, stale, again }: Line): ReactNode {
 
 /// A screen under its line, which is below iOS's header (ov-2089). The boxes are always there, so a connection lost or
 /// made again never makes the screen again.
+///
+/// A screen that opened on a kept list keeps its line once the runner's list is in, saying so, until it is left: the
+/// line going would move every row up under the finger (ov-2207).
 export function Connected({ topic, children }: { topic: string; children: ReactNode }): ReactNode {
-  const line = useLine(topic)
+  const now = useLine(topic)
+  const focused = useIsFocused()
+  const kept = useSelector(state => keptAt(state.topics[topic]?.cursor) !== null)
+  const stays = useRef(false)
+  if (!focused) stays.current = false
+  else if (kept) stays.current = true
+  const line: Line | null = now ?? (stays.current ? CURRENT : null)
   const clear = useClearOfHeader()
   return (
     <View style={styles.screen}>

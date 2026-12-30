@@ -117,6 +117,8 @@ export interface ConnectionDeps {
   /// Whether a dial that failed with `why` waits for the person instead of being tried again.
   stops?(why: string): boolean
   remembered?: Remembered
+  /// The workspaces as the last launch left them (kept/lists.ts), on show until the runner names its own.
+  before?: { workspace: string; workspaces: readonly Space[] }
   /// The app's place and the network's return; always in front, and told of neither, when not said.
   presence?: Presence
   /// What happened to the connection, for the local test setup's log.
@@ -137,8 +139,8 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   }
   let current: (PushLink & { hear(json: string): void }) | null = null
   let currentId = -1
-  let workspace: string | null = null
-  let workspaces: readonly Space[] = []
+  let workspaces: readonly Space[] = deps.before?.workspaces ?? []
+  let workspace: string | null = [deps.before && deps.remembered?.get(), deps.before?.workspace].find(id => workspaces.some(each => each.id === id)) ?? null
   let wanted: string | null = null
   let failures = 0
   let cancel: (() => void) | null = null

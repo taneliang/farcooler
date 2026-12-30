@@ -34,6 +34,7 @@ import { memo, useCallback, useMemo, type ComponentType, type ReactNode } from '
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { keptAt } from '@farcooler/glacier-core/select/kept'
 import { boardTabs, boardView, countsView, groupOf, resultOf, sameCounts, sameTabs, type BoardLine } from '@farcooler/glacier-core/select/board'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -254,8 +255,10 @@ const useHeights = WEB ? useWebHeights : useNativeHeights
 function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emptyTitle: string; loading: string; kit: BoardKit; s: Styles; children: ReactNode }): ReactNode {
   const { s } = props
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
+  // A kept board is drawn, empty or not, before the runner's (ov-2207).
+  const kept = useSelector(state => keptAt(state.topics[props.topicKey]?.cursor) !== null)
   // Empty only once there is no more to read.
-  const note = !props.empty ? null : live && !props.more
+  const note = !props.empty ? null : (live || kept) && !props.more
     ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{props.emptyTitle}</Text></View>
     : <props.kit.Loading label={props.loading} />
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
