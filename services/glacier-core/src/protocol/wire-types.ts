@@ -413,6 +413,12 @@ export interface PlanSection {
 	more?: boolean;
 }
 
+/** "Check-in", and "check-ins" after a count. */
+export interface Quiet {
+	one: string;
+	many: string;
+}
+
 /**
  * What a call was called with, the lines an edit changed, and what it
  * answered, as the runner cut them.
@@ -478,6 +484,11 @@ export interface Row {
 	 * work like any turn, and with no words it draws no line.
 	 */
 	turn?: boolean;
+	/**
+	 * What a turn nobody typed is called on the one quiet line it folds to
+	 * with its neighbors; its words are what the line opens to.
+	 */
+	quiet?: Quiet;
 	/** A tool line's state. */
 	state?: 'run' | 'done' | 'fail';
 	/**

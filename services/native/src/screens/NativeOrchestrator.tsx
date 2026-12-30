@@ -42,8 +42,8 @@ import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
 import { useCompose } from '@farcooler/glacier-core/select/compose'
-import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
-import { draftOf, landingOf, needOf, orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { draftOf, landingOf, needOf, orchestratorTerminal, rowsOf, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { inCard, localLine, paneSays } from '../pane'
@@ -58,7 +58,7 @@ import { KeptList } from './kept-list'
 import { KitButton } from './kit-button'
 import { LineGlyph } from './needs-kit'
 import { Spinner } from './spinner'
-import { LineRow, LineWords, MessageBox, NotSent, Question, RoundButton, RowBody, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
+import { LineRow, LineWords, MessageBox, NotSent, Question, QuietLine, RoundButton, RowBody, Turn, stylesFor, threadPad, type Asking, type Styles } from './thread-parts'
 import { ViewerHost } from './viewer'
 
 export interface NativeOrchestratorProps {
@@ -143,6 +143,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   }), [words, workspace, terminal, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])
+  const { quiet } = view
   // The questions drawn as a line, since the page beside the pane has them open.
   const { openOnNeeds } = props
   const shrunkKeys = useSelector(useCallback(state => newestFirst.filter(line => {
@@ -152,8 +153,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const shrunk = useMemo(() => new Set(shrunkKeys.split('\n')), [shrunkKeys])
   const line = useCallback((index: number) => {
     const { first = true, last = true } = inCard(newestFirst, index, shrunk) ?? {}
-    return <Line line={newestFirst[index]} first={first} last={last} shared={shared} />
-  }, [newestFirst, shrunk, shared])
+    return <Line line={newestFirst[index]} run={quiet[newestFirst[index]]} first={first} last={last} shared={shared} />
+  }, [newestFirst, quiet, shrunk, shared])
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
   return (
@@ -215,7 +216,8 @@ interface Shared extends Asking {
 }
 
 /// `first` and `last` are where the line is in the card it shares.
-const Line = memo(function Line({ line, first, last, shared }: { line: string; first: boolean; last: boolean; shared: Shared }): ReactNode {
+const Line = memo(function Line({ line, run, first, last, shared }: { line: string; run?: readonly string[]; first: boolean; last: boolean; shared: Shared }): ReactNode {
+  if (run) return <Quiet id={line} run={run} shared={shared} />
   const colon = line.indexOf(':')
   const prefix = colon > 0 ? line.slice(0, colon) : ''
   const id = line.slice(colon + 1)
@@ -224,6 +226,14 @@ const Line = memo(function Line({ line, first, last, shared }: { line: string; f
   if (prefix === 'landing') return <LandingLine id={id} first={first} last={last} shared={shared} />
   return <Row id={line} shared={shared} />
 })
+
+/// The check-ins and notices in a row that `id` begins, as one line.
+function Quiet({ id, run, shared }: { id: string; run: readonly string[]; shared: Shared }): ReactNode {
+  const rows = useSelector(useMemo(() => rowsOf(run), [run]), sameItems)
+  const open = useSelector(useCallback(state => state.ui.opened[id] === true, [id]))
+  const { styles, theme, terminal, words } = shared
+  return <View style={styles.row}><QuietLine rows={rows} open={open} onToggle={() => shared.onToggle(id)} terminal={terminal} words={words} styles={styles} theme={theme} /></View>
+}
 
 function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
   const row = useSelector(useMemo(() => rowOf(id), [id]))

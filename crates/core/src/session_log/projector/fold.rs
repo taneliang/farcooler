@@ -84,6 +84,10 @@ pub struct Projection {
     pub(super) index: HashMap<String, usize>,
     /// Parallel to `rows`: whether the row is already in `changed`.
     marked: Vec<bool>,
+    /// Every scheduled prompt that has fired, as written. Claude queues one,
+    /// and tells the hook of it, with nothing to say no person typed it: the
+    /// same words again are the schedule's until the transcript says (ov-2229).
+    pub(super) scheduled: HashSet<String>,
     changed: Vec<usize>,
     /// The turn the TRANSCRIPT is in. Hooks arrive ahead of the transcript, so
     /// a hook's turn is found by its own `prompt_id` rather than by this, or
@@ -558,6 +562,7 @@ impl Projection {
             tokens: 0,
             harness: reading.harness,
             notice: false,
+            aside: None,
             took: None,
         };
         let i = self.push(id, None, provisional, RowKind::Turn(turn));
@@ -644,8 +649,7 @@ impl Projection {
             Some("queue-operation") => self.queue_operation(&record, at),
             Some("attachment") => self.attachment(&record, at),
             Some(kind) if super::record_types::silent(kind) => {}
-            Some(kind) => self.unknown_type(kind),
-            None => self.unknown_type(""),
+            _ => self.unknown_type(&record),
         }
     }
 
@@ -758,6 +762,9 @@ impl Projection {
             (None, None) => format!("turn:{}", self.next_seq()),
         };
         self.delivered(text);
+        if origin == TurnOrigin::Scheduled {
+            self.scheduled.insert(text.to_string());
+        }
         let i = self.open_turn(id, origin, text, at, false);
         if !images.is_empty() {
             let source = self.line_at.clone();
@@ -1252,7 +1259,7 @@ impl Projection {
                 if content.trim().is_empty() {
                     return;
                 }
-                let row = (!machine_queued(content)).then(|| {
+                let row = (!machine_queued(content) && !self.scheduled.contains(content)).then(|| {
                     let id = format!("queued:{}", self.next_seq());
                     let queued = Queued { text: squeeze(content, LINE_CHARS), state: QueuedState::Waiting, at_ms: at };
                     self.push(id, self.turn, false, RowKind::Queued(queued))

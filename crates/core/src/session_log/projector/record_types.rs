@@ -4,10 +4,12 @@
 use std::hash::{Hash, Hasher};
 
 use super::fold::Projection;
+use super::record::Record;
 use super::rows::GapReason;
 
-/// Record types claude writes that carry nothing a row is made of. Anything
-/// else unrecognized becomes a `Gap`, so a new record type is seen, not lost.
+/// Record types claude writes that carry nothing a row is made of. The last
+/// five are claude 2.1.30x's own accounts (ov-2229): whose session it is, the
+/// tools it used, and what flowed into which response.
 const SILENT_TYPES: &[&str] = &[
     "frame-link",
     "artifact-autoreact-ledger",
@@ -26,6 +28,11 @@ const SILENT_TYPES: &[&str] = &[
     "pr-link",
     "summary",
     "tag",
+    "session-owner",
+    "tools-used",
+    "data-flow-records",
+    "data-flow-incomplete",
+    "derived-from",
 ];
 
 /// claude 2.1.300's prompt-cache bookkeeping, `api-request`,
@@ -50,15 +57,21 @@ fn loggable(kind: &str) -> &str {
 }
 
 impl Projection {
-    /// A record of a type nothing reads: a `Gap`, so it's seen, and its type
-    /// logged the first time this session meets it, by name only.
-    pub(super) fn unknown_type(&mut self, kind: &str) {
+    /// A record of a type nothing reads: its type is logged the first time
+    /// this session meets it, by name only. It is a `Gap` only when it may
+    /// hold something for a person (ov-2229): every entry of a conversation
+    /// has a `uuid` or a `message`, and claude's bookkeeping, which it adds a
+    /// kind of every few versions, has neither.
+    pub(super) fn unknown_type(&mut self, record: &Record<'_>) {
+        let kind = record.kind.get().unwrap_or_default();
         // Kept as a hash: a type can be as long as a line.
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         kind.hash(&mut hasher);
         if self.unknown_logged.len() < MOST_LOGGED && self.unknown_logged.insert(hasher.finish()) {
             tracing::warn!(record_type = loggable(kind), "a session record of a type the projector doesn't read");
         }
-        self.gap(GapReason::Unknown(kind.to_string()));
+        if record.uuid.get().is_some() || record.message.0.is_some() {
+            self.gap(GapReason::Unknown(kind.to_string()));
+        }
     }
 }

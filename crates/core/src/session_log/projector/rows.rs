@@ -136,6 +136,10 @@ pub struct Turn {
     /// Nobody typed it (`words::is_notice`): drawn as a notice, never as the person's message.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub notice: bool,
+    /// What it is, when nobody typed it and a view folds it to a quiet line
+    /// (`words::aside`, ov-2229). Never set on what a person typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aside: Option<Aside>,
     /// `duration_ms` as the timer reads it, "1:05" (`words::short`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub took: Option<String>,
@@ -178,6 +182,21 @@ pub enum TurnOrigin {
     /// A turn whose start this projection never saw (it began before the file
     /// was read, or the source said something new).
     Other,
+}
+
+/// What a turn nobody typed is, for the one quiet line it folds to (ov-2229).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Aside {
+    /// A scheduled prompt fired.
+    CheckIn,
+    /// A background command or agent ended.
+    Task,
+    /// A subagent's final report.
+    Report,
+    /// Another session's message.
+    Message,
+    /// What claude tells itself: a reminder, or to carry on.
+    Reminder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

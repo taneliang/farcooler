@@ -621,6 +621,30 @@ await test('a call opens to its input, its diff and its answer, its line kept in
   assert.equal(await calls.nth(1).getAttribute('aria-expanded'), 'false')
 }))
 
+await test('check-ins in a row are one quiet line, which a press or Enter opens to their words (ov-2229)', () => withPage({ query: '?state=rich', height: 620 }, async page => {
+  await page.evaluate(() => window.__pane.quiet('First look.', 'Second look.'))
+  await settled(page)
+  const line = page.locator(`${pane} .g-call-line`).last()
+  assert.match(await line.innerText(), /^2 check-ins, \d/)
+  assert.equal(await page.locator(pane).getByText('Second look.').count(), 0, 'folded')
+  await line.click()
+  await settled(page)
+  assert.equal(await line.getAttribute('aria-expanded'), 'true')
+  assert.equal(await page.locator(`${pane} .g-quiet`).getByText(/^(First|Second) look\.$/).count(), 2)
+  // One more joins the line, which stays open; an answer after it ends the run.
+  await page.evaluate(() => window.__pane.quiet('Third look.'))
+  await settled(page)
+  assert.match(await line.innerText(), /^3 check-ins, \d/)
+  assert.equal(await page.locator(`${pane} .g-quiet`).getByText('Third look.').count(), 1)
+  await line.focus()
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal(await line.getAttribute('aria-expanded'), 'false')
+  await page.evaluate(() => { window.__pane.append('Nothing to do.'); window.__pane.quiet('Fourth look.') })
+  await settled(page)
+  assert.match(await line.innerText(), /^Check-in, \d/)
+}))
+
 await test('a call opened at the bottom of the thread keeps its line in view (ov-1895)', () => withPage({ query: '?state=rich', height: 420 }, async page => {
   const list = page.locator(`${pane} .v-list`)
   await page.evaluate(() => window.__pane.call(Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n')))

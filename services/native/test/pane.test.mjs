@@ -47,12 +47,12 @@ test('on a launch address the pane says it is a local runner, and which', () => 
 })
 
 const WORDS = {
-  thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', older: '', reply: 'Reply', openOnNeeds: '', openLanding: '',
+  thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', older: '', quiet: { one: '{what}, {time}', many: '{n} {what}, {time}', mixed: 'updates' }, reply: 'Reply', openOnNeeds: '', openLanding: '',
   notSent: 'Not sent.', retry: 'Retry', attach: '', attachFrom: { photos: '', files: '' }, attached: '', remove: '', drop: '',
   refused: { too_long: 'Too long to send.', 'too_long:command': 'A command can\'t be that long.' },
   files: {}, noOrchestrator: 'No orchestrator yet.', firstRun: { intro: 'i', prompt: 'p', asks: ['a', 'b', 'c'] },
 }
-const VIEW = { lines: [], working: false, turn: null, doing: null, empty: true }
+const VIEW = { lines: [], quiet: {}, working: false, turn: null, doing: null, empty: true }
 
 test('the pane says first run, Stop, what it is doing and why a message did not go, as the web pane does', () => {
   // First run only once the Agents list is read, and not while an ended orchestrator's thread stays.

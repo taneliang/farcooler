@@ -36,6 +36,9 @@
 .g-detail { display: grid; gap: var(--sp-2); margin-block: var(--sp-1) var(--sp-2); padding-inline-start: calc(var(--dot) + var(--sp-2)); }
 .g-detail-name { font: var(--fs-sm) var(--font-ui); }
 .g-detail > pre, .g-prose pre { box-sizing: border-box; min-width: 0; max-width: 100%; max-height: var(--max-code-h); margin: 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-radius: var(--r-lg); background: var(--bg-card); color: var(--text); font: var(--fs-sm)/var(--lh-prose) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What a check-in's quiet line opens to (ov-2229): each turn's words, under its own name when there are several. */
+.g-quiet { display: grid; gap: var(--sp-2); padding-block: var(--sp-1); color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-quiet .g-detail-name { display: block; color: var(--text-faint); }
 .g-diff > [data-side="add"] { color: var(--ok-text); }
 .g-diff > [data-side="del"] { color: var(--danger-text); }
 

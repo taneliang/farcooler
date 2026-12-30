@@ -25,7 +25,7 @@ import { Menu as SystemMenu } from './menu'
 import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
-import { MessageBox, Question, RowBody, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
+import { MessageBox, Question, QuietLine, RowBody, stylesFor as partsFor, threadPad, type Asking } from './thread-parts'
 import { ViewerHost } from './viewer'
 
 const none = (): void => {}
@@ -44,6 +44,11 @@ function List({ label, lines, row, onNearStart }: ActivityListProps): ReactNode 
 }
 
 const Body = ({ row, terminal, words }: Props<'Body'>): ReactNode => <RowBody row={row} terminal={terminal} words={words} styles={partsFor(useTheme())} />
+
+function Quiet({ rows, open, onToggle, terminal, words }: Props<'Quiet'>): ReactNode {
+  const theme = useTheme()
+  return <QuietLine rows={rows} open={open} onToggle={onToggle} terminal={terminal} words={words} styles={partsFor(theme)} theme={theme} />
+}
 
 function Asked({ id, asks }: Props<'Question'>): ReactNode {
   const theme = useTheme()
@@ -108,7 +113,7 @@ function Over({ children }: Props<'Over'>): ReactNode {
 }
 
 export const ticketKit: TicketKit = {
-  List, Body, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
+  List, Body, Quiet, Question: Asked, Composer, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
   // The navigator draws Back.
   Back: () => null,
   Scroll: ({ label, children }: Props<'Scroll'>) => <ScrollView accessibilityLabel={label} contentContainerStyle={marks.page} testID="ticket-brief">{children}</ScrollView>,

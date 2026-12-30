@@ -45,6 +45,13 @@ describe('activityView', () => {
     expect(notes.older).toBe('notes')
   })
 
+  it('folds the turns nobody typed as the thread does, and a note between them parts them (ov-2229)', () => {
+    const quiet = { kind: 'notice', turn: true, quiet: { one: 'Check-in', many: 'check-ins' } } as const
+    const folded = view({ row: { put: [row('a', 1, 10, quiet), row('b', 2, 12, quiet), row('c', 3, 30, quiet)] }, note: { put: [note('n', 20)] } })
+    expect(folded.lines).toEqual(['a', 'note:n', 'c'])
+    expect(folded.quiet).toEqual({ a: ['a', 'b'], c: ['c'] })
+  })
+
   it('says the running call as the last line, not as a row', () => {
     const working = view({ row: { put: [row('turn', 1, 10, { kind: 'turn', turn: true, working: true }), row('call', 2, 11, { kind: 'tool', text: 'chat.css', doing: 'Editing chat.css', state: 'run' })] } })
     expect(working).toMatchObject({ lines: ['turn'], working: true, turn: 'turn', doing: 'Editing chat.css' })

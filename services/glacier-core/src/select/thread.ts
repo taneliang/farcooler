@@ -10,6 +10,9 @@
 ///   filled card. Needs you lists every workspace's; a thread only its own,
 ///   and one the runner places in no workspace is in no thread.
 ///
+/// Turns nobody typed (a check-in, a background task's end) are one line however
+/// many are in a row (ov-2229): the first one's key, with all of them in `quiet`.
+///
 /// A list selector returns keys, never entities; each line selects its own.
 /// The rows' part is O(rows) and is worked out again only when the rows or
 /// the landings change, so a question or an agent changing doesn't sort a
@@ -26,9 +29,13 @@ import { sameItems } from './hooks'
 
 export type ThreadLine = string
 
+/// The folded lines: by its key, each one's rows, oldest first.
+export type QuietRuns = Readonly<Record<ThreadLine, readonly string[]>>
+
 export interface ThreadView {
   /// Every line's key, oldest first.
   lines: readonly ThreadLine[]
+  quiet: QuietRuns
   /// The orchestrator is on its newest turn: Send becomes Stop.
   working: boolean
   /// The turn it is on, so what was said about stopping one isn't said of the next.
@@ -40,7 +47,48 @@ export interface ThreadView {
 }
 
 export const sameThread = (a: ThreadView, b: ThreadView): boolean =>
-  a === b || (a.working === b.working && a.turn === b.turn && a.doing === b.doing && a.empty === b.empty && sameItems(a.lines, b.lines))
+  a === b || (a.working === b.working && a.turn === b.turn && a.doing === b.doing && a.empty === b.empty && sameItems(a.lines, b.lines) && sameRuns(a.quiet, b.quiet))
+
+export const sameRuns = (a: QuietRuns, b: QuietRuns): boolean => {
+  if (a === b) return true
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameItems(a[key], b[key]))
+}
+
+/// `lines` with each run of quiet rows as its first one's line, and the runs. `was`, the runs before, gives the ones
+/// that still stand, so a line draws again only when its own run grows.
+export function foldQuiet(rows: Collection<Entity<'row'>>, lines: readonly ThreadLine[], was: QuietRuns = {}): { lines: ThreadLine[]; quiet: QuietRuns } {
+  const out: ThreadLine[] = []
+  const runs: Record<ThreadLine, string[]> = {}
+  let run: string[] | null = null
+  for (const line of lines) {
+    if (!rows.byId.get(line)?.quiet) run = null
+    else if (run) {
+      run.push(line)
+      continue
+    } else run = runs[line] = [line]
+    out.push(line)
+  }
+  const quiet: Record<ThreadLine, readonly string[]> = runs
+  for (const key in runs) if (Object.hasOwn(was, key) && sameItems(was[key], runs[key])) quiet[key] = was[key]
+  return { lines: out, quiet: sameRuns(was, quiet) ? was : quiet }
+}
+
+/// What a folded line says: "Check-in, 1:45 PM", or "3 check-ins, 1:45 PM" by the newest one's time.
+export function quietLine(rows: readonly Entity<'row'>[], words?: ThreadWords['quiet']): string {
+  const last = rows.at(-1)
+  if (!last?.quiet) return ''
+  const same = rows.every(row => row.quiet?.many === last.quiet!.many)
+  if (!words) return rows.length > 1 ? last.quiet.many : last.quiet.one
+  const at = rows.reduce<number | undefined>((newest, row) => row.at ?? newest, undefined)
+  const said = (rows.length > 1 ? words.many : words.one).replace('{n}', String(rows.length))
+    .replace('{what}', rows.length === 1 ? last.quiet.one : same ? last.quiet.many : words.mixed)
+  return at === undefined ? said.replace(/\W*\{time\}/, '') : said.replace('{time}', new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))
+}
+
+/// The rows of a folded line, for `useSelector` with `sameItems`.
+export const rowsOf = (ids: readonly string[]) => (state: State): Entity<'row'>[] =>
+  ids.map(id => state.server.row.byId.get(id)).filter(row => row !== undefined)
 
 interface RowsPart {
   lines: ThreadLine[]
@@ -127,19 +175,22 @@ export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean, works
 /// and its thread read the same one. A write to nothing a thread draws (the
 /// board, the composer's words) returns the view it already had.
 export function threadView(thread: string | null, workspace?: string): (state: State) => ThreadView {
-  let held: { rows: Collection<Entity<'row'>>; landings: Collection<Entity<'landing'>>; older: boolean; part: RowsPart } | null = null
+  let held: { rows: Collection<Entity<'row'>>; landings: Collection<Entity<'landing'>>; older: boolean; part: RowsPart; folded: ReturnType<typeof foldQuiet> } | null = null
   let last: { server: ServerState; older: boolean; view: ThreadView } | null = null
   return state => {
     const { row, landing, agent, need } = state.server
     const topic = state.topics[`thread:${thread}`]
     const older = !!topic && (topic.status === 'opening' || topic.more !== null)
     if (last && last.older === older && last.server.row === row && last.server.landing === landing && last.server.agent === agent && last.server.need === need) return last.view
-    if (!held || held.rows !== row || held.landings !== landing || held.older !== older) held = { rows: row, landings: landing, older, part: rowLines(row, landing, thread, workspace, older) }
-    const { part } = held
-    const lines = [...part.lines, ...agentLines(state, workspace), ...questionLines(state, workspace)]
+    if (!held || held.rows !== row || held.landings !== landing || held.older !== older) {
+      const part = rowLines(row, landing, thread, workspace, older)
+      held = { rows: row, landings: landing, older, part, folded: foldQuiet(row, part.lines, held?.folded.quiet) }
+    }
+    const { part, folded } = held
+    const lines = [...folded.lines, ...agentLines(state, workspace), ...questionLines(state, workspace)]
     // A workspace that has landed work and has no conversation yet is still at its first run.
     const empty = lines.every(line => line.startsWith('landing:'))
-    last = { server: state.server, older, view: { lines, working: part.working, turn: part.turn, doing: part.doing, empty } }
+    last = { server: state.server, older, view: { lines, quiet: folded.quiet, working: part.working, turn: part.turn, doing: part.doing, empty } }
     return last.view
   }
 }
@@ -196,6 +247,8 @@ export interface ThreadWords {
   stop: string
   /// Shown while older rows page in.
   older: string
+  /// The line turns nobody typed fold to (ov-2229): `one`, or `many` in a row, where `mixed` names different kinds.
+  quiet: { one: string; many: string; mixed: string }
   /// A question card's link to the composer.
   reply: string
   /// A question's one line while Needs you has it open, and a landing's link.

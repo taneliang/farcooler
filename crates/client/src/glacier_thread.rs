@@ -24,7 +24,9 @@
 //!   the orchestrator made, now one line: its card is Needs you's). A turn
 //!   nobody typed (a background task's result, a schedule) is one too, marked
 //!   `turn`: it starts and ends the orchestrator's work like any other, so it
-//!   carries `working`, and it is kept with no words, to draw no line.
+//!   carries `working`, and it is kept with no words, to draw no line. One the
+//!   runner names (`aside`) carries `quiet`, what it is called: the thread
+//!   folds it, and those beside it, to one line that opens to `text` (ov-2229).
 //!
 //! Thinking, the composer's hint and the task list are not drawn in the pane
 //! (ov-1751: calm and dense), so they are left out. A row's `v` is a hash of
@@ -73,6 +75,10 @@ pub struct Row {
     /// work like any turn, and with no words it draws no line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<bool>,
+    /// What a turn nobody typed is called on the one quiet line it folds to
+    /// with its neighbors; its words are what the line opens to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<Quiet>,
     /// A tool line's state.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[typeshare(typescript(type = "'run' | 'done' | 'fail'"))]
@@ -95,6 +101,30 @@ pub struct Row {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[typeshare(serialized_as = "Option<I54>")]
     pub at: Option<i64>,
+}
+
+/// "Check-in", and "check-ins" after a count.
+#[typeshare]
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Quiet {
+    #[typeshare(typescript(type = "string"))]
+    pub one: &'static str,
+    #[typeshare(typescript(type = "string"))]
+    pub many: &'static str,
+}
+
+/// What the runner's `Aside` is called, or None for a turn drawn as it is.
+fn quiet(aside: Option<&str>) -> Option<Quiet> {
+    let (one, many) = match aside? {
+        "CheckIn" => ("Check-in", "check-ins"),
+        "Task" => ("Background task", "background tasks"),
+        "Report" => ("Agent report", "agent reports"),
+        "Message" => ("Agent message", "agent messages"),
+        "Reminder" => ("Reminder", "reminders"),
+        // A newer runner's: nobody typed it, whatever it is.
+        _ => ("Update", "updates"),
+    };
+    Some(Quiet { one, many })
 }
 
 /// What a call was called with, the lines an edit changed, and what it
@@ -174,6 +204,7 @@ pub fn words() -> Value {
         "composer": "Message the orchestrator",
         "send": "Send", "stop": "Stop",
         "older": "Earlier messages",
+        "quiet": { "one": "{what}, {time}", "many": "{n} {what}, {time}", "mixed": "updates" },
         "reply": "Reply…",
         "openOnNeeds": "Open on Needs you", "openOnTicket": "On the ticket",
         "openLanding": "Open on Landings",
@@ -250,7 +281,8 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
             let nobody = body["notice"].as_bool().unwrap_or(false) || !body["harness"].is_null();
             let working = body["outcome"].is_null() && body["activity"].as_str() == Some("Busy");
             let kind = if typed && !nobody { "turn" } else { "notice" };
-            let extra = Row { working: working.then_some(true), turn: (kind == "notice").then_some(true), files: pictures(&body["images"], id), ..Row::default() };
+            let extra = Row { working: working.then_some(true), turn: (kind == "notice").then_some(true), files: pictures(&body["images"], id),
+                quiet: quiet(body["aside"].as_str()).filter(|_| kind == "notice"), ..Row::default() };
             (kind, text("prompt"), extra)
         }
         "Prose" => ("prose", text("text"), Row { files: sent(&body["images"], id), ..Row::default() }),
@@ -469,6 +501,21 @@ mod tests {
         assert_eq!((&put[1]["turn"], &put[1]["text"]), (&json!(true), &json!("")));
         assert!(put[1].get("working").is_none());
         assert!(put[2].get("turn").is_none());
+    }
+
+    /// The runner says what a turn nobody typed is, and the line it folds to is named from that (ov-2229).
+    #[test]
+    fn a_turn_nobody_typed_is_named_and_a_persons_never_is() {
+        let turn = |origin: &str, aside: Value| json!({ "Turn": { "prompt": "Words.", "origin": origin, "outcome": "Finished", "aside": aside } });
+        let out = page(&json!({ "epoch": 1, "rev": 1, "rows": [
+            row(0, "a", turn("Scheduled", json!("CheckIn"))), row(1, "b", turn("Notification", json!("Task"))),
+            row(2, "c", turn("System", json!("SomethingNew"))), row(3, "d", turn("Typed", Value::Null)), row(4, "e", turn("Queued", json!("CheckIn"))),
+        ] }), "s");
+        let put = out["changes"]["row"]["put"].as_array().unwrap();
+        assert_eq!(put[0]["quiet"], json!({ "one": "Check-in", "many": "check-ins" }));
+        assert_eq!((&put[0]["kind"], &put[0]["text"]), (&json!("notice"), &json!("Words.")));
+        assert_eq!((&put[1]["quiet"]["one"], &put[2]["quiet"]["one"]), (&json!("Background task"), &json!("Update")));
+        assert!(put[3..].iter().all(|r| r["kind"] == "turn" && r.get("quiet").is_none()));
     }
 
     #[test]

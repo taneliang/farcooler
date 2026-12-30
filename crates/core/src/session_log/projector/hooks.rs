@@ -92,7 +92,8 @@ impl Projection {
                 let prompt = text(payload, "prompt").unwrap_or_default();
                 let id = format!("turn:{prompt_id}");
                 if !self.index.contains_key(&id) {
-                    self.open_turn(id, TurnOrigin::Typed, prompt, at, true);
+                    let origin = if self.scheduled.contains(prompt) { TurnOrigin::Scheduled } else { TurnOrigin::Typed };
+                    self.open_turn(id, origin, prompt, at, true);
                 } else if let Some(&i) = self.index.get(&id) {
                     // The hook carries the prompt as typed, pastes expanded; the
                     // transcript's copy may be the same or shorter.

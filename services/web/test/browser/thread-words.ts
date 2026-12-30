@@ -35,6 +35,7 @@ export const THREAD_WORDS: ThreadWords = {
   noOrchestrator: 'The orchestrator starts with this workspace\'s first ticket.',
   notSent: 'Not sent. The words are still in the box.',
   older: 'Earlier messages',
+  quiet: { one: '{what}, {time}', many: '{n} {what}, {time}', mixed: 'updates' },
   openLanding: 'Open on Landings',
   openOnNeeds: 'Open on Needs you',
   refused: {

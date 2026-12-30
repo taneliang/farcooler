@@ -9,7 +9,7 @@ import { Linking, Platform, Pressable, StyleSheet, TextInput, useWindowDimension
 import type { Entity, NeedAnswer, Press, RowFile } from '@farcooler/glacier-core/protocol/messages'
 import type { Compose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
-import { needOf, primaryQuestion, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
+import { needOf, primaryQuestion, quietLine, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { boxPad, tallestBox } from '../pane'
 import { blocks, linkOf, placed, type Span } from '../prose'
@@ -164,6 +164,26 @@ export function RowBody({ row, ...files }: { row: Entity<'row'> } & Sending): Re
   )
 }
 
+/// Turns nobody typed, one or several in a row (ov-2229): one quiet line that opens to what each says, under its own name
+/// and time when there are several.
+export function QuietLine({ rows, open, onToggle, theme, ...files }: { rows: readonly Entity<'row'>[]; open: boolean; onToggle(): void; theme: Theme } & Sending): ReactNode {
+  const { styles, words } = files
+  return (
+    <>
+      <Pressable onPress={onToggle} hitSlop={8} accessibilityRole="button" accessibilityState={{ expanded: open }} style={styles.tool}>
+        <Text style={[styles.quiet, styles.shrinks]}>{quietLine(rows, words?.quiet)}</Text>
+        <Icon of="chevron-down" over={open} like={styles.quiet} color={theme.textFaint} />
+      </Pressable>
+      {open && rows.map(row => (
+        <View key={row.id} style={styles.quietRow}>
+          {rows.length > 1 && <Text style={styles.detailName}>{quietLine([row], words?.quiet)}</Text>}
+          <RowBody row={row} {...files} />
+        </View>
+      ))}
+    </>
+  )
+}
+
 /// A line that opens something, as a row of the lists' cards (group.ts): an agent at work, a landing, or a question open
 /// beside the thread. `first` and `last` are where it is in its card.
 export function LineRow({ first, last, hint, onPress, styles, theme, children }: { first: boolean; last: boolean; hint?: string; onPress(): void; styles: Styles; theme: Theme; children: ReactNode }): ReactNode {
@@ -310,6 +330,8 @@ const make = (t: Theme) => StyleSheet.create({
   text: { ...t.type.body, color: t.text },
   muted: { ...t.type.meta, color: t.textMuted },
   notice: { ...t.type.detail, color: t.textMuted, fontStyle: 'italic' },
+  quiet: { ...t.type.meta, color: t.textFaint },
+  quietRow: { gap: space['0'], paddingBottom: space['2'] },
   note: { ...t.type.small, color: t.textFaint, alignSelf: 'flex-end' },
   time: { ...t.type.meta, color: t.textFaint, fontVariant: ['tabular-nums'] },
   // Level with a line of `text` beside it.

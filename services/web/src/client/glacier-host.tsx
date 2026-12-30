@@ -84,7 +84,7 @@ function silent(): ShellWords {
     lost: none,
     count: none,
     thread: {
-      thread: '', composer: '', send: '', stop: '', older: '', reply: '', openOnNeeds: '', openLanding: '', notSent: '', noOrchestrator: '',
+      thread: '', composer: '', send: '', stop: '', older: '', quiet: { one: '', many: '', mixed: '' }, reply: '', openOnNeeds: '', openLanding: '', notSent: '', noOrchestrator: '',
       attach: '', attachFrom: { photos: '', files: '' }, attached: '', remove: '', drop: '', refused: {}, retry: '',
       files: { download: '', tooLarge: '', failed: '', retry: '', load: '', loading: '', open: '', actual: '', fit: '', close: '' },
       firstRun: { intro: '', prompt: '', asks: [] },

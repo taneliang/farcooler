@@ -40,10 +40,10 @@ import { agentOf, agentOfTicket, agentsRead, glyphOf, launchOf } from '@farcoole
 import { rowOf } from '@farcooler/glacier-core/select/board'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { useCompose, type Compose } from '@farcooler/glacier-core/select/compose'
-import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { BRIEF_BESIDE_MIN } from '@farcooler/glacier-core/select/layout'
 import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
-import { refusedOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
+import { refusedOf, rowsOf, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Launch, Refusal, State } from '@farcooler/glacier-core/store/store'
 import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt } from './group'
@@ -116,6 +116,8 @@ export interface TicketKit {
   List: ComponentType<ActivityListProps>
   /// What a row says and the files it draws: a reply is Markdown, anything else as written.
   Body: ComponentType<{ row: Entity<'row'>; terminal: string | null; words?: ThreadWords; active: boolean }>
+  /// Turns nobody typed, in a row: one quiet line that opens to what each says (ov-2229).
+  Quiet: ComponentType<{ rows: readonly Entity<'row'>[]; open: boolean; onToggle(): void; terminal: string | null; words?: ThreadWords; active: boolean }>
   Question: ComponentType<{ id: string; active: boolean; asks: Asks }>
   /// The message box and its Send. Its state is glacier-core's (select/compose.ts); the box is the platform's.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -568,7 +570,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
 }): ReactNode {
   const { ticket, topic, terminal, view, words, kit, s, onAsks, onTab, onTerminal, places } = props
   const { actions, store, sync } = useGlacier()
-  const { lines, older } = view
+  const { lines, quiet, older } = view
   const list = `ticket:${ticket}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   // Calls opened or closed by hand: the rest show what they answered only when they failed.
@@ -576,7 +578,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   const isOpen = useCallback((row: Entity<'row'>) => !!answerOf(row) && (opened[row.id] ?? row.state === 'fail'), [opened])
   const toggle = useCallback((id: string) => {
     const row = rowOf(id)(store.read())
-    if (row && answerOf(row)) setOpened(was => ({ ...was, [id]: !(was[id] ?? row.state === 'fail') }))
+    if (row && (row.quiet || answerOf(row))) setOpened(was => ({ ...was, [id]: !(was[id] ?? row.state === 'fail') }))
   }, [store])
   useEffect(() => {
     onAsks?.(true)
@@ -609,8 +611,9 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
     const [before, after] = WEB ? [] : [lines[i - 1], lines[i + 1]]
     if (line.startsWith('note:')) return <Note id={line.slice('note:'.length)} before={before} after={after} active={active} age={props.age} kit={kit} s={s} />
     if (line.startsWith('need:')) return <kit.Question id={line.slice('need:'.length)} active={active} asks={asks} />
+    if (quiet[line]) return <Quiet id={line} run={quiet[line]} active={active} open={!!opened[line]} toggle={toggle} terminal={terminal} thread={props.thread} kit={kit} s={s} />
     return <Row id={line} before={before} after={after} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
-  }, [lines, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s])
+  }, [lines, quiet, opened, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s])
   const live = useSelector(state => state.topics[`ticket:${ticket}${topic.runner ? `@${topic.runner}` : ''}`]?.status === 'live')
 
   return <>
@@ -637,6 +640,15 @@ const useNativePart = (before: string | undefined, after: string | undefined, s:
 }
 /// A row's part of its group's card, in the app.
 const usePart: typeof useNativePart = WEB ? () => null : useNativePart
+
+const Quiet = memo(function Quiet(props: {
+  id: string; run: readonly string[]; active: boolean; open: boolean; toggle(id: string): void; terminal: string | null; thread?: ThreadWords; kit: TicketKit; s: Styles
+}): ReactNode {
+  const { id, run, active, kit } = props
+  const rows = useSelector(useMemo(() => rowsOf(run), [run]), sameItems)
+  return box(props.s.said, { className: 'g-act-line g-call', 'data-kind': 'notice', 'data-active': active },
+    <kit.Quiet key="quiet" rows={rows} open={props.open} onToggle={() => props.toggle(id)} terminal={props.terminal} words={props.thread} active={active} />)
+})
 
 const Row = memo(function Row(props: {
   id: string; before?: string; after?: string; active: boolean; age(ms: number): string; isOpen(row: Entity<'row'>): boolean; toggle(id: string): void; words: TicketWords

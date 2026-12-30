@@ -18,8 +18,8 @@ import { sameDestination } from '../components/prose/markdown'
 import { Prose } from '../components/prose/Prose'
 import { agentOf, glyphOf } from '@farcooler/glacier-core/select/agents'
 import { rowOf } from '@farcooler/glacier-core/select/board'
-import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf, sent, type ThreadView } from '@farcooler/glacier-core/select/thread'
-import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { quietLine, rowsOf, sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf, sent, type ThreadView } from '@farcooler/glacier-core/select/thread'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import type { Refusal, State } from '@farcooler/glacier-core/store/store'
 import type { Entity, NeedAnswer, Press, RowDetail } from '@farcooler/glacier-core/protocol/messages'
 import { Picture, RowFiles, useBlobUrl, type Viewing } from './Files'
@@ -91,7 +91,7 @@ export function Thread(props: ThreadProps): ReactNode {
   const view = useSelector(select, sameThread)
   const list = `thread:${terminal ?? ''}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
-  const { lines } = view
+  const { lines, quiet } = view
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const [viewing, setViewing] = useState<Viewing | null>(null)
   const onToggle = useCallback((id: string) => {
@@ -115,7 +115,7 @@ export function Thread(props: ThreadProps): ReactNode {
     notTaken: props.notTaken ?? (() => ''),
     age: props.age ?? (() => ''),
   }), [terminal, onToggle, props.words, props.openOnNeeds, props.openWhere, props.workspace, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.notTaken, props.age])
-  const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} active={isActive} shared={shared} />, [lines, shared])
+  const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} run={quiet[lines[i]]} active={isActive} shared={shared} />, [lines, quiet, shared])
   const onNearStart = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
   // Enter on a line opens what it names: an agent's ticket, a landing, a question open on Needs you, a call's own
   // detail. A question's buttons, a file's and a reply's links are the active line's tab stops instead (the thread is one stop; J / K move between lines).
@@ -132,8 +132,8 @@ export function Thread(props: ThreadProps): ReactNode {
     } else if (line.startsWith('need:')) {
       const need = needOf(id)(state)
       if (need && shared.openOnNeeds(need)) shared.onOpenNeeds(need)
-    } else if (rowOf(line)(state)?.detail) shared.onToggle(line)
-  }, [lines, store, shared])
+    } else if (quiet[line] || rowOf(line)(state)?.detail) shared.onToggle(line)
+  }, [lines, quiet, store, shared])
   return <>
     <VirtualList
       label={props.label}
@@ -160,8 +160,9 @@ export function View({ blob, ...rest }: Viewing & { words: ThreadWords['files'];
   return url && <Viewer src={url} {...rest} />
 }
 
-const Line = memo(function Line(props: { line: string; active: boolean; shared: ThreadLines }): ReactNode {
-  const { line, active, shared } = props
+const Line = memo(function Line(props: { line: string; run?: readonly string[]; active: boolean; shared: ThreadLines }): ReactNode {
+  const { line, run, active, shared } = props
+  if (run) return <QuietLine id={line} run={run} active={active} shared={shared} />
   const colon = line.indexOf(':')
   const prefix = colon > 0 ? line.slice(0, colon) : ''
   const id = line.slice(colon + 1)
@@ -231,6 +232,32 @@ function Call(props: { id: string; text: string; state?: string; detail: RowDeta
       </div>}
     </div>
   )
+}
+
+/// Turns nobody typed, one or several in a row (ov-2229): one quiet line that opens to what each says.
+function QuietLine(props: { id: string; run: readonly string[]; active: boolean; shared: ThreadLines }): ReactNode {
+  const { id, run, active, shared } = props
+  const rows = useSelector(useMemo(() => rowsOf(run), [run]), sameItems)
+  const open = useSelector(useCallback(state => state.ui.opened[id] === true, [id]))
+  return (
+    <div className="g-thread-row g-call" data-kind="notice" data-active={active}>
+      <button type="button" className="g-call-line" tabIndex={-1} aria-expanded={open} onClick={() => shared.onToggle(id)}>
+        <span className="g-row-text">{quietLine(rows, shared.words?.quiet)}</span>
+        <Icon of="chevron-down" />
+      </button>
+      {open && <QuietRows rows={rows} {...shared} active={active} />}
+    </div>
+  )
+}
+
+/// What a quiet line opens to: each turn's words, under its own name and time when there are several.
+export function QuietRows({ rows, ...shown }: { rows: readonly Entity<'row'>[]; terminal: string | null; words?: ThreadWords; active: boolean; onView(viewing: Viewing): void }): ReactNode {
+  return <div className="g-quiet">{rows.map(row => (
+    <div key={row.id}>
+      {rows.length > 1 && <span className="g-detail-name">{quietLine([row], shown.words?.quiet)}</span>}
+      <RowBody row={row} terminal={shown.terminal} words={shown.words} active={shown.active} onView={shown.onView} />
+    </div>
+  ))}</div>
 }
 
 /// One live line per started agent (ov-1751): its glyph fills and its words

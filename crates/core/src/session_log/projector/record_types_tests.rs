@@ -19,7 +19,7 @@ const KNOWN_TYPES: &[&str] = &[
     "user", "assistant", "system", "queue-operation", "attachment", "frame-link", "artifact-autoreact-ledger",
     "artifact-comment-monitor", "mode", "permission-mode", "atis-latch", "last-prompt", "cost-state",
     "file-history-snapshot", "file-history-delta", "ai-title", "agent-name", "custom-title", "bridge-session", "pr-link",
-    "summary", "tag", "api-request", "api-request-blob", "api-request-shape",
+    "summary", "tag", "session-owner", "tools-used", "data-flow-records", "data-flow-incomplete", "derived-from", "api-request", "api-request-blob", "api-request-shape",
 ];
 
 fn unknown_gaps(p: &super::Projection) -> Vec<String> {
@@ -58,6 +58,23 @@ fn the_prompt_cache_records_draw_nothing() {
     assert_eq!(rows(&fold(&mixed.join("\n"))), rows(&fold(RECORDED)));
     let sibling = fold(r#"{"type":"api-request-digest","sessionId":"a9000000-0000-4000-8000-000000000001"}"#);
     assert_eq!(sibling.stats().gaps, 0, "a sibling claude adds later");
+}
+
+/// Bookkeeping of a kind claude adds later (ov-2229): no `uuid` and no `message`, so nothing a person could miss.
+/// It is logged, and it draws nothing. An entry of the conversation, or one with no type at all, still says so.
+#[test]
+fn a_new_kind_of_bookkeeping_is_logged_and_draws_nothing() {
+    let sink = Sink::default();
+    let p = with_capture(&sink, || fold(r#"{"type":"seat-ledger","v":1,"sessionId":"s"}"#));
+    assert!(p.rows().is_empty() && p.stats().gaps == 0, "{:?}", p.rows());
+    assert!(String::from_utf8(sink.0.lock().unwrap().clone()).unwrap().contains("seat-ledger"));
+    for (line, kind) in [
+        (r#"{"type":"seat-ledger","uuid":"u1"}"#, "seat-ledger"),
+        (r#"{"type":"reply","message":{"role":"assistant","content":"Hello."}}"#, "reply"),
+        (r#"{"uuid":"u2","message":{"content":"Hello."}}"#, ""),
+    ] {
+        assert_eq!(unknown_gaps(&fold(line)), [kind], "{line}");
+    }
 }
 
 /// A scheduled task's firing beside its prompt-cache records: one
@@ -148,7 +165,7 @@ fn assert_unknown_capture(p: &super::Projection, sink: &Sink) {
 fn a_session_logs_at_most_32_unknown_types() {
     let sink = Sink::default();
     let lines: Vec<String> = (0..40)
-        .map(|n| format!(r#"{{"type":"invented-{n}"}}"#))
+        .map(|n| format!(r#"{{"type":"invented-{n}","uuid":"u{n}"}}"#))
         .collect();
     let p = with_capture(&sink, || fold(&lines.join("\n")));
     assert_eq!(unknown_gaps(&p).len(), 40);

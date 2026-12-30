@@ -110,7 +110,7 @@ const grow = (): void => {
   runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: wrote.map(row => ({ ...row, v: 2, text: `${row.text}\n\nAnd one more paragraph.\n\nAnd another.` })) } } as Changes)
 }
 
-const thread = { openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
+const thread = { quiet: { one: '{what}, {time}', many: '{n} {what}, {time}', mixed: 'updates' }, openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
 
 const ticketWords = {
   tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', loading: 'Loading', empty: '', message: '', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '', refused: {},

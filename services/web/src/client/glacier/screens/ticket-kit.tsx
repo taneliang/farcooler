@@ -17,7 +17,8 @@ import { Button, Dialog, Field, IconButton, Icon, Menu, Select, Skeleton, Status
 import { VirtualList } from '../components/list/VirtualList'
 import { Composer } from './Composer'
 import type { Viewing } from './Files'
-import { Question, RowBody, View, type Lines } from './Thread'
+import { quietLine } from '@farcooler/glacier-core/select/thread'
+import { Question, QuietRows, RowBody, View, type Lines } from './Thread'
 
 export type TicketProps = Omit<ScreenProps, 'kit'>
 
@@ -49,6 +50,18 @@ function Body(props: ComponentProps<TicketKit['Body']>): ReactNode {
   return <RowBody {...props} onView={onView} />
 }
 
+function Quiet({ rows, open, onToggle, terminal, words, active }: ComponentProps<TicketKit['Quiet']>): ReactNode {
+  const view = useContext(Viewer)
+  const onView = useCallback((viewing: Viewing) => { if (words) view({ ...viewing, words: words.files }) }, [view, words])
+  return <>
+    <button type="button" className="g-call-line" tabIndex={-1} aria-expanded={open} onClick={onToggle}>
+      <span className="g-row-text">{quietLine(rows, words?.quiet)}</span>
+      <Icon of="chevron-down" />
+    </button>
+    {open && <QuietRows rows={rows} terminal={terminal} words={words} active={active} onView={onView} />}
+  </>
+}
+
 function Asked({ id, active, asks }: ComponentProps<TicketKit['Question']>): ReactNode {
   const shared: Lines = useMemo(() => ({ ...asks, pagePrimary: false, onOpenNeeds: none, onOpenLanding: none, onOpenAgent: none }), [asks])
   return <Question id={id} active={active} shared={shared} />
@@ -66,7 +79,7 @@ function Asking({ field, body, failed, destructive: _, ...props }: TicketDialogP
 }
 
 const KIT: TicketKit = Object.freeze({
-  List, Body,
+  List, Body, Quiet,
   Question: Asked,
   Composer: (props: ComponentProps<TicketKit['Composer']>) => <Composer {...props} className="g-ticket-composer" />,
   Tabs: ({ items, ...props }: ComponentProps<TicketKit['Tabs']>) => <Tabs {...props} items={[...items]} />,

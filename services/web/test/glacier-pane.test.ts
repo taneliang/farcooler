@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { Pasted } from '@farcooler/glacier-core/select/pasted'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
-import { orchestratorTerminal, primaryQuestion, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
+import { orchestratorTerminal, primaryQuestion, quietLine, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import { applyChanges, initialState, type State } from '@farcooler/glacier-core/store/store'
 import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 
@@ -101,6 +101,47 @@ describe('threadView', () => {
   it('is empty with nothing at all: first run', () => {
     expect(threadView(null)(initialState()).empty).toBe(true)
     expect(orchestratorTerminal(initialState(), 'w')).toBeNull()
+  })
+})
+
+describe('turns nobody typed (ov-2229)', () => {
+  const check = { one: 'Check-in', many: 'check-ins' }
+  const task = { one: 'Background task', many: 'background tasks' }
+  const quiet = (id: string, ord: number, at: number, of = check): Entity<'row'> => row(id, ord, 'notice', at, { turn: true, quiet: of })
+  const words = { one: '{what}, {time}', many: '{n} {what}, {time}', mixed: 'updates' }
+  const seen = (...put: Entity<'row'>[]): State => withChanges(initialState(), { row: { put } })
+
+  it('are one line however many are in a row, and only what is between them parts them', () => {
+    const state = withChanges(seen(row('p', 0, 'prose', 1), quiet('a', 1, 2), quiet('b', 2, 3, task), row('q', 3, 'turn', 4), quiet('c', 4, 5), quiet('d', 5, 8)),
+      { landing: { put: [{ id: 'l', v: 1, text: 'landed', at: 6, time: '00:00', workspace: 'w' }] } })
+    const view = threadView('seat')(state)
+    expect(view.lines).toEqual(['p', 'a', 'q', 'c', 'landing:l', 'd'])
+    expect(view.quiet).toEqual({ a: ['a', 'b'], c: ['c'], d: ['d'] })
+  })
+
+  it('keep a run\'s identity until it grows, and the turn they start still works', () => {
+    const select = threadView('seat')
+    const state = seen(quiet('a', 0, 1), row('p', 1, 'prose', 2), quiet('b', 2, 3))
+    const one = select(state)
+    const two = select(withChanges(state, { row: { put: [{ ...quiet('c', 3, 4), working: true }] } }))
+    expect(two.quiet.a).toBe(one.quiet.a)
+    expect(two.quiet.b).toEqual(['b', 'c'])
+    expect(two.lines).toEqual(one.lines)
+    expect(sameThread(one, two)).toBe(false)
+    expect([two.working, two.turn]).toEqual([true, 'c'])
+    const three = select(withChanges(state, { row: { put: [row('p', 1, 'prose', 2, { v: 2, text: 'more' })] } }))
+    expect(three.quiet).toEqual(one.quiet)
+  })
+
+  it('say what they are and when, by the newest', () => {
+    const at = (h: number, m: number): number => new Date(2026, 11, 29, h, m).getTime()
+    const time = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    const [a, b] = [quiet('a', 0, at(13, 15)), quiet('b', 1, at(13, 45))]
+    expect(time(at(13, 45))).toMatch(/45/)
+    expect(quietLine([b], words)).toBe(`Check-in, ${time(at(13, 45))}`)
+    expect(quietLine([a, b], words)).toBe(`2 check-ins, ${time(at(13, 45))}`)
+    expect(quietLine([a, quiet('t', 2, at(13, 50), task)], words)).toBe(`2 updates, ${time(at(13, 50))}`)
+    expect(quietLine([{ ...a, at: undefined }], words)).toBe('Check-in')
   })
 })
 

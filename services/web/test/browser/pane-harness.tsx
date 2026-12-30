@@ -346,6 +346,12 @@ window.__pane = {
       { id: 'wake-tool', v: 2, thread: SEAT, ord: 901, kind: 'tool', text: 'Reading what ov-1744 changed', at: now, state: 'done' },
     ] } })
   },
+  /// Turns nobody typed, one after another, as the runner names them (ov-2229).
+  quiet(...texts: string[]) {
+    runner.push({ kind: 'thread', terminal: SEAT }, { row: { put: texts.map(text => (
+      { id: `new${ord}`, v: 1, thread: SEAT, ord: ord++, kind: 'notice' as const, turn: true, quiet: { one: 'Check-in', many: 'check-ins' }, text, at: now }
+    )) } })
+  },
   /// The started agent moves on: its glyph fills and its words change, in place.
   step(progress: number, line: string) {
     steps++
