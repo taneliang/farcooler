@@ -264,6 +264,17 @@ test('a kept reply stays while an ask on its ticket hides its question', () => {
   assert.equal(replyOf(third), undefined)
 })
 
+test('the old list the app opens with says nothing about a kept reply', () => {
+  const { disk } = replying(async () => null)
+  const again = start(new Drafts(disk.kept))
+  // The kept lists (ov-2207) are restored before the drafts are, and can be older than the reply.
+  again.store.apply({ need: { put: [need(2)] } })
+  again.store.topic('needs', { status: 'resyncing', cursor: null, more: null })
+  assert.equal(replyOf(again), 'yes, ship it')
+  asks(again, need(5))
+  assert.equal(replyOf(again), 'yes, ship it')
+})
+
 test('the next question on a ticket starts with no reply', () => {
   const { app, disk } = replying(async () => null)
   asks(app, need(9))

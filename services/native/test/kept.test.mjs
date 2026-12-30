@@ -293,7 +293,7 @@ test('on a list that is behind, the answers that send are off and say why, and k
   // One component's hooks, kept between draws.
   const refs = []
   let at = 0
-  const state = { server: { need: { byId: new Map([['a', item]]) } }, topics: { needs: { status: 'live' } }, ui: { replies: {}, refused: [] } }
+  const state = { server: { need: { byId: new Map([['a', item]]) } }, topics: { needs: { status: 'live' } }, ui: { replies: {}, replyMarks: {}, refused: [] } }
   const react = {
     memo: of => of, useCallback: of => of, useEffect() {}, useLayoutEffect() {}, useState: value => [value, () => {}],
     useRef: current => refs[at++] ??= { current }, useSyncExternalStore: (_, get) => get(),

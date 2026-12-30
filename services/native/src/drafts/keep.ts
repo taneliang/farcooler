@@ -12,7 +12,8 @@
 ///   question there has it too. A reply is kept with its question's `since`, and
 ///   goes once another question has the id. An id missing from Needs you says
 ///   nothing: the runner lists one item a ticket, so an ask or a block hides its
-///   question until it is answered.
+///   question until it is answered. Nor does a list that isn't live, as the
+///   one the app opens with (kept/lists.ts), which can be older than the reply.
 /// - **A write reads first**, and changes only what changed here: a phone that
 ///   couldn't be read, being locked, keeps what it has.
 ///
@@ -148,14 +149,15 @@ export class Drafts {
 
     /// Drop each reply whose ticket asks another question now.
     const place = (): void => {
-      const { ui, server } = store.read()
+      const { ui, server, topics } = store.read()
+      const live = topics.needs?.status === 'live'
       for (const id of about.keys()) if (ui.replies[id] === undefined) about.delete(id)
       const gone: string[] = []
       for (const id of Object.keys(ui.replies)) {
         const need = server.need.byId.get(id)
         const since = about.get(id)
         if (since === undefined) about.set(id, need?.since)
-        else if (need && since !== need.since) gone.push(id)
+        else if (live && need && since !== need.since) gone.push(id)
       }
       if (!gone.length) return
       for (const id of gone) about.delete(id)
