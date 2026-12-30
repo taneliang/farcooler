@@ -21,8 +21,10 @@ export interface Pad { contentContainerStyle: { paddingVertical: number }; befor
 export function Faded({ children }: { children(pad: Pad): ReactNode }): ReactNode {
   const [fade, setFade] = useState(FADE)
   const pad = useMemo(() => ({ contentContainerStyle: { paddingVertical: fade }, before: fade }), [fade])
+  // Out of sight, as the chat is behind the work, it has no height: that says nothing of it, and a new one would move the line being read.
+  const fit = (height: number): void => { if (height) setFade(Math.min(FADE, Math.floor(height / PART))) }
   return (
-    <View style={styles.fill} onLayout={({ nativeEvent: { layout: { height } } }) => setFade(Math.min(FADE, Math.floor(height / PART)))}>
+    <View style={styles.fill} onLayout={({ nativeEvent: { layout } }) => fit(layout.height)}>
       {children(pad)}<Edge at="top" tall={fade} /><Edge at="bottom" tall={fade} />
     </View>
   )

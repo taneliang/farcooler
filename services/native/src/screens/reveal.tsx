@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, typ
 import { useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import { space } from '../shared/theme'
+import { FADE } from './faded'
 import { PageRoom } from './follows'
 import { useKeyboard } from './keyboard'
 
@@ -38,7 +39,7 @@ export function Revealed({ children }: { children: ReactNode }): ReactNode {
   const look = useCallback(() => {
     const to = (foot: number): void => field.current?.measureInWindow((_x, y, _width, tall) => { const behind = Math.ceil(y + tall - foot); if (behind > 0) by(behind) })
     if (!keyboard) return
-    if (page?.current) page.current.measureInWindow((_x, y, _width, tall) => to(Math.min(over, y + tall - space['2'])))
+    if (page?.current) page.current.measureInWindow((_x, y, _width, tall) => to(Math.min(over, y + tall - FADE)))
     else to(over)
   }, [keyboard, over, by, page])
   useEffect(() => {
