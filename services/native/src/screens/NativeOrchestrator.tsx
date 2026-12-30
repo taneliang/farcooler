@@ -166,7 +166,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
   return (
-    <KeyboardAvoidingView style={styles.pane} enabled={!keyboard.closed} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
+    <KeyboardAvoidingView ref={keyboard.avoiding} style={styles.pane} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
       {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
       <ConnectionLine topic={reads} />
       {says.firstRun ? (

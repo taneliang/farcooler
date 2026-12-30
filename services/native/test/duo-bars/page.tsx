@@ -8,8 +8,7 @@ import { DefaultTheme } from '@react-navigation/native'
 import { useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { Dimensions, Keyboard, Text, TextInput, View } from 'react-native'
-import KeyboardAvoidingView from 'react-native-web/dist/exports/KeyboardAvoidingView'
+import { Dimensions, Keyboard, KeyboardAvoidingView, Text, TextInput, View } from 'react-native'
 import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 
 import type { Changes } from '@farcooler/glacier-core/protocol/messages'
@@ -26,6 +25,7 @@ import { Shell } from '../../src/wiring/shell'
 import { Stack, type Screens, type Wired } from '../../src/wiring/stack'
 import type { TabPages } from '../../src/wiring/tabs'
 import { unsettle } from '../tab-frame/system-tabs'
+import { animated } from './from-react-native'
 
 unsettle()
 
@@ -46,25 +46,19 @@ const sizeTo = ({ width, height }: { width: number; height: number }): void => {
   resized.forEach(hear => hear({ window: shownAt }))
 }
 
-/// The keyboard: how much room it takes of the pane, who hears of it, and whether something is typed into.
+/// The keyboard: who hears of it, and whether something is typed into. The view that keeps clear of it is React Native's
+/// own (metro.config.js), but for how much room that takes: the keyboard's height, whatever the page's geometry.
 let focused = false
-const heard: Record<string, Set<(height: number) => void>> = { keyboardWillShow: new Set(), keyboardWillHide: new Set() }
-;(Keyboard as unknown as { addListener: unknown }).addListener = (name: string, hear: (height: number) => void) => {
+const heard: Record<string, Set<(event: object) => void>> = { keyboardWillShow: new Set(), keyboardWillHide: new Set() }
+;(Keyboard as unknown as { addListener: unknown }).addListener = (name: string, hear: (event: object) => void) => {
   heard[name]?.add(hear)
   return { remove: () => heard[name]?.delete(hear) }
 }
+const comes = (height: number): void => heard.keyboardWillShow.forEach(hear => hear({ duration: 250, easing: 'keyboard', endCoordinates: { height } }))
 ;(TextInput as unknown as { State: object }).State = { ...(TextInput as unknown as { State?: object }).State, currentlyFocusedInput: () => focused ? {} : null }
-/// React Native's iOS box: it keeps the height iOS last said until iOS says the keyboard is leaving.
 Object.assign(KeyboardAvoidingView.prototype, {
-  componentDidMount(this: any) {
-    const to = (height: number): void => { this.kept = height; this.forceUpdate() }
-    heard.keyboardWillShow.add(to)
-    heard.keyboardWillHide.add(() => to(0))
-  },
-  componentWillUnmount() {},
-  render(this: any) {
-    const { enabled = true, behavior, keyboardVerticalOffset, style, ...rest } = this.props
-    return <View {...rest} style={[style, { paddingBottom: (enabled && this.kept) || 0 }]} />
+  async _relativeKeyboardHeight(this: { _frame: object | null }, keyboard: { height: number }) {
+    return this._frame ? keyboard.height : 0
   },
 })
 
@@ -136,6 +130,7 @@ async function run({ first, steps }: { first: Size; steps: Step[] }): Promise<ob
   const look = (): object => ({
     bar: box(one('[data-testid="system-bar"]')),
     typed: box(one('[data-testid="pane-box"]')),
+    animated: animated.count,
     column: box(one('[data-testid="column-open"]')),
     title: box([...host.querySelectorAll('[role="heading"]')].find(el => shown(el) && el.textContent === 'Orchestrator')),
     badges: [...host.querySelectorAll('[role="tab"][data-testid^="bar-"]')].map(el => `${el.getAttribute('data-testid')!.slice(4)}:${el.getAttribute('aria-label')!.split(', ')[1] ?? ''}`).filter(each => !each.endsWith(':')),
@@ -152,7 +147,7 @@ async function run({ first, steps }: { first: Size; steps: Step[] }): Promise<ob
       tap(step.tap)
     } else if ('keyboard' in step) {
       focused = true
-      flushSync(() => { typedInto().focus({ preventScroll: true }); heard.keyboardWillShow.forEach(hear => hear(step.keyboard)) })
+      flushSync(() => { typedInto().focus({ preventScroll: true }); comes(step.keyboard) })
     } else if ('blur' in step) blur()
     else if ('bounce' in step) {
       const back = size
