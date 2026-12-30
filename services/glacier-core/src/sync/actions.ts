@@ -14,6 +14,12 @@ import type { Attachable, Attachment, LandingAt, PlanWrite, Transport, Write } f
 import { NO_DRAFT, type Draft, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
 import { admit, readFiles } from './attach'
 
+/// Whether a write that failed this way may have reached the agent all the
+/// same (ov-2209). A refusal carries the runner's code or word and says nothing
+/// was done, except `unconfirmed`, which is typed and entered but not seen
+/// taken, and `operation-failed`, which the Enter itself can answer.
+const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !what) || what === 'unconfirmed' || code === 'operation-failed'
+
 export class Actions {
   constructor(private readonly store: Store, private readonly transport: Transport) {}
 
@@ -32,9 +38,8 @@ export class Actions {
     if (writing) this.mark(need, 'sending')
     const taken = await this.send({ action: 'answer', need, runner: held?.runner ?? '', press }, { need: { drop: [need] } }, need)
     if (taken && this.store.read().ui.replies[need] !== undefined) this.reply(need, null)
-    // The runner's own refusal carries its code. Anything else may have arrived.
     else if (!taken && writing && this.store.read().ui.replyMarks[need] === 'sending') {
-      const refused = this.store.read().ui.refused.some(each => each.need === need && each.code)
+      const refused = this.store.read().ui.refused.some(each => each.need === need && !mayHaveArrived(each.code, each.what))
       this.mark(need, refused && was !== 'unsure' ? null : 'unsure')
     }
     return taken
@@ -56,7 +61,7 @@ export class Actions {
   /// Sending is writing: a terminal another device writes to is taken from it, and the message goes (ov-2034). That
   /// device keeps its draft and only watches, until it sends.
   ///
-  /// `unheard` is called when it failed with no refusal from the runner, so it may have arrived.
+  /// `unheard` is called when it failed in a way that may have arrived (`mayHaveArrived`).
   async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = [], unheard?: () => void): Promise<string | null> {
     const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}) }
     const refused = await this.plain(write, unheard)
@@ -278,7 +283,7 @@ export class Actions {
       return null
     } catch (error) {
       const { code, what } = error as { code?: string; what?: string }
-      if (!code && !what) unheard?.()
+      if (mayHaveArrived(code, what)) unheard?.()
       return (write.action === 'say' && what) || (error instanceof Error ? error.message : String(error))
     }
   }

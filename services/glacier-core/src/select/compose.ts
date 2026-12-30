@@ -41,7 +41,8 @@ export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver:
     const why = await deliver(text, pasted, files, () => { lost = true })
     // The page may have moved on by now: what follows is the store's, not this box's.
     const { text: now, files: waiting } = held()
-    if (why !== null) return actions.draft(draftKey, { sending: false, notSent: true, why, ...(now ? {} : { text }), ...(own && lost ? { unsure: true } : {}) })
+    // An empty box takes back what went, its own or not (a first-run ask), and the mark goes with the words.
+    if (why !== null) return actions.draft(draftKey, { sending: false, notSent: true, why, ...(now ? {} : { text }), ...((own || !now) && lost ? { unsure: true } : {}) })
     // Words typed and files attached while it was going wait for the next message.
     actions.draft(draftKey, { sending: false, files: waiting?.filter(file => !files.includes(file)), ...(now === text ? { text: '', pasted: [] } : {}), ...(own ? { unsure: false, dropped: undefined } : {}) })
   }

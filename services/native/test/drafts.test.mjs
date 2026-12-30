@@ -237,18 +237,32 @@ test('a reply on its way when the app ended comes back marked, on its own questi
   assert.deepEqual(sent, [])
 })
 
-for (const [what, needs] of [['another question has its place', [need(9)]], ['its question is gone', []]]) {
-  test(`a kept reply goes once ${what}`, () => {
-    const { disk, app } = replying(() => new Promise(() => {}))
-    void app.actions.answer('decision:t1', decide('yes, ship it'))
-    const again = start(new Drafts(disk.kept))
-    assert.equal(replyOf(again), 'yes, ship it', 'not before Needs you is read')
-    asks(again, ...needs)
-    assert.equal(replyOf(again), undefined)
-    assert.equal(markOf(again), undefined)
-    assert.deepEqual(start(new Drafts(disk.kept)).store.read().ui.replies, {})
-  })
-}
+test('a kept reply goes once another question has its place', () => {
+  const { disk, app } = replying(() => new Promise(() => {}))
+  void app.actions.answer('decision:t1', decide('yes, ship it'))
+  const again = start(new Drafts(disk.kept))
+  assert.equal(replyOf(again), 'yes, ship it', 'not before Needs you is read')
+  asks(again, need(9))
+  assert.equal(replyOf(again), undefined)
+  assert.equal(markOf(again), undefined)
+  assert.deepEqual(start(new Drafts(disk.kept)).store.read().ui.replies, {})
+})
+
+test('a kept reply stays while an ask on its ticket hides its question', () => {
+  const { disk } = replying(async () => null)
+  const again = start(new Drafts(disk.kept))
+  // The runner lists one item a ticket: the ask, not the decision under it.
+  asks(again, need(7, 'ask:a1'))
+  again.keeper.flush()
+  assert.equal(replyOf(again), 'yes, ship it')
+  const third = start(new Drafts(disk.kept))
+  asks(third, need(7, 'ask:a1'))
+  asks(third, need(5))
+  assert.equal(replyOf(third), 'yes, ship it')
+  // Still known as its own question's, not the next one's.
+  asks(third, need(9))
+  assert.equal(replyOf(third), undefined)
+})
 
 test('the next question on a ticket starts with no reply', () => {
   const { app, disk } = replying(async () => null)
@@ -267,6 +281,12 @@ test('a reply nothing said the outcome of stays marked; one the runner refused d
   asks(again, need(5))
   assert.equal(markOf(again), 'unsure')
 
+  for (const error of [{ message: 'refused', code: 'resource-conflict', what: 'unconfirmed' }, { message: 'refused', code: 'operation-failed' }]) {
+    const sent = replying(failing(error))
+    await sent.app.actions.answer('decision:t1', decide('yes, ship it'))
+    assert.equal(markOf(sent.app), 'unsure')
+  }
+
   const refused = replying(failing({ message: 'refused', code: 'resource-conflict' }))
   await refused.app.actions.answer('decision:t1', decide('yes, ship it'))
   assert.equal(markOf(refused.app), undefined)
@@ -274,7 +294,12 @@ test('a reply nothing said the outcome of stays marked; one the runner refused d
 })
 
 /// What `useCompose` writes to the store around a send, over the real store and actions.
-for (const [what, error, unsure] of [['the runner refused', { message: 'refused', what: 'not_running' }, false], ['nothing answered', { message: 'closed' }, true]]) {
+for (const [what, error, unsure] of [
+  ['the runner refused', { message: 'refused', what: 'not_running' }, false],
+  ['nothing answered', { message: 'closed' }, true],
+  ['the runner sent but never saw taken', { message: 'refused', code: 'resource-conflict', what: 'unconfirmed' }, true],
+  ['whose Enter failed', { message: 'refused', code: 'operation-failed' }, true],
+]) {
   test(`say tells apart a send ${what}`, async () => {
     const app = start(new Drafts(phone().kept), 'r1', { write: failing(error) })
     let lost = false
@@ -320,8 +345,10 @@ for (const [what, error] of [['refuses it', refusal], ['never answers', closed]]
   })
 }
 
-test('words whose send nothing answered come back marked; refused words do not', async () => {
-  for (const [error, unsure] of [[closed, true], [refusal, undefined]]) {
+const unconfirmed = { message: 'refused', code: 'resource-conflict', what: 'unconfirmed' }
+
+test('words that may have arrived come back marked; refused words do not', async () => {
+  for (const [error, unsure] of [[closed, true], [unconfirmed, true], [refusal, undefined]]) {
     const disk = phone()
     const app = start(new Drafts(disk.kept), 'r1', { write: failing(error) })
     type(app, 'w1', 'hello')
@@ -342,6 +369,18 @@ test('a first-run ask that goes leaves the mark and names of the words still in 
   await composer(app, 'w1').send('restored', [])
   assert.equal(app.box('w1').unsure, false)
   assert.equal(app.box('w1').dropped, undefined)
+})
+
+test('a first-run ask that may have arrived comes back marked in an empty box', async () => {
+  for (const [error, unsure] of [[closed, true], [unconfirmed, true], [refusal, undefined]]) {
+    const disk = phone()
+    const app = start(new Drafts(disk.kept), 'r1', { write: failing(error) })
+    // The box is empty, so these words are not its own.
+    await composer(app, 'w1').send('what is next?', [])
+    assert.equal(app.box('w1').text, 'what is next?')
+    assert.equal(app.box('w1').unsure, unsure)
+    assert.equal(start(new Drafts(disk.kept)).box('w1').unsure, unsure)
+  }
 })
 
 test('the oldest replies are what a full list loses', () => {

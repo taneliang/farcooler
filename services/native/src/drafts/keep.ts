@@ -10,8 +10,9 @@
 ///   so. That mark is written before the runner is asked.
 /// - **A reply is its question's.** An item's id is its ticket's, so the next
 ///   question there has it too. A reply is kept with its question's `since`, and
-///   goes once another question has the id, or, restored, once Needs you is read
-///   and has none.
+///   goes once another question has the id. An id missing from Needs you says
+///   nothing: the runner lists one item a ticket, so an ask or a block hides its
+///   question until it is answered.
 /// - **A write reads first**, and changes only what changed here: a phone that
 ///   couldn't be read, being locked, keeps what it has.
 ///
@@ -46,7 +47,7 @@ interface Runner { drafts: Record<string, Words>; replies: Record<string, Reply>
 
 interface All { account: string | null; runners: Record<string, Runner> }
 
-/// The most replies held for a runner: one to an item answered elsewhere has no box left to empty it.
+/// The most replies held for a runner: one to a question answered elsewhere stays until its ticket asks again, if it does.
 export const MOST_REPLIES = 30
 
 /// Typing is written this long after its first unwritten change.
@@ -118,9 +119,8 @@ export class Drafts {
     const born = this.generation
     const drafts = new Set<string>(), replies = new Set<string>()
     let restored = false
-    /// The question each reply was written to, by its `since`; and those restored that no read has placed yet.
+    /// The question each reply was written to, by its `since`.
     const about = new Map<string, number | undefined>()
-    const unplaced = new Set<string>()
     let cancel: (() => void) | null = null
     let held = store.read().ui
 
@@ -134,10 +134,7 @@ export class Drafts {
         // What is in a box already was typed since, and stays.
         const words = Object.fromEntries(Object.entries(was.drafts ?? {}).filter(([id]) => !now.drafts[id]).map(([id, each]) => [id, draftFrom(each)]))
         const back = Object.entries(was.replies ?? {}).filter(([id]) => now.replies[id] === undefined)
-        for (const [id, each] of back) {
-          about.set(id, each.since)
-          unplaced.add(id)
-        }
+        for (const [id, each] of back) about.set(id, each.since)
         store.ui({
           drafts: { ...words, ...now.drafts },
           replies: { ...Object.fromEntries(back.map(([id, each]) => [id, each.text])), ...now.replies },
@@ -149,25 +146,19 @@ export class Drafts {
       }
     }
 
-    /// Drop each reply whose question is another now, or is gone.
+    /// Drop each reply whose ticket asks another question now.
     const place = (): void => {
-      const { ui, server, topics } = store.read()
-      for (const id of about.keys()) if (ui.replies[id] === undefined) { about.delete(id); unplaced.delete(id) }
+      const { ui, server } = store.read()
+      for (const id of about.keys()) if (ui.replies[id] === undefined) about.delete(id)
       const gone: string[] = []
       for (const id of Object.keys(ui.replies)) {
         const need = server.need.byId.get(id)
-        if (!need) {
-          if (!about.has(id)) about.set(id, undefined)
-          if (unplaced.has(id) && topics.needs?.status === 'live') gone.push(id)
-          continue
-        }
-        unplaced.delete(id)
         const since = about.get(id)
-        if (since === undefined) about.set(id, need.since)
-        else if (since !== need.since) gone.push(id)
+        if (since === undefined) about.set(id, need?.since)
+        else if (need && since !== need.since) gone.push(id)
       }
       if (!gone.length) return
-      for (const id of gone) { about.delete(id); unplaced.delete(id) }
+      for (const id of gone) about.delete(id)
       const without = <T,>(all: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(all).filter(([id]) => !gone.includes(id)))
       store.ui({ replies: without(ui.replies), replyMarks: without(ui.replyMarks) })
     }
