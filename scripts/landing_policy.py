@@ -899,6 +899,20 @@ QUICK_COMMANDS = {
 }
 
 
+def map_check(repo, changes, base, step_type):
+    """The quick check that every file a crate reads is in rust-select.py's READERS (ov-2248): [its step] when a
+    file was added, moved or removed, or a crate or the map changed, else [].
+
+    It is one test of rust-select-test.py in a step of its own. In that self-test, a ticket's unlisted file
+    failed as the check's own fault and held the group; here it is the ticket's, and names the file."""
+    test = "scripts/rust-select-test.py"
+    if not (repo / test).is_file() or not any(
+            status != "M" or path.startswith(("crates/", "scripts/rust-select")) for status, path in changes):
+        return []
+    return [step_type("wire", "The files the crates read are listed",
+                      f"python3 {test} --check-map {shlex.quote(base)}\n")]
+
+
 # The lints and type checks a landing check runs in its later families, where the packages they need are
 # installed. A review runs them too (ov-2087): glacier-lint first ran in the landing check, after every review.
 REVIEW_CHECK = re.compile(r"npx tsc --noEmit(?: -p [\w.-]+)?|node scripts/[\w-]*lint[\w-]*\.mjs(?: --self-test)?|\./scripts/actionlint\.sh")

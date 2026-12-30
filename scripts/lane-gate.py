@@ -1299,6 +1299,8 @@ def gate(args):
         quick, plans = landing_policy.split_quick(
             plans, chosen, args.base, Step, typeshare_ready=ready or args.quick_only or args.dry_run,
             review=args.quick_only)
+        if "wire" in chosen:
+            quick["wire"] += landing_policy.map_check(repo, inputs, args.base, Step)  # ov-2248
 
         if not args.quick_only and "wire" in chosen and "scripts/daemon-layers-counts.txt" in files:
             quick["wire"].append(Step("wire", "Daemon counts against fold base",

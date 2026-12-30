@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Offline planner tests, including real Cargo metadata and planted consumers."""
+import contextlib
 import glob
 import importlib.util
+import io
 import json
 import os
 import re
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from copy import deepcopy
@@ -275,6 +278,119 @@ def unmapped_inputs(repo, roots):
     return missing
 
 
+def stale_entries(repo, roots):
+    """READERS entries that name a path or a crate the tree no longer has, such as after a move."""
+    names = {Path(r).name for r in roots}
+    stale = [f"{e} is listed in READERS and is gone" for e in shadow.READERS if not (repo / e).exists()]
+    return stale + [f"{e} is listed in READERS for a crate that doesn't exist" for e, readers in shadow.READERS.items()
+                    if not set((readers or "").split()) <= names]
+
+
+def crate_roots(repo):
+    metadata = json.loads(subprocess.run(
+        ["cargo", "metadata", "--offline", "--locked", "--format-version", "1", "--all-features", "--no-deps"],
+        cwd=repo, capture_output=True, text=True, check=True).stdout)
+    return [Path(p["manifest_path"]).parent.relative_to(repo).as_posix() + "/" for p in metadata["packages"]]
+
+
+def map_problems(repo):
+    """What is wrong with `repo`'s own READERS map: {what, without the source that reads it: the line to print}."""
+    own = importlib.util.spec_from_file_location("rust_select_of_tree", repo / "scripts/rust-select.py")
+    selector = importlib.util.module_from_spec(own)
+    own.loader.exec_module(selector)
+    roots = crate_roots(repo)
+    with patch.dict(shadow.READERS, selector.READERS, clear=True):
+        found = unmapped_inputs(repo, roots) + stale_entries(repo, roots)
+    return {re.sub(r" is read by \S+", "", line): line for line in found}
+
+
+def check_map(repo, base):
+    """The quick check (ov-2248): fail, naming each file, on what the change broke in the map. What `base` has
+    too passes here: it is not the change's, and the full test's failure then holds the landing group."""
+    found = map_problems(repo)
+    if not found:
+        return 0
+    with tempfile.TemporaryDirectory() as tmp:
+        before = Path(tmp).resolve()
+        archive = subprocess.run(["git", "-C", str(repo), "archive", base], capture_output=True, check=True).stdout
+        subprocess.run(["tar", "-x", "-C", str(before)], input=archive, check=True)
+        old = map_problems(before)
+    new = [line for what, line in found.items() if what not in old]
+    for line in sorted(set(found.values()) - set(new)):
+        print(f"already so on the base, not this change's: {line}")
+    if not new:
+        return 0
+    # The gate shows a failed step's last 15 lines, and sends back the ticket whose files they name.
+    for line in new[:12]:
+        print(line)
+    more = f" ({len(new) - 12} more not shown)" if len(new) > 12 else ""
+    print(f"add these to, or fix them in, READERS in scripts/rust-select.py{more}")
+    return 1
+
+
+class CheckMapTests(unittest.TestCase):
+    """ov-2248: the change's own unlisted file fails the quick check by name; the base's doesn't."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name).resolve()
+        self.write("Cargo.toml", '[workspace]\nresolver="2"\nmembers=["crates/leaf"]\n')
+        self.write("crates/leaf/Cargo.toml", '[package]\nname="leaf"\nversion="0.1.0"\nedition="2021"\n')
+        self.write("crates/leaf/src/lib.rs", "")
+        self.write("scripts/rust-select.py", "READERS = {}\n")
+        subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=self.repo, capture_output=True, check=True)
+        self.git("init", "-q")
+
+    def write(self, path, text):
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(text)
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                              cwd=self.repo, capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "c", "--allow-empty")
+        return self.git("rev-parse", "HEAD")
+
+    def read(self, *names):
+        for name in names:
+            self.write(f"data/{name}", "")
+        self.write("crates/leaf/src/lib.rs", "".join(
+            f'const {n[0].upper()}: &str = include_str!("../../../data/{n}");\n' for n in names))
+
+    def check(self, base):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = check_map(self.repo, base)
+        return code, out.getvalue()
+
+    def test_the_changes_own_file_fails_by_name(self):
+        base = self.commit()
+        self.read("new.json")
+        self.commit()
+        code, said = self.check(base)
+        self.assertEqual(code, 1)
+        self.assertIn("data/new.json is read by crates/leaf/src/lib.rs", said)
+        self.write("scripts/rust-select.py", 'READERS = {"data/new.json": "leaf"}\n')
+        self.assertEqual(self.check(base), (0, ""))
+        # Moved, the entry it left behind is named.
+        (self.repo / "data/new.json").rename(self.repo / "data/moved.json")
+        self.assertIn("data/new.json is listed in READERS and is gone", self.check(base)[1])
+
+    def test_what_the_base_has_too_is_not_the_changes(self):
+        self.read("old.json")
+        base = self.commit()
+        code, said = self.check(base)
+        self.assertEqual(code, 0)
+        self.assertIn("already so on the base", said)
+        self.read("old.json", "new.json")
+        code, said = self.check(base)
+        self.assertEqual(code, 1)
+        self.assertEqual([line.split()[0] for line in said.splitlines() if line.startswith("data/")], ["data/new.json"])
+
+
 class ReaderMapTests(unittest.TestCase):
     """ov-1722: non-Rust files select the crates that read them, and nothing unlisted is skipped."""
     @classmethod
@@ -293,11 +409,7 @@ class ReaderMapTests(unittest.TestCase):
                          "add these to READERS in scripts/rust-select.py")
 
     def test_map_is_current(self):
-        names = {Path(r).name for r in self.roots}
-        for entry, readers in shadow.READERS.items():
-            with self.subTest(entry=entry):
-                self.assertTrue((shadow.ROOT / entry).exists(), "listed path is gone")
-                self.assertLessEqual(set((readers or "").split()), names)
+        self.assertEqual(stale_entries(shadow.ROOT, self.roots), [])
         for path, crate, source in rust_inputs(shadow.ROOT, self.roots):
             if shadow.no_reader(path) and path not in REVIEWED_WALKS.get(source, ()):
                 self.assertTrue(shadow.listed(path, shadow.READERS), f"NO_READER names {path}, read by {source}")
@@ -414,4 +526,6 @@ class ReaderMapTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--check-map"]:
+        sys.exit(check_map(shadow.ROOT, sys.argv[2]))
     unittest.main()

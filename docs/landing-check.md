@@ -44,6 +44,10 @@ them again.
   they are left to the landing check.
 - **Left out:** Clippy and the Apple check, which compile, and the gate's own slow self-tests. The other scripts' self-tests run
   only when a script or workflow changed.
+- **Files the crates read (ov-2248).** When a file was added, moved or removed, or a crate or the map changed,
+  both checks run `rust-select-test.py --check-map`. It fails on a file a crate reads that `READERS` in
+  `scripts/rust-select.py` doesn't list, and names it, so at landing the ticket goes back. What the base has too
+  passes here; the full self-test then fails on it and holds the landing group.
 - **The base differs.** It compares with the commit the ticket started from, and the landing check with main as it is
   then. So a budget that only main's newer commits push over is still found at landing.
 

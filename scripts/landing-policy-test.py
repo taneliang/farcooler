@@ -2481,6 +2481,18 @@ class ReviewChecksTests(unittest.TestCase):
                       r"|(?:TMPDIR=\S+ |WEB_WASM_DIR=\S+ )?(?:node test/(?:browser|e2e)/|\./build\.sh)|envs=\$\(sed ")
     JOBS = ["wire", "doc-comments", "relay", "site", "web"]
 
+    def test_the_map_check_follows_added_and_moved_files(self):
+        def check(*changes):
+            return policy.map_check(ROOT, list(changes), "HEAD", lane.Step)
+        for changes in ([("A", "test/fixtures/new.json")], [("D", "test/fixtures/a.json"), ("A", "test/b.json")],
+                        [("A", "services/web/src/new.json")], [("M", "crates/client/src/step_up.rs")],
+                        [("M", "scripts/rust-select.py")]):
+            [step] = check(*changes)
+            self.assertEqual(step.run, "python3 scripts/rust-select-test.py --check-map HEAD\n", changes)
+        self.assertEqual(check(("M", "docs/a.md"), ("M", "services/web/src/app.ts")), [])
+        # It is the ticket's failure, not one of the gate's own self-tests: it sends a ticket back, and holds nothing.
+        self.assertEqual(lane.self_tests_held([(step.job, step.label(), "FAIL (exit 1)")]), "")
+
     def quick(self, *paths):
         changes = [("M", path) for path in paths]
         plans = self.plans()
