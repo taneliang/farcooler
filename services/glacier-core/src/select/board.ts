@@ -116,6 +116,13 @@ export const ticketOf = (id: string): ((state: State) => Entity<'ticket'> | unde
   }
 }
 
+/// A search result as its row draws it: the Board's own ticket where it holds one, else the one the search read,
+/// which is how a closed ticket is drawn (ov-2208).
+export const resultOf = (id: string) => {
+  const held = ticketOf(id)
+  return (state: State): Entity<'ticket'> | undefined => held(state) ?? state.server.found.byId.get(id)
+}
+
 /// A thread's row ids, oldest first.
 export function threadRows(state: State, thread: string): string[] {
   const rows: Entity<'row'>[] = []

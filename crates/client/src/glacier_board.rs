@@ -103,6 +103,8 @@ pub fn words() -> Value {
         "loading": "Loading tickets",
         "empty": { "active": "Nothing is waiting, running or queued.", "backlog": "The backlog is empty.", "done": "Nothing has landed yet." },
         "more": "Loading more",
+        "search": "Search tickets",
+        "noMatch": "No ticket has that key or those words.",
     })
 }
 

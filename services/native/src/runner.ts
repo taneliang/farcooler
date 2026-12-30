@@ -30,6 +30,8 @@ export function fixtureRunner(made: Projected): MemoryRunner {
   const runner = new MemoryRunner()
   runner.push({ kind: 'needs' }, changes(projected.needs))
   runner.push({ kind: 'board', workspace: WORKSPACE }, changes(projected.board))
+  // Every ticket, for the Board's search: the stand-in has only its first tab's.
+  runner.push({ kind: 'search', workspace: WORKSPACE }, { found: { put: changes(projected.board).ticket?.put ?? [] } } as Changes)
   runner.push({ kind: 'landings', workspace: WORKSPACE }, changes(projected.landings))
   runner.push({ kind: 'plan', workspace: WORKSPACE }, changes(projected.plan ?? '{}'))
   const builder = { ...builderAgent(), ...(quiet && { glyph: 'run', doing: 'Building · step 3 of 4' }) } as { ticket: string }

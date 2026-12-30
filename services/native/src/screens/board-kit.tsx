@@ -68,14 +68,17 @@ function List(props: BoardListProps): ReactNode {
     return <View style={[partOf(t, index === 0 || lines[index - 1].startsWith('head:'), last), { height: height - (last ? 0 : t.list.gap) }]}>{row(index, false)}{under && <View style={under} />}</View>
   }, [tops, row, lines, t])
   // Another tab's rows, with this list kept: from their top, unless the tabs are in view, as they are when one is pressed.
+  // So are another search's results.
   const list = useRef<KeptListHandle>(null)
   const covered = useRef(0)
   covered.current = useCovered()
   const { scrolled } = near
-  useEffect(() => { if (head && scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
+  useEffect(() => { if ((head || props.tab?.startsWith('search ')) && scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
   return (
     <KeptList ref={list} testID="board-list" style={styles.list} lines={lines} row={drawn} tops={tops} before={tops[0]} stickyHeaderIndices={stuck}
       initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
+      // With the search field's keyboard up, one tap opens a row, and a drag puts the keyboard away.
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" StickyHeaderComponent={StickyHead} />
   )
 }

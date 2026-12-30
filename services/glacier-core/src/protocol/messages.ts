@@ -117,7 +117,7 @@ export type Topic =
   /// change on the board; with `tab`, a tab read a page at a time (Backlog,
   /// Done), whose changes arrive through the first.
   | { kind: 'board'; workspace: string; tab?: string }
-  /// Every ticket of a board, read while the palette is open (ov-1897).
+  /// Every ticket of a board, read while the palette is open (ov-1897) or the app's Board is searched (ov-2208).
   | { kind: 'search'; workspace: string }
   | { kind: 'needs' }
   | { kind: 'agents'; workspace: string }

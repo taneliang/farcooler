@@ -96,6 +96,8 @@ Two of them are tried in a test build, on every Native run:
     scripts/android-emulator.sh parts phone APK OUT    the check on an emulator (scripts/parts-walk.mjs)
     scripts/ios-shell-shots.sh parts UDID TESTS OUT    and on a Simulator, with the app installed
 
+`test/board-search.test.mjs` types into the app's Board in Chrome. Its search field is the system's, which only a
+device shows.
 `test/board-list.test.mjs` needs no device: it scrolls the app's Board list in
 Chrome at a phone's, an Android tablet's and an iPad's heights, and holds it to
 120 rows at once. Nor does `test/tab-frame.test.mjs`: it turns the app's own

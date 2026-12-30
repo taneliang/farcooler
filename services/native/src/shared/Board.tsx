@@ -24,6 +24,9 @@
 /// look, as in Needs.tsx. A row's own elements are `box` and `words`
 /// (plain.ts): a screen of them is drawn on every switch, in 16 ms.
 ///
+/// With words to search for (the app's header field, ov-2208), the groups and tabs give way to the tickets those
+/// find, by key and by title, closed ones included (`search:<workspace>`, every ticket of the board).
+///
 /// Every word is the core's (R-112): the groups' and tabs' names come with
 /// the group entities, the rest in `words`.
 
@@ -31,10 +34,11 @@ import { memo, useCallback, useMemo, type ComponentType, type ReactNode } from '
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
-import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '@farcooler/glacier-core/select/board'
+import { boardTabs, boardView, countsView, groupOf, resultOf, sameCounts, sameTabs, type BoardLine } from '@farcooler/glacier-core/select/board'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
+import { findTickets, searchable } from '@farcooler/glacier-core/select/search'
 import { headOf, MARK } from './group'
 import { look } from './look'
 import { isLarge } from './large'
@@ -52,6 +56,9 @@ export interface BoardWords {
   loading: string
   /// What an empty tab says, by tab id.
   empty: Readonly<Record<string, string>>
+  /// The search field's placeholder, and what a search with no result says.
+  search: string
+  noMatch: string
 }
 
 export interface BoardListProps {
@@ -73,7 +80,7 @@ export interface BoardListProps {
   /// The view is near the last row, or doesn't reach it: read on, while there is a `nextPage`.
   onNearEnd?(): void
   nextPage: string | null
-  /// Which tab's rows these are.
+  /// Which tab's rows these are, or which search's: `search <words>`.
   tab?: string
   /// What is over the rows and scrolls away with them (`headScrolls`): the page's tabs.
   head?: ReactNode
@@ -112,10 +119,29 @@ export interface BoardProps {
   chosen?: string | null
   /// What the app has over the tabs: the workspace's name.
   above?: ReactNode
+  /// What is typed in the app's search field.
+  query?: string
 }
 
 const CHOSEN = { selected: true }
 const isHead = (line: string): boolean => line.startsWith('head:')
+
+/// The most results listed: the list scrolls, and more words narrow them.
+const RESULTS = 100
+const NO_TICKETS: ReadonlyMap<string, Entity<'ticket'>> = new Map()
+
+/// The lines `query` finds, and the topic they are read from. Nothing is read until something is typed.
+function useResults(workspace: string, query: string): { searching: boolean; topicKey: string; results: readonly BoardLine[] } {
+  const searching = query.trim() !== ''
+  useTopic(searching ? { kind: 'search', workspace } : null)
+  const found = useSelector(state => searching ? state.server.found.byId : NO_TICKETS)
+  const index = useMemo(() => searchable([...found.values()].filter(ticket => !ticket.workspace || ticket.workspace === workspace)), [found, workspace])
+  const results = useMemo(() => {
+    const { byKey, byTitle } = findTickets(index, query, RESULTS, true)
+    return [...byKey, ...byTitle].map((ticket): BoardLine => `ticket:${ticket.id}`)
+  }, [index, query])
+  return { searching, topicKey: `search:${workspace}`, results }
+}
 
 export function Board(props: BoardProps): ReactNode {
   const { workspace, words, kit } = props
@@ -132,14 +158,17 @@ export function Board(props: BoardProps): ReactNode {
   // A tab after the first is read in pages, while it shows.
   const paged = tab && tab !== first ? { kind: 'board', workspace, tab } as const : null
   useTopic(paged)
-  const lines = useSelector(useMemo(() => boardView(tab, workspace), [tab, workspace]), sameItems)
+  const { searching, topicKey: searchKey, results } = useResults(workspace, props.query ?? '')
+  const grouped = useSelector(useMemo(() => boardView(tab, workspace), [tab, workspace]), sameItems)
+  const lines = searching ? results : grouped
   const counts = useSelector(useMemo(() => countsView(tab, workspace), [tab, workspace]), sameCounts)
   const heads = useMemo(() => lines.flatMap((line, i) => isHead(line) ? [i] : []), [lines])
   const list = `board:${tab}`
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
-  const topicKey = paged ? `board:${workspace}:${tab}` : `board:${workspace}`
-  const narrow = !!props.narrow
-  const heights = useHeights(boardRowHeight(narrow, touch), theme)
+  const topicKey = searching ? searchKey : paged ? `board:${workspace}:${tab}` : `board:${workspace}`
+  const heights = useHeights(boardRowHeight(!!props.narrow, touch), theme)
+  // A result says its key even on a phone: it may be what was typed.
+  const narrow = !!props.narrow && !searching
   const row = useCallback(
     (i: number, isActive: boolean) => {
       const line = lines[i]
@@ -158,7 +187,7 @@ export function Board(props: BoardProps): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sync, workspace, tab, !!paged])
 
-  const head = (
+  const head = searching ? null : (
     <>
       {props.above}
       <View {...look(s.top, { c: 'g-head g-board-head', data: { drag: true } })}>
@@ -174,8 +203,8 @@ export function Board(props: BoardProps): ReactNode {
     <kit.List
       // Natively a tab starts at its top. The tabs can't be made again as one is pressed, or VoiceOver would lose its
       // place: so where they are in the list it stays, and goes to its top itself.
-      key={WEB || kit.headScrolls ? undefined : tab}
-      tab={tab}
+      key={searching ? 'search' : WEB || kit.headScrolls ? undefined : tab}
+      tab={searching ? `search ${props.query}` : tab}
       label={words.label}
       lines={lines}
       heads={heads}
@@ -188,15 +217,15 @@ export function Board(props: BoardProps): ReactNode {
         const line = lines[index]
         if (line.startsWith('ticket:')) props.onOpen(line.slice('ticket:'.length))
       }}
-      onNearEnd={paged ? more : undefined}
-      nextPage={next}
-      head={kit.headScrolls ? head : undefined}
+      onNearEnd={paged && !searching ? more : undefined}
+      nextPage={searching ? null : next}
+      head={kit.headScrolls ? head ?? undefined : undefined}
     />
   )
   return (
     <View {...look(s.screen, { c: 'g-screen g-board g-rn', role: 'region', 'aria-labelledby': 'g-board-title', data: { phone: narrow || undefined } })}>
       {!kit.headScrolls && head}
-      <BoardBody topicKey={topicKey} empty={!lines.length} more={next !== null} emptyTitle={words.empty[tab] ?? ''} loading={words.loading} kit={kit} s={s}>
+      <BoardBody topicKey={topicKey} empty={!lines.length} more={!searching && next !== null} emptyTitle={searching ? words.noMatch : words.empty[tab] ?? ''} loading={words.loading} kit={kit} s={s}>
         <Minutes>{rows}</Minutes>
       </BoardBody>
     </View>
@@ -242,7 +271,7 @@ const BoardRow = memo(function BoardRow(props: {
   const { line, s, kit } = props
   const head = isHead(line)
   const id = line.slice(head ? 'head:'.length : 'ticket:'.length)
-  const entity = useSelector<Entity<'group'> | Entity<'ticket'> | undefined>(useCallback(head ? groupOf(id) : ticketOf(id), [head, id]))
+  const entity = useSelector<Entity<'group'> | Entity<'ticket'> | undefined>(useCallback(head ? groupOf(id) : resultOf(id), [head, id]))
   if (head) {
     const group = entity as Entity<'group'> | undefined
     return box(s.head, { className: 'g-group', 'data-group': id, role: 'presentation' },

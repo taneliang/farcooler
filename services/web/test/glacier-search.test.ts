@@ -26,6 +26,13 @@ describe('finding a ticket', () => {
     expect(keys('ov-1897')).toEqual([['ov-1897'], []])
   })
 
+  it('finds a key by its digits alone where asked, the whole number first, as the app\'s Board does', () => {
+    const found = (query: string) => findTickets(index, query, MOST, true).byKey.map(t => t.key)
+    expect(found('18')).toEqual(['ov-18', 'ov-180', 'ov-1800', 'ov-1897'])
+    expect(found('1897')).toEqual(['ov-1897'])
+    expect(keys('1897')).toEqual([[], []])
+  })
+
   it('takes title words in any order, with case and accents aside, the latest moved first', () => {
     expect(keys('invoice')).toEqual([[], ['ov-180', 'ov-18', 'ov-7']])
     expect(keys('  export   cafe ')).toEqual([[], ['ov-180']])

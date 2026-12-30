@@ -28,14 +28,16 @@ export interface Found {
   byTitle: Entity<'ticket'>[]
 }
 
-export function findTickets(index: readonly Searchable[], query: string, most: number = MOST): Found {
+/// `numbers`: digits alone also find a key by its number, "2167" for "ov-2167" (the app's Board, ov-2208).
+export function findTickets(index: readonly Searchable[], query: string, most: number = MOST, numbers = false): Found {
   const words = fold(query).split(/\s+/).filter(Boolean)
   if (!words.length) return { byKey: [], byTitle: [] }
   const whole = words.join(' ')
+  const number = numbers && /^\d+$/.test(whole)
   const byKey: Searchable[] = []
   const byTitle: Searchable[] = []
   for (const each of index) {
-    if (each.key.startsWith(whole)) byKey.push(each)
+    if (each.key.startsWith(whole) || (number && each.key.slice(each.key.lastIndexOf('-') + 1).startsWith(whole))) byKey.push(each)
     else if (words.every(word => each.title.includes(word))) byTitle.push(each)
   }
   byKey.sort((a, b) => a.key.length - b.key.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
