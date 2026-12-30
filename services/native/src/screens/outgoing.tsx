@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewS
 
 import type { Posting } from '@farcooler/glacier-core/select/compose'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
-import { outgoingOf } from '@farcooler/glacier-core/select/outgoing'
+import { failedAmong, outgoingOf } from '@farcooler/glacier-core/select/outgoing'
 import { ASK_AGAIN, DELIVERED, EDIT, saysOutgoing, SENDING } from '../drafts/words'
 import { Icon } from '../icons/Icon'
 import { Text } from '../shared/text'
@@ -42,6 +42,7 @@ export function OutgoingBubble({ id, posting, refused, bubble, said }: {
   if (state !== 'failed') return <View style={s.row} testID="outgoing">{drawn}<State said={state === 'sending' ? SENDING : DELIVERED} /></View>
   const says = saysOutgoing(message, refused)
   // Its files went with the app, so it goes back to the box, which says which to attach again.
+  // What became of it is its last line, with Edit: over a keyboard a conversation can be two lines tall, and rests at its foot.
   const retry = dropped.length ? () => takeBack(id) : again && (() => { if (message.unsure) setAsks(true); else again(id) })
   return (
     <View style={s.row} testID="outgoing">
@@ -51,10 +52,12 @@ export function OutgoingBubble({ id, posting, refused, bubble, said }: {
           <View style={s.held}>{drawn}</View>
           <Icon of="circle-alert" like={s.mark} />
         </View>
-        <Text style={s.failedText} accessibilityRole="alert">{says.state}. <Text style={s.hint}>{says.hint}</Text></Text>
         {says.why && <Text style={s.why}>{says.why}</Text>}
       </Pressable>
-      {!dropped.length && <Pressable onPress={() => takeBack(id)} accessibilityRole="button" hitSlop={8} style={({ pressed }) => [s.edit, pressed && s.pressed]}><Text style={s.editText}>{EDIT}</Text></Pressable>}
+      <View style={s.foot}>
+        {!dropped.length && <Pressable onPress={() => takeBack(id)} accessibilityRole="button" hitSlop={8} style={({ pressed }) => [s.edit, pressed && s.pressed]}><Text style={s.editText}>{EDIT}</Text></Pressable>}
+        <Text style={s.failedText} accessibilityRole="alert" onPress={retry ?? undefined}>{says.state}. <Text style={s.hint}>{says.hint}</Text></Text>
+      </View>
       {asks && <Ask id="outgoing-ask" title={ASK_AGAIN.title} text={MAYBE_SENT} primary={ASK_AGAIN.yes} dismiss={ASK_AGAIN.no} onClose={() => setAsks(false)} onSubmit={() => { setAsks(false); again?.(id) }} />}
     </View>
   )
@@ -65,7 +68,7 @@ export function State({ said }: { said: string }): ReactNode {
   return <Text style={stylesFor(useTheme()).state} accessibilityLiveRegion="polite" testID="outgoing-state">{said}</Text>
 }
 
-/// A list goes to its newest line as the person sends something, wherever they were reading.
+/// A list goes to its newest line as the person sends something, wherever they were reading, and to one that fails as it does.
 export function useNewest(list: RefObject<KeptListHandle | null>, newestFirst: readonly string[]): void {
   const last = newestFirst.find(line => line.startsWith('out:'))
   const was = useRef(last)
@@ -75,6 +78,13 @@ export function useNewest(list: RefObject<KeptListHandle | null>, newestFirst: r
     if (last) seen.add(last)
     was.current = last
   }, [list, last])
+  const failed = useSelector(useMemo(() => failedAmong(newestFirst), [newestFirst]))
+  const had = useRef(failed)
+  useEffect(() => {
+    const before = had.current.split('\n'), line = failed.split('\n').find(each => each && !before.includes(each))
+    had.current = failed
+    if (line) list.current?.show(line)
+  }, [list, failed])
 }
 const seen = new Set<string>()
 
@@ -90,10 +100,12 @@ const make = (t: Theme) => StyleSheet.create({
   held: { flex: 1, alignItems: 'flex-end', gap: space['1'] },
   mark: { fontSize: 20, color: t.dangerText },
   state: { ...t.type.small, color: t.textMuted, alignSelf: 'flex-end' },
-  failedText: { ...t.type.small, color: t.dangerText, textAlign: 'right' },
+  /// A whole touch tall, with some of it over what is above and below.
+  foot: { alignSelf: 'stretch', minHeight: t.touch, marginVertical: -space['2'], flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: space['3'] },
+  failedText: { ...t.type.small, color: t.dangerText, textAlign: 'right', flexShrink: 1 },
   hint: { color: t.textMuted },
   why: { ...t.type.small, color: t.textMuted, textAlign: 'right' },
-  edit: { minHeight: t.touch, justifyContent: 'center', marginVertical: -space['2'] },
+  edit: { minHeight: t.touch, justifyContent: 'center' },
   editText: { ...t.type.detail, color: t.accentText },
   file: { flexDirection: 'row', alignItems: 'center', gap: space['2'], maxWidth: '100%', paddingHorizontal: space['3'], paddingVertical: space['2'], borderRadius: t.radius.code, backgroundColor: t.bgCard },
   fileText: { ...t.type.detail, color: t.text },

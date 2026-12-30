@@ -12,7 +12,7 @@
 import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
 import type { Attachable, Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
 import { NO_DRAFT, type Deliver, type Draft, type Outgoing, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
-import { arrivals, newestAt } from './arrivals'
+import { arrivals, placeAt } from './arrivals'
 import { admit, readFiles } from './attach'
 
 /// Whether a write that failed this way may have reached the agent all the
@@ -130,7 +130,8 @@ export class Actions {
   /// in both or neither, nor kept so (drafts/keep.ts), whenever the app ends.
   post(key: string, message: Pick<Outgoing, 'text' | 'files'>, to: string, deliver: Deliver, box: Partial<Draft> = {}): void {
     const state = this.store.read()
-    const own: Outgoing = { ...message, id: `${Date.now().toString(36)}-${++this.posted}`, state: 'sending', to, after: newestAt(state, to) }
+    // Behind another it has no place yet: `queue` gives it one as its turn comes.
+    const own: Outgoing = { ...message, id: `${Date.now().toString(36)}-${++this.posted}`, state: 'sending', to, ...(this.queues.has(key) ? {} : placeAt(state, to)) }
     this.draft(key, { ...box, out: [...(state.ui.drafts[key]?.out ?? []), own] })
     this.queue(key, own.id, deliver)
   }
@@ -140,8 +141,8 @@ export class Actions {
     const held = this.outgoing(key, id)
     if (held?.state !== 'failed' || held.dropped?.length) return
     // The first try of one that may have arrived is still looked for from where the thread was then.
-    const after = held.unsure && held.to === to ? held.after : newestAt(this.store.read(), to)
-    this.change(key, id, { state: 'sending', why: undefined, to, after })
+    const place = held.unsure && held.to === to ? {} : { after: undefined, waits: undefined }
+    this.change(key, id, { state: 'sending', why: undefined, to, ...place })
     this.queue(key, id, deliver)
   }
 
@@ -184,6 +185,9 @@ export class Actions {
     const go = async (): Promise<void> => {
       const held = this.outgoing(key, id)
       if (held?.state !== 'sending') return
+      // The first try of one that may have arrived did, meanwhile.
+      if (held.row !== undefined) return this.change(key, id, { state: 'sent', unsure: undefined })
+      if (held.after === undefined) this.change(key, id, placeAt(this.store.read(), held.to))
       let lost = false
       let why: string | null
       try {
@@ -192,8 +196,10 @@ export class Actions {
         lost = true
         why = error instanceof Error ? error.message : String(error)
       }
-      // A second try that was refused says nothing of a first that may have arrived.
-      this.change(key, id, why === null ? { state: 'sent', unsure: undefined } : { state: 'failed', why, unsure: lost || held.unsure || undefined })
+      // A second try that was refused says nothing of a first that may have arrived. One surely refused isn't the line that has its words.
+      if (why === null) this.change(key, id, { state: 'sent', unsure: undefined })
+      else if (lost || held.unsure) this.change(key, id, { state: 'failed', why, unsure: true })
+      else this.change(key, id, { state: 'failed', why, row: undefined })
     }
     const last = this.queues.get(key)
     const next = last ? last.then(go) : go()

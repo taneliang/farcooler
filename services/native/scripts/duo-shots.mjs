@@ -12,7 +12,8 @@
 //   npx expo export --platform web --output-dir DIR
 //   node scripts/duo-shots.mjs DIR --out SHOTS [--look android] [--only REGEX] [--before]
 //
-// The message box is also drawn over a stand-in keyboard (ov-2236): the conversation's, a ticket's and a reply's.
+// The message box is also drawn over a stand-in keyboard (ov-2236): the conversation's, a ticket's and a reply's. And with that
+// up and questions waiting, a sent message and what became of it are to be on show, with nothing scrolled by this script.
 //
 // `--before` only takes the pictures, of an export with no columns. The sizes are Apple's; the fold's region is made up
 // here (src/screens/fold.web.tsx), as wide as the owner's own Duo has it with its margins (ov-2228): a browser has none, and the app asks UIKit.
@@ -62,13 +63,14 @@ async function size(cdp, page, name) {
   await page.setViewportSize({ width, height })
   await page.waitForTimeout(400)
 }
-async function open(name, colorScheme, at, quiet) {
+async function open(name, colorScheme, at, quiet, before) {
   const { width, height } = SIZES[name]
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 1.5 })
   context.setDefaultTimeout(8000)
   const page = await context.newPage(), cdp = await context.newCDPSession(page), errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(([look, quiet]) => { localStorage.setItem('fc.look', look); if (quiet) localStorage.setItem('fc.quiet', quiet) }, [look, quiet])
+  await before?.(page)
   await page.goto(`${origin}/${at}`)
   await page.getByTestId('nav-Needs').waitFor({ timeout: 60_000 })
   await size(cdp, page, name)
@@ -128,7 +130,7 @@ const inOpen = page => page.getByTestId('column-open').filter({ visible: true })
 const TABS = {
   needs: { tab: 'nav-Needs', row: page => page.getByTestId('g-page').getByRole('button', { name: /^Keep the old Plan screen/ }).first(), shows: page => page.getByTestId('need-page'), key: 'ov-1949', name: 'Needs you' },
   board: { tab: 'nav-Board', row: page => page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first(), shows: page => page.getByTestId('ticket-tab-activity'), key: 'Board: keep the tab across a reload', name: 'Board',
-    // One with an agent, so with a ⋯ menu.
+    // One with an agent, so with a ⋯ menu, which has a question open.
     folds: page => page.getByTestId('board-list').getByText('Composer: keep pasted files on a reload').first() },
   landings: { tab: 'nav-Landings', row: page => page.getByTestId('landings-list').getByRole('button', { name: /^Failed · ov-1958/ }).first(), shows: page => page.getByTestId('landing-page'), key: 'ov-1958', name: 'Landings' },
 }
@@ -258,6 +260,54 @@ const typing = (name, scheme) => test(`${name}, ${scheme}: the message box over 
     await context.close()
   }
   assert.deepEqual([measured.ticket, measured.reply], [measured.pane, measured.pane], 'one box, wherever it is')
+})
+
+/// A message sent with the keyboard up and questions waiting (ov-2236): all of its bubble and what became of it are in the
+/// conversation, clear of its fades, and nothing here scrolls it there. A tall refusal has at least its foot there, where that is said.
+const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over the keyboard`, async () => {
+  for (const [at, to, id, list] of [
+    ['pane', async page => { if (!two(name)) await page.getByTestId('nav-orchestrator').tap() }, 'pane', 'pane-thread'],
+    ['ticket', async page => { await page.getByTestId('nav-Board').tap(); await TABS.board.folds(page).tap() }, 'ticket', 'ticket-activity'],
+  ]) {
+    const { context, page, cdp, errors } = await open(name, scheme, 'needs', undefined, page => page.route(/\.js(\?|$)/, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(${write}.action==='say'){await window.__held;if(window.__fails)throw window.__fails==='refused'?Object.assign(new Error('refused'),{code:'resource-conflict',what:'not_an_agent'}):new Error(window.__fails)}`) })
+    }))
+    await to(page)
+    const thread = page.getByTestId(list).filter({ visible: true }), sent = thread.getByTestId('outgoing')
+    await page.getByTestId(`${id}-field`).filter({ visible: true }).waitFor()
+    await keyboard(cdp, page, name)
+    const hold = fails => page.evaluate(fails => { window.__fails = fails; window.__held = new Promise(done => { window.__go = done }) }, fails)
+    const shows = async (said, nth) => {
+      await sent.nth(nth).getByText(said).waitFor()
+      await page.waitForTimeout(300)
+      const [box, bubble, state] = [await thread.boundingBox(), await sent.nth(nth).boundingBox(), await sent.nth(nth).getByText(said).boundingBox()]
+      await page.screenshot({ path: join(out, `${name}-sent-${at}-${String(said).replace(/\W+/g, '').toLowerCase()}-${scheme}.png`) })
+      const fade = Math.min(20, Math.floor(box.height / 10)), [top, foot] = [box.y + fade - 1, box.y + box.height - fade + 1]
+      assert.ok(state.y >= top && state.y + state.height <= foot, `${at}, ${said}: what became of it at ${state.y} to ${state.y + state.height}, in ${top} to ${foot}`)
+      assert.ok(bubble.y + bubble.height <= foot && (bubble.y >= top || bubble.height > foot - top), `${at}, ${said}: the message at ${bubble.y} to ${bubble.y + bubble.height}, in ${top} to ${foot}`)
+      assert.ok(await thread.getByRole('button', { name: /^(Allow|Approve)$/ }).count(), `${at}: a question waits`)
+    }
+    const send = async words => { await page.getByTestId(`${id}-box`).filter({ visible: true }).fill(words); await page.getByTestId(`${id}-send`).filter({ visible: true }).tap() }
+    // Inverted: the list draws the newest first.
+    await hold(null)
+    await send('Read the address first')
+    await shows('Sending', 0)
+    await page.evaluate(() => window.__go())
+    await shows('Delivered', 0)
+    // One that fails as the conversation is read further up, with another sent after it.
+    await hold('refused')
+    await send('And the tests')
+    await shows('Sending', 0)
+    await send('Then push it')
+    await thread.evaluate(node => { node.scrollTop = -node.scrollHeight; node.scrollTop = node.scrollTop || node.scrollHeight })
+    await page.waitForTimeout(300)
+    await page.evaluate(() => window.__go())
+    await sent.filter({ hasText: 'Then push it' }).getByText(/^Not Delivered/).waitFor()
+    await shows(/^Not Delivered/, 0)
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
 })
 
 const NOTHING = 'Nothing is waiting on you.'
@@ -424,7 +474,7 @@ const answering = () => test('an answer beside the list opens the next question'
   await context.close()
 })
 
-const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].flatMap(scheme => [() => pictures(name, scheme), () => quiet(name, scheme), () => home(name, scheme)])), ...Object.keys(SIZES).map(name => () => nothing(name)), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(['side', 'upright', 'folded'].flatMap(name => ['light', 'dark'].map(scheme => () => typing(name, scheme))), () => opening('needs'), () => opening('landings'), answering)]
+const jobs = [...Object.keys(SIZES).flatMap(name => ['light', 'dark'].flatMap(scheme => [() => pictures(name, scheme), () => quiet(name, scheme), () => home(name, scheme)])), ...Object.keys(SIZES).map(name => () => nothing(name)), ...before ? [] : Object.keys(TABS).flatMap(at => ['upright', 'side'].map(from => () => folding(at, from))).concat(['side', 'upright', 'folded'].flatMap(name => ['light', 'dark'].map(scheme => () => typing(name, scheme))), ['side', 'upright', 'folded'].flatMap(name => ['light', 'dark'].map(scheme => () => sending(name, scheme))), () => opening('needs'), () => opening('landings'), answering)]
 await Promise.all([1, 2, 3, 4].map(async () => { while (jobs.length) await jobs.shift()() }))
 await browser.close()
 server.close()

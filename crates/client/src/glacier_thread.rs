@@ -315,6 +315,7 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
         }
         "Queued" => match body["state"].as_str() {
             Some("Withdrawn" | "Sent") => return None,
+            // The only turn with a note: that is how the app knows one that waits (glacier-core's sync/arrivals.ts).
             _ => ("turn", text("text"), Row { note: Some("Waiting to send"), ..Row::default() }),
         },
         "Notice" => ("notice", text("text"), Row::default()),

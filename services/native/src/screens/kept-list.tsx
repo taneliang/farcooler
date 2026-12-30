@@ -57,6 +57,8 @@ type Event = NativeSyntheticEvent<NativeScrollEvent>
 export interface KeptListHandle {
   /// Goes to `offset`, which is the list's place from then on: nothing it held takes it back.
   goTo(offset: number): void
+  /// Goes to where `line` ends at the foot of an inverted list, as `goTo`.
+  show(line: string): void
 }
 
 export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'keyExtractor' | 'getItemLayout' | 'CellRendererComponent' | 'renderItem' | 'horizontal' | 'numColumns' | 'onViewableItemsChanged' | 'viewabilityConfig' | 'viewabilityConfigCallbackPairs'> {
@@ -186,14 +188,15 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
     }
   }, [at, lines, steady, hold, keepWhole])
   useLayoutEffect(again, [again, lines, known, before])
-  useImperativeHandle(ref, () => ({
-    goTo: offset => {
+  useImperativeHandle(ref, () => {
+    const goTo = (offset: number): void => {
       release()
       at.turned = false
       take(offset)
       list.current?.scrollToOffset({ offset, animated: false })
-    },
-  }), [at, release, take])
+    }
+    return { goTo, show: line => goTo(at.rows.lines.slice(0, Math.max(0, at.rows.lines.indexOf(line))).reduce((sum, each) => sum + (at.rows.height(each) ?? 0), 0)) }
+  }, [at, release, take])
 
   const scrolled = ({ nativeEvent: e }: Event): void => {
     // A size not heard of yet is a turn under way: this scroll is the list's own, not the person's.

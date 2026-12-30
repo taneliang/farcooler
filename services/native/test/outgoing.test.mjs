@@ -7,7 +7,7 @@ import { test } from 'node:test'
 
 import { usePosting } from '@farcooler/glacier-core/select/compose'
 import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
-import { toNotes, toThread, withOutgoing } from '@farcooler/glacier-core/select/outgoing'
+import { failedAmong, toNotes, toThread, withOutgoing } from '@farcooler/glacier-core/select/outgoing'
 
 import { Drafts } from '../src/drafts/keep.ts'
 import { saysOutgoing } from '../src/drafts/words.ts'
@@ -22,7 +22,7 @@ const turn = () => new Promise(done => setImmediate(done))
 const disk = () => { const it = { value: null }; it.kept = { get: () => it.value, set: value => { it.value = value } }; return it }
 
 /// The app over `disk`, its thread `t` read and empty. Each write waits for `answers.shift()`: null takes it, else it is what the runner says.
-function start(on = disk()) {
+function start(on = disk(), status = 'live') {
   const written = [], waiting = []
   const glacier = nativeGlacier({ subscribe: () => () => {}, write: what => {
     written.push(what.text)
@@ -30,14 +30,19 @@ function start(on = disk()) {
   } })
   const timers = []
   const keeper = new Drafts(on.kept).keep('r1', glacier.store, run => { timers.push(run); return () => timers.splice(timers.indexOf(run), 1) })
-  glacier.store.topic('thread:t', { status: 'live', cursor: 'c' })
+  glacier.store.topic('thread:t', { status, cursor: 'c' })
   let ord = 0
   const app = {
     ...glacier, on, keeper, written,
     box: () => glacier.store.read().ui.drafts.w,
+    /// The bubbles that are drawn: one whose row is in the thread already isn't.
+    drawn: () => withOutgoing([], app.box()?.out, 'thread:t').length,
     out: () => (app.box()?.out ?? []).map(({ text, state, unsure }) => [text, state, ...(unsure ? ['unsure'] : [])]),
     answer: async error => { waiting.shift()(error); await turn() },
     row: (text, more = {}) => { ord += 1; glacier.store.apply({ row: { put: [{ id: `r${ord}`, v: 1, thread: 't', ord, kind: 'turn', text, ...more }] } }, 'thread:t'); return `r${ord}` },
+    /// A row that waits for a busy agent, and what it becomes: the turn, in the same change.
+    waiting: text => app.row(text, { note: 'Waiting to send' }),
+    becomes: (row, text) => { ord += 1; glacier.store.apply({ row: { put: [{ id: `r${ord}`, v: 1, thread: 't', ord, kind: 'turn', text }], drop: [row] } }, 'thread:t') },
     type: text => glacier.actions.draft('w', { text }),
     /// The box's own hook.
     get compose() {
@@ -78,9 +83,10 @@ test('an empty box sends nothing', () => {
 test('a row that comes before the runner\'s answer is that message, and it is not sent or said again', async () => {
   const app = start()
   app.send('early')
-  app.row('early')
-  assert.deepEqual(app.out(), [])
+  const row = app.row('early')
+  assert.deepEqual([app.drawn(), app.out()], [0, [['early', 'sending']]], 'its row is drawn, and it is held until the answer')
   await app.answer(lost)
+  assert.equal(app.box().delivered, row)
   assert.deepEqual([app.out(), app.written], [[], ['early']])
 })
 
@@ -91,7 +97,7 @@ test('messages go one at a time, in order, and two that say the same are two', a
   await app.answer(null)
   assert.deepEqual(app.written, ['yes', 'yes'])
   app.row('yes')
-  assert.deepEqual(app.out(), [['yes', 'sending'], ['and', 'sending']], 'one row is one message')
+  assert.deepEqual([app.out(), app.drawn()], [[['yes', 'sending'], ['and', 'sending']], 2], 'one row is one message')
   await app.answer(null)
   await app.answer(null)
   assert.equal(app.out().length, 2)
@@ -130,6 +136,114 @@ test('one nobody answered for may have arrived: its row clears it, and other wor
   app.compose.again(app.box().out[0].id)
   await app.answer(refused)
   assert.deepEqual(app.out(), [['again', 'failed', 'unsure']])
+})
+
+test('a message behind another is not taken for a row before the runner is given it', async () => {
+  const app = start()
+  app.actions.draft('w', { text: 'look', files: [{ id: 1, name: 'shot.png' }] })
+  app.compose.submit()
+  app.send('yes')
+  // Another device's, or an older message's turn.
+  app.row('yes')
+  assert.deepEqual([app.written, app.out(), app.drawn()], [['look'], [['look', 'sending'], ['yes', 'sending']], 2])
+  await app.answer(null)
+  assert.deepEqual(app.written, ['look', 'yes'], 'it goes')
+  await app.answer(refused)
+  assert.deepEqual(app.out().at(-1), ['yes', 'failed'])
+})
+
+test('a row that waits and the turn it becomes are one message', async () => {
+  const app = start()
+  app.send('continue')
+  await app.answer(null)
+  const first = app.waiting('continue')
+  assert.deepEqual(app.out(), [])
+  app.send('continue')
+  await app.answer(lost)
+  app.becomes(first, 'continue')
+  assert.deepEqual(app.out(), [['continue', 'failed', 'unsure']], 'only the first arrived')
+  // The second's own.
+  const second = app.waiting('continue')
+  assert.deepEqual(app.out(), [])
+  // Nor is that one's turn a third's, sent meanwhile.
+  app.send('continue')
+  app.becomes(second, 'continue')
+  assert.equal(app.drawn(), 1)
+  await app.answer(refused)
+  assert.deepEqual(app.out(), [['continue', 'failed']])
+})
+
+test('nor are they two where the second was on its way before the first had a row, where another device sent it, or after the app is opened again', async () => {
+  const long = 'word '.repeat(60).trim(), cut = `${long.slice(0, 200)}\u2026`
+  for (const [words, shown] of [['continue', 'continue'], [long, cut]]) {
+    const on = disk(), app = start(on)
+    app.send(words)
+    await app.answer(null)
+    app.send(words)
+    const first = app.waiting(shown)
+    await app.answer(lost)
+    assert.deepEqual(app.out(), [[words, 'failed', 'unsure']])
+    // The app ends here, or doesn't.
+    const then = disk()
+    then.kept.set(on.kept.get())
+    app.becomes(first, words)
+    assert.deepEqual(app.out(), [[words, 'failed', 'unsure']])
+    const again = start(then, 'opening')
+    // A thread is live once it is read, whole.
+    again.row('from before')
+    again.row(words)
+    again.store.topic('thread:t', { status: 'live' })
+    assert.deepEqual(again.out(), [[words, 'failed', 'unsure']], 'the first one\'s turn')
+    again.row(words)
+    assert.deepEqual(again.out(), [])
+  }
+  const app = start(), theirs = app.waiting('ok')
+  app.send('ok')
+  await app.answer(lost)
+  app.becomes(theirs, 'ok')
+  assert.deepEqual(app.out(), [['ok', 'failed', 'unsure']])
+})
+
+test('what waited and was taken into a turn under way becomes nothing, and the next message has its own line', async () => {
+  const app = start(), first = app.waiting('ok')
+  app.send('ok')
+  await app.answer(lost)
+  app.store.apply({ row: { drop: [first] } }, 'thread:t')
+  assert.equal(app.out().length, 1)
+  app.row('ok')
+  assert.deepEqual(app.out(), [])
+})
+
+test('a message that is refused after a row with its words came is back, with its words', async () => {
+  const app = start()
+  app.send('yes')
+  app.row('yes')
+  assert.equal(app.drawn(), 0)
+  await app.answer(refused)
+  assert.deepEqual([app.out(), app.drawn()], [[['yes', 'failed']], 1])
+  app.compose.takeBack(app.box().out[0].id)
+  assert.equal(app.box().text, 'yes')
+})
+
+test('one that waits to be tried again is not sent when its first try turns out to have arrived', async () => {
+  const app = start()
+  app.send('ship it')
+  await app.answer(lost)
+  app.send('and')
+  app.compose.again(app.box().out[0].id)
+  app.row('ship it')
+  await app.answer(null)
+  assert.deepEqual([app.written, app.out()], [['ship it', 'and'], [['and', 'sent']]])
+})
+
+test('of two that say the same, a row is the one\'s that surely arrived', async () => {
+  const app = start()
+  app.send('yes')
+  await app.answer(lost)
+  app.send('yes')
+  await app.answer(null)
+  app.row('yes')
+  assert.deepEqual(app.out(), [['yes', 'failed', 'unsure']])
 })
 
 test('one that was taken goes for the next line a person wrote, however the agent\'s log words it', async () => {
@@ -205,9 +319,11 @@ test('a note on a ticket goes for the note it became', async () => {
   assert.deepEqual(app.out(), [])
 })
 
-test('bubbles are after what was said, and over the agents and questions', () => {
+test('bubbles are last, beside the box, and those that failed are known', () => {
   const each = (id, state, to = 'thread:t') => ({ id, text: id, state, to, after: 0 })
-  assert.deepEqual(withOutgoing(['r1', 'landing:1', 'agent:a', 'need:n'], [each('a', 'failed'), each('b', 'sending')], 'thread:t'), ['r1', 'landing:1', 'out:a', 'out:b', 'agent:a', 'need:n'])
+  const all = withOutgoing(['r1', 'landing:1', 'agent:a', 'need:n'], [each('a', 'failed'), each('b', 'sending'), { ...each('c', 'sending'), row: 'r1' }], 'thread:t')
+  assert.deepEqual(all, ['r1', 'landing:1', 'agent:a', 'need:n', 'out:a', 'out:b'])
+  assert.equal(failedAmong(all)({ ui: { drafts: { w: { out: [each('a', 'failed'), each('b', 'sending')] }, x: { out: [each('z', 'failed')] } } } }), 'out:a')
   // One another terminal took has its row there.
   assert.deepEqual(withOutgoing(['r1'], [each('a', 'sent', 'thread:old'), each('b', 'failed', 'thread:old')], 'thread:t'), ['r1', 'out:b'])
   const lines = ['r1']

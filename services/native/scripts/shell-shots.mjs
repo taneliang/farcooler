@@ -828,7 +828,11 @@ const conversation = async colorScheme => {
         const w = 'w', terminal = 'orchestrator'
         const agent = (n, line, progress) => ({ id: `a-${n}`, v: 1, terminal: `t-${n}`, label: `ov-${n} · builder`, line, progress, glyph: 'run', rank: n, workspace: w, ticket: `t-${n}` })
         runner.push({ kind: 'agents', workspace: w }, { agent: { put: [agent(1953, 'ov-1953 is working', 0.3), agent(1954, 'ov-1954 is working', 0.7)] } })
-        runner.push({ kind: 'needs' }, { need: { drop: ['n-decision', 'n-other', ...Array.from({ length: 24 }, (_, i) => `n-bulk-${i}`)] } })
+        // Most of the questions go, for what is over them to be drawn, and are back for a sent message below.
+        const drops = ['n-decision', 'n-other', ...Array.from({ length: 24 }, (_, i) => `n-bulk-${i}`)]
+        const all = runner.topics.get('needs').entities.get('need'), put = drops.map(id => all.get(id)).filter(Boolean)
+        window.__questions = back => runner.push({ kind: 'needs' }, { need: back ? { put } : { drop: drops } })
+        window.__questions(false)
         runner.push({ kind: 'thread', terminal }, { row: { put: [
           { id: 'q1', v: 1, thread: terminal, ord: 900, kind: 'turn', text: 'Start the next two tickets, and tell me when either one asks for something.', working: true },
           { id: 'q2', v: 1, thread: terminal, ord: 901, kind: 'tool', text: 'Reading the gate log', state: 'run' },
@@ -894,7 +898,14 @@ const conversation = async colorScheme => {
       assert.equal(await send.count(), 0)
       // The message is in the thread at once, and out of the box.
       const sent = g.getByTestId('outgoing')
-      const picture = async state => { if (height > 500) await sent.last().scrollIntoViewIfNeeded(); await page.screenshot({ path: join(out, `native-${width}-conversation-${state}-${colorScheme}.png`) }) }
+      // With all 28 questions waiting too, it and what became of it are on show, with nothing scrolled here.
+      const questions = async back => { await page.evaluate(back => window.__questions(back), back); await page.waitForTimeout(300) }
+      const picture = async state => {
+        const [bubble, list] = [await boxOf(sent.first()), await boxOf(page.getByTestId('pane-thread'))]
+        assert.ok(bubble.y + bubble.height <= list.y + list.height && (bubble.y >= list.y || bubble.height > list.height), `${state}: the message is on show: ${JSON.stringify({ bubble, list })}`)
+        await page.screenshot({ path: join(out, `native-${width}-conversation-${state}-${colorScheme}.png`) })
+      }
+      await questions(true)
       await hold()
       await box.fill('Read the address first')
       await send.tap()
@@ -905,13 +916,15 @@ const conversation = async colorScheme => {
       await go()
       await sent.getByText('Delivered').waitFor()
       await picture('delivered')
-      // Its own row takes its place, once.
+      // Its own row takes its place, once, with what was said and over the questions.
+      await questions(false)
       await page.evaluate(() => window.__runner.push({ kind: 'thread', terminal: 'orchestrator' }, { row: { put: [{ id: 'q3', v: 1, thread: 'orchestrator', ord: 950, kind: 'turn', text: 'Read the address first' }] } }))
       await sent.waitFor({ state: 'detached' })
       assert.equal(await g.getByText('Read the address first', { exact: true }).count(), 1)
       await g.getByTestId('outgoing-state').getByText('Delivered').waitFor()
       // Refused: it stays, says so, and a tap sends it again. Nobody answered: a tap asks first.
       for (const [word, state] of [['refused', 'Not Delivered.'], ['unreachable', 'May Not Be Delivered.']]) {
+        await questions(true)
         await page.evaluate(word => { window.__fails = word }, word)
         await box.fill('And the tests')
         await send.tap()

@@ -41,7 +41,7 @@ interface Words {
 }
 
 /// A message in the thread that the runner didn't say it took.
-interface Sent extends Pick<Outgoing, 'id' | 'text' | 'to' | 'after' | 'why'> {
+interface Sent extends Pick<Outgoing, 'id' | 'text' | 'to' | 'after' | 'waits' | 'why'> {
   files?: readonly string[]
   unsure?: true
 }
@@ -67,9 +67,9 @@ const namesOf = (draft: Draft): string[] => [...(draft.dropped ?? []), ...(draft
 
 function wordsOf(draft: Draft): Words | null {
   const files = namesOf(draft)
-  const out = (draft.out ?? []).filter(each => each.state !== 'sent').map(({ id, text, to, after, why, state, unsure, files = [], dropped = [] }): Sent => {
+  const out = (draft.out ?? []).filter(each => each.state !== 'sent').map(({ id, text, to, after, waits, why, state, unsure, files = [], dropped = [] }): Sent => {
     const names = [...dropped, ...files.map(file => file.name)]
-    return { id, text, to, after, ...(why ? { why } : {}), ...(names.length ? { files: names } : {}), ...(state === 'sending' || unsure ? { unsure: true } : {}) }
+    return { id, text, to, after, ...(waits?.length ? { waits } : {}), ...(why ? { why } : {}), ...(names.length ? { files: names } : {}), ...(state === 'sending' || unsure ? { unsure: true } : {}) }
   })
   if (!draft.text && !files.length && !out.length) return null
   return {

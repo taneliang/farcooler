@@ -86,9 +86,14 @@ export interface Outgoing {
   readonly why?: string
   /// Nothing said whether it arrived, so it isn't sent again unasked.
   readonly unsure?: boolean
-  /// Where it went (select/outgoing.ts's `toThread` or `toNotes`), and the newest line there when it did; null when that wasn't read.
+  /// Where it goes (select/outgoing.ts's `toThread` or `toNotes`).
   readonly to: string
-  readonly after: number | null
+  /// The newest line there when the runner was given it; null when that wasn't read, and none until the runner is given it.
+  readonly after?: number | null
+  /// The words of the lines up to there that wait for the agent: each may come once more, as the turn it becomes.
+  readonly waits?: readonly string[]
+  /// Its line there, drawn in its place, which came before the runner's answer.
+  readonly row?: string
 }
 
 /// Sends one message: null once the runner took it, else the word it was refused with, having called `unheard` first when it may

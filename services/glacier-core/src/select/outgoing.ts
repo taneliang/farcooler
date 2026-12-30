@@ -11,14 +11,18 @@ export const toNotes = (ticket: string): string => `note:${ticket}`
 /// The key of a message's bubble among a thread's lines.
 export const outLine = (id: string): string => `out:${id}`
 
-/// `lines` with the messages in `out` where their rows will be: after what was said, over the agents at work and the questions.
-/// One that was delivered somewhere other than `to` has its row there, and none here.
+/// `lines` with the messages in `out` last, beside the box they came from and under the agents at work and the questions, so what
+/// becomes of one is on show. Its own row then goes with what was said. One that has a row already is drawn there, and one that was
+/// delivered somewhere other than `to` has its row there, and none here.
 export function withOutgoing(lines: readonly string[], out: readonly Outgoing[] | undefined, to: string): readonly string[] {
-  const mine = out?.filter(each => each.state !== 'sent' || each.to === to)
-  if (!mine?.length) return lines
-  let at = lines.length
-  while (at > 0 && /^(agent|need):/.test(lines[at - 1])) at--
-  return [...lines.slice(0, at), ...mine.map(each => outLine(each.id)), ...lines.slice(at)]
+  const mine = out?.filter(each => each.row === undefined && (each.state !== 'sent' || each.to === to))
+  return mine?.length ? [...lines, ...mine.map(each => outLine(each.id))] : lines
+}
+
+/// Those of `lines` that are messages which failed, a line each.
+export const failedAmong = (lines: readonly string[]) => (state: State): string => {
+  const failed = new Set(Object.values(state.ui.drafts).flatMap(({ out = [] }) => out.filter(each => each.state === 'failed').map(each => outLine(each.id))))
+  return failed.size ? lines.filter(line => failed.has(line)).join('\n') : ''
 }
 
 export const outgoingOf = (key: string, id: string) => (state: State): Outgoing | undefined => state.ui.drafts[key]?.out?.find(each => each.id === id)

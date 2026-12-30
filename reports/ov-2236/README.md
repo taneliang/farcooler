@@ -34,6 +34,10 @@ Sources that were found, all second-hand: [two](https://github.com/hoppin-app/io
 
 It leaves the box for the thread at once, as the owner's bubble. The store holds it, so it goes on when the page is left.
 
+It is the last thing in the thread, beside the box, under the agents at work and the open questions. So it and what became of
+it are on show, however many questions wait. A failure brings the thread to it. Its own row then goes with what was said,
+over the questions, as before.
+
 | Under the bubble | When | A tap |
 |---|---|---|
 | Sending | The runner hasn't answered | |
@@ -47,10 +51,16 @@ It leaves the box for the thread at once, as the owner's bubble. The store holds
 - A file isn't kept past the app's end. Its message then says to put it back in the box, which names the file to attach.
 - The runner gives a message no name, so its row is found by its words and by being newer than the message. A message that
   *may* have arrived needs the very same words, and a refused one is never matched.
+- **A row takes no words with it.** A message still behind another isn't matched, as the runner doesn't have it yet. One whose
+  row comes before the runner's answer is held until that answer, and is back as Not Delivered if it is a refusal. And a
+  message to a busy agent, which is a row that waits and then a turn, counts once: the turn isn't taken for a second message
+  with the same words, also after the app was closed.
+- **What is still a guess**: where nothing said whether a message arrived, and another device sent the very same words after it,
+  that row is taken for it.
 
 ## Pictures (this change)
 
-Growing, sending, delivered, refused, and unsure:
+Growing, sending, delivered, refused, and unsure, the last four with all 28 of the stand-in's questions waiting:
 
 ![iPhone](shots/ios-phone.png)
 ![Android](shots/android-phone.png)
@@ -64,6 +74,12 @@ Folded, the keyboard up: each at one line, then full.
 
 ![Folded](shots/ios-duo-folded.png)
 ![Folded, Material](shots/android-duo-folded.png)
+
+Sent on the Duo with the keyboard up and questions waiting, with nothing scrolled by the script. A ticket there has so little
+room that a refused message shows its foot: why, Not Delivered and Edit. Its words are just above.
+
+![Sent](shots/ios-duo-sent.png)
+![Sent, Material](shots/android-duo-sent.png)
 
 Icons are Material's in Chrome. An iPhone has SF Symbols: Send is an arrow up.
 
@@ -82,6 +98,11 @@ Icons are Material's in Chrome. An iPhone has SF Symbols: Send is an arrow up.
 - **An app updated over the air, without the new build**, has all but the box following the finger; iOS may refuse the
   camera with its old reason on show.
 
+## Not changed here
+
+A message that a busy agent takes into the turn it is on leaves the thread once taken: the core leaves that row out
+(`glacier_thread.rs`, `Queued` as `Sent`), on the web too. The agent has it. It needs a ticket of its own.
+
 ## Look at first on an iPhone
 
 - Swipe the thread down slowly with the keyboard up: the box stays on the keyboard, and doesn't jump as the finger lifts.
@@ -93,6 +114,8 @@ Icons are Material's in Chrome. An iPhone has SF Symbols: Send is an arrow up.
 - `npm run typecheck`, and `npm test` in `services/native`, with `outgoing.test.mjs` new. `sign.test` and `sign-proof.test`
   fail on this machine, which refuses `bwrap`; this change doesn't touch them.
 - `shell-shots.mjs` and `duo-shots.mjs`, both looks, and `every-screen.mjs`. `duo-shots` now draws the box over a stand-in
-  keyboard in all three places, and checks its padding, its height and that none of it is behind.
+  keyboard in all three places, and checks its padding, its height and that none of it is behind. Both scripts now check that a
+  sent message and what became of it are on show with questions waiting, without scrolling to it: `duo-shots` with the
+  keyboard up, in the conversation and on a ticket.
 - `services/web`: typecheck, token lint and the Glacier tests. `farcooler-client`: the thread's tests.
 - Changed but not run, as they need a runner or a device: `runner-walk.mjs` and `pane-shots.mjs`.
