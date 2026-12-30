@@ -74,6 +74,16 @@ test('a question that leaves the list while its page is open is gone, and a new 
   assert.equal(openIn(known(newer, null, read, newer.opens - 1), 'needs').gone, false, 'that read had begun before')
 })
 
+test('an engine step whose steps are still being read hasn\'t gone, and one that ended has (ov-2237)', () => {
+  const agents = (ids, partial) => { const now = store([]); return {
+    ...now, server: { ...now.server, agent: { byId: new Map(ids.map(id => [id, { id, terminal: id, workspace: 'w', step: true }])) } },
+    topics: { ...now.topics, 'agents:w': { status: 'live', cursor: 'c', more: null, partial } },
+  } }
+  const was = agents(['s1']), s = tapRow(tapTab(work(1), 'home'), { kind: 'agent', id: 's1', ticket: 't1' }, { agent: null })
+  assert.equal(openIn(known(s, was, agents([], true), 0), 'home').gone, false)
+  assert.equal(openIn(known(s, was, agents([]), 0), 'home').gone, true)
+})
+
 test('typing in the question that opened by itself opens it', () => {
   const was = store([need('n1')]), s = known(work(2), null, was, 0)
   assert.equal(openIn(turn(s, 1), 'needs'), null)

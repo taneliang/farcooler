@@ -55,7 +55,7 @@ These are gone from `services/native/src`, with what they did:
 
 | File | Lines | It was |
 |---|---|---|
-| `screens/Meanwhile.tsx` | 77 | what filled Needs you beside the docked chat |
+| `screens/Meanwhile.tsx` | 76 | what filled Needs you beside the docked chat |
 | `wiring/pane.tsx` | 68 | the orchestrator's box and head in a column |
 | `wiring/linking.ts` | 45 | links by React Navigation's own state |
 | `wiring/opening.ts` | 38 | where a row opened, by what was in the second column |

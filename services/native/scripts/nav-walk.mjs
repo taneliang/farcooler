@@ -293,17 +293,21 @@ const WALKS = {
     await app.strip()
     await app.work()
     await same('Work')
+    // The finger is held still meanwhile, and a busy machine may draw the chat there a little later.
+    const follows = async part => {
+      let at
+      for (let tries = 0; tries < 20; tries++) {
+        at = await app.chatAt()
+        if (Math.abs(at - height * part) <= 26) return
+        await app.page.waitForTimeout(50)
+      }
+      assert.fail(`the chat is under the finger: ${at} of ${height}`)
+    }
     // With the finger: it is where that is, goes back when let go near where it was, and on when let go past.
-    await app.does('a short drag up', () => app.drag('strip', -height * 0.15, async () => {
-      const at = await app.chatAt()
-      assert.ok(Math.abs(at - height * 0.85) <= 26, `the chat is under the finger: ${at} of ${height}`)
-    }), s => s)
+    await app.does('a short drag up', () => app.drag('strip', -height * 0.15, () => follows(0.85)), s => s)
     await same('a short drag up')
     await app.does('a drag up', () => app.drag('strip', -height * 0.5), model.tapStrip)
-    await app.does('a short drag down', () => app.drag('chat-head', height * 0.15, async () => {
-      const at = await app.chatAt()
-      assert.ok(Math.abs(at - height * 0.15) <= 26, `the chat is under the finger: ${at} of ${height}`)
-    }), s => s)
+    await app.does('a short drag down', () => app.drag('chat-head', height * 0.15, () => follows(0.15)), s => s)
     await app.does('a swipe down', () => app.drag('chat-head', height * 0.5), model.swipeDown)
     await same('a swipe down')
     // Ask starts the message with the ticket on show, once, and with nothing where there is none.

@@ -94,6 +94,8 @@ row('A row', columns => {
   shows(tapRow(landings, { kind: 'landing', id: 'l2', ticket: null }), either(columns, 'landing l2', 'landings fc | landing l2'))
   shows(tapRow(tapTab(landings, 'home'), { kind: 'plan' }), either(columns, 'plan', 'home fc | plan'))
   assert.equal(shown(tapRow(tapTab(landings, 'home'), { kind: 'agent', id: 'a1', ticket: 't5' })).columns.at(-1).page.agent, 'a1')
+  // An engine step's row has no terminal to choose (ov-2237).
+  assert.equal(shown(tapRow(tapTab(landings, 'home'), { kind: 'agent', id: 's1', ticket: 't5' }, { agent: null })).columns.at(-1).page.agent, null)
 })
 
 row('A tab', columns => {
