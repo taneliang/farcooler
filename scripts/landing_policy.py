@@ -858,12 +858,12 @@ NATIVE_TEST_READS = (
     "services/common/", "crates/client/src/testdata/recovery-view.json", "crates/daemon/src/attest.rs",
     "proto/android-apps.json", "test/fixtures/crash-report/", "test/fixtures/notice-seal.json",
     "test/fixtures/removal-statement.json", ".github/workflows/native.yml", ".github/workflows/testflight.yml",
-    ".nvmrc",
+    ".nvmrc", "docs/app-navigation.md",
 )
 
 
 def native_tests_read(path):
-    return _listed(path, NATIVE_TEST_READS) and not path.endswith(".md")
+    return _listed(path, NATIVE_TEST_READS) and (not path.endswith(".md") or path in NATIVE_TEST_READS)
 
 
 def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=None):
