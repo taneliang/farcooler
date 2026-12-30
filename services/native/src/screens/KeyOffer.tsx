@@ -54,8 +54,9 @@ export interface Renews {
 /// `older`: whether to offer a key only because it is older than notifications, which Account says in its own place.
 export function KeyOffer({ phone, older, children, ...renews }: Renews & { phone: Phone | null; older: boolean; children: ReactNode }): ReactNode {
   const offer = useOffer(phone, older)
+  // Keyed by its runner: a try at one runner's key, and why it failed, are never said under another's.
   return <>
-    {offer && <BelowHeader><Offered offer={offer} {...renews} /></BelowHeader>}
+    {offer && <BelowHeader><Offered key={offer.runner.id} offer={offer} {...renews} /></BelowHeader>}
     <Clear of={offer !== null}>{children}</Clear>
   </>
 }

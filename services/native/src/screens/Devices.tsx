@@ -119,7 +119,7 @@ export function Devices({ runner, others, source, wanted, onFound, onSaid }: Dev
     <View ref={section} testID="account-devices">
       <Head title={DEVICES.title(runner)} />
       {answered && !found && <Text testID="devices-wanted" style={[t.type.body, styles.note, { marginHorizontal: t.edge, color: t.text }]}>{wanted.key ? DEVICES.gone(runner) : DEVICES.look}</Text>}
-      {link === null ? <Foot>{DEVICES.away(runner)}</Foot>
+      {link === null ? <><Foot>{DEVICES.away(runner)}</Foot>{count > 0 && <Apart />}</>
         : unread ? <><Act id="devices-again" title={DEVICES.again} onPress={() => void read()} first last /><Foot bad>{saysUnread(runner)}</Foot><Apart /></>
         : (!rows || (wanted && !answered && !found)) && <View style={[styles.reading, { marginHorizontal: t.edge }]}><ActivityIndicator /><Text style={quiet}>{DEVICES.reading}</Text></View>}
       {rows?.map((row, i) => <Fragment key={row.id}>
@@ -144,7 +144,7 @@ export function Devices({ runner, others, source, wanted, onFound, onSaid }: Dev
         </View>
       </Fragment>)}
       {saidAt === (rows?.length ?? 0) && inPlace}
-      <Foot>{DEVICES.about(runner)}</Foot>
+      {!!rows?.length && <Foot>{DEVICES.about(runner)}</Foot>}
       {asked && <Ask id="device-ask" {...asksEnd(asked, runner)} dismiss="Cancel" destructive onClose={() => setAsked(null)} onSubmit={() => end(asked)} />}
     </View>
   )

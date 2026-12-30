@@ -34,7 +34,7 @@ export function Runner({ source, onConnect }: { source: RunnerSource | null; onC
       <Apart />
       <Row id="runner-state" title="Status" value={saysBriefly(status)} bare first last={!called} />
       {called && <Row id="runner-called" title={called.title} value={called.value} bare first={false} last />}
-      <Foot id="runner-said">{saysStatus(status)}</Foot>
+      <Foot id="runner-said" live>{saysStatus(status)}</Foot>
       {again && <>
         <Apart />
         <Act id="runner-again" title="Connect" onPress={() => { source.again!(); onConnect() }} first last />

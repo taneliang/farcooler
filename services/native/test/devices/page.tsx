@@ -31,16 +31,19 @@ const source = {
 
 const found: number[] = []
 let want = (_: NewKey | null): void => {}
+let renew = (): void => {}
 function Page(): ReactNode {
   const [wanted, setWanted] = useState<NewKey | null>(null)
   want = setWanted
+  const [over, setOver] = useState(source)
+  renew = () => setOver(Object.create(source, { devices: { value: { ...source.devices } } }) as DevicesProps['source'])
   const { scroll, section, onFound, onSaid } = useGoing(0)
   return (
     <View testID="page" style={{ height: 420 }}>
       <ScrollView {...scroll}>
         <View style={{ height: 300 }} />
         <View onLayout={({ nativeEvent }) => { section.current = nativeEvent.layout.y }}>
-          <Devices runner="studio" others={['attic']} source={source} wanted={wanted} onFound={y => { found.push(y); onFound(y) }} onSaid={onSaid} />
+          <Devices runner="studio" others={['attic']} source={over} wanted={wanted} onFound={y => { found.push(y); onFound(y) }} onSaid={onSaid} />
         </View>
         <View style={{ height: 400 }} />
       </ScrollView>
@@ -143,10 +146,20 @@ async function walk(): Promise<object> {
   const gone = await until('that it is gone', () => text('devices-wanted'))
   want({ key: null })
   const unknown = await until('that it is not known', () => text('devices-wanted') !== gone && text('devices-wanted'))
+  const about = (): boolean => document.body.innerText.includes('These can open')
+  const listedAbout = about()
   link = null
   listener()
   const away = await until('no connection', () => document.body.innerText.includes('Connect to studio') && at('device-end-Laptop')!.getAttribute('aria-disabled'))
-  return { first, asks, beforeYes, afterCancel, working, done, failed, look, stale, place, places, y: found[0], gone, unknown, away }
+  // The line that says why nothing can be ended is clear of the first row's card.
+  const why = [...document.querySelectorAll<HTMLElement>('div')].find(each => !each.children.length && each.innerText.startsWith('Connect to studio'))!
+  const apart = document.querySelector('[data-testid^="device-"]:not([data-testid^="device-end-"])')!.getBoundingClientRect().top - why.getBoundingClientRect().bottom
+  // A connection lost before any list was read.
+  lists = () => new Promise(() => {})
+  renew()
+  await until('no rows', () => !listed().length)
+  const bare = { about: about(), away: document.body.innerText.includes('Connect to studio') }
+  return { first, asks, beforeYes, afterCancel, working, done, failed, look, stale, place, places, y: found[0], gone, unknown, away, listedAbout, apart, bare }
 }
 
 const say = (type: string, data: object): void => (window as unknown as { ReactNativeWebView: { postMessage(m: string): void } }).ReactNativeWebView.postMessage(JSON.stringify({ type, data }))

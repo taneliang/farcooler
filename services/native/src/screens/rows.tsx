@@ -103,15 +103,14 @@ export function Row({ id, title, sub, warns, glyph, icon, end, value, since, ope
 }
 
 /// A thing to do, as a row of its own in the accent, or in red for one that ends something. Its page has no marks.
-/// `inside`: it is the last line of a card whose words are above it.
-export function Act({ id, title, label, onPress, disabled, danger, first, last }: {
-  id: string; title: string; /** What a screen reader says, where the title alone doesn't tell it from another. */ label?: string
+export function Act({ id, title, onPress, disabled, danger, first, last }: {
+  id: string; title: string
   onPress(): void; disabled?: boolean; danger?: boolean; first: boolean; last: boolean
 }): ReactNode {
   const t = useTheme()
   return (
     <View style={partOf(t, first, last)}>
-      <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
+      <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
         android_ripple={t.ripple ? { color: t.ripple } : undefined}
         style={({ pressed }) => [styles.line, { minHeight: t.list.row, opacity: disabled ? 0.5 : 1 }, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>
         <Text style={[t.type.body, styles.words, { color: danger ? t.dangerText : t.accentText }]}>{title}</Text>
@@ -122,11 +121,12 @@ export function Act({ id, title, label, onPress, disabled, danger, first, last }
 }
 
 /// Under a group, what explains it, level with its rows' words. `bad`: why something didn't happen.
-export function Foot({ id, bad, children }: { id?: string; bad?: boolean; children: ReactNode }): ReactNode {
+/// A screen reader says one that is `bad` or `live` again as it changes.
+export function Foot({ id, bad, live, children }: { id?: string; bad?: boolean; live?: boolean; children: ReactNode }): ReactNode {
   const t = useTheme()
   return (
     <Text testID={id} style={[t.type.detail, styles.foot, { marginHorizontal: t.edge, color: bad ? t.dangerText : t.textMuted }]}
-      accessibilityLiveRegion={bad ? 'polite' : undefined}>{children}</Text>
+      accessibilityLiveRegion={bad || live ? 'polite' : undefined}>{children}</Text>
   )
 }
 

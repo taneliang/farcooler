@@ -55,4 +55,8 @@ test('the devices in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME
     assert.match(said.unknown, /doesn’t say which/)
   })
   await t.test('with no connection nothing can be ended', () => assert.equal(said.away, 'true'))
+  await t.test('the line that says so is clear of the list, and with no list nothing is said of one', () => {
+    assert.ok(said.apart >= 16, `${said.apart}`)
+    assert.deepEqual([said.listedAbout, said.bare], [true, { about: false, away: true }])
+  })
 })
