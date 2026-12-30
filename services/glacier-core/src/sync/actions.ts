@@ -21,7 +21,7 @@ import { admit, readFiles } from './attach'
 /// between turns passes tmux's own error on, `tmux-timed-out` or
 /// `tmux-unavailable`, when tmux may already have taken the key. The same two
 /// can come from before the Enter, where the note only asks for a look.
-const MAYBE_CODES = ['operation-failed', 'tmux-timed-out', 'tmux-unavailable']
+const MAYBE_CODES = Object.freeze(['operation-failed', 'tmux-timed-out', 'tmux-unavailable'])
 const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !what) || what === 'unconfirmed' || MAYBE_CODES.includes(code ?? '')
 
 export class Actions {
