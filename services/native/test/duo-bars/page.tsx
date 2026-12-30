@@ -8,7 +8,7 @@ import { DefaultTheme } from '@react-navigation/native'
 import { useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { Keyboard, Text, TextInput, View } from 'react-native'
+import { Dimensions, Keyboard, Text, TextInput, View } from 'react-native'
 import KeyboardAvoidingView from 'react-native-web/dist/exports/KeyboardAvoidingView'
 import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 
@@ -30,7 +30,21 @@ import { unsettle } from '../tab-frame/system-tabs'
 unsettle()
 
 interface Size { width: number; height: number; insets: Insets }
-type Step = { turn: Size } | { tap: string } | { keyboard: number } | { away: Size }
+/// `away` folds with the keyboard gone first, `bounce` folds and goes back before anything is at rest, `blur` lets go of
+/// the box (`then` a moment after the step before it, with no rest), and a tap `closes` the keyboard as it changes tab.
+export type Step = { turn: Size; then?: 'blur' } | { tap: string; closes?: 'blur' | 'unsaid' } | { keyboard: number } | { away: Size } | { bounce: Size } | { blur: true }
+
+/// The window React Native says there is, which is what `useWindowDimensions` reads: Chrome's own never changes here.
+let shownAt = { width: 0, height: 0, scale: 1, fontScale: 1 }
+const resized = new Set<(said: { window: typeof shownAt }) => void>()
+Object.assign(Dimensions, {
+  get: () => shownAt,
+  addEventListener: (_: string, hear: (said: { window: typeof shownAt }) => void) => { resized.add(hear); return { remove: () => resized.delete(hear) } },
+})
+const sizeTo = ({ width, height }: { width: number; height: number }): void => {
+  shownAt = { ...shownAt, width, height }
+  resized.forEach(hear => hear({ window: shownAt }))
+}
 
 /// The keyboard: how much room it takes of the pane, who hears of it, and whether something is typed into.
 let focused = false
@@ -74,7 +88,7 @@ let turn: (size: Size) => void = nothing
 function Window({ first }: { first: Size }): ReactNode {
   const [glacier] = useState(() => nativeGlacier(fixtureRunner({ needs: NEEDS, board: '{}', landings: '{}' })))
   const [{ width, height, insets }, setSize] = useState(first)
-  turn = setSize
+  turn = size => { sizeTo(size); setSize(size) }
   const layout = appLayoutOf(width, height, insets)
   const edges = systemEdgesOf(layout, insets)
   const place = usePlace(layout.dock, layout.list !== undefined, true)
@@ -95,10 +109,27 @@ const said = (type: string, data: object): void => (window as unknown as { __nat
 const sleep = (ms: number): Promise<unknown> => new Promise(done => setTimeout(done, ms))
 /// Longer than the system is late and the app waits (tabs.tsx, settled.ts), and a frame or two.
 const REST_MS = 1600
+/// Sooner than the app takes a window to be at rest (settled.ts), and than the system says its size (system-tabs.tsx).
+const MOMENT_MS = 50
+const BOUNCE_MS = 350
 
 async function run({ first, steps }: { first: Size; steps: Step[] }): Promise<object[]> {
   const host = document.body.appendChild(document.createElement('div'))
-  flushSync(() => createRoot(host).render(<Window first={first} />))
+  const root = createRoot(host)
+  focused = false
+  sizeTo(first)
+  flushSync(() => root.render(<Window first={first} />))
+  let size = first
+  const turnTo = (next: Size): void => { size = next; flushSync(() => turn(next)) }
+  const typedInto = (): HTMLElement => host.querySelector<HTMLElement>('[data-testid="pane-box"]')!
+  /// The box lets go, and iOS says nothing of the keyboard. A headless page has no focus of its own, so the browser says
+  /// nothing of a box that lets go: the word is sent here.
+  const blur = (): void => {
+    focused = false
+    const box = typedInto()
+    flushSync(() => { box.blur(); box.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+  }
+  const tap = (tab: string): void => host.querySelector<HTMLElement>(`[data-testid="bar-${tab}"]`)!.click()
   const shown = (el: Element): boolean => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'
   const box = (el: Element | undefined): number[] | null => { if (!el) return null; const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round) }
   const one = (query: string): Element | undefined => [...host.querySelectorAll(query)].find(shown)
@@ -112,14 +143,30 @@ async function run({ first, steps }: { first: Size; steps: Step[] }): Promise<ob
   await sleep(REST_MS)
   const seen = [look()]
   for (const step of steps) {
-    if ('turn' in step) flushSync(() => turn(step.turn))
-    else if ('tap' in step) host.querySelector<HTMLElement>(`[data-testid="bar-${step.tap}"]`)!.click()
-    else if ('keyboard' in step) { focused = true; flushSync(() => heard.keyboardWillShow.forEach(hear => hear(step.keyboard))) }
+    if ('turn' in step) {
+      turnTo(step.turn)
+      if (step.then) { await sleep(MOMENT_MS); blur() }
+    } else if ('tap' in step) {
+      if (step.closes === 'blur') blur()
+      if (step.closes === 'unsaid') focused = false
+      tap(step.tap)
+    } else if ('keyboard' in step) {
+      focused = true
+      flushSync(() => { typedInto().focus({ preventScroll: true }); heard.keyboardWillShow.forEach(hear => hear(step.keyboard)) })
+    } else if ('blur' in step) blur()
+    else if ('bounce' in step) {
+      const back = size
+      turnTo(step.bounce)
+      await sleep(BOUNCE_MS)
+      turnTo(back)
+    }
     // Folded or opened with the keyboard going as it does, and iOS says nothing.
-    else { focused = false; flushSync(() => turn(step.away)) }
+    else { focused = false; turnTo(step.away) }
     await sleep(REST_MS)
     seen.push(look())
   }
+  root.unmount()
+  host.remove()
   return seen
 }
 

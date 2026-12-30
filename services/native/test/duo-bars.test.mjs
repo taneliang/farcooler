@@ -25,6 +25,15 @@ const RUNS = [
   { first: OPEN, steps: [{ tap: 'HomeTab' }, to(SIDE), { tap: 'NeedsTab' }, to(FOLDED), { tap: 'HomeTab' }, to(OPEN), { tap: 'BoardTab' }] },
   // A keyboard that stays through a turn, and one that goes unsaid as the display folds.
   { first: OPEN, steps: [{ keyboard: 300 }, to(SIDE), { away: FOLDED }, { tap: 'Orchestrator' }, to(OPEN)] },
+  // Opened from the Orchestrator's tab with a keyboard.
+  { first: FOLDED, steps: [{ tap: 'Orchestrator' }, { keyboard: 300 }, { away: OPEN }] },
+  // The box lets go after the fold or the turn, a moment after or at rest.
+  { first: FOLDED, steps: [{ tap: 'Orchestrator' }, { keyboard: 300 }, { ...to(OPEN), then: 'blur' }, { keyboard: 300 }, to(SIDE), { blur: true }] },
+  { first: OPEN, steps: [{ keyboard: 300 }, { ...to(SIDE), then: 'blur' }] },
+  // Docked, a keyboard that closes with a tab change, with the box saying so or nothing.
+  { first: OPEN, steps: [{ keyboard: 300 }, { tap: 'HomeTab', closes: 'blur' }, { keyboard: 300 }, { tap: 'BoardTab', closes: 'unsaid' }, { keyboard: 300 }, { tap: 'NeedsTab' }] },
+  // Folded and opened again before anything is at rest.
+  { first: OPEN, steps: [{ bounce: FOLDED }, to(SIDE), { bounce: FOLDED }] },
 ]
 
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
@@ -45,6 +54,7 @@ test('the badge, the conversation\'s title and the message box are in their plac
       if (step?.turn) size = step.turn
       if (step?.away) { size = step.away; keyboard = 0 }
       if (step?.keyboard) keyboard = step.keyboard
+      if (step?.then || step?.blur || step?.closes) keyboard = 0
       const said = `run ${i}, after ${n ? JSON.stringify(step) : 'the first draw'}: ${JSON.stringify(seen[n])}`
       t.diagnostic(said)
       assert.deepEqual(badges, ['NeedsTab:28'], said)

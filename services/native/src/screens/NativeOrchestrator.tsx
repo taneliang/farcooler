@@ -111,7 +111,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const held = useSendHeld()
   const why = useRef<string | null>(null)
   if (held) why.current = held
-  const closed = useKeyboardClosed()
+  const keyboard = useKeyboardClosed()
   const { log } = props
   const compose = useCompose<ComponentRef<typeof TextInput>>(workspace, terminal && !seat ? async (text, pasted, files, unheard) => {
     const why = await actions.say(terminal, text, pasted, files, unheard)
@@ -166,7 +166,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
   return (
-    <KeyboardAvoidingView style={styles.pane} enabled={!closed} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
+    <KeyboardAvoidingView style={styles.pane} enabled={!keyboard.closed} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
       {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
       <ConnectionLine topic={reads} />
       {says.firstRun ? (
@@ -210,7 +210,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       {why.current !== null &&
         <Text testID="pane-held" style={[styles.held, !held && styles.unsaid]} accessibilityElementsHidden={!held} importantForAccessibility={held ? 'auto' : 'no-hide-descendants'}>{why.current}</Text>}
       <MessageBox compose={compose} testID="pane" files={words} attach
-        label={words.composer} sendLabel={words.send} disabled={!says.live || !!held} editable={says.live || !terminal} styles={styles} theme={theme}
+        label={words.composer} onBlur={keyboard.blurred} sendLabel={words.send} disabled={!says.live || !!held} editable={says.live || !terminal} styles={styles} theme={theme}
         instead={says.stopping ? <RoundButton of="square" stop label={words.stop} testID="pane-stop" busy={halting} onPress={() => void stop()} styles={styles} theme={theme} /> : undefined} />
     </KeyboardAvoidingView>
   )

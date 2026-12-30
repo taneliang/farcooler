@@ -14,7 +14,7 @@ import { Platform, type LayoutRectangle } from 'react-native'
 
 import { columnsOf, NAV_WIDTH, sideColumn } from '@farcooler/glacier-core/select/layout'
 import { Clear, HEAD } from '../screens/header'
-import { Frame } from '../shared/Frame'
+import { Frame, PaneTab } from '../shared/Frame'
 import { ColumnsHere } from './columns'
 import type { useFrame } from './frame'
 import { navOf } from './nav'
@@ -77,14 +77,14 @@ export function Shell({ frame, place, words, colors, linking, pages, pageLayout,
           <ColumnsHere.Provider value={here}><AppTabs words={words} docked={docked} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} small={columns !== null || sideColumn(insets)} size={size} onRoom={onRoom} onFree={onFree} onPress={onLeave} /></ColumnsHere.Provider>
         </NavigationContainer>
       }
-      pane={
-        // In the room the bars leave, and in the second column, the system's own header has the title, over this.
+      // In the room the bars leave, and in the second column, the system's own header has the title, over the pane.
+      pane={<PaneTab.Provider value={place.tab}>
         <Pane title={!columns && (docked || !SYSTEM_BAR) ? words.orchestrator : null} top={(docked && !columns) || !over ? 0 : over.top} headTop={insets.top} headHeight={headHeight}
           foot={columns ? true : docked ? layout.nav === 'tabs' && Platform.OS !== 'ios' : !!over || layout.nav === 'tabs'} left={columns ? 0 : docked || !over ? edges.pane.left : 0} right={columns ? 0 : docked || !over ? edges.pane.right : 0} space={space}>
           {/* Below the header, wherever it is: nothing in it is to leave the header's height again. */}
           <Clear of>{children}</Clear>
         </Pane>
-      }
+      </PaneTab.Provider>}
       after={after?.(room)} />
   )
 }

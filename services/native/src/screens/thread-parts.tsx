@@ -61,7 +61,7 @@ const place = (press: Press): press is Extract<Press, { how: 'open' | 'changes' 
 /// The message box and what sends it. `instead` is drawn in Send's place (Stop, while the orchestrator works).
 /// `files`, its words, says files can wait beside the message (ov-2112), and `attach` that more can be added.
 export function MessageBox(props: {
-  compose: Compose<ComponentRef<typeof TextInput>>; label: string; sendLabel: string; disabled?: boolean; editable?: boolean; instead?: ReactNode
+  compose: Compose<ComponentRef<typeof TextInput>>; label: string; sendLabel: string; disabled?: boolean; editable?: boolean; instead?: ReactNode; onBlur?(): void
   files?: ThreadWords; attach?: boolean; testID: string; styles: Styles; theme: Theme
 }): ReactNode {
   const { compose: { draftKey, draft, box, submit }, styles, theme, label, files: words } = props
@@ -85,7 +85,7 @@ export function MessageBox(props: {
         {sendInside && attach}
         <View style={styles.field} testID={`${props.testID}-field`}>
           {!sendInside && attach}
-          <TextInput ref={box} testID={`${props.testID}-box`} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
+          <TextInput ref={box} testID={`${props.testID}-box`} onBlur={props.onBlur} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
             style={[styles.box, !(attach && !sendInside) && styles.boxAlone, GROWS, GROWS && { lineHeight }, { fontSize, paddingVertical: pad, maxHeight: tallestBox(height, lineHeight * fontScale, pad) }]}
             placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
           {sendInside && send}

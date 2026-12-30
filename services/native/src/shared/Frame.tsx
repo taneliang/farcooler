@@ -50,6 +50,9 @@ export const useLayout: () => Layout = WEB ? useWebLayout : useNativeLayout
 /// list in it that it is hidden, by its size or otherwise (screens/kept-list.tsx, ov-2168).
 export const PaneShows = createContext(true)
 
+/// The tab the app is on, told to the pane: docked beside the page, nothing else of it changes with a tab (ov-2234).
+export const PaneTab = createContext<string | null>(null)
+
 export interface Room { left: number; top: number; width: number; height: number }
 
 export interface FrameProps {
