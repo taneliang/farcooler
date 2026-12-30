@@ -11,7 +11,7 @@
 #   secrets. Each step's time goes to the job summary and to timing.json, so
 #   the first run after landing measures what an iOS build costs.
 #   Then the native tab bar and the native list (ov-2088, src/wiring/tabs.tsx and src/test-setup/Rows.tsx), by a UI test.
-# - ios-frame: only when asked for (shell_shots), the frame's screenshots on four Simulators, iPhone Duo among them, turned both ways (ov-2060).
+# - ios-frame: only when asked for (shell_shots), pictures of the app on iPhone Duo's Simulator, folded and open, both ways up (ov-2060, ov-2230).
 # - android: builds the release APK, also as a test build, on a Linux runner with
 #   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a
 #   test-only provider, a DOM page that tries to get out (ov-2046), and the
@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       shell_shots:
-        description: Also take the frame's screenshots on iPhone Duo, a phone and two iPads, upright and on their sides, and check that turning them keeps the conversation (ov-2060). One more Mac job, of about half an hour
+        description: Also take pictures of the app on iPhone Duo, folded and open, upright and on its side, light and dark (ov-2230). One more Mac job, of up to half an hour
         type: boolean
         default: false
 
@@ -79,7 +79,10 @@ jobs:
           command -v bwrap || { sudo apt-get update && sudo apt-get install -y bubblewrap; }
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --unshare-all --ro-bind / / true
+      # With the image's Swift, so what only a picture run does on a Mac is tried by every run (ov-2230, test/ios-frame.test.mjs).
       - run: npm test
+        env:
+          FC_SWIFTC: swiftc
       # The host of the app's signed updates (ov-2106), which is built on services/native/local.
       - name: The update server, in workerd with a throwaway key
         working-directory: services/updates
@@ -93,10 +96,6 @@ jobs:
         run: |
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=HEAD~1; fi
           node scripts/fingerprint-check.mjs --base "$BASE"
-      # The image has Swift. A push or a pull request leaves this out, so it is no longer for it.
-      - name: The check of turning the device can fail
-        if: ${{ !cancelled() && inputs.shell_shots }}
-        run: FC_SWIFTC=swiftc node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types --test test/ios-frame.test.mjs
 
   # fc-web's wasm, which the app's bundle carries and nothing draws without
   # (ov-1963). Built on Linux, so the Mac installs no Rust.
@@ -231,6 +230,17 @@ jobs:
           tail -40 "$RUNNER_TEMP/xcodebuild.log"
           echo "APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/*.app | head -1)" >> "$GITHUB_ENV"
           node scripts/lap.mjs xcodebuild
+      # For the pictures, below: before the checks, so a red one costs none.
+      - name: Pack the app and the UI test
+        if: inputs.shell_shots
+        run: scripts/ios-shell-shots.sh pack "$APP" "$RUNNER_TEMP/frame-tests" "$RUNNER_TEMP/ios-frame.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: packed
+        if: inputs.shell_shots
+        with:
+          name: ios-frame
+          path: ${{ runner.temp }}/ios-frame.tar.gz
+          retention-days: 3
       # The extension that opens a runner's sealed notice (ov-2075): it is in the app, and its Swift opens one.
       - name: The notification extension
         run: |
@@ -255,23 +265,6 @@ jobs:
           node local/server.mjs --port 8787 > "$RUNNER_TEMP/local.log" 2>&1 &
           scripts/ios-smoke.sh "$UDID" "$APP" "$RUNNER_TEMP"
           node scripts/lap.mjs smoke
-      # For the frame's screenshots, below. A tar: an artifact's own zip drops
-      # the bit that lets the app run.
-      - name: Pack the app and the UI test
-        if: inputs.shell_shots
-        run: |
-          mkdir "$RUNNER_TEMP/pack"
-          cp -R "$APP" "$RUNNER_TEMP/pack/App.app"
-          mkdir -p "$RUNNER_TEMP/pack/tests/Build"
-          cp -R "$RUNNER_TEMP/frame-tests/Build/Products" "$RUNNER_TEMP/pack/tests/Build/Products"
-          tar -czf "$RUNNER_TEMP/ios-frame.tar.gz" -C "$RUNNER_TEMP/pack" .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        id: packed
-        if: inputs.shell_shots
-        with:
-          name: ios-frame
-          path: ${{ runner.temp }}/ios-frame.tar.gz
-          retention-days: 3
       # A red one here is the spike's answer, not a landing's: the part takes its fallback (reports/ov-2088).
       - name: The native tab bar and list
         timeout-minutes: 20
@@ -302,20 +295,17 @@ jobs:
             ${{ runner.temp }}/*.ips
           if-no-files-found: ignore
 
-  # Only when asked for by hand: a push or a pull request leaves it out. One Mac
-  # for every size (ov-2137): with one each, three of run 51530649657's four never
-  # got theirs. iPhone Duo goes first and is uploaded before the next begins.
-  # scripts/ios-shoot.mjs holds each step and each size to its time, 27 minutes
-  # from the set's start with Duo's upload inside them, and Duo to 22, so that a slow
-  # boot costs the later sizes theirs and not Duo its own. The limits here are for when
-  # it can't. With the last upload, 29 of the 30 minutes are planned.
+  # Only when asked for by hand: a push or a pull request leaves it out. It builds nothing: the app and the UI test are
+  # the ones the job above packed. iPhone Duo alone (ov-2230); a phone's turns are in that job's native parts.
+  # scripts/ios-shoot.mjs holds each step and the set to its time, 27 minutes from its start, and goes on past a
+  # picture that fails. The step's limit is for when it can't. The upload has whatever was taken.
   ios-frame:
-    name: The frame's screenshots
-    # Also when the Simulator job failed after its smoke test, as the native tab bar's check may: the run stays red (ov-2121).
+    name: iPhone Duo's pictures
+    # Also when a check after the packing failed in the Simulator job: the run stays red (ov-2121).
     if: ${{ !cancelled() && inputs.shell_shots && needs.ios-simulator.outputs.packed == 'success' }}
     needs: ios-simulator
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: services/native
@@ -329,35 +319,15 @@ jobs:
         with:
           name: ios-frame
           path: ${{ runner.temp }}
-      - name: Unpack the app and the UI test
-        id: unpack
-        timeout-minutes: 3
+      - name: Take the pictures
+        timeout-minutes: 30
         run: |
           mkdir "$RUNNER_TEMP/pack"
           tar -xzf "$RUNNER_TEMP/ios-frame.tar.gz" -C "$RUNNER_TEMP/pack"
-          echo "FC_SET_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-      - name: iPhone Duo's pictures
-        timeout-minutes: 24
-        run: scripts/ios-shell-shots.sh shoot "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots" duo
+          scripts/ios-shell-shots.sh shoot "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots" duo
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
-        timeout-minutes: 2
-        with:
-          name: shell-shots-duo
-          path: ${{ runner.temp }}/shell-shots
-          if-no-files-found: ignore
-      - name: The other sizes' pictures
-        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
-        timeout-minutes: 28
-        run: scripts/ios-shell-shots.sh shoot "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots" phone ipad-mini ipad-13
-      # In what time is left. Red when there is none, since nothing was checked.
-      - name: Turn the devices
-        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
-        timeout-minutes: 28
-        run: scripts/ios-shell-shots.sh turn "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/shell-shots"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        timeout-minutes: 2
+        timeout-minutes: 3
         with:
           name: shell-shots
           path: ${{ runner.temp }}/shell-shots

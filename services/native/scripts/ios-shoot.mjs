@@ -6,13 +6,15 @@
 // xcodebuild or in XCTest can't time itself. The UI test names each thing it is
 // about to do in a file ($FC_STEPS), and the step lasts until the next name. One that
 // passes its limit is said, with the Simulator's state beside the pictures
-// (stuck-*.txt and .png), and stopped. The next look, or the next size, still goes on.
+// (stuck-*.txt and .png), and stopped. The pictures that are left, or the next size, still go on.
+//
+// The test asks for what XCTest can't do, and is answered in a file beside that one: iPhone Duo folded, opened and
+// turned, by ios-frame/duo-pose.c inside the Simulator, and the look changed (ov-2230).
 //
 // Each size also has a time to be done by, counted from the set's start, so a slow
 // one takes no time that is kept for another. One done early leaves its rest to those after it.
-// iPhone Duo's is late enough for the slowest boot that its limit allows, and the time for
-// that is the later sizes': on a slow Mac it is Duo that is wanted. The others' are late
-// too, since a few minutes kept for an iPad are too few to boot it (reports/ov-2137).
+// iPhone Duo's is late enough for the slowest boot that its limit allows. native.yml takes it alone (ov-2230); the
+// other sizes are for a Mac at hand.
 //
 // A Simulator that has just booted for the first time goes on working for minutes, and a Mac
 // at load 364 didn't install the app in 60 s. So the app is installed once the Mac is usable,
@@ -34,6 +36,9 @@ export const LIMITS = {
   settle: 300, // the Mac, after a boot: less when the size's time is short
   install: 140, // over 60 s at load 364 on 3 cores
   look: 15, // light or dark
+  fold: 30, // iPhone Duo, or open it
+  hold: 20, // it another way up
+  answer: 20, // one question of Needs you
   start: 120, // xcodebuild, until the UI test names its first step
   launch: 75, // the app, until it draws
   turn: 45, // and until the app has the other shape
@@ -52,18 +57,29 @@ export const LIMITS = {
 export const USABLE_LOAD = 8
 /// And with this much memory free, or free for the asking: `available`, below.
 export const USABLE_MB = 500
-/// Seconds that the wait for a usable Mac leaves for the pictures, which took 160 on stand-ins (reports/ov-2137).
-export const PICTURES_SECONDS = 200
+/// Seconds that the wait for a usable Mac leaves for the pictures: iPhone Duo's 40, by an estimate of 5 launches, 28
+/// answers, 20 poses and 20 changes of look.
+export const PICTURES_SECONDS = 420
 
-/// Seconds from the set's start by which each size has its pictures. The phone's time has the upload of iPhone Duo's in it.
-export const DONE_BY = { duo: 1320, phone: 1560, 'ipad-mini': 1620, 'ipad-13': 1620 }
+/// Seconds from the set's start by which each size has its pictures.
+export const DONE_BY = { duo: 1620, phone: 2100, 'ipad-mini': 2400, 'ipad-13': 2700 }
 /// The turning checks come after every size's pictures, in what is left until then.
-export const SET_SECONDS = 1620
+export const SET_SECONDS = 3000
 /// The most that one size's turning check takes of it.
 export const TURNING_SECONDS = 300
 
 /// Kept at a size's end, to stop what runs, ask for its state and shut it down.
 export const CLOSING = 40
+
+/// What is taken: Needs you with its questions and with none, a ticket beside its list, the Board and Home.
+export const SCREENS = ['needs', 'nothing', 'ticket', 'board', 'home']
+/// In an order that takes one fold or one turn from each to the next.
+export const posesOf = size => size === 'duo' ? ['folded-upright', 'folded-side', 'open-side', 'open-upright'] : ['upright', 'side']
+/// `<screen>/<pose>/<look>` for each picture of a size, the look changed at every other pose alone.
+export const shotsOf = size => SCREENS.flatMap(screen => posesOf(size).flatMap((pose, i) =>
+  (i % 2 ? ['dark', 'light'] : ['light', 'dark']).map(look => `${screen}/${pose}/${look}`)))
+/// The picture's file.
+export const fileOf = (size, shot) => { const [screen, pose, look] = shot.split('/'); return `ios-${size}-${pose}-${screen}-${look}.png` }
 
 const NAMES = { duo: /^iPhone Duo/, phone: /^iPhone 1[5-9]/, 'ipad-mini': /^iPad mini/, 'ipad-13': /^iPad (Pro|Air) .*13/ }
 const APP = 'dev.farcooler.spike.test'
@@ -112,7 +128,7 @@ async function run(command, args, { log, env, over }) {
       child.unref()
       throw why instanceof Error ? why : new Stuck(why)
     }
-    await Promise.race([ended, wait(0.25)])
+    await Promise.race([ended, wait(Math.max(0.02, 0.25 / speed))])
   }
   return code
 }
@@ -271,11 +287,29 @@ class Size {
     }
   }
 
-  /// Runs tests of FrameTests.swift, each step they name inside its limit. Their log is `<size>-<part>.log`.
+  /// Does what the UI test asks for, and says `ok` or why not. Its command ends before the test's own wait would.
+  async asked(what) {
+    const [verb, how] = what.split(' '), began = now(), log = join(this.set.out, `${this.size}-asked.log`)
+    const pose = ['simctl', 'spawn', this.udid, this.set.pose]
+    const to = how === 'closed' ? 0 : 180
+    const args = verb === 'look' ? ['simctl', 'ui', this.udid, 'appearance', how]
+      // From where it was left, and at first from the other end: a hinge that doesn't move changes no display.
+      : verb === 'fold' ? [...pose, 'fold', String(this.hinge ?? 180 - to), String(to)] : [...pose, 'hold', how]
+    const code = await run('xcrun', args, { log, over: () => now() - began >= this.limit(what) * 0.8 && 'no answer' }).catch(error => error.message)
+    if (verb === 'fold') this.hinge = code === 0 ? to : undefined
+    if (code === 0) return 'ok'
+    say(`${this.size}: '${what}' failed (${code}): ${text(log).trim().split('\n').at(-1)}`)
+    return `failed ${code}`
+  }
+
+  /// Runs tests of FrameTests.swift, each step they name inside its limit, and gives how they ended: `passed`, `failed`,
+  /// or `not begun`. Their log is `<size>-<part>.log`.
   async tests(part, names, env, end = this.end) {
     const log = join(this.set.out, `${this.size}-${part}.log`), steps = join(this.set.out, `${this.size}-${part}.steps`)
     writeFileSync(log, '')
     writeFileSync(steps, '')
+    writeFileSync(`${steps}.answers`, '')
+    let how = 'failed'
     let at = 'start', began = now(), seen = 0
     const follow = () => {
       const lines = text(steps).split('\n').slice(0, -1)
@@ -283,6 +317,7 @@ class Size {
         this.took(at, began)
         at = line
         began = now()
+        if (/^(fold|hold|look) /.test(line)) void this.asked(line).then(answer => appendFileSync(`${steps}.answers`, `${answer}\n`))
       }
       seen = lines.length
       if (now() >= end - CLOSING && end < this.end) return new OutOfTime(`in '${at}': this check has ${this.set.turning} s`)
@@ -292,18 +327,21 @@ class Size {
       const code = await run('xcodebuild', ['test-without-building', '-xctestrun', this.set.tests, '-destination', `id=${this.udid}`, ...names.map(name => `-only-testing:Frame/FrameTests/${name}`)], {
         log,
         // xcodebuild hands the test each TEST_RUNNER_ variable, without the prefix.
-        env: Object.fromEntries(Object.entries({ FC_OUT: this.set.out, FC_SIZE: this.size, FC_STEPS: steps, ...env }).map(([name, value]) => [`TEST_RUNNER_${name}`, value])),
+        env: Object.fromEntries(Object.entries({ FC_OUT: this.set.out, FC_SIZE: this.size, FC_PART: part, FC_STEPS: steps, ...env }).map(([name, value]) => [`TEST_RUNNER_${name}`, value])),
         over: follow,
       })
       follow()
       this.took(at, began)
+      how = code === 0 ? 'passed' : seen ? 'failed' : 'not begun'
       if (code !== 0) this.fail(`${part}: the UI test failed (${code})\n${text(log).split('\n').slice(-30).join('\n')}`)
     } catch (error) {
+      if (!seen) how = 'not begun'
       await this.caught(error)
       // What is left of the test would go on turning the device.
       await Promise.all([RUNNER, APP].map(id => this.quietly(['simctl', 'terminate', this.udid, id], 5)))
     }
     for (const line of text(log).split('\n')) if (/^shot |^not taken|^kept |^not kept|^turned to |error: |Test Case .*(passed|failed)/.test(line)) console.log(line)
+    return how
   }
 
   /// A step of the closing, in the time kept for it: said when it fails, and nothing more.
@@ -314,19 +352,24 @@ class Size {
       .catch(error => say(`${this.size}: ${error.message}`))
   }
 
+  /// Every picture of the size. A test that fails or hangs loses the picture it was at and the other look of it, or the
+  /// screen when it got none of that, and another test takes the rest (ov-2230).
   async pictures() {
     await this.up()
-    for (const look of ['light', 'dark']) {
-      if (this.late) return this.fail(`${look}: NOT TAKEN: its time was up before it began`)
-      try {
-        await this.step(`look ${look}`, ['simctl', 'ui', this.udid, 'appearance', look])
-      } catch (error) {
-        await this.caught(error) // the pictures would be of the other look
-        continue
-      }
-      await this.tests(look, ['testPictures'], { FC_LOOK: look })
+    let left = shotsOf(this.size), idle = 0
+    for (let part = 1; left.length; part++) {
+      if (this.late) return this.fail(`NOT TAKEN: its time was up before ${left.length} of its pictures`)
+      const how = await this.tests(`pictures-${part}`, ['testPictures'], { FC_SHOTS: left.join() })
+      if (how === 'passed') return
+      if (how === 'not begun' && ++idle > 1) return
+      if (how === 'not begun') continue
+      const [screen, pose] = left.find(shot => !this.has(shot))?.split('/') ?? []
+      const some = left.some(shot => shot.startsWith(`${screen}/`) && this.has(shot))
+      left = left.filter(shot => !this.has(shot) && !shot.startsWith(some ? `${screen}/${pose}/` : `${screen}/`))
     }
   }
+
+  has(shot) { return existsSync(join(this.set.out, fileOf(this.size, shot))) }
 
   async turning() {
     await this.up()
@@ -342,7 +385,7 @@ class Size {
     const shots = readdirSync(this.set.out).filter(name => name.startsWith(`ios-${this.size}-`) && name.endsWith('.png'))
     // A picture that is upright still was drawn by the device's own edges: turned so the app is.
     const log = join(this.set.out, `${this.size}-straighten.log`)
-    for (const name of shots.filter(name => name.includes('-landscape-'))) {
+    for (const name of shots.filter(name => name.includes('-side-'))) {
       const file = join(this.set.out, name), began = now()
       const sips = args => run('sips', [...args, file], { log, over: () => now() - began >= this.set.limits.straighten && 'sips hung' })
       try {
@@ -355,11 +398,9 @@ class Size {
         break
       }
     }
-    // iPhone Duo's Simulator may not turn for a test (developer.apple.com/forums/thread/854490): each picture in the one
-    // shape it has is then all there is, and the turning tests fail, saying so.
-    if (this.size === 'duo' && shots.length === 6 && !this.failed) return say('duo: 6 of 12 pictures, the Simulator did not turn')
-    if (shots.length === 12) say(`${this.size}: 12 of 12 pictures`)
-    else this.fail(`${shots.length} of 12 pictures`)
+    const all = shotsOf(this.size), missing = all.filter(shot => !this.has(shot))
+    if (!missing.length) say(`${this.size}: ${all.length} of ${all.length} pictures`)
+    else this.fail(`${all.length - missing.length} of ${all.length} pictures; missing: ${missing.join(' ')}`)
   }
 }
 
@@ -371,6 +412,7 @@ async function main([mode, app, tests, out, ...sizes]) {
     limits,
     turning: TURNING_SECONDS,
     app,
+    pose: join(products, 'duo-pose'),
     out: resolve(out), // the test writes there from inside the Simulator
     tests: join(products, readdirSync(products).find(name => name.endsWith('.xctestrun'))),
   }

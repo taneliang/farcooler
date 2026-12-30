@@ -26,7 +26,7 @@ if [ "$1" = build-for-testing ]; then
   exit
 fi
 [ "$1" = test-without-building ]
-for name in FC_OUT FC_SIZE FC_LOOK FC_STEPS; do
+for name in FC_OUT FC_SIZE FC_PART FC_SHOTS FC_STEPS; do
   from=TEST_RUNNER_$name
   [ -z "${!from-}" ] || export "$name=${!from}"
 done
@@ -35,22 +35,49 @@ done
 # FC_START_SECONDS and FC_LAUNCH_SECONDS: how long it takes to begin, and each launch.
 if [ ! -e "$products/check" ]; then
   IFS=: read -r what where nth <<< "${FC_HANG-}:::"
-  shots=0
   hang() { [ "$what $where" != "$1 $FC_DEVICE" ] || [ "$2" -lt "${nth%%:*}" ] || sleep 600; }
   [ "${only[*]}" = testPictures ] || exit 0
+  step() { echo "$1" >> "$FC_STEPS"; }
+  asks=0 shots=0 at='' pose='' look='' hinge=180 held=portrait
+  ask() {
+    step "$1"
+    asks=$((asks + 1))
+    while [ "$(wc -l < "$FC_STEPS.answers")" -lt "$asks" ]; do sleep 0.05; done
+    [ "$(sed -n "${asks}p" "$FC_STEPS.answers")" = ok ]
+  }
+  told() { read -r hinge held 2>/dev/null < "$FC_POSES/duo" || true; }
+  # Whether the pose is taken. iPhone Duo's inner display is wide with the phone upright.
+  poses() {
+    side=0; case $1 in *side) side=1 ;; esac
+    dims='300 600'; [ "$side" = 0 ] || dims='600 300'
+    step "turn to $1"
+    if [ "$FC_DEVICE" != duo ]; then [ "$side" = 0 ] || hang turn 1; return; fi
+    told
+    case $1 in
+      folded*) [ "$hinge" = 0 ] || ask 'fold closed' || return 1; dims='466 678'; want=portrait; [ "$side" = 0 ] || { dims='678 466' want=landscape-left; } ;;
+      *) [ "$hinge" = 180 ] || ask 'fold open' || return 1; dims='669 951'; want=landscape-left; [ "$side" = 0 ] || { dims='951 669' want=portrait; } ;;
+    esac
+    [ "$held" = "$want" ] || ask "hold $want"
+  }
   sleep "${FC_START_SECONDS-0}"
-  for turned in 0 1; do
-    for screen in needs board orchestrator; do
-      echo "launch $screen" >> "$FC_STEPS"
+  IFS=, read -ra asked <<< "$FC_SHOTS"
+  for shot in "${asked[@]}"; do
+    IFS=/ read -r screen next wanted <<< "$shot"
+    if [ "$screen" != "$at" ]; then
+      at=$screen pose='' left=28
+      case $at in nothing) opened=needs ;; ticket) opened=ticket/t-1951 ;; *) opened=$at ;; esac
+      [ "$at $FC_DEVICE" != 'nothing duo' ] || ask 'fold closed' || true
+      step "launch $opened"
       sleep "${FC_LAUNCH_SECONDS-0}"
-      if [ "$turned $screen" = '1 needs' ]; then echo 'turn to the other' >> "$FC_STEPS"; hang turn 1; fi
-      name=$FC_SIZE dims='300 600'
-      if [ "$turned" = 1 ]; then name+=-landscape dims='600 300'; fi
-      echo "picture $name $screen" >> "$FC_STEPS"
-      shots=$((shots + 1))
-      hang picture "$shots"
-      echo "$dims" > "$FC_OUT/ios-$name-$screen-$FC_LOOK.png"
-    done
+      if [ "$at" = nothing ]; then step answer; left=0; fi
+    fi
+    if [ "$next" != "$pose" ]; then pose=$next; posed=1; poses "$pose" || posed=0; fi
+    [ "$posed" = 1 ] || { echo "not taken: $shot"; continue; }
+    [ "$wanted" = "$look" ] || { ask "look $wanted"; look=$wanted; }
+    step "picture $FC_SIZE-$pose-$at-$look"
+    shots=$((shots + 1))
+    hang picture "$shots"
+    echo "$dims $opened $left $look" > "$FC_OUT/ios-$FC_SIZE-$pose-$at-$look.png"
   done
   exit
 fi

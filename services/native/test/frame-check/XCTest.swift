@@ -51,7 +51,7 @@ public func XCTUnwrap<T>(_ value: T?, _ message: @autoclosure () -> String = "",
 }
 
 /// In place of Foundation's: the modelled pane has settled by the time it is asked.
-public enum Thread { public static func sleep(forTimeInterval: TimeInterval) {} }
+public enum Thread { public static func sleep(forTimeInterval: TimeInterval) { usleep(2000) } }
 
 /// FC_HANG=<what>:<size>[:<nth>] never comes back from a turn, or from the nth picture of a run (ov-2137).
 @MainActor private var asked: [String: Int] = [:]
@@ -71,7 +71,11 @@ public enum UIDeviceOrientation: Int {
 
 @MainActor public final class XCUIDevice {
   public static let shared = XCUIDevice()
-  public var orientation = UIDeviceOrientation.portrait { didSet { hang("turn"); pane.turn(to: orientation.isLandscape != pane.acrossTheFold) } }
+  public var orientation = UIDeviceOrientation.portrait { didSet {
+    hang("turn")
+    // iPhone Duo's Simulator takes no notice of a test (ov-2230).
+    if pane.size != "duo" { pane.turn(to: orientation.isLandscape) }
+  } }
 }
 
 // MARK: The app
@@ -95,16 +99,34 @@ struct Node: XCUIElementSnapshot {
   public enum ElementType: UInt { case any, other, scrollView, staticText, textView }
   let id: String
   init(id: String) { self.id = id }
+  public var isHittable: Bool { true }
   public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "g-page", "g-pane", "rows-said", "tabs-made"].contains(id) }
-  public var exists: Bool { id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over }
+  public var exists: Bool { id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : pane.listSays() }
   public func tap() { if let tab = Int(id) { pane.choose(tab) } }
   public func typeText(_ text: String) { pane.typed += text }
   public var value: Any? { id == "pane-box" ? pane.typed : nil }
-  public func snapshot() throws -> XCUIElementSnapshot { id == "pane-thread" ? pane.list() : pane.snapshot() }
+  public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); return id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
-  public var frame: CGRect { id == "rows-said" ? pane.rowsSaid : pane.screen }
+  public var frame: CGRect { pane.sync(); return id == "rows-said" ? pane.rowsSaid : pane.screen }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
+}
+/// A button of Needs you. The orchestrator's pane has the same one, out of a finger's reach, and is asked first.
+@MainActor final class Button: XCUIElement {
+  let hidden: Bool
+  init(id: String, hidden: Bool = false) { self.hidden = hidden; super.init(id: id) }
+  override var exists: Bool { id == pane.answer }
+  override var isHittable: Bool { !hidden }
+  override var label: String { id }
+  override func tap() { if !hidden { pane.press(id) } }
+}
+@MainActor public struct Buttons {
+  let id: String
+  public func matching(identifier: String) -> Buttons { Buttons(id: identifier) }
+  public var firstMatch: XCUIElement { Button(id: id, hidden: true) }
+  public var allElementsBoundByIndex: [XCUIElement] {
+    id.isEmpty ? [Button(id: "\(pane.said.question), 7m")] : [Button(id: id, hidden: true), Button(id: id)]
+  }
 }
 @MainActor public struct XCUIElementQuery {
   let id: String
@@ -118,6 +140,7 @@ struct Node: XCUIElementSnapshot {
   public init(bundleIdentifier: String) { super.init(id: "") }
   public var launchArguments: [String] = []
   public func launch() { pane.launch(launchArguments.last ?? "") }
+  public var buttons: Buttons { Buttons(id: "") }
   public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
   public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
   public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: .zero) }
@@ -134,21 +157,35 @@ public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUI
   }
 }
 
-// MARK: Pictures: each is a file that says its size, which the sips stand-in reads
+// MARK: Pictures: each is a file that says its size, which the sips stand-in reads, and what the app showed
 
+nonisolated(unsafe) private var drawn = ""
 public struct UIImage {
   public var size: CGSize
   public var scale: CGFloat = 1
-  public func draw(in: CGRect) {}
+  var shows = ""
+  init(size: CGSize, shows: String) { self.size = size; self.shows = shows }
+  public func draw(in: CGRect) { drawn = shows }
 }
 @MainActor public final class XCUIScreen {
   public static let main = XCUIScreen()
+  /// iPhone Duo's two, the cover first, as `main` always is. The one not in use is black.
+  public static var screens: [XCUIScreen] { [main, XCUIScreen(inner: true)] }
+  let inner: Bool
+  init(inner: Bool = false) { self.inner = inner }
   public struct Shot { public let image: UIImage }
-  public func screenshot() -> Shot { hang("picture"); return Shot(image: UIImage(size: pane.screen.size)) }
+  public func screenshot() -> Shot {
+    pane.sync()
+    guard pane.size == "duo", inner == pane.folded else {
+      hang("picture")
+      return Shot(image: UIImage(size: pane.screen.size, shows: "\(pane.opened) \(pane.said.answers.count - pane.answered) \(Pane.told("\(pane.size).look") ?? "light")"))
+    }
+    return Shot(image: UIImage(size: inner ? CGSize(width: 669, height: 951) : Pane.cover, shows: "black"))
+  }
 }
 public final class UIGraphicsImageRendererFormat { public init() {}; public var scale: CGFloat = 1 }
 public final class UIGraphicsImageRenderer {
   let size: CGSize
   public init(size: CGSize, format: UIGraphicsImageRendererFormat) { self.size = size }
-  public func pngData(_ draw: (UIGraphicsImageRenderer) -> Void) -> Data { draw(self); return Data("\(Int(size.width)) \(Int(size.height))".utf8) }
+  public func pngData(_ draw: (UIGraphicsImageRenderer) -> Void) -> Data { draw(self); return Data("\(Int(size.width)) \(Int(size.height)) \(drawn)".utf8) }
 }

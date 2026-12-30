@@ -2,6 +2,23 @@
 # Stands in for simctl in ios-frame.test.mjs: one device of each size, whose udid is the size's name,
 # and a runtime later than its SDK, whose devices the script is to leave alone.
 if [ "$1" = --sdk ]; then echo "${FC_SDK-27.1}"; exit; fi
+# What builds ios-frame/duo-pose.c: here, only that it is there and runs.
+if [ "$1" = -sdk ]; then
+  while [ "$1" != -o ]; do case $1 in *.c) [ -e "$1" ] || exit 1 ;; esac; shift; done
+  : > "$2"; exit
+fi
+# iPhone Duo as it was last folded and held, in $FC_POSES, and each size's look (ov-2230). FC_HANG=hold:duo never answers.
+if [ "$1 $2 ${4##*/}" = 'simctl spawn duo-pose' ]; then
+  [ -e "$4" ] || { echo "no such file: $4"; exit 2; }
+  [ "${FC_HANG-}" != "$5:$3" ] || sleep 600
+  read -r hinge held 2>/dev/null < "$FC_POSES/$3" || { hinge=180; held=portrait; }
+  if [ "$5" = fold ]; then
+    [ "$6" != "$7" ] || [ "$hinge" = "$7" ] || { echo 'the hinge did not move'; exit 0; }
+    hinge=$7
+  else held=$6; fi
+  echo "$hinge $held" > "$FC_POSES/$3.new" && mv "$FC_POSES/$3.new" "$FC_POSES/$3"; exit
+fi
+if [ "$1 $2 ${4-}" = 'simctl ui appearance' ]; then echo "$5" > "$FC_POSES/$3.look"; exit; fi
 # FC_HANG=boot:<size> never boots, and won't be told to stop (ov-2137).
 if [ "$1 $2 ${FC_HANG-}" = "simctl bootstatus boot:${3-}" ]; then trap '' TERM; echo 'Waiting on Data Migration'; while :; do sleep 1; done; fi
 # FC_BOOT_SECONDS: how long a boot takes that does end.

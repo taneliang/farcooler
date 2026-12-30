@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Stands in for codesign in ios-frame.test.mjs, whose duo-pose is an empty file (see xcrun).
+[ -e "${!#}" ]

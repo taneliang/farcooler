@@ -2,7 +2,8 @@
 // its side, and whether turning the device keeps the orchestrator's
 // conversation. A UI test because nothing else turns a Simulator with no one at
 // it: simctl can't. scripts/ios-shell-shots.sh builds and runs it, on a test
-// build of the app that is already installed.
+// build of the app that is already installed. iPhone Duo is the exception: XCTest
+// neither turns nor folds it, so the test asks the script to (`ask`, ov-2230).
 
 import XCTest
 
@@ -11,28 +12,42 @@ final class FrameTests: XCTestCase {
   private lazy var app = XCUIApplication(bundleIdentifier: "dev.farcooler.spike.test")
   private let env = ProcessInfo.processInfo.environment
 
-  /// Each screen upright and on its side, in the look the Simulator has now. First all three in the shape the app
-  /// opens in, which needs no turn: one that hangs or fails then costs only the other shape's (ov-2137).
-  /// The script passes the pictures' folder and the names' two parts.
+  /// The pictures that the script names, in its order: FC_SHOTS is `<screen>/<pose>/<look>` for each, with a comma
+  /// between. The app is started once for a screen and then posed, so a picture also shows what folding and turning
+  /// leave (ov-2230). A pose the Simulator won't take is said and passed over. A failure ends the test, and the script
+  /// starts another for the pictures that are left.
   func testPictures() throws {
-    let out = try XCTUnwrap(env["FC_OUT"]), size = try XCTUnwrap(env["FC_SIZE"]), look = try XCTUnwrap(env["FC_LOOK"])
-    var first: Bool?
-    for turned in [false, true] {
-      for screen in ["needs", "board", "orchestrator"] {
-        launch(screen)
-        let opened = first ?? isWide
-        first = opened
-        let wide = opened != turned
-        guard isWide == wide || turnsTo(wide ? .landscapeLeft : .portrait) else {
-          print("not taken: \(size) turned, the Simulator did not turn")
-          return
-        }
-        let name = wide ? "\(size)-landscape" : size
-        step("picture \(name) \(screen)")
-        let file = "\(out)/ios-\(name)-\(screen)-\(look).png"
-        try picture().write(to: URL(fileURLWithPath: file))
-        print("shot \(file)")
+    let out = try XCTUnwrap(env["FC_OUT"]), size = try XCTUnwrap(env["FC_SIZE"])
+    var at = "", pose = "", look = "", posed = false
+    var lost: Set<String> = []
+    for shot in try XCTUnwrap(env["FC_SHOTS"]).split(separator: ",") {
+      let parts = shot.split(separator: "/").map(String.init)
+      if parts[0] != at {
+        at = parts[0]
+        pose = ""
+        // One column opens the first question in the list, and the next as each is answered.
+        if at == "nothing", duo { _ = ask("fold closed") }
+        launch(["nothing": "needs", "ticket": "ticket/t-1951"][at] ?? at)
+        if at == "nothing" { answerAll() }
       }
+      if parts[1] != pose {
+        pose = parts[1]
+        posed = !lost.contains(pose) && poses(pose)
+        if !posed { lost.insert(pose) }
+      }
+      if posed, parts[2] != look {
+        look = ask("look \(parts[2])") ? parts[2] : ""
+        Thread.sleep(forTimeInterval: 1) // the app draws itself again
+      }
+      let name = "\(size)-\(pose)-\(at)-\(parts[2])"
+      guard posed, look == parts[2] else {
+        print("not taken: \(name), the Simulator is not \(pose) and \(parts[2])")
+        continue
+      }
+      step("picture \(name)")
+      let file = "\(out)/ios-\(name).png"
+      try picture().write(to: URL(fileURLWithPath: file), options: .atomic)
+      print("shot \(file)")
     }
   }
 
@@ -152,6 +167,44 @@ final class FrameTests: XCTestCase {
     file.closeFile()
   }
 
+  /// Asks the script for what no test can do, `fold closed` or `open`, `hold <orientation>` and `look light` or `dark`,
+  /// and waits for its answer: a line for each, `ok` or why not. An ask is a step too, whose limit ends the wait.
+  private func ask(_ what: String) -> Bool {
+    guard let path = env["FC_STEPS"] else { return false }
+    // The tests of one run share the file, so what is there already answers another ask.
+    func answers() -> [Substring] { ((try? String(contentsOfFile: "\(path).answers", encoding: .utf8)) ?? "").split(separator: "\n") }
+    let had = answers().count
+    step(what)
+    while true {
+      let now = answers()
+      if now.count > had { return now[had] == "ok" }
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+  }
+
+  /// Answers every question in Needs you, as a person would, until it says that there is none. The stand-in runner
+  /// forgets the answers when the app starts again.
+  private func answerAll() {
+    let first = "Allow cargo test"
+    for _ in 0..<60 {
+      step("answer")
+      if found("Nothing is waiting on you.").exists { return }
+      let answer = ["Approve", "Allow", "Keep it", "Frankfurt"].lazy.compactMap { self.button($0) }.first
+      // With two columns none is open until its line is tapped.
+      guard let next = answer ?? app.buttons.allElementsBoundByIndex.first(where: { $0.label.hasPrefix(first) && $0.isHittable }) else { break }
+      next.tap()
+      Thread.sleep(forTimeInterval: 0.5)
+    }
+    XCTAssertTrue(found("Nothing is waiting on you.").exists, "Needs you still has a question")
+  }
+
+  /// A button by its words, where a finger can reach it: the orchestrator's pane may have the same one out of sight.
+  private func button(_ words: String) -> XCUIElement? {
+    let all = app.buttons.matching(identifier: words)
+    guard all.firstMatch.exists else { return nil }
+    return all.firstMatch.isHittable ? all.firstMatch : all.allElementsBoundByIndex.first { $0.isHittable }
+  }
+
   /// A test that failed keeps the screen as it was, and everything XCTest saw on it, beside the log (ov-2121).
   override func tearDown() async throws {
     step("finish")
@@ -161,9 +214,9 @@ final class FrameTests: XCTestCase {
 
   func keepFailure() {
     guard let out = env["FC_OUT"] else { return }
-    // `name` is "-[Frame.FrameTests testX]". The sizes and looks of a `shoot` share a folder.
+    // `name` is "-[Frame.FrameTests testX]". The sizes and runs of a `shoot` share a folder.
     let test = name.split(separator: " ").last.map { $0.filter { $0.isLetter || $0.isNumber } } ?? "test"
-    let file = "\(out)/failed-\([env["FC_SIZE"], env["FC_LOOK"], test].compactMap { $0 }.joined(separator: "-"))"
+    let file = "\(out)/failed-\([env["FC_SIZE"], env["FC_PART"], test].compactMap { $0 }.joined(separator: "-"))"
     do {
       try picture().write(to: URL(fileURLWithPath: "\(file).png"))
       try Data(app.debugDescription.utf8).write(to: URL(fileURLWithPath: "\(file).txt"))
@@ -209,7 +262,7 @@ final class FrameTests: XCTestCase {
   /// Starts the app on one screen, with the device upright.
   private func open(_ screen: String) {
     step("turn upright")
-    XCUIDevice.shared.orientation = .portrait
+    if duo { _ = ask("fold open") } else { XCUIDevice.shared.orientation = .portrait }
     launch(screen)
   }
 
@@ -236,39 +289,70 @@ final class FrameTests: XCTestCase {
     XCTFail("\(screen) never drew")
   }
 
-  /// iPhone Duo's inner display is wider than it is tall when the phone is held upright, so which way round it is held
-  /// for a shape is found out by the first turn that doesn't give it. Its Simulator may not turn for a test at all: then
-  /// the shape it has is the only one there is, and is still worth a picture (ov-2098).
-  private var acrossTheFold = false, stuck = false
   private var duo: Bool { env["FC_SIZE"] == "duo" }
+
+  /// The app's box, and the last one seen, which says which of iPhone Duo's two displays it is on.
+  private var shape = CGRect.zero
+  private var isWide: Bool {
+    shape = app.frame
+    return shape.width > shape.height
+  }
+  /// The cover is 466 by 678 pt, and the inner display 669 by 951.
+  private var isFolded: Bool {
+    shape = app.frame
+    return max(shape.width, shape.height) < 800
+  }
 
   /// `side` is the shape wanted of the app: taller than wide for portrait.
   private func turn(_ side: UIDeviceOrientation) {
     XCTAssertTrue(turnsTo(side), "the app did not turn: \(app.frame)")
   }
 
-  /// Whether the app has that shape now. Only iPhone Duo's may be missing for a picture.
-  private func turnsTo(_ side: UIDeviceOrientation) -> Bool {
-    let wide = side.isLandscape
-    var done = turned(to: side, wide)
-    if !done, duo, !stuck {
-      acrossTheFold.toggle()
-      done = turned(to: side, wide)
-      stuck = !done
+  /// Whether the app has the pose now: `upright` or `side`, and before it on iPhone Duo `folded-` or `open-`.
+  private func poses(_ pose: String) -> Bool {
+    step("turn to \(pose)")
+    if duo {
+      let folded = pose.hasPrefix("folded")
+      guard isFolded == folded || (ask(folded ? "fold closed" : "fold open") && comes(in: 15) { isFolded == folded }) else { return false }
+      Thread.sleep(forTimeInterval: 1) // the other display's own turn
     }
-    XCTAssertTrue(done || duo, "the app did not turn: \(app.frame)")
+    let wide = pose.hasSuffix("side")
+    return isWide == wide || turnsTo(wide ? .landscapeLeft : .portrait)
+  }
+
+  /// Whether the app has that shape now.
+  private func turnsTo(_ side: UIDeviceOrientation) -> Bool {
+    let done = turned(to: side)
     if done { Thread.sleep(forTimeInterval: 2) } // the turn's animation, then the rows wrapping (SETTLE_MS, kept-list.tsx)
     return done
   }
 
-  private var isWide: Bool { app.frame.width > app.frame.height }
+  private func comes(in seconds: TimeInterval, _ there: () -> Bool) -> Bool {
+    let end = Date().addingTimeInterval(env["FC_TURN_SECONDS"].flatMap(Double.init) ?? seconds)
+    while !there(), Date() < end { Thread.sleep(forTimeInterval: 0.25) }
+    return there()
+  }
 
-  private func turned(to side: UIDeviceOrientation, _ wide: Bool) -> Bool {
-    step("turn to \(wide ? "landscape" : "portrait")")
-    XCUIDevice.shared.orientation = !acrossTheFold ? side : wide ? .portrait : .landscapeLeft
-    let end = Date().addingTimeInterval(stuck ? 1 : env["FC_TURN_SECONDS"].flatMap(Double.init) ?? 20)
-    while isWide != wide, Date() < end { Thread.sleep(forTimeInterval: 0.25) }
-    return isWide == wide
+  /// Which way to hold iPhone Duo for a shape: its inner display is wider than tall with the phone upright, and its
+  /// cover is not. Each way is tried, the one that did it last time first.
+  private var held: [String: String] = [:]
+  private func turned(to side: UIDeviceOrientation) -> Bool {
+    let wide = side.isLandscape
+    guard duo, env["FC_STEPS"] != nil else {
+      step("turn to \(wide ? "landscape" : "portrait")")
+      XCUIDevice.shared.orientation = side
+      return comes(in: 20) { isWide == wide }
+    }
+    if isWide == wide { return true }
+    let shape = "\(isFolded) \(wide)"
+    for way in [held[shape]].compactMap({ $0 }) + ["portrait", "landscape-left", "landscape-right", "pud"] {
+      guard ask("hold \(way)") else { return false }
+      if comes(in: 4, { isWide == wide }) {
+        held[shape] = way
+        return true
+      }
+    }
+    return false
   }
 
   /// The thread's box and the text in it, from one look at it. It is asked for by its own name: that iOS tells of a React
@@ -331,7 +415,11 @@ final class FrameTests: XCTestCase {
 
   /// The screen as it is seen: drawn again, since the picture of a turned device only says which way is up.
   private func picture() throws -> Data {
-    let image = XCUIScreen.main.screenshot().image
+    // iPhone Duo's main screen is always its cover, and the one that isn't in use is black: the app's own is wanted.
+    let long = max(shape.width, shape.height)
+    func off(_ image: UIImage) -> CGFloat { abs(max(image.size.width, image.size.height) - long) }
+    let other = duo ? XCUIScreen.screens.map { $0.screenshot().image }.min { off($0) < off($1) } : nil
+    let image = other ?? XCUIScreen.main.screenshot().image
     let format = UIGraphicsImageRendererFormat()
     format.scale = image.scale
     return UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in image.draw(in: CGRect(origin: .zero, size: image.size)) }

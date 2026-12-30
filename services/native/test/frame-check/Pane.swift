@@ -44,15 +44,16 @@ public enum Fault: String {
 
 @MainActor public final class Pane {
   typealias Piece = (text: String, top: CGFloat, height: CGFloat)
-  struct Said: Decodable { let thread: [[String]]; let cards: [[String]]; let lines: [[String]] }
+  struct Said: Decodable { let thread: [[String]]; let cards: [[String]]; let lines: [[String]]; let answers: [String]; let question: String }
 
   let fault: Fault
-  /// The device ignores a test that turns it, as the Duo's Simulator is said to.
+  /// iPhone Duo ignores being held another way.
   let stuck: Bool
   let size: String
   let said: Said
   /// iPhone Duo's inner display: wider than tall with the phone upright.
-  var acrossTheFold: Bool { size == "duo" }
+  var acrossTheFold: Bool { size == "duo" && !folded }
+  var folded = false
   var wide = false
   var typed = ""
   var turned = false
@@ -79,7 +80,26 @@ public enum Fault: String {
   /// What the app was launched on.
   var opened = ""
 
-  func launch(_ screen: String) { opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0 }
+  /// How many of Needs you's questions are answered, and whether one is open: in one column the first always is.
+  var answered = 0
+  var chosen = false
+  var oneColumn: Bool { size == "phone" || folded }
+  /// The answer that can be tapped.
+  var answer: String? { opened == "needs" && (oneColumn || chosen) && answered < said.answers.count ? said.answers[answered] : nil }
+  var nothing: Bool { opened == "needs" && answered == said.answers.count }
+  func press(_ words: String) { if words == answer { answered += 1 } else if words.hasPrefix(said.question) { chosen = true } }
+
+  /// Folds and turns iPhone Duo as bin/xcrun was last told to: `<hinge> <orientation>`, in $FC_POSES.
+  func sync() {
+    guard size == "duo", let told = Pane.told("duo")?.split(separator: " "), let hinge = Double(told[0]) else { return }
+    let upright = stuck || !told[1].hasPrefix("landscape")
+    pose(wide: hinge < 90 ? !upright : upright, folded: hinge < 90)
+  }
+  static func told(_ name: String) -> String? {
+    ProcessInfo.processInfo.environment["FC_POSES"].flatMap { try? String(contentsOfFile: "\($0)/\(name)", encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  func launch(_ screen: String) { answered = 0; chosen = false; sync(); opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0 }
 
   func choose(_ next: Int) {
     if tab != 0, next == 0 {
@@ -97,7 +117,10 @@ public enum Fault: String {
     return #"{"kit":"list","tickets":600,"mounted":60,"mostMounted":\#(fault == .many ? 600 : 88),"deepest":\#(20 + swipes * 20),"changes":\#(asked),"mostDrawn":\#(fault == .redraws ? 88 : 1),"leastDrawn":1,"firstRowMs":40,"changeMs":2,"longestFrameMs":30}"#
   }
 
+  /// iPhone Duo's cover.
+  static let cover = CGSize(width: 466, height: 678)
   var screen: CGRect {
+    if folded { return CGRect(x: 0, y: 0, width: wide ? 678 : 466, height: wide ? 466 : 678) }
     let (short, long): (CGFloat, CGFloat) = switch size {
     case "phone": (393, 852)
     case "duo": (669, 951) // open (test/layout.test.mjs)
@@ -116,6 +139,7 @@ public enum Fault: String {
   var rowsSaid: CGRect { CGRect(x: rowsColumn.minX, y: rowsColumn.maxY, width: rowsColumn.width, height: 40) }
   /// The list on the screen. Docked at glacier-core's widths (select/layout.ts); a phone's is the whole screen's.
   var box: CGRect {
+    if folded { return CGRect(x: 0, y: 110, width: screen.width, height: screen.height - 200) }
     let width: CGFloat = switch (size, wide) {
     case ("duo", false): 300
     case ("duo", true): 340
@@ -131,7 +155,7 @@ public enum Fault: String {
   /// The thread, then the open questions under it: cards, or a line each beside Needs you.
   var rows: [[String]] {
     if fault == .gone && turned { return [] }
-    return said.thread + (size == "phone" ? said.cards : said.lines)
+    return said.thread + (oneColumn ? said.cards : said.lines)
   }
 
   /// Each row's pieces, by how far each is from the content's top, and the content's height.
@@ -165,13 +189,18 @@ public enum Fault: String {
   private func bottom(_ row: [Piece]) -> CGFloat { row.last!.top + row.last!.height }
 
   func turn(to side: Bool) {
-    guard side != wide, !stuck else { return }
+    pose(wide: side, folded: folded)
+  }
+
+  func pose(wide side: Bool, folded shut: Bool) {
+    guard side != wide || shut != folded else { return }
     // The row at the top of the view, and how far through it that is.
     let line = top + 12
     let before = laidOut().rows
     let at = before.firstIndex { bottom($0) > line }
     let through = at.map { (line - before[$0][0].top) / (bottom(before[$0]) - before[$0][0].top) }
     wide = side
+    folded = shut
     turned = true
     if fault == .untyped { typed = "" }
     if fault == .remade { made += 1 }

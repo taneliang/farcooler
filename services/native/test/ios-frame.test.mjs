@@ -4,18 +4,17 @@
 // fails one that doesn't. The stand-ins are ours, so this says that the check
 // can tell the two apart, and nothing about iOS.
 //
-// FC_SWIFTC names a Swift compiler; without it the words are checked, and the time
-// limits (ov-2137) on a stand-in for the UI test too.
-// native.yml gives one on a `shell_shots` run and on no other.
+// FC_SWIFTC names a Swift compiler, and native.yml gives one on every run. Without it the words are checked, and the
+// time limits (ov-2137) and the picture run's own steps (ov-2230) on a stand-in for the UI test.
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { CLOSING, DONE_BY, LIMITS, PICTURES_SECONDS, SET_SECONDS } from '../scripts/ios-shoot.mjs'
+import { CLOSING, DONE_BY, fileOf, LIMITS, PICTURES_SECONDS, SCREENS, SET_SECONDS, shotsOf } from '../scripts/ios-shoot.mjs'
 import { needsList, orchestratorThread } from '../src/fixture.ts'
 import { blocks } from '../src/prose.ts'
 
@@ -35,6 +34,22 @@ const said = {
   thread,
   cards: items.map(item => [who(item), ...item.question.split('\n\n').map(worded), ...item.detail ? [worded(item.detail)] : [], item.actions.map(action => action.title).join(' ')]),
   lines: items.map(item => [`${who(item)}: ${worded(item.question.split('\n\n')[0])}`]),
+  // Needs you's: the answer that a test taps for each question, and the first question's line.
+  answers: items.toReversed().map(item => item.actions[0].title),
+  question: worded(items.at(-1).question.split('\n\n')[0]),
+}
+
+/// Whether each picture there is shows what its name says, on the display and the way up that it says, and how many there are.
+function taken(out, size) {
+  const shots = shotsOf(size).filter(shot => existsSync(join(out, fileOf(size, shot))))
+  for (const shot of shots) {
+    const [screen, pose, look] = shot.split('/')
+    const [wide, tall, opened, items, shown] = readFileSync(join(out, fileOf(size, shot)), 'utf8').trim().split(' ')
+    assert.equal(Number(wide) > Number(tall), pose.endsWith('side'), `${shot} is ${wide} by ${tall}`)
+    if (size === 'duo') assert.equal(Math.max(wide, tall), pose.startsWith('folded') ? 678 : 951, shot)
+    assert.deepEqual([opened, Number(items), shown], [{ nothing: 'needs', ticket: 'ticket/t-1951' }[screen] ?? screen, screen === 'nothing' ? 0 : 28, look], shot)
+  }
+  return shots.length
 }
 
 test('the UI test knows every row of the stand-in\'s thread by its words', () => {
@@ -46,7 +61,10 @@ test('the UI test knows every row of the stand-in\'s thread by its words', () =>
     assert.deepEqual(words.map(rowOf), words.map(() => i % starts.length), pieces.join(' / '))
   })
   assert.ok(items.at(-1).detail.startsWith('The command reads and writes only'), 'the newest question, which atNewest looks for')
-  assert.ok(items.at(-1).question.startsWith('Allow `cargo test'))
+  assert.ok(said.question.startsWith('Allow cargo test'))
+  // Every question has an answer that the test knows to tap.
+  const taps = readFileSync(join(app, 'scripts/ios-frame/FrameTests.swift'), 'utf8').match(/let answer = (\[.*?\])/)[1]
+  assert.deepEqual([...new Set(said.answers)].sort(), JSON.parse(taps).sort())
 })
 
 test('the builds refuse an SDK that leaves iPhone Duo\'s display unfilled', () => {
@@ -103,17 +121,23 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
   }
 })
 
+/// What `build` leaves, without its compiled UI test.
+function standIn(tests) {
+  mkdirSync(join(tests, 'Build/Products'), { recursive: true })
+  for (const name of ['Frame.xctestrun', 'duo-pose']) writeFileSync(join(tests, 'Build/Products', name), '')
+}
+
 /// Runs the script on stand-ins that hang where `hang` says, in a folder of its own.
 function shoot(tests, scratch, hang, sizes, env = {}) {
-  const out = mkdtempSync(join(scratch, 'out-'))
+  const out = mkdtempSync(join(scratch, 'out-')), poses = mkdtempSync(join(scratch, 'poses-'))
   return new Promise(done => {
     const child = spawn(join(app, 'scripts/ios-shell-shots.sh'), ['shoot', 'App.app', tests, out, ...sizes], {
-      env: { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_HANG: hang, FC_LIMITS: 'boot=3,turn=3,picture=3', ...env },
+      env: { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_HANG: hang, FC_POSES: poses, FC_TURN_SECONDS: '0.2', FC_LIMITS: 'boot=5,turn=5,picture=5,hold=5', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let said = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { said += data })
-    child.on('close', status => done({ status, said, out, taken: size => readdirSync(out).filter(name => name.startsWith(`ios-${size}-`) && name.endsWith('.png')).length }))
+    child.on('close', status => done({ status, said, out, taken: size => taken(out, size) }))
   })
 }
 
@@ -125,29 +149,35 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
       writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
       if (kind === 'the UI test itself') execFileSync(join(app, 'scripts/ios-shell-shots.sh'), ['build', tests], { env: { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}` }, stdio: ['ignore', 'ignore', 'inherit'] })
       else {
-        mkdirSync(join(tests, 'Build/Products'), { recursive: true })
-        writeFileSync(join(tests, 'Build/Products/Frame.xctestrun'), '')
+        standIn(tests)
       }
       const late = String(Math.floor(Date.now() / 1000) - DONE_BY.duo)
-      const [boot, turn, picture, out] = await Promise.all([
+      const [boot, hold, turn, picture, out] = await Promise.all([
         shoot(tests, scratch, 'boot:duo', ['duo', 'phone']),
-        shoot(tests, scratch, 'turn:duo', ['duo', 'phone']),
+        shoot(tests, scratch, 'hold:duo', ['duo', 'phone']),
+        shoot(tests, scratch, 'turn:phone', ['phone', 'ipad-mini']),
         shoot(tests, scratch, 'picture:ipad-13:5', ['ipad-13', 'ipad-mini']),
         shoot(tests, scratch, '', ['duo', 'phone'], { FC_SET_STARTED: late }),
       ])
 
-      assert.match(boot.said, /duo: STUCK: 'boot' passed its limit of 3 s/)
+      assert.match(boot.said, /duo: STUCK: 'boot' passed its limit of 5 s/)
       assert.match(readFileSync(join(boot.out, 'duo-boot.log'), 'utf8'), /Waiting on Data Migration/)
-      assert.deepEqual([boot.taken('duo'), boot.taken('phone')], [0, 12], boot.said)
+      assert.deepEqual([boot.taken('duo'), boot.taken('phone')], [0, 20], boot.said)
 
-      // The three that need no turn are taken in each look.
-      assert.equal(turn.said.match(/duo: STUCK: 'turn to .*' passed its limit of 3 s/g)?.length, 2, turn.said)
-      assert.deepEqual([turn.taken('duo'), turn.taken('phone')], [6, 12], turn.said)
+      // iPhone Duo that isn't turned has its pictures in the pose each display has unturned.
+      assert.match(hold.said, /duo: 'hold .*' failed \(no answer\)/)
+      assert.deepEqual([hold.status, hold.taken('duo'), hold.taken('phone')], [1, 20, 20], hold.said)
+      assert.match(hold.said, /duo: 20 of 40 pictures; missing: needs\/folded-side\/dark /)
 
-      assert.equal(picture.said.match(/ipad-13: STUCK: 'picture ipad-13-landscape board' passed its limit of 3 s/g)?.length, 2, picture.said)
-      assert.deepEqual([picture.taken('ipad-13'), picture.taken('ipad-mini')], [8, 12], picture.said)
+      // A turn that hangs costs each screen its own, and no other one's.
+      assert.equal(turn.said.match(/phone: STUCK: 'turn to .*' passed its limit of 5 s/g)?.length, 5, turn.said)
+      assert.deepEqual([turn.taken('phone'), turn.taken('ipad-mini')], [10, 20], turn.said)
 
-      for (const [{ status, said, out }, size] of [[boot, 'duo'], [turn, 'duo'], [picture, 'ipad-13']]) {
+      assert.match(picture.said, /ipad-13: STUCK: 'picture ipad-13-upright-nothing-light' passed its limit of 5 s/)
+      assert.ok(picture.taken('ipad-13') >= 10, picture.said)
+      assert.equal(picture.taken('ipad-mini'), 20, picture.said)
+
+      for (const [{ status, said, out }, size] of [[boot, 'duo'], [turn, 'phone'], [picture, 'ipad-13']]) {
         assert.equal(status, 1, said)
         assert.match(said, new RegExp(`${size}: +Simulator: Booted`), said)
         assert.match(readFileSync(join(out, `stuck-${size}-1.txt`), 'utf8'), /passed its limit[\s\S]*Simulator: Booted\nrunning on it: .*dev\.farcooler\.spike\.test\nits screen: stuck-.*\.png\nthe Mac: load/)
@@ -157,7 +187,7 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
       // A size whose time was used up is said, and the next one has its own.
       assert.equal(out.status, 1)
       assert.match(out.said, /duo: NOT TAKEN: its time was up/)
-      assert.equal(out.taken('phone'), 12, out.said)
+      assert.equal(out.taken('phone'), 20, out.said)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
@@ -168,14 +198,13 @@ test('a Simulator that has to be made is, inside its own limit, and leaves no fi
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-made-'))
   try {
     const tests = join(scratch, 'tests')
-    mkdirSync(join(tests, 'Build/Products'), { recursive: true })
-    writeFileSync(join(tests, 'Build/Products/Frame.xctestrun'), '')
+    standIn(tests)
     // Each kind of file is in the folder: the pictures and logs of a size, and the state of one that hung.
     const [made, hung] = await Promise.all([
       shoot(tests, scratch, '', ['duo'], { FC_UNLISTED: '1', FC_LIMITS: '' }),
       shoot(tests, scratch, 'boot:duo', ['duo'], { FC_UNLISTED: '1' }),
     ])
-    assert.deepEqual([made.status, made.taken('duo')], [0, 12], made.said)
+    assert.deepEqual([made.status, made.taken('duo')], [0, 40], made.said)
     const steps = readFileSync(join(made.out, 'steps.tsv'), 'utf8').split('\n').map(line => line.split('\t'))
     assert.deepEqual(steps.filter(([, name]) => name === 'find or make one').map(([size, , , limit]) => [size, Number(limit)]), [['duo', LIMITS.find]], made.said)
     assert.match(hung.said, /duo: STUCK: 'boot' passed/)
@@ -186,11 +215,11 @@ test('a Simulator that has to be made is, inside its own limit, and leaves no fi
   }
 })
 
-/// A Mac this slow, on a clock 60 times as fast: 30 s for xcodebuild to begin and 8 s a launch are assumed, not measured.
-const SLOW = 60
+/// A Mac this slow, on a clock 30 times as fast: 30 s for xcodebuild to begin and 8 s a launch are assumed, not measured.
+const SLOW = 30
 const slowly = (tests, scratch, boot, sizes, env) => shoot(tests, scratch, '', sizes, {
   FC_CLOCK: String(SLOW), FC_BOOT_SECONDS: String(boot / SLOW), FC_START_SECONDS: String(30 / SLOW), FC_LAUNCH_SECONDS: String(8 / SLOW),
-  // Not tried here, and a busy computer's half second is 30 s of them. The sizes' times are as they are.
+  // Not tried here, and a busy computer's half second is 15 s of them. The sizes' times are as they are.
   // But the wait for a usable Mac has its own, and those it leaves time for.
   FC_LIMITS: Object.keys(LIMITS).filter(name => !['settle', 'install', 'state'].includes(name)).map(name => `${name}=900`).join(),
   ...env,
@@ -200,8 +229,7 @@ test('the app is installed when the Mac is usable, or when that wait has had its
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-busy-'))
   try {
     const tests = join(scratch, 'tests')
-    mkdirSync(join(tests, 'Build/Products'), { recursive: true })
-    writeFileSync(join(tests, 'Build/Products/Frame.xctestrun'), '')
+    standIn(tests)
     const mac = (name, ...looks) => {
       writeFileSync(join(scratch, name), looks.map(look => `${look}\n`).join(''))
       return { FC_MAC: join(scratch, name) }
@@ -216,18 +244,18 @@ test('the app is installed when the Mac is usable, or when that wait has had its
       // The slowest boot, and then a Mac that is never usable.
       slowly(tests, scratch, LIMITS.boot, ['duo'], mac('slowest', '9364.20 91')),
     ])
-    const steps = ({ out }) => readFileSync(join(out, 'steps.tsv'), 'utf8').split('\n').map(line => line.split('\t')[1]).filter(name => ['boot', 'settle', 'install', 'look light'].includes(name))
-    const once = ['boot', 'settle', 'install', 'look light']
+    const steps = ({ out }) => readFileSync(join(out, 'steps.tsv'), 'utf8').split('\n').map(line => line.split('\t')[1]).filter(name => ['boot', 'settle', 'install', 'start'].includes(name))
+    const once = ['boot', 'settle', 'install', 'start']
 
     // Load and memory are each waited for, alone too.
-    assert.deepEqual([settles.status, settles.taken('duo')], [0, 12], settles.said)
+    assert.deepEqual([settles.status, settles.taken('duo')], [0, 40], settles.said)
     assert.match(settles.said, /duo: waiting up to \d+ s for load at \d+ or less and 500 MB of memory: load 9364\.2 168\.4 73\.6 on \d+ cores, 91 MB of memory to be had/)
     assert.match(settles.said, /duo: the Mac is usable after \d+ s: load 2\.0 .* 4000 MB/)
     assert.equal(readFileSync(join(scratch, 'settles'), 'utf8'), '2.00 4000\n', 'it looked until the Mac was usable')
     assert.deepEqual(steps(settles), once)
 
     // One that is never usable is tried all the same.
-    assert.deepEqual([busy.status, busy.taken('duo')], [0, 12], busy.said)
+    assert.deepEqual([busy.status, busy.taken('duo')], [0, 40], busy.said)
     assert.match(busy.said, /duo: the Mac is STILL BUSY after \d+ s of 2, going on: load 9364\.2 .*, not load at \d+ or less and 500 MB of memory/)
     assert.deepEqual(steps(busy), once)
 
@@ -235,93 +263,170 @@ test('the app is installed when the Mac is usable, or when that wait has had its
     assert.deepEqual(hangs.said.match(/duo: STUCK: 'install' passed its limit of 2 s.*/g), ["duo: STUCK: 'install' passed its limit of 2 s; trying once more", "duo: STUCK: 'install' passed its limit of 2 s"], hangs.said)
     assert.equal(hangs.said.match(/duo: the Mac is STILL BUSY/g).length, 2, 'it waits again before the second')
     assert.match(readFileSync(join(hangs.out, 'stuck-duo-2.txt'), 'utf8'), /the Mac: load 9364\.2 .* 91 MB/)
-    assert.deepEqual([hangs.taken('duo'), hangs.taken('phone')], [0, 12], hangs.said)
+    assert.deepEqual([hangs.taken('duo'), hangs.taken('phone')], [0, 20], hangs.said)
 
     // The size hasn't failed when the second goes well.
-    assert.deepEqual([fails.status, fails.taken('duo')], [0, 12], fails.said)
+    assert.deepEqual([fails.status, fails.taken('duo')], [0, 40], fails.said)
     assert.match(fails.said, /duo: install failed \(1\): Failed to install; trying once more/)
 
-    assert.deepEqual([slowest.status, slowest.taken('duo')], [0, 12], slowest.said)
+    assert.deepEqual([slowest.status, slowest.taken('duo')], [0, 40], slowest.said)
     assert.match(slowest.said, /duo: the Mac is STILL BUSY after/)
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
 })
 
-test('a boot as slow as its limit allows still gets iPhone Duo its 12 pictures, and a size out of time is not called stuck (ov-2137)', async () => {
+test('a boot as slow as its limit allows still gets iPhone Duo its 40 pictures, and a size out of time is not called stuck (ov-2137)', async () => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-slow-'))
   try {
     const tests = join(scratch, 'tests')
-    mkdirSync(join(tests, 'Build/Products'), { recursive: true })
-    writeFileSync(join(tests, 'Build/Products/Frame.xctestrun'), '')
+    standIn(tests)
     const [slow, late] = await Promise.all([
       slowly(tests, scratch, LIMITS.boot, ['duo']),
-      // Duo has 4 s left, and its second picture never comes.
-      shoot(tests, scratch, 'picture:duo:2', ['duo', 'phone'], { FC_LIMITS: '', FC_SET_STARTED: String(Date.now() / 1000 - DONE_BY.duo + CLOSING + 4) }),
+      // Duo has 8 s left, and its fifth picture never comes.
+      shoot(tests, scratch, 'picture:duo:5', ['duo', 'phone'], { FC_LIMITS: '', FC_SET_STARTED: String(Date.now() / 1000 - DONE_BY.duo + CLOSING + 8) }),
     ])
-    assert.deepEqual([slow.status, slow.taken('duo')], [0, 12], slow.said)
+    assert.deepEqual([slow.status, slow.taken('duo')], [0, 40], slow.said)
 
     assert.equal(late.status, 1, late.said)
-    assert.match(late.said, /duo: OUT OF TIME: \d+ s into 'picture duo board', whose own limit is 30 s/)
-    assert.match(late.said, /duo: dark: NOT TAKEN: its time was up before it began/)
-    assert.doesNotMatch(late.said, /STUCK|duo: look dark/)
+    assert.match(late.said, /duo: OUT OF TIME: \d+ s into 'picture duo-open-side-needs-light', whose own limit is 30 s/)
+    assert.match(late.said, /duo: NOT TAKEN: its time was up before 34 of its pictures/)
+    assert.doesNotMatch(late.said, /STUCK|pictures-2/)
     assert.deepEqual(readdirSync(late.out).filter(name => /^(stuck|out-of-time)-.*\.txt$/.test(name)), ['out-of-time-duo-1.txt'])
-    assert.deepEqual([late.taken('duo'), late.taken('phone')], [1, 12], late.said)
+    assert.deepEqual([late.taken('duo'), late.taken('phone')], [4, 20], late.said)
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
 })
 
-test('the set, iPhone Duo first, is planned inside 30 minutes with its uploads (ov-2137)', () => {
-  const job = /^  ios-frame:\n[\s\S]*?(?=^  \w)/m.exec(readFileSync(join(app, '../../.github/workflows/native.yml'), 'utf8'))[0]
-  const uploads = [...job.matchAll(/uses: actions\/upload-artifact.*\n(?: {8}.*\n)*?/g)].length
-  const limits = [...job.matchAll(/upload-artifact.*\n {8}if: always\(\)\n {8}timeout-minutes: (\d+)/g)].map(found => Number(found[1]) * 60)
-  assert.equal(limits.length, uploads, 'every upload has a limit')
+/// native.yml's steps, in order: each one's lines, its `if` and what it runs.
+const workflow = readFileSync(join(app, '../../.github/workflows/native.yml'), 'utf8')
+const jobs = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^  ([\w-]+):\n((?: {4}.*\n|\n| {2}#.*\n)*)/gm)].map(([, name, body]) => {
+  const [head, ...steps] = body.split(/^      - /m)
+  return { name, head, steps: steps.map(text => ({
+    text,
+    if: /^(?: {8})?if: (.*)$/m.exec(text)?.[1] ?? '',
+    run: /^(?: {8})?run: \|\n((?: {10}.*\n|\n)*)/m.exec(text)?.[1].replace(/^ {10}/gm, '') ?? /^(?: {8})?run: (.*)$/m.exec(text)?.[1],
+    uses: /^(?: {8})?uses: ([^@\n]*)/m.exec(text)?.[1],
+    path: /^ {10}path: (.*)$/m.exec(text)?.[1], artifact: /^ {10}name: (.*)$/m.exec(text)?.[1],
+  })) }
+})
+const job = name => jobs.find(each => each.name === name)
+
+test('the picture run is planned inside its job, and an upload has what was taken whatever fails', () => {
+  const { head, steps } = job('ios-frame'), minutes = text => Number(/timeout-minutes: (\d+)/.exec(text)?.[1])
   assert.deepEqual(Object.keys(DONE_BY), SIZES)
-  assert.ok(job.indexOf('" duo') > 0 && job.indexOf('" duo') < job.indexOf('shell-shots-duo') && job.indexOf('shell-shots-duo') < job.indexOf('phone ipad-mini ipad-13'), 'Duo is uploaded before the next size')
   assert.ok(Math.max(...Object.values(DONE_BY)) <= SET_SECONDS)
-  assert.ok(SET_SECONDS + limits.at(-1) <= 30 * 60)
+  const take = steps.find(({ run }) => run), upload = steps.at(-1)
+  assert.deepEqual(steps.filter(({ run }) => run).length, 1, 'one step takes them all')
+  assert.deepEqual([upload.uses, upload.if], ['actions/upload-artifact', 'always()'])
   // A step's own limit is for when the script can't hold its time, so it comes after.
-  const step = Number(/name: iPhone Duo's pictures\n {8}timeout-minutes: (\d+)/.exec(job)[1]) * 60
-  assert.ok(step > DONE_BY.duo && step <= DONE_BY.duo + 180, `${step} s`)
+  assert.ok(minutes(take.text) * 60 > DONE_BY.duo && minutes(take.text) * 60 <= DONE_BY.duo + 180)
+  assert.ok(steps.reduce((sum, { text }) => sum + (minutes(text) || 2), 0) <= minutes(head))
   // The slowest boot and two installs at their limit leave the pictures their time, and the Mac 2 minutes to settle.
   assert.ok(DONE_BY.duo - CLOSING - (2 * LIMITS.find + LIMITS.boot + 2 * LIMITS.install + LIMITS.state + 5) - PICTURES_SECONDS >= 120)
   // A boot like run 51572124906's has the whole wait, before each install.
   assert.ok(DONE_BY.duo - CLOSING - (10 + 103 + 2 * LIMITS.settle + 2 * LIMITS.install + LIMITS.state + 5) >= PICTURES_SECONDS)
+  // The app is packed before anything that may fail is asked of it.
+  const packing = job('ios-simulator').steps, at = packing.findIndex(({ text }) => text.startsWith('id: packed') || /^ {8}id: packed$/m.test(text))
+  assert.ok(at > 0 && packing[at - 2].text.startsWith('name: Build for the Simulator'), 'right after the build')
 })
+
+/// Every step that only a picture run has, in any job, as the workflow words it (ov-2230): each run here, with the
+/// artifacts copied. One that this can't run is a failure, so that a new one is thought of.
+for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test itself', !swiftc && 'FC_SWIFTC names no Swift compiler']]) {
+  test(`the steps of a picture run take all 40 pictures of iPhone Duo, and what is missing costs no other, on ${kind}`, { skip }, async () => {
+    const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-run-'))
+    try {
+      writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
+      const built = join(scratch, 'built')
+      if (swiftc && !skip && kind === 'the UI test itself') execFileSync(join(app, 'scripts/ios-shell-shots.sh'), ['build', built], { env: { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}` }, stdio: ['ignore', 'ignore', 'inherit'] })
+      else standIn(built)
+
+      const gated = jobs.flatMap(({ name, head, steps }) => steps.filter(step => /shell_shots/.test(head) || /shell_shots/.test(step.if)).map(step => ({ ...step, job: name })))
+      assert.equal(gated.filter(({ run }) => run).length, 2)
+      const go = async (name, env, change = () => {}) => {
+        const artifacts = join(scratch, name, 'artifacts'), poses = join(scratch, name, 'poses')
+        mkdirSync(poses, { recursive: true })
+        let log = ''
+        const codes = []
+        for (const step of gated) {
+          const temp = join(scratch, name, step.job)
+          if (!existsSync(temp)) {
+            mkdirSync(join(temp, 'made.app'), { recursive: true })
+            if (step.job === 'ios-simulator') {
+              cpSync(built, join(temp, 'frame-tests'), { recursive: true })
+              change(join(temp, 'frame-tests/Build/Products'))
+            }
+          }
+          const path = step.path?.replace('${{ runner.temp }}', temp)
+          if (step.run) {
+            const code = await new Promise(done => {
+              const child = spawn('bash', ['-e', '-c', step.run], { cwd: app, stdio: ['ignore', 'pipe', 'pipe'], env: {
+                ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, RUNNER_TEMP: temp, APP: join(temp, 'made.app'),
+                FC_SAID: join(scratch, 'said.json'), FC_POSES: poses, FC_TURN_SECONDS: '0.2', FC_LIMITS: 'picture=5', ...env,
+              } })
+              for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { log += data })
+              child.on('close', done)
+            })
+            codes.push(code)
+          } else if (step.uses === 'actions/upload-artifact') {
+            assert.ok(existsSync(path), `${step.artifact}: nothing at ${path}: ${log}`)
+            cpSync(path, join(artifacts, step.artifact, path.endsWith('.gz') ? path.split('/').at(-1) : ''), { recursive: true })
+          } else if (step.uses === 'actions/download-artifact') cpSync(join(artifacts, step.artifact), path, { recursive: true })
+          else assert.ok(['actions/checkout', 'actions/setup-node'].includes(step.uses), `a step that no test runs: ${step.text}`)
+        }
+        return { codes, log, taken: () => taken(join(artifacts, 'shell-shots'), 'duo'), out: join(artifacts, 'shell-shots') }
+      }
+      const [all, unfolding, hung] = await Promise.all([
+        go('all', {}),
+        // The helper that folds it didn't build: the inner display, unturned, is what there is.
+        go('unfolding', {}, products => rmSync(join(products, 'duo-pose'))),
+        // Its 30th picture never comes: another test goes on after it, with fewer than 30 to take.
+        go('hung', { FC_HANG: 'picture:duo:30' }),
+      ])
+      assert.deepEqual([all.codes, all.taken()], [[0, 0], 40], all.log)
+      assert.equal(all.taken(), SCREENS.length * 2 * 2 * 2)
+      assert.match(all.log, /duo: 40 of 40 pictures/)
+      assert.deepEqual([unfolding.codes, unfolding.taken()], [[0, 1], 10], unfolding.log)
+      assert.match(unfolding.log, /duo: 10 of 40 pictures; missing: needs\/folded-upright\/light /)
+      assert.deepEqual([hung.codes, hung.taken()], [[0, 1], 39], hung.log)
+      assert.match(hung.log, /duo: STUCK: 'picture duo-open-side-board-dark' passed its limit of 5 s/)
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+}
 
 test('turning the device: a pane that keeps its place passes, and one that doesn\'t fails', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler' }, t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-frame-'))
   try {
     const script = join(app, 'scripts/ios-shell-shots.sh'), tests = join(scratch, 'tests')
     writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
-    const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_TURN_SECONDS: '0.1' }
+    const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_TURN_SECONDS: '0.1', FC_POSES: scratch }
     execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
 
     const run = fault => {
       const out = join(scratch, fault)
-      const pictures = spawnSync(script, ['shoot', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
-      assert.equal(pictures.status, 0, pictures.stdout + pictures.stderr)
-      const { status, stdout, stderr } = spawnSync(script, ['turn', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
-      const files = readdirSync(out)
-      // Taken first, so a failed check loses none.
-      assert.deepEqual(files.filter(name => /^ios-.*\.png$/.test(name)).sort(), SIZES.flatMap(size => ['', '-landscape'].flatMap(side =>
-        ['needs', 'board', 'orchestrator'].flatMap(screen => ['light', 'dark'].map(look => `ios-${size}${side}-${screen}-${look}.png`)))).sort(), stdout + stderr)
-      for (const name of files.filter(name => /^ios-.*\.png$/.test(name))) {
-        const [wide, tall] = readFileSync(join(out, name), 'utf8').split(' ').map(Number)
-        assert.equal(wide > tall, name.includes('-landscape-'), `${name} is ${wide} by ${tall}`)
+      // The pictures are first, so a failed check loses none. What is wrong with a pane's place is nothing to them, so once.
+      if (fault === 'none') {
+        const pictures = spawnSync(script, ['shoot', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
+        assert.equal(pictures.status, 0, pictures.stdout + pictures.stderr)
       }
-      assert.deepEqual(files.filter(name => /-(light|dark|turning)\.log$/.test(name)).sort(), SIZES.flatMap(size => ['light', 'dark', 'turning'].map(part => `${size}-${part}.log`)).sort())
+      const { status, stdout, stderr } = spawnSync(script, ['turn', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
+      if (fault === 'none') for (const size of SIZES) assert.equal(taken(out, size), shotsOf(size).length, stdout + stderr)
+      const parts = fault === 'none' ? ['pictures-1', 'turning'] : ['turning']
+      assert.deepEqual(readdirSync(out).filter(name => /-(pictures-\d|turning)\.log$/.test(name)).sort(), SIZES.flatMap(size => parts.map(part => `${size}-${part}.log`)).sort())
       return { status, log: size => readFileSync(join(out, `${size}-turning.log`), 'utf8') }
     }
 
-    // A Duo that a test can't turn: a picture of each screen as it is, and the turning checks fail and say why.
+    // A Duo that can't be turned: a picture of each screen as it is, and the turning checks fail and say why.
     {
       const out = join(scratch, 'stuck')
       const [{ status, stdout }, turned] = ['shoot', 'turn'].map(mode => spawnSync(script, [mode, 'App.app', tests, out, 'duo'], { env: { ...env, FC_PANE: 'none', FC_STUCK: '1' }, encoding: 'utf8' }))
-      assert.deepEqual([status, turned.status], [0, 1], stdout + turned.stdout)
-      assert.match(stdout, /duo: 6 of 12 pictures, the Simulator did not turn/)
-      assert.equal(readdirSync(out).filter(name => /^ios-.*\.png$/.test(name)).length, 6)
+      assert.deepEqual([status, turned.status], [1, 1], stdout + turned.stdout)
+      assert.match(stdout, /duo: 20 of 40 pictures; missing: /)
+      assert.equal(taken(out, 'duo'), 20)
       assert.match(readFileSync(join(out, 'duo-turning.log'), 'utf8'), /error: .*the app did not turn/)
     }
 
