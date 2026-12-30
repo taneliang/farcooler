@@ -7,10 +7,11 @@ import type { ReactNode } from 'react'
 
 import { Text } from './text'
 import type { Theme } from './theme'
+import { together } from './together'
 import { WEB } from './web'
 
 /// `text` in turns of plain words and code, starting with plain. A backtick with no other stays as written.
 export const codeParts = (text: string): string[] => text.split(/`([^`\n]+)`/)
 
-export const coded = (text: string, t: Theme): ReactNode => WEB || !text.includes('`') ? text
-  : codeParts(text).map((part, i) => i % 2 ? <Text key={i} style={{ fontFamily: t.type.mono.fontFamily }}>{part}</Text> : part)
+export const coded = (text: string, t: Theme): ReactNode => WEB ? text : !text.includes('`') ? together(text)
+  : codeParts(together(text)).map((part, i) => i % 2 ? <Text key={i} style={{ fontFamily: t.type.mono.fontFamily }}>{part}</Text> : part)

@@ -44,7 +44,7 @@ const IOS = Platform.OS === 'ios'
 /// An iPhone's bar stays a bar on Duo's open display too: the orchestrator needs the sidebar's width.
 const MODE = IOS && (Platform as { isPad?: boolean }).isPad ? 'tabSidebar' : 'tabBar'
 
-export function AppTabs({ words, docked, ours, pages, pageLayout, columns, size, onRoom, onFree, onPress }: {
+export function AppTabs({ words, docked, ours, pages, pageLayout, columns, small, size, onRoom, onFree, onPress }: {
   words: TabWords
   docked: boolean
   /// The navigation is ours (nav.tsx): Android's bar is hidden.
@@ -55,6 +55,8 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, columns, size,
   onRoom(room: LayoutRectangle): void
   /// Each tab has two columns, and says what room there is for them.
   columns: boolean
+  /// No tab's title is large (screens/header.tsx).
+  small: boolean
   onFree(room: LayoutRectangle): void
   /// The window's. Each is measured anew: one that changes and changes back before a layout says nothing, and the pane
   /// would keep the whole window's height, with its message box under the tabs (ov-2228).
@@ -71,7 +73,7 @@ export function AppTabs({ words, docked, ours, pages, pageLayout, columns, size,
       <Conversation.Screen name="Conversation">{() => <Room bar={!ours} onRoom={onRoom} />}</Conversation.Screen>
     </Conversation.Navigator>
   ) : <>
-    <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name, columns), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
+    <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name, small, columns), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
     {/* Last, so that iOS still finds the page's own list first, for the title and the bar that shrink over it. */}
     {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><Free key={size} onFree={onFree} /></View>}
   </>

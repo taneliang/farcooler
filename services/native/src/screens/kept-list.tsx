@@ -23,7 +23,10 @@
 /// - A list `fromStart` isn't held as its height alone changes, and stays as far from its start as it was, so an inverted
 ///   one's newest rows don't move. A ticket's Activity is: iOS's large title gives it its room as it is scrolled
 ///   (large-title.ts), and put back by its top row it undid the person's own scroll (ov-2224).
-/// - At rest, at its start, there is nothing to hold: what arrives there is seen.
+/// - At rest, at its start, there is nothing to hold: what arrives there is seen. It rests right under iOS's header, whose
+///   height is heard a moment after it changes. A list at rest that moved with a turned or folded window's header, before
+///   that was heard, was taken for one scrolled by the difference, and was put 52 points up, with the Board's tabs under
+///   its large title (ov-2233). So what is known is read again as the height is heard, and one at rest is put at rest.
 ///
 /// It finds out for itself whether it shows. Its size can't say: a browser gives a hidden list none, but React Native lays
 /// nothing out under `display: none`, so the list hears of no change, and once shown has the size it had.
@@ -80,12 +83,11 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
   const cells = useRef(new Map<string, { offsetTop: number }>()).current
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
-  const now = useRef({ rows: null as unknown as Rows, covered: 0, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
+  const covered = useCovered()
+  const now = useRef({ rows: null as unknown as Rows, covered, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
   const [whole, setWhole] = useState(false)
-  const covered = useCovered()
   const at = now.current
-  at.covered = covered
   at.inverted = !!rest.inverted
   at.onRow = onRow
   const known = useMemo(() => tops && new Map(lines.map((line, i) => [line, tops[i + 1] - tops[i]])), [lines, tops])
@@ -97,8 +99,8 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
   const take = useCallback((offset: number) => {
     at.offset = offset
     at.past = Math.max(0, offset - (at.total - at.height))
-    const resting = at.inverted ? offset <= 2 : offset <= 2 - at.covered
-    at.place = resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.rows.before : offset + at.covered)
+    at.resting = at.inverted ? offset <= 2 : offset <= 2 - at.covered
+    at.place = at.resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.rows.before : offset + at.covered)
   }, [at])
   const settle = useCallback(() => {
     if ((!at.holding && !at.checking) || !at.place) return
@@ -142,12 +144,35 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
   const again = useCallback(() => {
     if (at.place && at.offset !== null && !at.holding && !at.checking && !at.away && !at.hidden && drawnTo(at.rows, at.place)) take(at.offset)
   }, [at, take])
+  /// At its start, which is right under the header as it is now.
+  const toRest = useCallback(() => {
+    release()
+    at.resting = true
+    at.place = null
+    if (at.hidden || at.moving) return
+    at.offset = -at.covered
+    list.current?.scrollToOffset({ offset: -at.covered, animated: false })
+  }, [at, release])
+  // Before anything below puts the list anywhere by it.
+  useLayoutEffect(() => {
+    const was = at.covered
+    at.covered = covered
+    if (was === covered || at.inverted) return
+    // At rest by the height it had, or by the one the header has had since the list last moved.
+    if (at.resting || (at.offset !== null && at.offset <= 2 - covered)) toRest()
+    else if (at.holding || at.checking) settle()
+    // On show it stays where it is, and what is at the top of the view is another line now.
+    else if (at.offset !== null && !at.away && !at.hidden) take(at.offset)
+  }, [at, covered, toRest, settle, take])
   // Before it is drawn. Where it scrolls as it goes, meanwhile and as it comes is the system's doing and not the person's.
   useLayoutEffect(() => {
-    if (shown && at.away && at.place) hold()
+    if (shown && at.away) {
+      if (at.place) hold()
+      else if (at.resting && at.covered) toRest()
+    }
     if (!shown) release()
     at.away = !shown
-  }, [at, shown, hold, release])
+  }, [at, shown, hold, release, toRest])
   // Before the place is read again, and before the system says it scrolled, as where the list got shorter.
   useLayoutEffect(() => {
     const { was, place } = at

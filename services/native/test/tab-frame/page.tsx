@@ -38,6 +38,7 @@ import { useTheme } from '../../src/shared/theme'
 import { Shell } from '../../src/wiring/shell'
 import { Stack, type Screens, type Wired } from '../../src/wiring/stack'
 import type { TabPages } from '../../src/wiring/tabs'
+import { plain } from '../plain-words'
 import { terminalRunner } from './embedded'
 
 interface Size { width: number; height: number; insets: Insets }
@@ -263,7 +264,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     const list = listOf('thread')
     if (!list) return null
     const { top, bottom } = list.getBoundingClientRect()
-    const all = [...list.querySelectorAll('[dir="auto"]')].filter(each => !each.parentElement!.closest('[dir="auto"]')).map(each => ({ text: each.textContent!.slice(0, 40), box: each.getBoundingClientRect() }))
+    const all = [...list.querySelectorAll('[dir="auto"]')].filter(each => !each.parentElement!.closest('[dir="auto"]')).map(each => ({ text: plain(each.textContent!).slice(0, 40), box: each.getBoundingClientRect() }))
     return {
       lines: all.filter(({ box }) => box.height && box.bottom > top && box.top < bottom).sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left).map(({ text, box }) => `${text} @ ${Math.round(box.top)}`),
       // Scrolled as far up as it goes: its list is drawn from the foot.
@@ -277,14 +278,14 @@ async function run({ first, steps, asks = false, places = false, questions = fal
   let reading = -1
   const readingAt = (header: number): number => {
     const under = Math.max(header, listOf('board')!.getBoundingClientRect().top)
-    const text = (row: Element): string | undefined => [...row.querySelectorAll('[dir="auto"]')].map(each => each.textContent!).find(each => /^Ticket \d/.test(each))
+    const text = (row: Element): string | undefined => [...row.querySelectorAll('[dir="auto"]')].map(each => plain(each.textContent!)).find(each => /^Ticket \d/.test(each))
     const row = [...listOf('board')!.firstElementChild!.children].find(each => { const { top, bottom } = each.getBoundingClientRect(); return top <= under && bottom > under && text(each) })
     return Number(text(row!)!.slice('Ticket '.length))
   }
   /// The row that was pressed last: how tall it is, where its title is and was before the press, and its list's offset.
   let pressed: { list: ListName; title: string; from: number } | null = null
-  const rowOf = (list: Element, title: string): HTMLElement | undefined => [...list.firstElementChild!.children].find(row => [...row.querySelectorAll('[dir="auto"]')].some(each => each.textContent === title)) as HTMLElement | undefined
-  const titleAt = (row: Element, title: string): number => Math.round([...row.querySelectorAll('[dir="auto"]')].find(each => each.textContent === title)!.getBoundingClientRect().top)
+  const rowOf = (list: Element, title: string): HTMLElement | undefined => [...list.firstElementChild!.children].find(row => [...row.querySelectorAll('[dir="auto"]')].some(each => plain(each.textContent!) === title)) as HTMLElement | undefined
+  const titleAt = (row: Element, title: string): number => Math.round([...row.querySelectorAll('[dir="auto"]')].find(each => plain(each.textContent!) === title)!.getBoundingClientRect().top)
   const pressedAt = (): object | null => {
     const list = pressed && listOf(pressed.list), row = list && rowOf(list, pressed!.title)
     if (!row) return null
@@ -295,7 +296,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     const list = listOf(name)!
     const under = Math.max(header, list.getBoundingClientRect().top)
     const row = [...list.firstElementChild!.children].find(each => { const { top, bottom } = each.getBoundingClientRect(); return top < under && bottom > under })!
-    const title = [...row.querySelectorAll('[dir="auto"]')].map(each => each.textContent!).find(text => /^(Need|Landing) \d+$/.test(text))!
+    const title = [...row.querySelectorAll('[dir="auto"]')].map(each => plain(each.textContent!)).find(text => /^(Need|Landing) \d+$/.test(text))!
     pressed = { list: name, title, from: titleAt(row, title) }
     row.querySelector<HTMLElement>('[role="button"]')!.click()
   }
@@ -324,7 +325,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     const list = listOf(name)
     if (!list) return []
     const { top } = list.getBoundingClientRect()
-    const [first] = [...list.querySelectorAll('[dir="auto"]')].map(each => ({ text: each.textContent!, box: each.getBoundingClientRect() }))
+    const [first] = [...list.querySelectorAll('[dir="auto"]')].map(each => ({ text: plain(each.textContent!), box: each.getBoundingClientRect() }))
       .filter(({ text, box }) => box.height && text.trim() && box.bottom > top + 40 && (name === 'thread' || name === 'ticket' ? text : /^(Need|Ticket|Landing) \d/.test(text))).sort((a, b) => a.box.top - b.box.top)
     return [[name, first ? `${first.text.slice(0, 30)}, ${Math.round(first.box.top - top)}` : 'nothing']]
   }))
@@ -347,7 +348,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     ...(places && { lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
-    header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility()).map(each => each.textContent),
+    header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility()).map(each => plain(each.textContent!)),
     tabs: [...host.querySelectorAll<HTMLElement>('[role="tab"]')].filter(each => each.checkVisibility()).map(each => each.getAttribute('aria-label')),
     kept: ['Needs', 'Board'].filter(name => shows(`page-${name}`)).map(name => [(find(`type-${name}`) as HTMLInputElement).value, find(`scroll-${name}`)!.scrollTop]).flat(),
   })
@@ -358,7 +359,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     const list = listOf('thread')
     // Its tab was tapped a moment ago, and a slow phone hasn't shown it yet.
     if (!list) return !(step && 'tap' in step && step.tap === 'bar-Orchestrator')
-    return TURNS.every(({ text }) => [...list.querySelectorAll('[dir="auto"]')].some(each => each.textContent === text))
+    return TURNS.every(({ text }) => [...list.querySelectorAll('[dir="auto"]')].some(each => plain(each.textContent!) === text))
   }
   const root = createRoot(host)
   // The app opens on Needs you (ov-2117). A walk of a phone starts on the orchestrator, as one launched by its link does, unless it is `unasked`.

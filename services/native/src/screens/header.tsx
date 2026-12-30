@@ -23,6 +23,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, type ReactNode }
 import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
+import { TitleEdge } from '../../modules/fc-device/title-edge'
 import { Icon } from '../icons/Icon'
 import { ICONS, TAB_ICONS, type IconName, type TabName } from '../shared/icons'
 import { useTheme } from '../shared/theme'
@@ -40,10 +41,13 @@ export const HEADER: NativeStackNavigationOptions = !IOS ? { headerShadowVisible
 
 /// The tabs' first pages, whose title is large on iOS and shrinks into the bar as the page scrolls (ov-2091): iOS does it
 /// for a scroll view that starts at the page's top, so each is in SCROLLS too. A page opened from one has a small title.
-/// So has every page where a tab has two `columns` (ov-2228): beside a small title a large one starts lower, in another size.
+/// So has every page where the window has no room of its own for a large one (`small`, shell.tsx): with two columns, beside
+/// a small title (ov-2228), and wherever iPhone Duo's column is at the side (ov-2233).
 const LARGE: ReadonlySet<string> = new Set(['Home', 'Needs', 'Board', 'Landings'])
-/// A ticket's title is large too, and the page itself says when it shrinks (large-title.ts).
-export const headerOf = (screen: string, columns = false): NativeStackNavigationOptions => IOS && !columns && (LARGE.has(screen) || screen === 'Ticket') ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
+/// A ticket's title is large too, and the page itself says when it shrinks (large-title.ts). It is small only in `columns`,
+/// as the page has it (TicketScreen.tsx): the two must agree, or the title would change size as the page opens.
+export const headerOf = (screen: string, small = false, columns = small): NativeStackNavigationOptions =>
+  IOS && (screen === 'Ticket' ? !columns : !small && LARGE.has(screen)) ? { ...HEADER, headerLargeTitleEnabled: true } : HEADER
 /// How tall a header with a small title is, under the status bar: the docked orchestrator's own is as tall.
 export const HEAD = !IOS ? 64 : GLASS ? 54 : 44
 
@@ -65,7 +69,9 @@ export const useCovered = (): number => {
 /// the list left the Duo's side bar 84 points at the fold, and all in it was that much off its middle (ov-2228).
 export function InSides({ children }: { children: ReactNode }): ReactNode {
   const reaches = useContext(ColumnSides) ?? SIDES
-  return IOS ? <SafeAreaView edges={reaches} style={styles.fill}>{children}</SafeAreaView> : children
+  const { edge } = useTheme()
+  // Last, so that iOS still finds the page's own list first, for the title that shrinks over it.
+  return IOS ? <SafeAreaView edges={reaches} style={styles.fill}>{children}{TitleEdge && <TitleEdge edge={edge} style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden />}</SafeAreaView> : children
 }
 
 /// A page in its place under the header: whole for one that scrolls under it, else below it, and above the tab bar.

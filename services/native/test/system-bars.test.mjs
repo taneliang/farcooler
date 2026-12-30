@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { sideColumn } from '../../glacier-core/src/select/layout.ts'
 import { placeOf, PAGE_TABS, ROOTS, TABS, tabOf, tabsFor, tabTitles } from '../src/wiring/tab-names.ts'
 import { TAB_ICONS } from '../src/shared/icons.ts'
 import { load } from './load.mjs'
@@ -54,25 +55,25 @@ const motion = load('src/screens/motion.ts', {})
 const Tab = { Navigator: 'Tab.Navigator', Screen: 'Tab.Screen' }
 const stack = name => ({ Navigator: `${name}.Navigator`, Screen: `${name}.Screen` })
 /// The tabs as a device on that system is asked for them.
-function tabsOn(OS, { isPad = false, docked = false, ours = false, count = 3, still = false } = {}) {
+function tabsOn(OS, { isPad = false, docked = false, ours = false, count = 3, still = false, small = false, columns = false } = {}) {
   const { AppTabs } = load('src/wiring/tabs.tsx', {
-    'react-native': { Platform: { OS, isPad }, StyleSheet: { create: styles => styles }, View: 'View' },
+    'react-native': { Platform: { OS, isPad }, StyleSheet: { create: styles => styles, absoluteFill: {} }, View: 'View' },
     '@react-navigation/elements': { useHeaderHeight: () => 88 },
     '@react-navigation/native-stack': { createNativeStackNavigator: () => stack('Conversation') },
     'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
     '@farcooler/glacier-core/select/hooks': { useSelector: () => count },
     '../icons/tabs': { tabBarIcon: tab => `icon ${tab}` },
-    '../screens/header': { HEADER: { system: OS }, headerOf: screen => ({ header: screen }) },
+    '../screens/header': { HEADER: { system: OS }, headerOf: (screen, small, columns) => ({ header: screen, small, columns }) },
     '../screens/motion': { ...motion, useStill: () => still },
     '../shared/theme': { useTheme: () => ({ accentText: 'accentText', accentSoft: 'accentSoft', textMuted: 'textMuted', bgCard: 'bgCard' }) },
     './place': { TABS_CAN_GO: OS === 'ios' }, './stack': { Stack: stack('Stack') }, './tab-names': { ROOTS, TABS, tabsFor, tabTitles },
     './tab-navigator': { createTabNavigator: () => Tab },
   })
-  const { type, props } = AppTabs({ words: plain, docked, ours, pages: { HomeTab: 'home', NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings' }, pageLayout: 'layout', columns: false, onRoom() {}, onFree() {}, onPress() {} })
+  const { type, props } = AppTabs({ words: plain, docked, ours, pages: { HomeTab: 'home', NeedsTab: 'needs', BoardTab: 'board', LandingsTab: 'landings' }, pageLayout: 'layout', columns, small, onRoom() {}, onFree() {}, onPress() {} })
   assert.equal(type, Tab.Navigator)
   // A tab's stack, and nothing else where it has no two columns (ov-2216).
   const [{ props: page }, room] = props.children.at(-1).props.children().props.children
-  assert.equal(room, false)
+  assert.equal(!!room, columns)
   return { page: page.screenOptions({ route: { name: 'Landings' } }), options: props.screenOptions, first: props.initialRouteName, tabs: props.children }
 }
 
@@ -173,24 +174,33 @@ test('the first page of each tab has a large title on iOS, and what opens from i
     // It shrinks only over a scroll view that starts under it.
     assert.ok(ios.SCROLLS.has(page), page)
     assert.deepEqual(android.headerOf(page), android.HEADER, page)
-    // Beside another column's title, each is the same small one (ov-2228).
+    // Beside another column's title (ov-2228), and by an iPhone Duo's side column (ov-2233), each is the same small one.
     assert.deepEqual(ios.headerOf(page, true), ios.HEADER, page)
   }
   for (const page of ['Plan', 'Runner', 'Account', 'Device']) assert.deepEqual(ios.headerOf(page), ios.HEADER, page)
-  // A ticket's too is large (ov-2224), and small in a column.
+  // A ticket's too is large (ov-2224), and small in a column. By the Duo's side column its page has it large, so it opens so.
   assert.equal(ios.headerOf('Ticket').headerLargeTitleEnabled, true)
-  assert.deepEqual(ios.headerOf('Ticket', true), ios.HEADER)
+  assert.deepEqual(ios.headerOf('Ticket', true, true), ios.HEADER)
+  assert.equal(ios.headerOf('Ticket', true, false).headerLargeTitleEnabled, true)
   assert.deepEqual(android.headerOf('Ticket'), android.HEADER)
-  assert.equal(tabsOn('ios').page.header, 'Landings')
+  assert.deepEqual([[false, false], [true, false], [true, true]].map(([small, columns]) => tabsOn('ios', { small, columns }).page),
+    [[false, false], [true, false], [true, true]].map(([small, columns]) => ({ header: 'Landings', small, columns })))
+  // The Duo is small however it is held, so its titles don't change as it folds. A phone's are the system's own.
+  assert.match(read('src/wiring/shell.tsx'), /small=\{columns !== null \|\| sideColumn\(insets\)\}/)
+  assert.deepEqual([{ left: 84, right: 0 }, { left: 0, right: 84 }, { left: 0, right: 0 }, { left: 62, right: 62 }].map(sideColumn), [true, true, false, false])
 })
 
 test('a column leaves the system\'s edge only at the side of the window it reaches', () => {
   for (const [column, edges] of [[null, { left: true, right: true }], [{ left: true, right: false }, { left: true, right: false }], [{ left: false, right: true }, { left: false, right: true }]]) {
     const { InSides } = load('src/screens/header.tsx', {
+      '../shared/theme': { useTheme: () => ({ edge: 16 }) }, '../../modules/fc-device/title-edge': { TitleEdge: 'TitleEdge' },
       react: { createContext: () => null, useContext: () => column }, 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
       'react-native': { Platform: { OS: 'ios', Version: '27.1' }, StyleSheet: { create: styles => styles } },
     })
-    assert.deepEqual(InSides({ children: 'page' }).props.edges, edges)
+    const { props } = InSides({ children: 'page' })
+    assert.deepEqual(props.edges, edges)
+    // What puts the title on the cards' own edge (ov-2233) is after the page, whose list iOS looks for first.
+    assert.deepEqual([props.children[0], props.children[1].type, props.children[1].props.edge], ['page', 'TitleEdge', 16])
   }
 })
 

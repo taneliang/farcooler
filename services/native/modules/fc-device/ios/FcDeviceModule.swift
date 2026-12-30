@@ -25,6 +25,9 @@ public class FcDeviceModule: Module {
     /// Where the window's fold is (FoldView.swift, ov-2216).
     View(FoldView.self) { Events("onFold") }
     Constant("folds") { () -> Bool in true }
+    /// Puts a page's title on its content's edge (TitleEdge.swift, ov-2233).
+    View(TitleEdge.self) { Prop("edge") { (view: TitleEdge, edge: Double) in view.edge = edge } }
+    Constant("edges") { () -> Bool in true }
     #endif
 
     /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).

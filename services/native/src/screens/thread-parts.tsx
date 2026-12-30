@@ -378,8 +378,8 @@ const make = (t: Theme) => StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space['2'], marginLeft: -DOT_IN },
   asked: { ...t.type.heading, color: t.text },
   askedMore: { ...t.type.detail, color: t.textMuted },
-  // No wider than a hand's reach on a tablet, as Needs you's.
-  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['2'], width: '100%', maxWidth: 480 },
+  // As wide as the card's words, as Needs you's.
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['2'], width: '100%' },
   endsQuiet: { marginBottom: -space['3'] },
   dangerText: { ...t.type.detail, color: t.dangerText },
   first: { flex: 1, justifyContent: 'center', padding: space['6'], gap: space['3'] },

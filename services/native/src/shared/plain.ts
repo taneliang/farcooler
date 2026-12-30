@@ -14,6 +14,7 @@ import { createElement, type HTMLAttributes, type ReactElement, type ReactNode }
 import { View } from 'react-native'
 
 import { Text } from './text'
+import { together } from './together'
 import { WEB } from './web'
 
 type Web = HTMLAttributes<HTMLElement> & { as?: 'ol' | 'li' | 'p' | 'code' | 'span'; [data: `data-${string}`]: string | boolean | undefined }
@@ -24,9 +25,9 @@ export const box = (style: object | undefined, { as, ...web }: Web = {}, ...chil
 export const words = (style: object | undefined, { as, ...web }: Web = {}, ...children: ReactNode[]): ReactElement =>
   WEB ? createElement(as ?? 'span', web, ...children) : createElement(Text, { style, numberOfLines: as === 'p' ? undefined : 1 }, ...children)
 
-/// A row's title: two lines at most. The web's stylesheets say so for its own.
+/// A row's title: two lines at most, the second never one short word. The web's stylesheets say so for its own.
 export const title = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>
-  WEB ? words(style, web, ...children) : createElement(Text, { style, numberOfLines: 2 }, ...children)
+  WEB ? words(style, web, ...children) : createElement(Text, { style, numberOfLines: 2 }, ...children.map(each => typeof each === 'string' ? together(each) : each))
 
 /// Words that take the lines they need, where nothing else on the page says them in full.
 export const lines = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>

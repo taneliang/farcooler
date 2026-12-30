@@ -47,7 +47,7 @@ test('every list\'s words start past a mark of one width, and a group\'s count i
 })
 
 test('a command between backticks is drawn as code, and one backtick alone as written', () => {
-  const { codeParts, coded } = load('src/shared/coded.tsx', { './text': { Text: 'Text' }, './web': { WEB: false } })
+  const { codeParts, coded } = load('src/shared/coded.tsx', { './text': { Text: 'Text' }, './together': { together: words => words }, './web': { WEB: false } })
   assert.deepEqual(codeParts('Allow `cargo test`?'), ['Allow ', 'cargo test', '?'])
   assert.deepEqual(codeParts('It`s one'), ['It`s one'])
   const t = apple(true, 'mono')
@@ -55,7 +55,7 @@ test('a command between backticks is drawn as code, and one backtick alone as wr
   const [before, code, after] = coded('Allow `cargo test`?', t)
   assert.deepEqual([before, code.props, after], ['Allow ', { style: { fontFamily: 'mono' }, children: 'cargo test' }, '?'])
   // The web's screens are as they were.
-  assert.equal(load('src/shared/coded.tsx', { './text': { Text: 'Text' }, './web': { WEB: true } }).coded('Allow `x`?', t), 'Allow `x`?')
+  assert.equal(load('src/shared/coded.tsx', { './text': { Text: 'Text' }, './together': { together: words => words }, './web': { WEB: true } }).coded('Allow `x`?', t), 'Allow `x`?')
 })
 
 test('an answer is as tall as a touch, and the last one has a line to itself only when the rest are in pairs', () => {

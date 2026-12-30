@@ -21,6 +21,7 @@ import { needsKit } from '../../src/screens/needs-kit'
 import { SHEET_OPTIONS, SheetScreen } from '../../src/screens/sheet'
 import { TicketScreen } from '../../src/screens/TicketScreen'
 import { Needs } from '../../src/shared/Needs'
+import { plain } from '../plain-words'
 
 const MAIN = 'main'
 const SIDE = 'side'
@@ -147,14 +148,14 @@ async function opened(id: string, prepare: (runner: Runner) => void, run: (at: {
     <SafeAreaFrameContext.Provider value={frame}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}>
       <View style={{ position: 'absolute', top: 0, left: 0, width: 390, height: 844 }}><Died><App /></Died></View>
     </GlacierContext.Provider></SafeAreaInsetsContext.Provider></SafeAreaFrameContext.Provider>)
-  const says = (text: string): boolean => host.innerText.includes(text)
-  const find = (name: string): HTMLElement | undefined => [...host.querySelectorAll<HTMLElement>('[role="button"], [role="tab"], [role="radio"]')].find(n => (n.getAttribute('aria-label') ?? n.innerText).trim() === name)
+  const says = (text: string): boolean => plain(host.innerText).includes(text)
+  const find = (name: string): HTMLElement | undefined => [...host.querySelectorAll<HTMLElement>('[role="button"], [role="tab"], [role="radio"]')].find(n => (n.getAttribute('aria-label') ?? plain(n.innerText)).trim() === name)
   const press = (name: string): void => { const at = find(name); if (!at) throw new Error(`no ${name}: ${host.innerText}`); at.click() }
   const button = (name: string): string | null => { const at = find(name); return at ? (at.getAttribute('aria-disabled') === 'true' ? 'off' : 'on') : null }
-  const link = (): HTMLElement | undefined => [...host.querySelectorAll<HTMLElement>('*')].find(n => !n.children.length && n.textContent === `${id} · The ticket ${id}`)
+  const link = (): HTMLElement | undefined => [...host.querySelectorAll<HTMLElement>('*')].find(n => !n.children.length && plain(n.textContent!) === `${id} · The ticket ${id}`)
   try {
     await until('Needs you', () => says(`Which way, ${id}?`))
-    if (!link()) [...host.querySelectorAll<HTMLElement>('*')].find(n => !n.children.length && n.textContent === `Which way, ${id}?`)!.click()
+    if (!link()) [...host.querySelectorAll<HTMLElement>('*')].find(n => !n.children.length && plain(n.textContent!) === `Which way, ${id}?`)!.click()
     await until('its ticket link', link)
     link()!.click()
     await until('its page', () => find('Terminal'))

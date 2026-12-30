@@ -12,7 +12,7 @@ import { NavigationContainer, type LinkingOptions, type Theme as Colors } from '
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Platform, type LayoutRectangle } from 'react-native'
 
-import { columnsOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
+import { columnsOf, NAV_WIDTH, sideColumn } from '@farcooler/glacier-core/select/layout'
 import { Clear, HEAD } from '../screens/header'
 import { Frame } from '../shared/Frame'
 import { ColumnsHere } from './columns'
@@ -74,7 +74,7 @@ export function Shell({ frame, place, words, colors, linking, pages, pageLayout,
       nav={SYSTEM_BAR && !ours ? null : navOf({ loaded: { words }, frame, place }, onLeave)}
       page={
         <NavigationContainer ref={place.nav} linking={linking} theme={colors} onReady={() => { place.onReady(); onReady?.() }} onStateChange={place.moved}>
-          <ColumnsHere.Provider value={here}><AppTabs words={words} docked={docked} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} size={size} onRoom={onRoom} onFree={onFree} onPress={onLeave} /></ColumnsHere.Provider>
+          <ColumnsHere.Provider value={here}><AppTabs words={words} docked={docked} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} small={columns !== null || sideColumn(insets)} size={size} onRoom={onRoom} onFree={onFree} onPress={onLeave} /></ColumnsHere.Provider>
         </NavigationContainer>
       }
       pane={

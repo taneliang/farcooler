@@ -55,6 +55,7 @@ import { useLarge } from './large'
 import { box, lines, words as say } from './plain'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
+import { together } from './together'
 import { WEB } from './web'
 
 type Page = Entity<'page'>
@@ -393,7 +394,9 @@ function StateLine({ page, agent, age, kit, s }: { page: Page; agent?: Agent; ag
 function SinceWords({ since, age }: { since: NonNullable<Page['since']>; age(ms: number): string }): ReactNode {
   const old = useAge(age, since.at)
   // The core's word for under a minute has no number in it, and no place in "… ago".
-  return /^\d/.test(old) ? fill(since.ago, { age: old }) : since.now
+  const words = /^\d/.test(old) ? fill(since.ago, { age: old }) : since.now
+  // "ago" is never on a line of its own.
+  return WEB ? words : together(words)
 }
 
 function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
@@ -752,7 +755,7 @@ const make = (t: Theme) => {
     met: { ...t.type.body, width: MARK, color: t.okText, textAlign: 'center' },
     // In a group's card (group.ts).
     seat: { marginVertical: space['3'], padding: space['4'], gap: space['2'] },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space['2'], width: '100%', maxWidth: 480 },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space['2'], width: '100%' },
     notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingBottom: space['2'] },
     doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingVertical: space['2'] },
     // On the cards' edge, as the orchestrator's thread is (ov-2223).

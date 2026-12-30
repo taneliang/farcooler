@@ -676,6 +676,6 @@ const make = (t: Theme) => ({
   endsQuiet: { marginBottom: -space['3'] },
   reply: { gap: space['2'] },
   field: { minHeight: 96, borderWidth: StyleSheet.hairlineWidth, borderRadius: t.radius.field, padding: space['3'], fontSize: t.type.body.fontSize, textAlignVertical: 'top', color: t.text, borderColor: t.controlEdge, backgroundColor: t.fill },
-  // No wider than a hand's reach on a tablet.
-  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%', maxWidth: 480 },
+  // As wide as the card's words: the last ends where its age does.
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%' },
 }) })

@@ -15,5 +15,6 @@ const RAMP: Record<number, Props['dynamicTypeRamp']> = {
 /// Words inside other words with no size of their own have their parent's.
 export function Text(props: Props): ReactNode {
   const size = StyleSheet.flatten(props.style)?.fontSize
-  return <Plain dynamicTypeRamp={size === undefined ? undefined : RAMP[size]} {...props} />
+  // The last line of what wraps isn't one word alone (ov-2233).
+  return <Plain lineBreakStrategyIOS="push-out" dynamicTypeRamp={size === undefined ? undefined : RAMP[size]} {...props} />
 }

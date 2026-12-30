@@ -13,6 +13,7 @@ import type { IconName } from '../shared/icons'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
+import { together } from '../shared/together'
 import { LineGlyph } from './needs-kit'
 
 /// An icon's width before a row's words, and how far it grows with the text.
@@ -79,7 +80,7 @@ export function Row({ id, title, sub, warns, glyph, icon, end, value, since, ope
         <View style={styles.told}>
           <View style={styles.words}>
             <Text style={[t.type.body, { color: t.text }]} numberOfLines={most}>{coded(title, t)}</Text>
-            {!!sub && <Text style={[t.type.detail, { color: t.textMuted }]} numberOfLines={most}>{sub}</Text>}
+            {!!sub && <Text style={[t.type.detail, { color: t.textMuted }]} numberOfLines={most}>{typeof sub === 'string' ? together(sub) : sub}</Text>}
             {!!warns && <Text style={[t.type.detail, { color: t.text }]}>{warns}</Text>}
             {large && ends}
           </View>

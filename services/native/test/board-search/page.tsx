@@ -11,6 +11,7 @@ import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
 import { nativeGlacier } from '../../src/glacier'
 import { boardKit } from '../../src/screens/board-kit'
 import { Board, type BoardWords } from '../../src/shared/Board'
+import { plain } from '../plain-words'
 
 const ticket = (n: number, title: string, group: string): object => ({ id: `t${n}`, v: 1, key: `ov-${n}`, title, group, since: n, rank: n, workspace: 'w', glyph: 'todo', detail: group })
 const open = [ticket(21, 'Plan the board', 'todo'), ticket(2170, 'Keep the invoice', 'todo')]
@@ -45,8 +46,8 @@ async function said(query: string): Promise<object> {
   return {
     query,
     // Each ticket's words, in the order drawn: its key where it says one, its title and its age.
-    rows: [...host.querySelectorAll('[role="button"]')].map(row => [...row.querySelectorAll('[dir="auto"]')].map(each => each.textContent).join(' · ')),
-    text: host.textContent,
+    rows: [...host.querySelectorAll('[role="button"]')].map(row => [...row.querySelectorAll('[dir="auto"]')].map(each => plain(each.textContent!)).join(' · ')),
+    text: plain(host.textContent!),
     // The room between the list's top and its first row.
     over: top('[role="button"]') - top('[data-testid="board-list"]'),
   }

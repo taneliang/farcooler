@@ -66,5 +66,5 @@ const styles = StyleSheet.create({
   labeled: { gap: space['2'] },
   field: { paddingHorizontal: space['3'], borderWidth: StyleSheet.hairlineWidth },
   long: { paddingVertical: space['3'], textAlignVertical: 'top' },
-  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%', maxWidth: 480 },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space['2'], paddingTop: space['1'], width: '100%' },
 })

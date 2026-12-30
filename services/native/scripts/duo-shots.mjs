@@ -6,7 +6,7 @@
 // It fails where a control or a line of words lies on the fold, or under the system's column, where the list or what was
 // opened isn't on show, where one tap doesn't lead back to the orchestrator, and where folding or opening the display
 // loses what was opened, the place in the list, or what is typed. And where the two columns' titles differ in style or
-// height, their margins aren't equal, an empty place isn't centered in its column, or a line of words is cut over the
+// height, their margins aren't equal, a question's buttons don't end with its words, an empty place isn't centered in its column, or a line of words is cut over the
 // message box.
 //
 //   npx expo export --platform web --output-dir DIR
@@ -180,6 +180,26 @@ const fades = async (page, list) => {
   assert.ok(seen.fade && seen.fade[1] === 20 && seen.last <= seen.fade[0] + 1, `the fade over the message box: ${JSON.stringify(seen)}`)
 }
 
+/// A question's answers end where its card's words do: at its age (ov-2233). On show in the list folded, in the conversation open.
+const answered = async page => {
+  const ends = await page.getByRole('button', { name: 'Deny' }).filter({ visible: true }).evaluateAll(all => all.map(node => {
+    let card = node
+    while (card && ![...card.querySelectorAll('[dir="auto"]')].some(n => /^\d+[mhd]$/.test(n.textContent))) card = card.parentElement
+    const age = [...card.querySelectorAll('[dir="auto"]')].find(n => /^\d+[mhd]$/.test(n.textContent))
+    return [node.getBoundingClientRect().right, age.getBoundingClientRect().right].map(Math.round)
+  }))
+  assert.ok(ends.length, 'a question to answer')
+  for (const [button, age] of ends) assert.ok(Math.abs(button - age) <= 1, `Deny ends at ${button}, and its card's words at ${age}`)
+}
+/// A list's cards are as far from their column's end as from its start (ov-2233).
+const wide = async page => {
+  const [box, card] = await page.getByTestId('column-list').filter({ visible: true }).evaluate(node => {
+    const inner = node.querySelector('[data-testid="needs-list"]') ?? node, at = [...node.querySelectorAll('[role="button"]')].map(n => n.parentElement.getBoundingClientRect()).sort((a, b) => b.width - a.width)[0]
+    return [inner.getBoundingClientRect(), at].map(({ left, right }) => ({ left, right }))
+  })
+  assert.ok(Math.abs((card.left - box.left) - (box.right - card.right)) <= 1, `the list's margins: ${card.left - box.left} and ${box.right - card.right}`)
+}
+
 const NOTHING = 'Nothing is waiting on you.'
 /// Nothing waits on the owner while agents work: two columns say so on one line over the agents and the latest landings, each a
 /// tap away; one column has the plain empty page.
@@ -252,6 +272,7 @@ const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
     await page.waitForTimeout(400)
     await page.screenshot({ path: join(out, `${name}-${at}-${scheme}.png`) })
     if (!before) await clear(page, name)
+    if (!before && at === 'needs') { await answered(page); await wide(page) }
     if (!before && two(name)) {
       assert.ok(await pane(page), `${at}: the orchestrator is in the second column`)
       await level(page, at)

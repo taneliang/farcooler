@@ -81,6 +81,10 @@ const COLUMNS: readonly (readonly [shared: Layout, app: Layout])[] = Object.free
 /// empty; iPhone Duo keeps its status bar and camera on one side alone, and that column is no room for the app.
 const more = (one: number, other: number): number => Math.max(0, one - other)
 
+/// Whether the system has such a column: iPhone Duo folded either way, and open on its side. Its header has a title's room
+/// in it whatever that says, so one title style serves the Duo folded and open (ov-2233).
+export const sideColumn = ({ left, right }: Pick<Insets, 'left' | 'right'>): boolean => Math.abs(left - right) >= 1
+
 /// The app's layout: the shared table, by the width the system's one-sided column leaves, and the upright Duo's.
 export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 'left' | 'right'>): Layout {
   const room = width - Math.abs(insets.left - insets.right)

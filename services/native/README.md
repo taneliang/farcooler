@@ -106,6 +106,8 @@ hidden list isn't told that it is, on either system, and may lose its place. So
 every list is `KeptList` (`src/screens/kept-list.tsx`, ov-2169), which finds out
 and comes back at its row. `test/kept-list.test.mjs` fails for a list that isn't
 one. A landing check runs both tests for a change to the app's source.
+`test/title-apart.test.mjs` holds the Board's tabs below iOS's large title in Chrome (ov-2233), under a
+stand-in header that changes height as the window turns and says so 100 ms late, as React Navigation does.
 `test/system-bars.test.mjs` holds what each system is asked for, and that every
 tab and header has a name.
 
