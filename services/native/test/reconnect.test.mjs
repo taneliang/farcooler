@@ -12,11 +12,17 @@ const settle = () => new Promise(done => setImmediate(done))
 
 /// A connection whose dials fail while `net.fails`, its timers run by hand, on an app that is `app.away` or in front.
 async function connected({ away = false, fails = true } = {}) {
-  const net = { fails, dials: 0, held: null }
+  const net = { fails, dials: 0, held: null, spaces: [{ id: 'w1' }], reads: 0, reading: null }
   const app = { away, heard: new Set(), back() { for (const listener of [...this.heard]) listener() } }
   const timers = new Set()
   const connection = connectRunner({
-    core: { call: async () => 'null' }, connect() {},
+    core: { async call(call) {
+      if (call !== 'linkSpaces') return 'null'
+      net.reads += 1
+      const spaces = JSON.stringify(net.spaces)
+      if (net.reading) await new Promise((done, fail) => net.reading.push({ done, fail }))
+      return spaces
+    } }, connect() {},
     after: (run, ms) => {
       const timer = { run, ms }
       timers.add(timer)
@@ -28,7 +34,7 @@ async function connected({ away = false, fails = true } = {}) {
       net.dials += 1
       if (net.held) await new Promise(done => net.held.push(done))
       if (net.fails) throw new Error(net.fails === true ? 'signaling' : net.fails)
-      return { link: net.dials, workspaces: [{ id: 'w1' }] }
+      return { link: net.dials, workspaces: net.spaces }
     },
   })
   await settle()
@@ -128,6 +134,56 @@ test('a dial under way isn\'t doubled; if it fails, the next follows at once', a
   net.held.shift()()
   await settle()
   assert.equal(waits(), 1000)
+})
+
+test('a workspace made since the dial is named when it is asked for, and the one on show stays', async () => {
+  const { net, connection } = await connected({ fails: false })
+  net.spaces = [{ id: 'w1' }, { id: 'w2' }]
+  let heard = 0
+  connection.onStatus(() => { heard += 1 })
+  assert.equal(await connection.name('w1'), true)
+  assert.equal(net.reads, 0, 'one it has named isn\'t asked of')
+  assert.equal(await connection.name('w2'), true)
+  assert.deepEqual([connection.workspaces, connection.workspace, connection.status.state, net.dials, heard], [net.spaces, 'w1', 'live', 1, 1])
+  // One that is gone is asked of at each press, and once by the app itself.
+  for (const [once, reads] of [[true, 2], [true, 2], [false, 3], [false, 4]]) {
+    assert.equal(await connection.name('gone', once), false)
+    assert.equal(net.reads, reads)
+  }
+  // The one on show is gone too.
+  net.spaces = [{ id: 'w2' }, { id: 'w3' }]
+  assert.equal(await connection.name('w3', true), true)
+  assert.equal(connection.workspace, 'w2')
+})
+
+test('a workspace made while they were being read is asked for after it', async () => {
+  const { net, connection } = await connected({ fails: false })
+  net.reading = []
+  const gone = connection.name('gone', true)
+  await settle()
+  net.spaces = [{ id: 'w1' }, { id: 'w2' }]
+  const made = connection.name('w2')
+  net.reading.shift().done()
+  assert.equal(await gone, false)
+  await settle()
+  net.reading.shift().done()
+  assert.equal(await made, true)
+  assert.equal(net.reads, 2)
+})
+
+test('a runner lost before it names them says nothing of a workspace, and is asked again', async () => {
+  const { net, connection, elapse } = await connected({ fails: false })
+  net.reading = []
+  const asked = connection.name('w2', true)
+  await settle()
+  connection.hear(1, '{"kind":"lost"}')
+  net.reading.shift().done()
+  await assert.rejects(asked)
+  await assert.rejects(connection.name('w2'), 'no runner to ask')
+  net.reading = null
+  await elapse()
+  assert.equal(await connection.name('w2', true), false)
+  assert.equal(net.reads, 2)
 })
 
 test('a disposed connection no longer listens', async () => {

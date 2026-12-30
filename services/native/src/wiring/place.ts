@@ -12,15 +12,16 @@ import { CommonActions, useNavigationContainerRef, type NavigatorScreenParams } 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BackHandler, Keyboard, Linking, Platform } from 'react-native'
 
-import { answer, ask, back, follow, launch, levelOf, openIn, pickWorkspace, showPart, swipeDown, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, workspacesNow, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
+import { answer, ask, back, follow, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
+import { WORKSPACE } from '../fixture'
 import type { nativeGlacier } from '../glacier'
 import { linkTo } from '../links'
 import { addressOf, type RunnerSource } from '../runner/source'
 import { testSetup } from '../test-setup'
-import { known, waitsMoved } from './known'
+import { known, namedNow, needsRead, unnamedIn } from './known'
 import { follow as shownBy, heard, type Routes } from './routes'
 import type { Screens } from './stack'
 import { PLACE_OF, SHEET, tabOf, type TabId } from './tab-names'
@@ -76,10 +77,12 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
       if (to !== null) source?.show(to)
       return
     }
-    // One that a runner on the line doesn't name is gone, and with no Workspaces to say so the app stays where it is.
-    if (!source || source.status.state === 'live') return
-    source.show(to)
+    if (!source) return
     later.current = link
+    if (source.status.state !== 'live') return source.show(to)
+    // Made since the runner was dialed, or gone: it is asked. With no Workspaces to say that it is gone, the app then
+    // stays where it is. A runner lost meanwhile names its workspaces as it is dialed again, and the link waits for that.
+    void source.name(to).then(there => { if (!there && later.current === link) later.current = null }, () => {})
   }, [held, act, source])
 
   // How many columns there are, before it is drawn.
@@ -89,15 +92,9 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
   const named = useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.workspaces.map(({ id }) => id).join(' ') ?? '')
   useLayoutEffect(() => {
     const ids = named ? named.split(' ') : []
-    const all = ids.includes(workspace) ? ids : [workspace]
-    move(s => {
-      // Until the runner named its own there was one, which had no name: what was done there is this one's.
-      const [only] = s.order, unnamed = s.order.length === 1 && !all.includes(only)
-      const now = workspacesNow(unnamed ? { ...s, order: [workspace], at: workspace, spaces: { [workspace]: s.spaces[only] } } : s, all)
-      return now.at === workspace ? now : levelOf(s) === 'work' ? pickWorkspace(now, workspace) : tapWorkspace(now, workspace)
-    })
+    move(s => namedNow(s, ids, workspace, WORKSPACE))
     const link = later.current
-    if (link?.workspace && all.includes(link.workspace)) go(link)
+    if (link?.workspace && ids.includes(link.workspace)) go(link)
   }, [named, workspace, move, go])
 
   // What waits, what has gone and what is typed.
@@ -106,12 +103,24 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     const read = (): void => {
       const now = glacier.store.read()
       move(s => known(s, was, now, begun))
-      if (waitsMoved(was, now)) begun = held.read().opens
+      if (needsRead(was, now)) begun = held.read().opens
       was = now
     }
     read()
     return glacier.store.subscribe(read)
   }, [glacier, held, move])
+  // A question asked in a workspace made since the runner was dialed: until it is named, no list has it.
+  useEffect(() => {
+    if (!source) return
+    let was: State | null = null
+    const look = (): void => {
+      was = glacier.store.read()
+      if (source.status.state === 'live') for (const id of unnamedIn(was, source.workspaces)) void source.name(id, true).catch(() => {})
+    }
+    look()
+    const unread = glacier.store.subscribe(() => { if (needsRead(was, glacier.store.read())) look() }), unheard = source.onStatus(look)
+    return () => { unread(); unheard() }
+  }, [glacier, source])
   useEffect(() => glacier.onAnswer(need => move(s => answer(s, need))), [glacier, move])
 
   // Links: the one the app was launched with, and each that comes.

@@ -24,8 +24,11 @@ import { readRules } from '../../src/core/terminal-rules'
 import { BUILDER, ticketPages } from '../../src/fixture-ticket'
 import { nativeGlacier } from '../../src/glacier'
 import { fixtureRunner } from '../../src/runner'
+import { connectRunner } from '../../src/runner/link'
+import type { RunnerSource } from '../../src/runner/source'
 import { conversationOf } from '../../src/wiring/chat'
 import { usePlace } from '../../src/wiring/place'
+import { useWorkspace } from '../../src/wiring/workspace'
 import { boardScreen, useBoardTab } from '../../src/wiring/screens/board'
 import { landingScreen, landingsScreen } from '../../src/wiring/screens/landings'
 import { needScreen, needsScreen, useNeedsClock } from '../../src/wiring/screens/needs'
@@ -43,7 +46,8 @@ interface Size { width: number; height: number; insets: Insets }
 /// `cutAt`: from there the thread goes on until its first long message in view is cut at this height, however tall the questions under it are.
 /// `stray`: what React Native does by itself in a turn, at a moment of its choosing (ov-2180, `strays`). `then`: turned on to another
 /// size `apart` ms later, before the list is still.
-type Step = { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
+/// `asks`: a question comes from a workspace made since the runner was dialed. `follows`: a notification of one there is tapped.
+type Step = { asks: string } | { follows: string } | { turn: Size; link?: string; stray?: Stray; then?: Size; apart?: number } | { pop: true } | { tap: string } | { type: string; into?: string } | { scroll: string; to: number } | { ticket: string; on?: 'terminal' } | { need: string } | { chat: true } | { work: true } | { pick: string } | { go: 'chat' | 'needs' } | { back: true } | { news: string } | { list: ListName; to: number; cutAt?: number } | { arrives: true | ListName[] } | { asked: number } | { moves: 'rank' | 'group'; under: number } | { press: 'needs' | 'landings'; under: number } | { grows: true }
 
 /// A scroll that nobody made, to the list's start. `early`: with the size the list had, once its rows have the new one. `held`: while the
 /// list is held. `late`: once it has been let go, which is what an iPhone's list was lost by. `twice`: that, and again a moment later.
@@ -163,14 +167,22 @@ const numbered = (made: ReturnType<typeof fixtureRunner>): typeof made => {
   made.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: TURNS } } as Changes)
   return made
 }
-function Window({ first, asks, places, questions }: { first: Size; asks: boolean; places: boolean; questions: boolean }): ReactNode {
+/// A connection to a runner that had one workspace when it was dialed, and has made another since.
+const dialed = (): RunnerSource => connectRunner({
+  core: { call: async call => call === 'linkSpaces' ? JSON.stringify([{ id: WORKSPACE }, { id: MADE }]) : 'null' }, connect: nothing, after: () => nothing,
+  dial: async () => ({ link: 1, workspaces: [{ id: WORKSPACE }] }),
+}) as unknown as RunnerSource
+const MADE = 'made-since'
+
+function Window({ first, asks, places, questions, dials }: { first: Size; asks: boolean; places: boolean; questions: boolean; dials: boolean }): ReactNode {
   // One for each run: what is typed is in its store.
   const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = numbered(fixtureRunner(questions ? ASKING : places ? PLACES : { needs: asks ? asking : '{}', board: '{}', landings: '{}' })))))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = setSize
   const layout = appLayoutOf(width, height, insets)
   const columns = layout.list !== undefined
-  const place = usePlace({ source: null, glacier, workspace: WORKSPACE, columns, first: 'chat' })
+  const [source] = useState(() => dials ? dialed() : null)
+  const place = usePlace({ source, glacier, workspace: useWorkspace(source), columns, first: 'chat' })
   at = place
   // What useFrame says, for a window that isn't the browser's.
   const frame = { width, height, insets, fold: null, layout, columns, edges: os === 'ios' ? { left: 0, right: 0, bottom: 0 } : edgesOf(layout, insets), narrow: true }
@@ -221,7 +233,7 @@ async function settle(look: () => object, still: number, whole = (): boolean => 
 const SLOW_MS = 40_000
 
 /// The frame through `steps`, and what is on the screen after the first draw and after each.
-async function run({ first, steps, asks = false, places = false, questions = false, start = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean; questions?: boolean; start?: boolean }): Promise<object[]> {
+async function run({ first, steps, asks = false, places = false, questions = false, start = false, dials = false }: { first: Size; steps: Step[]; asks?: boolean; places?: boolean; questions?: boolean; start?: boolean; dials?: boolean }): Promise<object[]> {
   const host = document.body.appendChild(document.createElement('div'))
   /// On show to a person: the work under the chat, and the chat once it is away, are kept and are not.
   const onShow = (each: Element): boolean => !each.closest('[aria-hidden="true"]')
@@ -344,6 +356,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     tab: shows('chat') ? 'Orchestrator' : ['HomeTab', 'NeedsTab', 'BoardTab', 'LandingsTab'].filter(name => shows(`tab-${name}`)).join(), bar: box('system-bar'), rail: box('nav-Needs'),
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
     terminal: { ...embedded.terminal }, drew, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
+    ...(dials && { at: at.nav.at, spaces: at.nav.order, open: at.open?.item }),
     ...(places && { lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
@@ -361,7 +374,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     return TURNS.every(({ text }) => [...list.querySelectorAll('[dir="auto"]')].some(each => plain(each.textContent!) === text))
   }
   const root = createRoot(host)
-  flushSync(() => root.render(<Died><Window first={first} asks={asks} places={places} questions={questions} /></Died>))
+  flushSync(() => root.render(<Died><Window first={first} asks={asks} places={places} questions={questions} dials={dials} /></Died>))
   // The app opens on the chat.
   for (const end = Date.now() + 10_000; !died && !shows('pane-box') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
   const seen = [await settle(look, places ? 7 : 3, whole, start ? SLOW_MS : undefined)]
@@ -418,7 +431,9 @@ async function run({ first, steps, asks = false, places = false, questions = fal
       ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(each => each.innerText.includes(step.pick))?.click()
       // iOS opens what was picked once the menu has faded out, and there is nothing on the screen between them.
       for (const end = Date.now() + 5_000; !document.querySelector('[role="dialog"] input') && Date.now() < end;) await new Promise(done => setTimeout(done, 50))
-    } else if ('go' in step) at.link(step.go === 'chat' ? { kind: 'chat' } : { kind: 'list', place: 'needs' })
+    } else if ('follows' in step) at.go({ workspace: step.follows, thing: { kind: 'need', id: 'n-made', ticket: null } })
+    else if ('asks' in step) runner.push({ kind: 'needs' }, { need: { put: [{ ...need(0), id: 'n-made', workspace: step.asks }] } } as Changes)
+    else if ('go' in step) at.link(step.go === 'chat' ? { kind: 'chat' } : { kind: 'list', place: 'needs' })
     else if ('ticket' in step) at.link({ kind: 'ticket', id: step.ticket }, { part: step.on })
     else if ('need' in step) at.need({ id: `n-${step.need}`, task: step.need })
     else if ('news' in step) runner.push({ kind: 'ticket', id: step.news }, { page: { put: [{ ...ticketPages(NEWS).find(({ id }) => id === step.news)!.page, v: 2 }] } } as Changes)

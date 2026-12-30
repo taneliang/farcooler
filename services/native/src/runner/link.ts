@@ -22,7 +22,7 @@ import { sendWithFiles } from './uploads'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkSpaces' | 'linkRead' | 'linkMoves' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkPiece' | 'linkSend' | 'linkFile' | 'linkFilePiece' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll' | 'linkKeep' | 'linkForget' | 'linkDevices' | 'linkRevoke' | 'linkRemove' | 'sessionKeyNames', arg?: string): Promise<string>
 }
 
 /// A runner's workspace. `label` is the core's name for it in a list: "Main · farcooler", never a second "Main".
@@ -79,7 +79,7 @@ export function bridgedLink(core: LinkCalls, link: number, limits: Limits | null
 export type Status =
   /// `why` the last try failed, or the runner was lost, when this dial follows by itself; none on the first and on one the person asked for.
   | { state: 'dialing'; tries: number; why?: string }
-  | { state: 'live'; workspaces: Dialed['workspaces'] }
+  | { state: 'live'; workspaces: readonly Space[] }
   | { state: 'lost'; why: string; retryMs: number }
   /// Not tried again until the person asks (`again`).
   | { state: 'stopped'; why: string }
@@ -90,12 +90,16 @@ export interface Connection {
   /// The workspace on show, kept while the connection is lost and dialed again; null until the runner has named its own.
   /// It is the one asked for (`show`), else the one remembered, else the runner's first.
   readonly workspace: string | null
-  /// Every workspace the runner named when it was last dialed.
+  /// Every workspace the runner named when it was last dialed, or asked again (`name`).
   readonly workspaces: readonly Space[]
   /// Show `workspace`, and remember it. While the runner isn't connected, one it hasn't named waits for the next dial:
   /// a tapped notification comes before the connection does. Connected, one it didn't name is gone, or newer than the
-  /// dial, and the app stays where it is.
+  /// dial: the app stays where it is, and `name` says which.
   show(workspace: string): void
+  /// Whether the runner has `workspace`. One it hasn't named may be newer than the dial, so a connected runner is asked for
+  /// its workspaces again. Rejects while there is no runner to ask, or if it is lost before it answers. `once`: nobody
+  /// pressed anything, so one the runner didn't name when asked isn't asked of again on this connection.
+  name(workspace: string, once?: boolean): Promise<boolean>
   /// The session in the component, null while there is none.
   readonly link: number | null
   /// Told each time `status` moves.
@@ -159,6 +163,9 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   let due = false
   /// The app came back, or the network did, during a dial: if that one fails, the next follows at once.
   let hurry = false
+  /// The workspaces being read again, and those that this session's runner was asked of by itself.
+  let naming: Promise<void> | null = null
+  let asked = new Set<string>()
 
   const again = (why: string): void => {
     if (over) return
@@ -174,6 +181,8 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     due = false
     hurry = false
     currentId = dialed.link
+    naming = null
+    asked = new Set()
     workspaces = dialed.workspaces
     const named = (id: string | null | undefined): id is string => workspaces.some(each => each.id === id)
     if (named(wanted)) deps.remembered?.set(wanted)
@@ -183,6 +192,17 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     deps.log?.('runner: dial', { ok: true, link: dialed.link, workspaces: dialed.workspaces.length })
     deps.connect(current)
     set({ state: 'live', workspaces: dialed.workspaces })
+  }
+
+  /// The workspaces on this session, read again. One of them that is on show and is no longer named is left, as on a dial.
+  const nameAgain = async (): Promise<void> => {
+    const mine = current, link = currentId
+    if (!mine) throw new Error('closed')
+    const now = JSON.parse(await deps.core.call('linkSpaces', JSON.stringify({ link }))) as Space[]
+    if (over || current !== mine) throw new Error('closed')
+    workspaces = now
+    if (!now.some(each => each.id === workspace)) workspace = now[0]?.id ?? null
+    set({ state: 'live', workspaces })
   }
 
   const dial = async (why?: string): Promise<void> => {
@@ -237,6 +257,28 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
       if (next === workspace) return
       workspace = next
       set(status)
+    },
+    async name(id, once = false) {
+      const has = (): boolean => workspaces.some(each => each.id === id)
+      if (has() || (once && asked.has(id))) return has()
+      const asks = asked
+      asks.add(id)
+      // A read under way may have begun before there was this one, so another follows it.
+      const before = naming
+      const read: Promise<void> = (async () => {
+        await before?.catch(() => {})
+        if (!has()) await nameAgain()
+      })()
+      naming = read
+      try {
+        await read
+      } catch (e) {
+        asks.delete(id)
+        throw e
+      } finally {
+        if (naming === read) naming = null
+      }
+      return has()
     },
     get link() { return current ? currentId : null },
     onStatus(listener) {

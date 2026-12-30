@@ -43,7 +43,7 @@ import { Linking, Pressable, StyleSheet, TextInput, View, type Text as PlainText
 import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { keptAt } from '@farcooler/glacier-core/select/kept'
-import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, notTakenIn, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
+import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, notTakenIn, unsureIn, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { Action, lastAlone, tip, useAnswerSize, type AnswerSize } from './Action'
@@ -154,6 +154,8 @@ export function Needs(props: NeedsProps): ReactNode {
   const chosen = useSelector(state => state.ui.active[LIST] ?? null)
   // A kept list is drawn, empty or not, before the runner's (ov-2207).
   const opening = useSelector(state => state.topics.needs?.status !== 'live' && keptAt(state.topics.needs?.cursor) === null)
+  // One of its questions may be the orchestrator's: until that is known, a list with no rows isn't one with nothing in it.
+  const unsure = useSelector(useMemo(() => workspace ? unsureIn(workspace) : () => false, [workspace]))
   // What this visit last showed open, and its place in the list.
   const held = useRef<{ id: string; at: number } | null>(null)
   const listed = chosen !== null && lines.some(line => lineNeed(line) === chosen)
@@ -328,7 +330,7 @@ export function Needs(props: NeedsProps): ReactNode {
       </kit.Notes>}
       <View ref={body} {...look(s.body, { c: 'g-body', 'aria-busy': opening, onKeyDown })}>
         <Keys text={words.keys} target={body} />
-        {opening && !lines.length ? <kit.Loading label={words.opening} />
+        {(opening || unsure) && !lines.length ? <kit.Loading label={words.opening} />
           : !lines.length ? (<>
             {beside && <kit.Notes>{beside.above}</kit.Notes>}
             <View {...look(s.center, { c: 'g-needs-empty' })}>

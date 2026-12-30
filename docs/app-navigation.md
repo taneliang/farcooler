@@ -78,8 +78,12 @@ Where the model left a case open, the simplest rule was taken.
   fold keeps it. If you had come back to Workspaces from a full screen, opened the
   display, and use the chat there, full screen is off until you choose it again.
 - **The orchestrator's own question** counts in Workspaces and is no row of Needs you.
-  A notification may open it before the app knows whose it is. Once known, the chat
-  shows instead, but only if you are still on it.
+  A question an agent asked with no ticket may be the orchestrator's, and the app only knows
+  once it has read that workspace's agents. Until then it is no row, and doesn't open by itself.
+  A notification may open it before that. Once known, the chat shows instead, but only
+  if you opened it and are still on it.
+- **A workspace newer than the connection.** When a link or a question names a workspace the
+  runner hasn't named, the runner is asked for its workspaces again. Only then is it gone.
 - **A question of the runner's,** such as a sign-in, is in Needs you of each of its
   workspaces. One answer clears them all.
 - **A question answered on another device** doesn't bring up the next, which would

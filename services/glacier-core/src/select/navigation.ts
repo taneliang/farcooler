@@ -39,8 +39,9 @@ export type Thing = Item | { readonly kind: 'workspaces' } | { readonly kind: 'l
 export interface Link { readonly workspace: string | null; readonly thing: Thing; readonly look?: Look }
 
 /// Something that waits for the person. The orchestrator's own question (`orchestrator`) is asked in its chat, and
-/// counts, but is no row of Needs you: beside that list it would be the orchestrator as a column.
-export interface Need { readonly id: string; readonly ticket: string | null; readonly orchestrator?: boolean }
+/// counts, but is no row of Needs you: beside that list it would be the orchestrator as a column. While it isn't known
+/// whose a question is (`unsure`), it is no row either, and only the person opens it, as from a notification.
+export interface Need { readonly id: string; readonly ticket: string | null; readonly orchestrator?: boolean; readonly unsure?: boolean }
 
 /// The one page each thing has. `ask` is the question at the top of a ticket opened for it.
 export type Page =
@@ -117,7 +118,7 @@ export const levelOf = (s: Nav): 'workspaces' | 'chat' | 'work' => s.listing ? '
 /// How many things need the person in a workspace: all of it that Workspaces says.
 export const countOf = (s: Nav, workspace: string): number => s.spaces[workspace]?.waiting?.length ?? 0
 /// Needs you's rows, in order.
-export const needRows = (space: Space): Need[] => (space.waiting ?? []).filter(need => !need.orchestrator)
+export const needRows = (space: Space): Need[] => (space.waiting ?? []).filter(need => !need.orchestrator && !need.unsure)
 
 /// The list an item is a row of.
 export const placeOf = ({ kind }: Item): Place =>
@@ -334,7 +335,7 @@ export function answer(s: Nav, need: string): Nav {
     if (!listed && !isOpen) continue
     const rows = needRows(space), waiting = space.waiting?.filter(each => each.id !== need) ?? null
     if (!isOpen) { next = withSpace(next, id, { waiting }); continue }
-    const after = id === s.at && space.place === 'needs' ? listed ? nextOpen(rows.map(row => row.id), need) : rows[0]?.id : null
+    const after = id === s.at && space.place === 'needs' ? rows.some(row => row.id === need) ? nextOpen(rows.map(row => row.id), need) : rows[0]?.id : null
     const row = rows.find(each => each.id === after)
     next = withSpace(next, id, { waiting, ...withList(space, 'needs', { open: row ? opened(needItem(row), {}, open.chosen) : null }) })
   }
@@ -350,7 +351,8 @@ const lost = (s: Nav, workspace: string, place: Place): Pick<Space, 'lists'> => 
 
 /// What waits in a workspace, each time its list is read. A question that was answered elsewhere has gone (`lost`). One whose
 /// answer was refused is back. One opened by a notification before anything was read may be the orchestrator's own, which
-/// is asked in the chat: if it is what shows, the chat does instead, and if the person has moved on, it only closes.
+/// is asked in the chat: if it is what shows, the chat does instead, and if the person has moved on, or never opened it
+/// themself, it only closes.
 /// `begun` is what `opens` was when that read began. A question opened since then and not in it is not known yet, so it stays.
 export function needsNow(s: Nav, workspace: string, waiting: readonly Need[], begun: number): Nav {
   const space = s.spaces[workspace]
@@ -359,7 +361,7 @@ export function needsNow(s: Nav, workspace: string, waiting: readonly Need[], be
   const there = item?.kind === 'need' && waiting.some(({ id, orchestrator }) => id === item.id && !orchestrator)
   if (item?.kind === 'need' && waiting.some(({ id, orchestrator }) => id === item.id && orchestrator)) {
     const closed = { waiting, ...withList(space, 'needs', { open: null }) }
-    return s.at === workspace && space.place === 'needs' && onStrip(s) ? enter(s, workspace, { ...closed, level: 'chat' }) : settled(withSpace(s, workspace, closed))
+    return open!.chosen && s.at === workspace && space.place === 'needs' && onStrip(s) ? enter(s, workspace, { ...closed, level: 'chat' }) : settled(withSpace(s, workspace, closed))
   }
   const lists = !open ? {} : there ? withList(space, 'needs', { open: { ...open, gone: false } }) : open.gone || begun >= open.nth ? lost(s, workspace, 'needs') : {}
   return settled(withSpace(s, workspace, { waiting, ...lists }))

@@ -5,8 +5,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { back, launch, needsNow, openIn, shown, tapRow, tapStrip, tapTab, toWork, turn } from '@farcooler/glacier-core/select/navigation'
-import { known } from '../src/wiring/known.ts'
+import { back, follow as link, launch, levelOf, needsNow, openIn, pickWorkspace, shown, tapRow, tapStrip, tapTab, toWork, turn } from '@farcooler/glacier-core/select/navigation'
+import { needCountIn, needLines, unsureIn } from '@farcooler/glacier-core/select/needs'
+import { initialState, Store } from '@farcooler/glacier-core/store/store'
+import { known, namedNow, unnamedIn } from '../src/wiring/known.ts'
 import { follow, heard } from '../src/wiring/routes.ts'
 
 const work = columns => toWork(launch({ workspaces: ['w'], last: 'w', columns, kept: { full: true, spaces: {} } }))
@@ -76,4 +78,82 @@ test('typing in the question that opened by itself opens it', () => {
   assert.equal(openIn(turn(s, 1), 'needs'), null)
   const now = { ...was, ui: { drafts: {}, replies: { n1: 'the small one' } } }
   assert.equal(openIn(turn(known(s, was, now, 0), 1), 'needs').item.id, 'n1')
+})
+
+/// The app's own store, with Needs you read, and what the app makes of each change to it, as place.ts tells the model.
+function told(needs, columns, at = 'a') {
+  const store = new Store(initialState())
+  let s = toWork(launch({ workspaces: ['a', 'b'], last: at, columns })), was = null
+  const read = () => { const now = store.read(); s = known(s, was, now, s.opens); was = now }
+  const topic = (key, put) => { store.batch(() => { store.replace(key, put); store.topic(key, { status: 'live', cursor: 'c', more: null }) }); read() }
+  topic('needs', { need: { put: needs } })
+  return {
+    store, agents: (workspace, ...put) => topic(`agents:${workspace}`, { agent: { put: put.map(each => ({ v: 1, workspace, ...each })) } }),
+    unread: workspace => { store.release(`agents:${workspace}`); read() },
+    does: change => (s = change(s)), get s() { return s }, open: () => openIn(s, 'needs')?.item.id ?? null,
+    lists: workspace => [needLines(store.read(), workspace).map(line => line.replace('^', '')), needCountIn(workspace)(store.read())],
+  }
+}
+const asks = (id, terminal, more = {}) => ({ id, v: 1, workspace: 'b', runner: '', group: 'yours', rank: Number(id.at(-1)), terminal, ...more })
+const seat = { id: 'seat', terminal: 'seat', orchestrator: true }, builder = { id: 'builder', terminal: 'builder' }
+
+test('a workspace picked before its agents are read stays on its work, whoever asked its first question', () => {
+  for (const columns of [1, 2]) {
+    const app = told([asks('n1', 'seat'), asks('n2', 'builder')], columns)
+    app.agents('a')
+    app.does(s => pickWorkspace(s, 'b'))
+    assert.deepEqual([app.open(), app.lists('b'), unsureIn('b')(app.store.read())], [null, [[], 0], true], 'nothing is known of either')
+    app.agents('b', seat, builder)
+    assert.equal(levelOf(app.s), 'work')
+    assert.deepEqual([app.open(), app.lists('b'), unsureIn('b')(app.store.read())], [columns === 2 ? 'n2' : null, [['n2'], 1], false])
+
+    // One on a ticket is known for a row at once.
+    const other = told([asks('n1', 'seat'), asks('n3', 'builder', { task: 't3' })], columns)
+    other.does(s => pickWorkspace(s, 'b'))
+    assert.deepEqual([other.open(), other.lists('b')], [columns === 2 ? 'n3' : null, [['n3'], 1]])
+    other.agents('b', seat)
+    assert.deepEqual([levelOf(other.s), other.open()], ['work', columns === 2 ? 'n3' : null])
+  }
+})
+
+test('a workspace whose agents were let go keeps the question that was open, and the chat isn\'t opened by coming back', () => {
+  for (const columns of [1, 2]) {
+    const app = told([asks('n1', 'seat'), asks('n2', 'builder')], columns, 'b')
+    app.agents('b', seat, builder)
+    app.does(s => tapRow(s, { kind: 'need', id: 'n2', ticket: null }))
+    app.does(s => pickWorkspace(s, 'a'))
+    app.unread('b')
+    app.does(s => pickWorkspace(s, 'b'))
+    assert.deepEqual([app.open(), openIn(app.s, 'needs').gone], ['n2', false])
+    app.agents('b', seat, builder)
+    assert.deepEqual([levelOf(app.s), app.open(), openIn(app.s, 'needs').gone], ['work', 'n2', false])
+  }
+})
+
+test('the orchestrator\'s question opened by its notification is asked in the chat once its agents are read', () => {
+  for (const columns of [1, 2]) {
+    const app = told([asks('n1', 'seat')], columns)
+    app.does(s => link(s, { workspace: 'b', thing: { kind: 'need', id: 'n1', ticket: null } }))
+    assert.equal(app.open(), 'n1')
+    app.agents('b', seat)
+    assert.deepEqual([app.s.at, levelOf(app.s)], ['b', 'chat'])
+  }
+})
+
+test('what was done before the runner named a workspace is its first\'s, and one that goes takes its own with it', () => {
+  for (const columns of [1, 2]) {
+    const early = tapRow(tapTab(toWork(launch({ workspaces: ['w'], last: 'w', columns })), 'board'), ticket('t1'))
+    const named = namedNow(early, ['w1'], 'w1', 'w')
+    assert.deepEqual([named.at, named.order, openIn(named, 'board').item.id], ['w1', ['w1'], 't1'])
+    // Removed, and another made, before the app dialed again.
+    const next = namedNow(named, ['w2'], 'w2', 'w')
+    assert.deepEqual([next.at, next.order, Object.keys(next.spaces), openIn(next, 'board')], ['w2', ['w2'], ['w2'], null])
+    assert.ok(!JSON.stringify(next).includes('t1'))
+  }
+})
+
+test('a question of a workspace the runner hasn\'t named names it', () => {
+  const state = store([need('n1'), need('n2', { workspace: 'new' }), need('n3', { workspace: 'new' }), need('n4', { workspace: undefined }), need('n5', { workspace: 'far', runner: 'other' })])
+  assert.deepEqual(unnamedIn(state, [{ id: 'w' }]), ['new'])
+  assert.deepEqual(unnamedIn(state, [{ id: 'w' }, { id: 'new' }]), [])
 })

@@ -75,6 +75,16 @@ are a little smaller than before. `scripts/pane-shots.mjs` (225), which only dre
 - **A half-folded ticket gives its lower part 224 points, not 176,** so its message box stays off the fold.
   A question over it then scrolls to its answers.
 
+- **A question waits for its workspace's agents.** One that an agent asked with no ticket may be the
+  orchestrator's, and only that workspace's Agents list says so. Until it is read the question is no row,
+  isn't counted, and doesn't open by itself; an otherwise empty list says it is loading. Only a question
+  the person opened gives way to the chat.
+- **A workspace made while the app is connected** is found by asking the runner for its workspaces again
+  (`linkSpaces`), when a link or a question names one it hasn't. The app asks once for each by itself, and at
+  every tap. A link to one that is gone still moves nothing, as Workspaces has no screen yet.
+- **Only the placeholder's work is carried over** to the runner's first workspace. One that is removed takes
+  its own with it.
+
 ## Seen on the way
 
 - The first build of the chat put its message box under an iPhone's keyboard by the height of the

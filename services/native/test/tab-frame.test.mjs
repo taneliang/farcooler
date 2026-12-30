@@ -148,6 +148,10 @@ const strayed = (first, other, under, third) => ({ first, places: true, question
 ] })
 const STRAYED = { ios: strayed(IPHONE, IPHONE_TURNED, HEADER.ios, DUO), android: strayed(PHONE, PHONE_TURNED, HEADER.android, FOLD) }
 
+/// A workspace made since the runner was dialed: a notification of its question is tapped, or its question comes. Then
+/// a notification of a workspace that is gone, which moves nothing.
+const NEWER = [[{ follows: 'made-since' }], [{ asks: 'made-since' }], [{ follows: 'gone' }]].flatMap(steps => [PHONE, FOLD].map(first => ({ first, places: true, dials: true, steps })))
+
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 test('the chat over the tabs, turned and tapped, on each system\'s rules', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-tab-frame-'))
@@ -166,10 +170,10 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
   // On a phone so slow that the time a list is held for passes before the questions are laid out.
   const slowly = { ...BEGUN.android, steps: BEGUN.android.steps.slice(0, 3) }
   // Side by side, each in a browser of its own.
-  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, held, ...placed] = await Promise.all([
+  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, held, newer, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
-    seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]), seenOn('ios', HELD),
+    seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]), seenOn('ios', HELD), seenOn('android', NEWER),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, over two columns`, BESIDE[os].steps, all.at(-1)]])
@@ -196,6 +200,12 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
     t.diagnostic(`iOS, opened, then the chat, then the display: ${JSON.stringify(run.map(({ died, tab, over, header, lists }) => ({ died, tab, over, header, lists })))}`)
     assert.deepEqual(run.slice(-3).map(({ died, tab }) => [died, tab]), [[null, 'Orchestrator'], [null, 'Orchestrator'], [null, i ? 'LandingsTab' : 'NeedsTab']], 'the chat stays up as the display opens')
     assert.equal(run.at(-1).header.length, 2, 'and under it is the list, with what was opened beside it')
+  }
+  for (const [i, run] of newer.entries()) {
+    const [{ died, tab, at, spaces, open }, { steps }] = [run.at(-1), NEWER[i]], both = ['w', 'made-since'], opened = 'follows' in steps[0] && i < 2
+    t.diagnostic(`${JSON.stringify(steps)}: ${JSON.stringify({ died, tab, at, spaces, open })}`)
+    assert.deepEqual(run[0].spaces, ['w'], 'as it was dialed')
+    assert.deepEqual([died, spaces, tab, at, open?.id ?? null], opened ? [null, both, 'NeedsTab', 'made-since', 'n-made'] : [null, both, 'Orchestrator', 'w', null])
   }
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'Orchestrator', 'Orchestrator'],

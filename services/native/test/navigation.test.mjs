@@ -385,6 +385,21 @@ test("the orchestrator's question, once known for one, moves nobody who has left
   }
 })
 
+test("a question that isn't known to be an agent's isn't opened by itself, nor followed to the chat", () => {
+  const early = { ...plan, orchestrator: undefined, unsure: true }
+  for (const columns of [1, 2]) {
+    const s = needsNow(toWork(launch({ workspaces: ['fc'], last: 'fc', columns })), 'fc', [early])
+    shows(s, either(columns, 'needs fc', 'needs fc | nothing'))
+    assert.equal(countOf(s, 'fc'), 1)
+    shows(needsNow(s, 'fc', [plan]), either(columns, 'needs fc', 'needs fc | nothing'))
+    // Opened by itself, and then the orchestrator's: it closes, and the next opens.
+    const first = needsNow(toWork(launch({ workspaces: ['fc'], last: 'fc', columns })), 'fc', [{ ...plan, orchestrator: false }, photo])
+    shows(needsNow(first, 'fc', [plan, photo]), either(columns, 'needs fc', 'needs fc | ticket t5 ask n1'))
+    // Answered from its notification, the list's first comes after it.
+    shows(answer(tapRow(needsNow(s, 'fc', [early, photo]), need(early)), 'n4'), 'ticket t5 ask n1'.replace(/^/, columns === 2 ? 'needs fc | ' : ''))
+  }
+})
+
 test('each workspace keeps its place, item, scroll and typed words', () => {
   for (const columns of [1, 2]) {
     let s = tapRow(scrolled(board(columns), 'list', { line: 't4', into: 9 }), ticket('t5'))

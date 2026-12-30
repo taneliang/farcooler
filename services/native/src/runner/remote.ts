@@ -420,6 +420,7 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
     get workspace() { return connection.workspace },
     get workspaces() { return connection.workspaces },
     show: workspace => connection.show(workspace),
+    name: (workspace, once) => connection.name(workspace, once),
     get link() { return connection.link },
     onStatus: listener => connection.onStatus(listener),
     again() {

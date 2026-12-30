@@ -3,19 +3,37 @@
 ///
 /// No React Native here: the Node tests run this.
 
-import { gone, needsNow, sent, type as typed, type Item, type Nav } from '@farcooler/glacier-core/select/navigation'
+import { gone, levelOf, needsNow, pickWorkspace, sent, tapWorkspace, type as typed, workspacesNow, type Item, type Nav } from '@farcooler/glacier-core/select/navigation'
 import { waitingIn } from '@farcooler/glacier-core/select/needs'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 
-/// Whether what waits may read differently: the list moved, was read again, or the orchestrator is another terminal.
-export const waitsMoved = (was: State | null, now: State): boolean =>
-  !was || was.server.need !== now.server.need || was.server.agent !== now.server.agent || was.topics.needs !== now.topics.needs
+/// Whether Needs you moved, or was read again.
+export const needsRead = (was: State | null, now: State): boolean =>
+  !was || was.server.need !== now.server.need || was.topics.needs !== now.topics.needs
+/// Whether what waits may read differently: that, or an Agents list was read, or let go, or has another orchestrator.
+const waitsMoved = (s: Nav, was: State | null, now: State): boolean =>
+  !was || needsRead(was, now) || was.server.agent !== now.server.agent || s.order.some(id => typeof was.topics[`agents:${id}`]?.cursor !== typeof now.topics[`agents:${id}`]?.cursor)
+
+/// The workspaces the runner names, with `workspace` on show. `nameless` stood for its own until it named any (workspace.ts):
+/// what was done there is this one's. Any other that is no longer named takes all of its own with it.
+export function namedNow(s: Nav, named: readonly string[], workspace: string, nameless: string): Nav {
+  const all = named.includes(workspace) ? named : [workspace]
+  const held = s.order.length === 1 && s.order[0] === nameless && !all.includes(nameless)
+  const now = workspacesNow(held ? { ...s, order: [workspace], at: workspace, spaces: { [workspace]: s.spaces[nameless] } } : s, all)
+  return now.at === workspace ? now : levelOf(s) === 'work' ? pickWorkspace(now, workspace) : tapWorkspace(now, workspace)
+}
+
+/// The workspaces that Needs you has a question of and this runner hasn't named: made since it was dialed.
+export const unnamedIn = ({ server }: State, named: readonly { id: string }[]): string[] =>
+  [...new Set([...server.need.byId.values()].flatMap(({ workspace, runner }) => workspace && !runner && !named.some(({ id }) => id === workspace) ? [workspace] : []))]
 
 /// `begun` is what the model's `opens` was when the last read of Needs you came: the next one began after that, as a
-/// topic is read one at a time. A question that was in the list and no longer is has gone, whenever it was opened.
+/// topic is read one at a time. An Agents list says nothing of what has gone from Needs you. A question that was in the
+/// list and no longer is has gone, whenever it was opened.
 export function known(s: Nav, was: State | null, now: State, begun: number): Nav {
-  if (waitsMoved(was, now) && typeof now.topics.needs?.cursor === 'string') for (const id of s.order) {
+  if (!needsRead(was, now)) begun = -1
+  if (waitsMoved(s, was, now) && typeof now.topics.needs?.cursor === 'string') for (const id of s.order) {
     const { waiting: before, lists: { needs: { open } } } = s.spaces[id], waiting = waitingIn(now, id)
     const item = open?.item, there = item?.kind !== 'need' || waiting.some(need => need.id === item.id)
     if (there && !open?.gone && JSON.stringify(before) === JSON.stringify(waiting)) continue

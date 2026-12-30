@@ -124,6 +124,9 @@ function sessions(props: { current: Props }) {
   let nextLink = 1
   let nextTunnel = 1
 
+  const spacesOf = async (runner: WebRunner): Promise<Space[]> =>
+    (JSON.parse(await runner.workspaces()) as Space[]).map(({ id, name, label }) => ({ id, name, label }))
+
   /// A session made by `start`, kept as a link, its loss told once.
   const hold = async (start: (onLost: (cause: string) => void) => Promise<WebRunner>, more: () => Partial<Held> = () => ({})) => {
     const id = nextLink++
@@ -133,7 +136,7 @@ function sessions(props: { current: Props }) {
       lost = true
       void props.current.event(id, JSON.stringify({ kind: 'lost', cause }))
     })
-    const workspaces = (JSON.parse(await runner.workspaces()) as Space[]).map(({ id: ws, name, label }) => ({ id: ws, name, label }))
+    const workspaces = await spacesOf(runner)
     const link = runnerLink(runner as unknown as LinkedRunner, PROJECTIONS)
     // Before anything is read, so no change falls between (push.ts's `connect`).
     link.subscribe(json => {
@@ -206,6 +209,10 @@ function sessions(props: { current: Props }) {
       await load()
       const { id, workspaces, limits } = await hold(async onLost => await connectLocal(await open(), open, onLost, undefined))
       return { link: id, workspaces, limits }
+    },
+    async linkSpaces(arg) {
+      const { link } = JSON.parse(arg) as { link: number }
+      return await spacesOf(heldAt(link).runner)
     },
     async tunnelOpen(arg) {
       const { runner, device } = JSON.parse(arg) as { runner: string; device: string }

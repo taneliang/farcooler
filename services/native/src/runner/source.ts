@@ -38,6 +38,8 @@ export interface RunnerSource {
   /// The runner's workspaces, and another of them put on show (link.ts).
   readonly workspaces: readonly Space[]
   show(workspace: string): void
+  /// Whether the runner has `workspace`, which it is asked if it hasn't named it (link.ts).
+  name(workspace: string, once?: boolean): Promise<boolean>
   /// The session a ticket's embedded pages ask (pages.ts), null while there is none.
   readonly link: number | null
   onStatus(listener: () => void): () => void
@@ -96,6 +98,7 @@ export function runnerSource(address: string, deps: SourceDeps): RunnerSource {
     get workspace() { return connection?.workspace ?? null },
     get workspaces() { return connection?.workspaces ?? NONE },
     show: workspace => connection?.show(workspace),
+    name: async (workspace, once) => { if (!connection) throw new Error('closed'); return await connection.name(workspace, once) },
     get link() { return connection?.link ?? null },
     onStatus(listener) {
       listeners.add(listener)

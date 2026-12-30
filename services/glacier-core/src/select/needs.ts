@@ -19,7 +19,7 @@ export type NeedLine = string
 /// here), and always for a `headed` group (Runner), as ov-1751 draws it.
 /// With `workspace`, only that one's rows (the app's, ov-2243).
 export function needLines(state: State, workspace?: string): NeedLine[] {
-  const needs = needsIn(state, workspace).filter(need => !workspace || !ownQuestion(state, need, workspace)).sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1))
+  const needs = needsIn(state, workspace).filter(need => !workspace || isRow(state, need, workspace)).sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1))
   const plain = new Set<string>()
   for (const need of needs) if (!need.headed) plain.add(need.group)
   const split = plain.size > 1
@@ -41,14 +41,25 @@ const needsIn = (state: State, workspace?: string): Entity<'need'>[] =>
 export const ownQuestion = (state: State, need: Entity<'need'>, workspace: string): boolean =>
   !need.task && !!need.terminal && need.workspace === workspace && need.terminal === orchestratorTerminal(state, workspace)
 
+/// Whether `need` may be the orchestrator's own: an agent asked it with no ticket, and the Agents list of `workspace`,
+/// which is read only while that is on show, isn't here to say which agent. Until it is, the question is no row and no
+/// count, and nothing opens it by itself.
+const unsure = (state: State, need: Entity<'need'>, workspace: string): boolean =>
+  !need.task && !!need.terminal && need.workspace === workspace && typeof state.topics[`agents:${workspace}`]?.cursor !== 'string'
+
+const isRow = (state: State, need: Entity<'need'>, workspace: string): boolean => !unsure(state, need, workspace) && !ownQuestion(state, need, workspace)
+
+/// Whether a question of `workspace` waits for its Agents list, so that a list with no rows can't say that nothing needs you.
+export const unsureIn = (workspace: string) => (state: State): boolean => needsIn(state, workspace).some(need => unsure(state, need, workspace))
+
 /// The same as the app's navigation takes it (navigation.ts's `needsNow`).
-export const waitingIn = (state: State, workspace: string): { id: string; ticket: string | null; orchestrator?: boolean }[] =>
+export const waitingIn = (state: State, workspace: string): { id: string; ticket: string | null; orchestrator?: boolean; unsure?: boolean }[] =>
   needsIn(state, workspace).sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1))
-    .map(need => ({ id: need.id, ticket: need.task ?? null, ...(ownQuestion(state, need, workspace) && { orchestrator: true }) }))
+    .map(need => ({ id: need.id, ticket: need.task ?? null, ...(unsure(state, need, workspace) ? { unsure: true } : ownQuestion(state, need, workspace) && { orchestrator: true }) }))
 
 /// How many of `workspace`'s rows count: the badge on the app's Needs you.
 export const needCountIn = (workspace: string) => (state: State): number =>
-  needsIn(state, workspace).filter(need => need.counted !== false && !ownQuestion(state, need, workspace)).length
+  needsIn(state, workspace).filter(need => need.counted !== false && isRow(state, need, workspace)).length
 
 /// The item a line stands for.
 export const lineNeed = (line: NeedLine): string => (line.startsWith('^') ? line.slice(1) : line)
@@ -66,7 +77,7 @@ export const answersOf = (need: Entity<'need'>, canOpen: CanOpen): readonly Need
 
 /// How many items are in `group`, for its head.
 export const groupSize = (group: string, workspace?: string) => (state: State): number =>
-  needsIn(state, workspace).filter(need => need.group === group && !(workspace && ownQuestion(state, need, workspace))).length
+  needsIn(state, workspace).filter(need => need.group === group && (!workspace || isRow(state, need, workspace))).length
 
 /// The item that opens when `gone` leaves the list: the one after it, or the
 /// one before it at the end. Null when it was the last.
