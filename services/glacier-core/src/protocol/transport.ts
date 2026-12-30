@@ -24,6 +24,8 @@ export interface Transport {
   file?(terminal: string, file: RowFile): Promise<Uint8Array>
   /// The connection in use, or null while there is none; only ever compared.
   linked?(): object | null
+  /// Whose runner the link in use, or the last one, is to; undefined where a transport only ever has one.
+  runner?(): string | undefined
   /// Resolves when a write that got no answer on `than` is worth making again (ov-2239): on the next connection, or
   /// shortly, should `than` still be in use.
   relinked?(than: object | null): Promise<void>

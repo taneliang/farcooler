@@ -8,8 +8,13 @@ import { test } from 'node:test'
 import { PushTransport } from '@farcooler/glacier-core/protocol/push'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
+import { Pasted } from '@farcooler/glacier-core/select/pasted'
+import { draftOf } from '@farcooler/glacier-core/select/thread'
+import * as words from '../src/account/words.ts'
+import * as connection from '../src/connection.ts'
 import { lateLine, QUIET_MS } from '../src/connection.ts'
 import { LOOK_MS, lookWhileFront } from '../src/runner/link.ts'
+import { load } from './load.mjs'
 
 const settle = () => new Promise(done => setImmediate(done))
 
@@ -111,4 +116,155 @@ test('a loss that mends within three seconds is never said, and a longer one is'
   assert.deepEqual([late.due(), told], [true, 1])
   late.say(false)
   assert.equal(late.due(), false)
+})
+
+/// screens/Connection.tsx's line on one screen whose list was never read, over the real `lateLine`: `draw` is given the
+/// source's status and answers what the line says after that draw and its effects, or null.
+function lineOn() {
+  let status, at = 0
+  const slots = [], effects = []
+  const react = {
+    createContext: () => ({ Provider: 'Provider' }),
+    useContext: () => ({ ...connection.saidOf(status) }),
+    useRef: current => slots[at++] ??= { current },
+    useState: make => slots[at++] ??= [make(), () => {}],
+    useReducer: () => slots[at++] ??= [0, () => {}],
+    useEffect: (run, deps) => {
+      const held = slots[at++] ??= {}
+      if (!held.deps || deps.some((dep, i) => dep !== held.deps[i])) effects.push(() => { held.deps = deps; held.stop?.(); held.stop = run() })
+    },
+  }
+  const { Connected } = load('src/screens/Connection.tsx', {
+    react, '@react-navigation/native': { useIsFocused: () => true }, 'react-native': { StyleSheet: { create: of => of }, View: 'View' },
+    '@farcooler/glacier-core/select/hooks': { useSelector: select => select({ topics: {} }) },
+    '@farcooler/glacier-core/select/kept': { keptAt: () => null, writesHeld: () => false },
+    '../account/words': words, '../connection': connection, '../shared/text': { Text: 'Text' }, '../shared/theme': { space: {} },
+    './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false },
+  })
+  const render = () => {
+    at = 0
+    const below = Connected({ topic: 'needs', children: null }).props.children[0]
+    return below ? below.props.children.props.says : null
+  }
+  return next => {
+    status = next
+    render()
+    for (const effect of effects.splice(0)) effect()
+    return render()
+  }
+}
+
+const locked = { state: 'lost', why: 'key_locked', retryMs: 1000 }
+
+test('a line on screen stays through a redial, until the connection is back', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const first of [locked, { state: 'stopped', why: 'refused' }]) {
+    const draw = lineOn()
+    // Said at once: it waits for the person.
+    assert.ok(draw(first))
+    const dialing = { state: 'dialing', tries: 2, why: first.why }
+    assert.ok(draw(dialing), `${first.state}: gone on the redial`)
+    assert.ok(draw(first))
+    assert.equal(draw({ state: 'live', workspaces: [] }), null)
+    // The next loss starts from no line, and is quiet again.
+    assert.equal(draw({ state: 'dialing', tries: 1, why: 'lost' }), null)
+  }
+})
+
+test('a line that became due by waiting stays through what follows too', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const draw = lineOn(), lost = { state: 'lost', why: 'lost', retryMs: 1000 }
+  assert.equal(draw(lost), null)
+  t.mock.timers.tick(QUIET_MS)
+  assert.ok(draw(lost))
+  assert.ok(draw(locked))
+  assert.ok(draw({ state: 'dialing', tries: 2, why: 'key_locked' }))
+})
+
+test('a message to a ticket\'s agent sent while the link is down says it waits', async () => {
+  const { typed, link } = runner()
+  const transport = new PushTransport({ after: () => () => {} })
+  const store = new Store(initialState())
+  const actions = new Actions(store, transport)
+  const hooks = { useGlacier: () => ({ actions, store }), useSelector: select => select(store.read()) }
+  const react = { createContext: () => ({}), memo: of => of, useCallback: of => of, useMemo: run => run(), useRef: current => ({ current }) }
+  const { useCompose } = load('../glacier-core/src/select/compose.ts', { react, './hooks': hooks, './pasted': { Pasted }, './thread': { draftOf } })
+  const { TicketComposer } = load('src/shared/Ticket.tsx', {
+    react, 'react-native': { StyleSheet: { create: of => of }, View: 'View' }, './web': { WEB: false },
+    '@farcooler/glacier-core/select/hooks': hooks, '@farcooler/glacier-core/select/compose': { useCompose },
+    '@farcooler/glacier-core/select/thread': { refusedOf: () => null }, '@farcooler/glacier-core/select/ticket': { fill: of => of },
+    './look': { look: () => ({}) },
+  })
+  const first = link()
+  transport.connect(first)
+  lose(first, transport)
+  actions.draft('ticket:x', { text: 'Test' })
+  const drawn = TicketComposer({ ticket: 'x', runner: 'r', page: { key: 'ov-1' }, agent: { terminal: 't' }, words: {}, kit: { Composer: 'Composer' }, s: {} })
+  drawn.find(each => each?.type === 'Composer').props.compose.submit()
+  await settle()
+  const draft = () => store.read().ui.drafts['ticket:x']
+  assert.deepEqual([draft().sending, draft().waiting, typed], [true, true, []])
+  transport.connect(link())
+  await settle()
+  assert.deepEqual([draft().sending, draft().waiting, draft().text, typed], [false, false, '', ['Test']])
+})
+
+test('a message waits for the runner it was written for, and goes to no other', async () => {
+  for (const tried of [false, true]) {
+    const a = runner(), b = runner()
+    const { transport, send, said } = app()
+    const first = { ...a.link(tried ? 'before' : null), runner: 'a' }
+    transport.connect(first)
+    if (!tried) lose(first, transport)
+    const sent = send()
+    await settle()
+    if (tried) lose(first, transport)
+    await settle()
+    transport.connect({ ...b.link(), runner: 'b' })
+    assert.notEqual(await sent, null)
+    assert.deepEqual([b.typed, said.waiting.at(-1), said.unsure], [[], false, tried])
+  }
+})
+
+test('a new link to the same runner takes the waiting message once', async () => {
+  const { typed, link } = runner()
+  const { transport, send } = app()
+  const first = { ...link(), runner: 'a' }
+  transport.connect(first)
+  lose(first, transport)
+  const sent = send()
+  await settle()
+  transport.connect({ ...link(), runner: 'a' })
+  assert.equal(await sent, null)
+  assert.deepEqual(typed, ['Test'])
+})
+
+test('a terminal is not taken over on another runner', async () => {
+  const { transport, send } = app()
+  let taken = 0
+  const other = { subscribe() {}, runner: 'b', takeOver: async () => { taken++; return true }, write: async () => {} }
+  transport.connect({
+    subscribe() {}, runner: 'a',
+    async write() {
+      transport.connect(other)
+      throw Object.assign(new Error('busy'), { what: 'writer_busy' })
+    },
+  })
+  assert.equal(await send(), 'writer_busy')
+  assert.equal(taken, 0)
+})
+
+test('a try too old for the runner to still hold its key is not made again', async t => {
+  t.mock.timers.enable({ apis: ['Date'] })
+  const { typed, link } = runner()
+  const { transport, send, said } = app()
+  const first = link('after')
+  transport.connect(first)
+  const sent = send()
+  await settle()
+  lose(first, transport)
+  t.mock.timers.tick(13 * 60 * 60 * 1000)
+  transport.connect(link())
+  assert.equal(await sent, 'disconnected')
+  assert.deepEqual([typed, said.unsure], [['Test'], true])
 })

@@ -38,16 +38,18 @@ export function saidOf(status: SourceStatus | null): Said {
 export const QUIET_MS = 3000
 
 /// Whether a line that has something to say is due: not until it has had it for `QUIET_MS` without a break, so a
-/// connection moved to another path sooner is never seen. `changed` is told when it falls due.
-export function lateLine(after: (run: () => void, ms: number) => () => void, changed: () => void): { say(pending: boolean): void; due(): boolean } {
+/// connection moved to another path sooner is never seen. A line shown at once (`now`) is due from then. Once due it
+/// stays so until there is nothing left to say, so it never leaves the screen while the loss goes on. `changed` is
+/// told when the wait runs out.
+export function lateLine(after: (run: () => void, ms: number) => () => void, changed: () => void): { say(pending: boolean, now?: boolean): void; due(): boolean } {
   let cancel: (() => void) | null = null
   let due = false
   return {
-    say(pending) {
-      if (!pending) {
+    say(pending, now = false) {
+      if (!pending || now) {
         cancel?.()
         cancel = null
-        due = false
+        due = pending
       } else if (!due && !cancel) cancel = after(() => { cancel = null; due = true; changed() }, QUIET_MS)
     },
     due: () => due,

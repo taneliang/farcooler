@@ -61,6 +61,8 @@ export interface TopicRead {
 /// One connection to a runner: the reads, and the event stream. The app layer
 /// makes one over each `WebRunner` and hands it to `connect`.
 export interface PushLink {
+  /// Whose runner this link is to; absent where a transport only ever has one runner's (ov-2239).
+  readonly runner?: string
   /// `WebRunner.subscribe`: `listener` gets each event as JSON.
   subscribe(listener: (json: string) => void): void
   /// An event that moves `topic` for this link alone, besides those `touches` names. Asked of each open topic, so
@@ -193,6 +195,10 @@ export class PushTransport implements Transport {
 
   linked(): object | null {
     return this.link
+  }
+
+  runner(): string | undefined {
+    return this.last?.runner
   }
 
   relinked(than: object | null): Promise<void> {

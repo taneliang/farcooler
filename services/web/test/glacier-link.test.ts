@@ -46,7 +46,9 @@ describe('runnerLink', () => {
   it('reads the agents on open, and again only when a terminal, fleet or task event says so', async () => {
     const { runner, project, calls, say, set } = fake()
     const transport = new PushTransport(delay)
-    transport.connect(runnerLink(runner, project))
+    transport.connect(runnerLink(runner, project, [], 'studio', 'r1'))
+    // A waiting message goes to this runner and no other (ov-2239).
+    expect(transport.runner()).toBe('r1')
     const got: Message[] = []
     transport.open({ kind: 'agents', workspace: 'w' }, null, message => got.push(message))
     await settle()

@@ -64,16 +64,16 @@ function useLine(topic: string): Line | null {
   const pending = line !== null || (read && (updating || held))
   // What waits for the person, and a kept list's age, are said at once; a loss only once it has lasted (ov-2239).
   const now = waits || !!kept
-  const due = useLate(pending && !now)
-  if (!pending || !(now || due)) return null
+  const due = useLate(pending, now)
+  if (!due) return null
   return { says: line ?? UPDATING, then: kept ? saysRead(kept, Date.now()) : read && line !== null ? STALE : null, again: waits ? again : undefined }
 }
-function useLate(pending: boolean): boolean {
+function useLate(pending: boolean, now: boolean): boolean {
   const [, changed] = useReducer((n: number) => n + 1, 0)
   const [late] = useState(() => lateLine((run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }, changed))
-  useEffect(() => late.say(pending), [late, pending])
+  useEffect(() => late.say(pending, now), [late, pending, now])
   useEffect(() => () => late.say(false), [late])
-  return pending && late.due()
+  return pending && (now || late.due())
 }
 interface Line { says: string; then: string | null; again?(): void }
 

@@ -546,7 +546,7 @@ function Sent({ id, ticket, runner, to, control, refused, kit }: { id: string; t
 /// One line: a message to the agent, or a note on the ticket when none runs.
 /// In the app files go with a message (ov-2112). A note takes none: ones still
 /// waiting as the agent stops hold it back, saying so, until they are taken out.
-function TicketComposer(props: { ticket: string; runner: string; page: Page; agent?: Agent; words: TicketWords; thread?: ThreadWords; kit: TicketKit; s: Styles }): ReactNode {
+export function TicketComposer(props: { ticket: string; runner: string; page: Page; agent?: Agent; words: TicketWords; thread?: ThreadWords; kit: TicketKit; s: Styles }): ReactNode {
   const { ticket, runner, page, agent, words, kit, s } = props
   const to = agent?.terminal
   const compose = useMessages(ticket, runner, to)

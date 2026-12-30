@@ -131,3 +131,41 @@ fn what_held_a_pause_names_the_request_and_the_pressure() {
     assert!(held.starts_with("plan.get at 3000 ms; threads: "), "{held}");
     assert!(held.contains("; pressure: "), "{held}");
 }
+
+/// A pause the watchdog slept through is only ever seen as it ends, and that
+/// line says what held it (ov-2239).
+#[test]
+fn a_pause_the_watchdog_slept_through_says_what_held_it() {
+    let sink = Sink::default();
+    let subscriber = tracing_subscriber::fmt().with_writer(sink.clone()).with_ansi(false).finish();
+    let t0 = Instant::now();
+    let mut watch = Watch::after(t0, PAUSED_AFTER);
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::callsite::rebuild_interest_cache();
+        pause("requests", &mut watch, t0 + secs(8), 1, None);
+    });
+    let logged = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("the runner resumed after a pause"), "{logged}");
+    assert!(logged.contains("length_ms=8000") && logged.contains("held_by=no request; threads: "), "{logged}");
+    assert!(logged.contains("; pressure: "), "{logged}");
+}
+
+#[derive(Clone, Default)]
+struct Sink(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Sink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Sink {
+    type Writer = Sink;
+    fn make_writer(&'a self) -> Sink {
+        self.clone()
+    }
+}

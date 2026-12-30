@@ -497,6 +497,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       const done = await writes[action.action]?.(action as never)
       if (done === undefined) throw new Error('unsupported')
     },
+    // Whose link this is: a message waiting for one runner goes over no other's (ov-2239).
+    runner: id,
     // The runner's terminals can move with no event of theirs: tmux out of reach reads as none, and its return says
     // nothing (ov-1778). The page asks the Agents list to read them again then, as a fleet change would.
     reread: () => heard?.(JSON.stringify({ kind: 'fleet_changed' })),

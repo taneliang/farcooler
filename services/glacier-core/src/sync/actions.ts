@@ -28,6 +28,9 @@ const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !wha
 /// The most times one message is asked of a connection that is up and answers none of them.
 const TRIES = 5
 
+/// How long after a try got no answer it is made again: the runner keeps a key a day (compose_once.rs).
+const KEY_GOOD_MS = 12 * 60 * 60 * 1000
+
 /// A name for one message, which this device's runner types once (ov-2239). `nth` keeps two of the same moment apart.
 const newKey = (nth: number): string => `${Date.now().toString(36)}-${nth.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
@@ -79,27 +82,36 @@ export class Actions {
   ///
   /// A message sent while the connection is down waits for it, and one whose answer the connection took with it is
   /// sent again under the same key, to a runner that types a key once (ov-2239). `waiting` is told while it waits.
+  /// It goes to the runner it was written for and no other: the page may connect to another while it waits.
   async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = [], unheard?: () => void, waiting?: (on: boolean) => void): Promise<string | null> {
     const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}), key: newKey(++this.keys) }
-    const refused = await this.deliver(write, unheard, waiting)
+    const whose = this.transport.runner?.()
+    const refused = await this.deliver(write, whose, unheard, waiting)
     if (refused !== 'writer_busy' && refused !== 'writer_taken_over') return refused
-    if (!(await this.transport.takeOver?.(terminal).catch(() => false))) return refused
-    return this.deliver(write, unheard, waiting)
+    if (this.transport.runner?.() !== whose || !(await this.transport.takeOver?.(terminal).catch(() => false))) return refused
+    return this.deliver(write, whose, unheard, waiting)
   }
 
-  /// `write`, a message, until the runner answers it. Null once taken, else its word.
-  private async deliver(write: Write, unheard?: () => void, waiting?: (on: boolean) => void): Promise<string | null> {
+  /// `write`, a message for the runner `whose`, until it answers. Null once taken, else its word.
+  private async deliver(write: Write, whose: string | undefined, unheard?: () => void, waiting?: (on: boolean) => void): Promise<string | null> {
     const { transport } = this
     let tried = 0
     /// The last try got no answer, so it may have arrived.
     let lost: string | null = null
+    let lostAt = 0
     for (;;) {
       if (lost !== null || (transport.relinked && transport.linked?.() === null)) waiting?.(true)
       if (lost === null && transport.relinked && transport.linked?.() === null) await transport.relinked(null)
+      // Nothing between this and the write may wait: the link compared is the one written to.
+      if (transport.runner?.() !== whose) {
+        waiting?.(false)
+        if (lost !== null) unheard?.()
+        return lost ?? 'closed'
+      }
       const on = transport.linked?.() ?? null
       const once = transport.limits?.()?.once === true
-      // A runner that would type it again is never asked twice.
-      if (lost !== null && !once) {
+      // A runner that would type it again is never asked twice, nor one that may have dropped the key by now.
+      if (lost !== null && (!once || Date.now() - lostAt > KEY_GOOD_MS)) {
         waiting?.(false)
         unheard?.()
         return lost
@@ -122,6 +134,7 @@ export class Actions {
           if (mayHaveArrived(code, what) || lost !== null) unheard?.()
           return word
         }
+        if (lost === null) lostAt = Date.now()
         lost = word
       }
       waiting?.(true)

@@ -128,6 +128,8 @@ async fn claim_in(map: &Map, store: &Arc<Store>, device: &str, key: &str, termin
                 Some(Entry { state: State::Going(going), .. }) => going.clone(),
                 None => {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+                    // The only writer of this table lets the old keys go as it takes a new one.
+                    store.prune_idempotency(now)?;
                     if store.check_idempotency(&full, Uuid::nil(), &hash, now)? {
                         return Ok(Claim::Had(Err(unconfirmed())));
                     }

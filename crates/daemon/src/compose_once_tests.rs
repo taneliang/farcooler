@@ -74,3 +74,12 @@ async fn a_key_names_one_message() {
     // Another device's same key is its own.
     assert!(matches!(claim_in(&map, &store, "mac", "k", Uuid::nil(), "hello").await, Ok(Claim::Go(_))));
 }
+
+#[tokio::test]
+async fn a_key_over_a_day_old_is_let_go() {
+    let ((_dir, store), map) = (store(), Map::default());
+    store.check_idempotency("compose:phone:old", Uuid::nil(), "h", 0).expect("an old key");
+    go(&map, &store, "k").await.came_to(&Ok(false));
+    assert!(store.get_idempotency("compose:phone:old", Uuid::nil()).expect("read").is_none());
+    assert!(store.get_idempotency("compose:phone:k", Uuid::nil()).expect("read").is_some());
+}

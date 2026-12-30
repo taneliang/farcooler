@@ -267,7 +267,9 @@ fn pause(executor: &str, watch: &mut Watch, now: Instant, tick: u64, slowest: Op
         }
         Some(Seen::Ended(freeze)) => {
             let worst = freeze.worst.map_or("", |(m, _)| m);
-            tracing::warn!(executor, length_ms = freeze.length.as_millis(), worst_method = worst, "the runner resumed after a pause");
+            // Said again here: a pause this thread slept through is seen only as it ends, and the pressure of
+            // the last ten seconds still covers it.
+            tracing::warn!(executor, length_ms = freeze.length.as_millis(), worst_method = worst, held_by = %held_by(slowest), "the runner resumed after a pause");
         }
         None => {}
     }
