@@ -9,6 +9,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { Platform } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
+import { drafts } from '../drafts/native'
 import { faultsOf, forgetFaults } from '../faults/native'
 import { vault } from '../kept/native'
 import { installPinCrypto } from '../signin/web-crypto'
@@ -46,8 +47,9 @@ export const relay = new Relay({
   random: getRandomBytes,
 })
 
-/// What this phone kept of its crashes is the account's that is signed in (ov-2103): before any screen or runner hears of it.
-const own = (): void => { if (relay.account) faultsOf(relay.account.id) }
+/// What this phone kept of its crashes (ov-2103) and unfinished messages (ov-2209) is the account's that is signed in:
+/// before any screen or runner hears of it.
+const own = (): void => { if (relay.account) { faultsOf(relay.account.id); drafts.claim(relay.account.id) } }
 own()
 relay.onAccount(own)
 
@@ -71,12 +73,14 @@ relay.onAccount(() => { if (!relay.account) vault.clear() })
 /// reads none, and every file would look like a stranger's.
 const prune = (of: Phone): void => { if (of.passkey) vault.drop(of.runners.map(runner => runner.id)) }
 
-/// Sign out: the kept lists (ov-2207), every key and pin list on this phone first, with what it kept of its crashes (ov-2103), then the account's tokens and its notifications.
+/// Sign out: the kept lists (ov-2207), every key and pin list on this phone first, with what it kept of its crashes (ov-2103) and unfinished messages (ov-2209), then the account's tokens and its notifications.
 /// `pushToken` is where Apple reaches this phone (notices/native.ts `leaveNotices`).
 export async function signOut(pushToken: string | null): Promise<void> {
   vault.clear()
   phoneNow()?.forget()
   forgetFaults()
+  // Never keeps the sign-out from finishing.
+  try { drafts.forget() } catch {}
   await relay.signOut(pushToken)
 }
 

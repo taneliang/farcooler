@@ -24,6 +24,7 @@ import { space, type Theme } from '../shared/theme'
 import { AttachButton, Waiting } from './attaching'
 import { HELD_QUESTION_UPDATING } from '../account/words'
 import { useHeld } from './Connection'
+import { MAYBE_SENT, saysDropped } from '../drafts/words'
 import { FADE } from './faded'
 import { KitButton } from './kit-button'
 import { LINE_MARK, LineGlyph } from './needs-kit'
@@ -76,18 +77,30 @@ export function MessageBox(props: {
   )
   return (
     <View>
+      <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} styles={styles} />
       {words && <Waiting draftKey={draftKey} files={waiting} words={words} />}
       <View style={styles.composer}>
         {sendInside && attach}
         <View style={styles.field} testID={`${props.testID}-field`}>
           {!sendInside && attach}
-          <TextInput ref={box} testID={`${props.testID}-box`} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false })}
+          <TextInput ref={box} testID={`${props.testID}-box`} value={draft.text} onChangeText={text => actions.draft(draftKey, { text, pasted: [], notSent: false, ...(text ? {} : { unsure: false }) })}
             style={[styles.box, !(attach && !sendInside) && styles.boxAlone, GROWS, GROWS && { lineHeight }, { fontSize, paddingVertical: pad, maxHeight: tallestBox(height, lineHeight * fontScale, pad) }]}
             placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={props.editable} multiline submitBehavior="newline" enterKeyHint="send" />
           {sendInside && send}
         </View>
         {!sendInside && send}
       </View>
+    </View>
+  )
+}
+
+/// What a restored message has to say for itself (ov-2209, drafts/keep.ts).
+function KeptNote({ unsure, dropped, styles }: { unsure: boolean; dropped?: readonly string[]; styles: Styles }): ReactNode {
+  if (!unsure && !dropped?.length) return null
+  return (
+    <View style={styles.kept} testID="draft-kept" accessibilityRole="alert">
+      {unsure && <Text style={styles.muted}>{MAYBE_SENT}</Text>}
+      {!!dropped?.length && <Text style={styles.muted}>{saysDropped(dropped)}</Text>}
     </View>
   )
 }
@@ -388,6 +401,7 @@ const make = (t: Theme) => StyleSheet.create({
   seat: { marginHorizontal: t.edge, marginVertical: space['2'], padding: space['4'], gap: space['2'], borderRadius: t.radius.group, backgroundColor: t.bgCard },
   doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingBottom: space['2'] },
   notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
+  kept: { gap: space['1'], paddingHorizontal: t.edge, paddingTop: space['2'] },
   notSentText: { ...t.type.detail, flex: 1, color: t.dangerText },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
   field: { flex: 1, minWidth: 0, minHeight: t.touch, flexDirection: 'row', alignItems: 'flex-end', borderRadius: t.radius.box, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: t.message.sendInside ? t.bgCard : t.fill },

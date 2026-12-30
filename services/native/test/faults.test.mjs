@@ -356,7 +356,7 @@ phone.handler = (error, fatal) => phone.before.push([error, fatal])
 globalThis.ErrorUtils = { getGlobalHandler: () => phone.handler, setGlobalHandler: handler => { phone.handler = handler } }
 globalThis.HermesInternal = { enablePromiseRejectionTracker: options => { phone.rejected = options } }
 const STANDS = {
-  'react-native': `export const Platform = { OS: 'ios', Version: '26.1', isPad: false }`,
+  'react-native': `export const Platform = { OS: 'ios', Version: '26.1', isPad: false }; export const AppState = { addEventListener: () => ({ remove() {} }) }`,
   'expo-application': `export const nativeApplicationVersion = '0.0.1'; export const nativeBuildVersion = '1093'`,
   'expo-crypto': `
     import { randomBytes } from 'node:crypto'
@@ -376,7 +376,7 @@ const STANDS = {
   }`,
 }
 registerHooks({
-  resolve: (specifier, context, next) => Object.hasOwn(STANDS, specifier) && /\/src\/(faults|account)\/native\.ts$/.test(context.parentURL ?? '')
+  resolve: (specifier, context, next) => Object.hasOwn(STANDS, specifier) && /\/src\/(faults|account|drafts)\/native\.ts$/.test(context.parentURL ?? '')
     ? { url: `data:text/javascript,${encodeURIComponent(`const phone = globalThis.__fcPhone\n${STANDS[specifier]}`)}`, format: 'module', shortCircuit: true }
     : next(specifier, context),
 })

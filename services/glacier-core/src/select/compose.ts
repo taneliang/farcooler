@@ -32,7 +32,7 @@ export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver:
   const held = () => select(store.read())
   const send = async (text: string, pasted: readonly string[], files: readonly Attachment[] = []): Promise<void> => {
     if (!deliver || held().sending || (!text.trim() && !files.length)) return
-    actions.draft(draftKey, { sending: true, notSent: false, notAttached: null })
+    actions.draft(draftKey, { sending: true, notSent: false, notAttached: null, unsure: false, dropped: undefined })
     // The words go as typed (ov-1739): nothing trimmed or rewrapped, and what was pasted said so.
     const why = await deliver(text, pasted, files)
     // The page may have moved on by now: what follows is the store's, not this box's.

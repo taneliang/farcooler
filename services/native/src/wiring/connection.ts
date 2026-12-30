@@ -1,10 +1,11 @@
 /// The runner the screens read, and the store over it.
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useLayoutEffect, useMemo } from 'react'
 
 import { FcDevice } from '../../modules/fc-device'
 import { remoteParts } from '../account/native'
 import type { CoreValue } from '../core/CoreProvider'
+import { keepDrafts } from '../drafts/native'
 import { nativeGlacier, type Felt } from '../glacier'
 import { readAgain, restore, type KeptLists } from '../kept/lists'
 import { vault } from '../kept/native'
@@ -35,6 +36,9 @@ export function useConnection(core: CoreValue, address: string | null, remote: R
     return made
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, projected])
+  // An unfinished message is the account's runner's (ov-2209): the stand-in's and a link's are not kept. Before the
+  // screens draw, so a box never shows empty first.
+  useLayoutEffect(() => at === null ? undefined : keepDrafts(at, glacier.store), [at, glacier])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
   useEffect(() => {
     if (at !== null && kept && source) return readAgain(topic => glacier.sync.want(topic), key => glacier.store.release(key), kept, source)

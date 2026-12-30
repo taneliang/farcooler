@@ -56,6 +56,11 @@ export interface Draft {
   /// The files waiting to go with the message (ov-1895). Held in memory
   /// alone: a reload keeps the words, not these.
   readonly files?: readonly Attachment[]
+  /// The app's (ov-2209): the files that waited when it last closed, by name, until they are attached again or the
+  /// message goes.
+  readonly dropped?: readonly string[]
+  /// The app's: these words were on their way when it closed, so they may have arrived.
+  readonly unsure?: boolean
   /// Why the last file wasn't attached, as a word; null once that is past.
   readonly notAttached?: string | null
   /// The last Stop failed: the runner's word, and the turn it was to stop.

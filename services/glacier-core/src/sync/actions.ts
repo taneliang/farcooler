@@ -74,7 +74,7 @@ export class Actions {
     const { read, unreadable, refused: unread } = await readFiles(files, limits)
     const held = this.store.read().ui.drafts[workspace]?.files ?? []
     const { files: next, refused } = admit(held, read, limits)
-    this.draft(workspace, { files: next, notAttached: unread ?? refused ?? (unreadable ? 'unreadable' : null), notSent: false })
+    this.draft(workspace, { files: next, notAttached: unread ?? refused ?? (unreadable ? 'unreadable' : null), notSent: false, ...(next.length > held.length ? { dropped: undefined } : {}) })
   }
 
   /// Take a waiting file out of `workspace`'s message.
