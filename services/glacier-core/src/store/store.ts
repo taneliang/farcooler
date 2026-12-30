@@ -90,6 +90,8 @@ export interface Outgoing {
   readonly to: string
   /// The newest line there when the runner was given it; null when that wasn't read, and none until the runner is given it.
   readonly after?: number | null
+  /// The newest rows up to there, by id, newest first: another reading of the thread numbers its rows anew (sync/arrivals.ts).
+  readonly known?: readonly string[]
   /// The lines up to there that wait for the agent, and those that did and whose next line hasn't come.
   readonly waits?: readonly Waited[]
   /// Its line there, drawn in its place, which came before the runner's answer.

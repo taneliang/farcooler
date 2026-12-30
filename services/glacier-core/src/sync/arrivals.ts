@@ -24,6 +24,12 @@
 ///   what it holds at the end (`Holds::replay`,
 ///   crates/daemon/src/session_projectors_holds.rs). So a line that waited
 ///   before a message is known by its id, and is never that message's own.
+/// - Nor is any other's: `ord` counts the rows that were taken back, and a thread
+///   read again has none of those, so every row after one moves down. So the end
+///   of a thread is kept as the newest rows there, by id (`known`), and is where
+///   the newest of them is now. Ids the runner only counts out (`COUNTED`) change
+///   as well: one is never kept for that, and a line in the agent's queue that has
+///   another number is known by its words.
 ///
 /// One the runner took is also let go for the next line nobody else has,
 /// whatever that says: an agent's log has its own way to write a file. Nor does
@@ -60,6 +66,43 @@ function newestAt(state: State, to: string, said: readonly Said[]): number {
   return newest
 }
 
+/// Ids that another reading of the same thread may give to another row or to none: those the runner numbers as it goes
+/// (`next_seq`, crates/core/src/session_log/projector/fold.rs), those with a row's place in them (`codex_item_id`, codex.rs), and
+/// rows that no transcript has.
+const COUNTED = /^(held|hprose|gap):|^\w+:(\w+:)?(\d+|-|r\d+)(:|$)/
+/// How many rows are kept: a row an agent's hook wrote may never be in its log.
+const KNOWN = 8
+
+type Place = Required<Pick<Outgoing, 'after' | 'known'>> & { after: number }
+
+/// The place in `to` that is after all up to `upTo`, but for lines that wait, which are known by themselves.
+function placeOf(state: State, to: string, upTo: number): Place {
+  if (to.startsWith('note:')) return { after: upTo, known: [] }
+  const rows = [...state.server.row.byId.values()].filter(row => row.thread === to.slice(7) && row.ord <= upTo).sort((a, b) => b.ord - a.ord)
+  const known: string[] = []
+  let after: number | undefined
+  for (const row of rows) {
+    if (known.length === KNOWN) break
+    if (row.kind === 'turn' && row.note) continue
+    if (!COUNTED.test(row.id)) known.push(row.id)
+    // Below a line that can't be known again, a place would let that line pass for a newer one.
+    else if (row.kind === 'turn') { after ??= row.ord; break }
+    else continue
+    after ??= row.ord
+  }
+  // With nothing there to know it by, the start of a whole thread is as good.
+  return { after: after ?? (state.topics[to]?.more ? upTo : -1), known }
+}
+
+/// Where a place is now. Its number, where none of its rows is there: too high after another reading, so nothing is wrongly let go.
+function whereIs(state: State, to: string, { after, known = [] }: { after?: number | null; known?: readonly string[] }): number {
+  for (const id of known) {
+    const row = state.server.row.byId.get(id)
+    if (row && row.thread === to.slice(7)) return row.ord
+  }
+  return after ?? -1
+}
+
 /// How much of a waiting message its line shows, and an ellipsis (LINE_CHARS, crates/core/src/session_log/projector/fold.rs).
 const CUT = 200
 const became = (turn: string, waited: string): boolean =>
@@ -71,11 +114,29 @@ const inQueue = ({ id }: { id: string }): boolean => id.startsWith('queued:')
 /// Whether `line` can be what a line the runner held has become. Another that the runner holds is another message.
 const follows = (line: Said, held: { text: string }): boolean => (!line.waiting || inQueue(line)) && became(line.text, held.text)
 
+/// Those of `waits` that are there still, and the line each is now. One in the agent's own queue may have a new number, which is
+/// never higher: a higher one is a later message.
+function stillThere(waits: readonly Waited[], said: readonly Said[]): Map<Waited, Said> {
+  const there = new Map<Waited, Said>(), used = new Set<string>()
+  const lines = said.filter(line => line.waiting)
+  const find = (waited: Waited, is: (line: Said) => boolean): void => {
+    const line = there.has(waited) ? undefined : lines.find(each => !used.has(each.id) && is(each))
+    if (line) { there.set(waited, line); used.add(line.id) }
+  }
+  const number = ({ id }: { id: string }): number => Number(id.slice('queued:'.length))
+  for (const waited of waits) find(waited, line => line.id === waited.id && (!inQueue(line) || line.text === waited.text))
+  for (const waited of waits) if (inQueue(waited)) find(waited, line => inQueue(line) && line.text === waited.text && number(line) < number(waited))
+  return there
+}
+
+/// A line the runner held: what it was after, and the agent's own lines that waited there.
+interface Held extends Said { place: Place; queue: readonly Waited[] }
+
 /// The lines the runner held that were seen, by where they are, so that a message sent after one has gone and before the
 /// agent's own line of it has come is told of it.
 export class Holds {
   private rows: unknown
-  private readonly seen = new Map<string, Map<string, Said>>()
+  private readonly seen = new Map<string, Map<string, Held>>()
 
   /// Called as the store changes.
   read(state: State): void {
@@ -86,16 +147,18 @@ export class Holds {
       if (row.kind !== 'turn' || !row.note || inQueue(row)) continue
       const to = `thread:${row.thread}`
       if (!this.seen.has(to)) this.seen.set(to, new Map())
-      this.seen.get(to)!.set(row.id, { id: row.id, at: row.ord, text: plain(row.text), waiting: true })
+      const queue = saidAt(state, to).filter(line => line.waiting && inQueue(line) && line.at < row.ord).map(({ id, text }) => ({ id, text }))
+      this.seen.get(to)!.set(row.id, { id: row.id, at: row.ord, text: plain(row.text), waiting: true, place: placeOf(state, to, row.ord), queue })
     }
   }
 
   /// Those at `to` that are gone, and whose next line hasn't come.
-  owed(to: string, said: readonly Said[]): Waited[] {
+  owed(state: State, to: string, said: readonly Said[]): Waited[] {
     const seen = this.seen.get(to), used = new Set<string>(), owed: Waited[] = []
     for (const held of [...seen?.values() ?? []].sort((a, b) => a.at - b.at)) {
       if (said.some(line => line.id === held.id && line.waiting)) continue
-      const next = said.find(line => line.at > held.at && !used.has(line.id) && follows(line, held))
+      const after = whereIs(state, to, held.place), before = new Set([...stillThere(held.queue, said).values()].map(line => line.id))
+      const next = said.find(line => line.at > after && !used.has(line.id) && !before.has(line.id) && follows(line, held))
       if (next) { used.add(next.id); seen!.delete(held.id) }
       else owed.push({ id: held.id, text: held.text })
     }
@@ -110,22 +173,26 @@ function waitsAt(said: readonly Said[], after: number, before: readonly Waited[]
 }
 
 /// Where the lines at `to` end now, for a message the runner is about to be given.
-export function placeAt(state: State, to: string, holds: Holds): Required<Pick<Outgoing, 'after' | 'waits'>> {
-  if (!isRead(state, to)) return { after: null, waits: [] }
-  const said = saidAt(state, to), after = newestAt(state, to, said)
-  return { after, waits: waitsAt(said, after, holds.owed(to, said)) }
+export function placeAt(state: State, to: string, holds: Holds): Required<Pick<Outgoing, 'after' | 'known' | 'waits'>> {
+  if (!isRead(state, to)) return { after: null, known: [], waits: [] }
+  const said = saidAt(state, to), newest = newestAt(state, to, said)
+  return { ...placeOf(state, to, newest), waits: waitsAt(said, newest, holds.owed(state, to, said)) }
 }
 
 /// What waited before a message, whether its line is there still, and the line it has become since.
 interface Followed { waited: Waited; here: boolean; line?: Said }
 
-function followed(message: Outgoing, said: readonly Said[]): Followed[] {
-  const used = new Set<string>()
-  const each = (message.waits ?? []).map((waited): Followed => ({ waited, here: said.some(line => line.id === waited.id && line.waiting) }))
+function followed({ waits = [] }: Outgoing, after: number, said: readonly Said[]): Followed[] {
+  const there = stillThere(waits, said)
+  const used = new Set([...there.values()].map(line => line.id))
+  const each = waits.map((waited): Followed => {
+    const line = there.get(waited)
+    return { waited: line && line.id !== waited.id ? { ...waited, id: line.id } : waited, here: !!line }
+  })
   // The agent's own first: what came as one went is surely that one's.
   for (const own of [true, false]) for (const one of each) {
     if (inQueue(one.waited) !== own || one.waited.came || (own && one.here)) continue
-    one.line = said.find(line => line.at > message.after! && !used.has(line.id) && (own ? !line.waiting && became(line.text, one.waited.text) : follows(line, one.waited)))
+    one.line = said.find(line => line.at > after && !used.has(line.id) && (own ? !line.waiting && became(line.text, one.waited.text) : follows(line, one.waited)))
     if (one.line) used.add(one.line.id)
   }
   return each
@@ -148,10 +215,11 @@ export function arrivals(state: State, out: readonly Outgoing[]): { left: readon
     const mine = out.filter(each => each.to === to && !gone.has(each.id) && each.row === undefined && each.after !== undefined && (each.state !== 'failed' || each.unsure))
     if (!mine.length) continue
     const said = saidAt(state, to), used = new Set<string>()
-    const befores = new Map(mine.map(each => [each.id, each.after === null ? [] : followed(each, said)]))
+    const places = new Map(mine.map(each => [each.id, whereIs(state, to, each)]))
+    const befores = new Map(mine.map(each => [each.id, each.after === null ? [] : followed(each, places.get(each.id)!, said)]))
     /// Without what waited before it, wherever that is now, and what that became. `sure`: also without those that may be a held line's which is gone.
     const free = (message: Outgoing, after: number, sure = true): Said[] => said.filter(line => line.at > after && !used.has(line.id)
-      && !befores.get(message.id)!.some(each => each.waited.id === line.id || (each.line === line && (sure || each.here || inQueue(each.waited)))))
+      && !befores.get(message.id)!.some(each => (each.waited.id === line.id && (each.here || !inQueue(line))) || (each.line === line && (sure || each.here || inQueue(each.waited)))))
     let newest = -1
     const take = (message: Outgoing, line: Said): void => {
       used.add(line.id)
@@ -163,20 +231,21 @@ export function arrivals(state: State, out: readonly Outgoing[]): { left: readon
     const surest = [...mine.filter(each => each.state === 'sent'), ...mine.filter(each => each.state === 'sending'), ...mine.filter(each => each.state === 'failed')]
     for (const message of surest) {
       const words = plain(message.text)
-      const line = message.after !== null && words ? free(message, message.after!, message.state !== 'sent').find(each => each.text === words) : undefined
+      const line = message.after !== null && words ? free(message, places.get(message.id)!, message.state !== 'sent').find(each => each.text === words) : undefined
       if (line) take(message, line)
     }
     for (const message of mine) {
       if (message.state !== 'sent' || gone.has(message.id)) continue
       // Sent before the thread was read, which now has it.
       if (message.after === null) { gone.add(message.id); continue }
-      const [line] = free(message, Math.max(message.after!, newest))
+      const [line] = free(message, Math.max(places.get(message.id)!, newest))
       if (line) take(message, line)
     }
     // The lines that were matched are nobody else's from now on, nor are those that what waited has become.
     for (const message of mine) {
       if (gone.has(message.id) || changed.has(message.id) || message.after === null) continue
-      let after = Math.max(message.after!, newest)
+      const place = places.get(message.id)!
+      let after = Math.max(place, newest)
       const left: Waited[] = []
       for (const { waited, here, line } of befores.get(message.id)!) {
         const own = inQueue(waited)
@@ -187,7 +256,9 @@ export function arrivals(state: State, out: readonly Outgoing[]): { left: readon
         else if (!own && !waited.came && (!line || open)) left.push(waited)
       }
       const waits = waitsAt(said, after, left)
-      if (after !== message.after || JSON.stringify(waits) !== JSON.stringify(message.waits ?? [])) changed.set(message.id, { ...message, after, waits })
+      const was = { after: message.after!, known: message.known ?? [] }
+      const now = after === place && after === was.after ? was : placeOf(state, to, after)
+      if (JSON.stringify([now.after, now.known, waits]) !== JSON.stringify([was.after, was.known, message.waits ?? []])) changed.set(message.id, { ...message, ...now, waits })
     }
   }
   if (!gone.size && !changed.size) return { left: out }

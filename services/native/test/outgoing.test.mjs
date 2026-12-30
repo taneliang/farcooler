@@ -46,6 +46,12 @@ function start(on = disk(), status = 'live') {
     held: text => app.row(text, { id: `held:${ord + 1}`, note: 'Waiting to send' }),
     /// The runner reads the thread again: what it holds is the newest line there, under the id it had.
     moves: row => { ord += 1; glacier.store.apply({ row: { put: [{ ...glacier.store.read().server.row.byId.get(row), v: ord, ord }] } }, 'thread:t') },
+    /// The thread is read anew, as after a runner's restart: `rows` are all there is, numbered from 0. Each is an id that was there, or a row.
+    again: (...rows) => {
+      const had = glacier.store.read().server.row.byId
+      ord = rows.length - 1
+      glacier.store.replace('thread:t', { row: { put: rows.map((row, i) => typeof row === 'string' ? { ...had.get(row), v: `again ${i}`, ord: i } : { v: `again ${i}`, thread: 't', kind: 'turn', ...row, ord: i }) } })
+    },
     goes: row => glacier.store.apply({ row: { drop: [row] } }, 'thread:t'),
     becomes: (row, text) => { ord += 1; glacier.store.apply({ row: { put: [{ id: `r${ord}`, v: 1, thread: 't', ord, kind: 'turn', text }], drop: [row] } }, 'thread:t') },
     type: text => glacier.actions.draft('w', { text }),
@@ -342,6 +348,98 @@ test('another that the runner holds is another message, and one it gave up keeps
   next.row('push it')
   await next.answer(null)
   assert.deepEqual(next.out(), [])
+})
+
+/// Each: what the runner says, and what is left of the message before its row is there.
+const ANSWERS = [[lost, [['deploy it', 'failed', 'unsure']]], [null, [['deploy it', 'sent']]]]
+
+test('a message is found in a thread that was read anew, where every row is lower than it was', async () => {
+  for (const [answer, left] of ANSWERS) for (const when of ['answered', 'on its way']) for (const seen of ['by the new reading', 'before it']) {
+    const app = start(), said = [when, seen, String(answer?.message)].join(', ')
+    const first = app.row('look around'), held = app.held('and the tests')
+    app.goes(held)
+    const tests = app.row('and the tests'), prose = app.row('They pass.', { kind: 'prose' })
+    // What an agent's hook said first, which its log then has.
+    const copies = ['a', 'b', 'c'].map(id => app.row('Done.', { id: `hprose:${id}`, kind: 'prose' }))
+    copies.forEach(app.goes)
+    app.send('deploy it')
+    if (when === 'answered') await app.answer(answer)
+    const then = disk()
+    then.kept.set(app.on.kept.get())
+    if (seen === 'before it') app.row('deploy it', { id: 'own' })
+    app.again(first, tests, prose)
+    if (when === 'answered' && seen !== 'before it') assert.deepEqual(app.out(), left, said)
+    app.again(first, tests, prose, { id: 'own', text: 'deploy it' })
+    assert.equal(app.drawn(), 0, said)
+    if (when === 'on its way') await app.answer(answer)
+    assert.deepEqual([app.out(), app.box().delivered], [[], 'own'], said)
+
+    if (when === 'answered' && answer === null) continue
+    // The app was closed meanwhile.
+    const opened = start(then, 'opening')
+    opened.again({ id: first, text: 'look around' }, { id: tests, text: 'and the tests' }, { id: prose, kind: 'prose', text: 'They pass.' }, { id: 'own', text: 'deploy it' })
+    assert.equal(opened.out().length, 1)
+    opened.store.topic('thread:t', { status: 'live' })
+    assert.deepEqual(opened.out(), [], said)
+  }
+})
+
+test('nor does a new reading give it an older line, or one that waited, whatever number that has now', async () => {
+  const unsure = [['ok', 'failed', 'unsure']]
+  const app = start(), old = app.row('ok'), notice = app.row('Asked', { id: 'perm:1', kind: 'notice' })
+  app.row('ok', { id: 'queued:7', note: 'Waiting to send' })
+  const prose = app.row('on it', { kind: 'prose' })
+  app.goes(notice)
+  app.send('ok')
+  await app.answer(lost)
+  const queued = { id: 'queued:4', text: 'ok', note: 'Waiting to send' }
+  app.again(old, queued, prose)
+  assert.deepEqual(app.out(), unsure, 'it is the one that waited')
+  app.again(old, prose, { id: 'first', text: 'ok' })
+  assert.deepEqual(app.out(), unsure, 'and that one\'s turn')
+  app.again(old, prose, 'first', { id: 'own', text: 'ok' })
+  assert.deepEqual(app.out(), [])
+
+  // Its own waits too.
+  const both = start(), before = both.row('hi')
+  both.row('ok', { id: 'queued:7', note: 'Waiting to send' })
+  both.send('ok')
+  await both.answer(lost)
+  both.again(before, queued, { ...queued, id: 'queued:5' })
+  assert.deepEqual(both.out(), [])
+})
+
+test('what the runner held is still one message with its turn when the thread is read anew', async () => {
+  const unsure = [['continue', 'failed', 'unsure']]
+  // Held as the second is sent, and gone after the thread is read anew.
+  const app = start(), first = app.row('go')
+  app.held('continue')
+  app.send('continue')
+  await app.answer(lost)
+  app.again(first, { id: 'theirs', text: 'continue' })
+  assert.deepEqual(app.out(), unsure)
+  app.again(first, 'theirs', { id: 'own', text: 'continue' })
+  assert.deepEqual(app.out(), [])
+  // Gone, with its turn there, before the next is sent: nothing is waited for.
+  const next = start(), top = next.row('go'), was = next.held('continue')
+  next.goes(was)
+  next.row('continue', { id: 'theirs' })
+  next.again(top, 'theirs')
+  next.send('continue')
+  await next.answer(lost)
+  assert.deepEqual(next.out(), unsure)
+  next.row('continue')
+  assert.deepEqual(next.out(), [])
+})
+
+test('the first message of a thread is found again, with nothing before it but what was held', async () => {
+  const app = start(), held = app.held('hello')
+  app.goes(held)
+  app.row('That wasn\'t sent.', { id: 'notice:3', kind: 'notice' })
+  app.send('deploy it')
+  await app.answer(lost)
+  app.again({ id: 'own', text: 'deploy it' })
+  assert.deepEqual(app.out(), [])
 })
 
 test('a message that is refused after a row with its words came is back, with its words', async () => {

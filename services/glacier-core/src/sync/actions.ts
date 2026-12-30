@@ -141,7 +141,7 @@ export class Actions {
     const held = this.outgoing(key, id)
     if (held?.state !== 'failed' || held.dropped?.length) return
     // The first try of one that may have arrived is still looked for from where the thread was then.
-    const place = held.unsure && held.to === to ? {} : { after: undefined, waits: undefined }
+    const place = held.unsure && held.to === to ? {} : { after: undefined, known: undefined, waits: undefined }
     this.change(key, id, { state: 'sending', why: undefined, to, ...place })
     this.queue(key, id, deliver)
   }

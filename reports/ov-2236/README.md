@@ -56,7 +56,9 @@ over the questions, as before.
   message to a busy agent, which is a row that waits and then a turn, counts once: the turn isn't taken for a second message
   with the same words, also after the app was closed. Where the runner itself holds that row, the row goes in one change and the
   agent's own comes in another, before or after. The app waits for it, so it still counts once. The runner puts what it holds
-  last each time it reads the thread again, so a row that was there before a message is known by its id, not only by its place. If the runner gave the held one
+  last each time it reads the thread again, so a row that was there before a message is known by its id, not only by its place. That reading also
+  numbers every row anew, lower than before, so the message keeps the ids of the newest rows it came after and finds its place by them, also
+  after the app was closed. If the runner gave the held one
   up, no row of it comes, and a later message with the same words that may have arrived stays as May Not Be Delivered.
 - **What is still a guess**: where nothing said whether a message arrived, and another device sent the very same words after it,
   that row is taken for it.
