@@ -532,6 +532,7 @@ impl Runner {
         Ok(serde_json::json!({
             "writable": writable,
             "label": if writable { "Writer" } else { "Viewer" },
+            "why": state.reason,
             "reason": if writable { "" } else { farcooler_client::work_view::failure("", "", &state.reason) },
             "action": if writable { serde_json::Value::Null }
                 else if state.occupied { serde_json::json!({"label": farcooler_client::work_view::TAKE_OVER_TERMINAL, "intent": "take-over"}) }

@@ -23,7 +23,16 @@
 //! put it all back when anything else shows. A paste still waiting for its
 //! Enter (a pasted wake, `finish`; a composed message, `compose::pending`)
 //! is not a leftover. The ticket it was about, and the conversation, say it
-//! was taken out. One that can't be is left, and treated as a person's.
+//! was taken out. One that can't be is left, tried again every
+//! `STUCK_FOR_MS`, and still known for the runner's: a message meanwhile is
+//! refused as `leftover`, and its words are never offered as a person's.
+//!
+//! **In a stash.** ctrl+s puts the whole box aside, a leftover beside a
+//! person's words with them, and claude brings it back after the next
+//! message, or at another ctrl+s. So a row the stash may hold (`Kept.stashed`)
+//! outlives the box being empty and a message going, until its text shows in
+//! the box again, or another claude runs there.
+//!
 //! claude alone: no other agent's keys were measured. A line left by a
 //! runner from before this has no row, so it's a person's draft to this one.
 //!
@@ -61,6 +70,15 @@ const UNSEEN_KEPT_MS: i64 = 60 * 1_000;
 /// How long words put aside are shown in the conversation.
 const ASIDE_KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 
+/// How many times running a leftover is cleared before it's left in the box,
+/// and how long until it's tried again.
+const CLEARS: usize = 3;
+const STUCK_FOR_MS: i64 = 10 * 1_000;
+
+/// How long a pane shows no agent before what its box held is forgotten: a
+/// hook or a command of claude's can hide it for a moment.
+const GONE_AFTER_MS: i64 = 30 * 1_000;
+
 /// The most rows a leftover is cleared over.
 const MOST_ROWS: usize = 1_500;
 
@@ -77,6 +95,17 @@ struct Kept {
     /// The ticket it was about.
     #[serde(default)]
     task: Option<Uuid>,
+    /// claude's stash may hold it.
+    #[serde(default)]
+    stashed: bool,
+    /// A clear began on it, so only its start may be left.
+    #[serde(default)]
+    cut: bool,
+}
+
+/// Whether `screen` says claude holds a stash.
+pub(super) fn stash_shown(screen: &str) -> bool {
+    composer::printed(screen).contains("draft stashed")
 }
 
 impl Kept {
@@ -92,8 +121,8 @@ pub(crate) struct Boxes {
     loaded: bool,
     /// The store may hold a paste.
     pastes: bool,
-    /// Leftovers a clear failed on: a person's to deal with.
-    stuck: HashSet<Uuid>,
+    /// Leftovers a clear failed on, and when.
+    stuck: HashMap<Uuid, i64>,
     /// Each box that holds something.
     held: HashMap<Uuid, Holding>,
 }
@@ -105,9 +134,15 @@ struct Holding {
     refused: Option<i64>,
     /// Its terminal's row says so.
     said: bool,
+    /// Since when its pane has shown no agent.
+    gone: Option<i64>,
 }
 
 impl Holding {
+    fn new(since: i64) -> Holding {
+        Holding { since, refused: None, said: false, gone: None }
+    }
+
     fn due(&self, now: i64) -> bool {
         self.refused.is_some() && now - self.since >= SAID_AFTER_MS
     }
@@ -123,7 +158,9 @@ pub(super) enum Out {
     Later,
     /// The runner's own and these words of a person's.
     Beside(String),
-    /// A person's, or a leftover that can't be taken out.
+    /// The runner's own alone, which couldn't be taken out.
+    Stuck,
+    /// A person's.
     Theirs,
     /// No box to read: a dialog, or no claude.
     Unread,
@@ -135,6 +172,8 @@ pub(super) enum Refused {
     Held(Held),
     /// The runner's own text is still in the box, for a moment.
     Own,
+    /// The runner's own text couldn't be taken out.
+    Stuck,
 }
 
 impl Watcher {
@@ -145,7 +184,7 @@ impl Watcher {
             return None;
         }
         let id = Uuid::now_v7();
-        let kept = Kept { pid: proven.pid, started, images, texts: texts.to_vec(), drawn: Vec::new(), task: wake.map(|w| w.task) };
+        let kept = Kept { pid: proven.pid, started, images, texts: texts.to_vec(), drawn: Vec::new(), task: wake.map(|w| w.task), stashed: false, cut: false };
         let json = serde_json::to_string(&kept).ok()?;
         self.boxes().pastes = true;
         match self.service.store.keep_box_paste(id, to.id, wake.map(|w| w.note), &json) {
@@ -167,17 +206,45 @@ impl Watcher {
         let Some(row) = self.service.store.box_pastes().unwrap_or_default().into_iter().find(|row| row.id == id) else { return };
         let Ok(mut kept) = serde_json::from_str::<Kept>(&row.paste) else { return };
         kept.drawn = drawn;
-        if let Ok(json) = serde_json::to_string(&kept) {
-            let _ = self.service.store.keep_box_paste(id, row.terminal, row.note, &json);
+        self.keep_again(&row, &kept);
+    }
+
+    fn keep_again(&self, row: &BoxPaste, kept: &Kept) {
+        let kept = serde_json::to_string(kept).map(|json| self.service.store.keep_box_paste(row.id, row.terminal, row.note, &json));
+        if !matches!(kept, Ok(Ok(()))) {
+            tracing::warn!(terminal = %row.terminal, "what is known of a paste couldn't be kept");
         }
     }
 
     /// The Enter for what was pasted into `terminal` landed, or nothing was
     /// pasted after all. Its box was empty before that paste, so nothing
-    /// kept for it is still there.
+    /// kept for it is still there, but what a stash may hold.
     pub(super) fn paste_over(&self, terminal: Uuid) {
         for row in self.pastes_of(terminal) {
-            let _ = self.service.store.drop_box_paste(row.id);
+            if !serde_json::from_str::<Kept>(&row.paste).is_ok_and(|kept| kept.stashed) {
+                self.forget_paste(row.id);
+            }
+        }
+    }
+
+    fn forget_paste(&self, id: Uuid) {
+        self.boxes().stuck.remove(&id);
+        let _ = self.service.store.drop_box_paste(id);
+    }
+
+    /// claude's stash holds what `terminal`'s box did, or is about to: keep
+    /// the leftovers known through it. See this module's docs.
+    pub(super) fn pastes_stashed(&self, terminal: Uuid) {
+        let rows = self.pastes_of(terminal);
+        if self.waits_for_enter(terminal, &rows) {
+            return;
+        }
+        for row in rows {
+            let Ok(mut kept) = serde_json::from_str::<Kept>(&row.paste) else { continue };
+            if !kept.stashed {
+                kept.stashed = true;
+                self.keep_again(&row, &kept);
+            }
         }
     }
 
@@ -193,7 +260,14 @@ impl Watcher {
     pub(super) async fn proven_past_leftover(&self, to: &Terminal) -> std::result::Result<Proven, Refused> {
         match self.proven_tui(to).await {
             Err(Held::Draft) => {}
-            other => return other.map_err(Refused::Held),
+            Ok(proven) => {
+                // Stashed at the terminal: a send would forget them.
+                if !self.pastes_of(to.id).is_empty() && self.service.screen(to.id).await.is_ok_and(|(screen, _, _)| stash_shown(&screen)) {
+                    self.pastes_stashed(to.id);
+                }
+                return Ok(proven);
+            }
+            Err(held) => return Err(Refused::Held(held)),
         }
         match self.take_out(to).await {
             Out::Empty => self.proven_tui(to).await.map_err(|held| {
@@ -203,6 +277,10 @@ impl Watcher {
                 Refused::Held(held)
             }),
             Out::Later => Err(Refused::Own),
+            Out::Stuck => {
+                self.kept_out(to.id);
+                Err(Refused::Stuck)
+            }
             Out::Unread => Err(Refused::Held(Held::Draft)),
             Out::Theirs | Out::Beside(_) => {
                 self.kept_out(to.id);
@@ -221,7 +299,12 @@ impl Watcher {
             return Out::Unread;
         }
         let held = match composer::read(preset, &screen) {
-            Composer::Empty => return Out::Empty,
+            Composer::Empty => {
+                if preset == "claude" && !rows.is_empty() && stash_shown(&screen) {
+                    self.pastes_stashed(to.id);
+                }
+                return Out::Empty;
+            }
             Composer::Unrecognized => return Out::Unread,
             Composer::Holds(held) => held,
         };
@@ -235,8 +318,8 @@ impl Watcher {
             _ => held,
         };
         for row in rows {
-            let Ok(kept) = serde_json::from_str::<Kept>(&row.paste) else { continue };
-            if preset != "claude" || kept.pid != pid || self.boxes().stuck.contains(&row.id) {
+            let Ok(mut kept) = serde_json::from_str::<Kept>(&row.paste) else { continue };
+            if preset != "claude" || kept.pid != pid {
                 continue;
             }
             let touched = last_input(self.service.root_dir(), to.id).is_some_and(|at| at >= kept.started);
@@ -244,22 +327,46 @@ impl Watcher {
             let whole = paste.texts.iter().fold((0..paste.images).fold(composer::drawn::Expected::default(), |e, _| e.then_image()), |e, text| e.then_paste(text));
             // A tall box shows only its end (`Expected::shown_on`).
             let scrolled = composer::claude_scrolled(&screen) && paste.drawn.is_empty() && whole.shown_on(preset, &screen);
-            let found = if scrolled { Found::Only } else { paste.found_in(&text, !touched) };
+            let mut found = if scrolled { Found::Only } else { paste.found_in(&text, !touched) };
+            if found == Found::Nothing && kept.cut {
+                found = paste.start_in(&text);
+            }
+            // Back from the stash: gone once the box is emptied, as any other.
+            if found != Found::Nothing && kept.stashed && !stash_shown(&screen) {
+                kept.stashed = false;
+                self.keep_again(&row, &kept);
+            }
             match found {
                 Found::Nothing => {}
                 Found::Beside(rest) => return Out::Beside(rest),
                 Found::Only => {
-                    if last_input(self.service.root_dir(), to.id).is_some_and(|at| now_millis() - at < TYPED_WITHIN_MS) {
+                    let typed = || last_input(self.service.root_dir(), to.id).is_some_and(|at| now_millis() - at < TYPED_WITHIN_MS);
+                    if typed() {
                         return Out::Later;
                     }
-                    let mut paste = paste;
-                    if paste.drawn.is_empty() {
-                        paste.drawn = own::placeholders(&text);
+                    if self.boxes().stuck.get(&row.id).is_some_and(|at| now_millis() - at < STUCK_FOR_MS) {
+                        return Out::Stuck;
                     }
-                    if !self.clear_own(to, &paste.squeezed().unwrap_or_default()).await {
+                    if kept.drawn.is_empty() {
+                        kept.drawn = own::placeholders(&text);
+                    }
+                    kept.cut = true;
+                    self.keep_again(&row, &kept);
+                    let whole = kept.paste().squeezed().unwrap_or_default();
+                    let mut cleared = false;
+                    for _ in 0..CLEARS {
+                        cleared = self.clear_own(to, &whole).await;
+                        if cleared {
+                            break;
+                        }
+                        if typed() {
+                            return Out::Later;
+                        }
+                    }
+                    if !cleared {
                         tracing::warn!(terminal = %to.id, "text the runner left in the box couldn't be taken out");
-                        self.boxes().stuck.insert(row.id);
-                        return Out::Theirs;
+                        self.boxes().stuck.insert(row.id, now_millis());
+                        return Out::Stuck;
                     }
                     self.brought.lock().unwrap_or_else(|e| e.into_inner()).insert(to.id, now_millis());
                     self.took_out(to, &row, &kept);
@@ -290,7 +397,7 @@ impl Watcher {
         let ends = |shown: &[char], most: usize| (shown.len()..=most).rev().find(|end| whole[..*end].ends_with(shown));
         let mut pressed = false;
         for _ in 0..MOST_ROWS {
-            let before = match self.own_box(to).await {
+            let before = match self.own_box_read(to).await {
                 Some(shown) if shown.is_empty() => return true,
                 Some(shown) if !typed() && ends(&shown, left).is_some() => shown,
                 _ => break,
@@ -317,11 +424,22 @@ impl Watcher {
                 _ => break,
             }
         }
-        if pressed && self.own_box(to).await.is_some() {
+        if pressed && self.own_box_read(to).await.is_some() {
             let _ = runtime.send_bytes_hex(to.id, super::bring::PUT_BACK).await;
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
         false
+    }
+
+    /// `own_box`, past a frame caught half-drawn or a capture that failed.
+    async fn own_box_read(&self, to: &Terminal) -> Option<Vec<char>> {
+        for _ in 0..5 {
+            if let Some(shown) = self.own_box(to).await {
+                return Some(shown);
+            }
+            tokio::time::sleep(PASTE_POLL).await;
+        }
+        None
     }
 
     /// What `to`'s claude shows in its box, squeezed: `None` for no box.
@@ -341,6 +459,7 @@ impl Watcher {
     /// conversation.
     fn took_out(&self, to: &Terminal, row: &BoxPaste, kept: &Kept) {
         tracing::info!(terminal = %to.id, "text the runner left in the box was taken out, unsent");
+        self.forget_paste(row.id);
         self.paste_over(to.id);
         let quoted = super::compose::held::quoted(&kept.texts.join(""));
         let why = format!("Far Cooler took “{quoted}” back out of the message box. It wasn’t sent.");
@@ -361,6 +480,11 @@ impl Watcher {
     /// Take out every leftover whose box can be typed in now, and forget
     /// what a box no longer shows. A box someone is typing into waits.
     pub(crate) async fn pump_leftovers(&self) {
+        self.pump_leftovers_at(now_millis()).await;
+    }
+
+    /// `pump_leftovers`, as at `now`: how old a row is.
+    pub(super) async fn pump_leftovers_at(&self, now: i64) {
         let Ok(rows) = self.service.store.box_pastes() else { return };
         self.boxes().pastes = !rows.is_empty();
         let mut seen = HashSet::new();
@@ -379,11 +503,15 @@ impl Watcher {
             }
             let pid = self.proven_agent(&to).await.ok().map(|(_, _, pid)| pid);
             for row in self.pastes_of(row.terminal) {
-                let another = serde_json::from_str::<Kept>(&row.paste).map_or(true, |kept| pid.is_some_and(|pid| pid != kept.pid));
+                let kept = serde_json::from_str::<Kept>(&row.paste);
+                let another = kept.as_ref().map_or(true, |kept| pid.is_some_and(|pid| pid != kept.pid));
                 let waits = row.note.is_some_and(|note| self.service.store.wake_unfinished(note).unwrap_or(true));
-                let old = now_millis() - row.kept_at >= UNSEEN_KEPT_MS;
-                if !waits && !self.enter_waits_in(row.terminal) && (another || (old && !self.boxes().stuck.contains(&row.id))) {
-                    let _ = self.service.store.drop_box_paste(row.id);
+                // Only an empty box says it's gone: one that holds something
+                // may be too tall to show it. One a clear began on was there.
+                let old = now - row.kept_at >= UNSEEN_KEPT_MS;
+                let gone = out == Out::Empty && kept.is_ok_and(|kept| !kept.stashed && (old || kept.cut));
+                if !waits && !self.enter_waits_in(row.terminal) && (another || gone) {
+                    self.forget_paste(row.id);
                 }
             }
         }
@@ -399,7 +527,7 @@ impl Watcher {
             }
             boxes.pastes = true;
             for (terminal, since, refused) in self.service.store.box_blocks().unwrap_or_default() {
-                let held = boxes.held.entry(terminal).or_insert(Holding { since, refused: None, said: false });
+                let held = boxes.held.entry(terminal).or_insert(Holding::new(since));
                 held.since = held.since.min(since);
                 held.refused = held.refused.max(Some(refused));
             }
@@ -409,24 +537,36 @@ impl Watcher {
         }
     }
 
-    /// The tick read `terminal`'s screen: note whether its box holds something.
+    /// The tick read `terminal`'s screen: note whether its box holds
+    /// something. An agent gone for `GONE_AFTER_MS` took its box with it.
     pub(crate) fn saw_box(&self, terminal: Uuid, agent: Option<&str>, screen: &str, now: i64) {
-        let Some(agent) = agent else { return };
+        let Some(agent) = agent else {
+            let left = self.boxes().held.get_mut(&terminal).is_some_and(|held| now - *held.gone.get_or_insert(now) >= GONE_AFTER_MS);
+            if left {
+                self.box_emptied(terminal);
+            }
+            return;
+        };
+        if let Some(held) = self.boxes().held.get_mut(&terminal) {
+            held.gone = None;
+        }
         match composer::read(agent, screen) {
             Composer::Holds(_) => {
-                self.boxes().held.entry(terminal).or_insert(Holding { since: now, refused: None, said: false });
+                self.boxes().held.entry(terminal).or_insert(Holding::new(now));
             }
-            Composer::Empty => {
-                let was = self.boxes().held.remove(&terminal);
-                if was.is_some_and(|was| was.refused.is_some()) {
-                    let _ = self.service.store.drop_box_block(terminal);
-                }
-                if was.is_some_and(|was| was.said) {
-                    self.announce_terminal(terminal);
-                }
-            }
+            Composer::Empty => self.box_emptied(terminal),
             // A dialog, or a screen that didn't read: as it was.
             Composer::Unrecognized => {}
+        }
+    }
+
+    fn box_emptied(&self, terminal: Uuid) {
+        let was = self.boxes().held.remove(&terminal);
+        if was.is_some_and(|was| was.refused.is_some()) {
+            let _ = self.service.store.drop_box_block(terminal);
+        }
+        if was.is_some_and(|was| was.said) {
+            self.announce_terminal(terminal);
         }
     }
 
@@ -435,7 +575,7 @@ impl Watcher {
         let now = now_millis();
         let since = {
             let mut boxes = self.boxes();
-            let held = boxes.held.entry(terminal).or_insert(Holding { since: now, refused: None, said: false });
+            let held = boxes.held.entry(terminal).or_insert(Holding::new(now));
             held.refused = Some(now);
             held.since
         };
@@ -468,12 +608,12 @@ impl Watcher {
         Some(pb::BoxHeld { since_ms: held.since, refused_ms: held.refused.unwrap_or_default() })
     }
 
-    /// Make every box's hold `by` ms older, for tests of `SAID_AFTER_MS`.
+    /// Make every box's hold, and failed clear, `by` ms older.
     #[cfg(test)]
     pub(crate) fn age_boxes_for_tests(&self, by: i64) {
-        for held in self.boxes().held.values_mut() {
-            held.since -= by;
-        }
+        let mut boxes = self.boxes();
+        boxes.held.values_mut().for_each(|held| held.since -= by);
+        boxes.stuck.values_mut().for_each(|at| *at -= by);
     }
 
     /// Forget what's in memory, as a restart does.

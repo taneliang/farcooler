@@ -20,7 +20,9 @@
 //! claude itself: ctrl+s empties the box ("draft stashed"), and claude puts
 //! the draft back after the next message (measured on 2.1.358). It keeps one
 //! stash, so a stash there already is never replaced (`stashed`). A message
-//! refused after the stash brings it back with ctrl+s again.
+//! refused after the stash brings it back with ctrl+s again. A leftover in
+//! the box goes into the stash with it, and comes back still known for the
+//! runner's own (`leftover`, "In a stash").
 
 use farcooler_core::composer::draft::{self, Draft, Held};
 use farcooler_core::{DomainError, Result};
@@ -31,7 +33,7 @@ use uuid::Uuid;
 
 use super::Turn;
 use super::bring::{KEY_SETTLES, TYPED_WITHIN_MS, conflict};
-use super::leftover::{Out, say_aside};
+use super::leftover::{Out, say_aside, stash_shown};
 use crate::runtime::{Runtime, last_input};
 use crate::watch::{Watcher, now_millis};
 
@@ -79,6 +81,8 @@ impl Watcher {
         let words = match self.take_out(to).await {
             Out::Empty => return Ok(None),
             Out::Later => return Err(conflict("sending")),
+            // Never offered as the person's.
+            Out::Stuck => return Err(conflict("leftover")),
             Out::Beside(words) => Some(words),
             Out::Theirs | Out::Unread => None,
         };
@@ -154,7 +158,7 @@ impl Watcher {
         match self.take_out(to).await {
             Out::Empty => return Ok(Cleared::Nothing),
             Out::Later => return Err(conflict("sending")),
-            Out::Beside(_) | Out::Theirs | Out::Unread => {}
+            Out::Beside(_) | Out::Stuck | Out::Theirs | Out::Unread => {}
         }
         let (preset, _, _) = self.proven_agent(to).await.map_err(|held| conflict(super::tell::held_word(held)))?;
         if preset != "claude" {
@@ -166,10 +170,11 @@ impl Watcher {
             AgentActivity::Blocked => return Err(conflict("prompt")),
             _ => return Err(conflict("unfamiliar")),
         }
-        if farcooler_core::composer::printed(&screen).contains("draft stashed") {
+        if stash_shown(&screen) {
             return Err(conflict("stashed"));
         }
         self.quiet(to)?;
+        self.pastes_stashed(to.id);
         let runtime = Runtime { marks: None, ..self.service.runtime() };
         runtime.send_bytes_hex(to.id, STASH).await?;
         let deadline = tokio::time::Instant::now() + KEY_SETTLES;

@@ -324,9 +324,11 @@ window.__pane = {
   fetched: () => runner.fetched,
   /// Each `say`'s files as `name mime image bytes`, which a write can't carry out of the page.
   sent: () => runner.writes.flatMap(write => write.action === 'say' ? [(write.files ?? []).map(f => `${f.name} ${f.mime} ${f.image} ${f.data.length}`)] : []),
-  leave: (words: string, blocked?: boolean) => {
+  /// The words there can't be read, for `what`.
+  hide: (what: string) => { runner.boxed = Object.assign(new Error('refused'), { code: 'resource-conflict', what }) },
+  leave: (words: string, blocked?: string) => {
     window.__pane.boxed = runner.boxed = words
-    if (blocked) runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: [{ ...orchestrator, v: 9, note: 'Box blocked', detail: 'Unsent words in its message box are keeping messages out.', urgent: true }] } })
+    if (blocked) runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: [{ ...orchestrator, v: 9, note: 'Box blocked', detail: blocked, urgent: true }] } })
   },
   takes: (limits: Partial<typeof runner.takes>) => { runner.takes = { ...runner.takes, ...limits } },
   /// Switch to another workspace, as the sidebar's switcher does.

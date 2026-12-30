@@ -46,6 +46,7 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "pasted" => "claude's box holds a collapsed paste or an image, which its screen doesn't show. use the terminal",
         "too_tall" => "claude's box is too tall to read whole. use the terminal",
         "cursor" => "the cursor in claude's box isn't at the end. move it there, or use the terminal",
+        "leftover" => "the runner left words of its own in claude's box and couldn't take them out. try again in a moment",
         "changed" => "claude's box no longer holds what was read, so it was left as it is",
         "typing" => "someone typed in the pane in the last three seconds. try again in a moment",
         "sending" => "a message is still being typed there. try again in a moment",
@@ -75,7 +76,7 @@ mod tests {
     #[test]
     fn every_refusal_word_has_a_line() {
         for word in [
-            "pasted", "too_tall", "cursor", "changed", "typing", "sending", "prompt", "unfamiliar", "unsupported",
+            "pasted", "too_tall", "cursor", "leftover", "changed", "typing", "sending", "prompt", "unfamiliar", "unsupported",
             "not_an_agent", "not_running", "partly",
         ] {
             assert!(super::said_about(word).is_some(), "{word}");

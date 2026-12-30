@@ -90,11 +90,12 @@ const KIT: TicketKit = Object.freeze({
   Picker: ({ label, items, value, disabled, onChange }: ComponentProps<TicketKit['Picker']>) => (
     <Select hideLabel label={label} value={value} disabled={disabled} onChange={onChange} items={items.map(each => ({ id: each.id, label: each.label, disabled: each.unavailable }))} />
   ),
-  Button: ({ label, name, tip, ghost, retry, large: _, onPress, ...props }: ComponentProps<TicketKit['Button']>) => (
+  Button: ({ label, name, tip, ghost, retry, large: _, primary: _filled, onPress, ...props }: ComponentProps<TicketKit['Button']>) => (
     <Button {...props} variant={ghost ? 'ghost' : 'secondary'} icon={retry ? 'rotate-ccw' : undefined} aria-label={name} title={tip} onClick={onPress}>{label}</Button>
   ),
   Back: ({ label, onPress }: ComponentProps<TicketKit['Back']>) => <IconButton icon="arrow-left" label={label} onClick={onPress} />,
   Scroll: ({ className, label, children }: ComponentProps<TicketKit['Scroll']>) => <div className={className} tabIndex={0} role="region" aria-label={label}>{children}</div>,
+  Quote: ({ label, children }: ComponentProps<Required<TicketKit>['Quote']>) => <blockquote aria-label={label} tabIndex={0}>{children}</blockquote>,
   Glyph: StatusGlyph,
   Icon,
   Loading: ({ label }: { label: string }) => <Skeleton rows={6} label={label} />,

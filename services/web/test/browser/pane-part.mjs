@@ -65,6 +65,8 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 const csp = `default-src 'none'; script-src ${origin}/pane.js; style-src 'self'; img-src data: blob:`
 const browser = await openChromium()
 const failures = []
+/// What the core says of a box that keeps messages out.
+const BOX_HELD = /const BOX_HELD: &str = "(.*)";/.exec(readFileSync('../../crates/client/src/glacier_shell.rs', 'utf8'))[1]
 
 async function open({ width = 1280, height = 800, colorScheme = 'light', query = '' } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
@@ -829,10 +831,28 @@ await test('words left in the orchestrator\'s box are sent first or put aside, e
   await page.locator(`${pane} .g-not-sent`).waitFor({ state: 'detached' })
   assert.deepEqual((await said()).slice(-2), [['Ship it on Monday, no', 'Ship it on Monday, no'], ['And after that?', undefined]])
 
+  // One that can't be shown is put aside, never sent first.
+  await refused('Then this?', 'Hidden')
+  await page.evaluate(() => { window.__pane.hide('pasted') })
+  await press('Send it first')
+  await page.waitForFunction(() => document.querySelectorAll('[data-region="pane"] .g-not-sent button').length === 1)
+  assert.deepEqual(await page.locator(`${pane} .g-not-sent button`).allTextContents(), ['Put it aside'])
+  await box(page).fill('')
+
   // A runner from before this offers a retry alone, and one whose box was blocked for ten minutes says so.
-  await page.evaluate(() => { window.__pane.takes({ over: false }); window.__pane.leave('Old', true) })
+  await page.evaluate(held => { window.__pane.takes({ over: false }); window.__pane.leave('Old', held) }, BOX_HELD)
   await page.locator(`${pane} [data-box-held]`).waitFor()
   assert.equal(await text(page, '[data-kind="orchestrator"] [data-note]'), 'Box blocked')
+  // Said whole, over the box, at every width.
+  for (const width of [390, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    const line = page.locator('[data-box-held]')
+    assert.equal(await line.innerText(), BOX_HELD)
+    const [cut, over] = await line.evaluate(n => [n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight, n.getBoundingClientRect().bottom <= n.parentElement.querySelector('.g-composer').getBoundingClientRect().top])
+    assert.deepEqual([cut, over], [false, true], `${width}: cut short, or under the box`)
+    if (out) await page.screenshot({ path: `${out}/box-held-${width}.png` })
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
   await box(page).fill('Hello?')
   await page.keyboard.press('Enter')
   await page.locator(`${pane} .g-not-sent`).waitFor()

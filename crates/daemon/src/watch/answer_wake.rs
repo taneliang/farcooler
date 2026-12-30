@@ -638,6 +638,7 @@ impl Watcher {
             Ok(proven) => proven,
             Err(leftover::Refused::Held(held)) => return Pass::Waiting(held),
             Err(leftover::Refused::Own) => return Pass::Waiting(Held::Busy),
+            Err(leftover::Refused::Stuck) => return Pass::Waiting(Held::Draft),
         };
         let witness = match proven.turn {
             Turn::Between => None,
@@ -1075,7 +1076,7 @@ impl Watcher {
 
     /// Whether someone typed into `terminal` too recently for an automatic
     /// send (an answer wake, a tell) to type over.
-    fn typed_lately(&self, terminal: Uuid, now: i64) -> bool {
+    pub(crate) fn typed_lately(&self, terminal: Uuid, now: i64) -> bool {
         let watched = {
             let watched = self.watched.lock().unwrap_or_else(|e| e.into_inner());
             anyone_watching(&watched, terminal, now)

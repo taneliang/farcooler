@@ -135,17 +135,19 @@ export function NotSent({ compose, said, words }: { compose: Compose; said: stri
       <div className="g-not-sent" data-over role="alertdialog" aria-label={ask}>
         <span>{ask}</span>
         {draft.over.words !== null && <blockquote aria-label={words.over.held} tabIndex={0}>{draft.over.words}</blockquote>}
-        <Button variant="primary" loading={draft.sending} onClick={over.go}>{yes}</Button>
-        <Button variant="ghost" disabled={draft.sending} onClick={over.cancel}>{words.over.cancel}</Button>
+        <div className="g-not-sent-ways">
+          <Button variant="primary" loading={draft.sending} onClick={over.go}>{yes}</Button>
+          <Button variant="ghost" disabled={draft.sending} onClick={over.cancel}>{words.over.cancel}</Button>
+        </div>
       </div>
     )
   }
   return (
     <div className="g-not-sent" role="alert">
       <span>{said}</span>
-      {over ? (['first', 'aside'] as const).map(how => (
+      {over ? <div className="g-not-sent-ways">{over.ways.map(how => (
         <Button key={how} loading={draft.looking === how} disabled={!!draft.looking || draft.sending} onClick={() => over.pick(how)}>{words.over[how]}</Button>
-      )) : draft.notSent && <Button icon="rotate-ccw" loading={draft.sending} onClick={submit}>{words.retry}</Button>}
+      ))}</div> : draft.notSent && <Button icon="rotate-ccw" loading={draft.sending} onClick={submit}>{words.retry}</Button>}
     </div>
   )
 }

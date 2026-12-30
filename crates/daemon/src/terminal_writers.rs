@@ -11,6 +11,13 @@
 //! `runtime::typed`) doesn't. A client that wrote past a viewer and then
 //! watches is a page a person sends from, and takes the lease from the viewer
 //! as the first writer would.
+//!
+//! **A message isn't typing** (ov-2235). `pass` lets a person's message, and
+//! the read of the box it goes over, past whoever holds the lease, who keeps
+//! it: on Dec 30 a phone's message was refused for the lease of its own last
+//! connection, held 15 minutes for the page to move. The message goes in
+//! between the holder's keys, under the same lock, and past its own gate for
+//! one just typed (`Rpc::typist`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -225,15 +232,55 @@ impl TerminalWriters {
         generation: Option<u64>,
         typed: bool,
     ) -> Result<WriteGuard> {
-        let mut lease = self.current(id, session).await?;
+        let lease = self.current(id, session).await?;
         if generation.is_none() && lease.writer.as_ref().is_some_and(|w| w.viewing && !w.is_ours(session)) {
-            let weak = Arc::downgrade(session);
-            if !lease.passed.iter().any(|passed| passed.ptr_eq(&weak)) {
-                session.track_terminal_writer(id);
-                lease.passed.push(weak);
-            }
-            return Ok(WriteGuard { lease });
+            return Ok(Self::past(id, session, lease));
         }
+        self.claim(id, session, push, generation, typed, lease)
+    }
+
+    /// Admit a message: past another's lease, and otherwise as `write` does.
+    pub(crate) async fn pass(&self, id: Uuid, session: &Arc<Session>, push: &PushSender) -> Result<WriteGuard> {
+        let lease = self.current(id, session).await?;
+        if lease.writer.as_ref().is_some_and(|w| !w.is_ours(session)) {
+            // Its message goes, so nobody has it only watching.
+            session.displaced_terminals.lock().unwrap().remove(&id);
+            return Ok(Self::past(id, session, lease));
+        }
+        self.claim(id, session, push, None, true, lease)
+    }
+
+    /// Hold off every write while the box is read for a message.
+    pub(crate) async fn look(&self, id: Uuid, session: &Session) -> Result<WriteGuard> {
+        Ok(WriteGuard { lease: self.current(id, session).await? })
+    }
+
+    /// The device of the other connection that has typed in `id` and holds
+    /// its lease: `Some(None)` for one on the local socket.
+    pub(crate) async fn held_elsewhere(&self, id: Uuid, session: &Arc<Session>) -> Result<Option<Option<String>>> {
+        let lease = self.current(id, session).await?;
+        let other = lease.writer.as_ref().filter(|w| !w.viewing && !w.is_ours(session));
+        Ok(other.and_then(|w| w.connections.iter().find_map(WriterConnection::live_session)).map(|s| s.client_id().map(str::to_string)))
+    }
+
+    fn past(id: Uuid, session: &Arc<Session>, mut lease: OwnedMutexGuard<Slot>) -> WriteGuard {
+        let weak = Arc::downgrade(session);
+        if !lease.passed.iter().any(|passed| passed.ptr_eq(&weak)) {
+            session.track_terminal_writer(id);
+            lease.passed.push(weak);
+        }
+        WriteGuard { lease }
+    }
+
+    fn claim(
+        &self,
+        id: Uuid,
+        session: &Arc<Session>,
+        push: &PushSender,
+        generation: Option<u64>,
+        typed: bool,
+        lease: OwnedMutexGuard<Slot>,
+    ) -> Result<WriteGuard> {
         let mut guard = Self::admit(id, session, generation, lease)?;
         if let Some(writer) = guard.lease.writer.as_mut() {
             writer.viewing &= !typed;
@@ -425,6 +472,38 @@ mod tests {
         drop(leases.write(id, &viewer, &viewer_push, held, true).await.unwrap());
         let refused = leases.write(id, &teller, &teller_push, None, true).await.err().expect("someone typed there");
         assert_eq!(refused.what(), "writer_busy");
+    }
+
+    /// ov-2235: a message goes past the lease of someone who typed, theirs
+    /// after as before; their next key too. A device another took it from
+    /// isn't left as one that only watches.
+    #[tokio::test]
+    async fn a_message_goes_past_a_writer_who_keeps_the_lease() {
+        let sessions = Sessions::new();
+        let leases = &sessions.terminal_writers;
+        let (typist, phone) = (sessions.open(Some("mac".into())), sessions.open(Some("phone".into())));
+        let (typist_push, mut typist_events) = push_queue(1024);
+        let (phone_push, _phone_events) = push_queue(1024);
+        let id = Uuid::now_v7();
+        drop(leases.write(id, &phone, &phone_push, None, true).await.unwrap());
+        assert_eq!(leases.held_elsewhere(id, &phone).await.unwrap(), None, "its own");
+        let held = leases.access(id, &typist, &typist_push, Action::TakeOver, None).await.unwrap().generation;
+        let reason = async || leases.access(id, &phone, &phone_push, Action::Status, None).await.unwrap().reason;
+        assert_eq!(reason().await, "writer_taken_over");
+        assert_eq!(leases.held_elsewhere(id, &phone).await.unwrap(), Some(Some("mac".into())));
+
+        drop(leases.look(id, &phone).await.unwrap());
+        assert_eq!(reason().await, "writer_taken_over", "a look changes nothing");
+        drop(leases.pass(id, &phone, &phone_push).await.expect("a message"));
+        assert_eq!(reason().await, "writer_busy");
+        assert!(leases.write(id, &phone, &phone_push, None, true).await.is_err(), "a key is still refused");
+        drop(leases.write(id, &typist, &typist_push, held, true).await.expect("the writer types on"));
+        assert!(tokio::time::timeout(Duration::from_millis(20), typist_events.recv()).await.is_err(), "and is told nothing");
+
+        // An empty lease is the message's, as it was.
+        leases.access(id, &typist, &typist_push, Action::Release, held).await.unwrap();
+        drop(leases.pass(id, &phone, &phone_push).await.unwrap());
+        assert_eq!(reason().await, "");
     }
 
     /// Asking for input is as good as typing.

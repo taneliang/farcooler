@@ -206,6 +206,63 @@ await test('the composer messages the agent; a refused send keeps the words', ()
   assert.equal(last.text, 'Wrap it, please')
 }))
 
+await test('words left in the agent\'s box: two ways past them on one row, then the words in a block of their own (ov-2235)', async () => {
+  const LONG = `Ship it on Friday.\n\n${'And tell the team before the landing, all of them, whoever is on. '.repeat(16)}\n${'x'.repeat(400)}\n${'One more line\n'.repeat(30)}The end`
+  const each = [390, 768, 1024, 1280].flatMap(width => ['light', 'dark'].map(colorScheme => ({ width, colorScheme })))
+  await Promise.all([0, 1].map(async half => {
+    for (const at_ of each.filter((_, i) => i % 2 === half)) for (const own of [false, true]) await withPage({ ...at_, query: at('ov-1743') + (own ? '&own-page' : '') }, async page => {
+      const where = `${at_.width} ${at_.colorScheme}${own ? ' own page' : ''}`
+      const why = page.locator('.g-ticket-page .g-not-sent')
+      const press = name => why.getByRole('button', { name, exact: true })
+      const box = page.locator('.g-ticket-composer textarea')
+      const refuse = word => page.evaluate(([what, words]) => {
+        const { runner } = window.__frame
+        runner.boxed = what === 'draft' ? words : Object.assign(new Error('refused'), { code: 'resource-conflict', what })
+        runner.onWrite = async write => { if (!write.over) throw Object.assign(new Error('refused'), { code: 'resource-conflict', what: 'draft' }); return null }
+      }, [word, LONG])
+      const top = locator => locator.evaluate(n => n.getBoundingClientRect().top)
+      const shoot = name => out && page.screenshot({ path: resolve(out, `ticket-box-${name}-${at_.width}-${at_.colorScheme}${own ? '-own' : ''}.png`) })
+      await refuse('draft')
+      await box.fill('What is next?')
+      await box.press('Enter')
+      await why.getByText('Not sent. The agent’s message box already has words in it that nobody sent.').waitFor()
+      assert.equal(await top(press('Send it first')), await top(press('Put it aside')), `${where}: both ways on one row`)
+      await shoot('refused')
+      await press('Put it aside').click()
+      const quote = why.locator('blockquote')
+      await quote.waitFor()
+      const drawn = await why.evaluate(n => {
+        const [ask, words, ways] = n.children
+        const [column, block] = [n.closest('.g-ticket-page').getBoundingClientRect(), words.getBoundingClientRect()]
+        const danger = document.createElement('i')
+        danger.style.color = 'var(--danger-text)'
+        n.append(danger)
+        const red = getComputedStyle(danger).color
+        danger.remove()
+        return {
+          inside: block.left >= column.left && block.right <= column.right && words.scrollWidth <= words.clientWidth, tall: block.height / innerHeight,
+          filled: getComputedStyle(words).backgroundColor !== getComputedStyle(n).backgroundColor, lines: getComputedStyle(words).whiteSpace,
+          red: [ask, words].some(each => getComputedStyle(each).color === red),
+          stacked: ask.getBoundingClientRect().bottom <= block.top && block.bottom <= ways.getBoundingClientRect().top, sideways: document.documentElement.scrollWidth > innerWidth,
+        }
+      })
+      assert.ok(drawn.tall > 0 && drawn.tall <= 0.31, `${where}: ${drawn.tall} of the page`)
+      assert.deepEqual({ ...drawn, tall: 0 }, { inside: true, tall: 0, filled: true, lines: 'pre-wrap', red: false, stacked: true, sideways: false }, where)
+      assert.equal(await top(press('Send mine')), await top(press('Cancel')), `${where}: the answers on one row`)
+      await shoot('asks')
+      await press('Cancel').click()
+      // One that can't be shown can't be sent first.
+      await refuse('pasted')
+      await press('Send it first').click()
+      await why.getByText('which can’t be shown here').waitFor()
+      assert.deepEqual(await why.getByRole('button').allInnerTexts(), ['Put it aside'], where)
+      await press('Put it aside').click()
+      await press('Send mine').click()
+      await why.waitFor({ state: 'detached' })
+    })
+  }))
+})
+
 await test('with no agent it adds a note; a reader has no composer, Stop, Terminal or Changes', async () => {
   await withPage({ width: 1280, query: at('ov-1737') }, async page => {
     const box = page.getByRole('textbox', { name: 'Add a note to ov-1737' })

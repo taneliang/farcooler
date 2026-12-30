@@ -86,7 +86,7 @@ pub(crate) const TORN_FOR: Duration = Duration::from_secs(10);
 /// say: the message is typed at the next box that does (ov-1908). `TORN` is here for `TORN_FOR`, which `tell_held_once`
 /// counts; at that cap it's given up. Not `process_unreadable`: that is a
 /// read missed after something was typed (`SLOW_READ`).
-const STILL_HELD: &[&str] = &[HOLD, TORN, SLOW_READ, "draft", "typing", "prompt", "unfamiliar"];
+const STILL_HELD: &[&str] = &[HOLD, TORN, SLOW_READ, "draft", "leftover", "typing", "prompt", "unfamiliar"];
 
 /// The panes with a teller running, each pane's slot, and whether the line
 /// kept across a restart has been picked up.
@@ -157,6 +157,24 @@ impl Watcher {
         let composed = self.compose_in_slot(id, raw, images, files, pasted).await;
         self.went_over(&to, cleared, &composed).await;
         composed
+    }
+
+    /// Hold a message behind `who`, typing there now (ov-2235): it goes by
+    /// itself once they stop, and the pane's rows say who. `None` for an
+    /// agent whose messages aren't held.
+    pub(in crate::watch::answer_wake) async fn compose_behind(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf], pasted: Option<&[String]>, who: &str) -> Option<Result<Turn>> {
+        let to = self.service.store.get_terminal(id).ok()?;
+        if to.command_preset.split(':').next() != Some("claude") {
+            return None;
+        }
+        let _slot = self.compose_slot(id).await;
+        // What would be refused anyway is, and by the send's own path.
+        self.compose_request(id, raw, images, files).ok()?;
+        Some(self.hold_composed(id, raw, images, files, pasted).map(|()| {
+            let said = format!("{who} is typing there. Your message goes once they stop.");
+            crate::session_projectors::global().runner_dropped(id, &format!("behind:{}", Uuid::now_v7()), &said, now_millis());
+            Turn::During
+        }))
     }
 
     async fn compose_in_slot(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf], pasted: Option<&[String]>) -> Result<Turn> {

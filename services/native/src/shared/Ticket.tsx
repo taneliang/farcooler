@@ -145,6 +145,9 @@ export interface TicketKit {
   /// `primary`: the window's one filled button; `large`: what a card is there to have pressed. The web draws both as any other.
   Button: ComponentType<{ label: string; name?: string; tip?: string; primary?: boolean; large?: boolean; ghost?: boolean; retry?: boolean; disabled?: boolean; loading?: boolean; onPress(): void }>
   Back: ComponentType<{ label: string; onPress(): void }>
+  /// Words left in the agent's box (ov-2235), as they were typed: a filled block, no taller than a part of the screen. The app
+  /// asks about them at the message itself.
+  Quote?: ComponentType<{ label: string; children: string }>
   /// A box that scrolls, with a name.
   Scroll: ComponentType<{ className: string; label?: string; children: ReactNode }>
   Glyph: ComponentType<{ status: Glyph; progress?: number; label?: string; tip?: boolean }>
@@ -558,20 +561,20 @@ export function TicketComposer(props: { ticket: string; runner: string; page: Pa
   const past = props.thread?.over
   const asks = over && past && draft.over ? overAsks(draft.over, past) : null
   const why = asks ? (
-    <View key="why" {...look(s.asks, { c: 'g-not-sent', 'data-over': true, role: 'alertdialog', 'aria-label': asks.ask })} accessibilityRole={WEB ? undefined : 'alert'}>
-      <Text {...look(s.fill)}>{asks.ask}</Text>
-      {!!draft.over?.words && <kit.Scroll className="g-box-words" label={past!.held}><Text>{draft.over.words}</Text></kit.Scroll>}
-      <View {...look(s.actions, { c: 'g-seat-actions' })}>
-        <kit.Button label={asks.yes} loading={draft.sending} onPress={over!.go} />
+    <View key="why" {...look(s.asks, { c: 'g-not-sent', data: { over: true }, role: 'alertdialog', 'aria-label': asks.ask })} accessibilityRole={WEB ? undefined : 'alert'}>
+      <Text {...look(s.text)}>{asks.ask}</Text>
+      {!!draft.over?.words && kit.Quote && <kit.Quote label={past!.held}>{draft.over.words}</kit.Quote>}
+      <View {...look(s.actions, { c: 'g-not-sent-ways' })}>
+        <kit.Button primary label={asks.yes} loading={draft.sending} onPress={over!.go} />
         <kit.Button ghost label={past!.cancel} disabled={draft.sending} onPress={over!.cancel} />
       </View>
     </View>
   ) : refused && (
-    <View key="why" {...look(s.notSent, { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>
-      <Text {...look([s.failed, s.fill])}>{refused}</Text>
-      {over && past ? (['first', 'aside'] as const).map(how => (
-        <kit.Button key={how} ghost label={past[how]} loading={draft.looking === how} disabled={!!draft.looking || draft.sending} onPress={() => over.pick(how)} />
-      )) : draft.notSent && <kit.Button ghost retry label={words.retry} loading={draft.sending} onPress={compose.submit} />}
+    <View key="why" {...look(over && past ? s.asks : s.notSent, { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>
+      <Text {...look(over && past ? s.failed : [s.failed, s.fill])}>{refused}</Text>
+      {over && past ? <View {...look(s.actions, { c: 'g-not-sent-ways' })}>{over.ways.map(how => (
+        <kit.Button key={how} label={past[how]} loading={draft.looking === how} disabled={!!draft.looking || draft.sending} onPress={() => over.pick(how)} />
+      ))}</View> : draft.notSent && <kit.Button ghost retry label={words.retry} loading={draft.sending} onPress={compose.submit} />}
     </View>
   )
   // In the app nothing comes between the box and the keyboard under it.

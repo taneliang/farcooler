@@ -158,22 +158,24 @@ pub(crate) struct Delivery {
     pub(crate) pasted: Option<Vec<String>>,
     /// A person's Prompt that goes in place of the draft in the box (ov-2235).
     pub(crate) over: Option<super::over::Over>,
+    /// The other person typing there now, whom a Prompt waits for (ov-2235).
+    pub(crate) behind: Option<String>,
 }
 
 impl Delivery {
     /// A person's own words.
     pub(crate) fn prompt(body: &str) -> Self {
-        Delivery { kind: Kind::Prompt, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None, over: None }
+        Delivery { kind: Kind::Prompt, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None, over: None, behind: None }
     }
 
     /// A person's draft, left in the box.
     pub(crate) fn draft(body: &str, hold: bool) -> Self {
-        Delivery { kind: Kind::Draft { hold }, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None, over: None }
+        Delivery { kind: Kind::Draft { hold }, author: Author::Person, body: body.into(), parts: Vec::new(), pasted: None, over: None, behind: None }
     }
 
     /// A person's key.
     pub(crate) fn key(press: Press) -> Self {
-        Delivery { kind: Kind::Key(press), author: Author::Person, body: String::new(), parts: Vec::new(), pasted: None, over: None }
+        Delivery { kind: Kind::Key(press), author: Author::Person, body: String::new(), parts: Vec::new(), pasted: None, over: None, behind: None }
     }
 }
 
@@ -260,6 +262,11 @@ impl Watcher {
                     }
                 }
                 let plain = images.is_empty() && files.is_empty();
+                if let Some(who) = d.behind.filter(|_| d.over.is_none() && d.author == Author::Person)
+                    && let Some(held) = self.compose_behind(pane, &d.body, &images, &files, d.pasted.as_deref(), &who).await
+                {
+                    return held.map(Delivered::from);
+                }
                 match self.compose_marked_into(pane, &d.body, &images, &files, d.pasted.as_deref(), d.over.as_ref()).await {
                     // Plain text codex can't be typed now goes by its queue,
                     // the same role:user turn (`queued`, ov-627).

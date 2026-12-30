@@ -52,8 +52,8 @@ pub fn words(agent: &str) -> Words {
         // An agent's words (ov-620): the runner read this send as an agent's.
         ("typing_off", "This workspace doesn’t let Far Cooler type into its agents’ panes. Turn on waking agents in its settings.".into()),
         ("in_pane", "Far Cooler couldn’t tell whether a person or an agent sent this, so it wasn’t sent. Send it from your own terminal, outside Far Cooler’s panes.".into()),
-        ("writer_busy", farcooler_core::error::sentence("writer_busy").unwrap_or_default().into()),
-        ("writer_taken_over", farcooler_core::error::sentence("writer_taken_over").unwrap_or_default().into()),
+        ("writer_busy", format!("Not sent. Someone was typing to {agent}. Send it again in a moment.")),
+        ("writer_taken_over", format!("Not sent. Another device was typing to {agent}. Send it again in a moment.")),
         // What only the terminal can show, and what someone left in the box (ov-2235).
         ("draft", format!("Not sent. {named}’s message box already has words in it that nobody sent.")),
         ("prompt", format!("Not sent. {named} is showing a question or a menu. Answer it first.")),
@@ -68,6 +68,7 @@ pub fn words(agent: &str) -> Words {
         ("changed", format!("Not sent. The words in {agent}’s box changed after you saw them. Look again.")),
         ("pasted", format!("{agent}’s box holds a long paste or an image, which can’t be shown here. You can put it aside, or use the terminal.")),
         ("cursor", format!("Someone is part way through the words in {agent}’s box, so they can’t be read here. You can put them aside, or use the terminal.")),
+        ("leftover", format!("Not sent. Words Far Cooler left in {agent}’s box are in the way, and couldn’t be taken out just now. Send it again in a moment, or put them aside.")),
         ("too_tall:box", format!("The words in {agent}’s box are too long to show here. You can put them aside, or use the terminal.")),
         ("partly", format!("Not sent. Only some of the words in {agent}’s box could be cleared. Check the terminal.")),
         ("sending", format!("Not sent. Another message is still being typed to {agent}. Try again in a moment.")),

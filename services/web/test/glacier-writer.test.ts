@@ -155,6 +155,29 @@ describe('the orchestrator from any device', () => {
     expect(phone.viewing()).toBe(`Viewer · ${TOOK}`)
   })
 
+  it('sends past a writer who keeps the lease, and is no viewer for it (ov-2235)', async () => {
+    const fake = runnerWithLease()
+    const laptop = on(fake.device('laptop'))
+    const runner = fake.device('phone')
+    // A runner that lets a message past: it says why this page holds nothing.
+    const phone = on({
+      ...runner,
+      compose: async (_terminal, text) => { fake.sent.push(['phone', text]); return false },
+      terminal_writer: async (terminal, action) => {
+        const state = JSON.parse(await runner.terminal_writer!(terminal, action))
+        return JSON.stringify({ ...state, why: state.writable ? '' : state.reason === TOOK ? 'writer_taken_over' : 'writer_busy' })
+      },
+    })
+    laptop.actions.watchWriter('orch')
+    phone.actions.watchWriter('orch')
+    await laptop.actions.say('orch', 'one')
+    expect(await phone.actions.say('orch', 'two')).toBe(null)
+    await settle()
+    expect(fake.lease.writer).toBe('laptop')
+    expect(fake.calls).not.toContainEqual(['phone', 'take-over'])
+    expect([laptop.viewing(), phone.viewing()]).toEqual([undefined, undefined])
+  })
+
   it('keeps the refusal, for Retry, when the runner keeps no lease to take', async () => {
     const fake = runnerWithLease()
     const { terminal_writer: _, on_terminal_writer_change: __, ...older } = fake.device('phone')

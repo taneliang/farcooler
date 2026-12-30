@@ -126,7 +126,7 @@ export const OLDER_ROWS = 200
 export const FOLLOW_WAIT_MS = 20_000
 
 /// A terminal's input lease as `terminal_writer` answers it: `claim` says nobody holds it.
-type Lease = WriterState & { action?: { intent: 'take-over' | 'claim' } | null }
+type Lease = WriterState & { why?: string; action?: { intent: 'take-over' | 'claim' } | null }
 /// Said of a terminal no other device is known to have taken from this one.
 const UNTAKEN: WriterState = Object.freeze({ writable: true, label: '', reason: '' })
 /// How soon a failed read of a lease is tried again, doubling up to the ceiling, as `terminal-writer.ts` does.
@@ -171,6 +171,9 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     writtenTo.add(terminal)
     if (runner.on_terminal_writer_change) writerFeed(runner as WriterSource).moved(terminal)
   }
+  // The terminals a message went to on this connection. One gone past another's lease leaves this page no viewer: its
+  // next goes the same way (ov-2235). One whose lease was taken from it since still says so.
+  const wentTo = new Set<string>()
   const lease = async (terminal: string, action: 'status' | 'watch' | 'take-over'): Promise<Lease | null> => {
     if (!runner.terminal_writer) return null
     return JSON.parse(await runner.terminal_writer(terminal, action)) as Lease | null
@@ -234,6 +237,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         if (what && what !== 'writer_busy' && what !== 'writer_taken_over') writing(write.terminal)
         throw error
       }
+      wentTo.add(write.terminal)
       writing(write.terminal)
       return true
     },
@@ -479,7 +483,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
             retryMs = LEASE_RETRY_MS
             if (action === 'watch') owed = 'status'
             // An empty lease is the next sender's, so nobody has taken the terminal from this device.
-            if (live && writtenTo.has(terminal)) told(!state || state.action?.intent === 'claim' ? UNTAKEN : state)
+            if (live && writtenTo.has(terminal)) told(!state || state.action?.intent === 'claim' || (state.why === 'writer_busy' && wentTo.has(terminal)) ? UNTAKEN : state)
           } catch (error) {
             // Nothing else reads a lease that hasn't moved. A closed connection's replacement starts its own watch.
             if (!live || !writtenTo.has(terminal) || (error as Error).message === 'closed') return

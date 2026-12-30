@@ -17,7 +17,7 @@ pub const MESSAGE: &[&str] = &[
 
 /// Reading the draft in an agent's box, and sending in its place.
 /// `too_tall` there is the box's (`too_tall:box` to the apps).
-pub const BOX: &[&str] = &["changed", "cursor", "partly", "pasted", "sending", "stashed"];
+pub const BOX: &[&str] = &["changed", "cursor", "leftover", "partly", "pasted", "sending", "stashed"];
 
 /// Stopping an agent's turn.
 pub const STOP: &[&str] = &["idle", "nothing_queued", "settling", "too_soon"];

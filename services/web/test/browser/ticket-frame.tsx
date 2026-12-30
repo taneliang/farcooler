@@ -12,6 +12,7 @@ import type { MemoryRunner, Route } from '../../src/client/glacier/app'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { Navigator } from '../../src/client/glacier/shell/navigator'
 import { TicketPage, type TicketDeps } from '../../src/client/glacier-ticket'
+import { TerminalPage } from '../../src/client/glacier/screens/TerminalPage'
 import { ShellStore } from '../../src/client/shell/store'
 import { mountTicketReview } from '../../src/client/ticket-review'
 import { mountTicketTerminal } from '../../src/client/ticket-terminal'
@@ -169,6 +170,11 @@ ticketStore.handle({
 function Frame(props: { route: Route; nav: Navigator; phone: boolean; thread: ThreadWords; age(ms: number): string; holdPane(hold: boolean): void }): ReactNode {
   const { route, nav } = props
   const board: Route = { ...route, ticket: null, tab: null, agent: null }
+  // The same agent on a page of its own, as one with no ticket has.
+  if (location.search.includes('own-page')) {
+    const term = { id: 't-a1743', title: 'The orchestrator pane', state: 'Working', access: '', agent: true, orchestrator: false, attach: true, notice: '', rename: null, close: null, recover: null }
+    return <TerminalPage term={term} tab="activity" onTab={() => {}} words={words} thread={props.thread} crumb={{ label: 'Agents', go: () => {} }} back={{ label: 'Back', go: () => {} }} phone={props.phone} age={props.age} terminal={() => null} />
+  }
   return <TicketPage key={route.ticket} deps={{ words, age: props.age }} store={ticketStore} thread={props.thread} ticket={route.ticket!} tab={route.tab}
     onTab={tab => nav.go({ ...route, tab })} agent={route.agent} onTerminal={terminal => nav.go({ ...route, tab: 'terminal', agent: terminal })} crumb={{ label: 'Board', href: nav.href(board), go: () => nav.go(board) }} back={{ label: 'Back', go: () => { nav.back(route) } }}
     phone={props.phone} href={key => `${location.origin}/?ticket=${key}`} holdPane={props.holdPane} onReply={need => told.asked.push(`reply ${need.id}`)}

@@ -126,6 +126,9 @@
 /* The faint last line: what the orchestrator is doing now. */
 .g-doing { flex: none; margin: 0; padding: var(--sp-1) var(--thread-pad); color: var(--text-faint); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* What to do about words left in its box, whole (ov-2235). */
+.g-doing[data-box-held] { white-space: normal; }
+
 /* The composer: the box and Send, which is Stop while the orchestrator works. */
 .g-composer { flex: none; display: flex; align-items: flex-end; gap: var(--sp-2); margin: 0 var(--composer-inset) var(--composer-inset); padding: var(--sp-1) var(--sp-1) var(--sp-1) calc(var(--thread-pad) - var(--composer-inset)); border-radius: var(--r-composer); background: var(--bg-card); box-shadow: inset 0 0 0 var(--hairline) var(--border-strong); }
 .g-composer:focus-within { box-shadow: inset 0 0 0 var(--hairline) var(--focus), 0 0 0 var(--focus-w) var(--accent-soft); }
@@ -155,7 +158,8 @@
 
 /* The words left in the agent's box, before they are sent or put aside (ov-2235). */
 .g-not-sent[data-over] { color: var(--text); }
-.g-not-sent[data-over] > span, .g-not-sent blockquote { flex: 1 0 100%; }
+.g-not-sent[data-over] { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+.g-not-sent-ways { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .g-not-sent blockquote { max-height: var(--max-quote-h); margin: 0; padding: var(--sp-2) var(--sp-3); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--r-md); background: var(--bg-card); }
 
 /* A phone: the composer sits above the tab bar, at a touch target's height. */

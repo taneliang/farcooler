@@ -518,7 +518,14 @@ impl Rpc {
                     }
                 };
                 let typed = async {
-                let _writer = self.terminal_write_admission(id, req.expected_lease_generation).await?;
+                // A composed message goes whoever holds the terminal's input (ov-2235).
+                let composed = req.method == "terminal.compose";
+                let behind = if composed { self.typist(id).await? } else { None };
+                let _writer = if composed {
+                    svc.sessions().terminal_writers.pass(id, &self.session, &self.push).await?
+                } else {
+                    self.terminal_write_admission(id, req.expected_lease_generation).await?
+                };
                 let said = match req.method.as_str() {
                     "terminal.tell" => self.watcher.tell_into(id, &text, author).await?.into(),
                     "terminal.draft_prompt" => self.watcher.deliver(id, Delivery { author, ..Delivery::draft(&text, p.hold_behind_dialog) }).await?,
@@ -531,7 +538,7 @@ impl Rpc {
                         parts.extend(files.into_iter().map(Part::File));
                         let pasted = p.pastes.map(|p| p.text);
                         let over = p.over_draft.map(crate::watch::answer_wake::over::Over::of).transpose()?;
-                        self.watcher.deliver(id, Delivery { parts, author, pasted, over, ..Delivery::prompt(&text) }).await?
+                        self.watcher.deliver(id, Delivery { parts, author, pasted, over, behind, ..Delivery::prompt(&text) }).await?
                     }
                 };
                 Ok::<_, DomainError>(said)
@@ -569,7 +576,9 @@ impl Rpc {
             "terminal.bring_draft" => {
                 let Some(request::Payload::BringDraft(p)) = req.payload else { return Err(DomainError::InvalidArgument { what: "payload" }) };
                 let id = wire::parse_id(&p.terminal_id).ok_or(DomainError::NotFound)?;
-                let _writer = if p.expected.is_empty() {
+                let _writer = if p.theirs && p.expected.is_empty() {
+                    svc.sessions().terminal_writers.look(id, &self.session).await?
+                } else if p.expected.is_empty() {
                     svc.sessions().terminal_writers.check(id, &self.session, req.expected_lease_generation).await?
                 } else {
                     self.terminal_write_admission(id, req.expected_lease_generation).await?

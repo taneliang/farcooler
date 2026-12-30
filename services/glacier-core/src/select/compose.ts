@@ -38,7 +38,7 @@ export type Way = 'first' | 'aside'
 export type Asked = NonNullable<Draft['over']>
 
 /// The refusals the draft in the box is behind, and of them, the drafts that can't be shown.
-const HIDDEN = Object.freeze(['pasted', 'cursor', 'too_tall:box'])
+const HIDDEN = Object.freeze(['pasted', 'cursor', 'too_tall:box', 'leftover'])
 const OVER_WHYS = Object.freeze(['draft', 'changed', ...HIDDEN])
 const BOTH_WAYS = Object.freeze(['first', 'aside'] as const)
 const ASIDE_ONLY = Object.freeze(['aside'] as const)

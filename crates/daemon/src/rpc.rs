@@ -903,6 +903,38 @@ impl Rpc {
             .write(id, &self.session, &self.push, generation, true).await
     }
 
+    /// Who else is typing in `id` at this moment (ov-2235), by name: a
+    /// person's message waits for them. The caller's own keys, from another
+    /// device or a connection left behind, are waited out here, before the
+    /// lease's lock, so they aren't held up; past `OWN_KEYS_WAIT` the
+    /// message's own gate answers.
+    async fn typist(&self, id: Uuid) -> Result<Option<String>> {
+        use std::time::Duration;
+        // As long as the gate counts keys as someone typing.
+        const OWN_KEYS_WAIT: Duration = Duration::from_millis(crate::watch::answer_wake::QUIET_WATCHED_MS as u64 + 500);
+        let svc = &self.service;
+        svc.store.get_terminal(id)?;
+        let until = tokio::time::Instant::now() + OWN_KEYS_WAIT;
+        loop {
+            if !self.watcher.typed_lately(id, crate::watch::now_millis()) {
+                return Ok(None);
+            }
+            let Some(device) = svc.sessions().terminal_writers.held_elsewhere(id, &self.session).await? else { return Ok(None) };
+            let person = crate::people::person_of_device(&svc.store, device.as_deref())?;
+            if person != self.caller()? {
+                return Ok(Some(match person {
+                    crate::people::Person::Member(handle) => handle,
+                    crate::people::Person::Owner => "The runner’s owner".into(),
+                    crate::people::Person::Released => "Someone".into(),
+                }));
+            }
+            if tokio::time::Instant::now() >= until {
+                return Ok(None);
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
     /// The family links, tried one after another (ov-2012). A link that awaited
     /// the next nested every link's poll inside the one before it, and an
     /// unoptimized build gives each poll one stack slot per temporary of every

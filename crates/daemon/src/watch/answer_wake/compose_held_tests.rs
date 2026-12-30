@@ -636,3 +636,25 @@ async fn held_messages_survive_a_restart() {
 
 #[path = "compose_pending_tests.rs"]
 mod compose_pending_tests;
+
+/// Someone else typing there as a message arrives (ov-2235): it's held,
+/// says who, and goes by itself once they stop.
+#[tokio::test]
+async fn a_message_waits_for_another_person_typing_and_says_who() {
+    use crate::watch::answer_wake::route::{Delivered, Delivery};
+    let b = board().await;
+    let clock = on_clock(&b);
+    let (agent, si) = idle_claude(&b).await;
+    rows_open(&b, agent.id);
+    let _hook = hook_on_submit(&b, &si);
+    crate::runtime::mark_input(b.svc.root_dir(), agent.id);
+    let sent = b.watcher.deliver(agent.id, Delivery { behind: Some("nia".into()), ..Delivery::prompt("what is next?") }).await;
+    assert!(matches!(sent, Ok(Delivered::Queued)), "{sent:?}");
+    assert_eq!(held_rows(agent.id), [("what is next?".to_string(), QueuedState::Waiting)]);
+    assert_eq!(not_sent(agent.id), ["nia is typing there. Your message goes once they stop."]);
+    retries(&b, &clock, agent.id, 2).await;
+    assert!(si.submitted().is_empty(), "typed over them: {}", si.log());
+    std::fs::remove_file(crate::runtime::input_mark(b.svc.root_dir(), agent.id)).unwrap();
+    nothing_held(&b, &clock, agent.id).await;
+    assert_eq!(si.submitted(), ["what is next?"], "{}", si.log());
+}

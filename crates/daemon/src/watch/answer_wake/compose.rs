@@ -366,6 +366,7 @@ impl Watcher {
         let proven = self.proven_past_leftover(to).await.map_err(|kept| match kept {
             super::leftover::Refused::Held(held) => before_typing(held),
             super::leftover::Refused::Own => DomainError::Conflict { what: held::HOLD },
+            super::leftover::Refused::Stuck => DomainError::Conflict { what: "leftover" },
         })?;
         // codex: between turns only, and its own drawn forms (`codex`).
         if proven.preset == "codex" {

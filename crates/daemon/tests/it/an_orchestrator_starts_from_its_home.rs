@@ -469,7 +469,7 @@ async fn a_tell_reaches_an_orchestrator_just_started_with_a_browser_on_it() {
     assert_eq!(lease(browser.call(watch(Action::Status)).await.unwrap()), held);
 
     types.payload = bytes(b"x");
-    browser.call(types).await.expect("typed");
+    browser.call(types.clone()).await.expect("typed");
     let mut cli = Client::connect(&h.socket, "farcooler-cli", "0.0.0").await.expect("connect");
     let mut write = request("terminal.write");
     write.target_resource_id = Some(orchestrator.id.clone());
@@ -478,6 +478,23 @@ async fn a_tell_reaches_an_orchestrator_just_started_with_a_browser_on_it() {
         Err(ClientError::Daemon { what, .. }) => assert_eq!(what, "writer_busy"),
         other => panic!("someone typed in the browser: {other:?}"),
     }
+    // A message isn't a key (ov-2235): it waits out the same person's `x`, and
+    // meets the box, never the browser's hold on it.
+    let mut message = request("terminal.compose");
+    message.target_resource_id = Some(orchestrator.id.clone());
+    message.payload = Some(request::Payload::AgentPrompt(farcooler_protocol::v1::AgentPrompt {
+        terminal_id: orchestrator.id.clone(),
+        blocks: vec![farcooler_protocol::v1::AgentPromptBlock { content: Some(farcooler_protocol::v1::agent_prompt_block::Content::Text("still there?".into())) }],
+        ..Default::default()
+    }));
+    let began = std::time::Instant::now();
+    match cli.call(message).await {
+        Err(ClientError::Daemon { what, .. }) => assert_eq!(what, "draft"),
+        other => panic!("the box holds what was typed: {other:?}"),
+    }
+    assert!(began.elapsed() > std::time::Duration::from_millis(1_500), "typed over: {:?}", began.elapsed());
+    types.payload = bytes(b"z");
+    browser.call(types).await.expect("the browser still has its input");
     running.abort();
 }
 

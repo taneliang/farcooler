@@ -43,6 +43,10 @@ async fn holds(b: &Board, pane: &Terminal) {
     panic!("the box never held anything: {}", screen(b, pane).await);
 }
 
+async fn read_box(b: &Board, pane: &Terminal) -> Composer {
+    read("claude", &screen(b, pane).await)
+}
+
 async fn over(b: &Board, pane: &Terminal, text: &str, over: Over) -> Result<Turn> {
     b.watcher.compose_marked_into(pane.id, text, &[], &[], Some(&[]), Some(&over)).await
 }
@@ -172,6 +176,42 @@ async fn compose_live_a_leftover_and_a_draft_are_told_apart() {
         reaches(&asked, marker).await;
         assert_eq!(received(&asked, marker).as_deref(), Some(text));
         idle(&b, &pane).await;
+    }
+    // Put aside by claude, with the cursor moved back, and brought back.
+    for left in [APPROVAL, "APPROVED one\ntwo\nthree\nfour\nfive"] {
+        leave(&b, &pane, left).await;
+        types(&b, &pane, " WORDS of mine").await;
+        let runtime = Runtime { marks: None, ..b.svc.runtime() };
+        runtime.send_bytes_hex(pane.id, "1b5b44").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let words = b.watcher.their_draft(pane.id).await.map(|_| Turn::Between);
+        assert_eq!(super::super::tell_tests::refused_with(words), "cursor");
+        over(&b, &pane, "NEW aside", Over::Stash).await.expect("sent");
+        reaches(&asked, "NEW aside").await;
+        holds(&b, &pane).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(b.svc.store.box_pastes().unwrap().len(), 1, "forgotten");
+        let _typing = b.watcher.typing(pane.id).await;
+        assert_eq!(b.watcher.take_out(&pane).await, super::super::leftover::Out::Beside("WORDS of mine".into()), "{}", screen(&b, &pane).await);
+        drop(_typing);
+        // The person's own ctrl+s, and what a tick makes of it.
+        runtime.send_bytes_hex(pane.id, "13").await.unwrap();
+        for _ in 0..100 {
+            if read_box(&b, &pane).await == Composer::Empty { break }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        println!("stashed:\n{}", screen(&b, &pane).await);
+        assert!(super::super::leftover::stash_shown(&screen(&b, &pane).await), "{}", screen(&b, &pane).await);
+        b.watcher.pump_leftovers_at(crate::watch::now_millis() + 61_000).await;
+        assert_eq!(b.svc.store.box_pastes().unwrap().len(), 1, "forgotten in the stash");
+        runtime.send_bytes_hex(pane.id, "13").await.unwrap();
+        holds(&b, &pane).await;
+        runtime.send_bytes_hex(pane.id, "05").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(b.watcher.their_draft(pane.id).await.unwrap(), "WORDS of mine");
+        over(&b, &pane, "NEW last", Over::Words("WORDS of mine".into())).await.expect("sent");
+        idle(&b, &pane).await;
+        assert!(b.svc.store.box_pastes().unwrap().is_empty());
     }
     assert!(!told(&asked, "approved") && !told(&asked, "APPROVED"), "a leftover was sent");
 }

@@ -4751,8 +4751,10 @@ async fn every_terminal_input_route_claims_the_vacant_lease() {
         }
         let owner = state(first.call(access(Action::Status, None)).await.unwrap());
         let rival = second.call(req).await;
+        // A message goes past the lease (ov-2235), and here meets the shell.
+        let past = method == "terminal.compose" && matches!(&rival, Err(ClientError::Daemon { what, .. }) if what == "not_an_agent");
         if owner.generation.is_none()
-            || !matches!(&rival, Err(ClientError::Daemon { code, what, .. })
+            || !past && !matches!(&rival, Err(ClientError::Daemon { code, what, .. })
                 if *code == ErrorCode::ResourceConflict as i32 && what == "writer_busy")
         {
             failures.push(format!("{method}: owner {owner:?}, rival {rival:?}"));

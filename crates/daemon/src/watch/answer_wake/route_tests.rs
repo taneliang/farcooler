@@ -131,7 +131,7 @@ fn a_wake_routes_by_its_author() {
 async fn an_agents_live_deliveries_are_held_to_its_rules() {
     let b = board().await;
     let (agent, si) = super::compose_tests::idle_claude(&b).await;
-    let as_agent = |kind: Kind, body: &str| Delivery { kind, author: Author::Agent { from: Some(agent.id) }, body: body.into(), parts: Vec::new(), pasted: None, over: None };
+    let as_agent = |kind: Kind, body: &str| Delivery { kind, author: Author::Agent { from: Some(agent.id) }, body: body.into(), parts: Vec::new(), pasted: None, over: None, behind: None };
     let trust = Press::Trust { ask: "trust-prompt-x".into(), option: "trust".into() };
     // A file the request staged: removed when the send is refused (N3).
     let staged = b.dir.path().join("staged.txt");

@@ -80,6 +80,26 @@ impl Paste {
         Found::Nothing
     }
 
+    /// `found_in`, once some of this may have been taken from its end: the
+    /// start of it that `held` starts with is the runner's, and the rest a
+    /// person's.
+    pub fn start_in(&self, held: &str) -> Found {
+        let Some(whole) = self.squeezed() else { return Found::Nothing };
+        let mut whole = whole.chars();
+        let (mut same, mut end) = (0, 0);
+        for (at, c) in held.char_indices().filter(|(_, c)| !c.is_whitespace()) {
+            if whole.next() != Some(c) {
+                break;
+            }
+            (same, end) = (same + 1, at + c.len_utf8());
+        }
+        match held[end..].trim() {
+            _ if same < SURE_FROM => Found::Nothing,
+            "" => Found::Only,
+            rest => Found::Beside(rest.into()),
+        }
+    }
+
     /// Where the first `upto` pieces end, when `cells` holds them from `start`.
     fn matches(&self, cells: &[(usize, char)], start: usize, upto: usize, untouched: bool) -> Option<usize> {
         let mut at = start;
@@ -198,6 +218,16 @@ mod tests {
         assert_eq!(own.found_in("[Pasted text #1 +3 lines] and mine", false), beside("and mine"));
         assert_eq!(own.found_in("[Pasted text #2 +3 lines]", true), Found::Nothing, "a person's own paste");
         assert_eq!(own.squeezed().as_deref(), Some("[Pastedtext#1+3lines]"));
+    }
+
+    #[test]
+    fn what_a_clear_left_of_it_is_still_the_runners() {
+        let own = paste(&[APPROVED]);
+        assert_eq!(own.start_in("The owner approved\nov-2009"), Found::Only);
+        assert_eq!(own.start_in("The owner approved ov-2009 but wait"), beside("but wait"));
+        assert_eq!(own.start_in("The plan is this"), Found::Nothing);
+        assert_eq!(own.start_in("What is next?"), Found::Nothing);
+        assert_eq!(own.start_in("The owner"), Found::Nothing, "a person's own beginning");
     }
 
     #[test]

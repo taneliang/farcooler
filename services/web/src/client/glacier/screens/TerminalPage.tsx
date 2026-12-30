@@ -162,7 +162,7 @@ function TerminalActivity(props: TerminalPageProps & { onWorking(working: { stop
   const { working, doing, empty } = useSelector(view, sameThread)
   const live = useSelector(state => state.topics[`thread:${term.id}`]?.status === 'live')
   const compose = useCompose(`terminal:${term.id}`, (text, pasted, files, unheard, waiting, over) => actions.say(term.id, text, pasted, files, unheard, waiting, over), term.id)
-  const said = refusedOf(compose.draft, thread?.refused ?? {}, words.notSent)
+  const said = refusedOf(compose.draft, words.refused, words.notSent)
   const [failed, setFailed] = useState('')
   const sending = !!compose.draft.text.trim() || !!compose.draft.files?.length
   const { onPrimary } = props

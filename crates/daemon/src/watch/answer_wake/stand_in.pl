@@ -65,7 +65,10 @@
 # the pane less 5 rows windowed to its last rows, `❯` on the first shown.
 # ctrl+u deletes back to the start of the last row (with the line break
 # before an empty one), logging `CLEARROW`; ctrl+y puts back all a run of
-# ctrl+u's took, logging `PUTBACK`.
+# ctrl+u's took, logging `PUTBACK`. While `<control>.deaf` exists, a ctrl+u
+# is logged and takes nothing. ctrl+s puts the box aside, logging `STASH`, and
+# says so below it, as claude 2.1.358 does; the next message sent, or ctrl+s
+# in an empty box, brings it back (ov-2235).
 #
 # Mode `trust` draws the screen in the file STAND_IN_TRUST names, claude's
 # folder-trust prompt as captured (ov-493), and nothing else; Enter there
@@ -110,7 +113,7 @@ my ($pasted, %whole) = (0);
 # Bring Here's box (STAND_IN_DRAFT): the pane's size, and what ctrl+u took.
 my $draft = ($ENV{STAND_IN_DRAFT} // '') ne '' && $agent eq 'claude';
 my ($rows_tall, $cols_wide) = split ' ', (`stty size 2>/dev/null` || "24 80");
-my $killed = "";
+my ($killed, $stash) = ("", "");
 my @commands = (["/init", "", "Initialize a new CLAUDE.md file"], ["/usage", "cost", "Show session cost"],
     ["/model", "", "Set the AI model"], ["/compact", "", "Free up context"]);
 my ($transcript, $registry, $registry_cwd);
@@ -421,6 +424,7 @@ sub draw {
             # there, working or not: `working-long`, with its spinner row
             # above the box, as claude draws it; `working-hidden`, with none.
             # STAND_IN_VIM=INSERT: vim's insert mode, named below the box.
+            push @rows, "  › draft stashed" if $stash ne "";
             push @rows, "  -- INSERT --" if ($ENV{STAND_IN_VIM} // "") eq "INSERT";
             push @rows, $mode =~ /^working-(hidden|long)$/ ? "  paste again to expand"
                 : working($mode) && $composer eq "" ? "  ⏸ manual mode on · esc to interrupt"
@@ -639,7 +643,7 @@ while (1) {
                 }
                 (my $shown = $composer) =~ s/\n/ /g;
                 push @said, $shown;
-                $composer = "";
+                ($composer, $stash) = ($stash, "");
             }
         } elsif ($buf eq "\e" && (menu($mode) || boxed($mode))) {
             # Esc on a permission dialog: claude 2.1.309 ends the turn as the
@@ -669,7 +673,11 @@ while (1) {
         } elsif ($draft && substr($buf, 0, 1) eq "\x15") {
             $buf = substr($buf, 1);
             logit("CLEARROW");
-            clear_row();
+            clear_row() unless -e "$control.deaf";
+        } elsif ($draft && substr($buf, 0, 1) eq "\x13") {
+            $buf = substr($buf, 1);
+            logit("STASH");
+            ($composer, $stash) = ($stash, $composer) if $composer ne "" || $stash ne "";
         } elsif ($draft && substr($buf, 0, 1) eq "\x19") {
             $buf = substr($buf, 1);
             logit("PUTBACK");
@@ -686,7 +694,7 @@ while (1) {
             logit("ANSWERED " . decode_utf8($1));
             dialog_refused() if $1 eq '2';
         } else {
-            $buf =~ s/^([^\e\r\x15\x19]+)// or $buf =~ s/^(.)//s;
+            $buf =~ s/^([^\e\r\x13\x15\x19]+)// or $buf =~ s/^(.)//s;
             $killed = "";
             take(decode_utf8($1));
             logit("TYPED " . decode_utf8($1));

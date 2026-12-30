@@ -139,9 +139,9 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
       {seat && !opening && <Seat seat={seat} workspace={workspace} />}
       {!seat && view.doing && <p className="g-doing" role="status">{view.doing}…</p>}
       {viewing && <p className="g-doing" data-viewer role="status">{viewing}</p>}
+      {boxHeld && !said && <p className="g-doing" data-box-held role="status">{boxHeld}</p>}
       <Composer compose={compose} label={words.composer} sendLabel={words.send} disabled={!live} frame files={words}
         instead={stopping ? <IconButton icon="square" label={words.stop} className="g-send" data-stop loading={halting} onClick={() => void stop()} /> : undefined} />
-      {boxHeld && !said && <p className="g-doing" data-box-held role="status">{boxHeld}</p>}
       {said && <NotSent compose={compose} said={said} words={words} />}
       {notStopped && <p className="g-not-sent" role="alert">{notStopped}</p>}
       {dropping && <p className="g-drop" aria-hidden>{words.drop}</p>}

@@ -1,6 +1,7 @@
 //! ov-2235 on the stand-in; on the real claude, `leftover_live_tests`.
 
-use super::super::leftover::SAID_AFTER_MS;
+use super::super::leftover::{Out, SAID_AFTER_MS};
+use super::super::over::Over;
 use super::compose_tests::idle_claude;
 use super::tell_tests::refused_with;
 use super::*;
@@ -54,6 +55,117 @@ async fn a_refused_message_forgets_no_older_leftover() {
     let _typing = b.watcher.typing(agent.id).await;
     assert_eq!(b.watcher.take_out(&agent).await, super::super::leftover::Out::Empty, "{}", si.log());
     assert!(si.log().contains("CLEARROW") && si.submitted().is_empty(), "{}", si.log());
+}
+
+const LEFT: &str = "The owner approved ov-2009.";
+
+/// A claude whose box holds `LEFT`, the runner's own, and `theirs` typed
+/// after it.
+async fn left_beside(b: &Board, extra: &str, theirs: &str) -> (Terminal, StandIn) {
+    let agent = b.agent("Agent 2", "claude").await;
+    let si = b.stand_in_with(&agent, "claude", "claude", &format!("STAND_IN_DRAFT=1 {extra}")).await;
+    b.doing(agent.id, AgentActivity::Idle).await;
+    super::compose_tests::hooked(b);
+    let Ok(proven) = b.watcher.proven_tui(&agent).await else { panic!("the box is empty") };
+    b.watcher.keep_paste(&agent, &proven, crate::watch::now_millis(), 0, &[LEFT.to_string()], None).expect("kept");
+    si.show(&format!("draft:{LEFT}{theirs}")).await;
+    b.screen_with(agent.id, LEFT).await;
+    (agent, si)
+}
+
+async fn over(b: &Board, pane: &Terminal, text: &str, over: Over) -> Result<Turn> {
+    b.watcher.compose_marked_into(pane.id, text, &[], &[], Some(&[]), Some(&over)).await
+}
+
+/// A leftover put aside with a person's words, as only a stash can take a
+/// box with the cursor moved back: once claude has brought both back it's
+/// still the runner's, and never in the words offered as theirs. Neither the
+/// message sent between, nor a tick long after, forgets it.
+#[tokio::test]
+async fn a_leftover_in_a_stash_comes_back_as_the_runners() {
+    let b = board().await;
+    let (agent, si) = left_beside(&b, "STAND_IN_CURSOR_BACK=4", " WORDS of mine").await;
+    assert_eq!(refused_with(b.watcher.their_draft(agent.id).await.map(|_| Turn::Between)), "cursor");
+    let _hook = super::compose_tests::hook_on_submit(&b, &si);
+    over(&b, &agent, "what is next?", Over::Stash).await.expect("sent");
+    b.screen_with(agent.id, LEFT).await;
+    assert_eq!(si.submitted(), ["what is next?"]);
+    assert_eq!(b.svc.store.box_pastes().unwrap().len(), 1, "forgotten by the send");
+    {
+        let _typing = b.watcher.typing(agent.id).await;
+        assert_eq!(b.watcher.take_out(&agent).await, Out::Beside("WORDS of mine".into()));
+    }
+
+    // At the terminal, by the person's own ctrl+s: a tick finds the box empty.
+    let runtime = Runtime { marks: None, ..b.svc.runtime() };
+    runtime.send_bytes_hex(agent.id, "13").await.unwrap();
+    b.screen_with(agent.id, "draft stashed").await;
+    b.watcher.pump_leftovers_at(crate::watch::now_millis() + 61_000).await;
+    assert_eq!(b.svc.store.box_pastes().unwrap().len(), 1, "forgotten in the stash");
+    runtime.send_bytes_hex(agent.id, "13").await.unwrap();
+    b.screen_with(agent.id, LEFT).await;
+    {
+        let _typing = b.watcher.typing(agent.id).await;
+        assert_eq!(b.watcher.take_out(&agent).await, Out::Beside("WORDS of mine".into()));
+    }
+
+    // Out of the stash and dealt with, it's forgotten as any other.
+    si.show("working-cleared").await;
+    si.show("idle").await;
+    for _ in 0..100 {
+        b.watcher.pump_leftovers_at(crate::watch::now_millis() + 61_000).await;
+        if b.svc.store.box_pastes().unwrap().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("kept once the box emptied");
+}
+
+/// A leftover whose clear failed is still the runner's: refused with its own
+/// word, never offered or sent as a person's, and out once a clear works.
+#[tokio::test]
+async fn a_leftover_that_cant_be_cleared_is_never_a_persons() {
+    let b = board().await;
+    let (agent, si) = left_beside(&b, "", "").await;
+    let deaf = PathBuf::from(format!("{}.deaf", si.control.display()));
+    std::fs::write(&deaf, "").unwrap();
+    assert_eq!(refused_with(b.watcher.compose_into(agent.id, "what is next?", &[]).await), "leftover");
+    assert_eq!(refused_with(b.watcher.their_draft(agent.id).await.map(|_| Turn::Between)), "leftover");
+    assert_eq!(refused_with(over(&b, &agent, LEFT, Over::Words(LEFT.into())).await), "leftover");
+    b.watcher.pump_leftovers_at(crate::watch::now_millis() + 61_000).await;
+    assert_eq!(b.svc.store.box_pastes().unwrap().len(), 1, "forgotten");
+    // Known through a restart, with only its start left there too.
+    si.show("draft:The owner approved").await;
+    b.watcher.forget_boxes_for_tests();
+    assert_eq!(refused_with(b.watcher.their_draft(agent.id).await.map(|_| Turn::Between)), "leftover");
+
+    std::fs::remove_file(&deaf).unwrap();
+    b.watcher.age_boxes_for_tests(60_000);
+    let _hook = super::compose_tests::hook_on_submit(&b, &si);
+    b.watcher.compose_into(agent.id, "what is next?", &[]).await.expect("sent");
+    assert_eq!(si.submitted(), ["what is next?"]);
+    assert!(b.svc.store.box_pastes().unwrap().is_empty());
+}
+
+/// claude quit with its box holding a draft: the pane is a shell with no box
+/// to be blocked. One read that shows no agent isn't that.
+#[tokio::test]
+async fn an_agent_that_left_blocks_nothing() {
+    let b = board().await;
+    let (agent, si) = idle_claude(&b).await;
+    si.show("draft:half a thought").await;
+    b.screen_with(agent.id, "half a thought").await;
+    assert_eq!(refused_with(b.watcher.compose_into(agent.id, "what is next?", &[]).await), "draft");
+    b.watcher.age_boxes_for_tests(SAID_AFTER_MS + 1);
+    let (screen, now) = (b.svc.screen(agent.id).await.unwrap().0, crate::watch::now_millis());
+    b.watcher.saw_box(agent.id, None, "", now);
+    b.watcher.saw_box(agent.id, Some("claude"), &screen, now + 20_000);
+    b.watcher.saw_box(agent.id, None, "$ ", now + 40_000);
+    assert!(b.watcher.box_held(agent.id).is_some(), "one read with no agent ended it");
+    b.watcher.saw_box(agent.id, None, "$ ", now + 70_000);
+    assert_eq!(b.watcher.box_held(agent.id), None);
+    assert!(b.svc.store.box_blocks().unwrap().is_empty(), "back after a restart");
 }
 
 /// A box that kept a message out for ten minutes says so on its terminal,
