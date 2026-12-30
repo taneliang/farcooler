@@ -71,9 +71,9 @@ export const UPRIGHT_DOCK = Object.freeze({ width: 620, room: 560, height: DOCK_
 const UPRIGHT: Layout = Object.freeze({ band: 'b', nav: 'tabs', dock: null, tight: false, list: 300 })
 const UPRIGHT_SLIM: Layout = Object.freeze({ ...UPRIGHT, list: 280 })
 /// The shared table's layouts as the app has them. A list is as wide as an iPad's own; from 952 there is more to share.
-const COLUMNS: ReadonlyMap<Layout, { readonly tall: Layout; readonly short: Layout }> = new Map(STEPS.filter(([, { dock }]) => dock !== null).map(([, layout]) => {
+const COLUMNS: readonly { readonly of: Layout; readonly tall: Layout; readonly short: Layout }[] = Object.freeze(STEPS.filter(([, { dock }]) => dock !== null).map(([, layout]) => {
   const short = Object.freeze({ ...layout, dock: null, tight: false })
-  return [layout, { short, tall: Object.freeze({ ...short, list: layout.dock! < 360 ? 320 : layout.dock! < 400 ? 360 : 400 }) }]
+  return Object.freeze({ of: layout, short, tall: Object.freeze({ ...short, list: layout.dock! < 360 ? 320 : layout.dock! < 400 ? 360 : 400 }) })
 }))
 
 /// Whether the system keeps a column at one side: iPhone Duo's status bar and camera, folded either way, and open on its
@@ -86,7 +86,7 @@ export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 
   const room = width - Math.abs(insets.left - insets.right)
   if (width < UPRIGHT_DOCK.width || room < UPRIGHT_DOCK.room || room >= DOCK_MIN || height < UPRIGHT_DOCK.height) {
     const layout = layoutOf(room, height)
-    return COLUMNS.get(layout)?.[height > SHORT_MAX ? 'tall' : 'short'] ?? layout
+    return COLUMNS.find(({ of }) => of === layout)?.[height > SHORT_MAX ? 'tall' : 'short'] ?? layout
   }
   return room < UPRIGHT_DOCK.width ? UPRIGHT_SLIM : UPRIGHT
 }
