@@ -891,8 +891,6 @@ mod tests {
         assert!(out["changes"].get("seat").is_none(), "a running orchestrator fills the seat");
     }
 
-    /// ov-1896: agents that failed or exited are listed last, with their state and a Restart, and the seat says
-    /// why nothing runs in it.
     /// ov-2237: the runner's `plan.agents` as it answered on Dec 30, while Home said no agent was at work. Its engine
     /// steps are in no list of terminals. One is then paused as `engine_steering::paused` writes it, and one asks.
     #[test]
@@ -933,6 +931,8 @@ mod tests {
         assert_eq!(ticket["changes"]["agent"]["put"], json!([]));
     }
 
+    /// ov-1896: agents that failed or exited are listed last, with their state and a Restart, and the seat says
+    /// why nothing runs in it.
     #[test]
     fn lists_stopped_agents_and_an_empty_seat() {
         let terminals = vec![
