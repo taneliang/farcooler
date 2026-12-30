@@ -19,7 +19,7 @@ test('the devices in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME
   await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/devices/page.tsx', '--dev', 'false'], built, { share: true })
   const page = join(built, 'page.html')
   writeFileSync(page, '<!doctype html><style>body { margin: 0 }</style><body><script src="page.js"></script>')
-  const { said, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'walked' || type === 'failed'), seconds: 60 })
+  const { said, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'walked' || type === 'failed'), seconds: 120 })
   assert.equal(why, undefined)
   assert.ok(said)
 

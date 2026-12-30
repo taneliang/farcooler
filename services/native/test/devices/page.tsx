@@ -50,7 +50,7 @@ function Page(): ReactNode {
 
 const frame = (): Promise<unknown> => new Promise(done => requestAnimationFrame(done))
 async function until<T>(what: string, look: () => T | null | undefined | false): Promise<T> {
-  for (const end = performance.now() + 8000; performance.now() < end; await frame()) {
+  for (const end = performance.now() + 30_000; performance.now() < end; await frame()) {
     const at = look()
     if (at) return at
   }

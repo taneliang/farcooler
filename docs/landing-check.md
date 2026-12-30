@@ -47,13 +47,20 @@ them again.
 - **The base differs.** It compares with the commit the ticket started from, and the landing check with main as it is
   then. So a budget that only main's newer commits push over is still found at landing.
 
-## The app's tabs and lists (ov-2169)
+## The app's own tests (ov-2211)
 
-A change to the app's source (`services/native/src`, `services/glacier-core/src`) or to what these tests are made of
-runs `test/tab-frame.test.mjs` and `test/kept-list.test.mjs` in `services/native`. They switch the app's tabs in Chrome
-on iOS's and Android's rules, and check that every list comes back at its row. It takes about a minute and a half, with
-the install, so it runs beside the builds and not before a review. `NATIVE_TABS_READS` in `scripts/landing_policy.py` has the paths.
-The app's other tests still run only in Native, after landing.
+A change to the app (`services/native`, its Markdown aside), the shared core (`services/glacier-core`), the web client it
+imports (`services/web/src`) or a file its tests open, `native.yml` and `testflight.yml` among them, runs in
+`services/native`: `npm ci`, the type check, the token check, and every `test/*.test.mjs` but six. `NATIVE_TEST_READS` in
+`scripts/landing_policy.py` has the paths. It takes two to three minutes beside the builds, so it is not run before a
+review. These run only in Native, after landing (`NATIVE_ONLY_TESTS`):
+
+- `lock-walk`, `pane-walk`, `parts-walk`: walks on stand-in phones, 100 s to 300 s each.
+- `ios-frame`: the picture and frame jobs' stand-ins.
+- `sign`, `sign-proof`: the release sandbox, which the landing machine's `bwrap` may not make.
+
+A test that needs the core's wasm or a Swift compiler skips where there is none. Numbers, and which past red mains
+this would have stopped: reports/ov-2211/README.md.
 
 ## Web tests and the Apple check follow the change (ov-1862)
 

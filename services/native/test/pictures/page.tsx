@@ -42,7 +42,7 @@ const rows = Array.from({ length: COUNT }, (_, i) => {
 const frame = (): Promise<unknown> => new Promise(done => requestAnimationFrame(done))
 const wait = (ms: number): Promise<unknown> => new Promise(done => setTimeout(done, ms))
 async function until<T>(what: string, look: () => T | null | undefined | false): Promise<T> {
-  for (const end = performance.now() + 8000; performance.now() < end; await frame()) {
+  for (const end = performance.now() + 30_000; performance.now() < end; await frame()) {
     const found = look()
     if (found) return found
   }

@@ -208,7 +208,7 @@ class LandingTests(unittest.TestCase):
             self.assertTrue((ROOT / path).exists(), path)
             self.assertTrue(runs([path]), path)
 
-    def test_a_change_to_the_app_runs_the_test_of_its_tabs(self):
+    def test_a_change_to_the_app_runs_its_tests(self):
         """ov-2169: ov-2092's own files, landed as 4ffb7f5b2, turned main red on a test no landing check ran."""
         landed = ["reports/ov-2092/README.md", "services/glacier-core/src/select/layout.ts", "services/native/scripts/shell-shots.mjs",
                   "services/native/src/screens/board-kit.tsx", "services/native/src/screens/needs-kit.tsx", "services/native/src/screens/segments.ios.tsx",
@@ -218,23 +218,38 @@ class LandingTests(unittest.TestCase):
             plans = {"wire": []}
             policy.workflow_checks(plans, files, lane.Step, True)
             quick, later = policy.split_quick(plans, ["wire"], "HEAD", lane.Step, typeshare_ready=True, review=False)
-            self.assertEqual([s.run for s in quick["wire"]], [], "it bundles the app, so it is no quick check")
-            return later["wire"]
+            self.assertNotIn(policy.NATIVE_TEST, [s.run for s in quick["wire"]], "it bundles the app, so it is no quick check")
+            return [s for s in later["wire"] if s.run == policy.NATIVE_TEST]
         [step] = steps(landed)
-        self.assertEqual((step.run, step.cwd, step.skip), (policy.NATIVE_TABS_TEST, "services/native", None))
-        self.assertIn("test/tab-frame.test.mjs", step.run)
+        self.assertEqual((step.run, step.cwd, step.skip), (policy.NATIVE_TEST, "services/native", None))
         self.assertIn("wire", self.script_reach(landed))
-        # The least a new list, screen or tab could touch, one at a time.
-        for path in ("services/native/src/screens/new-kit.tsx", "services/native/src/shared/New.tsx", "services/native/src/wiring/tabs.tsx",
-                     "services/glacier-core/src/select/board.ts", *policy.NATIVE_TABS_READS):
+        # The least a new list, screen or tab could touch, one at a time, and what else the tests read.
+        for path in ("services/native/src/screens/new-kit.tsx", "services/native/src/shared/New.tsx", "services/native/test/new.test.mjs",
+                     "services/glacier-core/src/select/board.ts", "services/web/src/client/pins.ts", *policy.NATIVE_TEST_READS):
             self.assertEqual(len(steps([path])), 1, path)
-        for path in policy.NATIVE_TABS_READS:
+        for path in policy.NATIVE_TEST_READS:
             self.assertTrue((ROOT / path).exists(), path)
-        for path in ("services/native/README.md", "services/web/src/client/app.css", "crates/daemon/src/git.rs", "reports/ov-2092/README.md"):
+        for path in ("services/native/README.md", "services/web/package.json", "crates/daemon/src/git.rs",
+                     "test/fixtures/passkey-proof.json", "reports/ov-2092/README.md"):
             self.assertEqual(steps([path]), [], path)
-        # It is the command the tests run by everywhere else, on files that are there.
-        native = json.loads((ROOT / "services/native/package.json").read_text())["scripts"]["test"]
-        self.assertIn(native.removesuffix("test/*.test.mjs"), step.run)
+
+    def test_the_app_step_runs_every_test_but_the_named_ones(self):
+        """ov-2211: the shell loop in NATIVE_TEST, run for real, with `node` and npm's tools only saying their words."""
+        for name in policy.NATIVE_ONLY_TESTS:
+            self.assertTrue((ROOT / f"services/native/test/{name}.test.mjs").exists(), name)
+        here = ROOT / "services/native"
+        stubs = "".join(f'{tool}() {{ echo {tool} "$@"; }}\n' for tool in ("npm", "npx", "node"))
+        said = subprocess.run(["bash", "-euo", "pipefail", "-c", stubs + policy.NATIVE_TEST], cwd=here,
+                              capture_output=True, text=True, check=True).stdout.splitlines()
+        self.assertEqual(said[:3], ["npm ci --no-audit --no-fund", "npx tsc --noEmit -p .",
+                                    "node ../web/scripts/native-theme.mjs --check"])
+        ran = {word for word in said[3].split() if word.endswith(".test.mjs")}
+        every = {f"test/{path.name}" for path in (here / "test").glob("*.test.mjs")}
+        self.assertEqual(every - ran, {f"test/{name}.test.mjs" for name in policy.NATIVE_ONLY_TESTS})
+        self.assertIn("test/tab-frame.test.mjs", ran)
+        # It is the command the tests run by everywhere else.
+        native = json.loads((here / "package.json").read_text())["scripts"]["test"]
+        self.assertIn(native.removesuffix(" test/*.test.mjs").removeprefix("node "), said[3])
 
     def test_quick_checks_precede_fixture_compilation(self):
         workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}

@@ -20,7 +20,7 @@ test('a conversation\'s pictures in Chrome', { skip: !chrome && !process.env.CI 
   await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/pictures/page.tsx', '--dev', 'false'], built, { share: true })
   const page = join(built, 'page.html')
   writeFileSync(page, '<!doctype html><style>body { margin: 0 }</style><body><script src="page.js"></script>')
-  const { said, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'walked' || type === 'failed'), seconds: 60 })
+  const { said, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'walked' || type === 'failed'), seconds: 120 })
   assert.ok(said, why)
   t.diagnostic(JSON.stringify(said))
 

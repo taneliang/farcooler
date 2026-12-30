@@ -832,18 +832,37 @@ WORKFLOW_TEST_READS = (
 )
 
 
-# The app's lists, tabs and screens, switched between and turned in Chrome. native.yml ran them only after landing, so
-# ov-2092's new lists met ov-2168's test on main, and turned it red (ov-2169). They need the app's packages and a bundle.
-NATIVE_TABS_TEST = ("npm ci --no-audit --no-fund\n"
-                    # CI=1: with no Chrome they fail, where a person's own run leaves them out.
-                    "CI=1 node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types"
-                    " --test test/kept-list.test.mjs test/tab-frame.test.mjs\n")
-# All of the app's source and the model under it, not the files that draw a list today: a new one is what broke it.
-NATIVE_TABS_READS = (
-    "services/native/src/", "services/glacier-core/src/", "services/native/test/tab-frame/", "services/native/test/tab-frame.test.mjs",
-    "services/native/test/kept-list.test.mjs", "services/native/test/chrome-page.mjs", "services/native/test/ts-resolve.mjs",
-    "services/native/scripts/one-export.mjs", "services/native/metro.config.js", "services/native/package.json", "services/native/package-lock.json",
+# The app's own type check, token check and Node tests (ov-2211). native.yml ran them only after landing, so main
+# went red on what one of them would have stopped (ov-2166, ov-2169). The step needs the app's packages and Chrome, and
+# bundles the app, so it runs beside the builds and not before a review.
+# Every test/*.test.mjs runs, a new one too, but these, which only Native runs (reports/ov-2211/README.md):
+NATIVE_ONLY_TESTS = (
+    "lock-walk", "pane-walk", "parts-walk",  # walks on stand-in phones: 100 s to 300 s each
+    "ios-frame",  # the picture and frame jobs' stand-ins: 160 s, and run alone once it did not end in 300 s
+    "sign", "sign-proof",  # the release sandbox, which this machine's bwrap may not make
 )
+NATIVE_TEST = ("npm ci --no-audit --no-fund\n"
+               "npx tsc --noEmit -p .\n"
+               "node ../web/scripts/native-theme.mjs --check\n"
+               "tests=()\n"
+               "for file in test/*.test.mjs; do\n"
+               "  case $(basename $file .test.mjs) in " + "|".join(NATIVE_ONLY_TESTS) + ") ;; *) tests+=($file) ;; esac\n"
+               "done\n"
+               # CI=1: with no Chrome they fail, where a person's own run leaves them out.
+               "CI=1 node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types --test \"${tests[@]}\"\n")
+# What the type check and those tests read: the app, the shared core, the web client the app imports, and the files
+# the tests open by path. All of each source folder, not the files read today: a new one is what breaks it.
+NATIVE_TEST_READS = (
+    "services/native/", "services/glacier-core/", "services/web/src/", "services/web/scripts/native-theme.mjs",
+    "services/common/", "crates/client/src/testdata/recovery-view.json", "crates/daemon/src/attest.rs",
+    "proto/android-apps.json", "test/fixtures/crash-report/", "test/fixtures/notice-seal.json",
+    "test/fixtures/removal-statement.json", ".github/workflows/native.yml", ".github/workflows/testflight.yml",
+    ".nvmrc",
+)
+
+
+def native_tests_read(path):
+    return _listed(path, NATIVE_TEST_READS) and not path.endswith(".md")
 
 
 def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=None):
@@ -854,8 +873,8 @@ def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=N
         plans["wire"].append(step_type("wire", "Workflow lint", "./scripts/actionlint.sh\n"))
     if any(path in WORKFLOW_TEST_READS for path in files):
         plans["wire"].append(step_type("wire", "The app's update and TestFlight workflows", WORKFLOW_TEST + "\n"))
-    if any(_listed(path, NATIVE_TABS_READS) for path in files):
-        plans["wire"].append(step_type("wire", "The app's lists keep their place across its tabs", NATIVE_TABS_TEST, "services/native"))
+    if any(native_tests_read(path) for path in files):
+        plans["wire"].append(step_type("wire", "The app's type check and tests", NATIVE_TEST, "services/native"))
     return said
 
 
@@ -869,7 +888,7 @@ DEFERRED_WIRE = {
     "python3 scripts/lane-gate-lifetime-test.py",
     "python3 scripts/gate-evidence-test.py",
     "./scripts/actionlint.sh",
-    "npm ci --no-audit --no-fund",  # NATIVE_TABS_TEST: about a minute, with Chrome (ov-2169).
+    "npm ci --no-audit --no-fund",  # NATIVE_TEST: two to three minutes, with Chrome (ov-2211).
 }
 QUICK_COMMANDS = {
     "rust": {"./scripts/tmux-leak-check.py --self-test",

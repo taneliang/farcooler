@@ -132,7 +132,7 @@ const frame = { x: 0, y: 0, width: 390, height: 844 }
 const insets = { top: 0, right: 0, bottom: 0, left: 0 }
 const pause = (ms: number): Promise<void> => new Promise(done => setTimeout(done, ms))
 async function until(what: string, holds: () => unknown): Promise<void> {
-  for (const end = Date.now() + 8_000; Date.now() < end; await pause(20)) if (holds()) return
+  for (const end = Date.now() + 30_000; Date.now() < end; await pause(20)) if (holds()) return
   throw new Error(`never: ${what}; the page ${died ? `died of ${died}` : `says ${document.body.innerText}`}`)
 }
 
