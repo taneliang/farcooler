@@ -204,6 +204,20 @@ row('Fold', columns => {
   // Nobody opened the first question, so the list is what they were on. It is the same one when the display opens.
   shows(fold(toWork(opens(columns))), 'needs fc')
   shows(unfold(fold(toWork(opens(columns)))), 'needs fc | ticket t5 ask n1')
+  // Workspaces, opened: the chat beside it is what they are on once they use it, and not before. No column moves as they do,
+  // even where full screen was chosen.
+  for (const full of [false, true]) {
+    const chat = full ? fold(fullScreen(opens(2))) : opens(1), both = unfold(back(chat))
+    shows(both, 'workspaces | chat fc')
+    shows(fold(both), 'workspaces')
+    shows(fold(scrolled(both, 'workspaces', { line: 'idea', into: 0 })), 'workspaces')
+    for (const used of [scrolled(both, 'chat', { line: 'm1', into: 2 }), type(both, 'chat', 'a')]) {
+      shows(used, 'workspaces | chat fc')
+      shows(fold(used), 'chat fc')
+      shows(unfold(fold(used)), 'workspaces | chat fc')
+    }
+    shows(tapWorkspace(both, 'idea'), full ? 'chat idea' : 'workspaces | chat idea')
+  }
   // Once they typed in it, they have.
   if (columns === 2) shows(fold(type(toWork(opens(2)), 'ticket:t5', 'a')), 'ticket t5 ask n1')
 })
@@ -236,6 +250,15 @@ row('A thing that is gone', columns => {
   const moved = gone(tapRow(board(columns), ticket('t5')), 'fc', ticket('t5'))
   shows(moved, either(columns, 'ticket t5 gone', 'board fc | ticket t5 gone'))
   shows(tapTab(tapTab(moved, 'home'), 'board'), either(columns, 'board fc', 'board fc | nothing'))
+  // An agent that ended, or a landing withdrawn, leaves the ticket it opened: that one is still there.
+  for (const [place, item, page] of [['home', { kind: 'agent', id: 'a1', ticket: 't5' }, 'ticket t5'], ['landings', { kind: 'landing', id: 'l1', ticket: 't5' }, 'ticket t5 landing']]) {
+    const s = gone(tapRow(tapTab(board(columns), place), item), 'fc', item)
+    shows(s, either(columns, page, `${place} fc | ${page}`))
+    shows(tapTab(tapTab(s, 'board'), place), either(columns, `${place} fc`, `${place} fc | nothing`))
+  }
+  // A landing with a page of its own has nothing else to show.
+  const landing = { kind: 'landing', id: 'l2', ticket: null }
+  shows(gone(tapRow(tapTab(board(columns), 'landings'), landing), 'fc', landing), either(columns, 'landing l2 gone', 'landings fc | landing l2 gone'))
   // Behind another list it is only closed.
   const behind = gone(tapTab(tapRow(board(columns), ticket('t5')), 'home'), 'fc', ticket('t5'))
   shows(tapTab(behind, 'board'), either(columns, 'board fc', 'board fc | nothing'))
@@ -256,6 +279,30 @@ row('Sign out', columns => {
 after(() => {
   const page = readFileSync(new URL('../../../docs/app-navigation.md', import.meta.url), 'utf8')
   assert.deepEqual([...page.matchAll(/^\| \*\*(.+?)\*\*/gm)].map(([, name]) => name), rows, 'the table and these tests have the same rows, in one order')
+})
+
+test("the orchestrator's question, once known for one, moves nobody who has left it", () => {
+  for (const columns of [1, 2]) {
+    const cold = follow(launch({ workspaces: ['fc', 'verdela'], last: null, columns }), { workspace: 'fc', thing: need(plan) })
+    const read = s => needsNow(s, 'fc', [photo, plan])
+    // Still on it, with the strip's menu open: the chat, and no menu.
+    const chat = read(holdStrip(cold))
+    shows(chat, either(columns, 'chat fc', 'workspaces | chat fc'))
+    assert.equal(chat.menu, false)
+    // Typing in a ticket of the Board.
+    const typing = type(tapRow(tapTab(cold, 'board'), ticket('t1')), 'ticket:t1', 'half')
+    shows(read(typing), say(typing))
+    assert.equal(read(typing).spaces.fc.typed['ticket:t1'], 'half')
+    shows(tapTab(read(typing), 'needs'), either(columns, 'needs fc', 'needs fc | ticket t5 ask n1'))
+    // In the chat over the work: it stays over it, and the work is there under it.
+    shows(read(tapStrip(cold)), either(columns, 'needs fc | over: chat fc', 'needs fc | ticket t5 ask n1 | over: chat fc'))
+    // In another workspace, from the question or from the Board: this one's work is kept.
+    for (const s of [cold, typing]) {
+      const away = swipeStrip(s, 1), after = read(away)
+      shows(after, say(away))
+      assert.deepEqual([after.spaces.fc.level, after.spaces.fc.place], ['work', s.spaces.fc.place])
+    }
+  }
 })
 
 test('each workspace keeps its place, item, scroll and typed words', () => {
@@ -339,6 +386,11 @@ function holds(s) {
   } else {
     assert.ok(!kinds.includes('list') && !kinds.includes('page') && over === null && tab === null && !now.menu)
   }
+  // Using the chat that shows moves no column, and a fold then keeps it.
+  if (kinds.includes('chat')) for (const used of [type(s, 'chat', 'y'), scrolled(s, 'chat', { line: 'y', into: 2 })]) {
+    assert.deepEqual(shown(used).columns, columns)
+    assert.equal(levelOf(fold(used)), 'chat')
+  }
   // Back is there when it goes somewhere, somewhere else shows after it, and it ends.
   const path = []
   for (let at = s, next; (next = back(at)); at = next) {
@@ -366,6 +418,11 @@ test('no sequence of actions breaks a rule', () => {
       const next = all[name](s)
       done.push(name)
       try { holds(next) } catch (e) { e.message = `seed ${seed}, after ${done.slice(-12).join(', ')}: ${e.message}`; throw e }
+      // What the runner says moves nobody, but from the orchestrator's own question to its chat.
+      if (name === 'needsNow' || name === 'gone') for (const id of s.order) {
+        const asked = id === s.at && shown(s).columns.some(c => c.kind === 'page' && c.item.id === `${id}-n3`)
+        if (!asked) assert.deepEqual([next.spaces[id].level, next.spaces[id].place], [s.spaces[id].level, s.spaces[id].place], `seed ${seed}: ${name} moved ${id}`)
+      }
       if (next !== s) seen.add(name)
       s = next
     }

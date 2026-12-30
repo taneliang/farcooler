@@ -49,11 +49,11 @@ ticket opens that ticket's page.
 | **Swipe down, or Work** (in the chat over the work) | The work, exactly as it was | The same |
 | **Back** | A menu or the chat over the work closes. Else item, list, chat, Workspaces. There, no button | The same, but a list and its item are one step, and there is no button once Workspaces is beside the chat |
 | **An answer** | The next question's page. After the last, the list. On a ticket opened from elsewhere, nothing moves | The next beside the list. After the last, "Nothing opened". The same elsewhere |
-| **Fold** | Already folded | What you were on: the item if you opened it, else the list; the chat, not Workspaces beside it |
-| **Open** | The other column joins what shows | Already open |
+| **Fold** | Already folded | What you were on: the item if you opened it, else the list; the chat, not Workspaces beside it, unless you opened the display on Workspaces and haven't used the chat since |
+| **Open** | The other column joins what shows. On Workspaces that is the chat you came from, even with full screen on | Already open |
 | **Turn** | As Open, if there is now room | As Fold, if there is no longer room |
 | **A workspace that is gone** | Workspaces, if it was on show or a link names it | The same, with "Nothing opened" beside it |
-| **A thing that is gone** | Its page stays and says so, until you leave it. Behind another list, it closes | The same |
+| **A thing that is gone** | Its page stays and says so, until you leave it. A ticket's page opened from an agent, landing or question that is gone just stays. Behind another list, it closes | The same |
 | **Sign out** | Workspaces, empty, offering to sign in. Nothing of the account is kept | The same, with "Nothing opened" beside it |
 
 ## Names
@@ -74,13 +74,20 @@ Where the model left a case open, the simplest rule was taken.
   every workspace at its chat, with its work kept behind it.
 - **The first question, shown unasked, isn't opened by you.** Folded, you see the
   list. It counts as opened once you tap it or type in it.
+- **Using the chat beside Workspaces** (typing, scrolling) makes it what you are on, so a
+  fold keeps it. If you had come back to Workspaces from a full screen, opened the
+  display, and use the chat there, full screen is off until you choose it again.
 - **The orchestrator's own question** counts in Workspaces and is no row of Needs you.
+  A notification may open it before the app knows whose it is. Once known, the chat
+  shows instead, but only if you are still on it.
 - **A question of the runner's,** such as a sign-in, is in Needs you of each of its
   workspaces. One answer clears them all.
 - **A question answered on another device** doesn't bring up the next, which would
   come under your finger.
 - **A notification about several workspaces** opens Workspaces, since no list has them all.
 - **The runner, the account and this device** are the same pages in every Home.
+- **With no workspaces there is no Home,** so a notification about the account or the
+  runner leaves you on Workspaces.
 - **Only the chat has a full screen.** A ticket's changes and terminal have their column.
 
 ## The web
