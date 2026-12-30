@@ -207,7 +207,7 @@ impl Watcher {
         }
         match draft::claude(&screen, columns) {
             Draft::Empty => Ok(None),
-            Draft::Unrecognized if farcooler_core::composer::claude_is_scrolled(&screen) => Err(conflict("too_tall")),
+            Draft::Unrecognized if farcooler_core::composer::claude_scrolled(&screen) => Err(conflict("too_tall")),
             Draft::Unrecognized => Err(conflict("unfamiliar")),
             Draft::Holds(held) => Ok(Some(held)),
         }

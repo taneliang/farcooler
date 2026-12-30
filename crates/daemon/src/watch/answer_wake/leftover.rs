@@ -243,7 +243,7 @@ impl Watcher {
             let paste = kept.paste();
             let whole = paste.texts.iter().fold((0..paste.images).fold(composer::drawn::Expected::default(), |e, _| e.then_image()), |e, text| e.then_paste(text));
             // A tall box shows only its end (`Expected::shown_on`).
-            let scrolled = composer::claude_is_scrolled(&screen) && paste.drawn.is_empty() && whole.shown_on(preset, &screen);
+            let scrolled = composer::claude_scrolled(&screen) && paste.drawn.is_empty() && whole.shown_on(preset, &screen);
             let found = if scrolled { Found::Only } else { paste.found_in(&text, !touched) };
             match found {
                 Found::Nothing => {}
