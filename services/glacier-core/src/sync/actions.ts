@@ -28,11 +28,13 @@ const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !wha
 /// The most times one message is asked of a connection that is up and answers none of them.
 const TRIES = 5
 
-let keys = 0
-/// A name for one message, which this device's runner types once (ov-2239).
-const newKey = (): string => `${Date.now().toString(36)}-${(++keys).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+/// A name for one message, which this device's runner types once (ov-2239). `nth` keeps two of the same moment apart.
+const newKey = (nth: number): string => `${Date.now().toString(36)}-${nth.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 export class Actions {
+  /// The messages keyed so far.
+  private keys = 0
+
   constructor(private readonly store: Store, private readonly transport: Transport) {}
 
   /// Answer a Needs you item: `press` is one of its answers' (an Approve on
@@ -78,7 +80,7 @@ export class Actions {
   /// A message sent while the connection is down waits for it, and one whose answer the connection took with it is
   /// sent again under the same key, to a runner that types a key once (ov-2239). `waiting` is told while it waits.
   async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = [], unheard?: () => void, waiting?: (on: boolean) => void): Promise<string | null> {
-    const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}), key: newKey() }
+    const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}), key: newKey(++this.keys) }
     const refused = await this.deliver(write, unheard, waiting)
     if (refused !== 'writer_busy' && refused !== 'writer_taken_over') return refused
     if (!(await this.transport.takeOver?.(terminal).catch(() => false))) return refused
