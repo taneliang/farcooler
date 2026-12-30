@@ -1,3 +1,8 @@
 /* The app's terminal keeps the page's margin (ov-2224): the web's own box is 8 px from the sides, and the tabs over it here
-   start at the page's edge. Its padding is narrower, so it has as many columns as before, or one fewer. */
-.g-ticket-page .g-term-host { margin-inline: var(--page-pad); padding-inline: var(--sp-3); }
+   start at the page's edge. Its padding gives back what the margin takes. At 16 px it is 8 px a side, which is as many
+   columns as the web's box has. A margin of 24 takes all the room there was, so its padding is 6 px in all: less than a
+   character, for one column fewer at most. The end's is the narrower, as a line's leftover is there too. */
+.g-ticket-page .g-term-host {
+  margin-inline: var(--page-pad);
+  padding-inline: max(var(--sp-1), calc(var(--sp-6) - var(--page-pad))) max(var(--sp-0), calc(var(--sp-6) - var(--page-pad)));
+}

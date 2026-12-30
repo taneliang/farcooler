@@ -70,7 +70,7 @@ export function Row({ id, title, sub, warns, glyph, icon, end, value, since, ope
   const most = large || whole ? undefined : 2
   const { fontScale } = useWindowDimensions()
   const said = value ?? end
-  const ends = said !== undefined ? <Text style={[value === undefined ? t.type.meta : t.type.body, styles.end, !large && styles.beside, { color: t.textMuted }]}>{said}</Text> : !!since && <Since at={since} />
+  const ends = said !== undefined ? <Text style={[value === undefined ? t.type.meta : t.type.body, styles.end, !large && (value === undefined ? styles.beside : styles.set), { color: t.textMuted }]}>{said}</Text> : !!since && <Since at={since} />
   const parts = (
     <>
       <View style={styles.parts}>
@@ -161,6 +161,8 @@ const styles = StyleSheet.create({
   chevron: { alignSelf: 'center' },
   end: { fontVariant: ['tabular-nums'] },
   beside: { maxWidth: '40%' },
+  // A value has the room its title leaves, so an address stays on one line; its titles are a word or a name.
+  set: { flexShrink: 0, maxWidth: '70%', textAlign: 'right' },
   shrinks: { flexShrink: 1 },
   foot: { paddingHorizontal: space['4'], paddingTop: space['2'] },
   apart: { height: space['5'] },

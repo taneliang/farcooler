@@ -410,6 +410,17 @@ const ticketPages = async colorScheme => {
       const screen = await boxOf(page.locator('.g-term-host'))
       await edges(page.locator('.g-term-host'), page.locator('.g-term-host'), "the terminal's box")
       assert.ok(screen.height > 200 && screen.y + screen.height <= y + tall, `the terminal: ${JSON.stringify(screen)}`)
+      // And it has the columns of the web's own box, 8 px from the sides with 16 of padding, or one fewer.
+      const columns = async () => {
+        await page.waitForTimeout(400)
+        return Number(/(\d+) ×/.exec(await page.locator('.g-term-bar').textContent())[1])
+      }
+      const has = await columns()
+      const web = await page.addStyleTag({ content: '.g-ticket-page .g-term-host.g-term-host { margin-inline: var(--sp-2); padding-inline: var(--sp-4) }' })
+      const webs = await columns()
+      await web.evaluate(style => style.remove())
+      assert.ok(has === webs || has === webs - 1, `the terminal has ${has} columns, the web's own box ${webs}`)
+      assert.equal(await columns(), has)
       await whole()
       await shot('terminal')
       await tab('changes')
