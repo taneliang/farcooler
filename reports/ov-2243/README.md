@@ -16,7 +16,7 @@ The model is [docs/app-navigation.md](../../docs/app-navigation.md) (ov-2242). T
 
 ## Before and after
 
-Each picture has before at the left and after at the right. The chat's has a third: over the work, from the strip.
+Before is main with ov-2236's message box. Each picture has before at the left and after at the right. The chat's has a third: over the work, from the strip.
 
 Open, on its side (951 × 669):
 
@@ -89,8 +89,9 @@ are a little smaller than before. `scripts/pane-shots.mjs` (225), which only dre
 
 - The first build of the chat put its message box under an iPhone's keyboard by the height of the
   chat's head. `duo-shots.mjs` now holds the chat to the window's top, where a keyboard is measured from.
-- `scripts/landing-policy-test.py` fails on this branch's base too: `docs/app-navigation.md` is read by
-  `navigation.test.mjs` (ov-2242) and isn't in the policy's list. It is left for its own change.
+- With ov-2236's message box under it, three things needed fitting: a reply at a ticket's top is scrolled clear of the tabs
+  and the keyboard, and grows to half of what is there; the chat's fades keep their height while it is out of sight, or the
+  line being read moved; and a question in the chat stays a line, where ov-2236 had its card.
 
 ## Still to come
 
