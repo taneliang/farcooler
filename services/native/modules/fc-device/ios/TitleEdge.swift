@@ -39,17 +39,12 @@ public class TitleEdge: ExpoView {
     bar.layoutMargins = UIEdgeInsets(top: now.top - added.top, left: left - added.left, bottom: now.bottom - added.bottom, right: right - added.right)
   }
 
-  /// iOS gives a column the whole window's edges, so the list's bar kept clear of the system's column across the display,
-  /// and its search field stopped that far short of the column (ov-2234). A column keeps clear only of a side it reaches.
+  /// The list's bar, its search field (ov-2234) and every scrolling part's bar (ov-2240) keep to the column (ColumnInsets.swift).
   private func keepToColumn(_ stack: UINavigationController, in window: UIWindow) {
     let at = stack.view.convert(stack.view.bounds, to: window)
-    let safe = stack.view.safeAreaInsets
-    var own = stack.additionalSafeAreaInsets
-    // What the system gave, without what was taken off it before.
-    own.left = at.minX > 1 ? own.left - safe.left : 0
-    own.right = at.maxX < window.bounds.width - 1 ? own.right - safe.right : 0
-    let now = stack.additionalSafeAreaInsets
-    if abs(own.left - now.left) > 0.5 || abs(own.right - now.right) > 0.5 { stack.additionalSafeAreaInsets = own }
+    let safe = stack.view.safeAreaInsets, now = stack.additionalSafeAreaInsets
+    let (left, right) = columnInsets(minX: at.minX, maxX: at.maxX, width: window.bounds.width, safe: (safe.left, safe.right), own: (now.left, now.right))
+    if abs(left - now.left) > 0.5 || abs(right - now.right) > 0.5 { stack.additionalSafeAreaInsets = UIEdgeInsets(top: now.top, left: left, bottom: now.bottom, right: right) }
   }
 
   /// Both columns' titles start at the leading edge, where iOS puts the second's on an iPhone Duo's open display, rather
