@@ -8,5 +8,8 @@
   "devDependencies": {
     "miniflare": "5.20261216.0",
     "wrangler": "4.176.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
   }
 }

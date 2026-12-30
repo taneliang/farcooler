@@ -4,5 +4,8 @@
   "description": "The one wrangler that CI jobs holding Cloudflare credentials run (ov-1949). Locked, installed without scripts in a job with no secrets, handed over as an artifact.",
   "devDependencies": {
     "wrangler": "4.176.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
   }
 }
