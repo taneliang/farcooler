@@ -59,6 +59,8 @@ export interface Posting<Box> extends Compose<Box> {
   again: ((id: string) => void) | null
   /// Take one that failed back into the box.
   takeBack(id: string): void
+  /// Let go of one that may have arrived.
+  remove(id: string): void
 }
 
 const EMPTY: Partial<Draft> = Object.freeze({ text: '', pasted: [], files: [], dropped: undefined, unsure: false, notAttached: null, notSent: false })
@@ -82,5 +84,6 @@ export function usePosting<Box>(draftKey: string, to: string, deliver: ((text: s
     },
     again: go && (id => actions.postAgain(draftKey, id, to, go)),
     takeBack: id => actions.takeBack(draftKey, id),
+    remove: id => actions.remove(draftKey, id),
   }
 }

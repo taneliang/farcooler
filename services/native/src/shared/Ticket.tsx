@@ -128,7 +128,7 @@ export interface TicketKit {
   /// `files`, the pane's words, draws the files waiting beside the message (ov-2112), and `attach` lets more be added.
   Composer: ComponentType<{ compose: Compose<any>; label: string; sendLabel: string; files?: ThreadWords; attach?: boolean }>
   /// The app's (ov-2236): a message sent from the box that the thread has no row of yet, and what became of one that arrived.
-  Outgoing?: ComponentType<{ id: string; posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack'>; refused?: Readonly<Record<string, string>> }>
+  Outgoing?: ComponentType<{ id: string; posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove'>; refused?: Readonly<Record<string, string>> }>
   Delivered?: ComponentType
   /// The app's: what the Activity and the box are in, which goes with a keyboard that is swiped away.
   Follows?: ComponentType<{ children: ReactNode }>
@@ -518,7 +518,7 @@ const ActivityBox = ({ children }: { children: ReactNode }): ReactNode => <View 
 
 /// The ticket's message box, to its agent at `to`, or a note on the ticket with none. A message sent from the app's leaves the
 /// box for the Activity at once (ov-2236); the web's stays in it until it went.
-const useMessages = (ticket: string, runner: string, to: string | undefined): Compose<unknown> & Partial<Pick<Posting<unknown>, 'again' | 'takeBack'>> => {
+const useMessages = (ticket: string, runner: string, to: string | undefined): Compose<unknown> & Partial<Pick<Posting<unknown>, 'again' | 'takeBack' | 'remove'>> => {
   const { actions } = useGlacier()
   const send = useCallback(async (text: string, pasted: readonly string[], files: readonly Attachment[], unheard: () => void) =>
     to ? actions.say(to, text, pasted, files, unheard) : files.length ? 'no_agent' : actions.note(ticket, runner, text, unheard),
@@ -532,8 +532,8 @@ const useBox: (key: string, to: string, send: Send) => Compose<unknown> & Partia
 
 /// A message of the app's between the box and its row.
 function Sent({ id, ticket, runner, to, control, refused, kit }: { id: string; ticket: string; runner: string; to?: string; control: boolean; refused?: ThreadWords['refused']; kit: TicketKit }): ReactNode {
-  const { draftKey, again = null, takeBack = none } = useMessages(ticket, runner, to)
-  return kit.Outgoing && <kit.Outgoing id={id} posting={{ draftKey, again: control ? again : null, takeBack }} refused={refused} />
+  const { draftKey, again = null, takeBack = none, remove = none } = useMessages(ticket, runner, to)
+  return kit.Outgoing && <kit.Outgoing id={id} posting={{ draftKey, again: control ? again : null, takeBack, remove }} refused={refused} />
 }
 
 /// One line: a message to the agent, or a note on the ticket when none runs.

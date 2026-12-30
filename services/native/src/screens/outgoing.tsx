@@ -1,7 +1,8 @@
 /// A message of the person's that the thread has no row of yet (ov-2236): a bubble from the moment it leaves the box, with
 /// what became of it under it, as Messages and Google Messages have it. Sending, then Delivered once the runner has it, and
 /// the thread's own row takes its place. One that failed stays, and a tap sends it again; one that may have arrived asks
-/// first, so nothing is sent twice unasked. Edit takes a failed one back into the box, which is also how it is let go.
+/// first, so nothing is sent twice unasked. Edit takes a failed one back into the box, and one that may have arrived has
+/// Remove too, as nothing but the person can tell that it did (glacier-core's sync/arrivals.ts).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
@@ -9,7 +10,7 @@ import { Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewS
 import type { Posting } from '@farcooler/glacier-core/select/compose'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { failedAmong, outgoingOf } from '@farcooler/glacier-core/select/outgoing'
-import { ASK_AGAIN, DELIVERED, EDIT, saysOutgoing, SENDING } from '../drafts/words'
+import { ASK_AGAIN, ASK_REMOVE, DELIVERED, EDIT, REMOVE, saysOutgoing, SENDING } from '../drafts/words'
 import { Icon } from '../icons/Icon'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
@@ -17,7 +18,7 @@ import { MAYBE_SENT } from '../shared/words'
 import { Ask } from './ask'
 import type { KeptListHandle } from './kept-list'
 
-type Again = Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack'>
+type Again = Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove'>
 
 export function OutgoingBubble({ id, posting, refused, bubble, said }: {
   id: string; posting: Again
@@ -27,8 +28,8 @@ export function OutgoingBubble({ id, posting, refused, bubble, said }: {
   bubble: StyleProp<ViewStyle>; said: StyleProp<TextStyle>
 }): ReactNode {
   const s = stylesFor(useTheme())
-  const { draftKey, again, takeBack } = posting
-  const [asks, setAsks] = useState(false)
+  const { draftKey, again, takeBack, remove } = posting
+  const [asks, setAsks] = useState<'again' | 'remove' | null>(null)
   const message = useSelector(useMemo(() => outgoingOf(draftKey, id), [draftKey, id]))
   if (!message) return null
   const { text, files = [], dropped = [], state } = message
@@ -43,7 +44,7 @@ export function OutgoingBubble({ id, posting, refused, bubble, said }: {
   const says = saysOutgoing(message, refused)
   // Its files went with the app, so it goes back to the box, which says which to attach again.
   // What became of it is its last line, with Edit: over a keyboard a conversation can be two lines tall, and rests at its foot.
-  const retry = dropped.length ? () => takeBack(id) : again && (() => { if (message.unsure) setAsks(true); else again(id) })
+  const retry = dropped.length ? () => takeBack(id) : again && (() => { if (message.unsure) setAsks('again'); else again(id) })
   return (
     <View style={s.row} testID="outgoing">
       <Pressable onPress={retry ?? undefined} disabled={!retry} accessibilityRole="button" accessibilityLabel={[text, ...names, says.state, says.why].filter(Boolean).join('. ')} accessibilityHint={says.hint}
@@ -56,9 +57,11 @@ export function OutgoingBubble({ id, posting, refused, bubble, said }: {
       </Pressable>
       <View style={s.foot}>
         {!dropped.length && <Pressable onPress={() => takeBack(id)} accessibilityRole="button" hitSlop={8} style={({ pressed }) => [s.edit, pressed && s.pressed]}><Text style={s.editText}>{EDIT}</Text></Pressable>}
+        {message.unsure && <Pressable onPress={() => setAsks('remove')} accessibilityRole="button" hitSlop={8} style={({ pressed }) => [s.edit, pressed && s.pressed]}><Text style={s.editText}>{REMOVE}</Text></Pressable>}
         <Text style={s.failedText} accessibilityRole="alert" onPress={retry ?? undefined}>{says.state}. <Text style={s.hint}>{says.hint}</Text></Text>
       </View>
-      {asks && <Ask id="outgoing-ask" title={ASK_AGAIN.title} text={MAYBE_SENT} primary={ASK_AGAIN.yes} dismiss={ASK_AGAIN.no} onClose={() => setAsks(false)} onSubmit={() => { setAsks(false); again?.(id) }} />}
+      {asks === 'again' && <Ask id="outgoing-ask" title={ASK_AGAIN.title} text={MAYBE_SENT} primary={ASK_AGAIN.yes} dismiss={ASK_AGAIN.no} onClose={() => setAsks(null)} onSubmit={() => { setAsks(null); again?.(id) }} />}
+      {asks === 'remove' && <Ask id="outgoing-remove" title={ASK_REMOVE.title} text={ASK_REMOVE.text} primary={ASK_REMOVE.yes} dismiss={ASK_REMOVE.no} destructive onClose={() => setAsks(null)} onSubmit={() => { setAsks(null); remove(id) }} />}
     </View>
   )
 }

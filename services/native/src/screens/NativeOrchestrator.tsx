@@ -128,7 +128,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const latest = useRef(compose)
   latest.current = compose
   const sends = !!compose.again && !held
-  const posting = useMemo((): Shared['posting'] => ({ draftKey: workspace, again: sends ? id => latest.current.again?.(id) : null, takeBack: id => latest.current.takeBack(id) }), [workspace, sends])
+  const posting = useMemo((): Shared['posting'] => ({ draftKey: workspace, again: sends ? id => latest.current.again?.(id) : null, takeBack: id => latest.current.takeBack(id), remove: id => latest.current.remove(id) }), [workspace, sends])
 
   // Until the runner has it: the button says so, and takes no second press.
   const [halting, setHalting] = useState(false)
@@ -236,7 +236,7 @@ interface Shared extends Asking {
   workspace: string
   /// Whose rows these are.
   terminal: string | null
-  posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack'>
+  posting: Pick<Posting<unknown>, 'draftKey' | 'again' | 'takeBack' | 'remove'>
   onToggle(row: string): void
   onOpenTicket(id: string): void
   onOpenLanding(id: string): void

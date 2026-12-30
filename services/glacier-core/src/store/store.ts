@@ -74,7 +74,7 @@ export interface Draft {
 }
 
 /// A message the app has taken from its box (ov-2236): a bubble in the thread from then on, until the thread's own row of
-/// it arrives. A `failed` one stays until it is sent again or taken back.
+/// it arrives. A `failed` one stays until the person sends it again, takes it back or removes it.
 export interface Outgoing {
   readonly id: string
   readonly text: string
@@ -92,14 +92,11 @@ export interface Outgoing {
   readonly after?: number | null
   /// The newest rows up to there, by id, newest first: another reading of the thread numbers its rows anew (sync/arrivals.ts).
   readonly known?: readonly string[]
-  /// The lines up to there that wait for the agent, and those that did and whose next line hasn't come.
-  readonly waits?: readonly Waited[]
+  /// The lines up to there that waited for the agent, by id.
+  readonly waits?: readonly string[]
   /// Its line there, drawn in its place, which came before the runner's answer.
   readonly row?: string
 }
-
-/// A line that waits for the agent, or did: it comes once more, as the turn it becomes. `came`: that has come, and this one is still to go.
-export interface Waited { readonly id: string; readonly text: string; readonly came?: true }
 
 /// Sends one message: null once the runner took it, else the word it was refused with, having called `unheard` first when it may
 /// have arrived all the same.

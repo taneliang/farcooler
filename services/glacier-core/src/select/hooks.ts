@@ -41,6 +41,7 @@ export interface Glacier {
     post(key: string, message: Pick<Outgoing, 'text' | 'files'>, to: string, deliver: Deliver, box?: Partial<Draft>): void
     postAgain(key: string, id: string, to: string, deliver: Deliver): void
     takeBack(key: string, id: string): void
+    remove(key: string, id: string): void
     /// Keep `ui.viewing` for `terminal` while this device's hold on its input moves; returns what stops it.
     watchWriter(terminal: string): () => void
     attach(workspace: string, files: readonly Attachable[]): Promise<void>

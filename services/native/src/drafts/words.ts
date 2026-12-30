@@ -14,6 +14,9 @@ export const SENDING = 'Sending'
 export const DELIVERED = 'Delivered'
 /// Takes one that failed back into the box.
 export const EDIT = 'Edit'
+/// Lets go of one that may have arrived, once asked.
+export const REMOVE = 'Remove'
+export const ASK_REMOVE = { title: 'Remove This Message?', text: 'Check that it was sent first. If it wasn’t, its words are lost.', yes: 'Remove', no: 'Cancel' }
 export const ASK_AGAIN = { title: 'Send It Again?', yes: 'Send Again', no: 'Cancel' }
 
 /// A message that failed: whether it surely did, why, by the runner's word for it, and what a tap does.

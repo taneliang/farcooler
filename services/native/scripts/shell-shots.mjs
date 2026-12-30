@@ -932,6 +932,25 @@ const conversation = async colorScheme => {
         assert.equal(await box.inputValue(), '')
         await page.waitForTimeout(300)
         await picture(word === 'refused' ? 'not-delivered' : 'unsure')
+        // Only one that may have arrived can be let go of, once that is asked.
+        const remove = sent.getByRole('button', { name: 'Remove' })
+        assert.equal(await remove.count(), word === 'refused' ? 0 : 1)
+        if (word === 'unreachable') {
+          const answer = async name => {
+            await remove.tap()
+            await page.getByText('Remove This Message?').waitFor()
+            await page.waitForTimeout(400)
+            await page.getByRole('button', { name, exact: true }).last().tap()
+            await page.getByText('Remove This Message?').waitFor({ state: 'detached' })
+          }
+          await answer('Cancel')
+          assert.equal(await sent.count(), 1)
+          await answer('Remove')
+          await sent.waitFor({ state: 'detached' })
+          await box.fill('And the tests')
+          await send.tap()
+          await sent.getByText(state).waitFor()
+        }
         await page.evaluate(() => { window.__fails = null })
         await page.getByTestId('outgoing-again').tap()
         if (word === 'unreachable') {

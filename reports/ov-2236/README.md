@@ -43,25 +43,20 @@ over the questions, as before.
 | Sending | The runner hasn't answered | |
 | Delivered | The runner took it. The thread's own row then takes the bubble's place, and says Delivered too | |
 | Not Delivered, with why | The runner refused it | Sends it again |
-| May Not Be Delivered | Nothing said whether it arrived, or the app ended meanwhile | Asks first, as it could arrive twice |
+| May Not Be Delivered | Nothing said whether it arrived, or the app ended meanwhile | Asks first, as it could arrive twice. Remove, beside Edit, lets it go |
 
 - **Edit**, under a failed one, takes it back into the box, before anything typed there since.
 - **Never lost**: the box empties and the bubble comes in one change to the store, which is also what is kept on the phone.
 - **Never sent twice**: messages go one at a time, two taps are one send, and nothing is sent by itself after a restart.
 - A file isn't kept past the app's end. Its message then says to put it back in the box, which names the file to attach.
-- The runner gives a message no name, so its row is found by its words and by being newer than the message. A message that
-  *may* have arrived needs the very same words, and a refused one is never matched.
-- **A row takes no words with it.** A message still behind another isn't matched, as the runner doesn't have it yet. One whose
-  row comes before the runner's answer is held until that answer, and is back as Not Delivered if it is a refusal. And a
-  message to a busy agent, which is a row that waits and then a turn, counts once: the turn isn't taken for a second message
-  with the same words, also after the app was closed. Where the runner itself holds that row, the row goes in one change and the
-  agent's own comes in another, before or after. The app waits for it, so it still counts once. The runner puts what it holds
-  last each time it reads the thread again, so a row that was there before a message is known by its id, not only by its place. That reading also
-  numbers every row anew, lower than before, so the message keeps the ids of the newest rows it came after and finds its place by them, also
-  after the app was closed. If the runner gave the held one
-  up, no row of it comes, and a later message with the same words that may have arrived stays as May Not Be Delivered.
-- **What is still a guess**: where nothing said whether a message arrived, and another device sent the very same words after it,
-  that row is taken for it.
+- **No row takes words away.** The runner gives a message no name, so which row is a message's is a guess, by its words and its
+  place. Only a message the runner said it took is let go on that guess: the agent has it, and a wrong guess only draws the
+  bubble too short or too long.
+- **One that may have arrived stays until the person sends it again, takes it back or removes it**, also where its own row is there
+  above it. No row can tell that it arrived. One with its words can be older, where the phone was behind as it was sent. It can be
+  another message's. And one sent from another device can wait with the runner, unseen by the phone, and begin a turn after it, so the
+  rows' times can't tell either, even with both clocks right.
+- One that waits behind another to go again isn't sent if a line with its words comes meanwhile: the person is asked anew.
 
 ## Pictures (this change)
 
@@ -114,6 +109,13 @@ A message that a busy agent takes into the turn it is on leaves the thread once 
 - Swipe the thread down slowly with the keyboard up: the box stays on the keyboard, and doesn't jump as the finger lifts.
 - The glass behind the box and +, light and dark, and in a reply's card.
 - Type to eight lines and delete them: the box and the thread move together.
+
+## What would do better
+
+A message that did arrive, with its answer lost (sent, and the phone locked at once), says May Not Be Delivered beside its own row
+until the person removes it. To tell, the runner has to know the message: the app would send its id with it, ask after a lost
+connection what became of that id, and send again under the same one, which the runner would then take once. That is a change to the
+runner's protocol, and needs a ticket of its own.
 
 ## Checks
 
