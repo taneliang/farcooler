@@ -905,12 +905,13 @@ def map_check(repo, changes, base, step_type):
 
     It is one test of rust-select-test.py in a step of its own. In that self-test, a ticket's unlisted file
     failed as the check's own fault and held the group; here it is the ticket's, and names the file."""
-    test = "scripts/rust-select-test.py"
-    if not (repo / test).is_file() or not any(
+    test = repo / "scripts/rust-select-test.py"
+    if not test.is_file() or not any(
             status != "M" or path.startswith(("crates/", "scripts/rust-select")) for status, path in changes):
         return []
+    # The command is named in the failure, and a ticket is sent back for each file named there: no path in it.
     return [step_type("wire", "The files the crates read are listed",
-                      f"python3 {test} --check-map {shlex.quote(base)}\n")]
+                      f"python3 rust-select-test.py --check-map {shlex.quote(base)}\n", cwd="scripts")]
 
 
 # The lints and type checks a landing check runs in its later families, where the packages they need are

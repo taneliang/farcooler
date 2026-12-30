@@ -316,15 +316,16 @@ def check_map(repo, base):
         subprocess.run(["tar", "-x", "-C", str(before)], input=archive, check=True)
         old = map_problems(before)
     new = [line for what, line in found.items() if what not in old]
-    for line in sorted(set(found.values()) - set(new)):
-        print(f"already so on the base, not this change's: {line}")
+    # The gate sends back every ticket whose files a failed step's last 15 lines name (ov-2248): a failure
+    # names the change's own files and their readers, and nothing else.
     if not new:
+        for line in sorted(found.values()):
+            print(f"already so on the base, not this change's: {line}")
         return 0
-    # The gate shows a failed step's last 15 lines, and sends back the ticket whose files they name.
     for line in new[:12]:
         print(line)
     more = f" ({len(new) - 12} more not shown)" if len(new) > 12 else ""
-    print(f"add these to, or fix them in, READERS in scripts/rust-select.py{more}")
+    print(f"add these to, or fix them in, READERS in the Rust test selector{more}")
     return 1
 
 
@@ -388,7 +389,22 @@ class CheckMapTests(unittest.TestCase):
         self.read("old.json", "new.json")
         code, said = self.check(base)
         self.assertEqual(code, 1)
-        self.assertEqual([line.split()[0] for line in said.splitlines() if line.startswith("data/")], ["data/new.json"])
+        # Neither the base's file and its reader's line, nor the selector, is named: each would blame a
+        # ticket that only edited it.
+        self.assertEqual(said, "data/new.json is read by crates/leaf/src/lib.rs (crates/leaf)\n"
+                               "add these to, or fix them in, READERS in the Rust test selector\n")
+
+    def test_a_failure_names_only_the_changes_files_and_their_readers(self):
+        self.read("old.json")
+        self.write("scripts/rust-select.py", 'READERS = {"data/gone-before.json": "leaf"}\n')
+        base = self.commit()
+        self.read("old.json", "new.json")
+        self.write("scripts/rust-select.py",
+                   'READERS = {"data/gone-before.json": "leaf", "data/gone-now.json": "leaf"}\n')
+        code, said = self.check(base)
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(re.findall(r"[\w.-]+(?:/[\w.-]+)+\.\w+", said)),
+                         ["crates/leaf/src/lib.rs", "data/gone-now.json", "data/new.json"])
 
 
 class ReaderMapTests(unittest.TestCase):

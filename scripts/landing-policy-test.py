@@ -2488,7 +2488,9 @@ class ReviewChecksTests(unittest.TestCase):
                         [("A", "services/web/src/new.json")], [("M", "crates/client/src/step_up.rs")],
                         [("M", "scripts/rust-select.py")]):
             [step] = check(*changes)
-            self.assertEqual(step.run, "python3 scripts/rust-select-test.py --check-map HEAD\n", changes)
+            self.assertEqual((step.run, step.cwd), ("python3 rust-select-test.py --check-map HEAD\n", "scripts"), changes)
+            # The failure prints the command, and a ticket is sent back for each repository file named there.
+            self.assertEqual([p for p in step.label().split() if (ROOT / p).is_file()], [], changes)
         self.assertEqual(check(("M", "docs/a.md"), ("M", "services/web/src/app.ts")), [])
         # It is the ticket's failure, not one of the gate's own self-tests: it sends a ticket back, and holds nothing.
         self.assertEqual(lane.self_tests_held([(step.job, step.label(), "FAIL (exit 1)")]), "")
