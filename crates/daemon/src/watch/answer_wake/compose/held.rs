@@ -96,6 +96,8 @@ pub(crate) struct Tellers {
     running: HashSet<Uuid>,
     slots: HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>,
     resumed: bool,
+    /// Every wait the store kept is in `pending`, or over.
+    pub(super) waits_resumed: bool,
     /// Panes whose composed message waits in the box for its Enter
     /// (`pending`): a send meanwhile is held behind it.
     pub(super) pending: HashMap<Uuid, super::pending::Waiting>,
@@ -121,6 +123,7 @@ impl Tellers {
     /// As a fresh start: the next pump resumes what the store keeps.
     pub(super) fn forget_resumed_for_tests(&mut self) {
         self.resumed = false;
+        self.waits_resumed = false;
     }
 }
 
@@ -265,7 +268,16 @@ impl Watcher {
             return;
         }
         // Waits first: a held message for the same pane waits behind one.
-        self.resume_compose_waits();
+        let resumed = self.resume_compose_waits();
+        {
+            let mut tellers = self.composed_held.lock().unwrap_or_else(|e| e.into_inner());
+            tellers.waits_resumed = resumed;
+            // The store couldn't be read: the next pump tries again.
+            tellers.resumed = resumed;
+        }
+        if !resumed {
+            return;
+        }
         for id in self.service.store.compose_hold_terminals().unwrap_or_default() {
             self.start_teller(id);
         }

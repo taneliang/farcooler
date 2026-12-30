@@ -968,6 +968,9 @@ mod compose_parked_tests;
 #[path = "kept_words_tests.rs"]
 mod kept_words_tests;
 
+#[path = "wait_box_tests.rs"]
+mod wait_box_tests;
+
 /// The Enter of a wait that ends in tmux refusing the key: said in its own
 /// words, never as sent.
 #[tokio::test]

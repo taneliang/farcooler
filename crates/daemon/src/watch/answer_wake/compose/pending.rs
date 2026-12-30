@@ -260,9 +260,10 @@ impl Watcher {
     }
 
     /// Once, after a start: every wait a restart cut short, picked up again
-    /// (this module's docs, "Kept").
-    pub(super) fn resume_compose_waits(&self) {
-        for wait in self.service.store.compose_waits().unwrap_or_default() {
+    /// (this module's docs, "Kept"). False when the store couldn't be read.
+    pub(super) fn resume_compose_waits(&self) -> bool {
+        let Ok(waits) = self.service.store.compose_waits() else { return false };
+        for wait in waits {
             // Pended since this start, before its first pump: running already.
             if self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).pending.contains_key(&wait.id) {
                 continue;
@@ -287,6 +288,7 @@ impl Watcher {
                 }
             });
         }
+        true
     }
 
     /// Show the wait `token` on `terminal`'s rows as Queued, note it in
@@ -390,9 +392,18 @@ impl Watcher {
         self.enter_waits_in(terminal)
     }
 
-    /// `enter_pending`, for `leftover`.
+    /// `enter_pending`, for `leftover`. After a start the waits kept are only
+    /// in the store until the first pump picks them up, so until then it's
+    /// asked too, and one it can't tell of counts as waiting (ov-2235).
     pub(in crate::watch::answer_wake) fn enter_waits_in(&self, terminal: Uuid) -> bool {
-        self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).pending.values().any(|w| w.terminal == terminal)
+        let resumed = {
+            let tellers = self.composed_held.lock().unwrap_or_else(|e| e.into_inner());
+            if tellers.pending.values().any(|w| w.terminal == terminal) {
+                return true;
+            }
+            tellers.waits_resumed
+        };
+        !resumed && self.service.store.compose_waits().map_or(true, |waits| waits.iter().any(|wait| wait.terminal == terminal))
     }
 
     /// Stop was pressed in `terminal`: every message waiting there gives up

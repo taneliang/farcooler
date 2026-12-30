@@ -22,8 +22,10 @@
 //! the pane for 3 s: a ctrl+u a row at a time, each read back, and ctrl+y to
 //! put it all back when anything else shows. A paste still waiting for its
 //! Enter (a pasted wake, `finish`; a composed message, `compose::pending`)
-//! is not a leftover. The ticket it was about, and the conversation, say it
-//! was taken out.
+//! is not a leftover, also before a restarted runner has picked its wait up
+//! (`enter_waits_in`), and its box isn't even taken to look: the wait reads
+//! that box itself, and never waits for it. The ticket a leftover was about,
+//! and the conversation, say it was taken out.
 //!
 //! **A person's message** the runner pasted and never sent goes the same way,
 //! as it keeps the next one out just the same, but its words are theirs: the
@@ -343,6 +345,11 @@ impl Watcher {
     /// and the gate run again. A box a person's words are in is noted as
     /// having kept a message out. Called holding `to`'s box.
     pub(super) async fn proven_past_leftover(&self, to: &Terminal) -> std::result::Result<Proven, Refused> {
+        // Before the gate's slow reads, which would keep the box from that
+        // message's own (`compose::pending`).
+        if self.enter_waits_in(to.id) {
+            return Err(Refused::Own);
+        }
         match self.proven_tui(to).await {
             Err(Held::Draft) => {}
             Ok(proven) => {
@@ -588,6 +595,12 @@ impl Watcher {
         let mut seen = HashSet::new();
         for row in &rows {
             if !seen.insert(row.terminal) {
+                continue;
+            }
+            // Before the box is taken: held for the reads below on every
+            // tick, the wait would never see it free twice running, and its
+            // Enter would never go.
+            if self.waits_for_enter(row.terminal, &self.pastes_of(row.terminal)) {
                 continue;
             }
             let Some(_typing) = self.try_typing(row.terminal) else { continue };
