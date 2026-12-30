@@ -159,7 +159,7 @@ The orchestrator's conversation, a ticket and a reply on Needs you have one box
 (`src/screens/message-field.tsx`). A message leaves it for the thread at once, as
 a bubble that says Sending, Delivered or Not Delivered
 (`src/screens/outgoing.tsx`). Its state is `glacier-core`'s (`Draft.out`,
-`select/outgoing.ts`), and is kept on the phone. The web keeps its own box.
+`select/outgoing.ts`, `sync/arrivals.ts`), and is kept on the phone. The web keeps its own box.
 
 On iOS the box goes down with a keyboard that is swiped away
 (`modules/fc-device/ios/KeyboardFollow.swift`), which needs a new build.

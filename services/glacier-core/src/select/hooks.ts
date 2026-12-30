@@ -9,8 +9,7 @@ import { createContext, useContext, useEffect, useRef, useSyncExternalStore } fr
 
 import type { Repair, RowFile, Sends, Topic } from '../protocol/messages'
 import type { Attachable, Attachment, LandingAt, PlanWrite } from '../protocol/transport'
-import type { Draft, Outgoing, Refusal, State, Store } from '../store/store'
-import type { Deliver } from '../sync/actions'
+import type { Deliver, Draft, Outgoing, Refusal, State, Store } from '../store/store'
 
 /// A picture a thread draws: its bytes, and its own size once it has been drawn.
 export interface Picture {

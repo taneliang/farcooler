@@ -11,8 +11,8 @@
 
 import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
 import type { Attachable, Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
-import { arrivals, newestAt } from '../select/outgoing'
-import { NO_DRAFT, type Draft, type Outgoing, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
+import { NO_DRAFT, type Deliver, type Draft, type Outgoing, type Refusal, type Repairing, type ReplyMark, type Store } from '../store/store'
+import { arrivals, newestAt } from './arrivals'
 import { admit, readFiles } from './attach'
 
 /// Whether a write that failed this way may have reached the agent all the
@@ -24,10 +24,6 @@ import { admit, readFiles } from './attach'
 /// can come from before the Enter, where the note only asks for a look.
 const MAYBE_CODES = Object.freeze(['operation-failed', 'tmux-timed-out', 'tmux-unavailable'])
 const mayHaveArrived = (code?: string, what?: string): boolean => (!code && !what) || what === 'unconfirmed' || MAYBE_CODES.includes(code ?? '')
-
-/// Sends one message: null once the runner took it, else the word it was refused with, having called `unheard` first when it may
-/// have arrived all the same.
-export type Deliver = (message: Outgoing, unheard: () => void) => Promise<string | null>
 
 export class Actions {
   constructor(private readonly store: Store, private readonly transport: Transport) {}

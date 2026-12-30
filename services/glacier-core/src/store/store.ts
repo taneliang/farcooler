@@ -86,10 +86,14 @@ export interface Outgoing {
   readonly why?: string
   /// Nothing said whether it arrived, so it isn't sent again unasked.
   readonly unsure?: boolean
-  /// Where it went (select/outgoing.ts's `Place`), and the newest line there when it did; null when that wasn't read.
+  /// Where it went (select/outgoing.ts's `toThread` or `toNotes`), and the newest line there when it did; null when that wasn't read.
   readonly to: string
   readonly after: number | null
 }
+
+/// Sends one message: null once the runner took it, else the word it was refused with, having called `unheard` first when it may
+/// have arrived all the same.
+export type Deliver = (message: Outgoing, unheard: () => void) => Promise<string | null>
 
 export const NO_DRAFT: Draft = Object.freeze({ text: '', pasted: Object.freeze([]), sending: false, notSent: false })
 
