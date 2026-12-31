@@ -90,13 +90,22 @@ self_test() {
   set +e
   export CI_BESIDE_DIR="$work/state"
   mkdir -p "$work/cwd"
+  # The steps below wait for each other's files, not for a time: on a busy machine
+  # a sleep says nothing. Each gives up, and fails, after 30 s.
+  export CI_BESIDE_MEET="$work/meet"
+  cat >"$CI_BESIDE_MEET" <<'MEET'
+for i in $(seq 300); do [ ! -e "$1" ] || exit 0; sleep 0.1; done
+echo "gave up waiting for $(basename "$1")"
+exit 1
+MEET
   # A step that passes, with the step's environment and folder.
   out=$(cd "$work/cwd" && FROM_STEP=yes "$self" start good <<'STEP'
-sleep 1
+bash "$CI_BESIDE_MEET" "$CI_BESIDE_DIR/start-returned"
 echo "env=$FROM_STEP cwd=$(basename "$PWD")"
 STEP
 )
   expect "start returns before the step ends" '[ ! -e "$CI_BESIDE_DIR/good.status" ]'
+  touch "$CI_BESIDE_DIR/start-returned"
   out=$("$self" wait good 2>&1); st=$?
   expect "a passing step's wait passes" '[ "$st" = 0 ]'
   expect "its output, with the step's env and folder" '[[ "$out" == *"env=yes cwd=cwd"* ]]'
@@ -107,12 +116,11 @@ echo not reached
 STEP
   out=$("$self" wait bad 2>&1); st=$?
   expect "pipefail fails it, as in a run: step" '[ "$st" = 1 ] && [[ "$out" == *"bad failed (exit 1)"* ]] && [[ "$out" != *"not reached"* ]]'
-  # Several at once: they overlap, and one failure fails the wait.
-  "$self" start one <<<'sleep 2' >/dev/null
-  "$self" start two <<<'sleep 2' >/dev/null
-  local t0=$SECONDS
+  # Several at once: each ends only once it has seen the other begin.
+  "$self" start one <<<'touch "$CI_BESIDE_DIR/one.here"; bash "$CI_BESIDE_MEET" "$CI_BESIDE_DIR/two.here"' >/dev/null
+  "$self" start two <<<'touch "$CI_BESIDE_DIR/two.here"; bash "$CI_BESIDE_MEET" "$CI_BESIDE_DIR/one.here"' >/dev/null
   out=$("$self" wait one two 2>&1); st=$?
-  expect "two steps run side by side" '[ "$st" = 0 ] && [ $((SECONDS - t0)) -lt 4 ]'
+  expect "two steps run side by side" '[ "$st" = 0 ]'
   out=$("$self" wait good bad 2>&1); st=$?
   expect "a wait for a passed and a failed step fails" '[ "$st" = 1 ]'
   out=$("$self" wait never 2>&1); st=$?
