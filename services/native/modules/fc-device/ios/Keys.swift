@@ -57,8 +57,21 @@ public final class FcKeys: NSObject {
     if !edit.isEmpty { builder.insertChild(UIMenu(title: "", options: .displayInline, children: edit), atEndOfMenu: .edit) }
   }
 
-  private func commands(in menu: String) -> [UIKeyCommand] {
-    keys.filter { $0.menu == menu }.map { key in
+  /// ⌃⌘↓ and ⌃⌘↑, asked for by the last responder too (ov-2311). In the first run on a Mac the menu's ⌃⌘↓ never came,
+  /// while its ⌃⌘1 to ⌃⌘5 did and so did a plain ↓. macOS has ⌃⌘↓ as a key of its text system's (a paragraph's
+  /// writing direction). A press goes one way or the other, so it acts once.
+  public var beside: [UIKeyCommand] {
+    #if targetEnvironment(macCatalyst)
+    return commands { $0.enabled && $0.mods.contains("cmd") && ["up", "down"].contains($0.input) }
+    #else
+    return []
+    #endif
+  }
+
+  private func commands(in menu: String) -> [UIKeyCommand] { commands { $0.menu == menu } }
+
+  private func commands(_ which: (Key) -> Bool) -> [UIKeyCommand] {
+    keys.filter(which).map { key in
       var flags: UIKeyModifierFlags = []
       if key.mods.contains("cmd") { flags.insert(.command) }
       if key.mods.contains("ctrl") { flags.insert(.control) }

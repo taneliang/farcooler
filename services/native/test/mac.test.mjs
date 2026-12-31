@@ -276,6 +276,8 @@ test('the run tries the hands, and fails by name what an app does not do', async
   assert.equal(ran.code, 1)
   assert.match(ran.said, /FAILED: hands: a right-click opens a row’s menu: /)
   assert.match(ran.said, /FAILED: hands: a dropped file is attached to a message: /)
+  // Kept with the pictures, for whoever has no log of the run.
+  assert.match(readFileSync(join(ran.out, 'wrong.txt'), 'utf8'), /^hands: a right-click opens a row’s menu: /m)
 })
 
 test('only a link to the slide check asks for it', () => {

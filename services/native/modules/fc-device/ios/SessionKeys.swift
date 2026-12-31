@@ -11,8 +11,10 @@ enum SessionKeys {
   #if targetEnvironment(macCatalyst)
   private static let service = "fc.session-key"
 
-  struct Failure: Error, CustomStringConvertible {
+  struct Failure: LocalizedError, CustomStringConvertible {
     let description: String
+    /// What the app is told of it. Without this it was "Failure error 1", and not why.
+    var errorDescription: String? { description }
   }
 
   /// Nil only for nothing kept there: from a Keychain that can't be read now, a second key would be made.

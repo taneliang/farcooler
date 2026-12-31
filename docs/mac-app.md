@@ -4,8 +4,8 @@ The iPhone and iPad app with more on show at once, and a key for everything. It 
 [the app's navigation](app-navigation.md), by the same names. This page says what a Mac adds. Built so far: the
 ⌘K palette, ⌘J, ⌘O, ⌘[, ⌘F for the Board's search, ⌘1 to ⌘9, ⌃⌘1 to ⌃⌘5, the arrows, Return and Esc in
 lists and on a Mac's message box (ov-2262); and the window's least size and place, rows' hover and right-click menus,
-the two-finger swipe back, dropping and pasting files, and selecting text, none of it yet tried on a Mac
-([ov-2263](../reports/ov-2263/README.md)). Windows of their own, more than one main window and dragging a column are
+the two-finger swipe back, dropping and pasting files, and selecting text
+([ov-2263](../reports/ov-2263/README.md)). What a Mac has shown of these is in [ov-2311's report](../reports/ov-2311/README.md). Windows of their own, more than one main window and dragging a column are
 not built.
 [Every action](#every-action), with its key, is the table at the end, for looking things up.
 
@@ -145,6 +145,7 @@ Every command is in it with its key, so Help's search finds it. What can't be do
 | ⌘\ | The web's sidebar key, and often a password manager's | Works where it is free. The menu shows ⌃⌘S |
 | ⌘K | In Terminal, clear | The palette, everywhere. ⌃L still clears |
 | ⌘N | In the old app, a new worktree | A new window |
+| ⌃⌘↓ | macOS's own text key, for a paragraph's writing direction | The next workspace, as in the old app. A Mac didn't give it to the menu on December 31, so the app now asks for it a second way too, not yet seen working. If it still doesn't come, ⌘1 to ⌘9 and ⌘O do the same |
 | ⌘1 to ⌘9 | In a browser, tabs | Workspaces, as in the old app |
 | ⇧⌘], ⇧⌘[ | In the old app, layouts | Tabs, as in Safari |
 | Letters | On a Mac, typing in a list finds a row | Commands, as on the web. ⌘F finds |

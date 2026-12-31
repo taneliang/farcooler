@@ -14,6 +14,8 @@ export type MacHandProps = ViewProps & {
   menu?: HandEntry[]
   hover?: boolean
   drop?: boolean
+  /// It holds one message box, which takes pasted files too.
+  box?: boolean
   back?: boolean
   onPick?(said: { nativeEvent: { id: string } }): void
   onFiles?(said: { nativeEvent: { files: HandFile[]; unreadable: number } }): void

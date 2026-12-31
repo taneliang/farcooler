@@ -24,8 +24,10 @@ enum NoticeKeys {
     let runner: String
   }
 
-  struct Failure: Error, CustomStringConvertible {
+  struct Failure: LocalizedError, CustomStringConvertible {
     let description: String
+    /// What the app is told of it. Without this it was "Failure error 1", and not why.
+    var errorDescription: String? { description }
   }
 
   /// A new key for the session key `fingerprint`, and its public point (65 bytes).

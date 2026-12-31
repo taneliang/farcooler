@@ -71,7 +71,7 @@ export const UNSIGNED = {
 /// What a part said, with what came with it.
 const words = note => `${note.text ?? ''} ${note.detail ?? ''}`.replaceAll(/\s+/g, ' ')
 export const expected = (name, note) => !note.ok && (UNSIGNED[name]?.test(words(note)) ?? false)
-const SECONDS = { start: 90, drawn: 20, settle: 1, server: 15, answer: 5, parts: 150, hand: 5, hands: 150, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
+const SECONDS = { start: 90, drawn: 20, settle: 1, server: 15, answer: 5, parts: 150, hand: 5, hands: 210, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
 
 const sleep = seconds => new Promise(done => setTimeout(done, seconds * 1000))
 async function until(seconds, look) {
@@ -226,6 +226,10 @@ async function main([given, folder, mode = 'open']) {
     server.kill()
   }
   if (wrong.length) console.log(`\n${wrong.length} wrong:\n${wrong.join('\n')}`)
+  // With the pictures: whoever is given those has no log of the run.
+  writeFileSync(join(out, 'wrong.txt'), wrong.map(text => text + '\n').join(''))
+  // The run's own too, which GitHub shows to anyone, ten to a step. A job's log is only for someone signed in.
+  if (process.env.GITHUB_ACTIONS) for (const text of wrong.length > 10 ? [...wrong.slice(0, 9), `and ${wrong.length - 9} more`] : wrong) console.log(`::error::${text.replaceAll('%', '%25').replaceAll('\n', '%0A')}`)
   return wrong.length ? 1 : 0
 }
 

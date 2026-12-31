@@ -15,11 +15,12 @@ after(() => rmSync(out, { recursive: true, force: true }))
 
 const NAMES = Object.fromEntries(Object.entries(CODES).map(([name, code]) => [code, name]))
 const MODS = { command: '⌘', control: '⌃', option: '⌥', shift: '⇧' }
+const idOf = key => key.replace('ov-', 'ticket:t-')
 const LISTS = ['Needs you', 'Board', 'Landings', 'Home']
 const KEYS = ['ov-1960', 'ov-1959', 'ov-1958', 'ov-1957', 'ov-1956', 'ov-1955']
 const WORKSPACES = { '⌘1': 'w2', '⌘3': 'w3', '⌃⌘down': 'w3', '⌃⌘up': 'w2' }
 
-/// `dead`: what does nothing, by a chord, or `right`, `control`, `drop` or `double`.
+/// `dead`: what does nothing, by a chord, or `right`, `control`, `drop`, `drop-on-chat` or `double`; `rows`: a Board with none.
 function mac(dead = []) {
   let s
   const notes = [], taken = []
@@ -40,13 +41,14 @@ function mac(dead = []) {
     }
     if (s.list === 'Board' && !covered()) {
       lines.push(line('AXScrollArea', [0, 50, 300, 700], 'board-list'))
-      KEYS.forEach((key, i) => lines.push(line('AXButton', [10, 100 + 60 * i, 280, 50], `${key}, A ticket`)))
+      // As the real one says it (run 53039056040): no key among its words.
+      if (!dead.includes('rows')) KEYS.forEach((key, i) => lines.push(line('AXButton', [10, 100 + 60 * i, 280, 50], idOf(key), 'A ticket, 3h')))
     }
     if (s.search) lines.push(line('AXTextField', [10, 10, 200, 20], s.search))
     const x = s.width < 760 ? 10 : 310
     if (s.page === 'account') lines.push(line('AXButton', [x, 100, 300, 40], 'account-sign-in'))
     else if (s.page === 'plan') lines.push(line('AXStaticText', [x, 60, 300, 20], 'Plan'))
-    else if (s.opened !== null) lines.push(line('AXTextArea', [x, 100, 300, 30], `The title of ${KEYS[s.opened]}`))
+    else if (s.opened !== null) lines.push(line('AXTextArea', [x, 700, 300, 40], 'ticket-box'), line('AXTextArea', [x, 100, 300, 30], `The title of ${KEYS[s.opened]}`))
     else if (s.width >= 760) lines.push(line('AXGroup', [x, 100, 300, 30], 'nothing-opened'))
     return lines
   }
@@ -59,7 +61,7 @@ function mac(dead = []) {
     }
     const at = hit(x, y)
     if (!at) return
-    const row = KEYS.findIndex(key => at.words[0] === `${key}, A ticket`)
+    const row = KEYS.findIndex(key => at.words[0] === idOf(key))
     if (kind === 'right' || kind === 'control') { if (row >= 0 && !dead.includes(kind)) s.menu = row; return }
     if (row >= 0) s.opened = row
     else if (at.words.includes('pane-box')) s.focus = 'box'
@@ -72,6 +74,7 @@ function mac(dead = []) {
   }
   function key(chord) {
     if (dead.includes(chord)) return
+    if (WORKSPACES[chord]) notes.push({ what: 'key: pressed', id: `key ${chord}` })
     if (s.menu !== null) { if (chord === 'escape') s.menu = null; return }
     if (s.palette) {
       if (chord === 'escape') s.palette = null
@@ -121,7 +124,9 @@ function mac(dead = []) {
     key: (_, code, ...mods) => { key(['⌃', '⌥', '⇧', '⌘'].filter(mark => mods.some(mod => MODS[mod] === mark)).join('') + NAMES[code]); return [{}] },
     menu: () => s.menu === null ? [] : [{ title: 'Open', frame: [200, 400, 100, 20] }, { title: 'Copy Key', frame: [200, 440, 100, 20] }, { title: 'Copy Title', frame: [200, 470, 100, 20] }],
     windows: () => [{ count: s.open ? 1 : 0 }],
-    drop: (_, file) => { if (dead.includes('drop')) throw new Error('nothing took the dropped file'); s.files.push(file.split('/').at(-1)); return [{}] },
+    focus: () => [{ text: s.focus ?? 'nothing' }],
+    commands: () => [{ title: 'Next Workspace', key: '⌃⌘↓', enabled: true }, { title: 'Previous Workspace', key: '⌃⌘↑', enabled: false }],
+    drop: (_, file, x, y) => { if (dead.includes(y < 690 ? 'drop-on-chat' : 'drop')) throw new Error('nothing took the dropped file'); s.files.push(file.split('/').at(-1)); return [{}] },
     pasteboard: (what, value) => {
       if (what !== 'read') { s.clipboard = what === 'text' ? value : ''; s.image = what === 'picture' }
       return [{ text: s.clipboard }]
@@ -149,19 +154,34 @@ async function tried(app, budget = 150) {
 test('an app that does each thing passes, with a picture of each', async () => {
   const app = mac()
   assert.deepEqual(await tried(app), [])
-  assert.deepEqual(app.taken, ['right-click-menu', 'control-click-menu', 'pasted-text', 'pasted-picture', 'dropped-file', 'copied-word'].map(name => `hands-${name}.png`))
+  assert.deepEqual(app.taken, ['right-click-menu-narrow', 'control-click-menu-narrow', 'right-click-menu', 'control-click-menu', 'pasted-text', 'pasted-picture', 'dropped-file', 'dropped-on-chat', 'copied-word'].map(name => `hands-${name}.png`))
 })
 
 test('each thing that does not work fails by its name, and the rest are still tried', async () => {
   const failed = await tried(mac(['right', 'drop', 'double', '⌃⌘3', '⌘,']))
-  assert.deepEqual(failed.map(text => text.split(': ')[1]), ['a right-click opens a row’s menu', '⌃⌘1 to ⌃⌘4 go to the lists', '⌘, opens Settings and ⌘[ goes back', 'a dropped file is attached to a message', 'a selected word is copied'])
+  assert.deepEqual(failed.map(text => text.split(': ')[1]), ['a right-click opens a row’s menu, in one column', 'a right-click opens a row’s menu', '⌃⌘1 to ⌃⌘4 go to the lists', '⌘, opens Settings and ⌘[ goes back', 'a dropped file is attached to a message', 'a selected word is copied'])
 })
 
 test('a new-line key that does nothing fails, though the box has a label', async () => {
   for (const chord of ['⇧return', '⌥return']) {
     const failed = await tried(mac([chord]))
-    assert.deepEqual(failed, [`hands: ⇧Return and ⌥Return make a new line: ${chord} made no new line`])
+    assert.equal(failed.length, 1)
+    assert.ok(failed[0].startsWith(`hands: ⇧Return and ⌥Return make a new line: ${chord} made no new line [`), failed[0])
   }
+})
+
+test('one that fails says what was there, and has a picture', async () => {
+  const app = mac(['⌃⌘down', 'drop-on-chat'])
+  const [next, drop, ...more] = await tried(app)
+  assert.deepEqual(more, [])
+  assert.equal(next, 'hands: ⌃⌘↓ goes to the next workspace: ⌃⌘down did not ask for the workspace w3: the menu bar has Next Workspace ⌃⌘↓; Previous Workspace ⌃⌘↑, dimmed [the window is Board; the keyboard is on nothing; the app was given no command; on show are board-list, ticket-box]')
+  assert.match(drop, /^hands: a file dropped on the chat is attached: nothing took the dropped file \[the window is Orchestrator; .*pane-box\]$/)
+  assert.deepEqual(app.taken.filter(name => name.includes('failed')), ['hands-failed-1.png', 'hands-failed-2.png'])
+})
+
+test('a Board with no rows is told by what it has instead', async () => {
+  const failed = await tried(mac(['rows']))
+  assert.ok(failed.some(text => text.includes('a control-click opens a row’s menu: there is no row in the Board’s list: it is at 0, 50, 300, 700, and the first buttons are none')), failed.join('\n'))
 })
 
 test('what there is no time for fails as not tried', async () => {

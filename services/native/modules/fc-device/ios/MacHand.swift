@@ -9,7 +9,9 @@ import WebKit
 ///
 /// - `menu`: a right-click shows these entries. `copy` in one is put on the clipboard here, and nothing is sent.
 /// - `hover`: it is shaded while the pointer is over it.
-/// - `drop`: files dropped on it, or pasted while the keyboard is inside it, are copied and said by `onFiles`.
+/// - `drop`: files dropped on it are copied and said by `onFiles`.
+/// - `box`: with `drop`, it holds one message box: so are files pasted while the keyboard is inside it, and ones dropped on
+///   the box's own text view. A whole chat is without it, and takes what no view inside it did (ov-2311).
 /// - `back`: a two-finger swipe to the right says `onBack`.
 public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteractionDelegate, UIGestureRecognizerDelegate, UITextDropDelegate {
   let onPick = EventDispatcher()
@@ -19,6 +21,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   var entries: [[String: String]] = [] { didSet { menuInteraction.map(removeInteraction); menuInteraction = nil; if !entries.isEmpty { let added = UIContextMenuInteraction(delegate: self); addInteraction(added); menuInteraction = added } } }
   var hover = false { didSet { hovering.isEnabled = hover } }
   var drop = false { didSet { dropInteraction.map(removeInteraction); dropInteraction = nil; if drop { let added = UIDropInteraction(delegate: self); addInteraction(added); dropInteraction = added } } }
+  var box = false { didSet { setNeedsLayout() } }
   var back = false { didSet { swipe.isEnabled = back } }
 
   private var menuInteraction: UIContextMenuInteraction?
@@ -44,7 +47,13 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   /// for words dragged into it, and asks here first.
   public override func layoutSubviews() {
     super.layoutSubviews()
-    if drop { askFirst(in: self) }
+    if drop, box { askFirst(in: self) }
+  }
+
+  /// And as something is held over it: a text view made since, or a `drop` turned on since, lays nothing out here.
+  public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if drop, box { askFirst(in: self) }
+    return super.hitTest(point, with: event)
   }
 
   private func askFirst(in view: UIView) {
@@ -147,7 +156,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   /// ⌘V while the keyboard is in a view under this one, ahead of the text view's own, but only for files.
   public override var keyCommands: [UIKeyCommand]? {
-    guard drop, !pasted().isEmpty else { return super.keyCommands }
+    guard drop, box, !pasted().isEmpty else { return super.keyCommands }
     let command = UIKeyCommand(input: "v", modifierFlags: .command, action: #selector(pasteFiles))
     command.wantsPriorityOverSystemBehavior = true
     return [command]
@@ -155,7 +164,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   /// And the Edit menu's Paste, which a text view passes on when there is only a picture.
   public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    if action == #selector(UIResponderStandardEditActions.paste(_:)) { return drop && !pasted().isEmpty }
+    if action == #selector(UIResponderStandardEditActions.paste(_:)) { return drop && box && !pasted().isEmpty }
     return super.canPerformAction(action, withSender: sender)
   }
 

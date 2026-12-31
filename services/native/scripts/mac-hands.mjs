@@ -3,9 +3,11 @@
 // the app has, by real presses (mac-window.swift).
 //
 // Each check has a name, and one that doesn't work fails the run by it. One that fails doesn't stop the rest. All of
-// it has `hands` seconds, after which what is left fails as not tried, so it can't add more than three minutes.
+// it has `hands` seconds, after which what is left fails as not tried, so it can't add more than four minutes.
+// One that fails says what was on show, what had the keyboard and which commands the app was given since it began.
 //
-// In the output folder: hands-<what>.png, of each menu, paste, the dropped file and the copied word.
+// In the output folder: hands-<what>.png, of each menu, paste, the dropped files and the copied word, and
+// hands-failed-<n>.png of each check that failed.
 //
 // Not pressed, as the app has no command for them yet: the rest of docs/mac-app.md's table (⌘N, ⌘T, ⌥⌘S and so on).
 
@@ -18,7 +20,9 @@ export const CODES = { a: 0, z: 6, x: 7, c: 8, f: 3, v: 9, w: 13, o: 31, k: 40, 
 const MODS = { '⌘': 'command', '⌃': 'control', '⌥': 'option', '⇧': 'shift' }
 /// One black point.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
-const FILE = 'hands-dropped.txt'
+const FILE = 'hands-dropped.txt', OVER = 'hands-dropped-on-the-chat.txt'
+/// Narrower than this has one column (docs/mac-app.md).
+const TWO = 760
 const TEXT = 'Pasted by the Mac run'
 /// The window's words that change by the minute.
 const AGES = /\b\d+\s?[smhd]\b/g
@@ -27,7 +31,7 @@ export const WORDS = 'the message box'
 
 export async function hands({ launch, ask, call, until, sleep, fail, out, seconds }) {
   const deadline = Date.now() + seconds.hands * 1000
-  let pid = 0, notes = async () => []
+  let pid = 0, notes = async () => [], failures = 0
 
   // What the window holds, and finding in it.
   const read = () => ask('read', pid)
@@ -51,16 +55,31 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
   /// Waits for `look` to be true of the window, and says what didn't happen.
   const expect = async (what, look) => {
     const found = await until(seconds.hand, look)
-    if (!found) throw new Error(what)
+    if (!found) throw new Error(typeof what === 'function' ? what() : what)
     return found
+  }
+  /// The commands the app was given, after its first `from` notes.
+  const heard = async from => (await notes()).slice(from).filter(note => note.what === 'key: pressed').map(note => note.id)
+  /// What a person would see and could tell, for a check that failed.
+  const saw = async from => {
+    const said = []
+    const add = async (what, look) => { try { said.push(`${what} ${await look()}`) } catch (error) { said.push(`${what} unknown (${error.message})`) } }
+    await add('the window is', () => named().filter(name => name !== 'SceneWindow').join(', ') || 'unnamed')
+    await add('the keyboard is on', () => ask('focus', pid)[0].text)
+    await add('the app was given', async () => (await heard(from)).join(', ') || 'no command')
+    await add('on show are', () => read().flatMap(line => line.words.filter(word => /^(board-list|palette-field|pane-box|ticket-box|nothing-opened)$/.test(word))).join(', ') || 'none of the parts looked for')
+    return said.join('; ')
   }
   const step = async (name, run) => {
     if (Date.now() >= deadline) return fail(`hands: ${name}: not tried, as the ${seconds.hands} s for these were over`)
+    let from = 0
     try {
+      from = (await notes()).length
       await run()
       console.log(`hands: ${name}: works`)
     } catch (error) {
-      fail(`hands: ${name}: ${error.message}`)
+      fail(`hands: ${name}: ${error.message} [${await saw(from)}]`)
+      try { await picture(`failed-${++failures}`) } catch {}
       // Whatever was left up, a menu or the palette, is closed for the next.
       try { key('escape') } catch {}
     }
@@ -75,59 +94,96 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
 
   // Lists, menus and the keys that go about.
 
-  /// The rows of the Board's list, from the top.
+  /// The rows of the Board's list, from the top. A row's identifier has its ticket's id. Its words have its title and age
+  /// alone: a Mac's rows don't show the key, which this once looked for and so never found a row (ov-2311).
   const rows = () => {
     const held = read(), list = id('board-list', held)
     if (!list) return []
     const [x, y, w, h] = list.frame
     const inside = held.filter(line => {
       const [left, top] = middle(line)
-      return line !== list && line.words.some(word => /\bov-\d+/.test(word)) && left > x && left < x + w && top > y && top < y + h
+      return line !== list && ticketOf(line) && left > x && left < x + w && top > y && top < y + h
     }).sort((a, b) => a.frame[1] - b.frame[1])
     return inside.filter((line, i) => !i || line.frame[1] >= inside[i - 1].frame[1] + inside[i - 1].frame[3])
+  }
+  const ticketOf = line => line.words.map(word => /^ticket:t-(\d+)$/.exec(word)?.[1]).find(Boolean)
+  const keyOf = row => `ov-${ticketOf(row)}`
+  const noRow = () => {
+    const held = read(), list = id('board-list', held)
+    const buttons = held.filter(line => line.role === 'AXButton').slice(0, 5).map(line => line.words.join(' '))
+    return `there is no row in the Board’s list: ${list ? `it is at ${list.frame?.join(', ')}` : 'there is no list'}, and the first buttons are ${buttons.join('; ') || 'none'}`
+  }
+  /// Where what was opened starts: past the list, or in one column at the window's side.
+  const edgeOf = held => {
+    const list = id('board-list', held), wide = held.find(line => line.role === 'AXWindow')?.frame?.[2] ?? 0
+    return list && wide >= TWO ? list.frame[0] + list.frame[2] - 1 : 0
   }
   /// What is to the right of the list: what was opened from it. Empty with nothing opened.
   const beside = () => {
     const held = read(), list = id('board-list', held)
     if (!list) return ''
-    const edge = list.frame[0] + list.frame[2] - 1
+    const edge = edgeOf(held)
     const words = held.filter(line => line.role !== 'AXWindow' && line.frame?.[0] >= edge).flatMap(line => line.words)
     return words.includes('nothing-opened') ? '' : words.map(word => word.replaceAll(AGES, '')).sort().join('|')
   }
   /// The read-only words of a page: a text view that is no message box.
   const readOnly = () => {
-    const held = read(), list = id('board-list', held)
-    const edge = list ? list.frame[0] + list.frame[2] - 1 : 0
+    const held = read(), edge = edgeOf(held)
     return held.find(line => line.role === 'AXTextArea' && line.frame?.[0] >= edge && line.frame[2] > 20 && !line.words.some(word => word.endsWith('-box')))
   }
-  const listUp = () => !!id('board-list')
+  /// In one column. A list under a page may still say it is there, so a page is known by its own message box.
+  const pageUp = () => !!id('ticket-box')
+  const listUp = () => !pageUp() && rows().length > 0
   const paletteUp = () => !!id('palette-field')
   const menuItems = () => ask('menu', pid)
   const openMenu = async (kind, file) => {
-    const [row] = await expect('there is no row in the Board’s list', () => rows().length && rows())
+    const [row] = await expect(noRow, () => rows().length && rows())
     press(kind, row)
     await sleep(seconds.settle)
     await picture(file)
-    const items = await expect('no menu came up', () => { const found = menuItems(); return found.length && found })
+    const items = await expect(`no menu came up on ${row.words.join(' ')}, at ${middle(row).join(', ')}`, () => { const found = menuItems(); return found.length && found })
     for (const title of ['Copy Key', 'Copy Title']) if (!items.some(item => item.title === title)) throw new Error(`the menu has no ${title}: ${items.map(item => item.title).join(', ')}`)
     return { row, items }
   }
+  /// A row's menu, by each of the two clicks, and what it copies.
+  const rowMenus = async where => {
+    await step(`a right-click opens a row’s menu${where}`, async () => {
+      const { row, items } = await openMenu('right', `right-click-menu${where && '-narrow'}`)
+      ask('pasteboard', 'text', 'nothing copied')
+      press('left', items.find(item => item.title === 'Copy Key'))
+      await expect(() => `Copy Key copied “${clipboard()}”, not ${keyOf(row)}`, () => clipboard() === keyOf(row))
+    })
+    await step(`a control-click opens a row’s menu${where}`, async () => {
+      await openMenu('control', `control-click-menu${where && '-narrow'}`)
+      key('escape')
+      await expect('Escape did not close the menu', () => !menuItems().length)
+    })
+  }
+  /// An arrow, and what is beside the list once it has come.
+  const arrow = async chord => { key(chord); await sleep(seconds.settle); return beside() }
   const windowIs = name => expect(`the window is named ${named().join(', ')}, not ${name}`, () => named().includes(name))
   const shown = async (chord, workspace) => {
     const from = (await notes()).length
     key(chord)
-    await expect(`${chord} did not ask for the workspace ${workspace}`, async () => (await notes()).slice(from).some(note => note.what === 'workspace: shown' && note.id === workspace))
+    const menu = () => {
+      try {
+        const found = ask('commands', pid).filter(item => /^(Next|Previous) Workspace$/.test(item.title)).map(item => `${item.title} ${item.key || 'with no key'}${item.enabled ? '' : ', dimmed'}`)
+        return found.join('; ') || 'neither Next nor Previous Workspace'
+      } catch (error) { return `what could not be read (${error.message})` }
+    }
+    await expect(() => `${chord} did not ask for the workspace ${workspace}: the menu bar has ${menu()}`, async () => (await notes()).slice(from).some(note => note.what === 'workspace: shown' && note.id === workspace))
   }
 
   try {
     // One column first: there Return opens a page over the list.
     await start('board', 700)
+    await rowMenus(', in one column')
     await step('↓ and Return open a row', async () => {
-      await expect('there is no row in the Board’s list', () => rows().length)
+      await expect(noRow, () => rows().length)
       key('down', 2)
       key('up')
       key('return')
-      await expect('the list is still on show', () => !listUp())
+      await expect('no ticket opened over the list', pageUp)
     })
     await step('Escape goes back, after clicking read-only text', async () => {
       const text = await expect('the page has no read-only text', readOnly)
@@ -137,44 +193,34 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     })
     await step('Return and ⌘[ go in and back', async () => {
       key('return')
-      await expect('Return did not open the row', () => !listUp())
+      await expect('Return did not open the row', pageUp)
       key('⌘[')
       await expect('⌘[ did not go back to the list', listUp)
     })
 
     ask('size', pid, 1280, 832)
     await sleep(seconds.settle)
-    await step('a right-click opens a row’s menu', async () => {
-      const { row, items } = await openMenu('right', 'right-click-menu')
-      ask('pasteboard', 'text', 'nothing copied')
-      press('left', items.find(item => item.title === 'Copy Key'))
-      await expect(`Copy Key copied “${clipboard()}”, not the row’s key`, () => /^ov-\d+$/.test(clipboard()) && row.words.join(' ').includes(clipboard()))
-    })
-    await step('a control-click opens a row’s menu', async () => {
-      await openMenu('control', 'control-click-menu')
-      key('escape')
-      await expect('Escape did not close the menu', () => !menuItems().length)
-    })
+    await rowMenus('')
     await step('↓ and ↑ show each row beside the list', async () => {
-      key('down')
+      await arrow('down')
       const first = await expect('↓ showed nothing beside the list', beside)
-      key('down')
+      await arrow('down')
       await expect('a second ↓ showed the same', () => beside() && beside() !== first)
       key('up')
       await expect('↑ did not go back to the row before', () => beside() === first)
     })
     await step('arrows and Return after clicking read-only text', async () => {
-      key('down')
-      const before = beside()
-      key('down')
+      const before = await arrow('down')
+      await arrow('down')
       const here = await expect('↓ showed nothing beside the list', () => beside() !== before && beside())
       // Another row, by the pointer: Return then goes back to the one the arrows are on.
-      for (const row of rows().slice(0, 2)) {
+      const near = await expect(noRow, () => rows().length && rows().slice(0, 2))
+      for (const row of near) {
         press('left', row)
         await sleep(seconds.settle)
         if (beside() !== here) break
       }
-      await expect('a click did not show another row', () => beside() && beside() !== here)
+      await expect(() => `a click did not show another row: ${near.map(row => `${row.words.join(' ')} at ${middle(row).join(', ')}`).join('; ')} left “${beside().slice(0, 120)}” beside the list`, () => beside() && beside() !== here)
       press('left', await expect('what is beside the list has no read-only text', readOnly))
       key('return')
       await expect('Return did not open the row the arrows are on', () => beside() === here)
@@ -245,10 +291,9 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
       await shown('⌘1', 'w2')
       await shown('⌘3', 'w3')
     })
-    await step('⌃⌘↓ and ⌃⌘↑ go to the next and previous workspace', async () => {
-      await shown('⌃⌘down', 'w3')
-      await shown('⌃⌘up', 'w2')
-    })
+    // Each by itself: the first run never tried ⌃⌘↑, as ⌃⌘↓ had failed.
+    await step('⌃⌘↓ goes to the next workspace', () => shown('⌃⌘down', 'w3'))
+    await step('⌃⌘↑ goes to the previous workspace', () => shown('⌃⌘up', 'w2'))
     await step('⌘W closes the window', async () => {
       key('⌘w')
       await expect('the window is still there', () => ask('windows', pid)[0].count === 0)
@@ -317,18 +362,21 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
       await picture('pasted-picture')
       await expect('nothing waits beside the message', () => waiting().length === before + 1)
     })
-    await step('a dropped file is attached to a message', async () => {
-      const file = join(out, FILE)
+    const dropped = async (name, shot, at) => {
+      const file = join(out, name)
       writeFileSync(file, 'Dropped by the Mac run\n')
       const target = await expect(`there is no ${WORDS}`, box)
       try {
-        ask('drop', pid, file, ...middle(target))
+        ask('drop', pid, file, ...at(target))
       } finally {
-        await picture('dropped-file')
+        await picture(shot)
       }
-      await expect(`the file does not wait beside the message: ${waiting().join(', ') || 'nothing does'}`, () => waiting().some(word => word.includes(FILE)))
-      if (written().includes(FILE)) throw new Error('the file’s name was written into the box')
-    })
+      await expect(() => `the file does not wait beside the message: ${waiting().join(', ') || 'nothing does'}`, () => waiting().some(word => word.includes(name)))
+      if (written().includes(name)) throw new Error('the file’s name was written into the box')
+    }
+    await step('a dropped file is attached to a message', () => dropped(FILE, 'dropped-file', middle))
+    // Over the conversation, well clear of the box and of what waits beside it.
+    await step('a file dropped on the chat is attached', () => dropped(OVER, 'dropped-on-chat', target => [middle(target)[0], middle(target)[1] - 300]))
     await step('Return sends a message', async () => {
       await focus()
       key('return')

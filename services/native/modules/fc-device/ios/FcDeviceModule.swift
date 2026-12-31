@@ -70,6 +70,7 @@ public class FcDeviceModule: Module {
       Prop("menu") { (view: MacHand, menu: [[String: String]]) in view.entries = menu }
       Prop("hover") { (view: MacHand, on: Bool) in view.hover = on }
       Prop("drop") { (view: MacHand, on: Bool) in view.drop = on }
+      Prop("box") { (view: MacHand, on: Bool) in view.box = on }
       Prop("back") { (view: MacHand, on: Bool) in view.back = on }
     }
     Constant("hands") { () -> Bool in true }

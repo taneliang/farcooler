@@ -94,7 +94,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
 
   /// The newest of what a press reads: the system says which key, in its own time.
   const press = useRef<(id: string) => void>(() => {})
-  press.current = id => act(id, keyApp(palette !== null))
+  press.current = id => { testSetup?.note('key: pressed', { id }); act(id, keyApp(palette !== null)) }
   useEffect(() => {
     const heard = FcDevice.addListener?.('onKey', ({ id }) => press.current(id))
     return () => heard?.remove()

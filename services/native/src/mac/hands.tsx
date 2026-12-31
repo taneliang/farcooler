@@ -1,6 +1,6 @@
 /// The rows' and the message boxes' Mac parts (ov-2263), over shared/hand.tsx and ios/MacHand.swift.
 
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 
 import type { Look, Thing } from '@farcooler/glacier-core/select/navigation'
@@ -32,11 +32,32 @@ export function RowHand({ what, open }: HandProps): ReactNode {
   return <MacHand style={StyleSheet.absoluteFill} hover menu={entries} onPick={({ nativeEvent }) => pick(nativeEvent.id)} />
 }
 
+type Take = (files: HandFile[], unreadable: number) => Promise<void>
+/// The chat a message box is in, which hands the box what is dropped on it. Returns what leaves it again.
+const Chat = createContext<((take: Take) => () => void) | null>(null)
+
+/// A chat's whole page: a file dropped anywhere on it waits beside its message box, while that takes files (ov-2311).
+/// Nothing but its children elsewhere.
+export function FilesOver({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }): ReactNode {
+  const [box, setBox] = useState<{ take: Take } | null>(null)
+  const join = useCallback((take: Take) => {
+    const joined = { take }
+    setBox(joined)
+    return () => setBox(was => was === joined ? null : was)
+  }, [])
+  if (!MacHand) return children
+  return (
+    <Chat.Provider value={join}>
+      <MacHand style={style} drop={box !== null} onFiles={({ nativeEvent }) => void box?.take(nativeEvent.files, nativeEvent.unreadable)}>{children}</MacHand>
+    </Chat.Provider>
+  )
+}
+
 /// A box that takes files dropped on it or pasted into it, for the draft under `draftKey`. A view as any other elsewhere.
 export function FilesIn({ draftKey, on, style, children }: { draftKey: string; on: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }): ReactNode {
   const { actions } = useGlacier()
-  if (!MacHand) return <View style={style}>{children}</View>
-  const take = async (files: HandFile[], unreadable: number): Promise<void> => {
+  const join = useContext(Chat)
+  const take: Take = async (files, unreadable) => {
     const chosen = files.map(file => picked(file.uri, file.name, file.type, file.size, undefined))
     try {
       if (chosen.length) await actions.attach(draftKey, chosen)
@@ -47,5 +68,9 @@ export function FilesIn({ draftKey, on, style, children }: { draftKey: string; o
       for (const file of chosen) file.drop()
     }
   }
-  return <MacHand style={style} drop={on} onFiles={({ nativeEvent }) => void take(nativeEvent.files, nativeEvent.unreadable)}>{children}</MacHand>
+  const newest = useRef(take)
+  newest.current = take
+  useEffect(() => on ? join?.((files, unreadable) => newest.current(files, unreadable)) : undefined, [join, on])
+  if (!MacHand) return <View style={style}>{children}</View>
+  return <MacHand style={style} drop={on} box onFiles={({ nativeEvent }) => void take(nativeEvent.files, nativeEvent.unreadable)}>{children}</MacHand>
 }

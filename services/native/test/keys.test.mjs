@@ -176,11 +176,11 @@ test('with the palette open the keys are its', () => {
   assert.deepEqual(said, ['step -1', 'step 1', 'run', 'close', 'close'])
 })
 
-test('the prebuild adds the menu\'s three questions to Expo\'s AppDelegate, once', () => {
+test('the prebuild adds the menu\'s questions to Expo\'s AppDelegate, once', () => {
   const template = execFileSync('tar', ['-xOzf', resolve(app, 'node_modules/expo/template.tgz'), 'package/ios/HelloWorld/AppDelegate.swift'], { encoding: 'utf8' })
   const { keys } = require('../keys-plugin.js')
   const made = keys(template)
-  for (const line of ['internal import FcDevice', 'override func buildMenu', 'override func canPerformAction', '@objc func fcKeyCommand']) assert.ok(made.includes(line), line)
+  for (const line of ['internal import FcDevice', 'override func buildMenu', 'override func canPerformAction', 'override var keyCommands', '@objc func fcKeyCommand']) assert.ok(made.includes(line), line)
   assert.equal(keys(made), made)
   assert.throws(() => keys('class Other {\n}\n'), /keys-plugin/)
 })

@@ -3,18 +3,24 @@
 //   mac-window display <points wide>          the display put in a mode at least that wide, if it has one
 //   mac-window size <pid> <width> <height>    the app's window at the display's corner in that size: its ID, and the size it took
 //   mac-window read <pid>                     every identifier and text the window holds, one JSON value on a line, with where
-//   mac-window click <pid> <identifier>       the mouse, on the middle of the first thing on show with that identifier
+//   mac-window where <pid> <name>             {"frame": [x, y, width, height]} in the window, of the first thing on show with
+//                                             that identifier, or that label or title, as a system's own button has; or null
+//   mac-window texts <pid> <name>             every text in that thing, one JSON value on a line: {"text", "top", "height"}, in its points
+//   mac-window scroll <pid> <name> <points>   the mouse's wheel over the middle of it, towards its start
+//   mac-window click <pid> <name>             the mouse, on the middle of it
 //   mac-window drag <pid> <x> <y> <to x>      the mouse, from a point of the window's across it
 //   mac-window key <pid> <code> [modifiers]   a key by its virtual code, with command, control, option or shift
 //   mac-window blob                           a new Secure Enclave key's sealed blob, in hex (ov-2264)
 //   mac-window mouse <pid> <left|right|control|double> <x> <y>   a press at a point of the screen (ov-2306)
 //   mac-window menu <pid>                     the items of the menu that is up, which is not the menu bar's
 //   mac-window windows <pid>                  how many windows the app has
+//   mac-window focus <pid>                    what has the keyboard, in words
+//   mac-window commands <pid>                 every command of the menu bar: {"title", "enabled", "key"}, its key as macOS has it (ov-2311)
 //   mac-window drop <pid> <file> <x> <y>      a real drag of the file, from a window of this tool's to a point of the screen
 //   mac-window pasteboard <read | text <words> | picture <file.png>>   what ⌘V would paste, or ⌘C copied
 //
-// All but `display`, `blob` and `pasteboard` need Accessibility for whatever runs them, and say so without it. `click`, `drag` and
-// `key` are ov-2274's.
+// All but `display`, `blob` and `pasteboard` need Accessibility for whatever runs them, and say so without it. `where`, `texts`, `scroll`, `click`,
+// `drag` and `key` are ov-2274's and ov-2285's.
 
 import AppKit
 import ApplicationServices
@@ -114,29 +120,67 @@ func post(_ event: CGEvent?) {
 }
 
 func mouse(_ type: CGEventType, _ point: CGPoint) {
-  post(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left))
+  let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+  // A new event has the modifiers of the last one posted: after ⌃⌘S a click was a right-click (run 53034492277).
+  event?.flags = []
+  post(event)
 }
 
-func click(_ pid: pid_t, _ name: String) {
+func find(_ pid: pid_t, _ name: String) -> (box: CGRect, window: CGRect, element: AXUIElement)? {
   let main = window(pid)
   guard let shown = frame(main) else { fail("the window has no frame") }
   var left = [main], seen = 0
   while !left.isEmpty, seen < 6000 {
     let element = left.removeFirst()
     seen += 1
-    if attribute(element, "AXIdentifier") as? String == name, let box = frame(element), box.width > 1, box.height > 1,
+    if ["AXIdentifier", "AXDescription", "AXTitle"].contains(where: { attribute(element, $0) as? String == name }), let box = frame(element), box.width > 1, box.height > 1,
        shown.contains(CGPoint(x: box.midX, y: box.midY)) {
-      NSRunningApplication(processIdentifier: pid)?.activate(options: [])
-      let middle = CGPoint(x: box.midX, y: box.midY)
-      mouse(.mouseMoved, middle)
-      mouse(.leftMouseDown, middle)
-      mouse(.leftMouseUp, middle)
-      say(["x": Int(middle.x), "y": Int(middle.y)])
-      return
+      return (box, shown, element)
     }
     left += (attribute(element, "AXChildren") as? [AXUIElement]) ?? []
   }
-  fail("nothing on show is \(name)")
+  return nil
+}
+
+func whereIs(_ pid: pid_t, _ name: String) {
+  let found = find(pid, name)
+  say(["frame": found.map { [Int($0.box.minX - $0.window.minX), Int($0.box.minY - $0.window.minY), Int($0.box.width), Int($0.box.height)] as Any } ?? NSNull()])
+}
+
+func texts(_ pid: pid_t, _ name: String) {
+  guard let (box, _, element) = find(pid, name) else { fail("nothing on show is \(name)") }
+  var left = [element], seen = 0
+  while !left.isEmpty, seen < 6000 {
+    let element = left.removeFirst()
+    seen += 1
+    if let text = ["AXValue", "AXDescription", "AXTitle"].compactMap({ attribute(element, $0) as? String }).first(where: { !$0.isEmpty }), let own = frame(element) {
+      say(["text": text, "top": Int(own.minY - box.minY), "height": Int(own.height), "of": Int(box.height)])
+    }
+    left += (attribute(element, "AXChildren") as? [AXUIElement]) ?? []
+  }
+}
+
+func scroll(_ pid: pid_t, _ name: String, _ points: Int) {
+  guard let (box, _, _) = find(pid, name) else { fail("nothing on show is \(name)") }
+  NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+  mouse(.mouseMoved, CGPoint(x: box.midX, y: box.midY))
+  // As a wheel does, a little at a time.
+  for _ in 0..<10 {
+    let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(points / 10), wheel2: 0, wheel3: 0)
+    event?.flags = []
+    post(event)
+  }
+  say(["scrolled": points])
+}
+
+func click(_ pid: pid_t, _ name: String) {
+  guard let (box, _, _) = find(pid, name) else { fail("nothing on show is \(name)") }
+  NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+  let middle = CGPoint(x: box.midX, y: box.midY)
+  mouse(.mouseMoved, middle)
+  mouse(.leftMouseDown, middle)
+  mouse(.leftMouseUp, middle)
+  say(["x": Int(middle.x), "y": Int(middle.y)])
 }
 
 func drag(_ pid: pid_t, _ x: Double, _ y: Double, _ to: Double) {
@@ -161,6 +205,14 @@ func key(_ pid: pid_t, _ code: Int, _ with: [String]) {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: down)
     event?.flags = held
     post(event)
+  }
+  // And the modifiers let go, as a hand does.
+  let codes: [String: CGKeyCode] = ["command": 55, "shift": 56, "option": 58, "control": 59]
+  for name in with {
+    guard let code = codes[name] else { continue }
+    let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)
+    up?.flags = []
+    post(up)
   }
   say(["key": code])
 }
@@ -204,6 +256,50 @@ func menu(_ pid: pid_t) {
   }
 }
 
+/// What an element is, for a person to read.
+func named(_ element: AXUIElement) -> String {
+  let words = ["AXIdentifier", "AXTitle", "AXDescription"].compactMap { attribute(element, $0) as? String }.filter { !$0.isEmpty }
+  return ([attribute(element, "AXRole") as? String ?? "something"] + words).joined(separator: " ")
+}
+
+/// What is on show at a point of the screen, and whose.
+func under(_ point: CGPoint) -> String {
+  var found: AXUIElement?
+  guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success, let found = found else { return "nothing" }
+  var owner: pid_t = 0
+  AXUIElementGetPid(found, &owner)
+  return "\(named(found)) of \(NSRunningApplication(processIdentifier: owner)?.localizedName ?? "process \(owner)")"
+}
+
+func focus(_ pid: pid_t) {
+  _ = window(pid)
+  let found = attribute(AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+  say(["text": found.map { CFGetTypeID($0) == AXUIElementGetTypeID() ? named($0 as! AXUIElement) : "" } ?? "nothing"])
+}
+
+/// AXMenuItemCmdModifiers: Command is there unless 8 is.
+func commands(_ pid: pid_t) {
+  _ = window(pid)
+  guard let bar = attribute(AXUIElementCreateApplication(pid), "AXMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else { fail("the app has no menu bar") }
+  let arrows = [123: "←", 124: "→", 125: "↓", 126: "↑"]
+  var left = [bar as! AXUIElement], seen = 0
+  while !left.isEmpty, seen < 4000 {
+    let element = left.removeFirst()
+    seen += 1
+    if attribute(element, "AXRole") as? String == "AXMenuItem", let title = attribute(element, "AXTitle") as? String, !title.isEmpty {
+      let mods = attribute(element, "AXMenuItemCmdModifiers") as? Int ?? 0
+      let code = attribute(element, "AXMenuItemCmdVirtualKey") as? Int
+      let char = attribute(element, "AXMenuItemCmdChar") as? String ?? ""
+      // An arrow is told by its glyph where it has no code (Menus.h).
+      let glyph = [100: "←", 101: "→", 104: "↑", 106: "↓"][attribute(element, "AXMenuItemCmdGlyph") as? Int ?? 0]
+      let key = code.flatMap { arrows[$0] } ?? glyph ?? (char.isEmpty ? code.map { "key \($0)" } ?? "" : char)
+      let marks = [(4, "⌃"), (2, "⌥"), (1, "⇧")].filter { mods & $0.0 != 0 }.map(\.1).joined() + (mods & 8 == 0 ? "⌘" : "")
+      say(["title": title, "enabled": attribute(element, "AXEnabled") as? Bool ?? false, "key": key.isEmpty ? "" : marks + key])
+    }
+    left += (attribute(element, "AXChildren") as? [AXUIElement]) ?? []
+  }
+}
+
 func windows(_ pid: pid_t) {
   guard AXIsProcessTrusted() else { fail("no Accessibility: allow the terminal in System Settings, Privacy & Security") }
   let app = AXUIElementCreateApplication(pid)
@@ -213,9 +309,12 @@ func windows(_ pid: pid_t) {
 /// A file as Finder would drag it: a view that begins a drag of the file's address when the mouse is dragged from it.
 final class Source: NSView, NSDraggingSource {
   let file: URL
+  /// Where it is let go.
+  let to: CGPoint
   private var dragging = false
-  init(_ file: URL, _ frame: NSRect) {
+  init(_ file: URL, _ to: CGPoint, _ frame: NSRect) {
     self.file = file
+    self.to = to
     super.init(frame: frame)
   }
   required init?(coder: NSCoder) { nil }
@@ -229,8 +328,14 @@ final class Source: NSView, NSDraggingSource {
     beginDraggingSession(with: [item], event: event, source: self)
   }
   func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+  /// A key held turns a copy into a move or a link, which this doesn't offer: ⌘ left from the ⌘V before made every drop
+  /// one that nothing takes (run 53039056040).
+  func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
   func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-    if operation == [] { fail("nothing took the dropped file") }
+    if operation == [] {
+      let held = NSEvent.modifierFlags.intersection([.command, .control, .option, .shift])
+      fail("nothing took the dropped file, let go over \(under(to))\(held.isEmpty ? "" : ", with a modifier key held (\(held.rawValue))")")
+    }
     say(["dropped": file.lastPathComponent])
     exit(0)
   }
@@ -247,7 +352,7 @@ func drop(_ pid: pid_t, _ path: String, _ x: Double, _ y: Double) {
   let holder = NSWindow(contentRect: NSRect(x: from.x - side / 2, y: screen.height - from.y - side / 2, width: side, height: side),
                         styleMask: .borderless, backing: .buffered, defer: false)
   holder.level = .floating
-  holder.contentView = Source(URL(fileURLWithPath: path), NSRect(x: 0, y: 0, width: side, height: side))
+  holder.contentView = Source(URL(fileURLWithPath: path), CGPoint(x: x, y: y), NSRect(x: 0, y: 0, width: side, height: side))
   holder.orderFrontRegardless()
   app.activate(ignoringOtherApps: true)
   // The events are posted off the main thread, which has the drag's own loop.
@@ -300,6 +405,8 @@ switch (given.first ?? "", given.count) {
 case ("mouse", 5): press(pid_t(given[1]) ?? 0, given[2], Double(given[3]) ?? 0, Double(given[4]) ?? 0); exit(0)
 case ("menu", 2): menu(pid_t(given[1]) ?? 0); exit(0)
 case ("windows", 2): windows(pid_t(given[1]) ?? 0); exit(0)
+case ("focus", 2): focus(pid_t(given[1]) ?? 0); exit(0)
+case ("commands", 2): commands(pid_t(given[1]) ?? 0); exit(0)
 case ("drop", 5): drop(pid_t(given[1]) ?? 0, given[2], Double(given[3]) ?? 0, Double(given[4]) ?? 0); exit(0)
 case ("pasteboard", _): pasteboard(Array(given.dropFirst())); exit(0)
 default: break
@@ -308,9 +415,12 @@ switch (given.first ?? "", counts.count) {
 case ("display", 1): display(Int(counts[0]))
 case ("size", 3): size(pid_t(counts[0]), counts[1], counts[2])
 case ("read", 1): read(pid_t(counts[0]))
+case ("where", _) where given.count == 3 && !counts.isEmpty: whereIs(pid_t(counts[0]), given[2])
+case ("texts", _) where given.count == 3 && !counts.isEmpty: texts(pid_t(counts[0]), given[2])
+case ("scroll", 2) where given.count == 4: scroll(pid_t(counts[0]), given[2], Int(counts[1]))
 case ("click", _) where given.count == 3 && !counts.isEmpty: click(pid_t(counts[0]), given[2])
 case ("drag", 4): drag(pid_t(counts[0]), counts[1], counts[2], counts[3])
 case ("key", 2): key(pid_t(counts[0]), Int(counts[1]), Array(given.dropFirst(3)))
 case ("blob", 0): blob()
-default: fail("usage: mac-window display <wide> | size <pid> <width> <height> | read <pid> | click <pid> <identifier> | drag <pid> <x> <y> <to x> | key <pid> <code> [modifiers] | blob | mouse | menu | windows | drop | pasteboard")
+default: fail("usage: mac-window display <wide> | size <pid> <width> <height> | read <pid> | where <pid> <name> | texts <pid> <name> | scroll <pid> <name> <points> | click <pid> <name> | drag <pid> <x> <y> <to x> | key <pid> <code> [modifiers] | blob | mouse | menu | windows | focus | commands | drop | pasteboard")
 }

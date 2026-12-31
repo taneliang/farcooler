@@ -18,6 +18,7 @@ import type { RuleTable } from '../core/terminal-rules'
 import type { TerminalHandle } from '../dom/GlacierTerminal'
 import { ChangesPage, TerminalPage } from '../dom/pages'
 import { CHANGES_CALLS, pagePort, TERMINAL_CALLS, type PageRunner, type Said } from '../runner/pages'
+import { FilesOver } from '../mac/hands'
 import { Ticket, type MenuAction } from '../shared/Ticket'
 import { useTheme } from '../shared/theme'
 import { ColumnSides } from './column'
@@ -91,9 +92,9 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
     <Top room={tall - REST}>{props.over}</Top>
   ) : null
   return (
-    <Scrolled.Provider value={scrolled}><View style={styles.page} onLayout={({ nativeEvent: { layout } }) => setTall(layout.height)}>{over}<View style={styles.rest}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+    <Scrolled.Provider value={scrolled}><FilesOver style={styles.page}><View style={styles.page} onLayout={({ nativeEvent: { layout } }) => setTall(layout.height)}>{over}<View style={styles.rest}><Ticket kit={ticketKit} ticket={ticket} hidden={hidden} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
       age={age} notTaken={props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} asked={over ? props.asked : null} offers={OFFERS} typed={names}
-      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} /></View></View></Scrolled.Provider>
+      onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} /></View></View></FilesOver></Scrolled.Provider>
   )
 }
 
