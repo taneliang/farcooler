@@ -318,6 +318,8 @@ doc comment check on every commit. A doc comment you moved on purpose takes a
   the board, as the web client draws them.
 - [`docs/app-navigation.md`](docs/app-navigation.md): how the app's screens lead
   to each other: workspaces, chat and work.
+- [`docs/mac-app.md`](docs/mac-app.md): the Mac app's spec: its window, menus and
+  keys, and every action on every platform.
 - [`docs/runners.md`](docs/runners.md): runners, SSH and WebRTC.
 - [`docs/releasing.md`](docs/releasing.md): versions, channels, CI and
   updates.
