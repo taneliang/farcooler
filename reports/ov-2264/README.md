@@ -95,6 +95,8 @@ I'd stay with the download for January 6, since it is written, and move to TestF
   - `com.farcooler.ios.canary/pictures`: your runners' pictures, **unencrypted, so any program of yours can read them**. Each
     goes once nothing shows it. What a run leaves goes when the next one shows its first picture.
   - `com.farcooler.ios.canary/kept`: the last lists of the runner on show, encrypted, with the key in the Keychain. They go at Sign Out.
+  - `com.farcooler.ios.canary/window`: the address of the page the window last showed, unencrypted. No words of yours are in it.
+    It was a file in your own Documents folder until this ticket. If the cache is cleared, the next launch opens as a first one does.
   - `ImagePicker` and `DocumentPicker`: a copy of each photo or file you attach, unencrypted. Expo's pickers choose these two
     folders, and another app built with Expo may use the same ones. Far Cooler deletes only its own copy, once it is read or
     refused. One can be left if the app quits first, and nothing clears it later.

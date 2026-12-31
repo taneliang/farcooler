@@ -1,5 +1,5 @@
-// The app's folders in the system's cache (ov-2264), over a real folder: the pictures' and the kept lists' own files, with
-// a stand-in for expo-file-system. On a Mac that cache is every program's, so what another left there has to stay.
+// The app's folders in the system's cache (ov-2264), over a real folder: the pictures', the kept lists' and the window's own files,
+// with a stand-in for expo-file-system. On a Mac that cache is every program's, so what another left there has to stay.
 
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -30,6 +30,7 @@ class Directory extends Entry {
 }
 class File extends Entry {
   async write(bytes) { writeFileSync(this.path, bytes) }
+  textSync() { return readFileSync(this.path, 'utf8') }
   async bytes() { return new Uint8Array(readFileSync(this.path)) }
 }
 
@@ -54,8 +55,10 @@ function app(name, Platform, applicationId = ID) {
       AESSealedData: { fromCombined: bytes => bytes },
     },
   })
+  /// mac/kept.ts as a launch loads it, with nothing read yet.
+  const launch = () => load('src/mac/kept.ts', { 'expo-file-system': files, '../cache-folder': folder })
   const all = () => readdirSync(cache, { recursive: true, withFileTypes: true }).filter(each => each.isFile()).map(each => relative(cache, join(each.parentPath, each.name))).sort()
-  return { cache, savePicture, vault, all }
+  return { cache, savePicture, vault, launch, all }
 }
 
 const MAC = { OS: 'ios', isMacCatalyst: true }
@@ -86,6 +89,23 @@ test('a Mac app that can\'t tell its own name leaves the shared cache alone', as
   assert.deepEqual(all(), before)
 })
 
+test('the window\'s place is kept over a quit, in the app\'s own folder', () => {
+  const { launch, all } = app('window', MAC)
+  const before = all()
+  assert.deepEqual(launch().readHad(), {})
+  launch().keepHad({ at: 'fcwindow://work' })
+  assert.deepEqual(all(), [...before, join(ID, 'window', 'place.json')].sort())
+  assert.deepEqual(launch().readHad(), { at: 'fcwindow://work' })
+})
+
+test('a Mac app that can\'t tell its own name opens as a first launch does', () => {
+  const { launch, all } = app('nameless-window', MAC, null)
+  const before = all()
+  launch().keepHad({ at: 'fcwindow://work' })
+  assert.deepEqual(launch().readHad(), {})
+  assert.deepEqual(all(), before)
+})
+
 test('a phone\'s cache is the app\'s own, and its folders are where they were', async () => {
   for (const [name, Platform] of Object.entries({ iphone: { OS: 'ios', isMacCatalyst: false }, android: { OS: 'android' } })) {
     const { cache, savePicture } = app(name, Platform)
@@ -93,7 +113,7 @@ test('a phone\'s cache is the app\'s own, and its folders are where they were', 
   }
 })
 
-test('no other file of the app\'s names a folder in the cache itself', () => {
+test('no other file of the app\'s names one of the system\'s folders itself', () => {
   const src = resolve(import.meta.dirname, '../src')
   const named = readdirSync(src, { recursive: true }).filter(file => /\.tsx?$/.test(file) && /\bPaths\b/.test(readFileSync(join(src, file), 'utf8')))
   assert.deepEqual(named, ['cache-folder.ts'])
