@@ -27,7 +27,8 @@ shots=$2
 pkg=dev.farcooler.spike.test # the test build (test-build.js)
 mkdir -p "$shots"
 
-log() { curl -s localhost:8787/log; }
+# LOCAL_PORT: the computer's port for the local test setup, where it isn't 8787.
+log() { curl -s "localhost:${LOCAL_PORT:-8787}/log"; }
 count() { log | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(l.filter(e=>e.what===process.argv[1]).length)' "$1"; }
 want() {
   local what=$1 n=${2:-1} until=$(( $(date +%s) + ${3:-600} ))

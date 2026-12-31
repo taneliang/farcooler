@@ -75,14 +75,21 @@ echo "{\"sha256_cert_fingerprints\":[\"$cert\"]}" > "$out/cert.json"
 [ "$play" = --apk-only ] && exit 0
 
 # 3. The device.
-node "$here/local/server.mjs" --android-cert "$cert" > "$out/server.log" 2>&1 &
+port=${LOCAL_PORT:-8787} # the computer's; the phone's is always 8787
+node "$here/local/server.mjs" --port "$port" --android-cert "$cert" > "$out/server.log" 2>&1 &
 server=$!
 tapper=
 trap 'kill $server $tapper 2>/dev/null || true' EXIT
-for _ in $(seq 30); do curl -sf localhost:8787/log >/dev/null && break; sleep 1; done
-adb reverse tcp:8787 tcp:8787 >/dev/null 2>&1 || true
+# Its own, not whatever else holds the port.
+for _ in $(seq 30); do
+  grep -q '^local test setup on ' "$out/server.log" && break
+  kill -0 "$server" 2>/dev/null || break
+  sleep 1
+done
+grep -q '^local test setup on ' "$out/server.log" || { echo "no local test setup on port $port:" >&2; cat "$out/server.log" >&2; exit 1; }
+adb reverse tcp:8787 "tcp:$port" >/dev/null 2>&1 || true
 
-log() { curl -s localhost:8787/log; }
+log() { curl -s "localhost:$port/log"; }
 said() { log | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8")).filter(e=>e.what===process.argv[1]);console.log(JSON.stringify(l.at(-1)??null))' "$1"; }
 want() {
   local what=$1 until=$(( $(date +%s) + ${2:-900} ))

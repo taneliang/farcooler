@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -25,8 +26,6 @@ after(() => rmSync(scratch, { recursive: true, force: true }))
 const { FC_TEST_BUILD: _, FC_MAC: __, ...clean } = process.env
 const exec = (file, args, opts) => new Promise(done => execFile(file, args, { maxBuffer: 1 << 26, ...opts }, (error, stdout, stderr) => done({ code: error ? error.code : 0, said: stdout + stderr })))
 const program = (file, text) => { writeFileSync(file, text); chmodSync(file, 0o755) }
-/// A port nothing has. A fixed one is shared with this test in every other worktree, running at the same time.
-const freePort = () => new Promise(done => { const server = createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => done(port)) }) })
 
 /// `expo prebuild` for iOS on a copy of the app.
 async function prebuild(name, env) {
@@ -178,18 +177,40 @@ console.log(lines.map(line => JSON.stringify(line)).join('\\n'))
   return { dir, bin }
 }
 
-test('the run takes every picture, and fails a blank list, a narrow window and a silent part', async () => {
-  const run = async (name, env = {}) => {
-    const port = await freePort()
-    const { dir, bin } = standIns(name), out = join(dir, 'out')
-    const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, parts: 5 })
-    const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), REFUSALS: JSON.stringify(REFUSED), NAMES: JSON.stringify(NAMES), PARTS: PARTS.join(), FC_MAC_PORT: String(port), FC_MAC_SECONDS: seconds, ...env } })
-    return { ...ran, out, shots: existsSync(out) ? readdirSync(out).filter(file => /^mac-.*\.png$/.test(file)) : [] }
+/// scripts/mac.sh's `open` on the stand-ins, on a port of its own: this file runs in several worktrees at once (ov-2293).
+async function open(name, env = {}) {
+  const { dir, bin } = standIns(name), out = join(dir, 'out')
+  const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, parts: 5 })
+  const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), REFUSALS: JSON.stringify(REFUSED), NAMES: JSON.stringify(NAMES), PARTS: PARTS.join(), FC_MAC_PORT: '0', FC_MAC_SECONDS: seconds, ...env } })
+  return { ...ran, out, shots: existsSync(out) ? readdirSync(out).filter(file => /^mac-.*\.png$/.test(file)) : [] }
+}
+
+test('a port already held, or a server that never answers, fails the run in 30 s and says so', async () => {
+  // Accepts and says nothing, as what held the port when a landing was turned down after 601 s.
+  const deaf = createServer(() => {}).listen(0, '127.0.0.1')
+  await once(deaf, 'listening')
+  const silent = join(scratch, 'silent.mjs')
+  writeFileSync(silent, `import { createServer } from 'node:net'
+const server = createServer(() => {}).listen(0, '127.0.0.1', () => console.log('local test setup on 127.0.0.1:' + server.address().port + ', store none'))
+`)
+  const began = Date.now()
+  try {
+    const [held, mute] = await Promise.all([open('held', { FC_MAC_PORT: String(deaf.address().port) }), open('mute', { FC_MAC_SERVER: silent })])
+    assert.ok(Date.now() - began < 30_000, `${Date.now() - began} ms`)
+    assert.equal(held.code, 1, held.said)
+    assert.match(held.said, new RegExp(`FAILED: the log server did not start on port ${deaf.address().port}: .*EADDRINUSE`))
+    assert.equal(mute.code, 1, mute.said)
+    assert.match(mute.said, /FAILED: waited 15 s for http:\/\/127\.0\.0\.1:\d+\/log, which never answered/)
+  } finally {
+    deaf.close()
   }
+})
+
+test('the run takes every picture, and fails a blank list, a narrow window and a silent part', async () => {
   const every = Object.keys(SCREENS).flatMap(screen => WINDOWS.map(([width]) => `mac-${screen}-${width}.png`)).sort()
   const [good, bad] = await Promise.all([
-    run('good'),
-    run('bad', { BLANK: 'needs', WIDEST: '1800', MISNAMED: 'board', BARE: 'landings', IDIOM: 'the pad idiom', PARTS: PARTS.filter(part => part !== 'camera').join() }),
+    open('good'),
+    open('bad', { BLANK: 'needs', WIDEST: '1800', MISNAMED: 'board', BARE: 'landings', IDIOM: 'the pad idiom', PARTS: PARTS.filter(part => part !== 'camera').join() }),
   ])
   assert.equal(good.code, 0, good.said)
   assert.deepEqual(good.shots.sort(), every)
@@ -202,7 +223,7 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   assert.doesNotMatch(bad.said, /FAILED: home at 900/)
   assert.doesNotMatch(good.said, /never answered/)
   // Anything else refused fails: another part, or the passkey for another reason.
-  const other = await run('other', { UNNAMED: '1', STRAY: 'home', REFUSALS: JSON.stringify({ ...REFUSED, camera: 'no camera', alone: 'ASAuthorizationError 1004: the domain is not associated' }) })
+  const other = await open('other', { UNNAMED: '1', STRAY: 'home', REFUSALS: JSON.stringify({ ...REFUSED, camera: 'no camera', alone: 'ASAuthorizationError 1004: the domain is not associated' }) })
   assert.equal(other.code, 1)
   for (const what of [/FAILED: camera was refused: no camera/, /FAILED: alone was refused: .*not associated/, /FAILED: needs at 900: the opened ticket is not named/, /FAILED: home at 900: the slide check's line shows/]) assert.match(other.said, what)
   assert.doesNotMatch(other.said, /FAILED: keychain/)

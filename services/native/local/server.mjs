@@ -285,6 +285,8 @@ export function serve({ port = 8787, rpId = 'app.canary.farcooler.com', store = 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(flag('--port', '8787'))
   const certs = process.argv.flatMap((arg, at) => (arg === '--android-cert' ? [process.argv[at + 1]] : []))
-  serve({ port, rpId: flag('--rp-id', 'app.canary.farcooler.com'), androidCerts: certs })
-  console.log(`local test setup on 127.0.0.1:${port}, store ${STORE}`)
+  const { server } = serve({ port, rpId: flag('--rp-id', 'app.canary.farcooler.com'), androidCerts: certs })
+  // Said only once it listens, with the port it got (`--port 0` takes a free one): a caller that waits for this
+  // line knows it is talking to this server, not to another that holds the port (ov-2293).
+  server.once('listening', () => console.log(`local test setup on 127.0.0.1:${server.address().port}, store ${STORE}`))
 }

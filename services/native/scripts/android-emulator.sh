@@ -29,6 +29,9 @@ PATH=$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
 # Every adb call here, and in the walks run from here, is to this emulator
 # alone: a shared host may have another's running.
 PORT=${FC_EMULATOR_PORT:-5560}
+# The local test setup's port on this computer (the phone's is always 8787). Two walks at once need two, and two
+# emulators (FC_EMULATOR_PORT).
+export LOCAL_PORT=${LOCAL_PORT:-8787}
 export ANDROID_SERIAL=emulator-$PORT
 # shellcheck source=android-dialogs.sh
 . "$here/scripts/android-dialogs.sh"
@@ -69,6 +72,21 @@ image.sysdir.1=$IMAGE/
 showDeviceFrame=no
 tag.id=default
 INI
+}
+
+# Starts this walk's own local test setup, logging to $1, and leaves its PID in `server`. Fails if it can't listen:
+# the walk would otherwise read whatever else holds the port.
+local_setup() {
+  node "$here/local/server.mjs" --port "$LOCAL_PORT" > "$1" 2>&1 &
+  server=$!
+  for _ in $(seq 60); do
+    grep -q '^local test setup on ' "$1" && return 0
+    kill -0 "$server" 2>/dev/null || break
+    sleep 1
+  done
+  echo "no local test setup on port $LOCAL_PORT:" >&2
+  cat "$1" >&2
+  return 1
 }
 
 start() {
@@ -124,20 +142,20 @@ pane() {
   local form=$1 apk=$2 out=$3
   local bin=${FC_BIN:-${CARGO_TARGET_DIR:-$here/../../target}/debug} address port status=0
   mkdir -p "$out"
-  node "$here/local/server.mjs" --port 8787 > "$out/server-$form.log" 2>&1 &
-  local server=$!
+  local server
+  local_setup "$out/server-$form.log" || return 1
   node "$here/scripts/workday.mjs" --cli "$bin/farcooler" --workday-runner "$bin/examples/web_workday_runner" \
     > "$out/address" 2> "$out/runner-$form.log" &
   local runner=$!
   # shellcheck disable=SC2064 # the two PIDs as they are now
   trap "kill $server $runner 2>/dev/null || true; wait $runner 2>/dev/null || true" EXIT
-  for _ in $(seq 120); do [ -s "$out/address" ] && curl -sf localhost:8787/log >/dev/null && break; sleep 1; done
+  for _ in $(seq 120); do [ -s "$out/address" ] && break; sleep 1; done
   address=$(head -1 "$out/address")
   rm "$out/address" # a launch token: used once below, and no artifact's business
   [ -n "$address" ] || { echo "the runner printed no address:" >&2; cat "$out/runner-$form.log" >&2; return 1; }
   port=$(node -p 'new URL(process.argv[1]).port' "$address")
   # The emulator's 127.0.0.1 is this computer's: farcooler web takes no other host.
-  adb reverse tcp:8787 tcp:8787
+  adb reverse tcp:8787 "tcp:$LOCAL_PORT"
   adb reverse "tcp:$port" "tcp:$port"
   adb install -r "$apk"
   adb shell pm clear dev.farcooler.spike.test >/dev/null
@@ -147,7 +165,7 @@ pane() {
   if [ $status != 0 ]; then
     quick_adb exec-out screencap -p > "$out/android-$form-failed.png" || true
     quick_adb logcat -d -t 2000 > "$out/logcat-$form.txt" || true
-    curl -s localhost:8787/log > "$out/local-log-$form-failed.json" || true
+    curl -s "localhost:$LOCAL_PORT/log" > "$out/local-log-$form-failed.json" || true
   fi
   return $status
 }
@@ -155,16 +173,16 @@ pane() {
 parts() {
   local form=$1 apk=$2 out=$3 status=0
   mkdir -p "$out"
-  node "$here/local/server.mjs" --port 8787 > "$out/server-$form.log" 2>&1 &
+  local server
+  local_setup "$out/server-$form.log" || return 1
   # shellcheck disable=SC2064 # the PID as it is now
-  trap "kill $! 2>/dev/null || true" EXIT
-  for _ in $(seq 60); do curl -sf localhost:8787/log >/dev/null && break; sleep 1; done
-  adb reverse tcp:8787 tcp:8787
+  trap "kill $server 2>/dev/null || true" EXIT
+  adb reverse tcp:8787 "tcp:$LOCAL_PORT"
   adb install -r "$apk"
   adb shell pm clear dev.farcooler.spike.test >/dev/null
   adb shell pm grant dev.farcooler.spike.test android.permission.POST_NOTIFICATIONS || true
   node "$here/scripts/parts-walk.mjs" "$out" "$form" || status=$?
-  curl -s localhost:8787/log > "$out/local-log-$form.json" || true
+  curl -s "localhost:$LOCAL_PORT/log" > "$out/local-log-$form.json" || true
   [ $status = 0 ] || quick_adb logcat -d -t 2000 > "$out/logcat-$form.txt" || true
   return $status
 }

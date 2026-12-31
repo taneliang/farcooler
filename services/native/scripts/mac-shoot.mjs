@@ -14,7 +14,11 @@
 // another idiom, where the window isn't named for what it shows, where a list has no strip under it, where what Needs
 // you opens is not named, and where the slide check's line shows (ov-2288).
 //
-// FC_MAC_SECONDS and FC_MAC_PORT: other limits, and another port, for test/mac.test.mjs.
+// The log server is on 8787, the only port the app knows (src/test-setup/note.ts).
+//
+// For test/mac.test.mjs, whose stand-in app reads the port from its environment: FC_MAC_SECONDS, other limits;
+// FC_MAC_PORT, another port, or 0 for a free one (runs at once must not share one, ov-2293); FC_MAC_SERVER, another
+// server.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -22,7 +26,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
 const here = import.meta.dirname
-const PORT = Number(process.env.FC_MAC_PORT ?? 8787) // src/test-setup/note.ts
+const PORT = Number(process.env.FC_MAC_PORT ?? 8787) // 8787: src/test-setup/note.ts
 
 export const WINDOWS = [[900, 760], [1280, 832], [1920, 1000]]
 /// The screen -fcRun opens, and words that only its own rows have. An identifier is no proof, since an empty list has its
@@ -55,7 +59,7 @@ export const UNSIGNED = {
 /// What a part said, with what came with it.
 const words = note => `${note.text ?? ''} ${note.detail ?? ''}`.replaceAll(/\s+/g, ' ')
 export const expected = (name, note) => !note.ok && (UNSIGNED[name]?.test(words(note)) ?? false)
-const SECONDS = { start: 90, drawn: 20, settle: 1, parts: 150, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
+const SECONDS = { start: 90, drawn: 20, settle: 1, server: 15, answer: 5, parts: 150, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
 
 const sleep = seconds => new Promise(done => setTimeout(done, seconds * 1000))
 async function until(seconds, look) {
@@ -89,9 +93,14 @@ async function main([given, folder]) {
   call('swiftc', ['-swift-version', '5', join(here, 'mac-window.swift'), '-o', tool], 180)
   const ask = (...args) => call(tool, args.map(String), 60).trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
 
-  const server = spawn(process.execPath, [join(here, '../local/server.mjs'), '--port', String(PORT)], { stdio: 'ignore' })
-  // Bounded, as a port something else holds can take a connection and never answer, which fetch waits 5 minutes for.
-  const log = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/log`, { signal: AbortSignal.timeout(5000) })).json() } catch { return null } }
+  const server = spawn(process.execPath, [process.env.FC_MAC_SERVER ?? join(here, '../local/server.mjs'), '--port', String(PORT)], { stdio: ['ignore', 'pipe', 'pipe'] })
+  // Both pipes are read to the end, or a full one would stop the server. Its own line gives the port.
+  let port, ended, printed = '', complaint = ''
+  server.stdout.on('data', data => { if (!port) port = /local test setup on 127\.0\.0\.1:(\d+),/.exec(printed += data)?.[1] })
+  server.stderr.on('data', data => { complaint = (complaint + data).slice(-4000) })
+  server.once('close', code => { ended = /^Error: .*$/m.exec(complaint)?.[0] ?? `it ended with ${code}` })
+  // Bounded: what accepts and never answers would hold a bare fetch for five minutes.
+  const log = async () => { try { return await (await fetch(`http://127.0.0.1:${port}/log`, { signal: AbortSignal.timeout(SECONDS.answer * 1000) })).json() } catch { return null } }
   const pids = () => (spawnSync('pgrep', ['-f', program], { encoding: 'utf8' }).stdout ?? '').split('\n').filter(Boolean).map(Number)
   const quit = async () => {
     for (const signal of ['SIGTERM', 'SIGKILL']) {
@@ -113,7 +122,10 @@ async function main([given, folder]) {
   }
 
   try {
-    if (!await until(15, log)) throw new Error(`nothing answers on ${PORT}`)
+    await until(SECONDS.server, () => port || ended)
+    if (!port) throw new Error(ended ? `the log server did not start on port ${PORT}: ${ended}` : `waited ${SECONDS.server} s for the log server to listen on port ${PORT}`)
+    if (!await until(SECONDS.server, log)) throw new Error(`waited ${SECONDS.server} s for http://127.0.0.1:${port}/log, which never answered`)
+    process.env.FC_MAC_PORT = port // for the test's stand-in app
     if (process.platform === 'darwin') console.log(call('sw_vers', []).trim())
     console.log('display', JSON.stringify(ask('display', WINDOWS.at(-1)[0])[0]))
 
