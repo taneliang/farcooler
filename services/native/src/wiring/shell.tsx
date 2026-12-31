@@ -39,15 +39,23 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const { frame, place, workspace, loaded } = app, { words } = loaded
   const { layout, edges, width, height, insets, fold } = frame
   const t = useTheme()
-  /// What the bars leave of a tab for two columns, as it last said, and the window it said it of: until a turned one has, it is reckoned.
-  const [free, setFree] = useState<{ of: string; room: LayoutRectangle } | null>(null)
+  /// What the bars leave of a tab for two columns, as it last said and the time before, and the window it said it of: until
+  /// a turned one has, it is reckoned. iOS lays out what measures before it has given it any insets, which each tab coming
+  /// on show says again (bars.tsx, ov-2256): what reaches past the window's own is never used.
+  const [free, setFree] = useState<{ of: string; said: LayoutRectangle; before: LayoutRectangle | null } | null>(null)
   const size = `${width} ${height}`
-  const onFree = useCallback((now: LayoutRectangle) => setFree(was => was?.of === size && same(was.room, now) ? was : { of: size, room: now }), [size])
+  const clear = useCallback((room: LayoutRectangle) => Platform.OS !== 'ios' || within(room, width, height, insets), [width, height, insets])
+  const onFree = useCallback((now: LayoutRectangle) => setFree(was => {
+    if (was?.of !== size) return { of: size, said: now, before: null }
+    // Kept even where it isn't clear: the window's own insets may be heard after it (a half turn moves them).
+    return same(was.said, now) ? was : { of: size, said: now, before: clear(was.said) ? was.said : was.before }
+  }), [size, clear])
+  const room = free?.of !== size ? undefined : clear(free.said) ? free.said : free.before && clear(free.before) ? free.before : undefined
   // Our own navigation is beside the tabs, or under them, and the box round them has left the system's edges: iOS's are in the tab.
   const side = Platform.OS === 'ios' || layout.nav === 'tabs' ? 0 : NAV_WIDTH[layout.nav] + insets.left
-  const inside = useMemo((): LayoutRectangle => free?.of === size ? free.room
+  const inside = useMemo((): LayoutRectangle => room ? room
     : Platform.OS === 'ios' ? { x: insets.left, y: insets.top, width: width - insets.left - insets.right, height: height - insets.top - insets.bottom }
-      : { x: 0, y: 0, width: width - side - edges.left - edges.right, height }, [free, size, insets, width, height, side, edges])
+      : { x: 0, y: 0, width: width - side - edges.left - edges.right, height }, [room, insets, width, height, side, edges])
   const start = side + edges.left
   const columns = useMemo(() => layout.list === undefined ? null : columnsOf(layout.list, { left: start + inside.x, width: inside.width, height: inside.y + inside.height }, fold), [layout, start, inside, fold])
   const here = useMemo(() => columns && { columns, left: inside.x }, [columns, inside])
@@ -82,5 +90,8 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   )
 }
 
+/// Whether a room keeps clear of the window's own insets. A point of rounding is let by.
+const within = ({ x, y, width, height }: LayoutRectangle, wide: number, high: number, { top, right, bottom, left }: { top: number; right: number; bottom: number; left: number }): boolean =>
+  x >= left - 1 && y >= top - 1 && x + width <= wide - right + 1 && y + height <= high - bottom + 1
 const same = (a: LayoutRectangle, b: LayoutRectangle): boolean => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 const styles = StyleSheet.create({ fill: { flex: 1, minWidth: 0, minHeight: 0 }, row: { flexDirection: 'row' } })
