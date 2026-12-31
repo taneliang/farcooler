@@ -39,8 +39,12 @@ test('the extension opens a runner\'s notice and says it as the web worker does'
       title: '3 things need you',
       body: 'ov-1899 needs your decision: 7-day session keys\nov-1903 is ready for your review: iPhone passkey fix\nOvernight orchestrator is waiting for you: Approve the next batch?',
       data: { kind: 'needs', runner: 'r1', count: 3, items: summary.lines.map(({ line: _, about: __, ...item }) => item) },
+      badge: 3,
     })
     assert.deepEqual(refused, [null, null, null, null, null], 'another phone\'s key, or bytes changed on the way')
+
+    // Only what needs you has the icon's number: the whole count, though fewer are named.
+    assert.deepEqual(say([plain('needs', [line('a', 'A')], { count: 7 }), plain('landed', [line('b', 'B')]), plain('login', [line('c', 'C')])]).map(said => said.badge), [7, null, null])
 
     const words = asked => say(asked).map(said => said && [said.title, said.body])
     assert.deepEqual(words([

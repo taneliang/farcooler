@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 
-const phone = globalThis.__fcPhone = { token: 'AB'.repeat(32), asked: 0, sent: [], status: 200, tokens: new Set(), fronts: new Set(), keys: new Set(), held: [], pending: [], showing: [], tap: null }
+const phone = globalThis.__fcPhone = { token: 'AB'.repeat(32), asked: 0, sent: [], status: 200, tokens: new Set(), fronts: new Set(), keys: new Set(), held: [], pending: [], showing: [], badges: [], tap: null }
 phone.announce = () => { for (const heard of [...phone.tokens]) heard({ type: 'ios', data: phone.token }) }
 
 const STANDS = {
@@ -16,7 +16,8 @@ const STANDS = {
     export const AppState = { addEventListener: (_, heard) => { phone.fronts.add(heard); return { remove: () => phone.fronts.delete(heard) } } }`,
   'expo-application': `export const getIosPushNotificationServiceEnvironmentAsync = async () => null`,
   'expo-notifications': `
-    export const setNotificationHandler = () => {}
+    export const setNotificationHandler = handler => { phone.handler = handler }
+    export const setBadgeCountAsync = async count => { phone.badges.push(count); return true }
     export const getPermissionsAsync = async () => ({ granted: true, status: 'granted', canAskAgain: true })
     export const SchedulableTriggerInputTypes = { DATE: 'date' }
     export const DEFAULT_ACTION_IDENTIFIER = 'default'
@@ -51,7 +52,7 @@ registerHooks({
     ? { url: `data:text/javascript,${encodeURIComponent(`const phone = globalThis.__fcPhone\n${STANDS[specifier]}`)}`, format: 'module', shortCircuit: true }
     : next(specifier, context),
 })
-const { keepTold, onTap, standing } = await import('../src/notices/native.ts')
+const { keepTold, leaveNotices, notices, onTap, standing } = await import('../src/notices/native.ts')
 
 /// Long enough for a loop to go round many times.
 const settled = async () => { for (let i = 0; i < 50; i += 1) await new Promise(setImmediate) }
@@ -106,4 +107,14 @@ test('iOS is handed a notification for the day before a key ends, a renewed key 
   deaf()
   stop()
   assert.equal(phone.keys.size, 0)
+})
+
+test('a read of Needs you puts its count on the icon, and signing out takes it off', async () => {
+  // One that arrives while the app is open sets the icon too.
+  assert.equal((await phone.handler.handleNotification()).shouldSetBadge, true)
+  notices.begin('r1')([{ id: 'a', counted: true }, { id: 'b', counted: false }, { id: 'c' }])
+  notices.begin('r1')([])
+  leaveNotices()
+  await settled()
+  assert.deepEqual(phone.badges, [2, 0, 0])
 })

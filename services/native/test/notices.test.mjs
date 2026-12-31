@@ -90,7 +90,8 @@ test('a tap goes to the workspace the notification is about, when it is about on
 /// A phone's notifications, by id.
 function trayOf(entries) {
   const up = new Map(Object.entries(entries))
-  return { up, shown: async () => [...up].map(([id, notice]) => ({ id, notice })), dismiss: async id => void up.delete(id) }
+  const badges = []
+  return { up, badges, shown: async () => [...up].map(([id, notice]) => ({ id, notice })), dismiss: async id => void up.delete(id), badge: async count => void badges.push(count) }
 }
 const settled = () => new Promise(done => setImmediate(done))
 
@@ -120,10 +121,12 @@ test('each read of Needs you takes down what it shows is handled, and nothing th
   await settled()
   assert.deepEqual([...tray.up.keys()], ['c', 'd'])
   assert.deepEqual(reads, ['board', 'needs', 'needs', 'needs'])
+  // The icon had each read's count, and nothing from the read that had no list.
+  assert.deepEqual(tray.badges, [1, 0])
 })
 
 test('a phone that can\'t list its notifications stops nothing', async () => {
-  const tray = { shown: async () => { throw new Error('no') }, dismiss: async () => {} }
+  const tray = { shown: async () => { throw new Error('no') }, dismiss: async () => {}, badge: async () => { throw new Error('no') } }
   assert.equal(await withdraw(tray, () => true), 0)
   const link = needsHeard({ read: async () => ({ changes: { need: { put: [] } } }) }, 'r1', needsRead(tray))
   assert.deepEqual(await link.read({ kind: 'needs' }), { changes: { need: { put: [] } } })

@@ -21,7 +21,7 @@ const HERE = Platform.OS === 'ios'
 /// One that comes while the app is open shows too, as a browser's does. Reading what it names takes it down.
 if (HERE) {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: true }),
   })
 }
 
@@ -34,6 +34,10 @@ export const tray: Tray = {
     })
   },
   dismiss: id => Notifications.dismissNotificationAsync(id),
+  // Asks for no permission: the one for notifications covers it, and iOS does nothing where badges are off.
+  async badge(count) {
+    if (HERE) await Notifications.setBadgeCountAsync(count)
+  },
 }
 /// For runner/remote.ts: each read of Needs you takes down what it shows is handled.
 export const notices = needsRead(tray)
@@ -73,8 +77,11 @@ export const standing = (): Standing => HERE ? registration.standing : 'none'
 export const onStanding = (listener: () => void): (() => void) => registration.onChange(listener)
 /// The person's press: iOS asks them, if it hasn't.
 export const turnOn = (): Promise<void> => registration.tell(true)
-/// Signing out: the token for the relay to forget.
-export const leaveNotices = (): string | null => HERE ? registration.leave() : null
+/// Signing out: the icon's number goes, and the token is for the relay to forget.
+export const leaveNotices = (): string | null => {
+  void tray.badge(0).catch(() => {})
+  return HERE ? registration.leave() : null
+}
 
 /// Keep the relay told while the app runs. Returns the function that stops it.
 export function keepTold(): () => void {

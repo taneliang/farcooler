@@ -268,11 +268,14 @@ impl Watcher {
     }
 
     /// What the owner's browsers are told `read` holds: its count, and its
-    /// first items that are the owner's or nobody's.
+    /// first items that are the owner's or nobody's. The count is the one the
+    /// app's Needs you shows, which its icon takes (ov-2210): a quiet notice
+    /// and a theme's ask have no line, and aren't in it.
     fn needs_summary(&self, read: &Read) -> Summary {
         let members = self.service.store.any_members().unwrap_or(false);
         let lines = read.items.iter().filter(|i| !(members && self.is_a_members(i))).filter_map(|i| i.line.clone()).take(notice_seal::LINES).collect();
-        Summary::new("needs", read.count, lines)
+        let count = read.items.iter().filter(|i| i.line.is_some()).count();
+        Summary::new("needs", u32::try_from(count).unwrap_or(u32::MAX), lines)
     }
 
     /// What needs `handle`, a member, sealed to their own devices (ov-2130):

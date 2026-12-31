@@ -18,6 +18,7 @@ final class NotificationService: UNNotificationServiceExtension {
       content.title = words.title
       content.body = words.body ?? content.body
       content.userInfo = ["body": summary.data(runner: held.runner)]
+      if let badge = summary.badge { content.badge = NSNumber(value: badge) }
     }
     show(content)
   }

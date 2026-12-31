@@ -99,6 +99,8 @@ export interface Shown {
 export interface Tray {
   shown(): Promise<Shown[]>
   dismiss(id: string): Promise<void>
+  /// The app icon's number (ov-2210). 0 takes it off.
+  badge(count: number): Promise<void>
 }
 
 /// Take down each of `shown` that `over` says is dealt with. Quiet when the phone can't say.
@@ -112,9 +114,15 @@ export async function withdraw(tray: Tray, over: (notice: Notice) => boolean, sh
   }
 }
 
-/// Told of each read of a runner's Needs you: `begin` before it is asked for, and what that returns with the ids it found.
+/// One item of a read of Needs you, as far as this goes.
+export interface Found {
+  id: string
+  counted?: boolean
+}
+
+/// Told of each read of a runner's Needs you: `begin` before it is asked for, and what that returns with what it found.
 export interface NeedsRead {
-  begin(runner: string): (ids: readonly string[]) => void
+  begin(runner: string): (found: readonly Found[]) => void
 }
 
 /// Only what was showing before the read began is held to it: a list on its
@@ -124,7 +132,12 @@ export const needsRead = (tray: Tray): NeedsRead => ({
     const before = tray.shown()
     // Awaited only if the read works.
     before.catch(() => {})
-    return ids => void withdraw(tray, notice => handled(notice, runner, new Set(ids)), before)
+    return found => {
+      // Counted as the Needs you tab counts (glacier-core `needCount`): a quiet note isn't.
+      void tray.badge(found.filter(need => need.counted !== false).length).catch(() => {})
+      const ids = new Set(found.map(need => need.id))
+      void withdraw(tray, notice => handled(notice, runner, ids), before)
+    }
   },
 })
 
@@ -138,7 +151,7 @@ export function needsHeard(link: PushLink, runner: string, reads: NeedsRead): Pu
       const got = await link.read(topic)
       // A read that couldn't be made sense of has no list, which isn't an empty one.
       const { put } = got.changes.need ?? {}
-      if (put) told(put.map(need => need.id))
+      if (put) told(put)
       return got
     },
   }

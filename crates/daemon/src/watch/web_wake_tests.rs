@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::models::{Actor, TaskStatus, TerminalRole};
+use farcooler_store::plan::{NewTheme, ThemeUpdate};
 use farcooler_store::ticket_lines::{LineUpdate, Stage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -68,6 +69,20 @@ async fn an_orchestrators_finished_turn_wakes_browsers_and_a_failed_one_does_not
     let agent = svc.store.create_terminal_for_test(checkout, workspace);
     watcher.announce_transition(agent, AgentActivity::Done, "claude", finished(), false, None);
     assert_eq!(next(&mut taps).await.expect("the agent's finish is sent").web, None);
+}
+
+/// The sealed count goes on the phone's icon (ov-2210), so it is what the
+/// app's Needs you shows: a theme's ask is in the runner's count and not there.
+#[tokio::test]
+async fn the_sealed_count_leaves_out_what_needs_you_does_not_list() {
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
+    engine_asks(&svc, workspace, "The landing failed");
+    let new = NewTheme { name: "Visual language".into(), outcome: "One look".into() };
+    let asking = svc.store.create_theme(workspace, &new, &[], Actor::Manager).unwrap();
+    let ask = ThemeUpdate { owner_ask: Some("Pick the accent".into()), ..ThemeUpdate::default() };
+    svc.store.update_theme(asking.id, &ask, Actor::Manager).unwrap();
+    let read = watcher.needs_you_read().await.unwrap();
+    assert_eq!((read.count, watcher.needs_summary(&read).count), (2, 1));
 }
 
 /// The gap itself: the engine moves a card and only the count says so. Two

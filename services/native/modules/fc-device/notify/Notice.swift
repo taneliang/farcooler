@@ -57,6 +57,10 @@ struct Summary {
     self.lines = lines
   }
 
+  /// The app icon's number (ov-2210): Needs you's count, which only a `needs`
+  /// summary carries. nil leaves the icon as it is.
+  var badge: Int? { kind == "needs" ? count : nil }
+
   /// The notification's words. `body` nil: the relay's own stand.
   var words: (title: String, body: String?) {
     let first = lines[0]
