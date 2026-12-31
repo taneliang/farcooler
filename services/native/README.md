@@ -45,9 +45,10 @@ system's bars are in that column.
 
 From 620 wide the app has two columns (ov-2216): a tab's list, and beside it what was
 opened from it, or "Nothing opened". Each tab is still one stack, which
-`src/wiring/columns.tsx` draws as two of the system's. The columns part at the fold, which
-iOS says (`src/screens/fold.tsx`), by `columnsOf`, and open flat they meet on its middle.
-The chat crosses a flat fold, and half folded has the part that what was opened has.
+`src/wiring/columns.tsx` draws as two of the system's. The list has the layout's own width
+(300 upright, 320 on its side on iPhone Duo). Only half folded do the columns part at the fold,
+which iOS says (`src/screens/fold.tsx`), by `columnsOf` (ov-2272). The chat crosses a flat
+fold, and half folded has the part that what was opened has.
 
 The look is each system's own (ov-2089; [the report](../../reports/ov-2089/README.md)).
 `src/shared/theme.ios.ts` names UIKit's colors and `theme.android.ts` Material's

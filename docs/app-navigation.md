@@ -34,6 +34,11 @@ ticket opens that ticket's page.
    open, as the strip is the way to the chat. Android's own Back still goes from a list to the chat.
 8. Folding, opening and turning change how many columns show, and nothing else.
 
+The first column, a list or Workspaces, has a list's own width, and the second has
+the rest. Only a display that is partly folded moves that edge: the columns then
+part at the fold, or stack one over the other as a laptop does. An iPad and an
+Android foldable always have the list's own width.
+
 ## Every action
 
 | Action | One column | Two columns |

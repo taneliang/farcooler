@@ -77,11 +77,12 @@ test('two columns start at 620 wide and 744 tall, and give the tabs at the foot 
   assert.equal(appLayoutOf(620, 900, even), appLayoutOf(700, 1000, even))
 })
 
-test('two columns part at a fold that runs down the window, and meet on its middle while it is flat, and stack over one that runs across it once folded', () => {
+test('two columns part at a fold that runs down the window, keep to the layout while it is flat, and stack over one that runs across it once folded', () => {
   const side = { left: 0, width: 867, height: 648 }, down = { x: 465, y: 0, width: 20, height: 669 }
   assert.deepEqual(columnsOf(320, side, { ...down, active: true }), { list: 465, gap: 20, stack: null })
-  // The owner's Duo, flat: the conversation had all of the region on one side of it (ov-2228).
-  assert.deepEqual(columnsOf(320, side, { ...down, x: 455.5, width: 40, active: false }), { list: 475.5, gap: 0, stack: null })
+  // The owner's Duo, flat: not halves (ov-2272). The list is what it would be with no fold, and the item has the rest.
+  assert.deepEqual(columnsOf(320, side, { ...down, x: 455.5, width: 40, active: false }), { list: 320, gap: 0, stack: null })
+  assert.deepEqual(columnsOf(320, { left: 84, width: 867, height: 648 }, { ...down, active: false }), { list: 320, gap: 0, stack: null })
   // The system's column at the left takes it from the list.
   assert.deepEqual(columnsOf(320, { left: 84, width: 867, height: 648 }, { ...down, active: true }), { list: 381, gap: 20, stack: null })
   // No fold, or one too near an edge: the layout's own.

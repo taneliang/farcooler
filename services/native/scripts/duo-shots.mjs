@@ -117,11 +117,10 @@ const lyingIn = (page, box, controls = true) => page.evaluate(([box, controls]) 
   if (controls) for (const node of document.querySelectorAll('[role="button"], [role="tab"], button, input, textarea')) look(node, [node.getBoundingClientRect()], node.getAttribute('aria-label') ?? node.textContent)
   return found
 }, [box, controls])
-const clear = async (page, name, columns = true) => {
+const clear = async (page, name) => {
   const { width, height, insets, fold } = SIZES[name]
-  // Partly folded, the whole region is kept clear. Flat, the columns meet on its middle, and nothing is near that; the chat alone crosses it.
+  // Partly folded, the whole region is kept clear. Flat, anything may cross it (ov-2272).
   if (fold?.active) assert.deepEqual(await lyingIn(page, fold), [], 'on the fold')
-  else if (columns && fold && fold.height > fold.width) assert.deepEqual(await lyingIn(page, { ...fold, x: fold.x + fold.width / 2 - 8, width: 16 }, false), [], 'words on the fold')
   for (const [side, x] of [['left', 0], ['right', width - (insets.right ?? 0)]]) if (insets[side]) assert.deepEqual(await lyingIn(page, { x, y: 0, width: insets[side], height }), [], 'under the system\'s column')
 }
 const box = async locator => { const b = await locator.boundingBox(); return b && Object.fromEntries(Object.entries(b).map(([k, v]) => [k, Math.round(v)])) }
@@ -150,6 +149,16 @@ const level = async (page, what) => {
   const titles = all.filter(({ at }) => at[0] < 120)
   assert.equal(titles.length, 2, `${what}: two titles at one height: ${JSON.stringify(all)}`)
   assert.deepEqual([titles[0].at, titles[0].style], [titles[1].at, titles[1].style], `${what}: the titles' style and line`)
+}
+/// The list's width: the layout's own while the display is flat, up to the fold while it is partly folded (ov-2272).
+const listed = async (page, name) => {
+  if (!two(name)) return
+  const { width, height, fold } = SIZES[name]
+  const at = await box(page.getByTestId('column-list').filter({ visible: true }))
+  if (fold?.active && fold.width > fold.height) return assert.ok(at.y >= fold.y + fold.height - 1, `the list is under the fold: ${at.y}`)
+  const own = width < 744 ? 300 : width < 952 ? 320 : null
+  if (fold?.active) assert.ok(Math.abs(at.x + at.width - fold.x) <= 1, `the list ends at the fold: ${at.x + at.width}`)
+  else if (own) assert.ok(Math.abs(at.width - own) <= 1, `the list is ${at.width} wide, not ${own}, at ${width} x ${height}`)
 }
 /// How far a ticket's message box is from its column's sides.
 const margins = async (page, name) => {
@@ -409,6 +418,7 @@ const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
     // Needs you has its first question beside it, unasked.
     if (!before && two(name)) {
       assert.equal(await page.getByTestId('nothing-opened').filter({ visible: true }).isVisible(), at !== 'needs', at)
+      await listed(page, name)
       if (at === 'needs') { await level(page, at); await margins(page, name) }
     }
     await row(page).tap()
@@ -426,7 +436,7 @@ const pictures = (name, scheme) => test(`${name}, ${scheme}`, async () => {
   await context.close()
 })
 
-const folding = (at, from) => test(`${at}: folding from ${from} and opening again keep it all`, async () => {
+const folding = (at, from) => test(`${at}: bending, flattening and folding from ${from} keep it all`, async () => {
   const { tab, shows, key, name } = TABS[at], row = TABS[at].folds ?? TABS[at].row
   const { context, page, cdp, errors } = await open(from, 'light', 'home')
   await page.getByTestId(tab).tap()
@@ -451,14 +461,17 @@ const folding = (at, from) => test(`${at}: folding from ${from} and opening agai
   if (at === 'board') field = page.getByTestId('ticket-box')
   if (at === 'needs') { await page.getByTestId('need-page').getByRole('button', { name: /^Reply/ }).tap(); field = page.getByTestId('need-page').getByTestId('reply-box') }
   if (field) await field.fill('Keep these words')
-  for (const [to, columns] of [['folded', false], [from, true], ['folded', false]]) {
+  for (const [to, columns] of [[`${from}-half-folded`, true], [from, true], ['folded', false], [from, true], ['folded', false]]) {
     await size(cdp, page, to)
     assert.ok(await shows(page).isVisible(), `${to}: what was opened`)
     await titled(to, columns)
     if (field) assert.equal(await field.inputValue(), 'Keep these words', `${to}: what is typed`)
     assert.equal(await row(page).isVisible() && await inOpen(page).count() > 0, columns, `${to}: the list`)
-    if (columns) assert.equal(await scrolled(), place, 'the place in the list')
+    // Bent, the list is wider and rows over its top edge wrap less, so the same line is there at a few points less. Flat, exactly.
+    if (columns) assert.ok(Math.abs(await scrolled() - place) <= (to.endsWith('half-folded') ? 8 : 0), `the place in the list: ${await scrolled()}, not ${place}`)
     await clear(page, to)
+    if (columns) await listed(page, to)
+    if (to.endsWith('half-folded')) await page.screenshot({ path: join(out, `bent-from-${from}-${at}.png`) })
     if (to === 'folded') await page.screenshot({ path: join(out, `folded-from-${from}-${at}.png`) })
   }
   // Folded, Back leads to the list.

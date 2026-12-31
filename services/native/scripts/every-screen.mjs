@@ -57,6 +57,8 @@ const SCREENS = {
   orchestrator: { at: 'orchestrator', has: 'pane-box' },
   // A phone on its side, and a computer's width: our own rail, and the sidebar.
   ...Object.fromEntries(['home', 'plan'].flatMap(at => [['side', [667, 375]], ['wide', [1280, 800]]].map(([name, size]) => [`${at}-${name}`, { at, has: `${at}-list`, size }]))),
+  // Two columns, so a list at its narrowest (ov-2272): an open iPhone Duo on its side and upright.
+  ...Object.fromEntries(['board', 'needs', 'landings'].flatMap(at => [['duo', [951, 669]], ['duo-upright', [669, 951]]].map(([name, size]) => [`${at}-${name}`, { at, has: at === 'needs' ? 'column-list' : `${at}-list`, size }]))),
   runner: { at: 'runner' }, account: { at: 'account' }, device: { at: 'home', has: 'home-list', press: page => page.getByTestId('home-Device').tap() },
 }
 
