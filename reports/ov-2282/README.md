@@ -31,6 +31,8 @@ Before and after, light and dark, with items waiting and none, and at large text
 - **The button's size.** SwiftUI has no setting for a top bar's height, so the label is given 44 less what I took the
   system's button to add round it (7 over and under, 12 at each side). If that is wrong for the glass style, the button is
   a few points off 44. `PAD` in `head-button.ios.tsx` is the one place to change.
+- **Before iOS 26 and macOS 26**, that a tap anywhere on the plate presses the button, its corners and sides too. The
+  plain button's label is the whole 44 by 44 (32 on a Mac) with a rectangle for its shape.
 - The glass's response to a finger, and that a drag down which starts on the button still puts the chat away without
   pressing it.
 - VoiceOver on the SwiftUI button, and the UI tests that find it by `to-work`.
