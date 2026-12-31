@@ -1,8 +1,11 @@
 # ov-2260: the Mac app, from the iPhone's code
 
-**The Mac build is written, and no Mac has run it yet.** There is no Mac, Xcode or Swift compiler here, and agents can't
-start a GitHub run. So there are no pictures, and nothing below is called "works" from having been seen. One run answers
-both. It needs this branch pushed, not landed:
+**Not done: the Mac build is written, and no Mac has run it yet.** There is no Mac, Xcode or Swift compiler here, and
+agents hold no GitHub login, so none can push this branch or start its run. So there are no pictures, and nothing below
+is called "works" from having been seen.
+
+**The orchestrator or the owner has to start the run, and the ticket stays open until it has passed.** Green CI on main
+says nothing about the Mac app: no push or pull request runs its job. Push this branch, then:
 
 ```
 gh workflow run native.yml --ref ov-2260-mac-catalyst -f mac=true
@@ -11,6 +14,9 @@ gh workflow run native.yml --ref ov-2260-mac-catalyst -f mac=true
 It takes the one background Mac in place of the iOS Simulator job, and leaves an artifact named `mac`: 15 pictures,
 what each window held, what each native part answered, and the build log. Expect 40 to 70 minutes, which is a guess: React
 Native is compiled from source, and the job stops at 100.
+
+After it: fix what it finds, add its pictures here, and put what `parts.json` says in place of "Expected unsigned" below.
+If it shows that Catalyst doesn't work out, say why here. The iPad app is what is left then ("For the owner", 2).
 
 | Acceptance item | State |
 |---|---|
@@ -24,8 +30,11 @@ Native is compiled from source, and the job stops at 100.
 
 - The real `expo prebuild` and the real CocoaPods 1.17.0, on Linux with stand-ins for a few Mac commands. It installed
   all 116 pods. All 132 of their targets are for iOS 16.4 or later, and the app and its notification extension are both offered for the Mac.
-- The run that takes the pictures, on stand-ins for the app and macOS's tools. It passes an app that draws, and fails a
-  blank screen, a window that didn't reach its width, and a native part that never answered.
+- The run that takes the pictures, on stand-ins for the app and macOS's tools. It passes an app that draws, and fails an
+  empty list, a window that didn't reach its width, and a native part that never answered.
+- What each picture must show before it passes: words that only that screen's rows have. They were taken from the app
+  drawn in Chrome at the Mac's three widths. The first ones passed an empty list: its identifier was enough, and in Needs
+  you the ticket open beside the list had the key that was looked for, while the list never did.
 - The Swift helper that sizes the window (`scripts/mac-window.swift`) has only been read. The job compiles it first, so a mistake shows in a minute.
 
 ## Found on the way

@@ -24,13 +24,15 @@ const here = import.meta.dirname
 const PORT = Number(process.env.FC_MAC_PORT ?? 8787) // src/test-setup/note.ts
 
 export const WINDOWS = [[900, 760], [1280, 832], [1920, 1000]]
-/// The screen -fcRun opens, and what shows that it drew: an identifier of ours, or words only its data has.
+/// The screen -fcRun opens, and words that only its own rows have. An identifier is no proof, since an empty list has its
+/// own, and nor is a ticket's key: the column beside the list has one too. A row can be one element with all its words
+/// in it, so these are looked for within an element's. `\s`, as the app holds some words together with a no-break space.
 export const SCREENS = {
-  orchestrator: /^pane-thread$|^What is waiting on me\?$|^Anything else\?$/,
-  needs: /^needs-list$|ov-19\d\d/,
-  board: /^board-list$|ov-19\d\d/,
-  landings: /^landings-list$|ov-19\d\d/,
-  home: /^home-list$|^Plan$/,
+  orchestrator: /\bov-\d+(?:['’]s\sagent)?\sasks:|What\sis\swaiting\son\sme\?|Anything\selse\?/,
+  needs: /Ready\sfor\sreview:\sPasskey\srefusals/,
+  board: /\bIn\sprogress\b/,
+  landings: /Push:\sone\snotice\sper\squestion/,
+  home: /Sign\sin\sand\srunners/,
 }
 /// src/test-setup/Device.tsx's RUN on a Mac.
 export const PARTS = ['window', 'keychain', 'noticeKey', 'notices', 'pushToken', 'camera', 'updates', 'sessionKey', 'alone']

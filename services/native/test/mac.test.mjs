@@ -99,6 +99,15 @@ mkdir -p "$in/Resources/www.bundle" "$in/PlugIns/FarCoolerNotify.appex"
   assert.match(blank.said, /has no Contents\/Resources\/main\.jsbundle/)
 })
 
+/// A row of each screen, as the app drew it from its stand-in data (Dec 30, in Chrome at the Mac's three widths).
+const DRAWN = {
+  orchestrator: ["ov-1951's agent asks: Allow ?  The builder wants to run the client crate's tests.", 'On the ticket'],
+  needs: ['Ready for review: Passkey\u00a0refusals, +212 −40, 21m'],
+  board: ['In progress', '10'],
+  landings: ['Failed · ov-1958, Push: one notice per question, 5 review rounds', 'Failed'],
+  home: ['Account, Sign in and\u00a0runners'],
+}
+
 /// The Mac app and macOS's tools, as far as scripts/mac-shoot.mjs uses them.
 function standIns(name) {
   const dir = join(scratch, name), bin = join(dir, 'bin'), macos = join(dir, 'App.app/Contents/MacOS')
@@ -108,8 +117,9 @@ function standIns(name) {
 const { writeFileSync } = require('fs')
 const screen = process.argv[process.argv.indexOf('-fcRun') + 1]
 const note = body => fetch('http://127.0.0.1:' + process.env.FC_MAC_PORT + '/note', { method: 'POST', body: JSON.stringify(body) })
-const shows = { orchestrator: 'pane-thread', needs: 'ov-1951', board: 'board-list', landings: 'landings-list', home: 'home-list' }
-writeFileSync(process.env.SHOWN, process.env.BLANK === screen ? 'nothing' : shows[screen] ?? 'device')
+const shows = JSON.parse(process.env.DRAWN)
+// A blank list still has its identifier, and the ticket open beside it has its key.
+writeFileSync(process.env.SHOWN, process.env.BLANK === screen ? JSON.stringify([screen + '-list', 'pane-thread', 'ov-1951 · Board: keep the tab across a reload']) : JSON.stringify(shows[screen] ?? ['device']))
 note({ what: 'core: start', ok: true }).then(async () => {
   if (screen === 'device') for (const part of process.env.PARTS.split(',')) await note({ what: 'device: ' + part, ok: part !== 'keychain', text: 'a | b' })
 })
@@ -126,23 +136,23 @@ writeFileSync(process.argv.at(-1), png)
 const { readFileSync, writeFileSync } = require('fs')
 const [what, , width, height] = process.argv.slice(2), wide = Math.min(Number(width), Number(process.env.WIDEST ?? 9999))
 if (what === 'size') writeFileSync(process.env.SHOWN + '.wide', String(wide))
-console.log(JSON.stringify(what === 'read' ? { role: 'AXGroup', words: [readFileSync(process.env.SHOWN, 'utf8')] } : what === 'size' ? { id: 7, width: wide, height: Number(height) } : { width: 1920 }))
+console.log(JSON.stringify(what === 'read' ? { role: 'AXGroup', words: JSON.parse(readFileSync(process.env.SHOWN, 'utf8')) } : what === 'size' ? { id: 7, width: wide, height: Number(height) } : { width: 1920 }))
 `)
   program(join(bin, 'swiftc'), `#!/bin/sh\nfor last; do :; done\ncp "${join(dir, 'window')}" "$last"\n`)
   return { dir, bin }
 }
 
-test('the run takes every picture, and fails a blank screen, a narrow window and a silent part', async () => {
+test('the run takes every picture, and fails a blank list, a narrow window and a silent part', async () => {
   const run = async (name, port, env = {}) => {
     const { dir, bin } = standIns(name), out = join(dir, 'out')
     const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, parts: 5 })
-    const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), PARTS: PARTS.join(), FC_MAC_PORT: String(port), FC_MAC_SECONDS: seconds, ...env } })
+    const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), PARTS: PARTS.join(), FC_MAC_PORT: String(port), FC_MAC_SECONDS: seconds, ...env } })
     return { ...ran, out, shots: existsSync(out) ? readdirSync(out).filter(file => /^mac-.*\.png$/.test(file)) : [] }
   }
   const every = Object.keys(SCREENS).flatMap(screen => WINDOWS.map(([width]) => `mac-${screen}-${width}.png`)).sort()
   const [good, bad] = await Promise.all([
     run('good', 18941),
-    run('bad', 18942, { BLANK: 'board', WIDEST: '1800', PARTS: PARTS.filter(part => part !== 'camera').join() }),
+    run('bad', 18942, { BLANK: 'needs', WIDEST: '1800', PARTS: PARTS.filter(part => part !== 'camera').join() }),
   ])
   assert.equal(good.code, 0, good.said)
   assert.deepEqual(good.shots.sort(), every)
@@ -150,17 +160,26 @@ test('the run takes every picture, and fails a blank screen, a narrow window and
   assert.match(readFileSync(join(good.out, 'parts.md'), 'utf8'), /\| keychain \| refused \| a \\\| b \|/)
   assert.equal(bad.code, 1)
   assert.deepEqual(bad.shots.sort(), every)
-  for (const what of [/FAILED: board at 900: nothing in the window/, /FAILED: home: the window is 1800 wide, not 1920/, /FAILED: camera never answered/]) assert.match(bad.said, what)
-  assert.doesNotMatch(bad.said, /FAILED: needs at/)
+  for (const what of [/FAILED: needs at 900: nothing in the window/, /FAILED: home: the window is 1800 wide, not 1920/, /FAILED: camera never answered/]) assert.match(bad.said, what)
+  assert.doesNotMatch(bad.said, /FAILED: board at/)
 })
 
 test('what the run looks for is what the app has', () => {
-  const words = value => [{ words: JSON.stringify(value).split('"') }]
-  const now = Date.now()
-  for (const [screen, data] of [['needs', needsList(now)], ['board', boardRead(now)], ['landings', landingsRead(now)], ['orchestrator', orchestratorThread()]]) assert.ok(holds(words(data), SCREENS[screen]), screen)
-  // Never the tab bar's own words, which every screen has.
-  for (const what of Object.values(SCREENS)) assert.equal(holds([{ words: ['Home', 'Needs you', 'Board', 'Landings', 'Nothing opened'] }], what), false)
+  // Each screen's words are in its own rows alone: not in another's, an empty list, the tab bar, or what is open beside it.
+  const beside = ['needs-list', 'board-list', 'landings-list', 'home-list', 'pane-thread', 'column-list', 'Home', 'Needs you', 'Board', 'Landings', 'Nothing opened', 'ov-1951', 'Board: keep the tab across a reload', 'Asks to run a command', 'Nothing new since the last landing.']
+  for (const [screen, what] of Object.entries(SCREENS)) {
+    assert.ok(holds([{ words: DRAWN[screen] }], what), screen)
+    for (const [other, words] of Object.entries(DRAWN)) if (other !== screen) assert.equal(holds([{ words }], what), false, `${screen}'s in ${other}`)
+    assert.equal(holds([{ words: beside }], what), false, screen)
+  }
+  // And the data and the app still have them.
+  const now = Date.now(), has = (value, what) => assert.match(JSON.stringify(value), what)
+  has(needsList(now).items.find(item => item.kind === 'review'), /"Ready for review".*"Passkey refusals"/)
+  has(landingsRead(now), SCREENS.landings)
+  has(orchestratorThread(), SCREENS.orchestrator)
+  has(boardRead(now), /"in_progress"/)
   const source = file => readFileSync(join(app, file), 'utf8')
+  assert.match(source('src/wiring/screens/home.tsx'), SCREENS.home)
   assert.deepEqual([...source('src/test-setup/mac.ts').matchAll(/^  async (\w+)\(\) \{$/gm)].map(found => found[1]), PARTS.slice(0, -2))
   assert.match(source('src/test-setup/Device.tsx'), /\[\.\.\.Object\.keys\(MAC\), 'sessionKey', 'alone'\]/)
   assert.deepEqual(sizeOf(Buffer.concat([Buffer.alloc(16), Buffer.from([0, 0, 7, 128, 0, 0, 4, 0])])), [1920, 1024])
