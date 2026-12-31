@@ -3,6 +3,8 @@
 #
 #   scripts/mac.sh build <output folder>
 #       Leaves the app in the folder and prints its path. FC_TEST_BUILD=1 makes the test build, as for the iPhone.
+#       Xcode goes on past an error, so a failed build names every file it reached that fails (ov-2278). What
+#       depends on a failed target is not reached.
 #   scripts/mac.sh open <test build's .app> <output folder>
 #       Opens it on the chat and the four lists and takes each at three widths, then asks each native part whether it
 #       works here (scripts/mac-shoot.mjs).
@@ -38,11 +40,18 @@ npx expo prebuild --platform ios --clean --no-install
 workspace=$(ls -d ios/*.xcworkspace | head -1)
 scheme=$(basename "$workspace" .xcworkspace)
 log=$out/xcodebuild.log
+# Each error once, though Xcode's log says one several times, then the files they are in.
+failed() {
+  grep -E 'error:|BUILD FAILED' "$log" | awk '!seen[$0]++' || true
+  tail -40 "$log"
+  echo 'Files that failed:'
+  grep -oE '^/[^:]+:[0-9]+:[0-9]+: (fatal )?error:' "$log" | cut -d: -f1 | sort -u || true
+}
 # arm64 alone, as the Simulator's build: the linker signs such a binary for this Mac by itself, so it opens unsigned.
 xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
   -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath "$out/dd" \
-  ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary build > "$log" 2>&1 \
-  || { grep -nE 'error:|BUILD FAILED' "$log" | tail -40; tail -40 "$log"; exit 1; }
+  ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary -IDEBuildingContinueBuildingAfterErrors=YES build > "$log" 2>&1 \
+  || { failed; exit 1; }
 
 app=$out/$scheme.app
 rm -rf "$app"

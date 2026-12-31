@@ -13,7 +13,8 @@
 #   Then the native tab bar and the native list (ov-2088, src/wiring/tabs.tsx and src/test-setup/Rows.tsx), by a UI test.
 # - ios-frame: only when asked for (shell_shots), pictures of the app on iPhone Duo's Simulator, folded and open, both ways up (ov-2060, ov-2230).
 # - mac: only when asked for (mac), the Mac app (ov-2260): the same project built with Mac Catalyst, unsigned, opened on its chat
-#   and four lists at three widths, and each native part asked whether it works there. That run skips ios-simulator, so it is one Mac job still.
+#   and four lists at three widths, and each native part asked whether it works there. That run skips ios-simulator, so it is one Mac job still, and
+#   android, so it is over when the Mac is (ov-2278). It keeps npm's and CocoaPods' downloads, and nothing compiled.
 # - android: builds the release APK, also as a test build, on a Linux runner with
 #   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a
 #   test-only provider, a DOM page that tries to get out (ov-2046), and the
@@ -39,7 +40,7 @@ on:
         type: boolean
         default: false
       mac:
-        description: The Mac app instead of the iOS Simulator (ov-2260). Built with Mac Catalyst, unsigned, and pictures of it at 900, 1280 and 1920 points wide
+        description: The Mac app instead of the iOS Simulator (ov-2260). Built with Mac Catalyst, unsigned, and pictures of it at 900, 1280 and 1920 points wide. Without Android's walk
         type: boolean
         default: false
 
@@ -363,14 +364,34 @@ jobs:
         run: scripts/ios-sdk.sh
       - name: Start the clock
         run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
           echo "LAST=$(date +%s)" >> "$GITHUB_ENV"
           echo '{}' > "$RUNNER_TEMP/timing.json"
+      # npm's is ios-simulator's own. CocoaPods' is the Mac's: its pods are others, built from source.
+      - name: Fetch npm's cache
+        id: npm-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.npm/_cacache
+          key: npm-macos-${{ hashFiles('services/native/package-lock.json') }}
+      - name: Fetch CocoaPods' cache
+        id: pods-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-mac-${{ hashFiles('services/native/package-lock.json') }}
       # Before the build, which is long: the script's own Swift compiles.
       - name: Install packages
         run: |
           swiftc -swift-version 5 -typecheck scripts/mac-window.swift
           ../../scripts/npm-retry.sh npm ci --no-audit --no-fund
           node scripts/lap.mjs install
+      - name: Save npm's cache
+        if: ${{ steps.npm-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.npm/_cacache
+          key: npm-macos-${{ hashFiles('services/native/package-lock.json') }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: native-core
@@ -384,11 +405,46 @@ jobs:
             --certificate-common-name 'Far Cooler CI (throwaway)'
           scripts/mac.sh build "$RUNNER_TEMP/mac"
           node scripts/lap.mjs build
+      # Whatever the build did: the pods are down by then. Not of a `pod install` that stopped half way, which leaves no lock.
+      - name: Save CocoaPods' cache
+        if: ${{ !cancelled() && steps.pods-cache.outputs.cache-hit != 'true' && hashFiles('services/native/ios/Podfile.lock') != '' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-mac-${{ hashFiles('services/native/package-lock.json') }}
+      # Kept before the pictures, so one that compiled is there however they go (ov-2278). A tar: an artifact of the
+      # folder itself loses which files can be run.
+      - name: Pack the app
+        if: always()
+        run: |
+          app=$(ls -d "$RUNNER_TEMP"/mac/*.app 2>/dev/null | head -1 || true)
+          [ -z "$app" ] || tar -czf "$RUNNER_TEMP/mac-app.tar.gz" -C "$RUNNER_TEMP/mac" "$(basename "$app")"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: mac-app
+          path: ${{ runner.temp }}/mac-app.tar.gz
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Open it and take its pictures
         timeout-minutes: 25
         run: |
           scripts/mac.sh open "$(ls -d "$RUNNER_TEMP"/mac/*.app | head -1)" "$RUNNER_TEMP/mac-pictures"
           node scripts/lap.mjs pictures
+      - name: Timing, and what a second run would take
+        if: always()
+        env:
+          NPM_HIT: ${{ steps.npm-cache.outputs.cache-hit }}
+          PODS_HIT: ${{ steps.pods-cache.outputs.cache-hit }}
+        run: |
+          node -e '
+            const t = require(process.env.RUNNER_TEMP + "/timing.json"), total = Math.round(Date.now() / 1000) - Number(process.env.STARTED)
+            const had = hit => hit === "true" ? "was there" : "was not there"
+            const lines = ["### Mac app job", "", "| Step | Seconds |", "|---|---|", ...Object.entries(t).map(([k, v]) => `| ${k} | ${v} |`), `| total | ${total} |`, "",
+              `npm cache ${had(process.env.NPM_HIT)}, CocoaPods cache ${had(process.env.PODS_HIT)}. A second run of this tree has both, if this one got far enough to save them.`,
+              "It compiles everything again, since nothing compiled is kept: allow about this total, less some of the install."]
+            if (!("build" in t)) lines.push("This run did not finish the build, so a whole one takes longer than this total.")
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n")'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -403,7 +459,8 @@ jobs:
     name: Android emulator walk
     needs: [fingerprint, core]
     # Also after a red npm test: fingerprint is waited for only to keep to two jobs, and the run stays red (ov-2177).
-    if: ${{ !cancelled() && needs.core.result == 'success' }}
+    # Nor in a run asked for the Mac app (ov-2278).
+    if: ${{ !cancelled() && !inputs.mac && needs.core.result == 'success' }}
     # By version: its Android SDK, JDK 21 and tmux are the image's.
     runs-on: ubuntu-24.04
     timeout-minutes: 100

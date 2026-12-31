@@ -87,13 +87,20 @@ while [ "$1" != -derivedDataPath ]; do shift; done
 in=$2/Build/Products/Release-maccatalyst/App.app/Contents
 mkdir -p "$in/Resources/www.bundle" "$in/PlugIns/FarCoolerNotify.appex"
 [ -n "$BLANK" ] || touch "$in/Resources/main.jsbundle"
+if [ -n "$BROKEN" ]; then
+  printf '%s\\n' '/a/One.swift:2:3: error: no' '/a/One.swift:2:3: error: no' '/a/Two.mm:4:5: fatal error: gone' '** BUILD FAILED **'
+  exit 65
+fi
 `)
   const run = (out, env) => exec('bash', [join(dir, 'scripts/mac.sh'), 'build', join(dir, out)], { env: { ...clean, PATH: `${bin}:${process.env.PATH}`, SAID: join(dir, 'said'), ...env } })
   const built = await run('out', {})
   assert.equal(built.code, 0, built.said)
   assert.ok(existsSync(join(built.said.trim().split('\n').at(-1), 'Contents/Resources/main.jsbundle')))
   const asked = readFileSync(join(dir, 'said'), 'utf8')
-  assert.match(asked, /variant=Mac Catalyst .*CODE_SIGNING_ALLOWED=NO/)
+  assert.match(asked, /variant=Mac Catalyst .*CODE_SIGNING_ALLOWED=NO .*-IDEBuildingContinueBuildingAfterErrors=YES/)
+  const broken = await run('broken', { BROKEN: '1' })
+  assert.equal(broken.code, 1)
+  assert.match(broken.said, /Files that failed:\n\/a\/One\.swift\n\/a\/Two\.mm\n/)
   const blank = await run('blank', { BLANK: '1' })
   assert.equal(blank.code, 1)
   assert.match(blank.said, /has no Contents\/Resources\/main\.jsbundle/)
@@ -162,6 +169,13 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   assert.deepEqual(bad.shots.sort(), every)
   for (const what of [/FAILED: needs at 900: nothing in the window/, /FAILED: home: the window is 1800 wide, not 1920/, /FAILED: camera never answered/]) assert.match(bad.said, what)
   assert.doesNotMatch(bad.said, /FAILED: board at/)
+})
+
+test('what Catalyst lacks is compiled out of the Mac app', () => {
+  const swift = readFileSync(join(app, 'modules/fc-device/ios/FoldView.swift'), 'utf8')
+  const mac = swift.replace(/^ *#if !targetEnvironment\(macCatalyst\)\n[\s\S]*?^ *#endif\n/gm, '').replace(/^ *\/\/.*\n/gm, '')
+  assert.doesNotMatch(mac, /UIHingeInteraction|reservedRegions/)
+  assert.match(mac, /onFold\(/)
 })
 
 test('what the run looks for is what the app has', () => {

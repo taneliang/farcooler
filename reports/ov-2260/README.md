@@ -55,7 +55,7 @@ If it shows that Catalyst doesn't work out, say why here. The iPad app is what i
 
 | Part | Expected unsigned | Expected signed | What it needs |
 |---|---|---|---|
-| fc-device | Compiles; every API in it exists on Catalyst | Works | Nothing. Haptics and the fold do nothing on a Mac |
+| fc-device | Compiles since ov-2278: Catalyst lacks the fold's two APIs, which the Mac's build leaves out | Works | Nothing. Haptics and the fold do nothing on a Mac |
 | Passkeys | Broken: refused | Works | The associated domain in the Mac's profile, and the app's own bundle ID, which the Mac build keeps |
 | Session key | A key needs a Secure Enclave, which CI's Mac may lack | **Works for 7 days at a time** | Apple's App Attest is off on every Mac, so a runner can't be shown the hardware. The passkey renews the key. A lasting key needs another proof (ov-2167) |
 | Notifications: showing them | Permission can be read | Works | The person's permission |
