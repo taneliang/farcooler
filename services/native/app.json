@@ -27,6 +27,7 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
         "NSPhotoLibraryUsageDescription": "To send a photo you choose to your runner.",
         "NSCameraUsageDescription": "To send a photo you take to your runner.",
         "NSMicrophoneUsageDescription": "Far Cooler doesn’t use the microphone.",

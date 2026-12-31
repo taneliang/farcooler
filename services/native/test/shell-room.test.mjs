@@ -40,7 +40,7 @@ function shell(OS, window) {
     '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH },
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: { Provider: 'PaneShows' } }, '../shared/theme': { useTheme: () => ({}) },
     './chat': { Chat: 'Chat' }, './columns': { ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
-    './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './strip': { ACCESSORY: true }, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
+    './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './still-words': { Still: 'Still', useStillWords: () => ({}) }, './strip': { ACCESSORY: true }, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
   })
   const find = (node, type) => Array.isArray(node) ? node.map(each => find(each, type)).find(Boolean) : node?.props && (node.type === type ? node : find(node.props.children, type))
   let now = window, drawn

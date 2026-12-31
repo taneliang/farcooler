@@ -34,12 +34,19 @@ public class FcDeviceModule: Module {
     /// Moves a conversation and its box with a keyboard that is dragged away (KeyboardFollow.swift, ov-2236).
     View(KeyboardFollow.self) {}
     Constant("follows") { () -> Bool in true }
-    /// The frames of a move that JavaScript makes, for a test build's walk (Frames.swift, ov-2271).
-    Function("countFrames") { () -> Void in
-      let since = CACurrentMediaTime()
-      DispatchQueue.main.async { Frames.shared.start(since: since) }
+    /// The chat over the work, and what a finger takes it by (ChatSlide.swift, ov-2271).
+    View(ChatSlide.self) {
+      Events("onSlide")
+      Prop("up") { (view: ChatSlide, up: Bool) in view.up = up }
+      Prop("still") { (view: ChatSlide, still: Bool) in view.still = still }
+      Prop("counts") { (view: ChatSlide, counts: Bool) in view.counts = counts }
+      OnViewDidUpdateProps { (view: ChatSlide) in view.settle() }
     }
-    AsyncFunction("countedFrames") { () -> [String: Double] in MainActor.assumeIsolated { Frames.shared.stop() } }.runOnQueue(.main)
+    View(ChatGrip.self) {
+      Prop("up") { (view: ChatGrip, up: Bool) in view.up = up }
+      Prop("on") { (view: ChatGrip, on: Bool) in view.on = on }
+    }
+    Constant("slides") { () -> Bool in true }
     #endif
 
     /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).

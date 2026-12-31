@@ -1,6 +1,6 @@
 /// The app's window (ov-2243, docs/app-navigation.md): a workspace's work, in the tabs with the system's own bars
 /// (tabs.tsx), and over all of it the chat with its orchestrator (chat.tsx), which is up, down, or on its way with a finger
-/// (slide.ts). Both are made once and kept: neither a tab, a turn nor the way between them makes one again.
+/// (slide.tsx). Both are made once and kept: neither a tab, a turn nor the way between them makes one again.
 ///
 /// Where the window has two columns each tab has its list and what was opened from it side by side (columns.tsx).
 
@@ -16,6 +16,7 @@ import { Chat } from './chat'
 import { ColumnsHere, Foot } from './columns'
 import { Nav } from './nav'
 import { Lift, useSlide } from './slide'
+import { Still, useStillWords } from './still-words'
 import type { Wired } from './stack'
 import { ACCESSORY, DrawnStrip } from './strip'
 import { SYSTEM_BAR } from './tab-navigator'
@@ -68,10 +69,11 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const chatIn = useMemo(() => !fold?.active || !columns ? insets
     : columns.stack ? { ...insets, bottom: height - columns.stack.top } : columns.gap ? { ...insets, left: fold.x + fold.width } : insets, [fold, columns, insets, height])
   const { chat: shows, over, work, toChat, down } = place
-  const slide = useSlide({ shows, over, height, still: useStill(), turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
+  const held = useStillWords(workspace, shows)
+  const slide = useSlide({ shows, over, height, still: useStill(), words: held, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
   return (
     <View testID="shell" style={[styles.fill, { backgroundColor: t.bgPanel }]}>
-      <Lift.Provider value={slide.up}>
+      <Lift.Provider value={slide.lift}>
         <View testID="work" collapsable={false} style={[styles.fill, !foot && styles.row]} accessibilityElementsHidden={shows} importantForAccessibility={shows ? 'no-hide-descendants' : 'auto'} aria-hidden={shows}>
           {!foot && nav}
           <View accessibilityLabel={words.page} style={[styles.fill, { paddingLeft: edges.left, paddingRight: edges.right, paddingBottom: edges.bottom }]}>
@@ -84,7 +86,7 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
           {foot && nav}
         </View>
       </Lift.Provider>
-      <Chat height={height} insets={chatIn} slide={slide} shows={shows} over={over} title={words.orchestrator} name={words.pane} whose={whose} words={words} workspace={workspace} place={place.place} onWork={work} onAway={down}>{children}</Chat>
+      <Chat height={height} insets={chatIn} slide={slide} shows={shows} over={over} title={words.orchestrator} name={words.pane} whose={whose} words={words} workspace={workspace} place={place.place} onWork={work} onAway={down}><Still words={held} workspace={workspace}>{children}</Still></Chat>
       {after}
     </View>
   )

@@ -75,7 +75,7 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
     writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
     const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json') }
     execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
-    const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew']
+    const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew', 'testTheChatSlides']
     for (const [fault, failing, words] of [
       ['none', [], /rows-native: \{/],
       ['switched', all.slice(0, 1), /error: back from tab 1: the conversation is gone, was row \d.*is at its newest line and shows [1-9]\d* of the \d+ texts in it.*: ".+" at \d+.*Two seconds later: still none.*The chat: made 1/],
@@ -86,8 +86,12 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['untyped', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - the tabs turned to 3/],
       ['remade', all.slice(1, 2), /error: XCTAssertEqual failed: made 2 is not made 1 - the tabs turned to 3, the chat was made again/],
       ['over', all.slice(0, 2), /tab 1, and the chat is still over it/],
-      ['many', all.slice(2), /600 rows at once, more than 120/],
-      ['redraws', all.slice(2), /one ticket's change drew 1 to 88 rows/],
+      ['many', all.slice(2, 3), /600 rows at once, more than 120/],
+      ['redraws', all.slice(2, 3), /one ticket's change drew 1 to 88 rows/],
+      ['slow', all.slice(3), /error: .*the chat doesn't slide: slide, close by drag: 30 frames at 60, 2 missed, longest 50\.1 ms, 0 rows drawn; .*slide-writing, open by tap: /],
+      ['drawn', all.slice(3), /error: .*the chat doesn't slide: .*longest 16\.7 ms, 3 rows drawn/],
+      ['busy', [], /slides, slide, close by tap: 30 frames at 60, 0 missed/],
+      ['stiff', all.slice(3), /error: .*the chat didn't go by a drag/],
       ['bare', all.slice(0, 2), /no thread in the chat: 1 with that name, the first has 1 elements in it: .*'pane-box' "Message the orchestrator"/],
       ['outside', all.slice(0, 2), /the thread is at .*, not in the chat: /],
     ]) {

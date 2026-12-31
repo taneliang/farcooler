@@ -38,6 +38,9 @@ public enum Fault: String {
   case many
   /// One ticket's change draws every row.
   case redraws
+  /// The chat misses frames as it opens or closes, or a row of its conversation is drawn then (ov-2271); or that is so of one
+  /// of its moves alone, as on a busy Mac; or it takes no finger.
+  case slow, drawn, busy, stiff
   /// The rows take no swipe.
   case still
   /// It turns on its side as its first upright picture is taken, as a turn the Simulator takes late does (ov-2234).
@@ -98,9 +101,19 @@ public enum Fault: String {
     ProcessInfo.processInfo.environment["FC_POSES"].flatMap { try? String(contentsOfFile: "\($0)/\(name)", encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  func launch(_ screen: String, quiet: Bool) { answered = quiet ? said.answers.count : 0; sync(); opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0 }
+  func launch(_ screen: String, quiet: Bool) { answered = quiet ? said.answers.count : 0; sync(); opened = screen; typed = ""; offset = 0; turned = false; made = 1; tab = 0; back = false; swipes = 0; asked = 0; moves = 0 }
+
+  /// The app says what each move of the chat was like, and how many there were.
+  var slides: Bool { opened.hasPrefix("slide") }
+  var moves = 0
+  func slideSays() -> String {
+    guard moves > 0 else { return #"{"n":0}"# }
+    let late = fault == .slow || (fault == .busy && moves == 5)
+    return #"{"n":\#(moves),"by":"tap","up":\#(tab == 0),"drawn":\#(fault == .drawn ? 3 : 0),"frames":30,"missed":\#(late ? 2 : 0),"longestMs":\#(late ? 50.1 : 16.7),"hz":60}"#
+  }
 
   func choose(_ next: Int) {
+    if slides, tab != next { moves += 1 }
     if tab != 0, next == 0 {
       if fault == .switched { offset = 0 }
       if !back, fault == .pixel || fault == .two { offset += fault == .two ? 2 : 1 }
@@ -170,6 +183,10 @@ public enum Fault: String {
   func drag(from: CGPoint, to: CGPoint) {
     if opened.hasPrefix("rows-") {
       if fault != .still, rowsColumn.contains(from), to.y < from.y { swipes += 1 }
+      return
+    }
+    if slides {
+      if fault != .stiff, abs(to.y - from.y) > screen.height / 4 { choose(to.y < from.y ? 0 : 1) }
       return
     }
     guard box.contains(from) else { return }

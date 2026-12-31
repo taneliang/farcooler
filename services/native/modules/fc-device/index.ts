@@ -55,9 +55,6 @@ interface Native {
   /// The system's own haptics for an answer that was pressed, and for one the runner refused (src/glacier.ts, ov-2095).
   /// The person's settings for them hold. Nothing on a device with none.
   feel?(what: 'answered' | 'refused'): void
-  /// From one to the other, the frames that were shown and missed: for a test build's walk (src/test-setup/slides.ts).
-  countFrames?(): void
-  countedFrames?(): Promise<FramesCounted>
   /// WebAuthn through the platform (Credential Manager, ASAuthorization): the
   /// request and the response are the WebAuthn JSON forms.
   passkeyCreate(requestJson: string): Promise<string>

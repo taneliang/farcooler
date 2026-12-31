@@ -19,8 +19,10 @@ system's own bar and Back did.
 
 `src/wiring/shell.tsx` puts it together: the work, and the chat with the orchestrator over all of
 it (`chat.tsx`), as wide as is comfortable to read. `strip.tsx` joins them, in the system's own
-accessory over the tab bar from iOS 26 and drawn at the list's foot elsewhere. `slide.ts` has the
-finger. The chat is made once and never moved, so it keeps its place and what is typed.
+accessory over the tab bar from iOS 26 and drawn at the list's foot elsewhere. `slide.tsx` has the
+finger, which on a phone the system's own views follow (`modules/fc-device`'s `ChatSlide`, ov-2271; [the report](../../reports/ov-2271/README.md)). The chat is made once and never moved, so it keeps its place and what is typed.
+Down, or on its way, its conversation is hidden or still: it stays laid out and draws none of the words that come until it is up
+(`still-words.tsx`). A Native run says what each opening and closing was like, and fails an iPhone's frame over 17 ms.
 `src/shared/Frame.tsx`, which docks the orchestrator, is the web client's alone.
 
 The tab bar and the headers are the system's own (ov-2091;
@@ -66,6 +68,7 @@ Changes is a web page, so it takes the phone's text size from `changes-text.css`
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
     node scripts/duo-shots.mjs DIR --out SHOTS     iPhone Duo's two columns, the fold, and folding with something open
+    FC_TEST_BUILD=1 npx expo export --platform web --output-dir TEST && node scripts/slide-walk.mjs TEST     the chat opened and closed: no row drawn, nothing laid out (ov-2271)
     node --test scripts/table-shots.mjs     a conversation's tables and other Markdown, at iPhone Duo's sizes (ov-2268)
     node scripts/every-screen.mjs DIR --out SHOTS --text largest    every screen at the largest text, light and dark: nothing cut or past the side
     scripts/ios-shell-shots.sh build TESTS                               on Simulators (a Mac): first its UI test, scripts/ios-frame

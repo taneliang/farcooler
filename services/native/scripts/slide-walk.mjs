@@ -72,10 +72,13 @@ async function walk(writing) {
       const chat = document.querySelector('[data-testid="chat"]'), { fc } = window
       Object.assign(fc, { changed: [], sized: [], from: 0, to: 0, rests: null })
       const top = () => { const { display, visibility } = getComputedStyle(chat); return display === 'none' || visibility === 'hidden' ? null : chat.getBoundingClientRect().top }
-      let was = top()
-      const look = at => {
-        const now = top()
-        if (now !== was) { fc.from ||= at; fc.to = at; was = now }
+      let was = top(), before = 0
+      // By the clock: a frame's own time can be before what was done just ahead of it.
+      const look = () => {
+        const now = top(), at = performance.now()
+        // Seen a frame late: by the one in which it is found at its end it has stopped, and the conversation catches up.
+        if (now !== was) { fc.from ||= at; fc.to = before; was = now }
+        before = at
         fc.looking = requestAnimationFrame(look)
       }
       fc.looking = requestAnimationFrame(look)

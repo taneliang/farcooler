@@ -114,7 +114,7 @@ test('a page and a tab come and go as the system has them, and with Reduce Motio
   assert.deepEqual(['ios', 'android'].map(OS => { const { page, options } = tabsOn(OS, { still: true }); return [page.animation, options.animation] }), [['fade', 'none'], ['none', 'none']])
   // A sheet takes the same: it has none of its own to put over it.
   assert.doesNotMatch(read('src/screens/sheet.tsx').match(/SHEET_OPTIONS[^]*?\n\}/)[0], /animation/)
-  // And the app moves nothing by itself but the chat over the work, which is where it goes at once with Reduce Motion (slide.ts).
+  // And the app moves nothing by itself but the chat over the work, which is where it goes at once with Reduce Motion (slide.tsx).
   for (const file of readdirSync(join(app, 'src'), { recursive: true }).filter(file => /\.tsx?$/.test(file) && !file.startsWith('dom/'))) {
     // The Board's heads stick, on iOS by where its list is: they follow the finger (sticky.ios.tsx).
     // The message box grows and its Send comes, and neither moves with Reduce Motion (ov-2236).
@@ -123,7 +123,7 @@ test('a page and a tab come and go as the system has them, and with Reduce Motio
       assert.equal(source.match(/LayoutAnimation\.|Animated\.timing/g).length, 2)
       assert.match(source, /if \(!still\) LayoutAnimation/)
       assert.match(source, /if \(still\) at\.setValue\(1\)\s+else Animated\.timing/)
-    } else if (file !== 'screens/sticky.ios.tsx' && file !== 'wiring/slide.ts') assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
+    } else if (file !== 'screens/sticky.ios.tsx' && file !== 'wiring/slide.tsx') assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
   }
 })
 

@@ -18,7 +18,7 @@ import { ColumnSides } from '../screens/column'
 import { KitButton } from '../screens/kit-button'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
-import { Lift } from './slide'
+import { Gripped, Lift } from './slide'
 import type { Wired } from './stack'
 
 /// The system draws it.
@@ -38,14 +38,14 @@ export function Strip({ loaded: { words }, workspace, place: { toChat, ask }, sm
     return state => seat(state)?.line ?? line(state, orchestratorTerminal(state, workspace))
   }, [workspace])) ?? words.thread.composer
   return (
-    <View testID="strip" {...lift} style={styles.strip}>
+    <Gripped grip={lift} testID="strip" style={styles.strip}>
       <Pressable testID="strip-chat" onPress={toChat} accessibilityRole="button" accessibilityLabel={`${words.orchestrator}: ${said}`} android_ripple={t.ripple ? { color: t.ripple } : undefined}
         style={({ pressed }) => [styles.line, { minHeight: t.touch }, pressed && !t.ripple && { opacity: 0.6 }]}>
         <Icon of="message-square" like={{ fontSize: 18, color: t.accentText }} maxFontSizeMultiplier={1.3} />
         <Text testID="strip-line" style={[t.type.detail, styles.said, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{said}</Text>
       </Pressable>
       {!small && <KitButton id="strip-ask" variant="ghost" label="Ask" name={`Ask ${words.orchestrator}`} onPress={ask} />}
-    </View>
+    </Gripped>
   )
 }
 

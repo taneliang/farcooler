@@ -18,7 +18,6 @@ import androidx.credentials.exceptions.GetCredentialException
 import com.facebook.react.ReactActivity
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
-import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.security.KeyFactory
@@ -60,14 +59,19 @@ class FcDeviceModule : Module() {
     // What a DOM component's web view sits in (ov-2046).
     View(PageFrame::class) {}
 
-    /// The frames of a move that JavaScript makes, for a test build's walk (Frames.kt, ov-2271).
-    Function("countFrames") {
-      val since = System.nanoTime()
-      val activity = appContext.currentActivity
-      activity?.runOnUiThread { Frames.start(activity.window.decorView.display?.refreshRate ?: 0f, since) }
-      Unit
+    /// The chat over the work, and what a finger takes it by (ChatSlide.kt, ov-2271).
+    View(ChatSlide::class) {
+      Events("onSlide")
+      Prop("up") { view: ChatSlide, up: Boolean -> view.up = up }
+      Prop("still") { view: ChatSlide, still: Boolean -> view.still = still }
+      Prop("counts") { view: ChatSlide, counts: Boolean -> view.counts = counts }
+      OnViewDidUpdateProps { view: ChatSlide -> view.settle() }
     }
-    AsyncFunction("countedFrames") { Frames.stop() }.runOnQueue(Queues.MAIN)
+    View(ChatGrip::class) {
+      Prop("up") { view: ChatGrip, up: Boolean -> view.up = up }
+      Prop("on") { view: ChatGrip, on: Boolean -> view.on = on }
+    }
+    Constant("slides") { true }
 
     /// `account`: whose key it will be, for the phone's id its certificate is made with (PhoneKeys.kt).
     Function("sessionKey") { alias: String, account: String? ->

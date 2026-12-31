@@ -7,6 +7,7 @@
 
 import type { ComponentType, ReactNode } from 'react'
 
+import type { FramesCounted } from '../../modules/fc-device'
 import type { nativeGlacier } from '../glacier'
 import type { TabId, tabTitle } from '../wiring/tab-names'
 
@@ -41,7 +42,7 @@ export interface TestSetup {
   /// Says that count and where the tabs are, once `<scheme>://tabs` has asked.
   TabsCheck: ComponentType<TabsCheckProps>
   /// Told of each move of the chat over the work, and of each row its conversation draws (slides.ts, ov-2271).
-  slides: { drew(): void; began(by: 'tap' | 'drag'): void; ended(up: boolean): void }
+  slides: { drew(): void; began(by: 'tap' | 'drag'): void; ended(up: boolean, counted: Partial<FramesCounted>): void }
   /// Says what each was like, once `<scheme>://slide` has asked.
   SlideCheck: ComponentType
   /// `<scheme>://<path>?run=1` runs a screen's checks as it opens.

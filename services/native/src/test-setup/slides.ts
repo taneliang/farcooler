@@ -1,8 +1,9 @@
-/// What each move of the chat over the work was like (ov-2271, src/wiring/slide.ts), for the walks: its frames, and how
-/// many rows of the conversation were drawn again meanwhile. Native code counts the frames (modules/fc-device), and in a
+/// What each move of the chat over the work was like (ov-2271, src/wiring/slide.tsx), for the walks: its frames, and how
+/// many rows of the conversation were drawn again meanwhile. Native code counts the frames (modules/fc-device's Frames), and in a
 /// browser this does. In a test build only (index.ts).
 
-import { FcDevice, type FramesCounted } from '../../modules/fc-device'
+import type { FramesCounted } from '../../modules/fc-device'
+import { ChatSlide } from '../../modules/fc-device/chat-slide'
 
 export interface Slid extends FramesCounted {
   /// How many moves there were, this one with them.
@@ -24,17 +25,16 @@ export const slides = {
   began(by: Slid['by']): void {
     if (now) return
     now = { by, before: drawn }
-    if (FcDevice.countFrames) FcDevice.countFrames()
-    else browser.start()
+    if (!ChatSlide) browser.start()
   },
-  /// It is where it was going.
-  ended(up: boolean): void {
+  /// It is where it was going, with its frames where native code moved it.
+  ended(up: boolean, counted: Partial<FramesCounted>): void {
     if (!now) return
     const { by, before } = now, rows = drawn - before
     now = null
-    const say = (counted: FramesCounted): void => { const slid = { n: ++n, by, up, drawn: rows, ...counted }; heard.forEach(listener => listener(slid)) }
-    if (FcDevice.countedFrames) void FcDevice.countedFrames().then(say, () => {})
-    else say(browser.stop())
+    const { frames = 0, missed = 0, longestMs = 0, hz = 0 } = ChatSlide ? counted : browser.stop()
+    const slid = { n: ++n, by, up, drawn: rows, frames, missed, longestMs, hz }
+    heard.forEach(listener => listener(slid))
   },
 }
 

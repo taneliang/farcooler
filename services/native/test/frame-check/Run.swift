@@ -12,6 +12,7 @@ import XCTest
     case "testTabsKeepThePlace": try tests.testTabsKeepThePlace()
     case "testTabsKeepWhatIsTyped": tests.testTabsKeepWhatIsTyped()
     case "testRowsStayFew": try tests.testRowsStayFew()
+    case "testTheChatSlides": try tests.testTheChatSlides()
     default: fatalError("no test \(name)")
     }
     print("Test Case '-[Frame.FrameTests \(name)]' passed")

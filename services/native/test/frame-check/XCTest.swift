@@ -100,15 +100,17 @@ struct Node: XCUIElementSnapshot {
   let id: String
   init(id: String) { self.id = id }
   public var isHittable: Bool { true }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "column-list", "chat", "rows-said", "tabs-made"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
+  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
   public var exists: Bool { id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over }
-  public var label: String { id == "tabs-made" ? "made \(pane.made)" : pane.listSays() }
-  public func tap() { if id == "strip-chat" { pane.choose(0) } else if let tab = Int(id) { pane.choose(tab + 1) } }
+  public var label: String { id == "tabs-made" ? "made \(pane.made)" : id == "slide-said" ? pane.slideSays() : pane.listSays() }
+  public func tap() { if id == "strip-chat" { pane.choose(0) } else if id == "to-work", pane.slides { pane.choose(1) } else if let tab = Int(id) { pane.choose(tab + 1) } }
   public func typeText(_ text: String) { pane.typed += text }
   public var value: Any? { id == "pane-box" ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); return id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
   public var frame: CGRect { pane.sync(); return id == "rows-said" ? pane.rowsSaid : pane.screen }
+  /// Where a finger takes the chat by is its foot, and its head.
+  public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: pane.screen.midX, y: id == "strip-chat" ? pane.screen.maxY - 40 : id == "chat-title" ? 40 : 0)) }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
 }
 @MainActor public struct XCUIElementQuery {
@@ -128,7 +130,7 @@ struct Node: XCUIElementSnapshot {
   }
   public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
   public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
-  public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: .zero) }
+  public override func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: .zero) }
 }
 
 public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUIGestureVelocity(), fast = XCUIGestureVelocity() }
