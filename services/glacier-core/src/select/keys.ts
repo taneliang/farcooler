@@ -167,7 +167,7 @@ export interface AppState {
 export interface AppWords { needs: string; board: string; landings: string; home: string; plan: string }
 
 /// The lists by number, after ⌃⌘: the app's tabs in their order, and the Plan.
-const NUMBERED: readonly Screen[] = ['needs', 'board', 'landings', 'home', 'plan']
+const NUMBERED: readonly Screen[] = Object.freeze(['needs', 'board', 'landings', 'home', 'plan'] as const)
 
 /// The key after ⌘ that does `what` in a browser, so the app's is the same one.
 function webKey(what: Do['do']): string {
