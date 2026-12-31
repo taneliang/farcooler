@@ -41,25 +41,33 @@ public class ColumnBar: ExpoView {
 
 private func box(_ frame: CGRect) -> [Int] { [frame.minX, frame.minY, frame.width, frame.height].map { Int($0.rounded()) } }
 
+/// What each column holds, by the names src/test-setup/Split.tsx gives them.
+private let columnNames = ["split-sidebar": "sidebar", "split-list": "list", "split-open": "open", "split-chat": "chat"]
+
 private func facts() -> [String: Any] {
   let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
   guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first else { return ["window": false] }
   var said: [String: Any] = [
     "window": true,
+    "width": Int(window.bounds.width.rounded()),
     "wide": window.traitCollection.horizontalSizeClass == .regular,
     "idiom": window.traitCollection.userInterfaceIdiom.rawValue,
   ]
 
   var bars: [[String: Any]] = []
+  // Where the columns are now: one that moves and keeps its size tells React Native nothing.
+  var columns: [String: [Int]] = [:]
   var views: [UIView] = [window]
   while let view = views.popLast() {
     if view.isHidden || view.alpha < 0.01 { continue }
     if let bar = view as? UINavigationBar, bar.bounds.height > 0 {
       bars.append(["at": box(bar.convert(bar.bounds, to: window)), "title": bar.topItem?.title ?? ""])
     }
+    if let name = view.accessibilityIdentifier.flatMap({ columnNames[$0] }) { columns[name] = box(view.convert(view.bounds, to: window)) }
     views += view.subviews
   }
   said["bars"] = bars
+  said["columns"] = columns
 
   var controllers: [UIViewController] = [window.rootViewController].compactMap { $0 }
   while let controller = controllers.popLast() {

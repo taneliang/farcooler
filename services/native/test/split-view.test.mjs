@@ -45,9 +45,11 @@ test('only a checkout that split.sh prepared has the trial\'s native part, and t
   assert.deepEqual(sources.map(source => source.filePath ?? '').filter(file => file.includes('split')), [])
 })
 
-const column = (x, width, shows = true, made = 1) => ({ x, width, height: 900, made, shows })
+const column = (width, shows = true, made = 1) => ({ width, height: 900, made, shows })
 const said = { width: 2494, height: 1299, place: 'board', open: true, item: { kind: 'ticket', id: 't-1960' }, chat: true, native: { window: true, collapsed: false, display: 5, behavior: 1, bars: [{}, {}] },
-  columns: { sidebar: column(0, 286), list: column(286, 416), open: column(702, 1298), chat: column(2000, 494, false, 2) } }
+  columns: { sidebar: column(286), list: column(416), open: column(1298), chat: column(494, false, 2) } }
+/// Where UIKit has them: x, y, width and height.
+const places = { sidebar: [0, 0, 286, 900], list: [286, 0, 416, 900], open: [702, 0, 1298, 900], chat: [2000, 0, 494, 900] }
 
 test('a step says each column\'s width, which are on show, and what was made again', () => {
   assert.equal(splitTable([{ step: 'a | b', said }]).split('\n')[2],
@@ -56,22 +58,38 @@ test('a step says each column\'s width, which are on show, and what was made aga
   assert.match(splitTable([{ step: 'half open', said: { ...said, fold: { x: 465.6, y: 0, width: 20, height: 669, active: true } } }]), /chat 494\); fold 466,0 20 × 669 \|/)
 })
 
-test('the Mac\'s walk drags at a column\'s edge, goes on past a step that fails, and fails with no columns', async t => {
+test('the Mac\'s walk drags at a column\'s edge as it is then, goes on past a step that fails, and fails with no columns', async t => {
   t.mock.method(console, 'log', () => {})
-  const run = async (name, { notes, broken, opens = true }) => {
+  const run = async (name, { notes, broken, opens = true, at = places, answers = () => true }) => {
     const out = join(scratch, name), wrong = [], asked = [], shots = []
-    let now
+    let now, columns, edges
     mkdirSync(out)
+    /// As UIKit would: the column gets wider, the item gives way, and a column between them moves and keeps its width. Only
+    /// the places say so: `said` keeps the widths it had, as nothing here reads them for a drag.
+    const drag = (from, to) => {
+      const by = Math.round((to - from) * 2494 / 1920), is = id => columns[id] && Math.round((columns[id][0] + columns[id][2]) * 1920 / 2494) === from
+      const [x, y, width, height] = columns.open
+      if (is('sidebar')) { columns = { ...columns, sidebar: [0, 0, columns.sidebar[2] + by, 900], list: [columns.list[0] + by, 0, columns.list[2], 900], open: [x + by, y, width - by, height] } }
+      else if (is('list')) columns = { ...columns, list: [columns.list[0], 0, columns.list[2] + by, 900], open: [x + by, y, width - by, height] }
+    }
     await splitView({
       out, sleep: async () => {}, until: async (_, look) => look(), fail: text => wrong.push(text), call: (_, args) => shots.push(args.at(-1)),
-      launch: async () => { now = { place: 'board', open: false }; return { pid: 7, start: { ok: true }, notes: async () => notes.map(note => ({ ...note, said: { ...note.said, ...now } })) } },
-      ask: (...args) => { asked.push(args); if (args.includes(broken)) throw new Error(`nothing on show is ${broken}`); if (args[2] === ROW) now.open = opens; if (args[2] === 'split-go-landings') now = { place: 'landings', open: false }; return [{ id: 3 }] },
+      launch: async () => {
+        now = { place: 'board', open: false }; columns = at; edges = []
+        // Another second has gone by each time that the log is read.
+        const second = () => { if (answers(asked)) edges.push({ what: 'split-edges', width: 2494, columns }) }
+        return { pid: 7, start: { ok: true }, notes: async () => { second(); second(); return [...notes.map(note => ({ ...note, said: { ...note.said, ...now } })), ...edges] } }
+      },
+      ask: (...args) => { asked.push(args); if (args.includes(broken)) throw new Error(`nothing on show is ${broken}`); if (args[2] === ROW) now.open = opens; if (args[2] === 'split-go-landings') now = { place: 'landings', open: false }; if (args[0] === 'drag') drag(args[2], args[4]); return [{ id: 3, width: 1920 }] },
     })
     return { out, wrong, asked, shots }
   }
   const good = await run('good', { notes: [{ what: 'split', said }] })
   assert.deepEqual(good.wrong, [])
-  assert.deepEqual(good.asked.filter(([what]) => what === 'drag').slice(0, 2), [['drag', 7, 220, 400, 280], ['drag', 7, 541, 400, 621]])
+  // The sidebar's edge went 60 right, and took the list along at the width it had: the list's edge is 60 on from its first 540.
+  assert.deepEqual(good.asked.filter(([what]) => what === 'drag').slice(0, 3), [['drag', 7, 220, 400, 280], ['drag', 7, 600, 400, 680], ['drag', 7, 1540, 400, 1460]])
+  const table = readFileSync(join(good.out, 'split.md'), 'utf8')
+  assert.match(table, /- the sidebar's edge, 60 right: held at 286, then at 364\n- the list's edge, 80 right: held at 780, then at 884\n- the item's edge, 80 left: held at 2000, then at 2000\n/)
   assert.equal(new Set(good.shots).size, good.shots.length)
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(good.out, 'split.json'), 'utf8'))), ['both', 'one'])
 
@@ -82,6 +100,22 @@ test('the Mac\'s walk drags at a column\'s edge, goes on past a step that fails,
   // A row that opens nothing: the run fails for it, and for the narrowing that then tried no ticket.
   const shut = await run('shut', { notes: [{ what: 'split', said }], opens: false })
   assert.deepEqual(shut.wrong.slice(0, 2), [`split both, a ticket opened: a click on ${ROW} opened nothing`, 'split both: at \'the chat opened\', no ticket is open, so narrowing tried none'])
+
+  // UIKit stops saying where the columns are after the first drag: nothing is dragged by where they were, and the run fails.
+  const stale = await run('stale', { notes: [{ what: 'split', said }], answers: asked => !asked.some(([what]) => what === 'drag') })
+  assert.equal(stale.asked.filter(([what]) => what === 'drag').length, 1)
+  assert.ok(stale.wrong.includes('split both, the list\'s edge, 80 right: UIKit never said where the columns are, at rest'), stale.wrong.join('\n'))
+  // Columns that never come to rest are the same.
+  let ticks = 0
+  const moving = await run('moving', { notes: [{ what: 'split', said }], get at() { return { ...places, get list() { return [ticks++, 0, 416, 900] } } } })
+  assert.equal(moving.asked.filter(([what]) => what === 'drag').length, 0)
+
+  // An edge that isn't on show is no drag, and no failure: that is what UIKit did.
+  const { sidebar: _, ...three } = places
+  const hidden = await run('hidden', { notes: [{ what: 'split', said }], at: { ...three, open: [702, 0, 1792, 900] } })
+  assert.deepEqual(hidden.wrong, [])
+  assert.deepEqual(hidden.asked.filter(([what]) => what === 'drag').slice(0, 1), [['drag', 7, 540, 400, 620]])
+  assert.match(readFileSync(join(hidden.out, 'split.md'), 'utf8'), /- not taken: the sidebar's edge, 60 right, there is no such edge on show\n- not taken: the item's edge/)
 
   const none = await run('none', { notes: [] })
   assert.equal(none.wrong.length, 2)

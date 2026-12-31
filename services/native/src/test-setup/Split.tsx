@@ -17,7 +17,7 @@
 
 import { NavigationContainer } from '@react-navigation/native'
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ComponentType, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, View, type ViewProps } from 'react-native'
 import { SafeAreaView, Split, type SplitHostCommands } from 'react-native-screens/experimental'
 
@@ -38,7 +38,7 @@ export type Bars = 'both' | 'one'
 type Name = 'sidebar' | 'list' | 'open' | 'chat'
 
 /// What UIKit itself says of the split view. Null in a build without the trial's module.
-const Native = Platform.OS === 'ios' ? requireOptionalNativeModule<{ facts(): Promise<{ collapsed?: boolean }> }>('FcSplit') : null
+const Native = Platform.OS === 'ios' ? requireOptionalNativeModule<{ facts(): Promise<{ collapsed?: boolean; width?: number; columns?: Partial<Record<Name, number[]>> }> }>('FcSplit') : null
 /// Hides the bar that Split.Host puts over the column it is in.
 const ColumnBar: ComponentType<ViewProps & { hidden: boolean }> | null = Native ? requireNativeViewManager('FcSplit', 'ColumnBar') : null
 
@@ -61,7 +61,7 @@ const FOUR = MAC ? pt(1440) : 1300
 const APART = { columns: { list: 0, gap: 0, stack: null }, left: 0 }
 
 /// What the columns did, for the report. `made` is how often each one's content was made: once, unless its state was lost.
-interface Seen { x: number; width: number; height: number; made: number; shows: boolean }
+interface Seen { width: number; height: number; made: number; shows: boolean }
 
 /// What each tab has open, drawn in the secondary column.
 type Opened = ReadonlyMap<string, { on: boolean; page: ReactNode }>
@@ -103,7 +103,11 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
   const [native, setNative] = useState('null')
   useEffect(() => {
     if (!Native) return
-    const ask = setInterval(() => void Native.facts().then(facts => setNative(JSON.stringify(facts)), () => {}), 1000)
+    const ask = setInterval(() => void Native.facts().then(facts => {
+      setNative(JSON.stringify(facts))
+      // Said each second, changed or not, so that the Mac's walk knows a place is from now before it drags there.
+      if (MAC) void note('split-edges', { width: facts.width, columns: facts.columns })
+    }, () => {}), 1000)
     return () => clearInterval(ask)
   }, [])
   // The model goes by what UIKit is, and `heard` says when no event told of it.
@@ -118,7 +122,7 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
   const now = useRef({ place, folded, opened, chat, four, tell })
   now.current = { place, folded, opened, chat, four, tell }
   const saw = useCallback((name: Name, part: Partial<Seen>, what?: string): void => {
-    seen.current = { ...seen.current, [name]: { ...{ x: 0, width: 0, height: 0, made: 0, shows: false }, ...seen.current[name], ...part } }
+    seen.current = { ...seen.current, [name]: { ...{ width: 0, height: 0, made: 0, shows: false }, ...seen.current[name], ...part } }
     now.current.tell(what)
   }, [])
 
@@ -173,13 +177,13 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
   )
 }
 
-/// What a column holds, with where it is each time that changes, and how often it was made.
+/// What a column holds, with its size each time that changes, and how often it was made. Where it is, only UIKit says
+/// (`native.columns`): a column that moves and keeps its size has no layout of its own to tell of.
 function Column({ name, saw, children }: { name: Name; saw(name: Name, part: Partial<Seen>, what?: string): void; children: ReactNode }): ReactNode {
-  const box = useRef<ComponentRef<typeof View>>(null)
   useLayoutEffect(() => { times[name]++; saw(name, { made: times[name] }) }, [name, saw])
   return (
-    <View ref={box} testID={`split-${name}`} collapsable={false} style={styles.fill}
-      onLayout={() => box.current?.measureInWindow((x, _y, width, height) => saw(name, { x: Math.round(x), width: Math.round(width), height: Math.round(height) }, `${name} ${Math.round(width)} wide`))}>
+    <View testID={`split-${name}`} collapsable={false} style={styles.fill}
+      onLayout={({ nativeEvent: { layout: { width, height } } }) => saw(name, { width: Math.round(width), height: Math.round(height) }, `${name} ${Math.round(width)} wide`)}>
       {children}
     </View>
   )

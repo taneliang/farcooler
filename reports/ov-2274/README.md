@@ -18,6 +18,9 @@ every step and `split.md`, a table of what the columns and UIKit said after it. 
 **A red run can be a run that saw nothing.** It fails when no ticket was opened, when the chat was over the ticket as it was
 folded, or when a step had no answer, and says which. What UIKit did with what was there never fails it: that is the table.
 
+**Then the ticket has to come back once more**, with the run's number: the table below is filled in from its two artifacts, their
+pictures go in `shots/`, and the lean becomes one recommendation.
+
 **If it hasn't run by Jan 1, ov-2273 goes on with our own columns.** Nothing in it waits for this.
 
 | Acceptance item | State |
@@ -60,19 +63,22 @@ Every walk opens the Board's first ticket by its row's name. These are the steps
 | Phones | None | The iPhone's table: it wraps the phone's one page too |
 | State kept | `Made again` is "no" | The same, and the typed "half" after "the chat, folded or turned" and back: the `typed` lines under each table |
 | The chat put away | "the chat closed" and "opened", by the sidebar | "a swipe down on the chat" |
-| Widths, and dragging an edge | `Columns`, after each "edge" step | "the list's edge dragged" |
+| Widths, and dragging an edge | The lines under the table: where each edge was held, and where it was then. `Columns` has the widths | "the list's edge dragged" |
 | Hiding, and swipes | Control-Command-S | "a swipe from the leading edge", and the other way |
 | Keyboard focus between columns | `Focus`, after "Tab", "Tab again" and "Right arrow" | Not tried |
 | Opening something by the keys alone | "Return, in Landings": `The model` says something is open, or not | Not tried |
 | The sidebar's look | The pictures at 1920 | The iPad's |
 | The fold | None | On the Duo, `fold` beside the widths: whether a column ends there |
 
-Three things to know as you read it:
+Four things to know as you read it:
 
 - **On an iPhone the chat is never over a ticket**, since the way to it is in the list: the walk goes back first. On the open
   Duo it is over one, and folds so.
 - **The state on iOS comes from the app's own log**, and not from the screen, where the chat's modal would hide it from the test.
-- **What a walk couldn't do is listed under its table**, as "not taken". Half folded isn't tried on the Duo.
+- **What a walk couldn't do is listed under its table**, as "not taken". On the Mac that is an edge that wasn't on show. Half folded isn't tried on the Duo.
+- **On the Mac, an edge that stayed is not proof that it can't be dragged.** The mouse goes to the column's right edge as UIKit
+  gives it just before, and the step fails if UIKit doesn't say. If the system's handle is some points beside that edge, the
+  mouse misses it. So look at the picture before reading "held at 780, then at 780" as a no.
 
 ## The lean, and what would change it
 
@@ -91,7 +97,7 @@ repository. What we would save is the code not yet written: dragging, hiding, an
 
 | | Lines, about |
 |---|---|
-| Only for Apple: the window on `Split.Host` | 110 of the trial's 238; the rest measures, or is a sidebar and chat head we need either way |
+| Only for Apple: the window on `Split.Host` | 110 of the trial's 242; the rest measures, or is a sidebar and chat head we need either way |
 | Only for Apple: handing what is opened to its column | 20, in `columns.tsx` |
 | Only for Apple: hiding the second bar | 30 of Swift, and its pod |
 | Goes, if the Duo moves too | 13 in `ColumnInsets.swift`, and 8 in `TitleEdge.swift` |
@@ -123,8 +129,11 @@ ready and tried by January 6.
   it folds on a ticket with the chat closed, goes back, and then folds with the chat. The stand-in's modal hides all else from the
   test. A ticket that doesn't open, and columns that say nothing, each fail it. `test/split-view.test.mjs` has all this. The
   stand-ins are ours, so it says nothing of Xcode or UIKit.
-- The Mac's walk on a stand-in for its window: a click that opens nothing fails the run.
-- The typecheck passes. 693 of the app's tests pass, 4 are skipped, and 19 fail, all in `sign.test.mjs` and
+- The Mac's walk on a stand-in for its window: a click that opens nothing fails the run. A column that moves and keeps its
+  width is dragged at the edge it has then, and places that are old or still moving fail the step, with no drag.
+- After that change to the drags: the typecheck, the trial in Chrome, and the split view's, the Mac's and the iOS tests pass.
+  The 5 that need a Swift compiler were skipped, as none is here now. The trial's Swift module changed too, and is still only read.
+- Before it: 693 of the app's tests pass, 4 are skipped, and 19 fail, all in `sign.test.mjs` and
   `sign-proof.test.mjs`: this machine refuses `bwrap` its namespaces.
 - The workflow checks pass, and the Mac budget still has one background Mac. One test in `landing-policy-test.py` fails in
   a checkout with packages installed, as this one, and passes on the base in a clean one.
