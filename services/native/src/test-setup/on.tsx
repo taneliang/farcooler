@@ -3,6 +3,7 @@
 
 import { Platform, Settings } from 'react-native'
 
+import { WORKSPACE } from '../fixture'
 import type { TestSetup } from './index'
 import { CoreCost } from './CoreCost'
 import { Device } from './Device'
@@ -26,6 +27,10 @@ import { watchNeeds, watchThread } from './watch'
 const run: unknown = Platform.OS === 'ios' ? Settings.get('fcRun') : null
 
 const quiet: unknown = Platform.OS === 'ios' ? Settings.get('fcQuiet') : null
+/// `-fcSpaces 1` gives the key commands three workspaces over the stand-in runner, whose own is the middle one
+/// (scripts/mac-hands.mjs, ov-2306).
+const spaces = Platform.OS === 'ios' && Settings.get('fcSpaces') ? [{ id: 'w2', label: 'Second' }, { id: WORKSPACE, label: 'Main' }, { id: 'w3', label: 'Third' }] : null
+
 /// `-fcSplit one` or `both` puts the window on the system's split view (Split.tsx). Only a build made with
 /// RNS_GAMMA_ENABLED=1 has it: any other would crash.
 const split: unknown = Platform.OS === 'ios' ? Settings.get('fcSplit') : Platform.OS === 'web' ? localStorage.getItem('fc.split') : null
@@ -35,6 +40,8 @@ export const testSetup: TestSetup | null = {
   scheme: 'farcooler-spike-test',
   quiet: typeof quiet === 'string' && quiet ? quiet : null,
   opened,
+  spaces,
+  shown: id => void note('workspace: shown', { id }),
   unasked: url => /[?&]ask=0(?:[&#]|$)/.test(url),
   onOrchestrator: url => /:\/\/(tabs|slide(-writing)?)(?:[?#]|$)/.test(url),
   note: (what, detail) => void note(what, detail),

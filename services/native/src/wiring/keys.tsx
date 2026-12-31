@@ -14,6 +14,7 @@ import { labelOf } from '../runner/link'
 import { keysHere } from '../screens/keys-here'
 import { Palette, type PaletteEntry } from '../screens/palette'
 import { PaletteHere } from '../screens/palette-slot'
+import { testSetup } from '../test-setup'
 import { act, CHAT_BOX, keyState, leave, type KeyApp } from './key-actions'
 import { up } from './place'
 import type { Wired } from './stack'
@@ -33,7 +34,8 @@ function Commands({ app }: { app: Wired }): ReactNode {
   const { loaded: { words }, connection: { source }, workspace, frame: { columns }, place } = app
   const here = useSyncExternalStore(keysHere.subscribe, keysHere.read, keysHere.read)
   const [palette, setPalette] = useState<{ mode: 'all' | 'workspaces'; query: string; chosen: number } | null>(null)
-  const spaces = useSyncExternalStore(source?.onStatus ?? none, () => source?.workspaces ?? null)
+  // The stand-in has no workspaces, so the Mac's test run names some (ov-2306). Null in every other build.
+  const spaces = useSyncExternalStore(source?.onStatus ?? none, () => source?.workspaces ?? testSetup?.spaces ?? null)
   const workspaces = useMemo(() => (spaces ?? []).map(each => ({ id: each.id, label: labelOf(each) })), [spaces])
   // A sheet is a route of the navigator's, which the app's model knows nothing of.
   const sheet = useSyncExternalStore(
@@ -85,7 +87,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
     page: kind => place.link({ kind }),
     closeSheet: () => place.container.goBack(),
     closeTops: () => keysHere.closeTops(),
-    show: id => source?.show(id),
+    show: id => { testSetup?.shown(id); source?.show(id) },
     focusChat: () => { setTimeout(() => keysHere.boxes.get(CHAT_BOX)?.focus(), SHOWN_MS) },
     focusSearch: () => { setTimeout(() => keysHere.search?.focus(), SHOWN_MS) },
   })

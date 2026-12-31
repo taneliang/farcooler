@@ -13,7 +13,7 @@
 #   Then the native tab bar and the native list (ov-2088, src/wiring/tabs.tsx and src/test-setup/Rows.tsx), by a UI test.
 # - ios-frame: only when asked for (shell_shots), pictures of the app on iPhone Duo's Simulator, folded and open, both ways up (ov-2060, ov-2230).
 # - mac: only when asked for (mac), the Mac app (ov-2260): the same project built with Mac Catalyst, unsigned, opened on its chat
-#   and four lists at three widths, and each native part asked whether it works there. That run skips ios-simulator, so it is one Mac job still, and
+#   and four lists at three widths, its menus, paste, drop, copy and keys tried, and each native part asked whether it works there. That run skips ios-simulator, so it is one Mac job still, and
 #   android, so it is over when the Mac is (ov-2278). It keeps npm's and CocoaPods' downloads, and nothing compiled.
 # - split-app and split-ios: only when a device is named (split_view), the trial of the system's own split view (ov-2274), built and then
 #   walked on that one: duo, ipad-13 or phone. With `mac` the mac job does both on the Mac instead of taking its pictures.

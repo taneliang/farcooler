@@ -1,0 +1,164 @@
+// The Mac run's hands (ov-2306, scripts/mac-hands.mjs), against a made-up app that answers as docs/mac-app.md says.
+// It says that the checks pass an app that does each thing and name the one that doesn't, and nothing about macOS:
+// native.yml's `mac` job is the real one.
+
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+
+import { CODES, hands } from '../scripts/mac-hands.mjs'
+
+const out = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-hands-'))
+after(() => rmSync(out, { recursive: true, force: true }))
+
+const NAMES = Object.fromEntries(Object.entries(CODES).map(([name, code]) => [code, name]))
+const MODS = { command: '⌘', control: '⌃', option: '⌥', shift: '⇧' }
+const LISTS = ['Needs you', 'Board', 'Landings', 'Home']
+const KEYS = ['ov-1960', 'ov-1959', 'ov-1958', 'ov-1957', 'ov-1956', 'ov-1955']
+const WORKSPACES = { '⌘1': 'w2', '⌘3': 'w3', '⌃⌘down': 'w3', '⌃⌘up': 'w2' }
+
+/// `dead`: what does nothing, by a chord, or `right`, `control`, `drop` or `double`.
+function mac(dead = []) {
+  let s
+  const notes = [], taken = []
+  const fresh = screen => ({ chat: screen === 'orchestrator', list: 'Board', width: 1280, opened: null, cursor: null, seen: null, page: null, palette: null, menu: null, focus: null, text: '', search: '', files: [], undo: [], clipboard: '', open: true })
+  const line = (role, frame, ...words) => ({ role, frame, words })
+  const entries = () => s.palette.spaces ? ['Second', 'Third'] : ['Chat', 'Needs you', 'Board', 'Landings', 'Home, ⌃⌘4', 'Settings…', 'Second']
+  const covered = () => s.width < 760 && (s.opened !== null || s.page !== null)
+  function held() {
+    const lines = [line('AXWindow', [0, 0, s.width, 832], 'SceneWindow', s.chat ? 'Orchestrator' : s.list)]
+    if (s.palette) {
+      lines.push(line('AXTextField', [400, 100, 400, 40], 'palette-field'))
+      entries().forEach((label, i) => lines.push(line('AXButton', [400, 150 + 30 * i, 400, 30], label)))
+    }
+    if (s.chat) {
+      lines.push(line('AXTextArea', [400, 300, 600, 30], 'A paragraph of the thread'), line('AXTextArea', [400, 700, 600, 40], 'pane-box', ...s.text ? [s.text] : []))
+      s.files.forEach((file, i) => lines.push(line('AXButton', [400, 640 - 30 * i, 100, 20], `Remove ${file}`)))
+      return lines
+    }
+    if (s.list === 'Board' && !covered()) {
+      lines.push(line('AXScrollArea', [0, 50, 300, 700], 'board-list'))
+      KEYS.forEach((key, i) => lines.push(line('AXButton', [10, 100 + 60 * i, 280, 50], `${key}, A ticket`)))
+    }
+    if (s.search) lines.push(line('AXTextField', [10, 10, 200, 20], s.search))
+    const x = s.width < 760 ? 10 : 310
+    if (s.page === 'account') lines.push(line('AXButton', [x, 100, 300, 40], 'account-sign-in'))
+    else if (s.page === 'plan') lines.push(line('AXStaticText', [x, 60, 300, 20], 'Plan'))
+    else if (s.opened !== null) lines.push(line('AXTextArea', [x, 100, 300, 30], `The title of ${KEYS[s.opened]}`))
+    else if (s.width >= 760) lines.push(line('AXGroup', [x, 100, 300, 30], 'nothing-opened'))
+    return lines
+  }
+  const hit = (x, y) => held().filter(({ role, frame: [l, t, w, h] }) => role !== 'AXWindow' && role !== 'AXScrollArea' && x >= l && x <= l + w && y >= t && y <= t + h).at(-1)
+  function click(kind, x, y) {
+    if (s.menu !== null) {
+      if (y >= 400) s.clipboard = y < 430 ? s.clipboard : KEYS[s.menu]
+      s.menu = null
+      return
+    }
+    const at = hit(x, y)
+    if (!at) return
+    const row = KEYS.findIndex(key => at.words[0] === `${key}, A ticket`)
+    if (kind === 'right' || kind === 'control') { if (row >= 0 && !dead.includes(kind)) s.menu = row; return }
+    if (row >= 0) s.opened = row
+    else if (at.words.includes('pane-box')) s.focus = 'box'
+    else if (at.role === 'AXTextArea') { s.focus = 'text'; s.selected = kind === 'double' && !dead.includes('double') ? 'paragraph' : null }
+  }
+  function run(entry) {
+    s.palette = null
+    const list = LISTS.find(name => entry.startsWith(name))
+    if (list) { s.list = list; s.chat = false }
+  }
+  function key(chord) {
+    if (dead.includes(chord)) return
+    if (s.menu !== null) { if (chord === 'escape') s.menu = null; return }
+    if (s.palette) {
+      if (chord === 'escape') s.palette = null
+      else if (chord === 'down') s.palette.chosen = Math.min(entries().length - 1, s.palette.chosen + 1)
+      else if (chord === 'up') s.palette.chosen = Math.max(0, s.palette.chosen - 1)
+      else if (chord === 'return') run(entries()[s.palette.chosen])
+      return
+    }
+    const box = s.focus === 'box' && s.chat
+    if (chord === '⌘k') s.palette = { chosen: 0 }
+    else if (chord === '⌘o') s.palette = { chosen: 0, spaces: true }
+    else if (WORKSPACES[chord]) notes.push({ what: 'workspace: shown', id: WORKSPACES[chord] })
+    else if (/^⌃⌘[1-4]$/.test(chord)) Object.assign(s, { list: LISTS[chord.at(-1) - 1], chat: false, page: null })
+    else if (chord === '⌃⌘5') Object.assign(s, { list: 'Home', page: 'plan' })
+    else if (chord === '⌘,') Object.assign(s, { list: 'Home', page: 'account' })
+    else if (chord === '⌘f') Object.assign(s, { list: 'Board', page: null, focus: 'search' })
+    else if (chord === '⌘[') { if (s.page) s.page = null; else if (s.width < 760) s.opened = null }
+    else if (chord === '⌘w') s.open = false
+    else if (chord === '⌘j') {
+      if (s.chat && box) Object.assign(s, { chat: false, focus: null })
+      else Object.assign(s, { chat: true, focus: 'box' })
+    } else if (chord === '⌘v') {
+      if (s.focus === 'search') s.search = s.clipboard
+      else if (box && s.image) s.files.push('image.png')
+      else if (box) { s.undo.push(s.text); s.text += s.clipboard }
+    } else if (chord === '⌘x' && box) { s.clipboard = s.text; s.image = false; s.undo.push(s.text); s.text = '' }
+    else if (chord === '⌘z' && box) s.text = s.undo.pop() ?? s.text
+    else if (chord === '⌘c' && s.focus === 'text' && s.selected) s.clipboard = s.selected
+    else if (chord === 'delete' && s.focus === 'search') s.search = ''
+    else if (chord === 'x' && box) s.text += 'x'
+    else if ((chord === '⇧return' || chord === '⌥return') && box) s.text += '\n'
+    else if (chord === 'return' && box) Object.assign(s, { text: '', files: [] })
+    else if (chord === 'escape') {
+      if (s.focus === 'box' || s.focus === 'search') s.focus = null
+      else if (s.width < 760) s.opened = null
+    } else if (!s.chat && s.list === 'Board' && (chord === 'down' || chord === 'up')) {
+      const from = s.opened !== s.seen && s.opened !== null ? s.opened : s.cursor ?? -1
+      s.seen = s.opened
+      s.cursor = Math.max(0, Math.min(KEYS.length - 1, from + (chord === 'down' ? 1 : -1)))
+      if (s.width >= 760) s.opened = s.cursor
+    } else if (!s.chat && s.list === 'Board' && chord === 'return' && s.cursor !== null) s.opened = s.cursor
+  }
+  const answers = {
+    size: (_, width) => { s.width = width; return [{ id: 1, width, height: 832 }] },
+    read: () => held(),
+    mouse: (_, kind, x, y) => { click(kind, x, y); return [{}] },
+    key: (_, code, ...mods) => { key(['⌃', '⌥', '⇧', '⌘'].filter(mark => mods.some(mod => MODS[mod] === mark)).join('') + NAMES[code]); return [{}] },
+    menu: () => s.menu === null ? [] : [{ title: 'Open', frame: [200, 400, 100, 20] }, { title: 'Copy Key', frame: [200, 440, 100, 20] }, { title: 'Copy Title', frame: [200, 470, 100, 20] }],
+    windows: () => [{ count: s.open ? 1 : 0 }],
+    drop: (_, file) => { if (dead.includes('drop')) throw new Error('nothing took the dropped file'); s.files.push(file.split('/').at(-1)); return [{}] },
+    pasteboard: (what, value) => {
+      if (what !== 'read') { s.clipboard = what === 'text' ? value : ''; s.image = what === 'picture' }
+      return [{ text: s.clipboard }]
+    },
+  }
+  return {
+    taken,
+    launch: async screen => { s = fresh(screen); return { pid: 1, notes: async () => notes } },
+    ask: (what, ...args) => answers[what](...args),
+    call: (command, args) => { taken.push(args.at(-1).split('/').at(-1)) },
+  }
+}
+
+async function tried(app, budget = 150) {
+  const failed = [], said = console.log
+  console.log = () => {}
+  try {
+    await hands({ ...app, until: async (_, look) => look(), sleep: async () => {}, fail: text => failed.push(text), out, seconds: { hands: budget, hand: 0, settle: 0 } })
+  } finally {
+    console.log = said
+  }
+  return failed
+}
+
+test('an app that does each thing passes, with a picture of each', async () => {
+  const app = mac()
+  assert.deepEqual(await tried(app), [])
+  assert.deepEqual(app.taken, ['right-click-menu', 'control-click-menu', 'pasted-text', 'pasted-picture', 'dropped-file', 'copied-word'].map(name => `hands-${name}.png`))
+})
+
+test('each thing that does not work fails by its name, and the rest are still tried', async () => {
+  const failed = await tried(mac(['right', 'drop', 'double', '⌃⌘3', '⌘,']))
+  assert.deepEqual(failed.map(text => text.split(': ')[1]), ['a right-click opens a row’s menu', '⌃⌘1 to ⌃⌘4 go to the lists', '⌘, opens Settings and ⌘[ goes back', 'a dropped file is attached to a message', 'a selected word is copied'])
+})
+
+test('what there is no time for fails as not tried', async () => {
+  const failed = await tried(mac(), 0)
+  assert.ok(failed.length > 20)
+  for (const text of failed) assert.match(text, /: not tried, as the 0 s for these were over$/)
+})

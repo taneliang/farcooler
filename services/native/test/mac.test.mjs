@@ -216,9 +216,10 @@ esac
 }
 
 /// scripts/mac.sh's `open` on the stand-ins, on a port of its own: this file runs in several worktrees at once (ov-2293).
-async function open(name, env = {}) {
+/// The hands (mac-hands.test.mjs) are left out unless `hands` gives them time.
+async function open(name, env = {}, hands = 0) {
   const { dir, bin } = standIns(name), out = join(dir, 'out')
-  const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, parts: 5 })
+  const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, parts: 5, hand: 0, hands })
   const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), REFUSALS: JSON.stringify(REFUSED), NAMES: JSON.stringify(NAMES), PARTS: PARTS.join(), FC_MAC_PORT: '0', FC_MAC_SECONDS: seconds, ...env } })
   return { ...ran, out, shots: existsSync(out) ? readdirSync(out).filter(file => /^mac-.*\.png$/.test(file)) : [] }
 }
@@ -266,6 +267,13 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   assert.equal(other.code, 1)
   for (const what of [/FAILED: camera was refused: no camera/, /FAILED: plantedKey was refused: SIGNED/, /FAILED: the session key fc-test-session is in the app's defaults/, /FAILED: alone was refused: .*not associated/, /FAILED: needs at 900: the opened ticket is not named/, /FAILED: home at 900: the slide check's line shows/]) assert.match(other.said, what)
   assert.doesNotMatch(other.said, /FAILED: keychain/)
+})
+
+test('the run tries the hands, and fails by name what an app does not do', async () => {
+  const ran = await open('hands', {}, 30)
+  assert.equal(ran.code, 1)
+  assert.match(ran.said, /FAILED: hands: a right-click opens a row’s menu: /)
+  assert.match(ran.said, /FAILED: hands: a dropped file is attached to a message: /)
 })
 
 test('only a link to the slide check asks for it', () => {

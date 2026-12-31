@@ -8,8 +8,8 @@
 #       FC_MAC_BUILD and FC_MAC_VERSION number it, for the app the owner installs (mac-app.yml, ov-2264). That one gets
 #       the updater too, once there is a key for it (mac/updates.json).
 #   scripts/mac.sh open <test build's .app> <output folder>
-#       Opens it on the chat and the four lists and takes each at three widths, then asks each native part whether it
-#       works here (scripts/mac-shoot.mjs).
+#       Opens it on the chat and the four lists and takes each at three widths, tries its menus, paste, drop, copy and keys
+#       (scripts/mac-hands.mjs), then asks each native part whether it works here (scripts/mac-shoot.mjs).
 #   scripts/mac.sh split <the trial's .app> <output folder>
 #       The trial of the system's split view instead (ov-2274, scripts/split-mac.mjs). scripts/split.sh says how it is built.
 #

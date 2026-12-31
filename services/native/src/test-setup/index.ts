@@ -27,6 +27,9 @@ export interface TestSetup {
   scheme: string
   /// How little the stand-in runner is to have, as a launch names it (runner.ts). Null when it names nothing.
   quiet: string | null
+  /// Workspaces the key commands list over the stand-in runner, when a launch asks (ov-2306), and each one a key asks for.
+  spaces: readonly { id: string; label: string }[] | null
+  shown(workspace: string): void
   /// The link a launch names in its arguments, null when it names none (on.tsx).
   opened: string | null
   /// The walks' own runner link, which connects with no question (ov-2045): `runner?at=<address>&ask=0`.
