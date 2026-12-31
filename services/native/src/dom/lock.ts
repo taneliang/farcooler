@@ -42,10 +42,11 @@ function plain(url: string): string {
 
 /// Whether `url` is the component's own page. `own` is the source Expo gives
 /// the web view. In an iOS build's own bundle that is a path in the app
-/// (`www.bundle/<page>.html`), which WebKit reports as a full file URL.
+/// (`www.bundle/<page>.html`), which WebKit reports as a full file URL. The Mac's app (ov-2260) keeps it under
+/// `Contents/Resources`, as every Mac app does its files.
 export function samePage(own: string, url: string): boolean {
   if (/^[a-z][a-z0-9+.-]*:/i.test(own)) return plain(url) === plain(own)
-  return url.startsWith('file:///') && plain(url).endsWith(`.app/${plain(own)}`)
+  return url.startsWith('file:///') && ['.app/', '.app/Contents/Resources/'].some(at => plain(url).endsWith(at + plain(own)))
 }
 
 /// Whether a message that says it is from `from` is the component's own.

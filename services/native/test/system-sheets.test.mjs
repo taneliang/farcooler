@@ -138,10 +138,10 @@ test('the page on show is the one under a sheet', () => {
 
 const choices = () => load('src/screens/choices.tsx', OURS)
 /// Each system's menu, over stand-ins for what it draws with.
-const menus = () => {
+const menus = (mac = false) => {
   const swift = Object.fromEntries(['Button', 'Divider', 'Host', 'Menu', 'RNHostView', 'Toggle'].map(name => [name, name]))
   return {
-    ios: load('src/screens/menu.ios.tsx', { ...OURS, './choices': choices(), '@expo/ui/swift-ui': swift, '@expo/ui/swift-ui/modifiers': modifiers }).Menu,
+    ios: load('src/screens/menu.ios.tsx', { ...OURS, 'react-native': { ...NATIVE, Platform: { OS: 'ios', isMacCatalyst: mac } }, './choices': choices(), '@expo/ui/swift-ui': swift, '@expo/ui/swift-ui/modifiers': modifiers }).Menu,
     android: load('src/screens/menu.android.tsx', { ...OURS, './choices': choices(), '@expo/ui/community/menu': { MenuView: 'MenuView' } }).Menu,
   }
 }
@@ -158,6 +158,9 @@ test('a menu is SwiftUI\'s on iOS and Compose\'s on Android, each with its name,
   const ios = parts(iOS(props).props.children)
   const [menu] = of('Menu', ios)
   assert.deepEqual([given(menu, 'accessibilityLabel'), given(menu, 'accessibilityIdentifier')], ['Workspace, Main', 'board-workspace'])
+  // A Mac's own menu button has nothing of ours in it (ov-2260). An iPhone's is told nothing.
+  const [macs] = of('Menu', parts(menus(true).ios(props).props.children)), dress = of => ['menuStyle', 'buttonStyle', 'menuIndicator'].map(name => given(of, name))
+  assert.deepEqual([dress(macs), dress(menu)], [['button', 'plain', 'hidden'], [undefined, undefined, undefined]])
   assert.deepEqual(of('Button', ios).map(({ props }) => [props.label, props.systemImage, props.role, given(props && { props }, 'disabled')]), [['Files', ICONS['pencil'].ios, undefined, undefined], ['Close', undefined, 'destructive', true]])
   assert.deepEqual(of('Toggle', ios).map(({ props }) => [props.label, props.isOn]), [['Chosen', true], ['Not chosen', false]])
   assert.equal(of('Divider', ios).length, 1)

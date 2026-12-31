@@ -320,6 +320,26 @@ the prebuild if any of these isn't so.
   `services/updates` (`reports/ov-2106/README.md`). Until then the app finds no
   update and runs the JavaScript it was built with.
 
+## The Mac app (ov-2260)
+
+The iPhone app's own project and JavaScript, built with Mac Catalyst. There is no second app and no screen of its own.
+
+```
+npm ci && npm run core
+FC_TEST_BUILD=1 scripts/mac.sh build <folder>          # unsigned; prints the .app's path
+scripts/mac.sh open <the .app> <folder for pictures>   # the chat and the four lists, at three widths
+```
+
+It needs a Mac with Xcode 27.1 and CocoaPods. In CI, run Native by hand with `mac`; no push or pull request builds it.
+
+- **`mac-catalyst.js`** makes the project the Mac's, and says why each change is there. `FC_MAC=1` adds it, and
+  `scripts/mac.sh` sets that. Don't load it otherwise: a file the config loads is in the app's fingerprint, and
+  the iPhone's and Android's builds would stop taking updates.
+- **`ios/` is the Mac's after a Mac build.** For an iPhone build, run `expo prebuild --clean` again.
+- **On a Mac `Platform.OS` is `ios` and `Platform.isPad` is true.** `Platform.isMacCatalyst` tells it apart.
+- Its pods aren't pinned as the iPhone's are. They must be before it is signed.
+- `src/test-setup/mac.ts` asks each native part whether it works there. `reports/ov-2260` has what each needs.
+
 ## TestFlight (ov-2067)
 
 `.github/workflows/testflight.yml` signs the normal iPhone build and uploads it

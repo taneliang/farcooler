@@ -21,6 +21,7 @@ import { signInWalk } from '../signin/walk'
 import { fromB64, toB64 } from '../signin/webauthn'
 import { useTheme } from '../shared/theme'
 import { alone } from './alone'
+import { MAC } from './mac'
 import { COMPUTER, note, post } from './note'
 import { resultOf, shown, type Result } from './result'
 
@@ -30,13 +31,14 @@ const ALIAS = 'fc-test-session'
 const RP_ID = 'app.canary.farcooler.com'
 /// What the last `alone` made, for its Send button.
 let sent = ''
-const RUN = Platform.OS === 'ios' ? ['sessionKey', 'alone'] : ['sessionKey', 'push', 'update', 'passkey']
+const RUN = Platform.OS === 'ios' ? [...Object.keys(MAC), 'sessionKey', 'alone'] : ['sessionKey', 'push', 'update', 'passkey']
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
 })
 
 export const CHECKS: Record<string, () => Promise<string>> = {
+  ...MAC,
   /// The Keystore key signs a runner's challenge as an SSH login asks it to
   /// (raw bytes, r then s), and the runner checks it against the key's line:
   /// what an emulator can show, with no passkey to enroll it.
@@ -123,6 +125,7 @@ export function Device(props: { run?: boolean }): ReactNode {
       )}
       {row('push', 'Send a local push')}
       {row('update', 'Check for an update')}
+      {Object.keys(MAC).map(name => row(name, `Try ${name}`))}
       <Pressable onPress={() => void Updates.reloadAsync()} style={[styles.button, { backgroundColor: t.bgCard }]} accessibilityRole="button">
         <Text style={{ color: t.text }}>Restart into the newest update</Text>
       </Pressable>

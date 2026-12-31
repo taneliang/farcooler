@@ -32,7 +32,7 @@ export const faults = new FaultLog({
 /// The build an offset is into: with an over-the-air update running, that update's.
 function build(): Build {
   const update = Updates.isEnabled && !Updates.isEmbeddedLaunch && Updates.updateId ? `-${Updates.updateId.slice(0, 8)}` : ''
-  const system = Platform.OS === 'ios' ? (Platform.isPad ? 'iPadOS' : 'iOS') : 'Android'
+  const system = Platform.OS === 'ios' ? (Platform.isMacCatalyst ? 'Mac Catalyst' : Platform.isPad ? 'iPadOS' : 'iOS') : 'Android'
   const release = Platform.OS === 'android' ? Platform.constants.Release : Platform.Version
   return buildOf(Application.nativeApplicationVersion, `${Application.nativeBuildVersion ?? ''}${update}`, `${system} ${release}`)
 }

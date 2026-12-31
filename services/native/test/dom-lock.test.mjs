@@ -36,6 +36,10 @@ test('only the component\'s own page is its own', () => {
     }
   }
   assert.ok(samePage(IOS, IOS_FULL))
+  // The Mac's app (ov-2260): with this refused, every answer of the core's is dropped and nothing draws.
+  const mac = `file:///Applications/Far%20Cooler.app/Contents/Resources/${IOS}`
+  assert.ok(samePage(IOS, mac))
+  for (const other of [mac.replace('aa', 'bb'), mac.replace('Resources', 'PlugIns'), mac.replace('Resources/', 'Resources/other/'), mac.replace('.app', '')]) assert.equal(samePage(IOS, other), false, other)
   for (const other of [IOS_FULL.replace('aa', 'bb'), IOS, 'https://example.com/x.app/www.bundle/aa.html', 'file:///tmp/www.bundle/aa.html']) assert.equal(samePage(IOS, other), false, other)
   // An iOS update's page, whose folder has a space in it.
   assert.ok(samePage('file:///var/mobile/Library/Application%20Support/.expo-internal/aa.html', 'file:///private/var/mobile/Library/Application Support/.expo-internal/aa.html'))

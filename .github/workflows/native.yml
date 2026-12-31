@@ -12,6 +12,8 @@
 #   the first run after landing measures what an iOS build costs.
 #   Then the native tab bar and the native list (ov-2088, src/wiring/tabs.tsx and src/test-setup/Rows.tsx), by a UI test.
 # - ios-frame: only when asked for (shell_shots), pictures of the app on iPhone Duo's Simulator, folded and open, both ways up (ov-2060, ov-2230).
+# - mac: only when asked for (mac), the Mac app (ov-2260): the same project built with Mac Catalyst, unsigned, opened on its chat
+#   and four lists at three widths, and each native part asked whether it works there. That run skips ios-simulator, so it is one Mac job still.
 # - android: builds the release APK, also as a test build, on a Linux runner with
 #   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a
 #   test-only provider, a DOM page that tries to get out (ov-2046), and the
@@ -34,6 +36,10 @@ on:
     inputs:
       shell_shots:
         description: Also take pictures of the app on iPhone Duo, folded and open, upright and on its side, light and dark (ov-2230). One more Mac job, of up to half an hour
+        type: boolean
+        default: false
+      mac:
+        description: The Mac app instead of the iOS Simulator (ov-2260). Built with Mac Catalyst, unsigned, and pictures of it at 900, 1280 and 1920 points wide
         type: boolean
         default: false
 
@@ -128,6 +134,7 @@ jobs:
   ios-simulator:
     name: iOS Simulator build and smoke test
     needs: core
+    if: ${{ !inputs.mac }}
     runs-on: xcode-27
     # Whether the app and the UI test are there for ios-frame, whatever fails after them.
     outputs:
@@ -331,6 +338,65 @@ jobs:
         with:
           name: shell-shots
           path: ${{ runner.temp }}/shell-shots
+          if-no-files-found: ignore
+
+  # Only when asked for by hand (ov-2260). After ios-simulator by name alone, as a run asked for the Mac app skips that one:
+  # this workflow then never has two Mac jobs at once, which scripts/ci-macos-capacity.py reads from `needs`.
+  mac:
+    name: Mac app build and pictures
+    if: ${{ !cancelled() && inputs.mac && needs.core.result == 'success' }}
+    needs: [core, ios-simulator, ios-frame]
+    runs-on: xcode-27
+    env:
+      FC_TEST_BUILD: '1'
+    # React Native is compiled here, where the iPhone's build has it ready-made (mac-catalyst.js).
+    timeout-minutes: 100
+    defaults:
+      run:
+        working-directory: services/native
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: The SDK is 27.1 or later
+        run: scripts/ios-sdk.sh
+      - name: Start the clock
+        run: |
+          echo "LAST=$(date +%s)" >> "$GITHUB_ENV"
+          echo '{}' > "$RUNNER_TEMP/timing.json"
+      # Before the build, which is long: the script's own Swift compiles.
+      - name: Install packages
+        run: |
+          swiftc -swift-version 5 -typecheck scripts/mac-window.swift
+          ../../scripts/npm-retry.sh npm ci --no-audit --no-fund
+          node scripts/lap.mjs install
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-core
+          path: services/native/.fc-web
+      - name: Build the Mac app
+        run: |
+          # A throwaway update certificate, as ios-simulator's.
+          rm -rf certs
+          npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
+            --certificate-output-directory certs --certificate-validity-duration-years 1 \
+            --certificate-common-name 'Far Cooler CI (throwaway)'
+          scripts/mac.sh build "$RUNNER_TEMP/mac"
+          node scripts/lap.mjs build
+      - name: Open it and take its pictures
+        timeout-minutes: 25
+        run: |
+          scripts/mac.sh open "$(ls -d "$RUNNER_TEMP"/mac/*.app | head -1)" "$RUNNER_TEMP/mac-pictures"
+          node scripts/lap.mjs pictures
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: mac
+          path: |
+            ${{ runner.temp }}/timing.json
+            ${{ runner.temp }}/mac/xcodebuild.log
+            ${{ runner.temp }}/mac-pictures
           if-no-files-found: ignore
 
   android:

@@ -90,7 +90,7 @@ export const remoteParts = (of: Phone) => ({
   device: FcDevice,
   call: relay.call,
   rpId: CANARY.appHost,
-  label: Platform.OS === 'ios' ? (Platform.isPad ? 'iPad app' : 'iPhone app') : 'Android app',
+  label: Platform.OS === 'ios' ? (Platform.isMacCatalyst ? 'Mac app' : Platform.isPad ? 'iPad app' : 'iPhone app') : 'Android app',
   memory: {
     get: (key: string) => kept.get(name(key)),
     set: (key: string, value: string) => kept.set(name(key), value),

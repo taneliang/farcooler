@@ -16,7 +16,7 @@ const saysUsed = (at: number, now: number): string => at <= 0 ? 'No use noted ye
 const saysEnds = (at: number, now: number): string => at - now < 60_000 ? 'Its key is ending' : `Its key ends in ${span(at - now)}`
 
 /// The app enrolls its own key as a browser does until the runner has proof of its hardware, by one of these names (account/native.ts `label`).
-const APPS = /^(iPhone|iPad|Android) app\b/
+const APPS = /^(iPhone|iPad|Mac|Android) app\b/
 /// Under its name: what it is, when it was last used, and when its key ends.
 export const saysRow = ({ kind, name, lastUsedAt, endsAt }: Listed, now: number): string =>
   [kind === 'browser' && APPS.test(name) ? 'App' : KINDS[kind], saysUsed(lastUsedAt, now), ...(endsAt === null ? [] : [saysEnds(endsAt, now)])].join(' · ')

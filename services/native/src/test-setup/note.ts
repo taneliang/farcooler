@@ -4,8 +4,8 @@ import { FcDevice } from '../../modules/fc-device'
 
 /// Whether the local test setup can be there. Never on a real iPhone: nothing
 /// makes its 127.0.0.1 the computer's, so what answers there is another app,
-/// and a test build can reach one over TestFlight (ov-2053).
-export const COMPUTER = Platform.OS !== 'ios' || FcDevice.simulator === true
+/// and a test build can reach one over TestFlight (ov-2053). A Mac's own is the computer (ov-2260).
+export const COMPUTER = Platform.OS !== 'ios' || FcDevice.simulator === true || Platform.isMacCatalyst
 
 /// The local test setup, on the computer the device is plugged into or the
 /// emulator runs on: `adb reverse tcp:8787 tcp:8787` makes the phone's own

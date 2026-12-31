@@ -42,4 +42,8 @@ const updates = ({ updates: { codeSigningCertificate, codeSigningMetadata, ...re
   return { ...config, extra: { ...config.extra, updateCertificate: mark(pem) }, updates: { ...rest, codeSigningCertificate, codeSigningMetadata } }
 }
 
-module.exports = ({ config }) => updates(app(config))
+/// The Mac's build of the same app (mac-catalyst.js, ov-2260): FC_MAC=1, off by default. Read only then: a file the config
+/// loads is in the app's fingerprint, and so in which updates the iPhone's and Android's builds take.
+const mac = config => process.env.FC_MAC === '1' ? require('./mac-catalyst').mac(config) : config
+
+module.exports = ({ config }) => updates(mac(app(config)))

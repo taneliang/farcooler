@@ -1,0 +1,152 @@
+#!/usr/bin/env node
+// Opens the Mac app and takes its pictures (ov-2260): scripts/mac.sh's `open`, which says what it needs.
+//
+// The test build, on the stand-in runner's data: the chat and the four lists, each at three widths of the Mac's window,
+// then the device checks (src/test-setup/mac.ts). Each launch is one screen, and passes once the core has answered,
+// the window has been that wide and what the screen is for is in it. Every picture is taken whatever is wrong, and
+// what is wrong fails the run at the end.
+//
+// In the output folder: mac-<screen>-<width>.png and .txt (what the window said it held), parts.json and parts.md (what
+// each native part answered), app-<screen>.log, and any crash report. A native part that is refused doesn't fail the
+// run: unsigned, some must be. One that never answered does.
+//
+// A Mac's window is counted in the Mac's points. The app draws in the iPad's idiom, at 77% of its own: 900 of the Mac's
+// are about 1169 of the app's. The `window` check has the app's.
+//
+// FC_MAC_SECONDS and FC_MAC_PORT: other limits, and another port, for test/mac.test.mjs.
+
+import { spawn, spawnSync } from 'node:child_process'
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+
+const here = import.meta.dirname
+const PORT = Number(process.env.FC_MAC_PORT ?? 8787) // src/test-setup/note.ts
+
+export const WINDOWS = [[900, 760], [1280, 832], [1920, 1000]]
+/// The screen -fcRun opens, and what shows that it drew: an identifier of ours, or words only its data has.
+export const SCREENS = {
+  orchestrator: /^pane-thread$|^What is waiting on me\?$|^Anything else\?$/,
+  needs: /^needs-list$|ov-19\d\d/,
+  board: /^board-list$|ov-19\d\d/,
+  landings: /^landings-list$|ov-19\d\d/,
+  home: /^home-list$|^Plan$/,
+}
+/// src/test-setup/Device.tsx's RUN on a Mac.
+export const PARTS = ['window', 'keychain', 'noticeKey', 'notices', 'pushToken', 'camera', 'updates', 'sessionKey', 'alone']
+const SECONDS = { start: 90, drawn: 20, settle: 1, parts: 150, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
+
+const sleep = seconds => new Promise(done => setTimeout(done, seconds * 1000))
+async function until(seconds, look) {
+  for (const end = Date.now() + seconds * 1000; ;) {
+    const found = await look()
+    if (found || Date.now() >= end) return found
+    await sleep(0.5)
+  }
+}
+/// A PNG's own width and height.
+export const sizeOf = png => [png.readUInt32BE(16), png.readUInt32BE(20)]
+export const holds = (lines, what) => lines.some(line => line.words.some(word => what.test(word)))
+const cell = text => String(text ?? '').replaceAll('|', '\\|').replaceAll(/\s+/g, ' ')
+export const table = notes => ['| Native part | Answered | What it said |', '|---|---|---|',
+  ...PARTS.map(name => { const n = notes.find(note => note.what === `device: ${name}`); return `| ${name} | ${n ? n.ok ? 'yes' : 'refused' : 'never'} | ${cell(n?.text)}${n?.detail ? ` (${cell(n.detail)})` : ''} |` })].join('\n')
+
+async function main([given, folder]) {
+  if (!given || !folder) { console.error('usage: scripts/mac.sh open <test build\'s .app> <output folder>'); return 64 }
+  const app = resolve(given), out = resolve(folder), name = basename(app, '.app')
+  const program = join(app, 'Contents/MacOS', name)
+  if (!existsSync(program)) { console.error(`${app} is no Mac app: it has no Contents/MacOS/${name}`); return 1 }
+  mkdirSync(out, { recursive: true })
+  const wrong = []
+  const fail = text => { wrong.push(text); console.log(`FAILED: ${text}`) }
+  const call = (command, args, seconds = 30) => {
+    const { status, stdout, stderr, error } = spawnSync(command, args, { encoding: 'utf8', timeout: seconds * 1000, maxBuffer: 1 << 26 })
+    if (status !== 0) throw new Error(`${basename(command)} ${args[0]}: ${(stderr || error?.message || `ended with ${status}`).trim()}`)
+    return stdout
+  }
+  const tool = join(mkdtempSync(join(tmpdir(), 'fc-mac-')), 'mac-window')
+  call('swiftc', ['-swift-version', '5', join(here, 'mac-window.swift'), '-o', tool], 180)
+  const ask = (...args) => call(tool, args.map(String), 60).trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+
+  const server = spawn(process.execPath, [join(here, '../local/server.mjs'), '--port', String(PORT)], { stdio: 'ignore' })
+  const log = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/log`)).json() } catch { return null } }
+  const pids = () => (spawnSync('pgrep', ['-f', program], { encoding: 'utf8' }).stdout ?? '').split('\n').filter(Boolean).map(Number)
+  const quit = async () => {
+    for (const signal of ['SIGTERM', 'SIGKILL']) {
+      for (const pid of pids()) try { process.kill(pid, signal) } catch {}
+      if (await until(5, () => !pids().length)) return
+    }
+  }
+  /// The app on `screen`, once its core has answered. Its notes are those after `from`.
+  const launch = async screen => {
+    await quit()
+    const from = (await log()).length
+    const said = join(out, `app-${screen}.log`)
+    call('open', ['-n', '-a', app, '--stdout', said, '--stderr', said, '--args', '-ApplePersistenceIgnoreState', 'YES', '-fcRun', screen], 60)
+    const notes = async () => (await log() ?? []).slice(from)
+    const start = await until(SECONDS.start, async () => (await notes()).find(note => note.what === 'core: start'))
+    const [pid] = pids()
+    if (!pid) throw new Error('the app is not running')
+    return { pid, notes, start }
+  }
+
+  try {
+    if (!await until(15, log)) throw new Error(`nothing answers on ${PORT}`)
+    if (process.platform === 'darwin') console.log(call('sw_vers', []).trim())
+    console.log('display', JSON.stringify(ask('display', WINDOWS.at(-1)[0])[0]))
+
+    for (const [screen, what] of Object.entries(SCREENS)) {
+      try {
+        const { pid, start } = await launch(screen)
+        if (!start) fail(`${screen}: the core never answered`)
+        else if (!start.ok) fail(`${screen}: the core said ${start.text}`)
+        for (const [width, height] of WINDOWS) {
+          const file = join(out, `mac-${screen}-${width}`)
+          const [shape] = ask('size', pid, width, height)
+          let held = []
+          const drawn = await until(SECONDS.drawn, () => { held = ask('read', pid); return holds(held, what) })
+          await sleep(SECONDS.settle) // the window's own animation
+          call('screencapture', ['-x', '-o', `-l${shape.id}`, `${file}.png`])
+          writeFileSync(`${file}.txt`, held.map(line => `${line.role}\t${line.words.join('\t')}`).join('\n') + '\n')
+          const [wide, tall] = sizeOf(readFileSync(`${file}.png`))
+          console.log(`${screen} at ${width}: the window is ${shape.width} × ${shape.height}, the picture ${wide} × ${tall}`)
+          if (shape.width !== width) fail(`${screen}: the window is ${shape.width} wide, not ${width}`)
+          else if (wide % width) fail(`${screen}: the picture is ${wide} wide, for a window of ${width}`)
+          if (!drawn) fail(`${screen} at ${width}: nothing in the window is ${what}`)
+        }
+      } catch (error) {
+        fail(`${screen}: ${error.message}`)
+      }
+    }
+
+    try {
+      const { notes } = await launch('device')
+      const answered = async () => (await notes()).filter(note => PARTS.some(part => note.what === `device: ${part}`))
+      await until(SECONDS.parts, async () => (await answered()).length >= PARTS.length)
+      const said = await answered()
+      writeFileSync(join(out, 'parts.json'), JSON.stringify(said, null, 2))
+      writeFileSync(join(out, 'parts.md'), table(said) + '\n')
+      console.log(table(said))
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### The Mac app's native parts\n\n${table(said)}\n`)
+      for (const part of PARTS) if (!said.some(note => note.what === `device: ${part}`)) fail(`${part} never answered`)
+    } catch (error) {
+      fail(`the native parts: ${error.message}`)
+    }
+  } catch (error) {
+    fail(error.message)
+  } finally {
+    writeFileSync(join(out, 'log.json'), JSON.stringify(await log(), null, 2))
+    if (wrong.length) {
+      // The whole screen shows an alert of macOS's that is over the app.
+      spawnSync('screencapture', ['-x', join(out, 'screen.png')], { timeout: 30_000 })
+      const crashes = join(homedir(), 'Library/Logs/DiagnosticReports')
+      if (existsSync(crashes)) for (const file of readdirSync(crashes)) if (file.startsWith(name)) cpSync(join(crashes, file), join(out, file))
+    }
+    await quit()
+    server.kill()
+  }
+  if (wrong.length) console.log(`\n${wrong.length} wrong:\n${wrong.join('\n')}`)
+  return wrong.length ? 1 : 0
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) process.exit(await main(process.argv.slice(2)))
