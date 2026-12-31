@@ -1,9 +1,10 @@
-/// The app's own pictures on the phone (ov-2205): a folder in its cache, which no other app reads, no backup takes and the
-/// system may clear. What the last run left there goes as the first of this one's is written. picture-file.web.ts is the
-/// web export's.
+/// The app's own pictures on the phone (ov-2205): a folder in its cache, which no backup takes and the system may clear.
+/// No other app reads it on a phone; on a Mac any program the person runs can (cache-folder.ts). What the last run left
+/// there goes as the first of this one's is written. picture-file.web.ts is the web export's.
 
-import { Directory, File, Paths } from 'expo-file-system'
+import { type Directory, File } from 'expo-file-system'
 
+import { cacheFolder } from './cache-folder'
 import type { Save } from './local-picture'
 
 let folder: Directory | null = null
@@ -11,7 +12,7 @@ let next = 0
 
 function ours(): Directory {
   if (folder?.exists) return folder
-  const made = new Directory(Paths.cache, 'pictures')
+  const made = cacheFolder('pictures')
   try { if (!folder && made.exists) made.delete() } catch { /* The system clears its cache. */ }
   made.create({ intermediates: true, idempotent: true })
   return (folder = made)

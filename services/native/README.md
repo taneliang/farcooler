@@ -352,6 +352,8 @@ It needs a Mac with Xcode 27.1 and CocoaPods. In CI, run Native by hand with `ma
   the iPhone's and Android's builds would stop taking updates.
 - **`ios/` is the Mac's after a Mac build.** For an iPhone build, run `expo prebuild --clean` again.
 - **On a Mac `Platform.OS` is `ios` and `Platform.isPad` is true.** `Platform.isMacCatalyst` tells it apart.
+- **Its cache is every program's,** since it isn't sandboxed: `~/Library/Caches`. Take a folder there from `src/cache-folder.ts`,
+  which puts it under the bundle ID on a Mac, and never from `Paths.cache`.
 - **Its pods are pinned apart from the iPhone's,** in `mac/`, since most are compiled here. After a native package changes,
   write them too: `FC_MAC=1 npx expo prebuild --platform ios --clean --no-install`, then `FC_MAC=1 node scripts/pods.mjs pin`.
 - **`.github/workflows/mac-app.yml` makes the app the owner installs** (ov-2264): Developer ID, notarised, a download. Only

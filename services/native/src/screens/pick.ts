@@ -5,7 +5,8 @@
 ///
 /// The camera (ov-2236) is the system's too, and does ask, the first time it is chosen. The other two don't: the picker is the system's own, and the app
 /// gets only what was chosen. A picker leaves a copy in the app's cache, which
-/// goes once it has been read, or refused.
+/// goes once it has been read, or refused. On a Mac that cache is `~/Library/Caches`, every program's: the pickers name
+/// their own folders there, and only the copy itself is deleted (cache-folder.ts).
 
 import { getDocumentAsync } from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'

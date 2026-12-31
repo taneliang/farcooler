@@ -90,6 +90,17 @@ I'd stay with the download for January 6, since it is written, and move to TestF
   app's settings, which no other app can read there. On a Mac, any program that read it could have signed in to your runners as
   you, for up to 7 days. macOS gives a Keychain group only to apps signed by your team. If the Keychain refuses, no key is kept
   anywhere. Native's `mac` job leaves a key in the settings and fails if the app signs with it, or if the app leaves one there.
+- **Nor is its cache its own.** It is your `~/Library/Caches`, which every program shares. This is from the code, and a test over
+  a stand-in cache; no Mac has shown it. The app leaves there:
+  - `com.farcooler.ios.canary/pictures`: your runners' pictures, **unencrypted, so any program of yours can read them**. Each
+    goes once nothing shows it. What a run leaves goes when the next one shows its first picture.
+  - `com.farcooler.ios.canary/kept`: the last lists of the runner on show, encrypted, with the key in the Keychain. They go at Sign Out.
+  - `ImagePicker` and `DocumentPicker`: a copy of each photo or file you attach, unencrypted. Expo's pickers choose these two
+    folders, and another app built with Expo may use the same ones. Far Cooler deletes only its own copy, once it is read or
+    refused. One can be left if the app quits first, and nothing clears it later.
+
+  The first two were straight in `Caches`, where the app could have deleted another program's `pictures` or `kept`. They are now
+  under the app's own name. The sandbox would give the app a cache of its own, which is one more reason for it if you choose TestFlight.
 - **The Mac's pods are pinned** (`mac/Podfile.lock`, `mac/pods.json`). They were made on Linux. The same method made the
   iPhone's committed pins again exactly, so they should hold. If a Mac disagrees, the build stops and prints the difference.
   Five headers that glog writes for the Mac it is on aren't pinned. Its source and its tag's commit are.
