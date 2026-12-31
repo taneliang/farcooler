@@ -39,7 +39,7 @@ public class FcDeviceModule: Module {
       Prop("end") { (view: ScrollEdge, end: String) in view.end = end }
       Prop("thread") { (view: ScrollEdge, thread: Int) in view.thread = thread }
     }
-    Constant("edges") { () -> Bool in true }
+    Constant("scrollEdges") { () -> Bool in true }
     /// The chat over the work, and what a finger takes it by (ChatSlide.swift, ov-2271).
     View(ChatSlide.self) {
       Events("onSlide")

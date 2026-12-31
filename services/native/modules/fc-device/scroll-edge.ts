@@ -8,4 +8,4 @@ import { Platform, type ViewProps } from 'react-native'
 type EdgeProps = ViewProps & { children?: ReactNode; end: 'top' | 'bottom'; thread: number }
 
 export const ScrollEdge: ComponentType<EdgeProps> | null =
-  Platform.OS === 'ios' && requireOptionalNativeModule<{ edges?: boolean }>('FcDevice')?.edges ? requireNativeViewManager('FcDevice', 'ScrollEdge') : null
+  Platform.OS === 'ios' && requireOptionalNativeModule<{ scrollEdges?: boolean }>('FcDevice')?.scrollEdges ? requireNativeViewManager('FcDevice', 'ScrollEdge') : null

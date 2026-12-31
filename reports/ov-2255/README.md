@@ -21,6 +21,10 @@ Lines of conversation in view, counted by the script in the page. "In view" incl
 | Small iPhone (375×667) | 8 | 12 | 9 | 14 |
 | Android phone (411×914) | 14 | 16 | 13 | 17 |
 
+These counts overstate what can be read. They include lines under a bar, where the scrim has 0.9 of the page's color and
+words can hardly be made out. On the open Duo at rest, the lines that are clearly readable are about the same before and
+after in these pictures. The real gain has to be checked on a device, with the system's scroll edge effect.
+
 ## Still to see on devices
 
 - `modules/fc-device/ios/ScrollEdge.swift` has not been compiled or run. In particular, iOS's scroll edge effect over an
