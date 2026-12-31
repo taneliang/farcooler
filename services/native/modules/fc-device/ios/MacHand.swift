@@ -11,7 +11,7 @@ import WebKit
 /// - `hover`: it is shaded while the pointer is over it.
 /// - `drop`: files dropped on it, or pasted while the keyboard is inside it, are copied and said by `onFiles`.
 /// - `back`: a two-finger swipe to the right says `onBack`.
-public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteractionDelegate, UIGestureRecognizerDelegate {
+public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteractionDelegate, UIGestureRecognizerDelegate, UITextDropDelegate {
   let onPick = EventDispatcher()
   let onFiles = EventDispatcher()
   let onBack = EventDispatcher()
@@ -23,6 +23,8 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   private var menuInteraction: UIContextMenuInteraction?
   private var dropInteraction: UIDropInteraction?
+  /// What answered for the message box's text view before this did: React Native's own.
+  private weak var textsOwn: UITextDropDelegate?
   private lazy var hovering = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
   private lazy var swipe = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
 
@@ -38,15 +40,40 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
     }
   }
 
-  /// A file dropped on the message box would else be taken by its text view, as its name.
+  /// A file dropped on the message box would else be taken by its text view, as its name. The text view keeps its drop,
+  /// for words dragged into it, and asks here first.
   public override func layoutSubviews() {
     super.layoutSubviews()
-    if drop { noTextDrop(in: self) }
+    if drop { askFirst(in: self) }
   }
 
-  private func noTextDrop(in view: UIView) {
-    if let text = view as? UITextView, let own = text.textDropInteraction { text.removeInteraction(own) }
-    view.subviews.forEach(noTextDrop)
+  private func askFirst(in view: UIView) {
+    if let text = view as? UITextView, text.textDropDelegate !== self {
+      textsOwn = text.textDropDelegate
+      text.textDropDelegate = self
+    }
+    view.subviews.forEach(askFirst)
+  }
+
+  /// The files of a drop on a text view under this one. None: the drop is the text view's own.
+  private func files(on view: UIView, _ request: UITextDropRequest) -> [NSItemProvider] {
+    guard drop, view.isDescendant(of: self) else { return [] }
+    return request.dropSession.items.map(\.itemProvider).filter(isFile)
+  }
+
+  public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop request: UITextDropRequest) -> UITextDropProposal {
+    if files(on: textDroppableView, request).isEmpty {
+      return textsOwn?.textDroppableView?(textDroppableView, proposalForDrop: request) ?? request.suggestedProposal
+    }
+    let proposal = UITextDropProposal(operation: .copy)
+    // Nothing is put into the words.
+    proposal.dropPerformer = .delegate
+    return proposal
+  }
+
+  public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, willPerformDrop request: UITextDropRequest) {
+    let dropped = files(on: textDroppableView, request)
+    if dropped.isEmpty { textsOwn?.textDroppableView?(textDroppableView, willPerformDrop: request) } else { take(dropped) }
   }
 
   // MARK: The pointer

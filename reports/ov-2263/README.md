@@ -31,7 +31,9 @@
 3. A right-click opens the menu and doesn't also press the row.
 4. A two-finger swipe goes back, and doesn't over a wide table.
 5. Read-only text views take their words' size in bubbles and tables.
-6. After selecting text, a click on a list gives the arrows back to it.
-7. A file copied in Finder pastes with ⌘V, and a drop on the box isn't taken by its text view.
+6. After clicking or selecting words, the arrows, J and K, 1 to 9, R, G and a letter, Esc and Return still act, and ⌘C
+   copies what is selected. The words keep the keyboard; Keys.swift counts only a text view that can be edited as typing.
+7. A file copied in Finder pastes with ⌘V. A file dropped on the box is attached and not written in as its name, and
+   selected words still drag into it.
 
 The iPhone and iPad app has new native files too, so they need a new build before they take updates.

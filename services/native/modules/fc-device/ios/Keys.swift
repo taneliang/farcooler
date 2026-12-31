@@ -8,7 +8,7 @@ import WebKit
 /// says which was pressed. The AppDelegate hands on the three things UIKit asks it (keys-plugin.js).
 ///
 /// A command with no ⌘ is the page's before it is ours: a terminal or a page of changes keeps it, and a text field does
-/// too unless the command is for typing, as Return to send is. Nothing is taken from an input method that is composing.
+/// too (not words that can only be selected) unless the command is for typing, as Return to send is. Nothing is taken from an input method that is composing.
 public final class FcKeys: NSObject {
   public static let shared = FcKeys()
 
@@ -87,6 +87,9 @@ public final class FcKeys: NSObject {
     UIApplication.shared.sendAction(#selector(UIResponder.fcFindFirst(_:)), to: nil, from: nil, for: nil)
     guard let first else { return true }
     if inWeb(first) { return false }
+    // A Mac's selectable words are a text view that takes no typing (shared/selectable.tsx), and it keeps the keyboard
+    // once clicked: the plain keys stay ours there. ⌘C still copies what is selected.
+    if let words = first as? UITextView, !words.isEditable { return true }
     guard let text = first as? UITextInput else { return true }
     return key.typing && text.markedTextRange == nil
   }
