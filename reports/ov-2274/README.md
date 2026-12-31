@@ -151,7 +151,16 @@ take an option that only the trial sets, and the Board's rows have a name for te
 
 No Mac or iOS build was run for this change. That is what ov-2285's runs are for.
 
-On this branch as rebased on ea299aec1, main of Dec 31:
+On this branch as rebased on c38a1a70c, main of Dec 31. That brought ov-2255: the conversation now runs behind the chat's head and
+message box. The trial draws a chat head of its own, so there the conversation stops under it, as before.
+
+- **Run again on c38a1a70c:** the types check. Of 781 native tests 751 pass, 11 are skipped and 19 fail, all in `sign.test.mjs` and `sign-proof.test.mjs`,
+  where this machine refuses `bwrap` its namespaces. Seven of the skipped need a Swift compiler, which wasn't here this time: the
+  UI test's Swift and its tests are the same as in the run below. `nav-walk.mjs` (1,067 actions), `duo-shots.mjs`, `slide-walk.mjs` and
+  the trial's own `split-walk.mjs` pass. A normal web build holds nothing of the trial. No pictures were compared with main's, and
+  `shell-shots.mjs` wasn't run again. The workflow checks end as below.
+
+Before that, on ea299aec1:
 
 - **The native tests:** 778, of which 755 pass, 4 are skipped and 19 fail, all in `sign.test.mjs` and `sign-proof.test.mjs`, where this machine refuses
   `bwrap` its namespaces. The UI test was compiled with Swift 6.2.3 and run on stand-ins for XCTest and the split view, on all three devices. New: a
