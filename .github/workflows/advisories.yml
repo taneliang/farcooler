@@ -1,0 +1,47 @@
+# Has a new advisory been published against something main already locks? (ov-2281)
+#
+# ci.yml fails a push only for a dependency version it adds or updates, so this
+# is where an advisory on a locked one is found, without a push. It keeps one
+# GitHub issue labeled `dependency-advisory` (each package, and whether it ships
+# or is a development tool), for the manager's watcher to read and file as a
+# ticket, and closes it when none is left. A red run here is this workflow's own:
+# it is not main's CI and no landing waits for it. "Advisory" errors and
+# "Advisory audit could not run" errors say which it was.
+#
+# Every six hours; an off-minute, because GitHub delays runs that start on the
+# hour. Scheduled workflows run on the default branch, which is main.
+name: Dependency advisories
+
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Its own group: a short Linux job never waits behind Mac builds (ov-1644).
+concurrency:
+  group: advisories
+  cancel-in-progress: false
+
+jobs:
+  advisories:
+    name: Locked packages
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        with:
+          tool: cargo-deny@0.22.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: ./scripts/ci-advisories.py --scheduled
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,8 +1,10 @@
 # The cargo-deny policy CI enforces (ov-1951), adopted from ov-1927's draft
 # (reports/ov-1927/deny.toml). CI runs it once per Cargo workspace; the
 # `--config` option goes before `check`:
-#   cargo deny --manifest-path Cargo.toml --config deny.toml --workspace check
-#   cargo deny --manifest-path crates/web/Cargo.toml --config deny.toml --workspace check
+#   cargo deny --manifest-path Cargo.toml --config deny.toml --workspace check bans licenses sources
+#   cargo deny --manifest-path crates/web/Cargo.toml --config deny.toml --workspace check bans licenses sources
+# Advisories and yanked crates are judged by scripts/ci-advisories.py, which
+# fails a push only for an advisory on a version it adds or updates (ov-2281).
 # Our own crates are `publish = false`, which is what lets `allow-wildcard-paths`
 # cover their path dependencies.
 [graph]

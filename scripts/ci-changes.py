@@ -8,7 +8,9 @@ and Linux) use its family outputs:
     EVENT=pull_request BASE=<sha> HEAD=<sha> scripts/ci-changes.py
     scripts/ci-changes.py --self-test
 
-It writes job-family flags to $GITHUB_OUTPUT and says why, and
+It writes `base` too: the commit a change is judged against (the last green one,
+or a pull request's base; empty when unknown), which the advisory check reads
+(ov-2281). And it writes job-family flags to $GITHUB_OUTPUT and says why, and
 `skip_self_tests`: the `wire` self-tests that read nothing in the change
 (ov-1721, landing_policy.SELF_TESTS). Empty, and so every one runs, whenever
 the change is unknown.
@@ -239,14 +241,25 @@ def _decide(repo, event, after, base, head, candidates, listing_error):
     return flags, f"{len(files)} changed file(s) since {spec.split('..')[0][:8]}, all website or docs: the app jobs are skipped."
 
 
+def base_of(repo, event, after, base, candidates):
+    """The commit this change is judged against, or "" when there is none to trust."""
+    if event == "pull_request":
+        return base if re.fullmatch(r"[0-9a-f]{40}", base) else ""
+    if event == "push":
+        return canary_plan().base_commit(repo, after, list(candidates)) or ""
+    return ""
+
+
 def main():
     event, after = os.environ.get("EVENT", ""), os.environ.get("AFTER", "")
+    compared = ""
     branch = proven_by(event, os.environ.get("REF", ""), after, read_runs(os.environ.get("PROVEN")))
     if branch:
         flags, why, error = proven_flags(), f"{after[:8]} already passed CI on {branch}, the landing candidate main moved to: nothing runs again.", ""
     else:
         error = os.environ.get("CANDIDATES_ERROR", "").strip()
         candidates = [] if error else canary_plan().read_candidates(os.environ.get("CANDIDATES"))
+        compared = base_of(pathlib.Path.cwd(), event, after, os.environ.get("BASE", ""), candidates)
         flags, why = decide_flags(
             pathlib.Path.cwd(), event, after,
             os.environ.get("BASE", ""), os.environ.get("HEAD", ""),
@@ -261,6 +274,7 @@ def main():
                     continue
                 f.write(f"{k}={'true' if flags[k] else 'false'}\n")
             # A list, not a flag: absent or empty skips nothing.
+            f.write(f"base={compared}\n")
             f.write(f"skip_self_tests={flags.get('skip_self_tests', '')}\n")
     return 0
 
@@ -391,6 +405,9 @@ def self_test():
         e = commit("e", "services/site/e.ts")                       # site only
         f = commit("f", "services/site/f.ts", "crates/daemon/f.rs")  # mixed
 
+        expect("a push's base is the last green commit, not the one before", base_of(repo, "push", e, "", [c]), c)
+        expect("no green ancestor, no base", base_of(repo, "push", e, "", []), "")
+        expect("a pull request's base is its own", base_of(repo, "pull_request", "", a, []), a)
         expect("a site-only push after a green one skips", decide(repo, "push", b, candidates=[a])[0], False)
         expect("two site-only pushes since the green one skip", decide(repo, "push", c, candidates=[a])[0], False)
         # The hole: d's own CI never went green, so e must not be judged by d..e.
@@ -428,13 +445,13 @@ def self_test():
         done = subprocess.run([sys.executable, __file__], cwd=repo, env=env, capture_output=True, text=True)
         expect("the script exits 0", done.returncode, 0)
         expect("site files keep non-doc suites on", outputs.read_text() if outputs.exists() else None,
-               "rust=false\nweb=false\nrelay=false\nnon_docs=true\nproven=false\nskip_self_tests=" + QUIET + "\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=true\nproven=false\nbase=" + a + "\nskip_self_tests=" + QUIET + "\n")
         outputs.unlink()
         env.update(EVENT="pull_request", BASE=b, HEAD=c)
         done = subprocess.run([sys.executable, __file__], cwd=repo, env=env, capture_output=True, text=True)
         expect("a docs-only PR exits 0", done.returncode, 0)
         expect("docs-only writes non-doc suites off", outputs.read_text() if outputs.exists() else None,
-               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=false\nskip_self_tests=" + QUIET + "\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=false\nbase=" + b + "\nskip_self_tests=" + QUIET + "\n")
         outputs.unlink()
         env.update(EVENT="push", AFTER=c)
         env["CANDIDATES_ERROR"] = "gh: Server Error (HTTP 502)"
@@ -442,7 +459,7 @@ def self_test():
         expect("a failed listing exits 0", done.returncode, 0)
         expect("with a notice", done.stdout.startswith("::notice::could not list the green CI runs"), True)
         expect("and writes every flag on", outputs.read_text() if outputs.exists() else None,
-               "rust=true\nweb=true\nrelay=true\nnon_docs=true\nproven=false\nskip_self_tests=\n")
+               "rust=true\nweb=true\nrelay=true\nnon_docs=true\nproven=false\nbase=\nskip_self_tests=\n")
 
     # ov-1269: main's push of a commit CI already passed on a landing branch runs nothing again; nothing else does.
     sha = "a" * 40
@@ -471,7 +488,7 @@ def self_test():
         expect("a proven push exits 0", done.returncode, 0)
         expect("and says which branch proved it", "landing/0123456789abcdef" in done.stdout, True)
         expect("and turns every job off but itself", outputs.read_text() if outputs.exists() else None,
-               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=true\nskip_self_tests=\n")
+               "rust=false\nweb=false\nrelay=false\nnon_docs=false\nproven=true\nbase=\nskip_self_tests=\n")
         outputs.unlink()
         env["REF"] = "refs/heads/landing/0123456789abcdef"
         done = subprocess.run([sys.executable, __file__], cwd=tmp, env=env, capture_output=True, text=True)

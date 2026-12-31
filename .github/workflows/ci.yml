@@ -65,6 +65,8 @@ jobs:
       # (ov-1269): every flag above is off, and the jobs that don't read them
       # skip on this one.
       proven: ${{ steps.changes.outputs.proven }}
+      # The commit this change is judged against, for dependency-audit (ov-2281).
+      base: ${{ steps.changes.outputs.base }}
       # The `wire` self-tests that read nothing in this change (ov-1721). Empty runs them all.
       skip_self_tests: ${{ steps.changes.outputs.skip_self_tests }}
     steps:
@@ -175,9 +177,10 @@ jobs:
       - run: ./scripts/ci-lock-check.py --self-test
       - run: ./scripts/ci-lock-check.py
       # Every npm lockfile is in a list of the advisory audit's (ov-2157). Here
-      # too, as a landing check runs this job and not dependency-audit.
-      - run: ./scripts/ci-npm-audit.py --self-test
-      - run: ./scripts/ci-npm-audit.py --lists
+      # too, as a landing check runs this job and not dependency-audit. The
+      # self-test holds the rule on what fails a push (ov-2281).
+      - run: ./scripts/ci-advisories.py --self-test
+      - run: ./scripts/ci-advisories.py --lists
       # The test-refactor proof's table: kill rates, lost lines, an incomplete run (ov-1844).
       - run: ./scripts/test-proof.py --self-test
       # Which paths let a push skip the code jobs (ov-507): the allowlist against
@@ -377,12 +380,14 @@ jobs:
         env:
           FC_SELF_TEST_SLOTS: ${{ runner.temp }}/self-test-slots
 
-  # Do the dependencies we ship have a known advisory? (ov-1951, from ov-1927 M-4)
+  # Did this change bring in a dependency with a known advisory? (ov-1951, from
+  # ov-1927 M-4; ov-2281)
   #
-  # Reads the live advisory databases, so it can go red with no change of ours
-  # when a new advisory lands: that is the point. The answer is a patch or an
-  # entry in `deny.toml` (Rust) with the reason the code cannot reach it. For
-  # npm, scripts/ci-npm-audit.py lists every lockfile and what is judged in it
+  # Reads the live advisory databases, but fails only for a version the change
+  # added or updated a lockfile to, judged against `changes`' base. A new
+  # advisory on a version already locked is a warning here, and advisories.yml
+  # puts it in an issue. An audit that couldn't run fails, and says it is that.
+  # scripts/ci-advisories.py lists every npm lockfile and what is judged in it
   # (ov-2157). For the relay, site and web client that is only what ships
   # (`--omit=dev`), because the dev tooling's advisories (vitest, vite, wrangler's
   # ws and sharp, zod) are not in a deployed Worker or browser bundle (ov-1927's
@@ -400,21 +405,27 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the base commit's lockfiles
       - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-deny@0.22.3
-      # Advisories, yanked crates, wildcard versions, licenses and sources. The
-      # browser's workspace (crates/web) has its own lockfile.
+      # Wildcard versions, licenses and sources. The browser's workspace
+      # (crates/web) has its own lockfile. Advisories and yanked crates are below.
       - name: cargo deny, the root workspace
-        run: cargo deny --manifest-path Cargo.toml --config deny.toml --workspace check
+        run: cargo deny --manifest-path Cargo.toml --config deny.toml --workspace check bans licenses sources
       - name: cargo deny, the browser workspace
-        run: cargo deny --manifest-path crates/web/Cargo.toml --config deny.toml --workspace check
+        run: cargo deny --manifest-path crates/web/Cargo.toml --config deny.toml --workspace check bans licenses sources
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-      # Fails too when a package-lock.json is in neither of the script's lists.
-      - name: npm audit, every lockfile, high and above
-        run: ./scripts/ci-npm-audit.py
+      # Both Cargo workspaces and every npm lockfile. Fails too when a
+      # package-lock.json is in neither of the script's lists.
+      - name: Advisories on what this change adds or updates
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: ./scripts/ci-advisories.py --push
 
   rust:
     name: Rust (${{ matrix.os }})

@@ -34,6 +34,7 @@ SCRIPT_USERS = {
     '.github/workflows/canary.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/ci-runner-retry-recover.yml': {'wire'},  # Workflow lint and retry replay cover the recovery controller.
     '.github/workflows/ci-runner-retry.yml': {'wire'},  # Workflow lint and retry replay cover the primary controller.
+    '.github/workflows/advisories.yml': {'wire'},  # Scheduled only; wire's capacity, lock and secrets lints read it, no gate job runs it (ov-2281).
     '.github/workflows/ci.yml': None,  # Full: steps_for derives every gate command from this workflow.
     '.github/workflows/claude-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/doc-comments.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -67,13 +68,13 @@ SCRIPT_USERS = {
     'scripts/canary-gate.py': {'wire'},  # ci.yml wire runs its self-test; the live gate is release automation reading CI status, not a platform build.
     'scripts/canary-plan.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/canary-shipped.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
+    'scripts/ci-advisories.py': {'wire'},  # ci.yml wire runs its self-test and its lists; the audit itself is CI-only (ov-2157). Leaf checker.
     'scripts/ci-await-artifacts.sh': {'wire'},  # ci.yml wire runs its self-test; the walk jobs wait with it, a step lane-gate.py skips.
     'scripts/ci-beside.sh': {'wire'},  # ci.yml wire runs its self-test; CI's jobs start steps with it, which lane-gate.py reads back as the steps' own commands.
     'scripts/ci-changes.py': None,  # Full: family classifier is imported by gate planning and canary-plan.
     'scripts/ci-job-table.py': {'wire'},  # ci.yml wire runs its self-test; the table itself is a report over `gh`, never part of a build.
     'scripts/ci-concurrency-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/ci-lock-check.py': {'wire'},  # ci.yml wire runs its self-test and the check on the real workflows (ov-1949). Leaf checker.
-    'scripts/ci-npm-audit.py': {'wire'},  # ci.yml wire runs its self-test and its lists; the audit itself is CI-only (ov-2157). Leaf checker.
     'scripts/ci-secrets-lint.py': {'wire'},  # ci.yml wire runs its self-test, which lints the real workflows; lint-gate runs it before review. Leaf checker.
     'scripts/ci-test-bundle.py': {'wire'},  # ci.yml wire runs its self-test; only CI's Linux jobs pack and fetch with it, never the local gate.
     'scripts/ci-web-bundle-and-browsers-test.sh': {'wire'},  # ci.yml wire invokes this shell test; its downloads and builds use stand-in tools.
@@ -337,7 +338,7 @@ SELF_TESTS = {  # ci.yml's wire command -> what it reads
 NO_SELF_TEST_READS = (
     "scripts/canary-gate.py", "scripts/canary-shipped.py", "scripts/ci-await-artifacts.sh", "scripts/ci-beside.sh",
     "scripts/ci-concurrency-test.py", "scripts/ci-flake-tally-test.sh", "scripts/ci-flake-tally.py",
-    "scripts/ci-flake-tally.sh", "scripts/ci-lock-check.py", "scripts/ci-npm-audit.py",
+    "scripts/ci-flake-tally.sh", "scripts/ci-lock-check.py", "scripts/ci-advisories.py",
     "scripts/ci-secrets-lint.py",
     "scripts/ci-macos-capacity.py", "scripts/ci-runner-retry-test.py", "scripts/ci-runner-retry.py",
     "scripts/ci-yield-to-main.py", "scripts/claude-prices.py", "scripts/copy-lint.py",
@@ -350,7 +351,7 @@ NO_SELF_TEST_READS = (
     "scripts/site-proof.py", "scripts/web-link-soak-test.py", "scripts/web-link-soak.py",
     "scripts/test-proof.py", "scripts/test-proof-setup.sh", ".github/workflows/test-proof.yml",
     ".github/workflows/web.yml", ".github/workflows/site.yml", ".github/workflows/relay.yml",
-    ".github/workflows/claude-prices.yml", ".github/workflows/openai-prices.yml",
+    ".github/workflows/advisories.yml", ".github/workflows/claude-prices.yml", ".github/workflows/openai-prices.yml",
     ".github/workflows/site-analytics.yml", ".github/workflows/native-supersede.yml",
 )
 # Outside scripts/, only these can change without running a self-test that does

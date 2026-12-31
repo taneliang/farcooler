@@ -50,6 +50,7 @@ RETRY_GROUP = "group: ci-runner-retry\ncancel-in-progress: false\nqueue: max"
 # Ubuntu-only workflows outside the background queue, with the concurrency
 # block each must declare ("" for none).
 LINUX = {
+    "advisories.yml": "group: advisories\ncancel-in-progress: false",
     "claude-prices.yml": "group: claude-prices\ncancel-in-progress: false",
     "openai-prices.yml": "group: openai-prices\ncancel-in-progress: false",
     "site-analytics.yml": "group: site-analytics\ncancel-in-progress: false",
