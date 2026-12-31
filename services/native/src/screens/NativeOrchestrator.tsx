@@ -54,6 +54,7 @@ import { lineUnder, partOf } from '../shared/group'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
+import { testSetup } from '../test-setup'
 import { ConnectionLine, useSendHeld, useSpins } from './Connection'
 import { Faded } from './faded'
 import { Follows } from './follows'
@@ -238,6 +239,7 @@ interface Shared extends Asking {
 
 /// `first` and `last` are where the line is in the card it shares.
 const Line = memo(function Line({ line, run, first, last, shared }: { line: string; run?: readonly string[]; first: boolean; last: boolean; shared: Shared }): ReactNode {
+  testSetup?.slides.drew()
   if (run) return <Quiet id={line} run={run} shared={shared} />
   const colon = line.indexOf(':')
   const prefix = colon > 0 ? line.slice(0, colon) : ''
@@ -258,6 +260,7 @@ function Quiet({ id, run, shared }: { id: string; run: readonly string[]; shared
 }
 
 function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
+  testSetup?.slides.drew()
   const row = useSelector(useMemo(() => rowOf(id), [id]))
   const open = useSelector(useCallback(state => state.ui.opened[id] === true, [id]))
   const { workspace } = shared

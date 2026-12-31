@@ -29,7 +29,7 @@ export interface TestSetup {
   opened: string | null
   /// The walks' own runner link, which connects with no question (ov-2045): `runner?at=<address>&ask=0`.
   unasked(url: string): boolean
-  /// A walk's link that starts on the chat, as the tab bar check does (TabsCheck.tsx).
+  /// A walk's link that starts on the chat, as the tab bar's check and the slide's do (TabsCheck.tsx, SlideCheck.tsx).
   onOrchestrator(url: string): boolean
   /// Posts a line to the local test setup's log.
   note(what: string, detail: object): void
@@ -40,6 +40,10 @@ export interface TestSetup {
   Made: ComponentType<{ children: ReactNode }>
   /// Says that count and where the tabs are, once `<scheme>://tabs` has asked.
   TabsCheck: ComponentType<TabsCheckProps>
+  /// Told of each move of the chat over the work, and of each row its conversation draws (slides.ts, ov-2271).
+  slides: { drew(): void; began(by: 'tap' | 'drag'): void; ended(up: boolean): void }
+  /// Says what each was like, once `<scheme>://slide` has asked.
+  SlideCheck: ComponentType
   /// `<scheme>://<path>?run=1` runs a screen's checks as it opens.
   screens: { name: 'Device' | 'Core' | 'Lock' | 'RowsList' | 'RowsNative'; path: string; title: string; about: string; Screen: ComponentType<{ run: boolean }> }[]
 }

@@ -45,6 +45,7 @@ export const LIMITS = {
   read: 30, // the thread, from the screen
   scroll: 30, // one pull of it
   type: 30,
+  slide: 30, // the chat, away or back
   finish: 60, // a test's end, and a failure's picture
   state: 10, // each thing asked of a Simulator that hung, all at once
   stop: 20, // shutting it down, and 5 for ending what is left of a test

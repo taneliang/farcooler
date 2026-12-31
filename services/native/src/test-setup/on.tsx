@@ -9,6 +9,8 @@ import { Device } from './Device'
 import { note } from './note'
 import { PageLock } from './PageLock'
 import { RowsList, RowsNative } from './Rows'
+import { SlideCheck } from './SlideCheck'
+import { slides } from './slides'
 import { Made, TabsCheck } from './TabsCheck'
 import { watchNeeds, watchThread } from './watch'
 
@@ -18,6 +20,7 @@ import { watchNeeds, watchThread } from './watch'
 /// one there to answer. Launch arguments are in the app's defaults, for that
 /// launch only.
 /// `-fcRun rows-list` and `rows-native` open the native parts' checks (ov-2088), and `tabs` has the app say where its tabs are.
+/// `-fcRun slide` and `slide-writing` have it say what each move of the chat was like (SlideCheck.tsx, ov-2271).
 /// `-fcRun needs`, `board` and `orchestrator` open the app there, on the stand-in runner (scripts/ios-shell-shots.sh).
 const run: unknown = Platform.OS === 'ios' ? Settings.get('fcRun') : null
 
@@ -29,12 +32,14 @@ export const testSetup: TestSetup | null = {
   quiet: typeof quiet === 'string' && quiet ? quiet : null,
   opened,
   unasked: url => /[?&]ask=0(?:[&#]|$)/.test(url),
-  onOrchestrator: url => /:\/\/tabs(?:[?#]|$)/.test(url),
+  onOrchestrator: url => /:\/\/(tabs|slide(-writing)?)(?:[?#]|$)/.test(url),
   note: (what, detail) => void note(what, detail),
   watchNeeds,
   watchThread,
   Made,
   TabsCheck: props => <TabsCheck opened={opened} {...props} />,
+  slides,
+  SlideCheck: () => <SlideCheck opened={opened} />,
   screens: [
     { name: 'Device', path: 'device', title: 'This device', about: 'Session key, passkey, push, updates', Screen: Device },
     { name: 'Core', path: 'core', title: 'The core', about: 'What a call to fc-web costs over the DOM bridge', Screen: CoreCost },

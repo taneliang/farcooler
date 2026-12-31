@@ -84,6 +84,8 @@ const OFFERS = new Set<string>(['Home', 'Needs', 'Runner', 'Account'] satisfies 
 
 /// A test build's check of the tabs (ov-2088).
 const TabsCheck = testSetup?.TabsCheck
+/// And of how the chat moves (ov-2271).
+const SlideCheck = testSetup?.SlideCheck
 
 export default function App(): ReactNode {
   return <Held screen="App"><SafeAreaProvider><Folds><UpdateWatch /><CoreProvider><Starting /></CoreProvider></Folds></SafeAreaProvider></Held>
@@ -161,7 +163,7 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
       {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={place.chat} />}
       <Connection source={source}>
         <Shell app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat')}
-          after={TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}>
+          after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}</>}>
           {conversationOf(app)}
         </Shell>
       </Connection>

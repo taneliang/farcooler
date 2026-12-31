@@ -17,7 +17,7 @@
 # tar, since an artifact's own zip drops the bit that lets the app run: `App.app` and `tests`. scripts/ios-shoot.mjs is `shoot` and `turn`, and holds each
 # step's time limit (ov-2137).
 #
-# `parts` runs the native parts' checks (ov-2088) on a Simulator that is up, with
+# `parts` runs the native parts' checks (ov-2088), and how the chat slides (ov-2271), on a Simulator that is up, with
 # the test build installed: native.yml's Simulator job runs it on every build.
 #
 # A test that fails leaves failed-<test>.png and .txt in the output folder: the
@@ -56,7 +56,8 @@ out=$(cd "$out" && pwd) # the test writes there from inside the Simulator
 log=$out/parts.log code=0
 TEST_RUNNER_FC_OUT=$out xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" \
   -only-testing:Frame/FrameTests/testTabsKeepThePlace -only-testing:Frame/FrameTests/testTabsKeepWhatIsTyped \
-  -only-testing:Frame/FrameTests/testRowsStayFew > "$log" 2>&1 || code=1
-grep -E '^kept |^not kept|^turned to |^the tabs turned to |^back from |^rows-|error: |Test Case .*(passed|failed)' "$log" || true
+  -only-testing:Frame/FrameTests/testRowsStayFew \
+  -only-testing:Frame/FrameTests/testTheChatSlides > "$log" 2>&1 || code=1
+grep -E '^kept |^not kept|^turned to |^the tabs turned to |^back from |^rows-|^slides, |error: |Test Case .*(passed|failed)' "$log" || true
 [ "$code" = 0 ] || tail -30 "$log"
 exit "$code"

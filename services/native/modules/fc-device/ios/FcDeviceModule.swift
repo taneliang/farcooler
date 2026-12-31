@@ -34,6 +34,12 @@ public class FcDeviceModule: Module {
     /// Moves a conversation and its box with a keyboard that is dragged away (KeyboardFollow.swift, ov-2236).
     View(KeyboardFollow.self) {}
     Constant("follows") { () -> Bool in true }
+    /// The frames of a move that JavaScript makes, for a test build's walk (Frames.swift, ov-2271).
+    Function("countFrames") { () -> Void in
+      let since = CACurrentMediaTime()
+      DispatchQueue.main.async { Frames.shared.start(since: since) }
+    }
+    AsyncFunction("countedFrames") { () -> [String: Double] in MainActor.assumeIsolated { Frames.shared.stop() } }.runOnQueue(.main)
     #endif
 
     /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).

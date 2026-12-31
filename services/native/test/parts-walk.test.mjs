@@ -125,7 +125,8 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
       const { code, said, results, failures } = await walk(is)
       assert.equal(code, 0, said)
       assert.deepEqual(failures, [])
-      assert.deepEqual(Object.keys(results), ['tabs', 'rows-list', 'rows-native'])
+      assert.deepEqual(Object.keys(results), ['tabs', 'slide', 'slide-writing', 'rows-list', 'rows-native'])
+      assert.equal(results['slide-writing']['open by drag'], '24 frames at 60, 1 missed, longest 33.4 ms')
       assert.equal(results.tabs.made, 1)
       assert.equal(results['rows-native'].jankyPercent, 2)
     })
@@ -145,6 +146,12 @@ describe('Android\'s walk', { concurrency: 3 }, () => {
       assert.match(failures[0], new RegExp(`\\n  on the screen, ${screen}\\n  in front, mCurrentFocus=.*\\n  picture, parts-phone-`))
     })
   }
+
+  test('fails a conversation that is drawn as it slides (ov-2271)', async () => {
+    const { failures, said } = await walk({ fault: 'jerks' })
+    assert.equal(failures.length, 2, said)
+    for (const failure of failures) assert.match(failure, /^slide(-writing)?: close by tap: 2 rows of the conversation drawn as it moved; open by tap: .*; close by drag: .*; open by drag: /)
+  })
 
   test('fails lists that take no swipe', async () => {
     const { failures, said } = await walk({ tablet: true, fault: 'still' })

@@ -171,7 +171,64 @@ final class FrameTests: XCTestCase {
     }
   }
 
+  /// The chat put away and brought back, by tap and by drag, at rest and while the orchestrator writes (ov-2271,
+  /// src/test-setup/SlideCheck.tsx). No frame of a move may take longer than 17 ms and no row of the conversation may be
+  /// drawn in it. Three of each, and the best is judged: what is slow by itself is slow each time, and a busy Mac isn't.
+  /// It says what the app's main thread was ready for. Whether a phone's display shows 120 a second, only a phone can say.
+  func testTheChatSlides() throws {
+    var slow: [String] = []
+    for screen in ["slide", "slide-writing"] {
+      open(screen)
+      var best: [String: Slid] = [:]
+      for _ in 1...3 {
+        for by in ["tap", "drag"] {
+          for up in [false, true] {
+            let slid = try slide(by, up: up), name = "\(screen), \(up ? "open" : "close") by \(by)"
+            print("\(name): \(slid)")
+            XCTAssertEqual(slid.up, up, name)
+            if best[name].map({ slid.worse < $0.worse }) ?? true { best[name] = slid }
+          }
+        }
+      }
+      for (name, slid) in best.sorted(by: { $0.key < $1.key }) {
+        print("slides, \(name): \(slid)")
+        if slid.longestMs > 17 || slid.drawn > 0 { slow.append("\(name): \(slid)") }
+      }
+    }
+    XCTAssertTrue(slow.isEmpty, "the chat doesn't slide: \(slow.joined(separator: "; "))")
+  }
+
   // MARK: -
+
+  /// What the app says of a move, of src/test-setup/slides.ts's `Slid`.
+  private struct Slid: Decodable, CustomStringConvertible {
+    let n, drawn: Int
+    let up: Bool
+    let frames, missed, longestMs, hz: Double
+    var worse: Double { longestMs + Double(drawn) * 100 }
+    var description: String { "\(Int(frames)) frames at \(Int(hz)), \(Int(missed)) missed, longest \((longestMs * 10).rounded() / 10) ms, \(drawn) rows drawn" }
+  }
+  private struct Count: Decodable { let n: Int }
+
+  /// Moves the chat and waits until the app says how that went.
+  private func slide(_ by: String, up: Bool) throws -> Slid {
+    let line = found("slide-said")
+    func said() -> Data { Data(line.label.utf8) }
+    let before = try JSONDecoder().decode(Count.self, from: said()).n
+    step("slide the chat")
+    if by == "tap" {
+      found(up ? "strip-chat" : "to-work").tap()
+    } else {
+      let from = found(up ? "strip-chat" : "chat-title").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+      from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: app.frame.height * (up ? -0.5 : 0.5))), withVelocity: .default, thenHoldForDuration: 0)
+    }
+    let end = Date().addingTimeInterval(10)
+    while try JSONDecoder().decode(Count.self, from: said()).n == before, Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+    Thread.sleep(forTimeInterval: 0.5) // the conversation catches up, and the next is of one at rest
+    let now = try JSONDecoder().decode(Count.self, from: said()).n
+    XCTAssertTrue(now > before, "the chat didn't \(up ? "come" : "go") by a \(by)")
+    return try JSONDecoder().decode(Slid.self, from: said())
+  }
 
   /// Names what is about to be done, in the file that scripts/ios-shoot.mjs follows and times. A call that hangs here
   /// can't be timed here. The first word is the limit's, in LIMITS there. A file, since xcodebuild may hold back what is printed.
@@ -276,9 +333,9 @@ final class FrameTests: XCTestCase {
     for _ in 1...3 {
       step("launch \(screen)")
       app.launch()
-      if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "column-list").waitForExistence(timeout: seconds) {
+      if found(["orchestrator": "pane-box", "tabs": "pane-box", "slide": "slide-said", "slide-writing": "slide-said", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "column-list").waitForExistence(timeout: seconds) {
         // `thread` says what is there in its place if it never comes.
-        if ["orchestrator", "tabs"].contains(screen) {
+        if ["orchestrator", "tabs", "slide", "slide-writing"].contains(screen) {
           step("read the thread, once it is there")
           _ = found("pane-thread").waitForExistence(timeout: 20)
         }

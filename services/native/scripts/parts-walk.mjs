@@ -11,6 +11,11 @@
 //       both exactly where they were, with the questions that the Board brings
 //       under them. Turned and turned back, the chat is still the first one made,
 //       with its words. On a tablet the bar is our own, at the side (ov-2120).
+// slide the chat put away and brought back, by tap and by drag, at rest and while
+//       the orchestrator writes (src/test-setup/SlideCheck.tsx, ov-2271). No row
+//       of the conversation may be drawn as it moves. Its frames are reported and
+//       judge nothing: an emulator draws them with a processor, and a computer in
+//       CI has no display to be on time for. scripts/ios-frame judges an iPhone's.
 // rows  the Board's 600 live rows, by our FlatList and by Compose's LazyColumn
 //       (src/test-setup/Rows.tsx): scrolled hard while tickets change, each
 //       keeps ov-1754's counts. Times are reported and judge nothing (ov-1773).
@@ -44,6 +49,19 @@ export function rowProblems(said) {
   if (said.mostDrawn !== 1 || said.leastDrawn !== 1) out.push(`one ticket's change drew ${said.leastDrawn} to ${said.mostDrawn} rows`)
   return out
 }
+
+/// What is wrong with how the chat slid, of each way's three moves (src/test-setup/slides.ts).
+export function slideProblems(ways) {
+  return Object.entries(ways).flatMap(([way, slid]) => {
+    const least = Math.min(...slid.map(each => each.drawn))
+    return least ? [`${way}: ${least} rows of the conversation drawn as it moved`] : []
+  })
+}
+/// Each way's move with the shortest longest frame, in a few words.
+export const slidesSaid = ways => Object.fromEntries(Object.entries(ways).map(([way, slid]) => {
+  const { frames, missed, longestMs, hz } = slid.toSorted((a, b) => a.longestMs - b.longestMs)[0]
+  return [way, `${frames} frames at ${hz}, ${missed} missed, longest ${longestMs.toFixed(1)} ms`]
+}))
 
 /// Every node of a `uiautomator dump`, its attributes and its box.
 export function nodesOf(xml) {
@@ -239,6 +257,46 @@ async function main(out, form) {
     if (last.made !== 1) throw new Error(`the chat was made ${last.made} times`)
     return { made: last.made, kept: was.lines.length }
   })
+
+  for (const writing of [false, true]) {
+    const name = writing ? 'slide-writing' : 'slide'
+    await check(name, async () => {
+      turn(0)
+      const button = id => xml => { const box = nodesOf(xml).find(node => node.id === id && node.box[3] > node.box[1])?.box; return box && [(box[0] + box[2]) >> 1, (box[1] + box[3]) >> 1] }
+      // Where to press, looked for once and at rest: uiautomator gives no screen that never comes to rest, as while words arrive.
+      open('slide')
+      const [awayX, awayY] = await look('the chat\'s button', button('to-work'))
+      const [headX, headY] = await look('the chat\'s head', button('chat-title'))
+      const [, , , foot] = (await look('the chat', paneOf)).box
+      const slid = async (by, up, act) => {
+        const from = (await log('parts: slide')).length
+        act()
+        return want(`the chat, ${up ? 'opened' : 'closed'} by ${by}`, 'parts: slide', e => e.by === by && e.up === up, from)
+      }
+      await slid('tap', false, () => tap([awayX, awayY]))
+      const [stripX, stripY] = await look('the strip', button('strip-chat'))
+      if (writing) {
+        // Its conversation is there once it says that it writes.
+        const from = (await log('parts: writing')).length
+        open(name)
+        await want('the orchestrator never wrote', 'parts: writing', () => true, from)
+        await sleep(settle)
+      } else await slid('tap', true, () => tap([stripX, stripY]))
+      const ways = {}, half = Math.round(foot / 2)
+      for (let i = 0; i < 3; i++) for (const [by, up, act] of [
+        ['tap', false, () => tap([awayX, awayY])], ['tap', true, () => tap([stripX, stripY])],
+        ['drag', false, () => shell(`input swipe ${headX} ${headY} ${headX} ${headY + half} 300`)], ['drag', true, () => shell(`input swipe ${stripX} ${stripY} ${stripX} ${stripY - half} 300`)],
+      ]) {
+        const { what: _, at: __, ...said } = await slid(by, up, act)
+        ;(ways[`${up ? 'open' : 'close'} by ${by}`] ??= []).push(said)
+        await sleep(settle)
+      }
+      results[name] = slidesSaid(ways)
+      const problems = slideProblems(ways)
+      if (problems.length) throw new Error(problems.join('; '))
+      return results[name]
+    })
+  }
 
   for (const kit of ['list', 'native']) {
     await check(`rows-${kit}`, async () => {

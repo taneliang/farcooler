@@ -19,6 +19,7 @@
 //     under           the chat's box is under the system's bar, which has the tap (ov-2120)
 //     slow            nothing wrong, but a turn takes longer than the log's server keeps a connection
 //     covered         as the first, but another app comes to the front and this one runs on
+//     jerks           a row of the conversation is drawn each time the chat slides (ov-2271)
 //     many, redraws   Compose's list makes every row, or a change draws them all
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -42,13 +43,16 @@ const rows = async () => {
     mostDrawn: native && fault === 'redraws' ? 90 : 1, leastDrawn: 1, firstRowMs: 40, changeMs: 2, longestFrameMs: 30,
   })
 }
+/// The chat went, or came.
+const slid = by => note('parts: slide', { n: 1, by, up: s.tab === 'Orchestrator', drawn: fault === 'jerks' ? 2 : 0, frames: 24, missed: 1, longestMs: 33.4, hz: 60, writing: s.screen === 'slide-writing' })
 const pane = () => [0, 0, w, h]
 const BAR = 48
 const MOVES = { moved: 7, pixel: 1, two: 2 }
 const box = () => { const [a, , c, e] = pane(), d = fault === 'under' ? e : e - BAR; return [a + 10, d - 50, c - 60, d - 10] }
-const shown = () => s.screen === 'tabs' && (s.tab === 'Orchestrator' || fault === 'over')
+const work = () => s.screen === 'tabs' || s.screen?.startsWith('slide')
+const shown = () => work() && (s.tab === 'Orchestrator' || fault === 'over')
 /// What can be pressed: the chat's way to the work, or the strip's to the chat, and the Board's tab. Each by its id, or by its words where the system's bar has it.
-const labels = () => s.screen !== 'tabs' ? {} : s.tab === 'Orchestrator' ? { 'to-work': [w - 90, 10, w - 10, 50] } : { 'strip-chat': [80, h - 200, w - 80, h - 150], Board: side() ? [4, 80, 68, 130] : [160, h - 30, 240, h - 10] }
+const labels = () => !work() ? {} : s.tab === 'Orchestrator' ? { 'to-work': [w - 90, 10, w - 10, 50], 'chat-title': [10, 10, w - 100, 50] } : { 'strip-chat': [80, h - 200, w - 80, h - 150], Board: side() ? [4, 80, 68, 130] : [160, h - 30, 240, h - 10] }
 /// How far down the thread's line `i` is.
 const down = i => i * 40 + s.top % 90 + (i === 1 && s.uneven ? 1 : 0)
 const node = (id, text, [a, b, c, d], focused = false) => `<node text="${text}" resource-id="${id}" package="dev.farcooler.spike.test" focused="${focused}" bounds="[${a},${b}][${c},${d}]" />`
@@ -61,6 +65,8 @@ const hit = ([a, b, c, d]) => tap[0] >= a && tap[0] <= c && tap[1] >= b && tap[1
 if (link) {
   Object.assign(s, { screen: link, tab: 'Orchestrator', typed: '', focus: false, top: 0, made: 1, swipes: 0, changes: 0, away: false, dead: false, running: !!running })
   if (link === 'tabs') await tabs()
+  else if (link === 'slide-writing') await note('parts: writing', {})
+  else if (link === 'slide') await 0
   else if (running) await rows()
 } else if (turn !== undefined) {
   if (fault === 'slow' && turn === '1') await new Promise(done => setTimeout(done, 6000))
@@ -82,11 +88,14 @@ if (link) {
       if (fault === 'forgot') s.typed = ''
     }
     s.tab = { 'to-work': 'Needs', 'strip-chat': 'Orchestrator' }[to] ?? to
-    await tabs()
+    if (s.screen === 'tabs') await tabs()
+    else await slid('tap')
   }
 } else if (swipe) {
   const [x, from, to] = swipe, [a, b, c, d] = listBox()
-  if (s.screen === 'tabs') { if (fault !== 'stuck') s.top += to - from }
+  if (s.screen?.startsWith('slide')) {
+    if (Math.abs(to - from) > h / 4) { s.tab = to < from ? 'Orchestrator' : 'Needs'; await slid('drag') }
+  } else if (s.screen === 'tabs') { if (fault !== 'stuck') s.top += to - from }
   else if (fault !== 'still' && x > a && x < c && from > b && from < d) s.swipes++
 } else if (asked.includes('input text ') && s.focus) s.typed = asked.split('input text ')[1].replaceAll('%s', ' ')
 else if (asked.includes('pidof ')) console.log(s.dead ? '' : '4242')

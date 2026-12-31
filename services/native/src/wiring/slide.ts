@@ -6,6 +6,8 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, PanResponder, Platform, type GestureResponderHandlers } from 'react-native'
 
+import { testSetup } from '../test-setup'
+
 /// How far a finger goes before it is a drag and not a tap.
 const SLOP = 8
 /// Let go this much of the way, or this fast (px a millisecond), it goes on.
@@ -32,9 +34,10 @@ export function useSlide({ shows, over, height, still, turn }: { shows: boolean;
   const [seen, setSeen] = useState(shows)
   const settle = useCallback((up: boolean): void => {
     if (still) { down.setValue(up ? 0 : 1); return setSeen(up) }
+    testSetup?.slides.began('tap')
     // It never passes its end: over the top it would show the work under it.
     Animated.spring(down, { toValue: up ? 0 : 1, stiffness: 380, damping: 40, mass: 1, overshootClamping: true, useNativeDriver: Platform.OS !== 'web' })
-      .start(({ finished }) => { if (finished && !up) setSeen(false) })
+      .start(({ finished }) => { if (!finished) return; testSetup?.slides.ended(up); if (!up) setSeen(false) })
   }, [down, still])
   const first = useRef(true)
   useEffect(() => {
@@ -49,7 +52,7 @@ export function useSlide({ shows, over, height, still, turn }: { shows: boolean;
   now.current = { shows, over, height, settle, turn }
   const [up, away] = useMemo(() => ([-1, 1] as const).map(way => PanResponder.create({
     onMoveShouldSetPanResponder: (_, { dx, dy }) => (way < 0 ? !now.current.shows : now.current.over) && dy * way > SLOP && Math.abs(dy) > 2 * Math.abs(dx),
-    onPanResponderGrant: () => { down.stopAnimation(); setSeen(true) },
+    onPanResponderGrant: () => { testSetup?.slides.began('drag'); down.stopAnimation(); setSeen(true) },
     onPanResponderMove: (_, { dy }) => { last.current = Date.now(); down.setValue(at(way, dy, now.current.height)) },
     onPanResponderRelease: (_, { dy, vy }) => {
       const { shows, turn, settle, height } = now.current, on = goesOn(dy * way / height, Date.now() - last.current > HELD_MS ? 0 : vy * way)
