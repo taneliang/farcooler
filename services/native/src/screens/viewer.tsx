@@ -16,6 +16,7 @@ import type { LocalPicture } from '../local-picture'
 import { PaneShows } from '../shared/shows'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
+import { useCover } from './keys-here'
 import { KitButton } from './kit-button'
 import { useOnShow } from './on-show'
 import { drawnSize, fingersOf, fitOf, fitted, moved, tapped, within, zoomed, type At, type Fingers, type Point, type Size } from './zoom'
@@ -47,6 +48,7 @@ const STILL = 10
 function Viewer({ name, picture, words, onClose }: Viewing & { onClose(): void }): ReactNode {
   const t = useTheme()
   const edges = useSafeAreaInsets()
+  useCover(true, onClose)
   // Its file stays while it is open, whatever the list has let go of.
   useEffect(() => picture.hold() ?? undefined, [picture])
   const [stage, setStage] = useState<Size & Point | null>(null)

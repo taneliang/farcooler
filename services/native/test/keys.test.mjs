@@ -8,7 +8,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 
 import { appKeys, keyLabel, Keymap, paletteMatch, stepRow, terminalGets } from '@farcooler/glacier-core/select/keys'
-import { act, CHAT_BOX } from '../src/wiring/key-actions.ts'
+import { act, CHAT_BOX, keyState } from '../src/wiring/key-actions.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
@@ -68,7 +68,7 @@ function asked(id, over = {}) {
   const note = name => (...args) => { said.push([name, ...args].join(' ')) }
   const names = ['work', 'down', 'toChat', 'back', 'tab', 'page', 'closeSheet', 'show', 'focusChat', 'focusSearch']
   act(id, {
-    here: { list: null, box: null }, chat: false, over: false, place: 'needs', columns: true, opened: null, sheet: false, workspaces: ['a', 'b'], workspace: 'a',
+    here: { list: null, box: null, top: null }, chat: false, over: false, place: 'needs', columns: true, opened: null, sheet: false, workspaces: ['a', 'b'], workspace: 'a',
     palette: { open: false, show: note('palette.show'), close: note('palette.close'), step: note('palette.step'), run: note('palette.run') },
     ...Object.fromEntries(names.map(name => [name, note(name)])),
     ...over,
@@ -80,7 +80,7 @@ test('⌘J goes to the chat\'s box, and pressed there goes back', () => {
   assert.deepEqual(asked('chat'), ['toChat', 'focusChat'])
   let blurred = false
   const box = { testID: CHAT_BOX, blur: () => { blurred = true } }
-  assert.deepEqual(asked('chat', { chat: true, over: true, here: { list: null, box } }), ['down'])
+  assert.deepEqual(asked('chat', { chat: true, over: true, here: { list: null, box, top: null } }), ['down'])
   assert.ok(blurred)
 })
 
@@ -88,6 +88,21 @@ test('Escape closes what is on top, one thing at a time', () => {
   assert.deepEqual(asked('close', { sheet: true, over: true }), ['closeSheet'])
   assert.deepEqual(asked('close', { over: true }), ['down'])
   assert.deepEqual(asked('close'), ['back'])
+})
+
+test('a picture or a sheet in a Modal is closed first, and nothing under it is', () => {
+  let closed = 0
+  const here = { list: null, box: null, top: () => { closed++ } }
+  for (const id of ['close', 'back']) assert.deepEqual(asked(id, { here, sheet: true, over: true }), [])
+  assert.equal(closed, 2)
+})
+
+test('behind a sheet or a Modal the list has no keys, and Escape still closes', () => {
+  const state = { here: { list: {}, box: null, top: null }, chat: false, over: false, columns: true, sheet: false, open: false, up: false }
+  assert.deepEqual(keyState(state), { canBack: false, canClose: false, list: true, box: false })
+  for (const covered of [{ sheet: true }, { here: { ...state.here, top: () => {} } }]) {
+    assert.deepEqual(keyState({ ...state, ...covered }), { canBack: true, canClose: true, list: false, box: false })
+  }
 })
 
 test('the lists, the workspaces and the search', () => {

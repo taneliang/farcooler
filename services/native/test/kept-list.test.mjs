@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import ts from 'typescript'
 
-import { drawnTo, edgeOf, placeAt, resized, sameBefore } from '../src/screens/kept-place.ts'
+import { drawnTo, edgeOf, placeAt, resized, revealAt, sameBefore } from '../src/screens/kept-place.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const THE_LIST = 'src/screens/kept-list.tsx'
@@ -198,4 +198,19 @@ test('rows never drawn, passed in a jump, are taken to be as tall as the others'
   assert.deepEqual([place.line, place.through], ['r15', 0.2])
   assert.equal(edgeOf(rows(lines, drawn), place), 760)
   assert.equal(placeAt(rows(lines, {}), 100), null, 'nothing is drawn yet')
+})
+
+test('a row the keys go to is brought out from under the header and the group\'s sticky head', () => {
+  const lines = ['head:a', 'one', 'two', 'three', 'head:b', 'four']
+  const list = rows(lines, { 'head:a': 30, one: 50, two: 50, three: 50, 'head:b': 30, four: 50 }, 10)
+  const view = { offset: 0, height: 100, covered: 0, stuck: [0, 4] }
+  const at = (line, over) => revealAt(list, line, { ...view, ...over })
+  // `two` is from 90 to 140, and the head over the view is 30 tall.
+  assert.equal(at('two', { offset: 90 }), 60, 'wholly under the head')
+  assert.equal(at('two', { offset: 70 }), 60, 'partly under it')
+  assert.equal(at('two', { offset: 60 }), null, 'right under it')
+  assert.equal(at('two', { offset: 90, covered: 40 }), 20, 'and under a header too')
+  assert.equal(at('two', { offset: 90, stuck: [] }), null, 'no head, so it is at the top of the view')
+  assert.equal(at('four', {}), 170, 'below the view: its foot at the foot')
+  assert.equal(at('gone', {}), null)
 })

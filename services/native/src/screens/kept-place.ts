@@ -142,3 +142,17 @@ export function edgeOf(rows: Rows, place: Place): number | null {
   }
   return null
 }
+
+/// The offset that brings `line` into view, moving no further than it takes, or null where it is in view. `covered` is
+/// what of the view's top is under a header, and `stuck` the rows of the list's sticky heads, by their place in `lines`:
+/// the last one before the line stays at the top, over what is there.
+export function revealAt(rows: Rows, line: string, { offset, height, covered, stuck }: { offset: number; height: number; covered: number; stuck: readonly number[] }): number | null {
+  const index = rows.lines.indexOf(line)
+  if (index < 0) return null
+  const top = rows.lines.slice(0, index).reduce((sum, each) => sum + (rows.height(each) ?? 0), rows.before)
+  const end = top + (rows.height(line) ?? 0)
+  const head = stuck.filter(at => at < index).at(-1)
+  const over = covered + (head === undefined ? 0 : rows.height(rows.lines[head]) ?? 0)
+  if (top < offset + over) return top - over
+  return end > offset + height ? end - height : null
+}

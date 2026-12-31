@@ -12,7 +12,7 @@ import { FcDevice } from '../../modules/fc-device'
 import { labelOf } from '../runner/link'
 import { keysHere } from '../screens/keys-here'
 import { Palette, type PaletteEntry } from '../screens/palette'
-import { act, CHAT_BOX, type KeyApp } from './key-actions'
+import { act, CHAT_BOX, keyState, type KeyApp } from './key-actions'
 import { up } from './place'
 import type { Wired } from './stack'
 import { SHEET, tabOf } from './tab-names'
@@ -44,9 +44,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
   )
   const state: AppState = {
     palette: palette !== null, workspaces, workspace, onMac: !!FcDevice.onMac,
-    canBack: sheet || up(place.nav) !== null,
-    canClose: sheet || !!here.box || place.over || (!columns && !place.chat && !!place.open),
-    list: !!here.list && !place.chat, box: !!here.box,
+    ...keyState({ here, chat: place.chat, over: place.over, columns, sheet, open: !!place.open, up: up(place.nav) !== null }),
   }
   const screens = words.screens
   const keys = JSON.stringify(appKeys(state, screens))

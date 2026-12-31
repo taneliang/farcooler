@@ -36,7 +36,7 @@ import { FlatList, Platform, View, type FlatListProps, type LayoutChangeEvent, t
 
 import { PaneShows } from '../shared/shows'
 import { useCovered } from './header'
-import { drawnTo, edgeOf, placeAt, resized, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
+import { drawnTo, edgeOf, placeAt, resized, revealAt, sameBefore, type Drawn, type Place, type Rows } from './kept-place'
 import { Near, NearRow } from './near'
 import { useOnShow } from './on-show'
 
@@ -92,12 +92,14 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
   const covered = useCovered()
-  const now = useRef({ rows: null as unknown as Rows, covered, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
+  const now = useRef({ rows: null as unknown as Rows, covered, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
   const [whole, setWhole] = useState(false)
   const at = now.current
   at.inverted = !!rest.inverted
   at.onRow = onRow
+  // React Native counts what is over the rows as the list's first cell.
+  at.stuck = rest.stickyHeaderIndices?.map(cell => cell - (rest.ListHeaderComponent ? 1 : 0)) ?? []
   const known = useMemo(() => tops && new Map(lines.map((line, i) => [line, tops[i + 1] - tops[i]])), [lines, tops])
   at.rows = { lines, before, height: line => known ? known.get(line) : drawn.get(line)?.height,
     // As it is laid out this moment, which `onLayout` doesn't say in a browser. 0 is one that isn't shown, or the first, whose place is known.
@@ -210,12 +212,8 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
       list.current?.scrollToOffset({ offset, animated: false })
     }
     const reveal = (line: string): void => {
-      const index = at.rows.lines.indexOf(line)
-      if (index < 0) return
-      const top = at.rows.lines.slice(0, index).reduce((sum, each) => sum + (at.rows.height(each) ?? 0), at.rows.before)
-      const end = top + (at.rows.height(line) ?? 0), offset = at.offset ?? -at.covered
-      if (top < offset + at.covered) goTo(top - at.covered)
-      else if (end > offset + at.height) goTo(end - at.height)
+      const to = revealAt(at.rows, line, { offset: at.offset ?? -at.covered, height: at.height, covered: at.covered, stuck: at.stuck })
+      if (to !== null) goTo(to)
     }
     return { goTo, reveal, show: line => goTo(at.rows.lines.slice(0, Math.max(0, at.rows.lines.indexOf(line))).reduce((sum, each) => sum + (at.rows.height(each) ?? 0), 0)) }
   }, [at, release, take])

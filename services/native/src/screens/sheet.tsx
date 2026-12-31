@@ -25,6 +25,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExtern
 import { Modal, Platform } from 'react-native'
 
 import { SHEET } from '../wiring/tab-names'
+import { useCover } from './keys-here'
 import { isShowing, onMoves, type Page } from './on-show'
 import { SheetPage, WEB_OPTIONS } from './sheet-page'
 
@@ -121,6 +122,7 @@ export function SheetScreen({ page, sheet, onEmpty }: { page: string; sheet: str
 }
 
 function OverAll({ open, onClose, children }: SheetProps): ReactNode {
+  useCover(open, onClose)
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right']}>
       <SheetPage over onClose={onClose}>{children}</SheetPage>

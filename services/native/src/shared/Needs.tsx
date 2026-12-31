@@ -73,6 +73,8 @@ export interface NeedsListProps {
   row(index: number, active: boolean): ReactNode
   /// The keyboard's row, by its key.
   activeKey: string | null
+  /// The item open beside the list, where the app has two columns.
+  chosen?: string | null
   onActive(key: string): void
   /// Enter on the keyboard's row.
   onOpen(index: number): void
@@ -345,6 +347,7 @@ export function Needs(props: NeedsProps): ReactNode {
               keyOf={keyOf}
               row={row}
               activeKey={open ?? near}
+              chosen={beside?.chosen}
               onActive={key => show(near ?? key)}
               onOpen={index => {
                 if (near !== null) return show(near)

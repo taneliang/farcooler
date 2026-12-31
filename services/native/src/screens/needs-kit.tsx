@@ -32,7 +32,11 @@ function List(props: NeedsListProps): ReactNode {
   const list = useRef<KeptListHandle>(null)
   const { onScroll, reveals } = useReveals(offset => list.current?.goTo(offset))
   const first = above ? 1 : 0
-  const cursor = useListKeys({ keys: lines, selectable: key => key !== 'above:', open: index => props.onActive(keyOf(index - first)), reveal: key => list.current?.reveal(key) })
+  // The item being read: its card open here, or its page beside. Return there goes on into it, as the web's Enter does.
+  const reading = props.activeKey ?? props.chosen
+  const show = (index: number): void => props.onActive(keyOf(index - first))
+  const open = (index: number): void => keyOf(index - first) === reading ? props.onOpen(index - first) : show(index)
+  const cursor = useListKeys({ keys: lines, selectable: key => key !== 'above:', open, pass: show, reveal: key => list.current?.reveal(key) })
   return (
     <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => above && !index ? above : reveals(row(index - first, lines[index] === cursor)), [row, reveals, above, lines, cursor])}
       accessibilityLabel={props.label} before={ABOVE} contentContainerStyle={styles.list} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
