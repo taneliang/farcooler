@@ -69,7 +69,7 @@ Changes is a web page, so it takes the phone's text size from `changes-text.css`
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     node scripts/shell-shots.mjs DIR --out SHOTS --look android     the same in Material's look
     node scripts/duo-shots.mjs DIR --out SHOTS     iPhone Duo's two columns, the fold, and folding with something open
-    FC_TEST_BUILD=1 npx expo export --platform web --output-dir TEST && node scripts/slide-walk.mjs TEST     the chat opened and closed: no row drawn, nothing laid out (ov-2271)
+    FC_TEST_BUILD=1 npx expo export --platform web --output-dir TEST && node scripts/slide-walk.mjs TEST     the chat opened and closed: no row drawn, nothing laid out (ov-2271), the strip still ([ov-2301](../../reports/ov-2301/README.md))
     node --test scripts/table-shots.mjs     a conversation's tables and other Markdown, at iPhone Duo's sizes (ov-2268)
     node scripts/every-screen.mjs DIR --out SHOTS --text largest    every screen at the largest text, light and dark: nothing cut or past the side
     scripts/ios-shell-shots.sh build TESTS                               on Simulators (a Mac): first its UI test, scripts/ios-frame

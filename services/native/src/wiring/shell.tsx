@@ -21,7 +21,7 @@ import { Chat } from './chat'
 import { ColumnsHere, Foot } from './columns'
 import { Nav } from './nav'
 import { Lift, useSlide } from './slide'
-import { Still, useStillWords } from './still-words'
+import { Still, StillWork, useStillWords, useStillWork } from './still-words'
 import type { Wired } from './stack'
 import { ACCESSORY, DrawnStrip } from './strip'
 import { SYSTEM_BAR } from './tab-navigator'
@@ -77,12 +77,12 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const chatIn = useMemo(() => !fold?.active || !columns ? insets
     : columns.stack ? { ...insets, bottom: height - columns.stack.top } : columns.gap ? { ...insets, left: fold.x + fold.width } : insets, [fold, columns, insets, height])
   const { chat: shows, over, work, toChat, down } = place
-  const held = useStillWords(workspace, shows)
-  const slide = useSlide({ shows, over, height, still: useStill(), words: held, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
+  const held = useStillWords(workspace, shows), working = useStillWork()
+  const slide = useSlide({ shows, over, height, still: useStill(), words: held, work: working, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
   return (
     <Window back={place.back} style={[styles.fill, { backgroundColor: t.bgPanel }]}>
       <Hands.Provider value={MacHand ? RowHand : null}><Doors.Provider value={place.link}>
-      <Lift.Provider value={slide.lift}>
+      <StillWork work={working}><Lift.Provider value={slide.lift}>
         <View testID="work" collapsable={false} style={[styles.fill, !foot && styles.row]} accessibilityElementsHidden={shows} importantForAccessibility={shows ? 'no-hide-descendants' : 'auto'} aria-hidden={shows}>
           {!foot && nav}
           <View accessibilityLabel={words.page} style={[styles.fill, { paddingLeft: edges.left, paddingRight: edges.right, paddingBottom: edges.bottom }]}>
@@ -94,7 +94,7 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
           </View>
           {foot && nav}
         </View>
-      </Lift.Provider>
+      </Lift.Provider></StillWork>
       <Chat height={height} insets={chatIn} slide={slide} shows={shows} over={over} title={words.orchestrator} name={words.pane} whose={whose} named={named} words={words} workspace={workspace} place={place.place} onWork={work} onAway={down}><Still words={held} workspace={workspace}>{children}</Still></Chat>
       {after}
       </Doors.Provider></Hands.Provider>

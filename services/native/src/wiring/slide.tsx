@@ -8,7 +8,7 @@
 /// for it. A browser, and a build from before them, has the same from here.
 ///
 /// The conversation is as it will be before the chat moves: it catches up in the same step that starts it, stays laid out
-/// while it is down, and holds still until it is there (still-words.tsx).
+/// while it is down, and holds still until it is there (still-words.tsx). The work under it holds still as it moves.
 
 import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated, PanResponder, Platform, StyleSheet, View, type GestureResponderHandlers, type StyleProp, type ViewProps, type ViewStyle } from 'react-native'
@@ -50,8 +50,9 @@ export interface Slide {
 /// Whether a drag let go at `far` of the way (0 to 1) at `fast` goes on.
 export const goesOn = (far: number, fast: number): boolean => fast > FAST || (far > FAR && fast > -FAST)
 
-/// `shows` is whether the chat is up, `over` whether it is so over the work, and `turn` changes that.
-export function useSlide({ shows, over, height, still, words, turn }: { shows: boolean; over: boolean; height: number; still: boolean; words: StillWords; turn(up: boolean): void }): Slide {
+/// `shows` is whether the chat is up, `over` whether it is so over the work, and `turn` changes that. `words` is what the
+/// conversation reads, and `work` what the work does.
+export function useSlide({ shows, over, height, still, words, work, turn }: { shows: boolean; over: boolean; height: number; still: boolean; words: StillWords; work: StillWords; turn(up: boolean): void }): Slide {
   const [down] = useState(() => new Animated.Value(shows ? 0 : 1))
   const [seen, setSeen] = useState(shows)
   const [up, setUp] = useState(shows)
@@ -67,6 +68,7 @@ export function useSlide({ shows, over, height, still, words, turn }: { shows: b
       case 'moves':
         at.current.moving = true
         words.follow(false)
+        work.follow(false)
         setSeen(true)
         return testSetup?.slides.began('drag')
       case 'let':
@@ -79,9 +81,10 @@ export function useSlide({ shows, over, height, still, words, turn }: { shows: b
         at.current.moving = false
         testSetup?.slides.ended(said.up, said)
         words.follow(said.up && shows)
+        work.follow(true)
         if (!said.up) setSeen(false)
     }
-  }, [words])
+  }, [words, work])
 
   const settle = useCallback((to: boolean): void => {
     const rests = (): void => heard({ what: 'rests', up: to })
@@ -101,10 +104,11 @@ export function useSlide({ shows, over, height, still, words, turn }: { shows: b
     if (to === shows) return moving ? undefined : words.follow(shows)
     if (shows && !moving) words.catchUp()
     else words.follow(false)
+    work.follow(false)
     at.current = { to: shows, moving: true }
     goesByItself.current = true
     if (shows) setSeen(true)
-  }, [shows, words])
+  }, [shows, words, work])
   useLayoutEffect(() => {
     if (!goesByItself.current) return
     goesByItself.current = false

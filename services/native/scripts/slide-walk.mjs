@@ -7,7 +7,8 @@
 //   node scripts/slide-walk.mjs DIR [--times 3] [--slow 4] [--report]
 //
 // What is held to is what a browser can say of the app's own code: no row of the conversation is drawn while it moves,
-// nothing in it changes or is laid out from the first frame of opening, and nothing is drawn in it while it is down. Its
+// nothing in it changes or is laid out from the first frame of opening, and nothing is drawn in it while it is down. The
+// strip under it doesn't change as it moves either (ov-2301). Its
 // frames are said too, with the processor slowed by `--slow`, and judge nothing: here a finger is followed by JavaScript,
 // and on a phone by native code (modules/fc-device), which scripts/ios-frame and parts-walk.mjs time.
 // `--report` says it all and fails for nothing: for a build from before.
@@ -46,7 +47,8 @@ async function walk(writing) {
   // What changes in the conversation, and each box in it that takes another size, by when.
   await page.evaluate(() => {
     const chat = document.querySelector('[data-testid="chat-column"]'), thread = document.querySelector('[data-testid="pane-thread"]')
-    window.fc = { changed: [], sized: [], from: 0 }
+    window.fc = { changed: [], sized: [], strip: [], from: 0 }
+    new MutationObserver(list => window.fc.strip.push(...list.filter(({ target }) => target.parentElement?.closest('[data-testid="strip-line"]')).map(() => performance.now()))).observe(document.querySelector('[data-testid="work"]'), { subtree: true, characterData: true })
     new MutationObserver(list => window.fc.changed.push(...list.map(() => performance.now()))).observe(chat, { subtree: true, childList: true, characterData: true })
     new ResizeObserver(() => window.fc.sized.push(performance.now())).observe(thread)
   })
@@ -70,7 +72,7 @@ async function walk(writing) {
     // From its first frame that shows, to where it was going.
     await page.evaluate(() => {
       const chat = document.querySelector('[data-testid="chat"]'), { fc } = window
-      Object.assign(fc, { changed: [], sized: [], from: 0, to: 0, rests: null })
+      Object.assign(fc, { changed: [], sized: [], strip: [], from: 0, to: 0, rests: null })
       const top = () => { const { display, visibility } = getComputedStyle(chat); return display === 'none' || visibility === 'hidden' ? null : chat.getBoundingClientRect().top }
       let was = top(), before = 0
       // By the clock: a frame's own time can be before what was done just ahead of it.
@@ -87,10 +89,10 @@ async function walk(writing) {
     await move()
     await page.waitForFunction(n => JSON.parse(document.querySelector('[data-testid="slide-said"]').textContent).n > n, before, { timeout: 10_000 })
     const slid = await last()
-    const { changed, sized } = await page.evaluate(() => {
+    const { changed, sized, strip } = await page.evaluate(() => {
       const { fc } = window, within = list => list.filter(at => at > fc.from && at < fc.to).length
       cancelAnimationFrame(fc.looking)
-      return { changed: within(fc.changed), sized: within(fc.sized) }
+      return { changed: within(fc.changed), sized: within(fc.sized), strip: within(fc.strip) }
     })
     if (slid.up === down) failures.push(`${name}: it went ${slid.up ? 'up' : 'down'}`)
     let resting = 0
@@ -99,13 +101,13 @@ async function walk(writing) {
       await page.waitForTimeout(600)
       resting = await page.evaluate(() => window.fc.changed.length)
     } else await page.waitForTimeout(400)
-    all[name].push({ ...slid, changed, sized, resting })
+    all[name].push({ ...slid, changed, sized, strip, resting })
   }
   for (const [name, list] of Object.entries(all)) {
     const most = key => Math.max(...list.map(each => each[key]))
     const line = `${writing ? 'writing' : 'at rest'}, ${name}`
-    console.log(`${line}: ${middle(list.map(e => e.frames))} frames, ${middle(list.map(e => e.missed))} missed, longest ${middle(list.map(e => e.longestMs)).toFixed(0)} ms; most ${most('drawn')} rows drawn, ${most('changed')} changes and ${most('sized')} new sizes as it moved, ${most('resting')} changes in 0.6 s down`)
-    for (const key of ['drawn', 'changed', 'sized', 'resting']) if (most(key)) failures.push(`${line}: ${most(key)} ${key}`)
+    console.log(`${line}: ${middle(list.map(e => e.frames))} frames, ${middle(list.map(e => e.missed))} missed, longest ${middle(list.map(e => e.longestMs)).toFixed(0)} ms; most ${most('drawn')} rows drawn, ${most('changed')} changes and ${most('sized')} new sizes as it moved, ${most('strip')} changes in the strip, ${most('resting')} changes in 0.6 s down`)
+    for (const key of ['drawn', 'changed', 'sized', 'strip', 'resting']) if (most(key)) failures.push(`${line}: ${most(key)} ${key}`)
   }
   await context.close()
 }

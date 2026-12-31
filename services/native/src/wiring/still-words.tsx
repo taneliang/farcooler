@@ -3,6 +3,10 @@
 /// It catches up in one go: as a finger goes down on the strip, before the chat is told to open, and once it is up.
 ///
 /// One that hasn't been read yet is let through wherever the chat is, so that its first opening finds it made.
+///
+/// The work under the chat holds still too, but only while the chat moves (ov-2301). Whatever changes there, React Native
+/// has every list in the app look through its rows again, on the thread that follows the finger, and lays out and draws
+/// again the words that changed: the strip's change with each word the orchestrator writes. `letsWork` has what isn't held.
 
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 
@@ -23,8 +27,8 @@ export interface StillWords {
   subscribe(listener: () => void): () => void
 }
 
-/// `read` is whether the conversation has been read, by a state of the store.
-export function stillWords(glacier: Glacier, read: (state: State) => boolean, follows: boolean): StillWords {
+/// `lets` is whether a change is let through while it holds still, by the state it last said and the store's own now.
+export function stillWords(glacier: Glacier, lets: (was: State, now: State) => boolean, follows: boolean): StillWords {
   const { store } = glacier
   let on = follows, last = store.read(), times = 0
   const listeners = new Set<() => void>()
@@ -39,7 +43,7 @@ export function stillWords(glacier: Glacier, read: (state: State) => boolean, fo
   }
   const subscribe = (listener: () => void): (() => void) => {
     listeners.add(listener)
-    stop ??= store.subscribe(() => { if (on || !read(last)) tell() })
+    stop ??= store.subscribe(() => { if (on || lets(last, store.read())) tell() })
     return () => {
       listeners.delete(listener)
       if (listeners.size) return
@@ -74,11 +78,25 @@ export function useStillWords(workspace: string, shows: boolean): StillWords {
   const now = useRef(workspace)
   now.current = workspace
   // eslint-disable-next-line react-hooks/exhaustive-deps -- how it starts: the slide says the rest
-  const words = useMemo(() => stillWords(glacier, state => hasRead(state, now.current), shows), [glacier])
+  const words = useMemo(() => stillWords(glacier, was => !hasRead(was, now.current), shows), [glacier])
   // Another workspace's is another conversation.
   useLayoutEffect(() => words.catchUp(), [words, workspace])
   return words
 }
+
+/// What the work is told of as the chat moves too: what the person did there, and what a list or a page still waits to read, as
+/// a ticket opened from the chat does. Held, that page would stand empty until the chat was away.
+export const letsWork = (was: State, now: State): boolean =>
+  was.ui !== now.ui || [was, now].some(({ topics }) => Object.values(topics).some(({ status }) => status !== 'live'))
+
+/// The work's own, which slide.tsx stops as the chat starts to move and lets go on once it is there.
+export function useStillWork(): StillWords {
+  const glacier = useGlacier()
+  return useMemo(() => stillWords(glacier, letsWork, true), [glacier])
+}
+
+/// The work, reading through it. It is still drawn for reasons of its own, as at a turn, with what was there as the move began.
+export const StillWork = ({ work, children }: { work: StillWords; children: ReactNode }): ReactNode => <GlacierContext.Provider value={work.glacier}>{children}</GlacierContext.Provider>
 
 /// The conversation as it was last given while it was followed: what is round it is drawn for reasons of its own, as at each turn
 /// of the slide, and would draw every line with it.

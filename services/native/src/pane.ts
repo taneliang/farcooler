@@ -75,7 +75,8 @@ export function plainLine(text: string): string {
 }
 
 /// What the strip says of the orchestrator at `terminal` (ov-2243): what it is doing, else what it last said. Null before it
-/// has said anything. It keeps what it worked out while no row moves.
+/// has said anything. It is cut at `LINE`, as a reply can be one long paragraph, all of which the system would lay out again at
+/// each word that comes, to show its start (ov-2301). It keeps what it worked out while no row moves.
 export function stripLine(): (state: State, terminal: string | null) => string | null {
   let last: { rows: State['server']['row']; terminal: string | null; line: string | null } | null = null
   return ({ server: { row: rows } }, terminal) => {
@@ -83,8 +84,13 @@ export function stripLine(): (state: State, terminal: string | null) => string |
     const { working, doing } = rowLines(rows, NO_LANDINGS, terminal)
     let said: Entity<'row'> | null = null
     if (!doing) for (const row of rows.byId.values()) if (row.thread === terminal && row.kind === 'prose' && (!said || row.ord > said.ord) && plainLine(row.text)) said = row
-    last = { rows, terminal, line: working && doing ? `${doing}…` : said && plainLine(said.text) }
+    last = { rows, terminal, line: working && doing ? `${cut(doing)}…` : said && startOf(plainLine(said.text)) }
     return last.line
   }
 }
+/// More letters than one line of any window has.
+const LINE = 300
+/// Without half of a letter that is written as two.
+const cut = (line: string): string => line.length > LINE ? line.slice(0, LINE).replace(/[\uD800-\uDBFF]$/, '').trimEnd() : line
+const startOf = (line: string): string => line.length > LINE ? `${cut(line)}…` : line
 const NO_LANDINGS: State['server']['landing'] = { byId: new Map() }
