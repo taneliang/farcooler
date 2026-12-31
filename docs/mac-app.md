@@ -92,12 +92,12 @@ Every command is in it with its key, so Help's search finds it. What can't be do
 
 | Menu | What it holds |
 | --- | --- |
-| **Far Cooler** | About, Check for Updates…, Settings… (devices, notifications, account), Sign Out…, End Every Session…, Quit |
+| **Far Cooler** | About, Check for Updates…, Settings… (devices, notifications, account), Sign In…, Use Your Passkey…, Sign Out…, End Every Session…, Quit |
 | **File** | New Window, New Terminal…, Open in New Window, Save As…, Close Window |
 | **Edit** | Undo, Cut, Copy, Paste, Select All, Copy Link, Find… |
 | **View** | Show Sidebar, Show Chat Beside, Next and Previous Tab and Column, text size, Full Screen |
 | **Go** | Go to Anything…, Back, Chat, Needs You, Board, Landings, Home, Plan, Next Question |
-| **Workspace** | Open Workspace…, Next and Previous, each by name, Restart Orchestrator…, the plan's order and decisions, Runner (each one, with Rename… and Invitations…; Add a Runner…) |
+| **Workspace** | Open Workspace…, Next and Previous, each by name, Start Orchestrator…, Restart Orchestrator…, the plan's order and decisions, Runner (each one, with Rename… and Invitations…; Connect, Renew This Device's Key…, Add a Runner…) |
 | **Ticket** | Answer (each answer by its words), Reply…, Start Agent…, Retry, Approve, Request Changes…, Landing (its repairs), Changes (files, hunks, comment, reviewed), Browse Files |
 | **Message** | Send, Attach Files…, Ask About This Ticket, Stop, Send Again, Take Back, Remove |
 | **Terminal** | Tickets on Screen, Rename…, Recover, Use Option as Meta, Close Terminal… |
@@ -105,6 +105,8 @@ Every command is in it with its key, so Help's search finds it. What can't be do
 
 ## Without the pointer
 
+- **The first day.** Signed out, the app opens on Sign In with the focus on it, so Return presses it. Use Your
+  Passkey has the focus next. Your runners appear, and Return opens the first.
 - **The palette (⌘K)** finds workspaces, lists, the open workspace's tickets, agents, terminals and every menu command,
   each with its key. ↑ ↓ choose, Return goes, and ⇧⌘Return opens a new window.
 - **Lists.** The arrows show each item beside the list as you pass it.
@@ -116,7 +118,7 @@ Every command is in it with its key, so Help's search finds it. What can't be do
   approves; ⌥⌘B opens the box for why not, and ⌘Return sends it back.
 - **A round of questions** is G I, then 1, 2 or R for each. The next comes after each answer. A held
   key answers only once.
-- **Starting work.** ⌥⌘S offers the agents, and Return starts the usual one.
+- **Starting work.** ⌥⌘S offers the agents, and Return starts the usual one. Start Orchestrator… in the palette does the same.
 - **Terminals** get every key without ⌘: Esc, Tab, F6, all of ⌃ and all of ⌥. ⌥⌘← is the way out. ⌥
   types characters, as in Terminal, unless Use Option as Meta is on.
 - **In a text box** letters and numbers only type. When a menu, the palette or the chat closes, focus goes back to where it was.
@@ -153,6 +155,7 @@ The numbers are [the table's](#every-action). All but the last line come to iPho
 - Sign out everywhere (62). The app signs out only itself.
 - See saved copies of the account's keys (54), and let in a device (56).
 - Restart a running orchestrator (57).
+- Choose which agent a new orchestrator is (65). The app always starts the first one offered.
 - *Stay the web's:* one Needs you for every workspace, the Brief beside the Activity, and Back in time.
 
 **From the old Mac app,** the palette replaces the jump bar, and windows replace tiled panes. Changes by
@@ -168,19 +171,20 @@ prove the keys, but not the install, the passkey or notifications. If one fails 
 web client in Safari already does a full day's work with its own keys.
 
 Each ticket is one review, and does its rows of the table, in brackets, on every platform. Every row is in one ticket, here or in the next part.
-The first seven are the day's work. Until the rest come, the trackpad or the web does what has no key.
+The first eight are the day's work. Until the rest come, the trackpad or the web does what has no key.
 
 1. **It is offered to Macs:** the setting, the oldest macOS, and steps to install it, readable on a phone.
 2. **Nothing assumes a phone.** The camera, haptics, app settings and photo picker work on a Mac or aren't offered. A passkey or notification that fails says so.
 3. **One list of commands,** from the web's key map, for both clients: words, key, menu and where each works.
 4. **The menu bar and keys, from that list** (17, 50, 59, 61).
-5. **Places by key** (1, 3, 6, 7, 9 to 11, 13, 22).
-6. **Lists, pages and answers by key** (12, 19, 20, 23 to 25).
-7. **Typing** (4, 26, 49), and a terminal's keys, tried one by one.
-8. **The palette** (8, 51), with each command whose key is ⌘K as it is built.
-9. **The sidebar and Workspaces** (2, 18), with the strip's swipe and long press. It needs the Workspaces level still to come from ov-2243.
-10. **Attaching, pasting and dropping** (27).
-11. **Commands on messages** (28 to 31).
+5. **Signing in** (63, 64, 66): the focus on each next step, and their menu items. iPhone and iPad have the buttons today.
+6. **Places by key** (1, 3, 6, 7, 9 to 11, 13, 22).
+7. **Lists, pages and answers by key** (12, 19, 20, 23 to 25).
+8. **Typing** (4, 26, 49), and a terminal's keys, tried one by one.
+9. **The palette** (8, 51), with each command whose key is ⌘K as it is built.
+10. **The sidebar and Workspaces** (2, 18), with the strip's swipe and long press. It needs the Workspaces level still to come from ov-2243.
+11. **Attaching, pasting and dropping** (27).
+12. **Commands on messages** (28 to 31).
 
 ## After: a real Mac app
 
@@ -199,15 +203,16 @@ react-native-macos was five versions behind the app's React Native [on December 
 10. **Reading changes by key** (37 to 40).
 11. **Starting and deciding by key** (33 to 36).
 12. **Landings and the plan by key** (41 to 43).
-13. **Tickets on Screen,** and Option as Meta (48).
+13. **Tickets on Screen,** and Option as Meta (48, 67).
 14. **Saving files, and links to tickets** (14, 32).
 15. **Find in every list** (21).
-16. **Adding a runner, and restarting its orchestrator** (52, 57).
-17. **Settings in a window,** with a runner's devices (54, 56).
-18. **Removing from the account, and signing out everywhere** (55, 62). Each asks for your passkey, as on the web.
-19. **A runner's name and invitations** (53).
-20. **Changing keys** (60).
-21. **A walk of the table with no pointer,** by script and with VoiceOver.
+16. **Adding a runner** (52).
+17. **Starting the orchestrator with the agent you choose, and restarting it** (57, 65).
+18. **Settings in a window,** with a runner's devices (54, 56).
+19. **Removing from the account, and signing out everywhere** (55, 62). Each asks for your passkey, as on the web.
+20. **A runner's name and invitations** (53).
+21. **Changing keys** (60).
+22. **A walk of the table with no pointer,** by script and with VoiceOver.
 
 ## Every action
 
@@ -285,3 +290,8 @@ today: it is built with the Mac's. Account actions are in Settings.
 | 60 | Change a key | ⌘K | Help › Keyboard Shortcuts | System Settings › Keyboard | iPad: in Settings ° |
 | 61 | Update; sign out | ⌘K | Far Cooler | Far Cooler menu | Home › This device; Account |
 | 62 | Sign out everywhere | ⌘K | Far Cooler › End Every Session… | Its button | Home › Account ° |
+| 63 | Sign in | Return, when signed out | Far Cooler › Sign In… | Its button | Home › Account |
+| 64 | Use your passkey, to find your runners or find them again | Return, when there are none; else ⌘K | Far Cooler › Use Your Passkey… | Its button | Home › Account |
+| 65 | Start an orchestrator, choosing its agent | ⌘K, then ↑ ↓, Return | Workspace › Start Orchestrator… | Its button in the chat, with the agents beside it | Its button; the agents beside it ° |
+| 66 | Connect again; renew this device's key | Tab, Return; or ⌘K | Workspace › Runner › Connect, Renew This Device's Key… | Its button | Its button |
+| 67 | Have ⌥ work as Meta in terminals | ⌘K | Terminal › Use Option as Meta | Terminal menu | In Settings, for its keyboard ° |
