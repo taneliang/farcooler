@@ -48,8 +48,8 @@ public class FcDeviceModule: Module {
     }
     Constant("slides") { () -> Bool in true }
     #if targetEnvironment(macCatalyst)
-    /// The window's name, which the Window menu and Mission Control say (ov-2280). The title bar doesn't draw it: the
-    /// page under it has the same words as its own title.
+    /// The window's name, which the Window menu and Mission Control say (ov-2280). The title bar doesn't draw it: each
+    /// column's own bar has its title (TitleEdge.swift, ov-2288).
     Function("nameWindow") { (name: String) in
       DispatchQueue.main.async {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {

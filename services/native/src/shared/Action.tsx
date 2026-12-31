@@ -96,8 +96,10 @@ const make = (t: Theme) => ({
     answer: { flexGrow: 1, borderRadius: t.answer.radius, overflow: 'hidden' },
     answerPress: { minHeight: t.answer.height },
     // Two to a line, and one left over has the line. So has each, where half of it is too narrow for a short answer's words.
-    half: { flexBasis: '45%', minWidth: 132 },
-    whole: { flexBasis: '100%' },
+    // A width, not a flexBasis: React Native's layout works out a percentage basis once and keeps it, so the answers
+    // of a Mac's window made narrower, or of a folded iPhone Duo, stayed as wide as they were first (ov-2288).
+    half: { width: '45%', minWidth: 132 },
+    whole: { width: '100%' },
     pressed: t.ripple ? {} : { opacity: 0.7 },
     disabled: { opacity: 0.4 },
     primary: { backgroundColor: t.primary.fill },

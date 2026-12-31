@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
-import { holds, NAMES, PARTS, SCREENS, sizeOf, table, WINDOWS } from '../scripts/mac-shoot.mjs'
+import { holds, NAMES, OPENED, PARTS, SCREENS, sizeOf, table, WINDOWS } from '../scripts/mac-shoot.mjs'
+import { slideAsked } from '../src/test-setup/slide-asked.ts'
 import { boardRead, landingsRead, needsList, orchestratorThread } from '../src/fixture.ts'
 
 const app = resolve(import.meta.dirname, '..')
@@ -120,6 +121,14 @@ const DRAWN = {
   home: ['Account, Sign in and\u00a0runners'],
 }
 
+/// What an unsigned app was refused, as CI's Mac said it (run 52918220370).
+const REFUSED = {
+  keychain: "Calling the 'setValueWithKeySync' function has failed → Caused by: A required entitlement is not present.",
+  noticeKey: "Calling the 'makeNoticeKey' function has failed → Caused by: No notice key: The Keychain wasn’t readable (-34018)",
+  pushToken: 'Notifications are not allowed for this application',
+  alone: "failed (Calling the 'passkeyCreate' function has failed → Caused by: ASAuthorizationError 1004: The operation couldn’t be completed. The calling process does not have an application identifier. Make sure it is properly configured.)",
+}
+
 /// The Mac app and macOS's tools, as far as scripts/mac-shoot.mjs uses them.
 function standIns(name) {
   const dir = join(scratch, name), bin = join(dir, 'bin'), macos = join(dir, 'App.app/Contents/MacOS')
@@ -132,11 +141,14 @@ const note = body => fetch('http://127.0.0.1:' + process.env.FC_MAC_PORT + '/not
 const shows = JSON.parse(process.env.DRAWN)
 // A blank list still has its identifier, and the ticket open beside it has its key.
 const names = JSON.parse(process.env.NAMES)
-const rows = process.env.BLANK === screen ? [screen + '-list', 'pane-thread', 'ov-1951 · Board: keep the tab across a reload'] : shows[screen] ?? ['device']
+const rows = process.env.BLANK === screen ? [screen + '-list', 'pane-thread', 'ov-1951 · Board: keep the tab across a reload'] : [...shows[screen] ?? ['device']]
+if (screen === 'needs' && !process.env.UNNAMED) rows.push('Board: keep the tab across a reload')
+if (process.env.STRAY === screen) rows.push('{"n":0}')
 writeFileSync(process.env.SHOWN, JSON.stringify({ name: process.env.MISNAMED === screen ? 'Far Cooler Test' : names[screen] ?? 'Home', words: process.env.BARE === screen ? rows : [...rows, 'strip-ask'] }))
 note({ what: 'core: start', ok: true }).then(async () => {
   if (screen !== 'device') return
-  const say = part => note({ what: 'device: ' + part, ok: part !== 'keychain', text: part === 'window' ? process.env.IDIOM ?? 'the Mac’s idiom' : 'a | b' })
+  const refusals = JSON.parse(process.env.REFUSALS)
+  const say = part => note({ what: 'device: ' + part, ok: !refusals[part], text: part === 'window' ? process.env.IDIOM ?? 'the Mac’s idiom' : refusals[part] ?? 'a | b' })
   const parts = process.env.PARTS.split(',')
   // As the app did: every check but the last twice over, and the last one late.
   for (const part of [...parts.slice(0, -1), ...parts.slice(0, -1)]) await say(part)
@@ -167,7 +179,7 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   const run = async (name, port, env = {}) => {
     const { dir, bin } = standIns(name), out = join(dir, 'out')
     const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, parts: 5 })
-    const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), NAMES: JSON.stringify(NAMES), PARTS: PARTS.join(), FC_MAC_PORT: String(port), FC_MAC_SECONDS: seconds, ...env } })
+    const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), REFUSALS: JSON.stringify(REFUSED), NAMES: JSON.stringify(NAMES), PARTS: PARTS.join(), FC_MAC_PORT: String(port), FC_MAC_SECONDS: seconds, ...env } })
     return { ...ran, out, shots: existsSync(out) ? readdirSync(out).filter(file => /^mac-.*\.png$/.test(file)) : [] }
   }
   const every = Object.keys(SCREENS).flatMap(screen => WINDOWS.map(([width]) => `mac-${screen}-${width}.png`)).sort()
@@ -177,13 +189,38 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   ])
   assert.equal(good.code, 0, good.said)
   assert.deepEqual(good.shots.sort(), every)
-  // A refusal is an answer: unsigned, the Keychain must refuse.
-  assert.match(readFileSync(join(good.out, 'parts.md'), 'utf8'), /\| keychain \| refused \| a \\\| b \|/)
+  // A refusal an unsigned app must get is an answer, and said to be expected.
+  const parts = readFileSync(join(good.out, 'parts.md'), 'utf8')
+  for (const part of Object.keys(REFUSED)) assert.match(parts, new RegExp(`\\| ${part} \\| refused, as unsigned \\|`))
   assert.equal(bad.code, 1)
   assert.deepEqual(bad.shots.sort(), every)
   for (const what of [/FAILED: needs at 900: nothing in the window/, /FAILED: home: the window is 1800 wide, not 1920/, /FAILED: camera never answered/, /FAILED: board at 900: the window is named .*Far Cooler Test, not Board/, /FAILED: landings at 900: there is no strip/, /FAILED: the app is not in the Mac's idiom/]) assert.match(bad.said, what)
   assert.doesNotMatch(bad.said, /FAILED: home at 900/)
   assert.doesNotMatch(good.said, /never answered/)
+  // Anything else refused fails: another part, or the passkey for another reason.
+  const other = await run('other', 18943, { UNNAMED: '1', STRAY: 'home', REFUSALS: JSON.stringify({ ...REFUSED, camera: 'no camera', alone: 'ASAuthorizationError 1004: the domain is not associated' }) })
+  assert.equal(other.code, 1)
+  for (const what of [/FAILED: camera was refused: no camera/, /FAILED: alone was refused: .*not associated/, /FAILED: needs at 900: the opened ticket is not named/, /FAILED: home at 900: the slide check's line shows/]) assert.match(other.said, what)
+  assert.doesNotMatch(other.said, /FAILED: keychain/)
+})
+
+test('only a link to the slide check asks for it', () => {
+  assert.equal(slideAsked('farcooler-spike-test://slide?run=1'), 'rest')
+  assert.equal(slideAsked('farcooler-spike-test://slide-writing'), 'writing')
+  for (const url of [null, '', 'farcooler-spike-test://needs?run=1', 'farcooler-spike-test://tabs', 'farcooler-spike-test://slides']) assert.equal(slideAsked(url), null, String(url))
+})
+
+test('the Mac\'s bars stay in their columns, and its group heads do not stick', () => {
+  const source = file => readFileSync(join(app, file), 'utf8')
+  assert.match(source('modules/fc-device/ios/TitleEdge.swift'), /#if targetEnvironment\(macCatalyst\)[\s\S]*preferredBehavioralStyle = \.pad[\s\S]*?#endif/)
+  assert.match(source('src/screens/board-kit.tsx'), /stickyHeaderIndices=\{STICKS \? stuck : undefined\}/)
+})
+
+/// Yoga works a percentage flexBasis out once, so an answer kept its width as its card got narrower (ov-2288).
+test('no answer is as wide as a percentage basis says', () => {
+  const source = readFileSync(join(app, 'src/shared/Action.tsx'), 'utf8')
+  assert.doesNotMatch(source, /flexBasis: '\d+%'/)
+  assert.match(source, /whole: \{ width: '100%' \}/)
 })
 
 test('what Catalyst lacks is compiled out of the Mac app', () => {
@@ -207,6 +244,8 @@ test('what the run looks for is what the app has', () => {
   has(landingsRead(now), SCREENS.landings)
   has(orchestratorThread(), SCREENS.orchestrator)
   has(boardRead(now), /"in_progress"/)
+  has(boardRead(now), /"Board: keep the tab across a reload"/)
+  assert.ok(OPENED.test('Board: keep the tab across a reload'))
   const source = file => readFileSync(join(app, file), 'utf8')
   assert.match(source('src/wiring/screens/home.tsx'), SCREENS.home)
   assert.deepEqual([...source('src/test-setup/mac.ts').matchAll(/^  async (\w+)\(\) \{$/gm)].map(found => found[1]), PARTS.slice(0, -2))

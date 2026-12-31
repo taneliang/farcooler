@@ -7,11 +7,12 @@
 // what is wrong fails the run at the end.
 //
 // In the output folder: mac-<screen>-<width>.png and .txt (what the window said it held), parts.json and parts.md (what
-// each native part answered), app-<screen>.log, and any crash report. A native part that is refused doesn't fail the
-// run: unsigned, some must be. One that never answered does.
+// each native part answered), app-<screen>.log, and any crash report. A native part that never answered fails the run.
+// So does one that is refused, unless it is for a reason an unsigned app must be refused for (UNSIGNED, ov-2288).
 //
 // The app draws in the Mac's idiom (ov-2280), so its points are the Mac's. The run fails where the `window` check says
-// another idiom, where the window isn't named for what it shows, and where a list has no strip under it.
+// another idiom, where the window isn't named for what it shows, where a list has no strip under it, where what Needs
+// you opens is not named, and where the slide check's line shows (ov-2288).
 //
 // FC_MAC_SECONDS and FC_MAC_PORT: other limits, and another port, for test/mac.test.mjs.
 
@@ -40,6 +41,20 @@ export const NAMES = { orchestrator: 'Orchestrator', needs: 'Needs you', board: 
 const STRIP = /^strip-ask$/
 /// src/test-setup/Device.tsx's RUN on a Mac.
 export const PARTS = ['window', 'keychain', 'noticeKey', 'notices', 'pushToken', 'camera', 'updates', 'sessionKey', 'alone']
+/// The ticket Needs you opens by itself (src/fixture.ts), which its column names (ov-2288).
+export const OPENED = /^Board:\skeep\sthe\stab\sacross\sa\sreload$/
+/// What the slide check says, which only a launch that asks for it may show.
+const SLIDE = /^\{"n":\d+/
+/// The refusals an unsigned app must get, each by its own words. Any other is a fault.
+export const UNSIGNED = {
+  keychain: /A required entitlement is not present/,
+  noticeKey: /-34018\b/,
+  pushToken: /Notifications are not allowed for this application/,
+  alone: /ASAuthorizationError 1004\b.*does not have an application identifier/,
+}
+/// What a part said, with what came with it.
+const words = note => `${note.text ?? ''} ${note.detail ?? ''}`.replaceAll(/\s+/g, ' ')
+export const expected = (name, note) => !note.ok && (UNSIGNED[name]?.test(words(note)) ?? false)
 const SECONDS = { start: 90, drawn: 20, settle: 1, parts: 150, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
 
 const sleep = seconds => new Promise(done => setTimeout(done, seconds * 1000))
@@ -55,7 +70,7 @@ export const sizeOf = png => [png.readUInt32BE(16), png.readUInt32BE(20)]
 export const holds = (lines, what) => lines.some(line => line.words.some(word => what.test(word)))
 const cell = text => String(text ?? '').replaceAll('|', '\\|').replaceAll(/\s+/g, ' ')
 export const table = notes => ['| Native part | Answered | What it said |', '|---|---|---|',
-  ...PARTS.map(name => { const n = notes.find(note => note.what === `device: ${name}`); return `| ${name} | ${n ? n.ok ? 'yes' : 'refused' : 'never'} | ${cell(n?.text)}${n?.detail ? ` (${cell(n.detail)})` : ''} |` })].join('\n')
+  ...PARTS.map(name => { const n = notes.find(note => note.what === `device: ${name}`); return `| ${name} | ${n ? n.ok ? 'yes' : expected(name, n) ? 'refused, as unsigned' : 'refused' : 'never'} | ${cell(n?.text)}${n?.detail ? ` (${cell(n.detail)})` : ''} |` })].join('\n')
 
 async function main([given, folder]) {
   if (!given || !folder) { console.error('usage: scripts/mac.sh open <test build\'s .app> <output folder>'); return 64 }
@@ -121,6 +136,8 @@ async function main([given, folder]) {
           if (!drawn) fail(`${screen} at ${width}: nothing in the window is ${what}`)
           const named = held.find(line => line.role === 'AXWindow')?.words ?? []
           if (!named.includes(NAMES[screen])) fail(`${screen} at ${width}: the window is named ${named.join(', ') || 'nothing'}, not ${NAMES[screen]}`)
+          if (screen === 'needs' && !holds(held.filter(line => line.role !== 'AXWindow'), OPENED)) fail(`${screen} at ${width}: the opened ticket is not named`)
+          if (holds(held, SLIDE)) fail(`${screen} at ${width}: the slide check's line shows`)
           if (screen !== 'orchestrator' && !holds(held, STRIP)) fail(`${screen} at ${width}: there is no strip under the list`)
         }
       } catch (error) {
@@ -140,7 +157,14 @@ async function main([given, folder]) {
       writeFileSync(join(out, 'parts.md'), table(said) + '\n')
       console.log(table(said))
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### The Mac app's native parts\n\n${table(said)}\n`)
-      for (const part of PARTS) if (!said.some(note => note.what === `device: ${part}`)) fail(`${part} never answered`)
+      for (const part of PARTS) {
+        const own = said.filter(note => note.what === `device: ${part}`)
+        if (!own.length) fail(`${part} never answered`)
+        const bad = own.find(note => !note.ok && !expected(part, note))
+        if (bad) fail(`${part} was refused: ${words(bad)}`)
+        // A runner that turns the session key's signature down is a refusal too (Device.tsx).
+        else if (part === 'sessionKey' && own.some(note => /REFUSED/.test(words(note)))) fail(`${part}: ${words(own[0])}`)
+      }
       const window = said.find(note => note.what === 'device: window')
       if (window && !window.text.includes('the Mac’s idiom')) fail(`the app is not in the Mac's idiom: ${window.text}`)
     } catch (error) {

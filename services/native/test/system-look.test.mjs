@@ -250,7 +250,7 @@ function outside(source, name) {
     if (['BelowHeader', 'kit.Notes', 'kit.Loading', 'kit.Question'].includes(tag)) return
     if (tag === 'View' && /look\(s\.center\b|styles\.center\b/.test(open.getText(file))) return
     if (functions.has(tag)) component(functions.get(tag))
-    else if (!['View', 'Minutes', 'Scrolled.Provider'].includes(tag)) return stray()
+    else if (!['View', 'Minutes'].includes(tag)) return stray()
     if (ts.isJsxElement(node)) node.children.forEach(child => draws(child, fn))
   }
   assert.ok(functions.has(name), `no ${name}`)

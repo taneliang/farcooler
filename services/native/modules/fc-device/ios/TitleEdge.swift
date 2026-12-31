@@ -30,6 +30,12 @@ public class TitleEdge: ExpoView {
     guard let window = window, let stack = navigation else { return }
     keepToColumn(stack, in: window) // and, full width again, gives it back
     let bar = stack.navigationBar
+    #if targetEnvironment(macCatalyst)
+    // In the Mac's idiom the system takes a bar into the window's toolbar, and its title becomes the window's, which
+    // draws none: an opened item had no name, and the window was named for it and not for the list (ov-2288). The bar
+    // of iPadOS stays in its column.
+    if #available(macCatalyst 16.0, *), bar.preferredBehavioralStyle != .pad { bar.preferredBehavioralStyle = .pad }
+    #endif
     // What UIKit adds to a view's margins by itself is in what it says they are, and not in what it is told.
     let safe = bar.safeAreaInsets
     let added = bar.insetsLayoutMarginsFromSafeArea ? safe : .zero

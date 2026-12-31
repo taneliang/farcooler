@@ -9,6 +9,7 @@ import { useGlacier } from '@farcooler/glacier-core/select/hooks'
 import { ORCHESTRATOR, orchestratorThread } from '../fixture'
 import { useTheme } from '../shared/theme'
 import { note } from './note'
+import { slideAsked } from './slide-asked'
 import { onSlid, type Slid } from './slides'
 
 const EVERY = 50
@@ -21,8 +22,7 @@ export function SlideCheck({ opened }: { opened: string | null }): ReactNode {
   const [said, setSaid] = useState<Slid | null>(null)
   useEffect(() => {
     void (opened ? Promise.resolve(opened) : Linking.getInitialURL()).then(url => {
-      const [, writes] = /\/slide(-writing)?(?:[?#]|$)/.exec(url ?? '') ?? [null]
-      if (writes !== null) setAsked(writes ? 'writing' : 'rest')
+      setAsked(slideAsked(url))
     }, () => {})
   }, [opened])
   useEffect(() => !asked ? undefined : onSlid(slid => { setSaid(slid); void note('parts: slide', { ...slid, writing: asked === 'writing' }) }), [asked])

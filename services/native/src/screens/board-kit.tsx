@@ -6,7 +6,7 @@
 ///
 /// On iOS the list starts at the page's top, under the header, so that the large
 /// title shrinks over it (ov-2091): the tabs are its first row, and the group
-/// heads stick below the header (sticky.ios.tsx).
+/// heads stick below the header (sticky.ios.tsx), but not on a Mac.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
@@ -21,7 +21,6 @@ import { useListKeys } from './keys-here'
 import { FIRST_ROWS, viewsFor } from './list-window'
 import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { Segments } from './segments'
-import { Scrolled } from './scrolled'
 import { StickyHead } from './sticky'
 
 /// Asks for the next page within a screen of the last row, or while the rows don't fill the view: asked again as each
@@ -78,17 +77,20 @@ function List(props: BoardListProps): ReactNode {
   const covered = useRef(0)
   covered.current = useCovered()
   const { scrolled } = near
-  const [hasScrolled, setHasScrolled] = useState(false)
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>): void => { setHasScrolled(true); near.onScroll(e) }
   useEffect(() => { if ((head || props.tab?.startsWith('search ')) && scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
   return (
-    <Scrolled.Provider value={hasScrolled}><KeptList ref={list} testID="board-list" style={styles.list} contentContainerStyle={padded ? styles.results : undefined} lines={lines} row={drawn} tops={tops} before={tops[0]} stickyHeaderIndices={stuck}
-      initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={onScroll}
+    <KeptList ref={list} testID="board-list" style={styles.list} contentContainerStyle={padded ? styles.results : undefined} lines={lines} row={drawn} tops={tops} before={tops[0]} stickyHeaderIndices={STICKS ? stuck : undefined}
+      initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
       // With the search field's keyboard up, one tap opens a row, and a drag puts the keyboard away.
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" StickyHeaderComponent={StickyHead} /></Scrolled.Provider>
+      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" StickyHeaderComponent={StickyHead} />
   )
 }
+
+/// On a Mac no head sticks. There React Native's sticky head was drawn down by the header's height at rest, over its own
+/// rows, as the window was first made narrow, and counting that height only once the list had scrolled didn't stop it
+/// (ov-2280, ov-2288). A head that only scrolls with its rows can't be out of place.
+const STICKS = !(Platform as { isMacCatalyst?: boolean }).isMacCatalyst
 
 const Tabs = (props: ComponentProps<BoardKit['Tabs']>): ReactNode => <Segments {...props} id="tab" />
 
