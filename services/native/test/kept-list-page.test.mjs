@@ -1,5 +1,6 @@
 // The app's one list in Chrome (ov-2224; test/keptlist/page.tsx): read while its box gets taller, as a ticket's Activity
-// is while iOS's large title shrinks, a list `fromStart` isn't moved.
+// is while iOS's large title shrinks, a list `fromStart` isn't moved. At rest under a header while its window is made
+// wider and taller, as a Mac's is (ov-2305; test/keptlist/rest.tsx), it is at rest still.
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -25,4 +26,17 @@ test('a list read while it gets taller, in Chrome', { skip: !chrome && !process.
 
   await t.test('from its start, it stays where it is, also after another tab', () => assert.deepEqual(fromStart, [300, 300, 300]))
   await t.test('by its row, as every other list, it keeps the row at its top', () => assert.equal(byRow[1], 248))
+})
+
+test('a list at rest under a header while its window grows, in Chrome', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async () => {
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-keptrest-'))
+  after(() => rmSync(scratch, { recursive: true, force: true }))
+  const built = join(scratch, 'export')
+  await expoExport(['export:embed', '--platform', 'web', '--entry-file', 'test/keptlist/rest.tsx', '--dev', 'true'], built, { share: true })
+  const page = join(built, 'page.html')
+  writeFileSync(page, '<!doctype html><style>body { margin: 0 }</style><body><script src="page.js"></script>')
+  const { said, why } = await openPage(page, { until: heard => heard.find(({ type }) => type === 'walked' || type === 'failed'), seconds: 60 })
+  assert.equal(why, undefined)
+  // Wider, then taller: back at its start both times. What the person scrolls after that stays.
+  assert.deepEqual(said.read, [0, 0, 300])
 })

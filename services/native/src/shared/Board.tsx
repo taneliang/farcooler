@@ -236,11 +236,14 @@ export function Board(props: BoardProps): ReactNode {
 
 /// The rows' heights, all known before they are drawn. A row always has room for two lines of its title: at the web's
 /// own size, and natively at the person's, where large text has the age on a line under them (large.ts).
+/// Not on a Mac (ov-2305), where a row is as tall as what it holds, as in the other lists, and `row` is the least it is.
 interface Heights { row: number; head: number; large: boolean }
 const useWebHeights = (row: number, _theme: Theme): Heights => ({ row, head: row, large: false })
 const useNativeHeights = (row: number, { type, list }: Theme): Heights => {
   const { fontScale } = useWindowDimensions()
   const large = isLarge(fontScale)
+  // A head is as the other lists' there too (group.ts): its words, and the space over and under them.
+  if (list.pad !== undefined) return { row: list.row, head: Math.ceil(type.group.lineHeight) + space['5'] + space['2'], large }
   const words = 2 * type.body.lineHeight + (large ? type.meta.lineHeight : 0)
   return { row: Math.max(row, Math.ceil(words * fontScale) + 16) + list.gap, head: Math.max(48, Math.ceil(type.group.lineHeight * fontScale) + 28), large }
 }
@@ -327,8 +330,8 @@ const make = (t: Theme) => ({ ...headOf(t), ring: ring(t), ripple: t.ripple ? { 
   center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
   // Opaque: the rows pass under the head at the top.
   head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingBottom: space['2'], backgroundColor: t.bgPanel },
-  // In its part of the group's card.
-  line: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space['4'] },
+  // In its part of the group's card: all of its height, or on a Mac as tall as its words (ov-2305).
+  line: { ...(t.list.pad === undefined ? { flex: 1 } : { minHeight: t.list.row, paddingVertical: t.list.pad }), flexDirection: 'row', alignItems: 'center', paddingHorizontal: space['4'] },
   // The mark is at the top, and the words go on the title's first baseline.
   parts: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: space['3'] },
   pending: { opacity: 0.6 },

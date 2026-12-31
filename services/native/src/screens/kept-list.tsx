@@ -30,6 +30,9 @@
 /// - In a turn that height may be heard before the list's new size, and more than once. Read again at once, the place was
 ///   the line at the new header's foot in the old shape, and Needs you came back a row off (ov-2300). So it is read once the
 ///   height has stood for as long as a turn may take, and a new size before that puts the list back by the place it had.
+/// - A list at rest has no row to be put back by, and was left alone in a turn. On a Mac, made wider or taller, the Board and
+///   Landings stayed scrolled by what the system had moved them as their headers were laid out again, and at a hundred
+///   milliseconds between scrolls not all of those are heard. So rest under a header is held as a row is (ov-2305).
 ///
 /// It finds out for itself whether it shows. Its size can't say: a browser gives a hidden list none, but React Native lays
 /// nothing out under `display: none`, so the list hears of no change, and once shown has the size it had.
@@ -120,7 +123,14 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     at.place = at.resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.over : offset + at.covered)
   }, [at])
   const settle = useCallback(() => {
-    if ((!at.holding && !at.checking) || !at.place) return
+    if (!at.holding && !at.checking) return
+    if (!at.place) {
+      // At rest, right under the header as it is now.
+      if (!at.resting || at.inverted || !at.covered || at.hidden || at.moving) return
+      at.offset = -at.covered
+      list.current?.scrollToOffset({ offset: -at.covered, animated: false })
+      return
+    }
     const edge = edgeOf(at.rows, at.place)
     if (edge === null) return
     const first = at.inverted ? 0 : -at.covered
@@ -185,7 +195,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     at.covered = covered
     if (was === covered || at.inverted) return
     // At rest by the height it had, or by the one the header has had since the list last moved.
-    if (at.resting || (at.offset !== null && at.offset <= 2 - covered)) toRest()
+    if (at.resting && (at.holding || at.checking)) settle()
+    else if (at.resting || (at.offset !== null && at.offset <= 2 - covered)) toRest()
     else if (at.holding || at.checking) settle()
     // On show it stays where it is, and what is at the top of the view is another line now, unless this is a turn.
     else if (at.offset !== null && !at.away && !at.hidden) {
@@ -242,7 +253,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     if (at.holding || at.hidden || at.away || !e.layoutMeasurement.width || Math.abs(e.layoutMeasurement.width - at.width) > 1) return
     // Where the list was put is no place that the person chose: turned, it may be short of the one it keeps.
     if (at.turned && at.place && at.offset !== null && Math.abs(e.contentOffset.y - at.offset) <= 1) return
-    if (at.checking && at.place) return settle()
+    if (at.checking && (at.place || at.resting)) return settle()
     // The system's own, as its header changes. Where that leaves the list is read with the header's height.
     if (at.reading && !at.moving) { at.offset = e.contentOffset.y; return }
     at.turned = false
@@ -262,7 +273,11 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
       }
       Object.assign(at, { width, height, hidden: false })
       if (at.owed) toRest()
-      if (turned && at.place && !at.away) hold()
+      // At rest too, under a header: a Mac's window made wider or taller left it scrolled, its first rows under the header (ov-2305).
+      if (turned && (at.place || (at.resting && at.covered && !at.inverted)) && !at.away) {
+        at.turned ||= !at.place
+        hold()
+      }
       // The place is another row's now. Where the list got shorter at its end, the system has moved it there.
       else if (taller && !turned && at.offset !== null && !at.holding && !at.checking && !at.away) take(Math.min(at.offset, Math.max(0, at.total - height)))
     }
