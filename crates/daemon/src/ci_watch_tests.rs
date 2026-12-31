@@ -305,6 +305,30 @@ fn the_nightly_run_is_not_a_trains_ci() {
     assert_eq!(summarize("sha:a", &running.into_iter().map(|r| (r, None)).collect::<Vec<_>>()).status, CiStatus::Passed);
 }
 
+/// The dependency advisories run (ov-2281) is scheduled on main's head too, and
+/// is red for as long as an advisory stands on a locked package.
+#[test]
+fn the_advisories_run_is_not_a_commits_ci() {
+    let workflow = include_str!("../../../.github/workflows/advisories.yml");
+    assert!(workflow.contains(&format!("\nname: {ADVISORIES}\n")), "the workflow was renamed");
+    let run = |id: u64, name: &str, event: &str, conclusion: &str| GhRun {
+        id,
+        name: name.into(),
+        head_sha: "a".repeat(40),
+        status: "completed".into(),
+        conclusion: Some(conclusion.into()),
+        html_url: format!("https://github.com/o/r/actions/runs/{id}"),
+        created_at: "2026-12-31T06:41:00Z".into(),
+        display_title: String::new(),
+        event: event.into(),
+        updated_at: String::new(),
+    };
+    let listed = vec![run(3, ADVISORIES, "schedule", "failure"), run(2, "CI", "push", "success")];
+    let latest = latest_per_workflow(&listed);
+    let read = summarize("sha:a", &latest.into_iter().map(|r| (r, None)).collect::<Vec<_>>());
+    assert_eq!(read.status, CiStatus::Passed);
+}
+
 #[test]
 fn completed_landing_is_not_polled_and_running_landing_is_rate_limited() {
     let mut finished = unknown("sha:feed");

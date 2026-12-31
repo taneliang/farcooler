@@ -80,6 +80,7 @@ CARGO = {"Cargo.lock": "Cargo.toml", "crates/web/Cargo.lock": "crates/web/Cargo.
 LABEL = "dependency-advisory"
 PREAMBLE = ("Advisories on versions our lock files hold on main. None of these advisories stops a landing; "
             "a yanked crate does.")
+SHORT = "Part of the audit could not run, so this may be short."
 
 
 class CouldNotRun(Exception):
@@ -120,25 +121,31 @@ def audit_command(scope):
 
 
 def version_key(text):
-    match = re.fullmatch(r"v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+.*)?", text)
+    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?", text)
     if not match:
         raise ValueError(text)
     pre = match[4]
     ids = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")) if pre else ()
-    return (int(match[1]), int(match[2] or 0), int(match[3] or 0), 0 if pre else 1, ids)
+    return (int(match[1]), int(match[2]), int(match[3]), 0 if pre else 1, ids)
 
 
 def satisfies(version, wanted):
-    """Whether `version` is in npm's advisory range. Anything unreadable is in it."""
+    """Whether `version` is in npm's advisory range. Anything unreadable is in it.
+
+    The range is the advisory publisher's text, so only bounds with all three
+    numbers are read. semver's `<=1.2` takes in 1.2.5, and `1.0.0 - 1.4.0` is
+    one range rather than three bounds: both count as unreadable.
+    """
     try:
         have = version_key(version)
         for alternative in wanted.split("||"):
             parts = re.findall(r"(<=|>=|<|>|=)?\s*([^\s<>=]+)", alternative)
             if not parts:
                 return True
-            if all(text == "*" or {"<": have < version_key(text), "<=": have <= version_key(text),
-                                    ">": have > version_key(text), ">=": have >= version_key(text)}.get(
-                                        op, have == version_key(text)) for op, text in parts):
+            # Read every bound before comparing any: all() would stop short of the "-".
+            bounds = [(op, None if text == "*" else version_key(text)) for op, text in parts]
+            if all(bound is None or {"<": have < bound, "<=": have <= bound, ">": have > bound,
+                                     ">=": have >= bound}.get(op, have == bound) for op, bound in bounds):
                 return True
         return False
     except ValueError:
@@ -204,6 +211,11 @@ def npm_findings(path, lock, report):
                 continue
             name, version = package_name(node, locked), locked["version"]
             ships = not locked.get("dev") and (shipped is None or node in shipped)
+            # npm says this version is vulnerable. If nothing but its own advisories
+            # says why and we read none as covering it, we read a range wrongly.
+            if all(isinstance(v, dict) for v in entry["via"]) and not any(
+                    satisfies(version, v.get("range", "*")) for v in entry["via"]):
+                raise CouldNotRun(f"{path}: npm named {name}@{version}, which no advisory range it gave takes in")
             for advisory in advisories:
                 if not satisfies(version, advisory.get("range", "*")):
                     continue
@@ -427,23 +439,28 @@ def issue_steps(repo, findings, complete, issue, run_url):
         if not entries:
             return []
         body = "\n".join([PREAMBLE, "",
-                          *entries, "", "" if complete else "Part of the audit could not run, so this may be short.",
+                          *entries, "", "" if complete else SHORT,
                           f"Last changed by {run_url}"])
         return [("label", "create", LABEL, "-R", repo, "--color", "D93F0B", "--force",
                  "--description", "A locked package has an advisory"),
                 ("issue", "create", "-R", repo, "--label", LABEL, "--title",
                  f"Dependency advisories: {len(entries)} on main", "--body", body)]
     number, old = str(issue["number"]), issue["body"].splitlines()
-    fresh = [e for e in entries if e not in old]
+    had = [e for e in old if e.startswith("- ")]
+    fresh = [e for e in entries if e not in had]
     told = [("issue", "comment", number, "-R", repo, "--body", "\n".join(["New:", "", *fresh]))] if fresh else []
     if not complete:
-        return told  # what couldn't be audited is neither fixed nor removed
-    if not entries:
+        if not fresh:
+            return []
+        # What couldn't be audited is neither fixed nor removed. The new ones go
+        # into the body, so the next run doesn't comment them again.
+        entries = sorted({*had, *entries})
+    elif not entries:
         return [("issue", "close", number, "-R", repo, "--comment", f"None left: {run_url}")]
-    if not fresh and entries == sorted(e for e in old if e.startswith("- ")):
+    elif not fresh and entries == sorted(had) and SHORT not in old:
         return []
     body = "\n".join([PREAMBLE, "",
-                      *entries, "", f"Last changed by {run_url}"])
+                      *entries, "", *([] if complete else [SHORT]), f"Last changed by {run_url}"])
     return [("issue", "edit", number, "-R", repo, "--title", f"Dependency advisories: {len(entries)} on main",
              "--body", body), *told]
 
@@ -648,6 +665,27 @@ def self_test_app_and_issue():
     assert line(found[0]).count("development tool") == 1
     assert satisfies("7.5.15", ">=7.0.0 <7.5.16") and not satisfies("7.5.16", ">=7.0.0 <7.5.16")
     assert satisfies("8.0.0", "<1.0.0 || >=8.0.0 <8.23.4") and satisfies("1.0.0-rc.1", "<1.0.0") and satisfies("odd", "<1")
+    # Ranges semver reads wider than their text: partial bounds and hyphens.
+    for version, wanted in (("1.2.5", "<=1.2"), ("1.2.5", "1.2"), ("1.2.5", "=1"), ("1.2.0", "1.0.0 - 1.4.0"),
+                            ("1.2.5", "<1.0.0 || <=1.2")):
+        assert satisfies(version, wanted), (version, wanted)
+
+    def named(version, *via):
+        held = {"packages": {"node_modules/ws": {"version": version}}}
+        report = {"vulnerabilities": {"ws": {"nodes": ["node_modules/ws"], "via": list(via)}},
+                  "metadata": {"vulnerabilities": {"high": 1, "critical": 0}}}
+        return npm_findings("services/web/package-lock.json", held, report)
+
+    high = {"severity": "high", "range": "<=1.2", "url": "u/GHSA-y"}
+    assert [f["version"] for f in named("1.2.5", high)] == ["1.2.5"]
+    # Named by a lower advisory, or through another package: nothing high to report.
+    assert named("2.0.0", dict(high, range="<1.0.0"), dict(high, severity="low", range=">=2.0.0")) == []
+    assert named("2.0.0", dict(high, range="<1.0.0"), "other") == []
+    try:
+        named("2.0.0", dict(high, range="<1.0.0"))
+        raise AssertionError("a node npm named was skipped")
+    except CouldNotRun:
+        pass
 
     one = dict(found[0], version="1")
     two = dict(found[0], version="2")
@@ -659,6 +697,13 @@ def self_test_app_and_issue():
     assert verbs(issue_steps("o/r", [one, two], True, have, "u")) == ["edit", "comment"]
     assert verbs(issue_steps("o/r", [], True, have, "u")) == ["close"]
     assert issue_steps("o/r", [], False, have, "u") == []
+    # One audit stays broken: a new one is said once, and nothing is dropped.
+    steps = issue_steps("o/r", [two], False, have, "u")
+    assert verbs(steps) == ["edit", "comment"]
+    grown = {"number": 4, "body": steps[0][-1]}
+    assert line(one) in grown["body"] and line(two) in grown["body"]
+    assert issue_steps("o/r", [two], False, grown, "u") == []
+    assert verbs(issue_steps("o/r", [one, two], True, grown, "u")) == ["edit"]
 
 
 def self_test():

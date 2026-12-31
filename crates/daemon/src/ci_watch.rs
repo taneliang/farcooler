@@ -36,6 +36,11 @@ use crate::watch::Watcher;
 
 /// The name of `.github/workflows/nightly.yml`'s workflow.
 pub const NIGHTLY: &str = "Nightly";
+/// The name of `.github/workflows/advisories.yml`'s workflow.
+pub const ADVISORIES: &str = "Dependency advisories";
+/// Scheduled runs that carry main's head and are no part of that commit's CI.
+/// Each reports by its own issue.
+const NOT_A_COMMITS_CI: [&str; 2] = [NIGHTLY, ADVISORIES];
 
 /// How often subjects are read while any run is still going.
 pub const BUSY: Duration = Duration::from_secs(60);
@@ -158,9 +163,12 @@ pub fn parse_jobs(bytes: &[u8]) -> Option<Vec<GhJob>> {
 /// 11:23 UTC, so it would sit beside a train's CI as an hour of "running" and,
 /// with one red shard, turn a green push into "failed". It is a verdict on
 /// main, reported by its own issue, not on the commit a train pushed.
+///
+/// Never the dependency advisories run (`ADVISORIES`, ov-2281): it goes red
+/// every six hours while an advisory stands, which stops no landing.
 pub fn latest_per_workflow(runs: &[GhRun]) -> Vec<GhRun> {
     let mut newest: BTreeMap<&str, &GhRun> = BTreeMap::new();
-    for run in runs.iter().filter(|r| r.name != NIGHTLY) {
+    for run in runs.iter().filter(|r| !NOT_A_COMMITS_CI.contains(&r.name.as_str())) {
         let slot = newest.entry(run.name.as_str()).or_insert(run);
         if run.id > slot.id {
             *slot = run;

@@ -5,7 +5,9 @@
 # GitHub issue labeled `dependency-advisory` (each package, and whether it ships
 # or is a development tool), for the manager's watcher to read and file as a
 # ticket, and closes it when none is left. A red run here is this workflow's own:
-# it is not main's CI and no landing waits for it. "Advisory" errors and
+# it is not main's CI and no landing waits for it. It does run on main's head
+# commit, so the engine's CI watch leaves it out by this workflow's name
+# (ADVISORIES in crates/daemon/src/ci_watch.rs). "Advisory" errors and
 # "Advisory audit could not run" errors say which it was.
 #
 # Every six hours; an off-minute, because GitHub delays runs that start on the
