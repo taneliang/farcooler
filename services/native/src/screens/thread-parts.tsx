@@ -295,7 +295,8 @@ const make = (t: Theme) => StyleSheet.create({
   row: { paddingHorizontal: t.edge, paddingVertical: space['2'], gap: space['1'] },
   text: { ...t.type.body, color: t.text },
   muted: { ...t.type.meta, color: t.textMuted },
-  held: { ...t.type.meta, color: t.textMuted, paddingHorizontal: t.edge, paddingBottom: space['2'] },
+  // In the chat these lie over the conversation (behind.tsx), whose words they would otherwise run into.
+  held: { backgroundColor: t.bgPanel, ...t.type.meta, color: t.textMuted, paddingHorizontal: t.edge, paddingBottom: space['2'] },
   unsaid: { opacity: 0 },
   notice: { ...t.type.detail, color: t.textMuted, fontStyle: 'italic' },
   quiet: { ...t.type.meta, color: t.textFaint },
@@ -352,9 +353,9 @@ const make = (t: Theme) => StyleSheet.create({
   firstText: { ...t.type.body, color: t.text },
   askPart: { marginHorizontal: 0 },
   seat: { marginHorizontal: t.edge, marginVertical: space['2'], padding: space['4'], gap: space['2'], borderRadius: t.radius.group, backgroundColor: t.bgCard },
-  doing: { ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingBottom: space['2'] },
-  notSent: { flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
-  kept: { gap: space['1'], paddingHorizontal: t.edge, paddingTop: space['2'] },
+  doing: { backgroundColor: t.bgPanel, ...t.type.meta, color: t.textFaint, paddingHorizontal: t.edge, paddingBottom: space['2'] },
+  notSent: { backgroundColor: t.bgPanel, flexDirection: 'row', alignItems: 'center', gap: space['2'], paddingHorizontal: t.edge, paddingVertical: space['2'] },
+  kept: { backgroundColor: t.bgPanel, gap: space['1'], paddingHorizontal: t.edge, paddingTop: space['2'] },
   notSentText: { ...t.type.detail, flex: 1, color: t.dangerText },
   composer: { paddingHorizontal: t.edge, paddingVertical: space['2'] },
 })

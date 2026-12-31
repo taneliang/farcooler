@@ -97,7 +97,7 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
   const head = insets.top + (stacked ? Math.max(HEAD, STACKED) : compact ? Math.min(HEAD, COMPACT) : HEAD)
   const [thread, setThread] = useState(0)
   const shown = useCallback(() => setThread(n => n + 1), [])
-  const behind = useMemo((): Behind => ({ over: head, under: insets.bottom, thread, shown }), [head, insets.bottom, thread, shown])
+  const behind = useMemo((): Behind => ({ over: head, under: insets.bottom, status: insets.top, thread, shown }), [head, insets.top, insets.bottom, thread, shown])
   const needing = useCount(workspace)
   return (
     <Slid slide={slide} height={height} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows} pointerEvents={shows ? 'auto' : 'none'}

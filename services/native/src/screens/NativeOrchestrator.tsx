@@ -196,7 +196,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   return (
     <KeyboardAvoidingView testID="above-keyboard" ref={keyboard.avoiding} style={styles.pane} behavior="padding" keyboardVerticalOffset={0}>
       {/* Over the list, which reaches past them to the window's top. */}
-      <View style={over.banners} onLayout={tall(setBanners)}>
+      <View style={[over.banners, { backgroundColor: theme.bgPanel }]} onLayout={tall(setBanners)}>
         {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
         <ConnectionLine topic={reads} />
       </View>
