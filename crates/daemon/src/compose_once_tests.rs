@@ -74,6 +74,14 @@ async fn a_refusal_after_a_paste_is_not_typed_again() {
     })
     .await;
     assert!(matches!(had(&map, &store, "gone").await, Err(DomainError::Conflict { what: "unconfirmed" })));
+    // `busy` after `codex queue` started, which marks the send as a paste does.
+    let ticket = go(&map, &store, "queued").await;
+    watched(async {
+        pasting();
+        ticket.came_to(&Err(DomainError::Conflict { what: "busy" }));
+    })
+    .await;
+    assert!(matches!(had(&map, &store, "queued").await, Err(DomainError::Conflict { what: "unconfirmed" })));
     // The same refusal with nothing pasted is a new try.
     let ticket = go(&map, &store, "before").await;
     watched(async { ticket.came_to(&Err(DomainError::NotFound)) }).await;

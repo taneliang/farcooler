@@ -123,11 +123,10 @@ async fn a_queued_message_never_seen_run_is_withdrawn_on_its_card_too() {
 }
 
 /// A `codex queue` that takes the message and then fails, or outlasts
-/// `QUEUE_PATIENCE`, is answered `busy`, and the same key never runs it again
-/// (ov-2239).
+/// `QUEUE_PATIENCE`, is answered `busy` with the send marked pasted, so a
+/// keyed message is never queued again (`compose_once`, ov-2239).
 #[tokio::test]
-async fn a_queue_that_may_have_taken_a_keyed_message_is_not_run_again() {
-    use crate::compose_once::{Claim, claim};
+async fn a_queue_that_may_have_taken_a_message_marks_it_pasted() {
     for (status, after) in [(1, ""), (0, "sleep 4")] {
         let b = board().await;
         let agent = b.agent("Agent 2", "codex").await;
@@ -135,17 +134,12 @@ async fn a_queue_that_may_have_taken_a_keyed_message_is_not_run_again() {
         let _si = b.stand_in_with(&agent, "codex", "codex", &format!("STAND_IN_HOLD='{}'", rollout.display())).await;
         b.doing(agent.id, AgentActivity::Working).await;
         let log = queue_stand_in(&b, &agent, status, after, true);
-        let store = &b.watcher.service.store;
-        let key = format!("queue-{status}");
-        let Ok(Claim::Go(ticket)) = claim(store, "phone", &key, agent.id, "fix it").await else { panic!("a new key") };
         super::route::watched(async {
             let said = b.watcher.deliver(agent.id, Delivery::prompt("fix it")).await;
             assert!(matches!(said, Err(DomainError::Conflict { what: "busy" })), "{said:?}");
-            ticket.came_to(&said.map(|_| true));
+            assert!(super::route::pasted(), "{status} {after:?}");
         })
         .await;
-        let again = claim(store, "phone", &key, agent.id, "fix it").await;
-        assert!(matches!(again, Ok(Claim::Had(Err(DomainError::Conflict { what: "unconfirmed" })))), "{after:?}");
         let ran = std::fs::read_to_string(&log).unwrap_or_default();
         assert_eq!(ran.matches("--message=fix it").count(), 1, "{ran}");
     }
