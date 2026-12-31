@@ -12,7 +12,8 @@ import { FcDevice } from '../../modules/fc-device'
 import { labelOf } from '../runner/link'
 import { keysHere } from '../screens/keys-here'
 import { Palette, type PaletteEntry } from '../screens/palette'
-import { act, CHAT_BOX, keyState, type KeyApp } from './key-actions'
+import { PaletteHere } from '../screens/palette-slot'
+import { act, CHAT_BOX, keyState, leave, type KeyApp } from './key-actions'
 import { up } from './place'
 import type { Wired } from './stack'
 import { SHEET, tabOf } from './tab-names'
@@ -59,6 +60,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
   const entries = useRef<readonly PaletteEntry[]>([])
   const run = (id: string): void => {
     setPalette(null)
+    if (id.startsWith('ticket:') || id.startsWith('agent:')) leave(keyApp(false))
     if (id.startsWith('ticket:')) return place.link({ kind: 'ticket', id: id.slice('ticket:'.length) })
     if (id.startsWith('agent:')) {
       const [ticket, terminal] = id.slice('agent:'.length).split(' ')
@@ -80,6 +82,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
     work: () => place.work(), down: place.down, toChat: place.toChat, back: place.back, tab: place.tab,
     page: kind => place.link({ kind }),
     closeSheet: () => place.container.goBack(),
+    closeTops: () => keysHere.closeTops(),
     show: id => source?.show(id),
     focusChat: () => { setTimeout(() => keysHere.boxes.get(CHAT_BOX)?.focus(), SHOWN_MS) },
     focusSearch: () => { setTimeout(() => keysHere.search?.focus(), SHOWN_MS) },
@@ -93,14 +96,15 @@ function Commands({ app }: { app: Wired }): ReactNode {
     return () => heard?.remove()
   }, [])
 
-  if (!palette) return null
   const shown = (list: readonly PaletteEntry[]): ReactNode => {
     entries.current = list
-    return <Palette entries={list} query={palette.query} chosen={palette.chosen} onRun={run} onClose={() => setPalette(null)}
+    return <Palette entries={list} query={palette!.query} chosen={palette!.chosen} onRun={run} onClose={() => setPalette(null)}
       onQuery={query => setPalette(was => was && { ...was, query, chosen: 0 })} />
   }
-  if (palette.mode === 'workspaces') return shown(paletteMatch(others, palette.query))
-  return <Everything workspace={workspace} commands={[...commands, ...others]} query={palette.query} shown={shown} />
+  // Drawn over a sheet or a picture where one is up (screens/palette-slot.tsx).
+  return <PaletteHere palette={!palette ? null
+    : palette.mode === 'workspaces' ? shown(paletteMatch(others, palette.query))
+    : <Everything workspace={workspace} commands={[...commands, ...others]} query={palette.query} shown={shown} />} />
 }
 
 const none = (): (() => void) => () => {}

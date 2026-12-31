@@ -99,7 +99,7 @@ export function Row({ id, title, sub, warns, glyph, icon, end, value, since, ope
       {onPress ? (
         <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, selected }} android_ripple={t.ripple ? { color: t.ripple } : undefined}
           style={({ pressed }) => [line, active && ring(t), pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>{parts}</Pressable>
-      ) : <View testID={id} accessible style={line}>{parts}</View>}
+      ) : <View testID={id} accessible style={[line, active && ring(t)]}>{parts}</View>}
       <Under last={last} bare={bare} />
     </View>
   )

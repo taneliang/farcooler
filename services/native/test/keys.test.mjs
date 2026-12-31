@@ -9,8 +9,10 @@ import { test } from 'node:test'
 
 import { appKeys, keyLabel, Keymap, paletteMatch, stepRow, terminalGets } from '@farcooler/glacier-core/select/keys'
 import { act, CHAT_BOX, keyState } from '../src/wiring/key-actions.ts'
+import { load } from './load.mjs'
 
 const app = resolve(import.meta.dirname, '..')
+const { paletteSlots } = load('src/screens/palette-slot.tsx', { react: {} })
 const require = createRequire(import.meta.url)
 const WORDS = { needs: 'Needs you', board: 'Board', landings: 'Landings', home: 'Home', plan: 'Plan' }
 const STATE = {
@@ -66,7 +68,7 @@ test('the palette finds by every word, and arrows step over what cannot be chose
 function asked(id, over = {}) {
   const said = []
   const note = name => (...args) => { said.push([name, ...args].join(' ')) }
-  const names = ['work', 'down', 'toChat', 'back', 'tab', 'page', 'closeSheet', 'show', 'focusChat', 'focusSearch']
+  const names = ['work', 'down', 'toChat', 'back', 'tab', 'page', 'closeSheet', 'closeTops', 'show', 'focusChat', 'focusSearch']
   act(id, {
     here: { list: null, box: null, top: null }, chat: false, over: false, place: 'needs', columns: true, opened: null, sheet: false, workspaces: ['a', 'b'], workspace: 'a',
     palette: { open: false, show: note('palette.show'), close: note('palette.close'), step: note('palette.step'), run: note('palette.run') },
@@ -95,6 +97,34 @@ test('a picture or a sheet in a Modal is closed first, and nothing under it is',
   const here = { list: null, box: null, top: () => { closed++ } }
   for (const id of ['close', 'back']) assert.deepEqual(asked(id, { here, sheet: true, over: true }), [])
   assert.equal(closed, 2)
+})
+
+test('a command that goes somewhere first closes the picture and the sheet over the page', () => {
+  const here = { list: null, box: null, top: () => {} }
+  assert.deepEqual(asked('go:board', { here, sheet: true }), ['closeTops', 'closeSheet', 'tab board'])
+  assert.deepEqual(asked('workspace:b', { sheet: true }), ['closeSheet', 'show b'])
+  assert.deepEqual(asked('chat', { here }), ['closeTops', 'toChat', 'focusChat'])
+  assert.deepEqual(asked('workspaces', { here, sheet: true }), ['palette.show workspaces'])
+})
+
+test('over a sheet or a picture the palette still opens, and is drawn in the newest of them', () => {
+  for (const covered of [{ sheet: true }, { here: { list: null, box: null, top: () => {} } }]) {
+    assert.deepEqual(asked('palette', covered), ['palette.show all'])
+    assert.deepEqual(asked('workspaces', covered), ['palette.show workspaces'])
+  }
+  const sheet = {}, picture = {}
+  const where = () => [null, sheet, picture].map(slot => paletteSlots.read(slot))
+  paletteSlots.draw('palette')
+  assert.deepEqual(where(), ['palette', null, null])
+  const sheetGone = paletteSlots.add(sheet)
+  assert.deepEqual(where(), [null, 'palette', null])
+  const pictureGone = paletteSlots.add(picture)
+  assert.deepEqual(where(), [null, null, 'palette'])
+  pictureGone()
+  assert.deepEqual(where(), [null, 'palette', null])
+  sheetGone()
+  assert.deepEqual(where(), ['palette', null, null])
+  paletteSlots.draw(null)
 })
 
 test('behind a sheet or a Modal the list has no keys, and Escape still closes', () => {

@@ -26,6 +26,8 @@ export interface KeyApp {
   tab(place: 'needs' | 'board' | 'landings' | 'home'): void
   page(kind: 'plan' | 'account'): void
   closeSheet(): void
+  /// Closes every Modal over the page: a picture, and the chat's sheets.
+  closeTops(): void
   show(workspace: string): void
   /// The chat's box, once the chat is up; the Board's search field, once it is on show.
   focusChat(): void
@@ -50,6 +52,15 @@ export function keyState({ here, chat, over, open, columns, sheet, up }: Pick<Ke
   }
 }
 
+/// Closes what is over the page, so what a command goes to is seen.
+export function leave(app: KeyApp): void {
+  if (app.here.top) app.closeTops()
+  if (app.sheet) app.closeSheet()
+}
+
+/// The commands that go somewhere.
+const goes = (id: string): boolean => id === 'chat' || id === 'find' || id === 'settings' || id.startsWith('go:') || id.startsWith('workspace:')
+
 export function act(id: string, app: KeyApp): void {
   const { here, palette } = app
   if (id === 'palette') return palette.open ? palette.close() : palette.show('all')
@@ -60,6 +71,7 @@ export function act(id: string, app: KeyApp): void {
     else if (id === 'close') palette.close()
     return
   }
+  if (goes(id)) leave(app)
   /// From the chat to the work under it, as it was.
   const uncover = (): void => { if (app.chat) (app.over ? app.down : app.work)() }
   switch (id) {

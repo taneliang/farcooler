@@ -16,6 +16,7 @@ import type { LocalPicture } from '../local-picture'
 import { PaneShows } from '../shared/shows'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
+import { PaletteSlot } from './palette-slot'
 import { useCover } from './keys-here'
 import { KitButton } from './kit-button'
 import { useOnShow } from './on-show'
@@ -138,6 +139,7 @@ function Viewer({ name, picture, words, onClose }: Viewing & { onClose(): void }
               }} />
           )}
         </View>
+        <PaletteSlot />
       </View>
     </Modal>
   )

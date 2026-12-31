@@ -49,6 +49,8 @@ export const keysHere = {
       set({ top: tops.at(-1) ?? null })
     }
   },
+  /// Closes every Modal that is up, the newest first.
+  closeTops(): void { for (const close of [...tops].reverse()) close() },
   /// The Board's search field, in the system's header.
   search: null as { focus(): void } | null,
 }

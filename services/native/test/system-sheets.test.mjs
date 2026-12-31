@@ -51,6 +51,10 @@ test('React Native\'s Modal is the sheet\'s way out of a page, a picture\'s whol
   const using = name => sources.filter(file => new RegExp(`import [^;]*?\\b${name}\\b[^;]*? from 'react-native'`).test(read(file).replace(/import type[^\n]*\n/g, '').split('\n').filter(line => /^import /.test(line)).join('\n')))
   // The palette (⌘K, ov-2262) is over whatever is on show, a sheet too.
   assert.deepEqual(using('Modal'), ['src/screens/palette.tsx', 'src/screens/sheet.tsx', 'src/screens/viewer.tsx'])
+  // What is over the page has a place for the palette, which iOS would refuse to present from under it (ov-2262).
+  for (const file of ['src/screens/sheet.tsx', 'src/screens/viewer.tsx']) {
+    assert.equal(read(file).match(/<PaletteSlot \/>/g)?.length, read(file).match(/<Modal |<SheetPage onClose/g).length, file)
+  }
   // An alert of React Native's is the question's alone.
   assert.deepEqual(using('Alert'), ['src/screens/alert.tsx'])
   // None is the system's, and none is drawn by hand.
@@ -101,7 +105,8 @@ test('a sheet over a page is on that page\'s stack, and off it once the page isn
   drawn(true)
   assert.deepEqual(names(), ['Ticket', 'Sheet'])
   assert.deepEqual(states.routes[1].params, { page: 'Ticket-1' })
-  const screen = SheetScreen({ page: 'Ticket-1', sheet: states.routes[1].key, onEmpty() { assert.fail('it has something') } })
+  // Its content, and after it the palette's place (ov-2262).
+  const [screen] = SheetScreen({ page: 'Ticket-1', sheet: states.routes[1].key, onEmpty() { assert.fail('it has something') } }).props.children
   assert.deepEqual([screen.type, screen.props.children], ['SheetPage', 'what it holds'])
   const [stop, gone] = effects
   // Another tab: the app takes the route away, and the page's sheet is still open.

@@ -27,6 +27,7 @@ import { Modal, Platform } from 'react-native'
 import { SHEET } from '../wiring/tab-names'
 import { useCover } from './keys-here'
 import { isShowing, onMoves, type Page } from './on-show'
+import { PaletteSlot } from './palette-slot'
 import { SheetPage, WEB_OPTIONS } from './sheet-page'
 
 export interface SheetProps { open: boolean; onClose(): void; children: ReactNode }
@@ -118,7 +119,8 @@ export function SheetScreen({ page, sheet, onEmpty }: { page: string; sheet: str
   // What it held last stays while it leaves.
   const last = useRef<ReactNode>(null)
   if (now) last.current = now.children
-  return <SheetPage onClose={() => shown.get(page)?.onClose()}>{last.current}</SheetPage>
+  // After the sheet's content, whose height the system's sheet takes.
+  return <><SheetPage onClose={() => shown.get(page)?.onClose()}>{last.current}</SheetPage><PaletteSlot /></>
 }
 
 function OverAll({ open, onClose, children }: SheetProps): ReactNode {
@@ -126,6 +128,7 @@ function OverAll({ open, onClose, children }: SheetProps): ReactNode {
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right']}>
       <SheetPage over onClose={onClose}>{children}</SheetPage>
+      {open && <PaletteSlot />}
     </Modal>
   )
 }
