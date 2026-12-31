@@ -109,7 +109,7 @@ const DRAWN = [
   // Dots that end a word ("Loading…") and a list's bullet are punctuation; ⌘ is the key's name.
   ['a character for an icon', /[\u2190-\u21ff\u2300-\u23ff\u25a0-\u27bf\u2b00-\u2bff\u22ee-\u22f1\u2039\u203a×]/u, ['web/src/client/glacier/shell/keys.ts']],
   ['an svg', /<svg\b|<use\b|['"]svg['"]/, ['web/src/client/ui/states.tsx']],
-  ['a symbol by its own name', /expo-symbols|sfSymbol|systemName/, ['native/src/icons/Icon.ios.tsx', 'native/src/icons/tabs.ts', 'native/src/screens/header.tsx', 'native/src/test-setup/Split.tsx']],
+  ['a symbol by its own name', /expo-symbols|sfSymbol|systemName/, ['native/src/icons/Icon.ios.tsx', 'native/src/icons/tabs.ts', 'native/src/screens/header.tsx', 'native/src/screens/head-button.ios.tsx', 'native/src/test-setup/Split.tsx']],
   // One that isn't headerButton could have words and no symbol, or a symbol and no title.
   ['a header button of its own', /header(?:Right|Left)(?:Items)?\b/, ['native/src/screens/header.tsx', 'native/src/test-setup/Split.tsx']],
 ]

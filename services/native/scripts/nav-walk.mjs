@@ -86,7 +86,7 @@ const seen = page => page.evaluate(() => {
   }
   const [chat] = all('chat')
   return {
-    chat: !!chat, over: all('chat-grabber').length > 0, button: all('to-work')[0]?.textContent ?? null, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
+    chat: !!chat, over: all('chat-grabber').length > 0, button: all('to-work')[0]?.getAttribute('aria-label') ?? all('to-work')[0]?.textContent ?? null, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
     typed: all('pane-box')[0]?.value ?? null, strips: all('strip').length, tab: [...document.querySelectorAll('[role="tab"][data-testid^="nav-"][aria-selected="true"]')].filter(on).map(node => node.dataset.testid.slice(4).toLowerCase())[0] ?? null,
     list: column('column-list'), open: column('column-open'),
   }

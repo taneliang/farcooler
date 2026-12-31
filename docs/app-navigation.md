@@ -7,9 +7,11 @@ You have several, as you have several chats, and they never mix.
   last said, when, whether that is unread, and how many things need you there.
 - **Chat** is the conversation with one workspace's orchestrator.
 - **The lists** are that workspace's four: Needs you, Board, Landings and Home. Each says whose it is.
-- **The chat's button** leads to them. While something needs you it says how many ("3 need you",
-  "1 needs you", "99+ need you") and opens Needs you. Else it says the list last open ("Board") and
-  opens that as you left it. It is as wide whatever it says.
+- **The chat's button** leads to them. It shows a list's symbol. While something needs you, that is
+  Needs you's, in orange, with how many beside it, and it opens Needs you. Else it is the symbol of
+  the list last open, and opens that as you left it. To a screen reader it says which: "3 need you",
+  or "Board". On iPhone, iPad and Mac it is the system's glass button. On Android it says the same
+  in words.
 
 A workspace has tickets, landings, agents and questions. Each **thing** has one
 page and is a row of one list. A ticket's page has its questions, activity, agent,

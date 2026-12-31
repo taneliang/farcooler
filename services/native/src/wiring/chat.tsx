@@ -17,10 +17,11 @@ import { age } from '../age'
 import { Held } from '../faults/Held'
 import { originOf } from '../runner/choice'
 import { Bar, Behind, Plate } from '../screens/behind'
+import { HeadButton } from '../screens/head-button'
+import { GROWS } from '../screens/head-button-drawn'
 import { useKeyboard } from '../screens/keyboard'
 import { Clear, HEAD } from '../screens/header'
 import { KeyOffer } from '../screens/KeyOffer'
-import { KitButton } from '../screens/kit-button'
 import { NativeOrchestrator } from '../screens/NativeOrchestrator'
 import { SpaceSwitch } from '../screens/Spaces'
 import { PaneShows } from '../shared/shows'
@@ -30,15 +31,15 @@ import { testSetup } from '../test-setup'
 import { Gripped, Slid, type Slide } from './slide'
 import type { Wired } from './stack'
 import { useCount } from './strip'
-import { chatButtonLabels, chatButtonWords } from './tab-names'
 import { note } from './test-log'
 
-/// How far the head's words grow with the person's text size, as the strip's and the workspace's name do.
-const GROWS = 1.3
 /// Under this width, shared out by the text size, the title and the name don't fit beside the button. The head is then
 /// tall enough for the title and, under it, a name of two lines.
 const ONE_LINE = 380
-const STACKED = 84
+const STACKED = 92
+/// How far under the title's baseline a smaller name's is, both centered in the row, by the letters' size: the system
+/// font's baseline is this much of its size under its line's middle.
+const BASELINE = 0.36
 /// With less than this of the window over the keyboard, the head is one row, as tall as what is pressed in it (ov-2255):
 /// the conversation needs the rest.
 /// Under this width, shared out as above, a name beside the title wraps there, so the title goes and the workspace's name,
@@ -99,6 +100,10 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
   const shown = useCallback(() => setThread(n => n + 1), [])
   const behind = useMemo((): Behind => ({ over: head, under: insets.bottom, status: insets.top, slim: compact, thread, shown }), [head, insets.top, insets.bottom, compact, thread, shown])
   const needing = useCount(workspace)
+  const by = Math.min(fontScale, GROWS)
+  // Side by side, the name sits on the title's baseline. One over the other, the title is level with the button.
+  const lowered = { top: (t.type.bar.fontSize - t.type.detail.fontSize) * BASELINE * by }
+  const raised = { paddingTop: Math.max(0, (t.touch - t.type.bar.lineHeight * by) / 2) }
   return (
     <Slid slide={slide} height={height} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows} pointerEvents={shows ? 'auto' : 'none'}
       accessibilityElementsHidden={!shows} importantForAccessibility={shows ? 'auto' : 'no-hide-descendants'} aria-hidden={!shows} onAccessibilityEscape={over ? onAway : undefined}
@@ -108,22 +113,16 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
         <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={shows}><Behind.Provider value={behind}><Clear of>{children}</Clear></Behind.Provider></PaneShows.Provider></View>
       </View>
       <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head }]}>
-        <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
+        <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, stacked && styles.low, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
         {over && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
         {/* Over the words, however wide the window is. */}
-        <View testID="chat-title" style={[styles.titled, { maxWidth: READING - 2 * t.edge }]}>
+        <View testID="chat-title" style={[styles.titled, stacked && styles.tops, { maxWidth: READING - 2 * t.edge }]}>
           {/* Each on a fill of its own, as the conversation's words pass behind. */}
-          <View style={styles.whom}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }, !stacked && styles.inLine]}>
+          <View style={styles.whom}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }, stacked ? raised : styles.inLine]}>
             {titled && <Text style={[t.type.bar, styles.title, !stacked && named && styles.beside, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header">{title}</Text>}
-            <View style={!stacked && styles.whose}>{whose}</View>
+            <View style={!stacked && [styles.whose, titled && lowered]}>{whose}</View>
           </Plate></View>
-          <Plate testID="chat-button">
-            <KitButton id="to-work" variant="ghost" grows={GROWS} label={chatButtonWords(needing, words, place)} onPress={() => onWork(needing > 0)} />
-            {/* The longest it can say, unseen and unread, holds its width: a label that changes moves nothing else. */}
-            <View style={styles.sizers} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-              {chatButtonLabels(words).map(each => <Text key={each} style={[t.type.button, styles.sizer]} numberOfLines={1} maxFontSizeMultiplier={GROWS}>{each}</Text>)}
-            </View>
-          </Plate>
+          <HeadButton needing={needing} place={place} words={words} onPress={() => onWork(needing > 0)} />
         </View>
         </Bar></Behind.Provider>
       </Gripped>
@@ -136,7 +135,10 @@ const styles = StyleSheet.create({
   column: { flex: 1, width: '100%', maxWidth: READING },
   head: { position: 'absolute', top: 0, left: 0, right: 0 },
   bared: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  // Stacked, the plate is nearly as tall as the head: it sits at the foot, clear of the grabber.
+  low: { justifyContent: 'flex-end', paddingBottom: space['0'] },
   titled: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: space['3'] },
+  tops: { alignItems: 'flex-start' },
   whom: { flex: 1, minWidth: 0 },
   // As wide as what it says. The workspace's name has room of its own at each side.
   plate: { alignSelf: 'flex-start', maxWidth: '100%', justifyContent: 'center' },
@@ -144,9 +146,6 @@ const styles = StyleSheet.create({
   title: { flexShrink: 0, maxWidth: '100%', paddingHorizontal: space['3'] },
   beside: { paddingRight: 0 },
   whose: { flexShrink: 1, minWidth: 0 },
-  // As wide as the button's own words and padding, and no height.
-  sizers: { height: 0, overflow: 'hidden', opacity: 0, alignItems: 'center' },
-  sizer: { paddingHorizontal: space['4'] },
   grabber: { position: 'absolute', alignItems: 'center' },
   bar: { width: 36, height: 5, borderRadius: 3 },
 })

@@ -195,7 +195,7 @@ const plated = async page => {
   for (const id of ['chat-whom', 'chat-button']) {
     const seen = await page.getByTestId(id).filter({ visible: true }).evaluate(node => {
       const plate = node.getBoundingClientRect(), [, , , alpha = 1] = getComputedStyle(node).backgroundColor.match(/[\d.]+/g).map(Number)
-      const words = [...(node.childElementCount ? node : node.parentElement).querySelectorAll('[dir="auto"]')].filter(n => !n.closest('[aria-hidden="true"]')).map(n => n.getBoundingClientRect())
+      const words = [...(node.childElementCount ? node : node.parentElement).querySelectorAll('[dir="auto"]')].filter(n => !n.parentElement.closest('[aria-hidden="true"]')).map(n => n.getBoundingClientRect())
       return { alpha, words: words.length, inside: words.every(r => r.left >= plate.left && r.right <= plate.right + 1 && r.top >= plate.top && r.bottom <= plate.bottom + 1) }
     })
     assert.ok(seen.alpha === 1 && seen.words && seen.inside, `${id} has a fill of its own: ${JSON.stringify(seen)}`)
