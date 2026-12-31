@@ -93,7 +93,11 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['drawn', all.slice(3), /error: .*the chat draws rows as it slides: slide, close by drag: .*longest 16\.7 ms, 3 rows drawn; .*slide-writing, open by tap: /],
       ['busy', [], /slides, slide, close by tap: 30 frames at 60, 0 missed/],
       ['stiff', all.slice(3), /error: .*the chat didn't go by a drag/],
-      ['bare', all.slice(0, 2), /no thread in the chat: 1 with that name, the first has 1 elements in it: .*'pane-box' "Message the orchestrator"/],
+      // Put back only a while after the turn, it is waited for. One that ends up elsewhere fails, by however much (ov-2300).
+      ['settling', [], /turned to 3: row/],
+      ['adrift', all.slice(0, 1), /error: XCTAssertEqual failed: .*turned to 3/],
+      ['newest', all.slice(0, 1), /turned to 3: the conversation is gone, was row/],
+      ['bare', all.slice(0, 2), /no thread in the chat: 1 with that name, the first has 2 elements in it: .*'pane-box' "Message the orchestrator"/],
       ['outside', all.slice(0, 2), /the thread is at .*, not in the chat: /],
     ]) {
       const { status, stdout, stderr } = spawnSync(script, ['parts', 'phone', tests, join(scratch, fault)], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })

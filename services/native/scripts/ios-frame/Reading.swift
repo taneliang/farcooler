@@ -4,13 +4,14 @@
 
 import Foundation
 
-struct Piece {
+struct Piece: Equatable {
   let text: String
   let frame: CGRect
 }
 
 struct Reading: Equatable, CustomStringConvertible {
-  /// The thread's row, by its place among the stand-in's eight (src/fixture.ts, SAID and ASKED).
+  /// The thread's row, by its place among the stand-in's eight (src/fixture.ts, SAID and ASKED), which come again and again:
+  /// row 0 is the next one after row 7, and not the thread's top.
   let row: Int
   /// How far through the row the top of the view is, 0 to 1.
   let through: CGFloat

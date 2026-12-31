@@ -12,6 +12,8 @@ public enum Fault: String {
   case none
   /// It goes to its newest line.
   case newest
+  /// It is put back at its place only a while after the turn.
+  case settling
   /// It is 160 pt off its place.
   case adrift
   /// Its scroll offset stays as the rows wrap to another width, as a list does that nothing helps.
@@ -153,12 +155,15 @@ public enum Fault: String {
   }
   /// The line under the rows.
   var rowsSaid: CGRect { CGRect(x: rowsColumn.minX, y: rowsColumn.maxY, width: rowsColumn.width, height: 40) }
+  /// The chat's head, which the list runs behind from the window's top (ov-2255): taller with the clock over it. The list
+  /// keeps its place by the line 8 pt under it.
+  var head: CGRect { CGRect(x: box.minX, y: 0, width: box.width, height: wide && size == "phone" ? 52 : 114) }
+  var held: CGFloat { head.maxY + 8 - box.minY }
   /// The list on the screen: as wide as it, or as is comfortable to read (glacier-core's select/layout.ts).
   var box: CGRect {
-    if folded { return CGRect(x: 0, y: 110, width: screen.width, height: screen.height - 200) }
+    if folded { return CGRect(x: 0, y: 0, width: screen.width, height: screen.height - 90) }
     let width = min(672, screen.width)
-    let above: CGFloat = wide && size == "phone" ? 50 : 110
-    return CGRect(x: (screen.width - width) / 2, y: above, width: width, height: screen.height - above - 90)
+    return CGRect(x: (screen.width - width) / 2, y: 0, width: width, height: screen.height - 90)
   }
   /// A list's column: the whole of one screen, and on iPhone Duo's inner display the first of two.
   var column: CGRect { acrossTheFold ? CGRect(x: 0, y: 0, width: wide ? 320 : 300, height: screen.height) : screen }
@@ -180,7 +185,7 @@ public enum Fault: String {
   /// Each row's pieces, by how far each is from the content's top, and the content's height.
   func laidOut() -> (rows: [[Piece]], height: CGFloat) {
     let perLine = max(1, Int((box.width - 32) / 7.5))
-    var y: CGFloat = 12
+    var y = head.maxY + 8 // the room it keeps clear at rest
     let rows = rows.map { row in
       let pieces = row.map { text in
         let height = 22 * CGFloat((text.count + perLine - 1) / perLine)
@@ -218,7 +223,7 @@ public enum Fault: String {
   func pose(wide side: Bool, folded shut: Bool) {
     guard side != wide || shut != folded else { return }
     // The row at the top of the view, and how far through it that is.
-    let line = top + 12
+    let line = top + held
     let before = laidOut().rows
     let at = before.firstIndex { bottom($0) > line }
     let through = at.map { (line - before[$0][0].top) / (bottom(before[$0]) - before[$0][0].top) }
@@ -232,10 +237,18 @@ public enum Fault: String {
     let after = laidOut()
     let row = after.rows[at]
     let place = row[0].top + through * (bottom(row) - row[0].top)
-    scroll(to: after.height - box.height - (place - 12) + (fault == .adrift ? 160 : 0))
+    scroll(to: after.height - box.height - (place - held) + (fault == .adrift ? 160 : 0))
+    if fault == .settling { settles = offset; looks = 0; offset = 0 }
   }
 
+  /// Where a list that is slow to settle ends up, and how often it was looked at since the turn.
+  var settles: CGFloat?
+  var looks = 0
+
   func list() -> XCUIElementSnapshot {
+    looks += 1
+    if let settles { offset = looks > 2 ? settles : CGFloat(looks) * 40 }
+    if looks > 2 { settles = nil }
     let box = box, top = top
     var texts: [XCUIElementSnapshot] = []
     for row in laidOut().rows {
@@ -254,7 +267,7 @@ public enum Fault: String {
     if opened == "board" { return board() }
     let message = Node(elementType: .textView, identifier: "pane-box", label: "Message the orchestrator", frame: CGRect(x: box.minX, y: box.maxY - 50, width: box.width, height: 50))
     let at = fault == .outside ? box.offsetBy(dx: 0, dy: 62) : box
-    return Node(elementType: .other, identifier: "chat", frame: at, children: fault == .bare ? [message] : [list(), message])
+    return Node(elementType: .other, identifier: "chat", frame: at, children: [Node(elementType: .other, identifier: "chat-head", frame: fault == .outside ? head.offsetBy(dx: 0, dy: 62) : head)] + (fault == .bare ? [message] : [list(), message]))
   }
 }
 

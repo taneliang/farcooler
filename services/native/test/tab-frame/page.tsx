@@ -4,13 +4,14 @@
 /// stand-in with Android's or iOS's rules (system-tabs.tsx), and the pages are
 /// plain ones to scroll and type in. A run that `asks` has two tickets with a
 /// question each, on the app's own ticket pages, and a ticket's Terminal is the
-/// app's own too, over a stand-in runner (embedded.tsx). A run of `places` has the app's own Needs you, Board and
+/// app's own too, over a stand-in runner (embedded.tsx). A run of `places` has the app's own Home, Needs you, Board and
 /// Landings, with rows enough to scroll, and one of `questions` has 28 questions there and in the thread. The rest is the app's.
 
 import { back, os, runs } from './platform'
 
+import { HeaderHeightContext } from '@react-navigation/elements'
 import { DefaultTheme } from '@react-navigation/native'
-import { Component, useEffect, useState, type ReactNode } from 'react'
+import { Component, useContext, useEffect, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ScrollView, Text, TextInput, View } from 'react-native'
@@ -30,12 +31,13 @@ import { conversationOf } from '../../src/wiring/chat'
 import { usePlace } from '../../src/wiring/place'
 import { useWorkspace } from '../../src/wiring/workspace'
 import { boardScreen, useBoardTab } from '../../src/wiring/screens/board'
+import { homeScreen } from '../../src/wiring/screens/home'
 import { landingScreen, landingsScreen } from '../../src/wiring/screens/landings'
 import { needScreen, needsScreen, useNeedsClock } from '../../src/wiring/screens/needs'
 import { sheetScreen } from '../../src/wiring/screens/sheet'
 import { ticketScreen } from '../../src/wiring/screens/ticket'
 import { useTheme } from '../../src/shared/theme'
-import { Shell } from '../../src/wiring/shell'
+import { Shell, type PageLayout } from '../../src/wiring/shell'
 import { Stack, type Screens, type Wired } from '../../src/wiring/stack'
 import type { TabPages } from '../../src/wiring/tabs'
 import { plain } from '../plain-words'
@@ -53,11 +55,11 @@ type Step = { asks: string } | { follows: string } | { turn: Size; link?: string
 /// list is held. `late`: once it has been let go, which is what an iPhone's list was lost by. `twice`: that, and again a moment later.
 type Stray = 'early' | 'held' | 'late' | 'twice'
 
-const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
+const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings', plan: 'Plan' }, switchWorkspace: '', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
 
 /// Each list of a run of `places`, by what it is on the page.
-const LISTS = { thread: '[data-testid="pane-thread"]', needs: '[aria-label="Items"]', board: '[data-testid="board-list"]', landings: '[data-testid="landings-list"]', ticket: '[data-testid="ticket-activity"]' }
+const LISTS = { thread: '[data-testid="pane-thread"]', needs: '[aria-label="Items"]', board: '[data-testid="board-list"]', landings: '[data-testid="landings-list"]', home: '[data-testid="home-list"]', ticket: '[data-testid="ticket-activity"]' }
 type ListName = keyof typeof LISTS
 const many = <T,>(make: (i: number) => T): T[] => Array.from({ length: 60 }, (_, i) => make(i))
 const need = (i: number): object => ({
@@ -67,6 +69,8 @@ const need = (i: number): object => ({
 const boardTicket = (i: number): object => ({ id: `b${i}`, v: 1, key: `ov-${i}`, title: `Ticket ${i}`, group: 'todo', since: 1, rank: i, workspace: WORKSPACE, glyph: 'todo', detail: 'To Do' })
 const landing = (i: number): object => ({ id: `l${i}`, v: 1, workspace: WORKSPACE, group: 'day', groupTitle: 'Today', groupOrder: 1, rank: i, glyph: 'done', detail: 'Landed', key: `ov-${i}`, title: `Landing ${i}`, since: 1, note: 'Why it took a while',
   commits: [0, 1, 2].map(n => ({ task: `t-${i}-${n}`, key: `ov-${i}${n}`, title: `Commit ${n}`, sha: 'abc1234' })) })
+/// Agents at work, with something to say that takes more lines in a narrow window.
+const agent = (i: number): object => ({ id: `a${i}`, v: 1, terminal: `at-${i}`, label: `Agent ${i}`, glyph: 'run', rank: i + 1, workspace: WORKSPACE, doing: 'Building, and reading what the last run of the tests said of it' })
 const PLACES = {
   needs: JSON.stringify({ changes: { need: { put: many(need) } } }),
   board: JSON.stringify({ changes: { group: { put: [{ id: 'todo', v: 1, title: 'To Do', tab: 'active', tabTitle: 'Active', order: 0 }, { id: 'doing', v: 1, title: 'Doing', tab: 'active', tabTitle: 'Active', order: 1 }] }, ticket: { put: many(boardTicket) } } }),
@@ -119,7 +123,7 @@ const ticketWords = {
   terminal: { none: '', unread: '', unsent: '', bar: '', typing: '' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: { cancel: 'Cancel', dismiss: 'Close' }, rename: { title: 'Rename Terminal', save: 'Rename', label: 'Name' }, close: { title: 'Close Terminal', save: 'Close' }, done: 'Done', open: 'Open',
 }
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
-const loaded = { words: { ...words, thread, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } }, boardWords: { label: 'Tickets', tabs: 'Board', loading: '', empty: {} }, landingsWords: { label: 'Landings' }, ticketWords, rules } as unknown as Wired['loaded']
+const loaded = { words: { ...words, thread, homePage: { label: 'Home', atWork: 'At work', idle: '', reading: '' }, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } }, boardWords: { label: 'Tickets', tabs: 'Board', loading: '', empty: {} }, landingsWords: { label: 'Landings' }, ticketWords, rules } as unknown as Wired['loaded']
 
 /// Two of the stand-in runner's tickets, each with a question that has a marked answer.
 const ASKS = ['t-1949', 't-1940']
@@ -165,8 +169,17 @@ let at: ReturnType<typeof usePlace>
 /// The stand-in runner, its thread numbered.
 const numbered = (made: ReturnType<typeof fixtureRunner>): typeof made => {
   made.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: TURNS } } as Changes)
+  made.push({ kind: 'agents', workspace: WORKSPACE }, { agent: { put: many(agent) } } as Changes)
   return made
 }
+/// How much of a page's list iOS's header is over, by the page's name, as the page itself is told it.
+const headers: Record<string, number> = {}
+function Headed({ name, children }: { name: string; children: ReactNode }): ReactNode {
+  const height = useContext(HeaderHeightContext) ?? 0
+  useEffect(() => { headers[name] = height }, [name, height])
+  return children
+}
+const headed: PageLayout = ({ route, children }) => <Headed name={route.name}>{children}</Headed>
 /// A connection to a runner that had one workspace when it was dialed, and has made another since.
 const dialed = (): RunnerSource => connectRunner({
   core: { call: async call => call === 'linkSpaces' ? JSON.stringify([{ id: WORKSPACE }, { id: MADE }]) : 'null' }, connect: nothing, after: () => nothing,
@@ -196,8 +209,8 @@ function Window({ first, asks, places, questions, dials }: { first: Size; asks: 
     <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width, height }}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}>
       {asks && <Asked />}
       <View testID="window" style={{ position: 'absolute', top: 0, left: 0, width, height }}>
-        <Shell app={app} colors={DefaultTheme} whose={null} pages={places ? {
-          ...pagesWith(page('Ticket')), NeedsTab: <>{needsScreen(app)}{needScreen(app)}{asked}</>, BoardTab: <>{boardScreen(app, theme)}{asked}</>, LandingsTab: <>{landingsScreen(app)}{landingScreen(app)}{asked}</>,
+        <Shell app={app} colors={DefaultTheme} whose={null} pageLayout={headed} pages={places ? {
+          HomeTab: homeScreen(app), NeedsTab: <>{needsScreen(app)}{needScreen(app)}{asked}</>, BoardTab: <>{boardScreen(app, theme)}{asked}</>, LandingsTab: <>{landingsScreen(app)}{landingScreen(app)}{asked}</>,
         } : pagesWith(asks ? asked : page('Ticket'))}>
           <Once>{conversationOf(app)}</Once>
         </Shell>
@@ -344,6 +357,20 @@ async function run({ first, steps, asks = false, places = false, questions = fal
       .filter(({ text, box }) => box.height && text.trim() && box.bottom > top + (name === 'thread' ? 8 : 40) && (name === 'thread' || name === 'ticket' ? text : /^(Need|Ticket|Landing) \d/.test(text))).sort((a, b) => a.box.top - b.box.top)
     return [[name, first ? `${first.text.slice(0, 30)}, ${Math.round(first.box.top - top)}` : 'nothing']]
   }))
+  /// The row under the line that each list is held by, right under what a header covers, how far through it that is, and
+  /// how far the list is scrolled. The thread's is `said`.
+  const held = (): object => Object.fromEntries((['home', 'needs', 'board', 'landings'] as const).flatMap(name => {
+    const list = listOf(name)
+    if (!list) return []
+    const line = list.getBoundingClientRect().top + (os === 'ios' ? headers[{ home: 'Home', needs: 'Needs', board: 'Board', landings: 'Landings' }[name]] : 0)
+    for (const row of list.firstElementChild!.children) {
+      const { top, bottom, height } = row.getBoundingClientRect()
+      const title = [...row.querySelectorAll('[dir="auto"]')].map(each => plain(each.textContent!)).find(text => /^(Agent|Need|Ticket|Landing) \d+/.test(text))
+      // A group's head that sticks is over the row at the line.
+      if (title && top <= line && bottom > line) return [[name, { row: title, through: Math.round((line - top) / height * 100) / 100, at: Math.round(list.scrollTop), width: Math.round(list.clientWidth) }]]
+    }
+    return [[name, null]]
+  }))
   died = null
   made = 0
   arrived = 0
@@ -361,7 +388,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
     ...(asks && { asks: drawn(), read: runner.writes.flatMap(write => write.action === 'seen' ? [`${write.ticket} ${write.through === NEWS ? 'news' : 'opened'}`] : []) }),
     terminal: { ...embedded.terminal }, drew, sheets: [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].filter(each => each.checkVisibility()).map(each => { const field = each.querySelector('input'); return field ? `field: ${field.value}` : each.querySelector('[role="menuitem"]') ? 'menu' : 'question' }),
     ...(dials && { at: at.nav.at, spaces: at.nav.order, open: at.open?.item }),
-    ...(places && { lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }),
+    ...(places && { held: held(), lists: lists(), pressed: pressedAt(), reading, boardAt: Math.round(listOf('board')?.scrollTop ?? -1) }), ...(questions && { said: said() }),
     // What is on the tab, its header's words, and what a page has kept.
     page: ['Needs', 'Board', 'Landings', 'Home', 'Ticket'].filter(name => shows(`page-${name}`)).join(),
     header: [...host.querySelectorAll<HTMLElement>('[role="heading"]')].filter(each => each.checkVisibility() && onShow(each)).map(each => plain(each.textContent!)),

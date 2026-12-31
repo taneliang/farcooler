@@ -26,7 +26,10 @@
 /// - At rest, at its start, there is nothing to hold: what arrives there is seen. It rests right under iOS's header, whose
 ///   height is heard a moment after it changes. A list at rest that moved with a turned or folded window's header, before
 ///   that was heard, was taken for one scrolled by the difference, and was put 52 points up, with the Board's tabs under
-///   its large title (ov-2233). So what is known is read again as the height is heard, and one at rest is put at rest.
+///   its large title (ov-2233). So what is known is read again after the height is heard, and one at rest is put at rest.
+/// - In a turn that height may be heard before the list's new size, and more than once. Read again at once, the place was
+///   the line at the new header's foot in the old shape, and Needs you came back a row off (ov-2300). So it is read once the
+///   height has stood for as long as a turn may take, and a new size before that puts the list back by the place it had.
 ///
 /// It finds out for itself whether it shows. Its size can't say: a browser gives a hidden list none, but React Native lays
 /// nothing out under `display: none`, so the list hears of no change, and once shown has the size it had.
@@ -95,7 +98,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
   const covered = useCovered()
-  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
+  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, reading: null as ReturnType<typeof setTimeout> | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
   const [whole, setWhole] = useState(false)
   const at = now.current
@@ -134,7 +137,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     if (at.holding) clearTimeout(at.holding)
     if (at.checking) clearTimeout(at.checking)
     if (at.frame !== null) cancelAnimationFrame(at.frame)
-    at.holding = at.checking = at.frame = null
+    if (at.reading) clearTimeout(at.reading)
+    at.holding = at.checking = at.frame = at.reading = null
   }, [at])
   useEffect(() => release, [release])
   const hold = useCallback(() => {
@@ -156,7 +160,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   }, [at, release, settle])
   /// The place again, where rows that changed on show have moved another one there, once those before it are laid out.
   const again = useCallback(() => {
-    if (at.place && at.offset !== null && !at.holding && !at.checking && !at.away && !at.hidden && drawnTo(at.rows, at.place)) take(at.offset)
+    if (at.place && at.offset !== null && !at.holding && !at.checking && !at.reading && !at.away && !at.hidden && drawnTo(at.rows, at.place)) take(at.offset)
   }, [at, take])
   /// At its start, which is right under the header as it is now.
   const toRest = useCallback(() => {
@@ -183,9 +187,19 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     // At rest by the height it had, or by the one the header has had since the list last moved.
     if (at.resting || (at.offset !== null && at.offset <= 2 - covered)) toRest()
     else if (at.holding || at.checking) settle()
-    // On show it stays where it is, and what is at the top of the view is another line now.
-    else if (at.offset !== null && !at.away && !at.hidden) take(at.offset)
-  }, [at, covered, toRest, settle, take])
+    // On show it stays where it is, and what is at the top of the view is another line now, unless this is a turn.
+    else if (at.offset !== null && !at.away && !at.hidden) {
+      release()
+      at.reading = setTimeout(() => {
+        at.frame = requestAnimationFrame(() => {
+          at.frame = requestAnimationFrame(() => {
+            at.reading = at.frame = null
+            if (at.offset !== null) take(at.offset)
+          })
+        })
+      }, SETTLE_MS)
+    }
+  }, [at, covered, toRest, settle, take, release])
   // Before it is drawn. Where it scrolls as it goes, meanwhile and as it comes is the system's doing and not the person's.
   useLayoutEffect(() => {
     if (shown && at.away) {
@@ -229,6 +243,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     // Where the list was put is no place that the person chose: turned, it may be short of the one it keeps.
     if (at.turned && at.place && at.offset !== null && Math.abs(e.contentOffset.y - at.offset) <= 1) return
     if (at.checking && at.place) return settle()
+    // The system's own, as its header changes. Where that leaves the list is read with the header's height.
+    if (at.reading && !at.moving) { at.offset = e.contentOffset.y; return }
     at.turned = false
     take(e.contentOffset.y)
   }

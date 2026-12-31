@@ -138,6 +138,20 @@ const TURNED = {
   android: [turned(PHONE, PHONE_TURNED, HEADER.android), turned(PHONE, FOLD, HEADER.android)],
 }
 
+/// Each tab's list read in the middle of a row, as the phone is turned and turned back, and as an iPhone Duo or a foldable
+/// opens, is turned, and is folded (ov-2300).
+const LISTS_TURNED = ['home', 'needs', 'board', 'landings']
+const listTurned = (name, first, other, open, openOther) => ({ first, places: true, steps: [
+  { tap: `bar-${{ home: 'Home', needs: 'Needs', board: 'Board', landings: 'Landings' }[name]}Tab` }, { list: name, to: name === 'board' ? 962 : 912 },
+  { turn: other }, { turn: first }, { turn: open }, { turn: openOther }, { turn: open }, { turn: first },
+] })
+const DUO_TURNED = { width: 951, height: 669, insets: { top: 0, right: 84, bottom: 21, left: 0 } }
+const FOLD_TURNED = { width: 841, height: 673, insets: { top: 24, right: 0, bottom: 24, left: 0 } }
+const LIST_TURNS = {
+  ios: LISTS_TURNED.map(name => listTurned(name, IPHONE, IPHONE_TURNED, DUO, DUO_TURNED)),
+  android: LISTS_TURNED.map(name => listTurned(name, PHONE, PHONE_TURNED, FOLD, FOLD_TURNED)),
+}
+
 /// The same, with what else can come in a turn, in each order (ov-2180): a scroll of React Native's own before the list hears of its new
 /// size, while it is held and after, and another turn, or a fold, before it is still.
 const strayed = (first, other, under, third) => ({ first, places: true, questions: true, steps: [
@@ -170,10 +184,11 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
   // On a phone so slow that the time a list is held for passes before the questions are laid out.
   const slowly = { ...BEGUN.android, steps: BEGUN.android.steps.slice(0, 3) }
   // Side by side, each in a browser of its own.
-  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, held, newer, ...placed] = await Promise.all([
+  const [android, ios, askedAndroid, askedIos, slow, turnedIos, turnedAndroid, strayedIos, strayedAndroid, held, newer, listsIos, listsAndroid, ...placed] = await Promise.all([
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
     seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]), seenOn('ios', HELD), seenOn('android', NEWER),
+    seenOn('ios', LIST_TURNS.ios), seenOn('android', LIST_TURNS.android),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, over two columns`, BESIDE[os].steps, all.at(-1)]])
@@ -196,6 +211,7 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
   for (const [i, os] of ['ios', 'android'].entries()) opens(t, os, placed[i][2])
   for (const [os, all] of [['ios', turnedIos], ['android', turnedAndroid]]) all.forEach((run, i) => turns(t, `${os}, turned ${i}`, run, TURNED[os][i].steps))
   for (const [os, [run]] of [['ios', strayedIos], ['android', strayedAndroid]]) turns(t, `${os}, strayed`, run, STRAYED[os].steps)
+  for (const [os, all] of [['ios', listsIos], ['android', listsAndroid]]) all.forEach((run, i) => listTurns(t, os, LISTS_TURNED[i], run, LIST_TURNS[os][i].steps))
   for (const [i, run] of held.entries()) {
     t.diagnostic(`iOS, opened, then the chat, then the display: ${JSON.stringify(run.map(({ died, tab, over, header, lists }) => ({ died, tab, over, header, lists })))}`)
     assert.deepEqual(run.slice(-3).map(({ died, tab }) => [died, tab]), [[null, 'Orchestrator'], [null, 'Orchestrator'], [null, i ? 'LandingsTab' : 'NeedsTab']], 'the chat stays up as the display opens')
@@ -404,6 +420,22 @@ function turns(t, what, run, steps) {
     assert.equal(lists.thread.split(',')[0], message, after)
     if ((step.then ?? step.turn) === steps.findLast(each => each.turn).turn) assert.deepEqual(said.lines, upright, after)
   })
+}
+
+/// The row at the top of a tab's list, under the header, is there in each shape, as far through; and back in the first, the list is where it was.
+function listTurns(t, os, name, run, steps) {
+  const read = run[2].held[name]
+  assert.match(read.row, /\d/, `${os}, ${name}: a row is read`)
+  assert.ok(read.at > 500, `${os}, ${name}: it scrolled to ${read.at}`)
+  run.slice(3).forEach(({ died, held }, i) => {
+    const said = `${os}, ${name}, after ${JSON.stringify(steps[i + 2])}: ${JSON.stringify(held[name])}, was ${JSON.stringify(read)}`
+    t.diagnostic(said)
+    assert.equal(died, null, said)
+    assert.equal(held[name]?.row, read.row, said)
+    assert.ok(Math.abs(held[name].through - read.through) <= 0.05, said)
+    if (held[name].width === read.width) assert.ok(Math.abs(held[name].at - read.at) <= 1, said)
+  })
+  assert.ok(new Set(run.slice(2).map(({ held }) => held[name].width)).size > 1, `${os}, ${name}: its width changed`)
 }
 
 /// A question is whole on its ticket's page, once and with its one answer filled, whether the ticket was opened for it or

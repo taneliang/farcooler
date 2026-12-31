@@ -119,7 +119,8 @@ tabs in Chrome, over a stand-in with each system's rules for them (ov-2120). A
 hidden list isn't told that it is, on either system, and may lose its place. So
 every list is `KeptList` (`src/screens/kept-list.tsx`, ov-2169), which finds out
 and comes back at its row. `test/kept-list.test.mjs` fails for a list that isn't
-one. A landing check runs both tests for a change to the app's source.
+one. Home, Needs you, Board and Landings are each turned, opened and folded there while read (ov-2300).
+A landing check runs both tests for a change to the app's source.
 `test/title-apart.test.mjs` holds the Board's tabs below iOS's large title in Chrome (ov-2233), under a
 stand-in header that changes height as the window turns and says so 100 ms late, as React Navigation does.
 `test/duo-bars.test.mjs` folds, opens and turns the app's frame on an iPhone Duo's sizes (ov-2234), over iOS as its

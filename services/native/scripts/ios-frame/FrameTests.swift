@@ -122,7 +122,7 @@ final class FrameTests: XCTestCase {
     // It opens at its newest line, the last of the stand-in's open questions, and stays there.
     for side in [UIDeviceOrientation.portrait, .landscapeLeft, .portrait] {
       turn(side)
-      let (box, pieces) = try thread()
+      let (box, pieces, _) = try settled()
       XCTAssertTrue(atNewest(box, pieces), "turned to \(side.rawValue), not at the newest line: \(box), \(pieces)")
     }
 
@@ -164,12 +164,14 @@ final class FrameTests: XCTestCase {
       let now = try readAgain("back from tab \(tab)", place)
       print("back from tab \(tab): \(now), was \(place)")
       XCTAssertEqual(now.row, place.row, "back from tab \(tab): \(now), was \(place)")
-      let why = moved(from: was, to: try thread(), pixel: pixel)
+      let after = try thread()
+      let why = moved(from: (was.box, was.pieces), to: (after.box, after.pieces), pixel: pixel)
       XCTAssertTrue(why == nil, "back from tab \(tab), the thread moved: \(why ?? "")")
     }
     for side in [UIDeviceOrientation.landscapeLeft, .portrait] {
       turn(side)
       let now = try readAgain("turned to \(side.rawValue)", place)
+      print("turned to \(side.rawValue): \(now), was \(place)")
       XCTAssertEqual(now.row, place.row, "turned to \(side.rawValue): \(now), was \(place)")
     }
   }
@@ -181,7 +183,7 @@ final class FrameTests: XCTestCase {
     box.tap()
     box.typeText("half a thought")
     // The keyboard, when there is one on the screen, is over the bar: a tap on the thread's margin puts it away.
-    if app.keyboards.firstMatch.exists, let (list, _) = try? thread() {
+    if app.keyboards.firstMatch.exists, let list = try? thread().box {
       app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: list.minX + 4, dy: list.midY)).tap()
       Thread.sleep(forTimeInterval: 1)
     }
@@ -588,12 +590,31 @@ final class FrameTests: XCTestCase {
 
   /// The thread's box and the text in it, from one look at it. It is asked for by its own name: that iOS tells of a React
   /// Native list as a scroll view inside the pane was a guess that no Mac had tried (ov-2121).
-  private func thread() throws -> (box: CGRect, pieces: [Piece]) {
+  /// `line` is the height that the list keeps its place by, over every turn: just under the chat's head, which it runs behind
+  /// (ov-2255). The head is less tall on its side, so what is a fixed way down the list's own box is another line then:
+  /// 12 pt down it, a list that had kept its place read as one row on (ov-2300).
+  private func thread() throws -> (box: CGRect, pieces: [Piece], line: CGFloat) {
     func all(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [node] + node.children.flatMap(all) }
     let chat = try found("chat").snapshot(), named = found("pane-thread")
     let list = try XCTUnwrap(named.exists ? try named.snapshot() : nil, "no thread in the chat: \(inside(all(chat)))")
     XCTAssertTrue(chat.frame.insetBy(dx: -1, dy: -1).contains(list.frame) && list.frame.height > 0, "the thread is at \(list.frame), not in the chat: \(inside(all(chat)))")
-    return (list.frame, all(list).map { Piece(text: $0.label, frame: $0.frame) })
+    let head = try XCTUnwrap(all(chat).first { $0.identifier == "chat-head" }, "no head in the chat: \(inside(all(chat)))")
+    return (list.frame, all(list).map { Piece(text: $0.label, frame: $0.frame) }, head.frame.maxY + 8) // CLEAR, behind.tsx
+  }
+
+  /// The thread once it is still: the same in looks at it over longer than its list waits for rows (SETTLE_MS, kept-list.tsx),
+  /// so a slow Mac's isn't read as its rows wrap. One that never is still is judged as it was last seen.
+  private func settled() throws -> (box: CGRect, pieces: [Piece], line: CGFloat) {
+    step("read the thread")
+    var now = try thread()
+    for _ in 1...10 {
+      Thread.sleep(forTimeInterval: 0.8)
+      step("read the thread")
+      let was = now
+      now = try thread()
+      if now.box == was.box, now.line == was.line, now.pieces == was.pieces { break }
+    }
+    return now
   }
 
   /// What a failure says was in the chat, and how many chats there were.
@@ -603,23 +624,22 @@ final class FrameTests: XCTestCase {
     return "\(chats) with that name, the first has \(nodes.count - 1) elements in it: \(lines.joined(separator: "; "))"
   }
 
-  /// The row at the top of the view, below the list's own 12 pt of padding (PAD, thread-parts.tsx). Nil among the questions.
+  /// The row at the top of what is read. Nil among the questions.
   private func read() throws -> Reading? {
     step("read the thread")
-    let (box, pieces) = try thread()
-    return reading(at: box.minY + 12, in: pieces)
+    let (_, pieces, line) = try thread()
+    return reading(at: line, in: pieces)
   }
 
-  /// The same, where there has to be a row. A failure says what the thread had instead, then and two seconds later, so a
+  /// The same once the thread is still, where there has to be a row. A failure says what the thread had instead, then and two seconds later, so a
   /// list back at its questions, an empty one, and one that was only read too early tell themselves apart (ov-2168).
   private func readAgain(_ when: String, _ was: Reading) throws -> Reading {
-    step("read the thread")
-    let (box, pieces) = try thread()
-    if let now = reading(at: box.minY + 12, in: pieces) { return now }
+    let (box, pieces, line) = try settled()
+    if let now = reading(at: line, in: pieces) { return now }
     Thread.sleep(forTimeInterval: 2)
     step("read the thread")
-    let (laterBox, later) = try thread()
-    let row = reading(at: laterBox.minY + 12, in: later).map(String.init(describing:)) ?? "still none"
+    let (laterBox, later, laterLine) = try thread()
+    let row = reading(at: laterLine, in: later).map(String.init(describing:)) ?? "still none"
     let made = found("tabs-made")
     XCTFail("\(when): the conversation is gone, was \(was). \(shown(box, pieces)). Two seconds later: \(row), \(shown(laterBox, later))\(made.exists ? ". The chat: \(made.label)" : "")")
     return was
@@ -637,7 +657,7 @@ final class FrameTests: XCTestCase {
   /// Pulls the thread down, to older lines, and lets go when it is still.
   private func drag(by points: CGFloat) {
     step("scroll the thread")
-    guard let (box, _) = try? thread() else { return XCTFail("no thread to pull") }
+    guard let box = try? thread().box else { return XCTFail("no thread to pull") }
     let screen = app.coordinate(withNormalizedOffset: .zero)
     let from = screen.withOffset(CGVector(dx: box.midX - app.frame.minX, dy: box.minY + box.height * 0.2 - app.frame.minY))
     from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: points)), withVelocity: .default, thenHoldForDuration: 0.3)
