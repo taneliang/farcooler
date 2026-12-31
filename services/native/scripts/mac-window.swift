@@ -88,6 +88,8 @@ func read(_ pid: pid_t) {
     let words = ["AXIdentifier", "AXTitle", "AXValue", "AXDescription"].compactMap { attribute(element, $0) as? String }.filter { !$0.isEmpty }
     if !words.isEmpty {
       var line: [String: Any] = ["role": attribute(element, "AXRole") as? String ?? "", "words": words]
+      // On its own too: what a text view holds, apart from its identifier and label.
+      if let value = attribute(element, "AXValue") as? String { line["value"] = value }
       if let box = frame(element) { line["frame"] = numbers(box) }
       say(line)
     }

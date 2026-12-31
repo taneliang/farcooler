@@ -34,7 +34,7 @@ function mac(dead = []) {
       entries().forEach((label, i) => lines.push(line('AXButton', [400, 150 + 30 * i, 400, 30], label)))
     }
     if (s.chat) {
-      lines.push(line('AXTextArea', [400, 300, 600, 30], 'A paragraph of the thread'), line('AXTextArea', [400, 700, 600, 40], 'pane-box', ...s.text ? [s.text] : []))
+      lines.push(line('AXTextArea', [400, 300, 600, 30], 'A paragraph of the thread'), { ...line('AXTextArea', [400, 700, 600, 40], 'pane-box', ...s.text ? [s.text] : [], 'Message the orchestrator'), value: s.text })
       s.files.forEach((file, i) => lines.push(line('AXButton', [400, 640 - 30 * i, 100, 20], `Remove ${file}`)))
       return lines
     }
@@ -155,6 +155,13 @@ test('an app that does each thing passes, with a picture of each', async () => {
 test('each thing that does not work fails by its name, and the rest are still tried', async () => {
   const failed = await tried(mac(['right', 'drop', 'double', '⌃⌘3', '⌘,']))
   assert.deepEqual(failed.map(text => text.split(': ')[1]), ['a right-click opens a row’s menu', '⌃⌘1 to ⌃⌘4 go to the lists', '⌘, opens Settings and ⌘[ goes back', 'a dropped file is attached to a message', 'a selected word is copied'])
+})
+
+test('a new-line key that does nothing fails, though the box has a label', async () => {
+  for (const chord of ['⇧return', '⌥return']) {
+    const failed = await tried(mac([chord]))
+    assert.deepEqual(failed, [`hands: ⇧Return and ⌥Return make a new line: ${chord} made no new line`])
+  }
 })
 
 test('what there is no time for fails as not tried', async () => {

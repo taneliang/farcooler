@@ -260,7 +260,9 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
   // The message box, and the words over it.
 
   const box = () => id('pane-box')
-  const written = () => box()?.words.filter(word => word !== 'pane-box').join('\n') ?? ''
+  // Its value alone: its words have its label too.
+  const written = () => box()?.value ?? ''
+  const lines = () => written().split('\n').length
   const waiting = () => read().flatMap(line => line.words.filter(word => /^Remove /.test(word)))
   const focus = async () => press('left', await expect(`there is no ${WORDS}`, box))
   /// The box has the keys where a letter typed goes into it.
@@ -298,9 +300,10 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     })
     await step('⇧Return and ⌥Return make a new line', async () => {
       await focus()
-      for (const [i, chord] of ['⇧return', '⌥return'].entries()) {
+      for (const chord of ['⇧return', '⌥return']) {
+        const before = lines()
         key(chord)
-        await expect(`${chord} made no new line`, () => written().split('\n').length > i + 1 && written().includes(TEXT))
+        await expect(`${chord} made no new line`, () => lines() > before && written().includes(TEXT))
       }
     })
     await step('a picture pastes into a message', async () => {
