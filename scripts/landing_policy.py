@@ -39,6 +39,7 @@ SCRIPT_USERS = {
     '.github/workflows/claude-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/doc-comments.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/linux-binaries.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
+    '.github/workflows/mac-app.yml': {'wire'},  # Wire lints workflow syntax; the owner starts it by hand in Actions (ov-2264), never a landing; native_tests_read adds the test of its jobs.
     '.github/workflows/macos.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/macos-rust-soak-round.yml': {'wire'},  # Wire checks workflow syntax and macOS capacity; live shards run only in Actions.
     '.github/workflows/macos-rust-soak.yml': {'wire'},  # Wire checks workflow syntax and controller capacity.
@@ -859,7 +860,7 @@ NATIVE_TEST_READS = (
     "services/common/", "crates/client/src/testdata/recovery-view.json", "crates/daemon/src/attest.rs",
     "proto/android-apps.json", "test/fixtures/crash-report/", "test/fixtures/notice-seal.json",
     "test/fixtures/removal-statement.json", ".github/workflows/native.yml", ".github/workflows/testflight.yml",
-    ".nvmrc", "docs/app-navigation.md",
+    ".github/workflows/mac-app.yml", ".nvmrc", "docs/app-navigation.md",
 )
 
 

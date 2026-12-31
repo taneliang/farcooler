@@ -18,16 +18,31 @@
 //   it fetches React Native's archives a second time, and a git tag can be moved.
 //
 // Nothing downloaded has run by the time `check` reads it: the pods' own scripts run in xcodebuild.
+//
+// With FC_MAC=1 it is the Mac app's (mac-catalyst.js, ov-2264): other pods, most of them compiled here, so the two files
+// are mac/Podfile.lock and mac/pods.json. One of those pods does run first. glog's `configure` writes five headers for
+// the computer it is on, which no pin can name (`WRITTEN`), so its tag must still be the commit pinned here before
+// anything is installed.
+//
 // Node's own modules only.
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, globSync, lstatSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const { on: testBuild } = createRequire(import.meta.url)('../test-build.js')
+
+const MAC = process.env.FC_MAC === '1'
+const APP = MAC ? 'The Mac app' : 'The iPhone app'
+/// The two files that hold the pins, from the app's folder.
+const [LOCK, PINS] = ['Podfile.lock', 'pods.json'].map(name => MAC ? `mac/${name}` : name)
+/// What a pod's own script writes for the computer it is on.
+const WRITTEN = { glog: ['src/config.h', ...['logging', 'raw_logging', 'stl_logging', 'vlog_is_on'].map(name => `src/glog/${name}.h`)] }
+/// The one pod whose downloaded script runs in `pod install`.
+const GLOG = { git: 'https://github.com/google/glog', tag: 'refs/tags/v0.3.5', commit: 'a6a166db069520dbbd653c97c2e5b12e08a8bb26' }
 
 /// What `pod install` makes itself in ios/Pods.
 const GENERATED = new Set(['Headers', 'Local Podspecs', 'Manifest.lock', 'Pods.xcodeproj', 'Target Support Files'])
@@ -39,8 +54,8 @@ const HELP = 'If a native package changed on purpose, see "The native code is pi
 const sha256 = file => createHash('sha256').update(readFileSync(file)).digest('hex')
 const byName = entries => Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)))
 
-/// One hash for a folder: every file's path and SHA-256, and every link's target.
-export function tree(root) {
+/// One hash for a folder: every file's path and SHA-256, and every link's target. Not of the files in `but`.
+export function tree(root, but = []) {
   const lines = []
   const walk = at => {
     for (const name of readdirSync(join(root, at))) {
@@ -48,6 +63,7 @@ export function tree(root) {
       const full = join(root, path)
       const kind = lstatSync(full)
       if (kind.isDirectory()) walk(path)
+      else if (but.includes(path)) continue
       else lines.push(JSON.stringify(kind.isSymbolicLink() ? [path, 'link', readlinkSync(full)] : [path, sha256(full)]))
     }
   }
@@ -67,7 +83,7 @@ export function found(app) {
     .filter(entry => !entry.isDirectory()).map(entry => join(entry.parentPath, entry.name)))
   return {
     archives: byName([...archives, ...expo.map(file => join(app, file))].map(file => [file.slice(resolve(app).length + 1), sha256(file)])),
-    pods: byName(names.filter(name => !holdsArchives(name)).map(name => [name, tree(join(pods, name))])),
+    pods: byName(names.filter(name => !holdsArchives(name)).map(name => [name, tree(join(pods, name), WRITTEN[name])])),
   }
 }
 
@@ -108,11 +124,11 @@ const written = app => respell(app, readFileSync(join(app, 'ios/Podfile.lock'), 
 /// What differs from the pins, one line each. Nothing when the app may be built.
 export function faults(app) {
   const wrong = []
-  if (!existsSync(join(app, 'Podfile.lock'))) wrong.push('Podfile.lock is not committed')
+  if (!existsSync(join(app, LOCK))) wrong.push(`${LOCK} is not committed`)
   if (!existsSync(join(app, 'ios/Podfile.lock'))) wrong.push('ios/Podfile.lock is missing: `pod install` has not finished')
   if (wrong.length) return wrong
   // All but which CocoaPods wrote it: that is the Mac's.
-  const [want, got] = [readFileSync(join(app, 'Podfile.lock'), 'utf8'), written(app)].map(lock => lock.replace(VERSION, '').split('\n'))
+  const [want, got] = [readFileSync(join(app, LOCK), 'utf8'), written(app)].map(lock => lock.replace(VERSION, '').split('\n'))
   const [expected, installed] = [new Set(want), new Set(got)]
   for (const line of want) if (!installed.has(line)) wrong.push(`Podfile.lock: not installed: ${line.trim()}`)
   for (const line of got) if (!expected.has(line)) wrong.push(`Podfile.lock: not pinned: ${line.trim()}`)
@@ -122,7 +138,7 @@ export function faults(app) {
 
 function fileFaults(app, kinds) {
   const wrong = []
-  const pins = JSON.parse(readFileSync(join(app, 'pods.json'), 'utf8'))
+  const pins = JSON.parse(readFileSync(join(app, PINS), 'utf8'))
   const now = found(app)
   for (const kind of kinds) {
     for (const [name, hash] of Object.entries(pins[kind])) {
@@ -143,7 +159,7 @@ function pod(app, args) {
 /// `pod install` that stops on any change to the committed lock.
 function locked(app) {
   const version = execFileSync('pod', ['--version'], { encoding: 'utf8', cwd: join(app, 'ios') }).trim()
-  const lock = readFileSync(join(app, 'Podfile.lock'), 'utf8').replace(VERSION, `COCOAPODS: ${version}`)
+  const lock = readFileSync(join(app, LOCK), 'utf8').replace(VERSION, `COCOAPODS: ${version}`)
   const give = () => {
     const given = respell(app, lock, 'pinned', 'here')
     writeFileSync(join(app, 'ios/Podfile.lock'), given)
@@ -161,7 +177,7 @@ function locked(app) {
 
 /// After CocoaPods refused the lock: each checksum and archive it has read by then that isn't the pinned one.
 function refused(app) {
-  const pins = Object.fromEntries([...readFileSync(join(app, 'Podfile.lock'), 'utf8').matchAll(/^ *"?([^":\n]+)"?: ([0-9a-f]{40})$/gm)].map(([, name, sum]) => [name, sum]))
+  const pins = Object.fromEntries([...readFileSync(join(app, LOCK), 'utf8').matchAll(/^ *"?([^":\n]+)"?: ([0-9a-f]{40})$/gm)].map(([, name, sum]) => [name, sum]))
   const wrong = [...spellings(app)].filter(([name, sum]) => pins[name] !== sum.pinned)
     .map(([name, sum]) => `Podfile.lock: ${name}: pinned ${pins[name] ?? 'nowhere'}, found ${sum.pinned}`)
   return existsSync(join(app, 'ios/Pods')) ? [...wrong, ...fileFaults(app, ['archives'])] : wrong
@@ -171,8 +187,8 @@ const list = lines => lines.map(line => `  - ${line}`).join('\n')
 
 /// The change that would make the pins what is installed, for `git apply` or by hand.
 function patch(app) {
-  const lock = readFileSync(join(app, 'Podfile.lock'), 'utf8')
-  const now = { 'Podfile.lock': written(app).replace(VERSION, VERSION.exec(lock)?.[0] ?? ''), 'pods.json': pinsFile(app) }
+  const lock = readFileSync(join(app, LOCK), 'utf8')
+  const now = { [LOCK]: written(app).replace(VERSION, VERSION.exec(lock)?.[0] ?? ''), [PINS]: pinsFile(app) }
   return Object.entries(now).map(([name, input]) =>
     spawnSync('diff', ['-u', '-L', `a/services/native/${name}`, '-L', `b/services/native/${name}`, join(app, name), '-'], { input, encoding: 'utf8' }).stdout).join('')
 }
@@ -181,17 +197,27 @@ const pinsFile = app => `${JSON.stringify(found(app), null, 2)}\n`
 function check(app) {
   const wrong = faults(app)
   if (!wrong.length) {
-    console.log('The iPhone app’s native code is what Podfile.lock and pods.json pin.')
+    console.log(`${APP}’s native code is what ${LOCK} and ${PINS} pin.`)
     return 0
   }
-  console.error(`The iPhone app's native code is not what this repository pins:\n${list(wrong)}\n${HELP}`)
-  if (['Podfile.lock', 'ios/Podfile.lock'].every(file => existsSync(join(app, file)))) {
+  console.error(`${APP}'s native code is not what this repository pins:\n${list(wrong)}\n${HELP}`)
+  if ([LOCK, 'ios/Podfile.lock'].every(file => existsSync(join(app, file)))) {
     console.error(`If every line above is a change you meant, this is the change to the pins:\n${patch(app)}`)
   }
   return 1
 }
 
+/// Whether glog's tag is the pinned commit, asked of its server before its `configure` can run.
+function sameGlog() {
+  const { status, stdout } = spawnSync('git', ['ls-remote', GLOG.git, GLOG.tag, `${GLOG.tag}^{}`], { encoding: 'utf8' })
+  // An annotated tag has a second line, the commit it is of.
+  const found = status === 0 ? stdout.trim().split('\n').at(-1).split('\t')[0] : ''
+  if (found !== GLOG.commit) console.error(`${GLOG.git} ${GLOG.tag}: pinned ${GLOG.commit}, found ${found || 'no answer'}. Nothing was installed.`)
+  return found === GLOG.commit
+}
+
 function install(app) {
+  if (MAC && !sameGlog()) return 1
   if (locked(app)) return check(app)
   const wrong = refused(app)
   if (wrong.length) console.error(`What CocoaPods had read by then that is not pinned:\n${list(wrong)}`)
@@ -214,10 +240,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (testBuild()) throw new Error('Pin the real app: unset FC_TEST_BUILD and prebuild again.')
     rmSync(join(app, 'ios/Podfile.lock'), { force: true })
     rmSync(join(app, 'ios/Pods'), { recursive: true, force: true })
-    if (!pod(app, [])) process.exit(1)
-    writeFileSync(join(app, 'Podfile.lock'), written(app))
-    writeFileSync(join(app, 'pods.json'), pinsFile(app))
-    console.log('Wrote Podfile.lock and pods.json. Read their diff: each line is code the app will run.')
+    if ((MAC && !sameGlog()) || !pod(app, [])) process.exit(1)
+    mkdirSync(join(app, dirname(LOCK)), { recursive: true })
+    writeFileSync(join(app, LOCK), written(app))
+    writeFileSync(join(app, PINS), pinsFile(app))
+    console.log(`Wrote ${LOCK} and ${PINS}. Read their diff: each line is code the app will run.`)
   } else {
     console.error('pods.mjs install | check | pin')
     process.exitCode = 2

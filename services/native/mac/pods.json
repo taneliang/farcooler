@@ -1,0 +1,28 @@
+{
+  "archives": {
+    "ios/Pods/hermes-engine-artifacts/hermes-ios-260318099.0.5-debug.tar.gz": "c92c147a668e3349b041f27e457859e80d50512dc0aa4d9241987b4c64675625",
+    "ios/Pods/hermes-engine-artifacts/hermes-ios-260318099.0.5-release.tar.gz": "4e137490ffdf5b145bd629c5cabdfe9aee54573308d7c357bc3300ac78d64507",
+    "node_modules/expo-file-system/prebuilds/output/debug/xcframeworks/ExpoFileSystem.tar.gz": "5bce20b76794f28b88dc832b9f2b701264853759c103453bdabf68c52a4cbf57",
+    "node_modules/expo-file-system/prebuilds/output/release/xcframeworks/ExpoFileSystem.tar.gz": "90eb336d03d905161ce0591b18b3b8f057b567d31c8243ea2b53b97aac344ed2",
+    "node_modules/expo-font/prebuilds/output/debug/xcframeworks/ExpoFont.tar.gz": "fe5e11d143aa7f6892db11d195af850fc950be2825e83a743a8a2196b6f2eae4",
+    "node_modules/expo-font/prebuilds/output/release/xcframeworks/ExpoFont.tar.gz": "7e9b25969b690aa5e576a1590e9adbe656186c7c07f086e0f063b553e5815b82",
+    "node_modules/expo-modules-core/prebuilds/output/debug/xcframeworks/ExpoModulesCore.tar.gz": "6d4159eba3b66128cdaca066ee84847dd045769e6277b4cf682db73c064203b2",
+    "node_modules/expo-modules-core/prebuilds/output/debug/xcframeworks/ExpoModulesWorklets.tar.gz": "35ca0317d4c648f8f6141fd7bc921a3f74f35b5ae86804ad719e90594cedcd73",
+    "node_modules/expo-modules-core/prebuilds/output/headers/xcframeworks/ExpoModulesCoreHeaders.tar.gz": "386f642c147afbfab444341a9c5dd1bd194759cc5250c62f090e5f7322dc86ad",
+    "node_modules/expo-modules-core/prebuilds/output/headers/xcframeworks/ExpoModulesWorkletsHeaders.tar.gz": "d0654cac339a1c504c6f59d0ae043bac02f0ab0ad6fd8e34cb5f4dce0fd74379",
+    "node_modules/expo-modules-core/prebuilds/output/release/xcframeworks/ExpoModulesCore.tar.gz": "31a032719a416e4467abf3e417756cc76bbd9ec487533b74c8aa1ed0d6d1dc51",
+    "node_modules/expo-modules-core/prebuilds/output/release/xcframeworks/ExpoModulesWorklets.tar.gz": "c979509d8eb2b93a68615e3fda350f54adbccac77f9de4c9d2547764d070a1eb",
+    "node_modules/expo-modules-jsi/prebuilds/output/headers/xcframeworks/ExpoModulesJSIHeaders.tar.gz": "dc28dfb17b630848e28243aa8c01b50da12f3c0c7f6242334dbe07500005cf6d"
+  },
+  "pods": {
+    "DoubleConversion": "a677332048fccf02e4d3422204c008df59f4a4c1b5d94f29539a6adff3bfd8d3",
+    "RCT-Folly": "c6288be52f4ed8fc26b5f7b8b04616d34a3d55783ce92e6cfb29a965528ba852",
+    "ReachabilitySwift": "07241b59e2529f36e8f4be8b7a86b1604d9f072aaddc6cf3f0b5c09b0213d32a",
+    "SocketRocket": "38effbe9c8e91c276ae811d6b3f244e49a118fbf029ed1e903daf2c550e6168d",
+    "boost": "dbb8427d1851b22ebbdee6f7bdf9df412ff7756695ee1ccd672863466c016c75",
+    "fast_float": "3e45162ee8298935e05fda5926b97dc1066ace57f0a4251602b5f7b54cfae67e",
+    "fmt": "c5bb593a995fa8af6cce203287c8aba737b5d1ffbadb3f19b3e10d088924e2e4",
+    "glog": "ff7bfb119a0e30b7626bfabc00540cef3579d15b824b302eb260ef4db6fa9b80",
+    "hermes-engine": "2a719ec7554d9ae2ca5b903bb878273cdda3ba0b76a5919cdf3f38682588b2bb"
+  }
+}

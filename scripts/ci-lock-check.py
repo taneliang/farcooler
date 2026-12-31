@@ -163,6 +163,12 @@ def handoff_problems(name, jobs):
     return out
 
 
+# An app built from npm's packages can only be handed over after they have run. These
+# are the ones a job signs and never runs: (workflow, uploader, artifact, downloader).
+# mac-sign.sh checks the Mac app and gives it to Apple's tools alone (ov-2264), as
+# testflight.yml's `sign` does the iPhone's.
+SIGNED_NOT_RUN = {("mac-app.yml", "build", "mac-app-unsigned", "sign")}
+
 RUNS_CODE = re.compile(r"\bnpx\b|\bnpm\s+(test|run|exec|start)\b|\./build\.sh|\bcargo\b|\bmake\b|\byarn\b|\bpnpm\b")
 
 
@@ -181,6 +187,8 @@ def upload_order_problems(name, src, job, art, downloader):
     """The artifact a secret-holding job downloads must be uploaded before any
     step of the uploader that runs scripts or project code, or that code can
     rewrite what is handed over."""
+    if (name, src, art, downloader) in SIGNED_NOT_RUN:
+        return []
     for st in job.get("steps") or []:
         if str(st.get("uses", "")).startswith("actions/upload-artifact@") and str((st.get("with") or {}).get("name", "")) == art:
             return []
@@ -304,6 +312,11 @@ jobs:
 def self_test():
     late = check_doc("late", yaml.safe_load(LATE_BAD))
     assert len(late) == 1 and "after a step" in late[0], late
+    # The exception is of one artifact between two jobs, and nothing wider.
+    app = LATE_BAD.replace("name: h", "name: mac-app-unsigned").replace("  up:", "  build:").replace("needs: up", "needs: build").replace("  dep:", "  sign:")
+    assert check_doc("mac-app.yml", yaml.safe_load(app)) == [], app
+    for file, text in (("other.yml", app), ("mac-app.yml", app.replace("  sign:", "  dep:")), ("mac-app.yml", app.replace("mac-app-unsigned", "h"))):
+        assert len(check_doc(file, yaml.safe_load(text))) == 1, text
     early = LATE_BAD.replace("      - run: npm ci\n", "").replace("with: {name: h}\n  dep", "with: {name: h}\n      - run: npm ci\n  dep", 1)
     assert check_doc("early", yaml.safe_load(early)) == [], check_doc("early", yaml.safe_load(early))
     hb = check_doc("hb", yaml.safe_load(HANDOFF_BAD))

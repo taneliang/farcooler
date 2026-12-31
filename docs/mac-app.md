@@ -200,7 +200,7 @@ In this order. The native build is Mac Catalyst: the iPad's code built for the M
 react-native-macos was five versions behind the app's React Native [on December 17](../reports/ov-1945/README.md#macos).
 
 1. **Does Catalyst build?** On GitHub's Mac, by hand, with pictures of each screen, before more is spent.
-2. **The Catalyst app in TestFlight,** from its own queue. It replaces the iPad build on your Mac, keeping your sign-in or saying that it can't.
+2. **The Catalyst app, signed,** from its own queue: as a download first ([ov-2264](../reports/ov-2264/README.md)), or in TestFlight. It replaces the iPad build on your Mac, keeping your sign-in or saying that it can't.
 3. **The Mac's look:** toolbar, sidebar, hover, and a Mac's sizes (58).
 4. **The chat beside** (5).
 5. **Right-click menus and trackpad swipes,** from the list of commands, and the same menus by long press.

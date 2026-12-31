@@ -16,7 +16,7 @@ const ADDED = `  // The app's key commands (keys-plugin.js).
     return super.canPerformAction(action, withSender: sender)
   }
 
-  @objc func fcKeyCommand(_ sender: UIKeyCommand) { FcKeys.shared.perform(sender) }
+  @objc func fcKeyCommand(_ sender: UICommand) { FcKeys.shared.perform(sender) }
 
 `
 

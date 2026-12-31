@@ -86,6 +86,9 @@ public class FcDeviceModule: Module {
       #if os(iOS)
       FcKeys.shared.heard = { [weak self] id in self?.sendEvent("onKey", ["id": id]) }
       #endif
+      #if targetEnvironment(macCatalyst)
+      DispatchQueue.main.async { MacUpdates.start() }
+      #endif
       Crashes.shared.start { [weak self] in self?.sendEvent("onCrash", [:]) }
       self.network.start { [weak self] in self?.sendEvent("onNetwork", [:]) }
     }

@@ -95,8 +95,9 @@ test('the build command leaves the app where it says, and fails one with no Java
   mkdirSync(join(dir, 'scripts'), { recursive: true })
   mkdirSync(bin)
   copyFileSync(join(app, 'scripts/mac.sh'), join(dir, 'scripts/mac.sh'))
+  // The real one installs the pinned pods (pins.test.mjs).
+  writeFileSync(join(dir, 'scripts/pods.mjs'), "if (process.env.FC_MAC !== '1' || process.argv[2] !== 'install') process.exit(9)\n")
   program(join(bin, 'npx'), '#!/bin/sh\n[ "$FC_MAC" = 1 ] || exit 9\nmkdir -p ios/App.xcworkspace\n')
-  program(join(bin, 'pod'), '#!/bin/sh\n[ "$(basename "$PWD")" = ios ]\n')
   program(join(bin, 'xcodebuild'), `#!/bin/bash
 echo "$@" > "$SAID"
 while [ "$1" != -derivedDataPath ]; do shift; done

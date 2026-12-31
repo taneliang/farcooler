@@ -1,0 +1,232 @@
+# The Mac app the owner installs (ov-2264): signed with Developer ID, notarised by Apple, as a download. The owner
+# starts it by hand, from main; reports/ov-2264/README.md has the steps from a phone.
+#
+#   check    (the default) says whether the app can be signed, and changes nothing
+#   build    the same check, then builds, signs, notarises and opens the app, and leaves it as a download
+#
+# It is testflight.yml's shape, for the same reasons: only the owner's run on main does anything, the app is built by a
+# job with no secret and signed by one that runs none of its code, and no job uses a cache. A last job, with no secret,
+# opens what was signed: only an app that opened is left as the download.
+#
+# It holds up no one. No landing check needs it, and its Mac jobs run one at a time in a queue nothing else uses. The
+# account has five Macs and everything else can fill them, so `check` stops while an iPhone upload is running
+# (scripts/ci-macos-capacity.py).
+name: Mac app
+
+run-name: Mac app ${{ inputs.action }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: check changes nothing. build makes the signed app, in about an hour and a half.
+        type: choice
+        options: [check, build]
+        default: check
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Can it be signed?
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: No iPhone upload is running
+        if: ${{ inputs.action == 'build' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow testflight.yml --limit 20 --json status,displayTitle \
+            --jq '[.[] | select(.status != "completed" and .displayTitle == "TestFlight upload")] | length')
+          [ "$running" = 0 ] || { echo "::error::An iPhone upload is running, and the two would use a Mac a landing may need. Start this again when it is done"; exit 1; }
+      - name: Check
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_KEY_P8: ${{ secrets.APP_STORE_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: node services/native/scripts/mac-app.mjs check
+
+  # fc-web's wasm, as native.yml builds it.
+  core:
+    name: The core's wasm
+    needs: check
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'build' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FARCOOLER_CHANNEL: canary
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat rust-toolchain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: crates/web/test-module.sh "$RUNNER_TEMP/fcweb"
+      - run: node services/native/scripts/core-module.mjs --from "$RUNNER_TEMP/fcweb"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-app-core
+          path: services/native/.fc-web
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  build:
+    name: Build the app
+    needs: core
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'build' }}
+    runs-on: xcode-27
+    # React Native is compiled here, as in native.yml's `mac`.
+    timeout-minutes: 100
+    # In no queue but its own: never behind a landing, the background Mac or the iPhone's upload, nor ahead of one.
+    concurrency:
+      group: mac-app-macos
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      build: ${{ steps.number.outputs.build }}
+    defaults:
+      run:
+        working-directory: services/native
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          # The build number counts commits.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: The SDK is 27.1 or later
+        run: scripts/ios-sdk.sh
+      # As testflight.yml's: <commits on main>.<this workflow's run>.<attempt>.
+      - name: Number the build
+        id: number
+        run: |
+          echo "build=$(../../scripts/version.sh build).$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "version=$(../../scripts/version.sh)" >> "$GITHUB_OUTPUT"
+      - name: Install packages
+        run: ../../scripts/npm-retry.sh npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac-app-core
+          path: services/native/.fc-web
+      - name: Build, unsigned
+        env:
+          FC_MAC_BUILD: ${{ steps.number.outputs.build }}
+          FC_MAC_VERSION: ${{ steps.number.outputs.version }}
+        run: |
+          test -z "${FC_TEST_BUILD:-}"
+          scripts/mac.sh build "$RUNNER_TEMP/mac"
+          # A tar: an artifact keeps neither links nor modes.
+          tar -cf "$RUNNER_TEMP/app.tar" -C "$RUNNER_TEMP/mac" FarCooler.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-app-unsigned
+          path: ${{ runner.temp }}/app.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign and notarise
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'build' }}
+    # Signing needs no iOS 27.1 SDK, so it needn't wait for the scarce image (ov-2163).
+    runs-on: macos-latest
+    timeout-minutes: 60
+    environment: release
+    concurrency:
+      group: mac-app-macos
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac-app-unsigned
+          path: ${{ runner.temp }}/unsigned
+      - name: Sign and notarise
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_KEY_P8: ${{ secrets.APP_STORE_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          BUILD: ${{ needs.build.outputs.build }}
+        run: services/native/scripts/mac-sign.sh "$RUNNER_TEMP/unsigned/app.tar" "$BUILD" "$RUNNER_TEMP/signed"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac-app-not-opened-yet
+          path: ${{ runner.temp }}/signed/FarCooler-mac.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  open:
+    name: Open the signed app
+    needs: [build, sign]
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'build' }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    concurrency:
+      group: mac-app-macos
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac-app-not-opened-yet
+          path: ${{ runner.temp }}/signed
+      - name: Open it
+        run: services/native/scripts/mac-open.sh "$RUNNER_TEMP/signed/FarCooler-mac.zip" "$RUNNER_TEMP/opened"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: picture-of-the-app-open
+          path: ${{ runner.temp }}/opened
+          if-no-files-found: ignore
+          retention-days: 7
+      # The download. Its name says the build.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Far Cooler for Mac ${{ needs.build.outputs.build }}
+          path: ${{ runner.temp }}/signed/FarCooler-mac.zip
+          if-no-files-found: error
+          retention-days: 30
+      - name: Say where it is
+        run: echo "Download it from **Artifacts** on this page, unzip it, and move Far Cooler to Applications." >> "$GITHUB_STEP_SUMMARY"

@@ -39,6 +39,12 @@ public final class FcKeys: NSObject {
     builder.remove(menu: .format)
     builder.remove(menu: .preferences)
     if #available(iOS 16.0, *) { builder.remove(menu: .find) }
+    #if targetEnvironment(macCatalyst)
+    if MainActor.assumeIsolated({ MacUpdates.on }) {
+      let check = UICommand(title: "Check for Updates…", action: FcKeys.action, propertyList: MacUpdates.command)
+      builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [check]), afterMenu: .about)
+    }
+    #endif
     var after = UIMenu.Identifier.view
     for (name, title) in [("go", "Go"), ("workspace", "Workspace"), ("message", "Message")] {
       let children = commands(in: name)
@@ -80,6 +86,9 @@ public final class FcKeys: NSObject {
   /// Whether the command acts, asked as its key is pressed and as its menu is drawn. False leaves the key to whatever
   /// has the keys.
   public func can(_ sender: Any?) -> Bool {
+    #if targetEnvironment(macCatalyst)
+    if (sender as? UICommand)?.propertyList as? String == MacUpdates.command { return true }
+    #endif
     guard let id = (sender as? UICommand)?.propertyList as? String, let key = keys.first(where: { $0.id == id }) else { return false }
     if !key.enabled { return false }
     if key.mods.contains("cmd") { return true }
@@ -103,8 +112,12 @@ public final class FcKeys: NSObject {
     return false
   }
 
-  public func perform(_ sender: UIKeyCommand) {
-    if let id = sender.propertyList as? String { heard?(id) }
+  public func perform(_ sender: UICommand) {
+    guard let id = sender.propertyList as? String else { return }
+    #if targetEnvironment(macCatalyst)
+    if id == MacUpdates.command { return MainActor.assumeIsolated { MacUpdates.check() } }
+    #endif
+    heard?(id)
   }
 }
 

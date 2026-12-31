@@ -85,6 +85,14 @@ PROOF_QUEUE = "group: test-proof-queue\ncancel-in-progress: false\nqueue: max"
 # hand, and beyond 20 a job waits minutes for a runner, not hours for a queue.
 TESTFLIGHT = "testflight.yml"
 TESTFLIGHT_GROUP = "group: testflight-macos\ncancel-in-progress: false\nqueue: max"
+# The owner's signed Mac app (ov-2264): the same shape, in a queue of its own. It
+# takes TestFlight's Mac rather than a sixth: its first job stops while an upload
+# is running. An upload started after it can still make six for a while, and then
+# GitHub decides which job waits. Both are the owner's, by hand.
+MACAPP = "mac-app.yml"
+MACAPP_GROUP = "group: mac-app-macos\ncancel-in-progress: false\nqueue: max"
+MACAPP_YIELD = 'select(.status != "completed" and .displayTitle == "TestFlight upload")'
+BY_HAND = {TESTFLIGHT: TESTFLIGHT_GROUP, MACAPP: MACAPP_GROUP}
 SOAK_GROUP = "group: macos-rust-soak\ncancel-in-progress: false\nqueue: max"
 
 
@@ -270,13 +278,13 @@ def check(texts):
             elif name in LINUX:
                 if "group: background-macos" in top.get("concurrency", "").splitlines() + child_groups:
                     problems.append(f"{name}/{job} must remain outside the background-macos queue")
-            elif name == TESTFLIGHT:
+            elif name in BY_HAND:
                 # One Mac at a time, in no queue but its own.
                 own = keys.get("concurrency", "").strip()
                 if workflow_lock or "group: background-macos" in child_groups:
                     problems.append(f"{name}/{job} must not wait behind the background Mac's queue")
-                if "uses" in keys or own != (TESTFLIGHT_GROUP if mac[job] else ""):
-                    problems.append(f"{name}/{job}: its Mac jobs, and only those, queue in testflight-macos")
+                if "uses" in keys or own != (BY_HAND[name] if mac[job] else ""):
+                    problems.append(f"{name}/{job}: its Mac jobs, and only those, queue in {BY_HAND[name].split()[1]}")
                 if total[job] != 1 or counts[name] != (1, 1):
                     problems.append(f"{name} must run one job at a time")
             elif not workflow_lock:
@@ -307,7 +315,11 @@ def check(texts):
     # A main push runs both at once.
     landing = tuple(map(sum, zip(*(counts.get(name, (0, 0)) for name in LANDING))))
     problems += canary_turn_problems(texts)
-    testflight_mac = counts.get(TESTFLIGHT, (0, 0))[1]
+    # Not both: the Mac app stops while an upload runs.
+    by_hand_mac = max(counts.get(name, (0, 0))[1] for name in BY_HAND)
+    first = proto.workflow_jobs(texts.get(MACAPP, "")).get("check", {})
+    if MACAPP_YIELD not in first.get("steps", "") or proto.needs_of(first.get("needs")):
+        problems.append(f"{MACAPP} must stop, before it takes a Mac, while TestFlight uploads")
     canary_linux = 0
     canary_mac = 0
     if CANARY in counts:
@@ -357,8 +369,8 @@ def check(texts):
     retry = max(counts.get(name, (0, 0))[0] for name in RETRY_CONTROLLERS)
     # One Nightly yield gate can be waiting beside the background entry.
     total = landing[0] + background + recorder + retry + counts.get(SOAK, (0, 0))[0] + 1 + canary_mac
-    if landing[1] + background_mac + canary_mac + testflight_mac > 5:
-        problems.append("landing plus shared background plus Canary's publish-mac plus TestFlight exceeds five Macs")
+    if landing[1] + background_mac + canary_mac + by_hand_mac > 5:
+        problems.append("landing plus shared background plus Canary's publish-mac plus TestFlight or the Mac app exceeds five Macs")
     if total > 20:
         problems.append("landing + background + independent Linux jobs + Nightly yield exceeds 20 total jobs")
     counts["canary-unlocked-mac"] = (0, canary_mac)
@@ -415,6 +427,10 @@ def main():
             ("Canary's Mac jobs waiting for their caller's lock", CANARY_MAC, "\njobs:\n",
              "\nconcurrency:\n  group: background-macos\n  cancel-in-progress: false\n  queue: max\n\njobs:\n"),
             ("TestFlight's jobs side by side", TESTFLIGHT, "    needs: core\n", ""),
+            ("the Mac app waiting behind the background queue", MACAPP, "group: mac-app-macos", "group: background-macos"),
+            ("the Mac app in the iPhone's queue", MACAPP, "group: mac-app-macos", "group: testflight-macos"),
+            ("the Mac app beside an upload", MACAPP, "TestFlight upload", "TestFlight check"),
+            ("the Mac app's jobs side by side", MACAPP, "    needs: core\n", ""),
             ("a proof in the background queue", PROOF, "group: test-proof-queue", "group: background-macos"),
         ]
         for label, name, old, new in cases:
@@ -487,7 +503,7 @@ def main():
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    print(f"Mac capacity: landing {sum(counts[name][1] for name in LANDING)} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} + TestFlight {counts[TESTFLIGHT][1]} (limit 5); "
+    print(f"Mac capacity: landing {sum(counts[name][1] for name in LANDING)} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} + TestFlight or the Mac app {counts[TESTFLIGHT][1]} (limit 5); "
           f"total-job upper bound {total}/20 (including the Nightly yield gate and soak controller)")
     print(f"Outside the budget: {sum(counts[n][0] for n in LINUX)} short Ubuntu jobs (ov-1644)")
     print(f"Test proof: {PROOF_SLOTS} runs at once, {counts[PROOF][0]} Ubuntu jobs wide each, and 1 queued; "

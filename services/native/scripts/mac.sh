@@ -5,6 +5,8 @@
 #       Leaves the app in the folder and prints its path. FC_TEST_BUILD=1 makes the test build, as for the iPhone.
 #       Xcode goes on past an error, so a failed build names every file it reached that fails (ov-2278). What
 #       depends on a failed target is not reached.
+#       FC_MAC_BUILD and FC_MAC_VERSION number it, for the app the owner installs (mac-app.yml, ov-2264). That one gets
+#       the updater too, once there is a key for it (mac/updates.json).
 #   scripts/mac.sh open <test build's .app> <output folder>
 #       Opens it on the chat and the four lists and takes each at three widths, then asks each native part whether it
 #       works here (scripts/mac-shoot.mjs).
@@ -16,8 +18,7 @@
 # Recording in System Settings. native.yml does both when asked to (`mac`).
 #
 # It writes ios/ again, as the Mac's. For an iPhone build after it, run `expo prebuild --clean` without FC_MAC.
-# Nothing here signs, and the pods aren't pinned as the iPhone's are (ov-2146): the Mac's are other pods, built from
-# source. Give them pins of their own before the owner signs one.
+# Nothing here signs: scripts/mac-sign.sh does. The pods are the ones mac/Podfile.lock and mac/pods.json name (pods.mjs).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 usage() { sed -n '/^#   scripts/p' "$0" >&2; exit 64; }
@@ -37,7 +38,13 @@ cd "$here/.."
 export FC_MAC=1
 
 npx expo prebuild --platform ios --clean --no-install
-(cd ios && pod install)
+node scripts/pods.mjs install
+if [ -n "${FC_MAC_BUILD:-}" ]; then
+  # In ios/, as testflight.yml does: an extension with another number than its app's is refused.
+  for plist in ios/FarCooler/Info.plist ios/FarCoolerNotify/FarCoolerNotify-Info.plist; do
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $FC_MAC_BUILD" -c "Set :CFBundleShortVersionString ${FC_MAC_VERSION:?}" "$plist"
+  done
+fi
 
 workspace=$(ls -d ios/*.xcworkspace | head -1)
 scheme=$(basename "$workspace" .xcworkspace)
@@ -62,4 +69,5 @@ cp -R "$out/dd/Build/Products/Release-maccatalyst/$scheme.app" "$app"
 for part in Contents/Resources/main.jsbundle Contents/Resources/www.bundle Contents/PlugIns/FarCoolerNotify.appex; do
   [ -e "$app/$part" ] || { echo "$app has no $part" >&2; exit 1; }
 done
+if [ -n "${FC_MAC_BUILD:-}" ] && [ "$(node scripts/mac-app.mjs updates)" = on ]; then scripts/mac-updater.sh "$app"; fi
 echo "$app"
