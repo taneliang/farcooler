@@ -37,6 +37,7 @@ use test_waits::wait_until;
 
 #[cfg(test)]
 pub(crate) use builder_resources::tests::disk_held_build;
+pub use builder_resources::room_for_builds_in_this_process;
 pub use places::{DEFAULT_EFFECT_CAP, DEFAULT_LANDING_PLACES, DEFAULT_WORK_PLACES};
 use places::{Placed, Places, Pool, WAITS_TO_MOVE};
 pub(crate) use places::{project_move_wait, project_slot_places};

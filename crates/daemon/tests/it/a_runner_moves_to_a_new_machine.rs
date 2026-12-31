@@ -232,6 +232,8 @@ fn prefixes(old: &Path, new: &Path) -> Prefixes {
 #[tokio::test]
 async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     farcooler_daemon::service::stub_agents_in_this_process();
+    // Its builds are tiny too: the disk a build may grow to and this machine's processes must not hold them (ov-2275).
+    farcooler_daemon::workflow_runtime::room_for_builds_in_this_process();
     // Short: the engine binds sockets under the runtime root.
     let base = farcooler_core::scratch::short("ov1679");
     let top = base.path().canonicalize().unwrap();

@@ -28,6 +28,16 @@ pub(in crate::workflow_runtime) const PROCESS_MARGIN: usize = 1000;
 #[cfg(debug_assertions)]
 pub(in crate::workflow_runtime) const TEST_PROCESS_COUNT: &str = "FARCOOLER_TEST_PROCESS_COUNT";
 
+/// Set by `room_for_builds_in_this_process`.
+static ROOM_IN_THIS_PROCESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Both variables above, for a test that runs this library in its own process rather than in a child it gives an
+/// environment: no step waits for this machine's disk or processes. Those waits are looked at again only once a minute,
+/// so on a hosted Mac short of either, a test that waited a minute for a build gave up as it was let start (ov-2275).
+/// Process-wide, and it can't be turned off again. A release build never reads it.
+pub fn room_for_builds_in_this_process() { ROOM_IN_THIS_PROCESS.store(true, std::sync::atomic::Ordering::SeqCst); }
+fn room_was_said() -> bool { cfg!(debug_assertions) && ROOM_IN_THIS_PROCESS.load(std::sync::atomic::Ordering::SeqCst) }
+
 /// What the ticket says while its step waits for processes to end. The runner checks again about once a minute.
 pub(in crate::workflow_runtime) fn few_processes(headroom: Headroom) -> String {
     format!("{RESOURCE_HOLD_PREFIX}{PROCESS_LIMIT_WAIT} This user runs {} of the {} processes macOS allows it, and steps \
@@ -70,6 +80,7 @@ impl Exec {
     pub(in crate::workflow_runtime) fn available_bytes(&self, tree: &Path) -> std::io::Result<u64> {
         #[cfg(test)]
         if let Some(bytes) = self.seams.build_free_bytes { return Ok(bytes); }
+        if room_was_said() { return Ok(u64::MAX); }
         #[cfg(debug_assertions)]
         if let Some(free) = std::env::var(TEST_FREE_BYTES).ok().and_then(|v| v.parse::<u64>().ok()) {
             return Ok(free);
@@ -91,6 +102,7 @@ impl Exec {
     fn process_headroom(&self) -> Option<Headroom> {
         #[cfg(test)]
         if let Some(headroom) = self.seams.process_headroom { return Some(headroom); }
+        if room_was_said() { return None; }
         #[cfg(debug_assertions)]
         if let Some(used) = std::env::var(TEST_PROCESS_COUNT).ok().and_then(|v| v.parse::<usize>().ok()) {
             return Some(Headroom { used, limit: farcooler_core::process_limit::user_limit().unwrap_or(usize::MAX) });

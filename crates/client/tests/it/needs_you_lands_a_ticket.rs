@@ -51,13 +51,15 @@ fn configured(dir: &Path) -> (PathBuf, CodingConfig) {
     (bare, config)
 }
 
-/// `read` until it answers, for a minute.
+/// `read` until it answers, or until what it says of its wait has stayed the same for a minute: a slow machine that still
+/// moves is waited for.
 async fn until<T>(what: &str, mut read: impl AsyncFnMut() -> Result<T, String>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let (mut said, mut since) = (String::new(), Instant::now());
     loop {
         match read().await {
             Ok(found) => return found,
-            Err(last) => assert!(Instant::now() < deadline, "never saw {what}; last: {last}"),
+            Err(now) if now != said => (said, since) = (now, Instant::now()),
+            Err(last) => assert!(since.elapsed() < Duration::from_secs(60), "never saw {what}; for a minute: {last}"),
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -68,6 +70,8 @@ struct Runner { service: Arc<Service>, socket: PathBuf, server: tokio::task::Joi
 /// The runner's own service and engine, served to `device`, the owner's, at Control as an enrolled app or browser is.
 async fn serve(dir: &Path, device: &'static str) -> (Runner, Uuid) {
     farcooler_daemon::service::stub_agents_in_this_process();
+    // These builds are one tiny commit: how full or busy this machine is must not hold them (ov-1693, ov-2275).
+    farcooler_daemon::workflow_runtime::room_for_builds_in_this_process();
     let service = Arc::new(Service::open_in(dir.join("state")).await.unwrap());
     service.add_root(dir).await.unwrap();
     let repo = service.register_repository(&dir.join("selected")).await.unwrap();
@@ -132,9 +136,7 @@ async fn lands_from_needs_you(device: &'static str) {
     let ticket = store.create_task(workspace, "Add a result file", Actor::User).unwrap();
 
     // A workflow whose last step before landing is the owner's own word, published as the runner publishes one.
-    let mut bundle = lt::template("ticket-push", &config, &["true".to_string()], &[lt::Extra::Person("owner".into())], &Options::default()).unwrap();
-    // No disk floor: these builds are one tiny commit, and the host's free space must not hold them (ov-1693).
-    bundle.definition.machine = Some(farcooler_workflow::machine::Machine { disk_floor_gib: Some(0), disk_margin_gib: Some(0), ..Default::default() });
+    let bundle = lt::template("ticket-push", &config, &["true".to_string()], &[lt::Extra::Person("owner".into())], &Options::default()).unwrap();
     let receipt = store.workflow_wire_write(&workspace.to_string(), "publish", "publish", farcooler_store::workflow_publication::Write::Publish {
         expected_pin: None, definition: &bundle.definition, adapter: Some(&bundle.adapter), notifications: None,
         revision: store.workflow_state(&workspace.to_string()).unwrap().map_or(0, |s| s.revision) }).unwrap();
@@ -155,7 +157,7 @@ async fn lands_from_needs_you(device: &'static str) {
             Some(item) if candidate() != beyond => Ok(item),
             other => {
                 let run = &state.items[&key];
-                Err(format!("{other:?}, {:?} {:?}, step {} waiting for {:?} after {:?}", run.phase, run.failed_reason(), run.stage, run.pending, run.last_evidence))
+                Err(format!("{other:?}, {:?} {:?}, step {} ({:?}) waiting for {:?} after {:?}", run.phase, run.failed_reason(), run.stage, run.start_wait(), run.pending, run.last_evidence))
             }
         }
     }).await;
