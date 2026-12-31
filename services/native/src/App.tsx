@@ -87,6 +87,8 @@ const OFFERS = new Set<string>(['Home', 'Needs', 'Runner', 'Account'] satisfies 
 const TabsCheck = testSetup?.TabsCheck
 /// And of how the chat moves (ov-2271).
 const SlideCheck = testSetup?.SlideCheck
+/// The window, or in a test build that asks for it the trial of the system's split view (ov-2274).
+const Window = testSetup?.Window ?? Shell
 
 export default function App(): ReactNode {
   return <Held screen="App"><SafeAreaProvider><Folds><UpdateWatch /><CoreProvider><Starting /></CoreProvider></Folds></SafeAreaProvider></Held>
@@ -163,10 +165,10 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
     <GlacierContext.Provider value={glacier}>
       {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={place.chat} />}
       <Connection source={source}>
-        <Shell app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat', space['3'])}
+        <Window app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat', space['3'])}
           after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}</>}>
           {conversationOf(app)}
-        </Shell>
+        </Window>
         <Keys app={app} />
       </Connection>
       <StatusBar style="auto" />

@@ -10,6 +10,9 @@
 #   scripts/ios-shell-shots.sh pack <test build's .app> <tests folder> <file .tar.gz>
 #   scripts/ios-shell-shots.sh shoot <test build's .app> <tests folder> <output folder> [duo|phone|ipad-mini|ipad-13 ...]
 #   scripts/ios-shell-shots.sh turn <test build's .app> <tests folder> <output folder> [duo|phone|ipad-mini|ipad-13 ...]
+#   scripts/ios-shell-shots.sh split <the trial's .app> <tests folder> <output folder> [duo|ipad-13|phone ...]
+#
+# `split` walks the trial of the system's split view (ov-2274), in an app that scripts/split.sh built.
 #
 # Needs a Mac with Xcode, and no one at it: the UI test in scripts/ios-frame
 # opens the screens, and ios-frame/duo-pose.c folds and turns iPhone Duo. native.yml
@@ -46,7 +49,7 @@ if [ "${1-}" = pack ] && [ $# = 4 ]; then
   tar -czf "$4" -C "$pack" .
   exit
 fi
-case ${1-} in shoot | turn) [ $# -lt 4 ] || exec node "$here/ios-shoot.mjs" "$@" ;; esac
+case ${1-} in shoot | turn | split) [ $# -lt 4 ] || exec node "$here/ios-shoot.mjs" "$@" ;; esac
 [ "${1-}" = parts ] && [ $# = 4 ] || { sed -n '/^#   /p' "$0" >&2; exit 64; }
 udid=$2 out=$4
 tests=$(ls "$3"/Build/Products/*.xctestrun | head -1)

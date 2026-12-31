@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Takes the frame's pictures on iOS Simulators, and turns them (ov-2137):
-// ios-shell-shots.sh's `shoot` and `turn`, which say what is taken.
+// ios-shell-shots.sh's `shoot` and `turn`, which say what is taken. `split` is the trial of the system's split view
+// (ov-2274): its pictures, and in split.md what the columns did at each step.
 //
 // Every step has a time limit, held from here: a call that hangs in simctl, in
 // xcodebuild or in XCTest can't time itself. The UI test names each thing it is
@@ -28,6 +29,8 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { cpus, loadavg } from 'node:os'
 import { basename, join, resolve } from 'node:path'
+
+import { splitTable } from './split-mac.mjs'
 
 /// Seconds. The UI test's own are named by their first word, as FrameTests.swift's `step` has them.
 export const LIMITS = {
@@ -63,6 +66,8 @@ export const PICTURES_SECONDS = 420
 
 /// Seconds from the set's start by which each size has its pictures.
 export const DONE_BY = { duo: 1620, phone: 2100, 'ipad-mini': 2400, 'ipad-13': 2700 }
+/// The same for the split view's walk (`split`), which has no phone but one: a boot, and a walk with both bars and with one.
+export const SPLIT_BY = { duo: 1500, 'ipad-13': 2700, phone: 3600, 'ipad-mini': 4500 }
 /// The turning checks come after every size's pictures, in what is left until then.
 export const SET_SECONDS = 3000
 /// The most that one size's turning check takes of it.
@@ -376,6 +381,21 @@ class Size {
     await this.tests('turning', ['testTurningKeepsThePlace', 'testTurningKeepsWhatIsTyped'], {}, Math.min(this.end, now() + this.set.turning))
   }
 
+  /// The trial's walk, with both bars and with one. A walk that fails keeps what it had seen.
+  async split() {
+    await this.up()
+    for (const bars of ['both', 'one']) {
+      if (this.late) return this.fail(`NOT WALKED: its time was up before '${bars}'`)
+      await this.tests(`split-${bars}`, ['testSplitView'], { FC_SPLIT: bars })
+      const said = text(join(this.set.out, `${this.size}-split-${bars}.log`)).split('\n').flatMap(line => {
+        const found = /^split (.+?): (\{.*\})$/.exec(line)
+        try { return found ? [{ step: found[1], said: JSON.parse(found[2]) }] : [] } catch { return [] }
+      })
+      if (!said.length) this.fail(`split ${bars}: the columns never said anything`)
+      appendFileSync(join(this.set.out, 'split.md'), `## ${this.size}, ${bars === 'both' ? 'both bars' : 'one bar'}\n\n${splitTable(said)}\n\n`)
+    }
+  }
+
   async down() {
     if (this.udid) await this.quietly(['simctl', 'shutdown', this.udid])
   }
@@ -422,12 +442,12 @@ async function main([mode, app, tests, out, ...sizes]) {
 
   let failed = false
   for (const size of sizes) {
-    const work = new Size(size, set, started + (mode === 'shoot' ? DONE_BY[size] : SET_SECONDS))
+    const work = new Size(size, set, started + (mode === 'shoot' ? DONE_BY[size] : mode === 'split' ? SPLIT_BY[size] : SET_SECONDS))
     const left = work.end - CLOSING - now()
     if (left <= 0) work.fail(mode === 'shoot' ? 'NOT TAKEN: its time was up before it began' : 'NOT CHECKED: no time was left to turn it')
     else {
-      say(`${size}: ${mode === 'shoot' ? 'pictures' : 'turning'}, ${Math.round(left)} s left`)
-      try { await (mode === 'shoot' ? work.pictures() : work.turning()) } catch (error) { await work.caught(error) }
+      say(`${size}: ${{ shoot: 'pictures', split: 'the split view' }[mode] ?? 'turning'}, ${Math.round(left)} s left`)
+      try { await (mode === 'shoot' ? work.pictures() : mode === 'split' ? work.split() : work.turning()) } catch (error) { await work.caught(error) }
       await work.down()
       if (mode === 'shoot') await work.count()
     }

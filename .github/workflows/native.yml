@@ -15,6 +15,9 @@
 # - mac: only when asked for (mac), the Mac app (ov-2260): the same project built with Mac Catalyst, unsigned, opened on its chat
 #   and four lists at three widths, and each native part asked whether it works there. That run skips ios-simulator, so it is one Mac job still, and
 #   android, so it is over when the Mac is (ov-2278). It keeps npm's and CocoaPods' downloads, and nothing compiled.
+# - split-ios: only when asked for (split_view), the trial of the system's own split view (ov-2274): the mac job builds and walks
+#   it on the Mac instead of taking its pictures, and this one then does on iPhone Duo, a 13-inch iPad and an iPhone. It skips ios-simulator
+#   and android too.
 # - android: builds the release APK, also as a test build, on a Linux runner with
 #   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a
 #   test-only provider, a DOM page that tries to get out (ov-2046), and the
@@ -41,6 +44,10 @@ on:
         default: false
       mac:
         description: The Mac app instead of the iOS Simulator (ov-2260). Built with Mac Catalyst, unsigned, and pictures of it at 900, 1280 and 1920 points wide. Without Android's walk
+        type: boolean
+        default: false
+      split_view:
+        description: The trial of Apple's own split view instead (ov-2274), on the Mac app, then on iPhone Duo, a 13-inch iPad and an iPhone. Two Mac jobs, one after the other, of up to three hours
         type: boolean
         default: false
 
@@ -135,7 +142,7 @@ jobs:
   ios-simulator:
     name: iOS Simulator build and smoke test
     needs: core
-    if: ${{ !inputs.mac }}
+    if: ${{ !inputs.mac && !inputs.split_view }}
     runs-on: xcode-27
     # Whether the app and the UI test are there for ios-frame, whatever fails after them.
     outputs:
@@ -345,7 +352,7 @@ jobs:
   # this workflow then never has two Mac jobs at once, which scripts/ci-macos-capacity.py reads from `needs`.
   mac:
     name: Mac app build and pictures
-    if: ${{ !cancelled() && inputs.mac && needs.core.result == 'success' }}
+    if: ${{ !cancelled() && (inputs.mac || inputs.split_view) && needs.core.result == 'success' }}
     needs: [core, ios-simulator, ios-frame]
     runs-on: xcode-27
     env:
@@ -396,6 +403,12 @@ jobs:
         with:
           name: native-core
           path: services/native/.fc-web
+      # What the trial's build has and no other does (ov-2274): the library's split view, and a native view of ours.
+      - name: Put the split view's trial in the build
+        if: inputs.split_view
+        run: |
+          scripts/split.sh prepare
+          echo 'RNS_GAMMA_ENABLED=1' >> "$GITHUB_ENV"
       - name: Build the Mac app
         run: |
           # A throwaway update certificate, as ios-simulator's.
@@ -428,8 +441,10 @@ jobs:
           retention-days: 7
       - name: Open it and take its pictures
         timeout-minutes: 25
+        env:
+          WALK: ${{ inputs.split_view && 'split' || 'open' }}
         run: |
-          scripts/mac.sh open "$(ls -d "$RUNNER_TEMP"/mac/*.app | head -1)" "$RUNNER_TEMP/mac-pictures"
+          scripts/mac.sh "$WALK" "$(ls -d "$RUNNER_TEMP"/mac/*.app | head -1)" "$RUNNER_TEMP/mac-pictures"
           node scripts/lap.mjs pictures
       - name: Timing, and what a second run would take
         if: always()
@@ -455,12 +470,71 @@ jobs:
             ${{ runner.temp }}/mac-pictures
           if-no-files-found: ignore
 
+  # Only when asked for by hand (ov-2274), and after the Mac's own, red or green: never two Mac jobs at once.
+  split-ios:
+    name: The split view's trial on iOS
+    if: ${{ !cancelled() && inputs.split_view && needs.core.result == 'success' }}
+    needs: [core, ios-simulator, ios-frame, mac]
+    runs-on: xcode-27
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: services/native
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: The iOS SDK is 27.1 or later
+        run: scripts/ios-sdk.sh
+      - name: Install packages
+        run: ../../scripts/npm-retry.sh npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-core
+          path: services/native/.fc-web
+      # Before the app, so one that doesn't build fails the run in minutes.
+      - name: Build the UI test
+        run: |
+          scripts/ios-shell-shots.sh build "$RUNNER_TEMP/frame-tests" > "$RUNNER_TEMP/frame-tests.log" 2>&1 \
+            || { grep -n 'error:' "$RUNNER_TEMP/frame-tests.log" | head -40; tail -40 "$RUNNER_TEMP/frame-tests.log"; exit 1; }
+      - name: Build the app with the trial in it
+        timeout-minutes: 45
+        run: |
+          # A throwaway update certificate, as ios-simulator's.
+          rm -rf certs
+          npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
+            --certificate-output-directory certs --certificate-validity-duration-years 1 \
+            --certificate-common-name 'Far Cooler CI (throwaway)'
+          scripts/split.sh prepare
+          app=$(scripts/split.sh ios "$RUNNER_TEMP/split" | tail -1)
+          test -d "$app"
+          echo "APP=$app" >> "$GITHUB_ENV"
+      # scripts/ios-shoot.mjs holds each size to its time, an hour for the three.
+      - name: Walk it
+        timeout-minutes: 63
+        run: |
+          code=0
+          scripts/ios-shell-shots.sh split "$APP" "$RUNNER_TEMP/frame-tests" "$RUNNER_TEMP/split-pictures" duo ipad-13 phone || code=$?
+          cat "$RUNNER_TEMP/split-pictures/split.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        timeout-minutes: 5
+        with:
+          name: split-ios
+          path: |
+            ${{ runner.temp }}/frame-tests.log
+            ${{ runner.temp }}/split/xcodebuild.log
+            ${{ runner.temp }}/split-pictures
+          if-no-files-found: ignore
+
   android:
     name: Android emulator walk
     needs: [fingerprint, core]
     # Also after a red npm test: fingerprint is waited for only to keep to two jobs, and the run stays red (ov-2177).
-    # Nor in a run asked for the Mac app (ov-2278).
-    if: ${{ !cancelled() && !inputs.mac && needs.core.result == 'success' }}
+    # Nor in a run asked for the Mac app (ov-2278), or for the split view.
+    if: ${{ !cancelled() && !inputs.mac && !inputs.split_view && needs.core.result == 'success' }}
     # By version: its Android SDK, JDK 21 and tmux are the image's.
     runs-on: ubuntu-24.04
     timeout-minutes: 100

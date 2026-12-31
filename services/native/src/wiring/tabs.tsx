@@ -46,7 +46,7 @@ const IOS = Platform.OS === 'ios'
 // A Mac in its own idiom is no iPad to `isPad` (ov-2280).
 const MODE = IOS && ((Platform as { isPad?: boolean }).isPad || (Platform as { isMacCatalyst?: boolean }).isMacCatalyst) ? 'tabSidebar' : 'tabBar'
 
-export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree }: {
+export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree, kind: Bar = Tab }: {
   app: Wired
   /// The navigation is ours (nav.tsx): Android's bar is hidden.
   ours: boolean
@@ -58,6 +58,8 @@ export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree }:
   onFree(room: LayoutRectangle): void
   /// The window's: what the bars leave is measured anew for each. One that changes and changes back before a layout says nothing.
   size: string
+  /// The navigator, where it isn't the system's bar: the trial's alone (ov-2274).
+  kind?: typeof Tab
 }): ReactNode {
   const { loaded: { words }, workspace, frame: { insets }, place } = app
   const t = useTheme()
@@ -68,7 +70,7 @@ export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree }:
   const small = columns || sideColumn(insets)
   return (
     // Which one shows, and where Back goes, are the model's to say (place.ts).
-    <Tab.Navigator initialRouteName={TAB_IDS[0]} backBehavior="none" screenListeners={({ route }: { route: { name: string } }) => ({ tabPress: () => place.pressed(route.name) })} screenOptions={{
+    <Bar.Navigator initialRouteName={TAB_IDS[0]} backBehavior="none" screenListeners={({ route }: { route: { name: string } }) => ({ tabPress: () => place.pressed(route.name) })} screenOptions={{
       headerShown: false, lazy: true, ...tabMotion(still),
       tabBarActiveTintColor: t.accentText, tabBarControllerMode: MODE, tabBarBlurEffect: 'systemDefault',
       // Material's own roles, which its bar here doesn't take by itself. On iOS a color would turn the system's material off.
@@ -77,15 +79,15 @@ export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree }:
       ...(ACCESSORY && { bottomAccessory: ({ placement }: { placement: 'regular' | 'inline' }) => <Strip {...app} small={placement === 'inline'} /> }),
     }}>
       {TAB_IDS.map(tab => (
-        <Tab.Screen key={tab} name={tab} options={{ title: tabTitle(words, tab), tabBarIcon: tabBarIcon(PLACE_OF[tab]), tabBarBadge: (tab === 'NeedsTab' && count) || undefined }}>
+        <Bar.Screen key={tab} name={tab} options={{ title: tabTitle(words, tab), tabBarIcon: tabBarIcon(PLACE_OF[tab]), tabBarBadge: (tab === 'NeedsTab' && count) || undefined }}>
           {() => <ListTop.Provider value={place.tops[PLACE_OF[tab]] ?? 0}>
             <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name, small, columns), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
             {/* Last, so that iOS still finds the page's own list first, for the title and the bar that shrink over it. */}
             {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><InFront><Free key={pass} onFree={onFree} /></InFront></View>}
           </ListTop.Provider>}
-        </Tab.Screen>
+        </Bar.Screen>
       ))}
-    </Tab.Navigator>
+    </Bar.Navigator>
   )
 }
 

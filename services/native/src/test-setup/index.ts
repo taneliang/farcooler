@@ -9,6 +9,7 @@ import type { ComponentType, ReactNode } from 'react'
 
 import type { FramesCounted } from '../../modules/fc-device'
 import type { nativeGlacier } from '../glacier'
+import type { Shell } from '../wiring/shell'
 import type { TabId, tabTitle } from '../wiring/tab-names'
 
 type Glacier = ReturnType<typeof nativeGlacier>
@@ -45,6 +46,8 @@ export interface TestSetup {
   slides: { drew(): void; began(by: 'tap' | 'drag'): void; ended(up: boolean, counted: Partial<FramesCounted>): void }
   /// Says what each was like, once `<scheme>://slide` has asked.
   SlideCheck: ComponentType
+  /// The app's window on the system's own split view, where the launch asks for it (Split.tsx, ov-2274). Null where it doesn't.
+  Window: typeof Shell | null
   /// `<scheme>://<path>?run=1` runs a screen's checks as it opens.
   screens: { name: 'Device' | 'Core' | 'Lock' | 'RowsList' | 'RowsNative'; path: string; title: string; about: string; Screen: ComponentType<{ run: boolean }> }[]
 }

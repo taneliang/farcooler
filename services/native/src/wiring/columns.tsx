@@ -8,9 +8,10 @@
 /// Which page is there is the model's to say (place.ts), and nothing here changes it.
 ///
 /// The system's own split view (react-native-screens' SplitHost) isn't used: reports/ov-2216 says why.
+/// reports/ov-2274 is its trial.
 
-import { createNavigatorFactory, StackRouter, useNavigationBuilder } from '@react-navigation/native'
-import { NativeStackView, type createNativeStackNavigator, type NativeStackNavigatorProps } from '@react-navigation/native-stack'
+import { createNavigatorFactory, NavigationHelpersContext, PreventRemoveContext, StackRouter, useIsFocused, useNavigationBuilder } from '@react-navigation/native'
+import { NativeStackView, type createNativeStackNavigator, type NativeStackNavigationOptions, type NativeStackNavigatorProps } from '@react-navigation/native-stack'
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
 import { StyleSheet, View, type ViewStyle } from 'react-native'
 
@@ -24,6 +25,10 @@ import { openedAt } from './tab-names'
 export const ColumnsHere = createContext<{ readonly columns: Columns; readonly left: number } | null>(null)
 /// What is under the list, and with one column under what is open over it too: the strip, where it is ours (strip.tsx).
 export const Foot = createContext<ReactNode>(null)
+/// Set only by the trial of the system's own split view (ov-2274, test-setup/Split.tsx): what is opened is handed `to` its
+/// column there, and not drawn beside the list. `back` is the button at the start of its header, where it needs one.
+export interface Away { to(id: string, opened: { on: boolean; page: ReactNode } | null): void; readonly back: NativeStackNavigationOptions | null }
+export const OpenAway = createContext<Away | null>(null)
 
 type ViewProps = ComponentProps<typeof NativeStackView>
 type Built = ViewProps & { render(children: ReactNode): ReactNode }
@@ -36,6 +41,7 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
     id, initialRouteName, UNSTABLE_routeNamesChangeBehavior, children, layout, screenListeners, screenOptions, screenLayout, UNSTABLE_router,
   } as never) as unknown as Built
   const here = useContext(ColumnsHere)
+  const away = useContext(OpenAway)
   const t = useTheme()
   const at = here ? openedAt(state.routes) : -1
 
@@ -57,26 +63,26 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   // What is chosen takes the last one's place, and moves no page. Over it, a page comes as on a phone.
   const beside = useMemo(() => {
     const first = open?.routes[0].key
-    return first === undefined ? descriptors : { ...descriptors, [first]: { ...descriptors[first], options: { ...descriptors[first].options, animation: 'none' as const } } }
-  }, [descriptors, open])
+    return first === undefined ? descriptors : { ...descriptors, [first]: { ...descriptors[first], options: { ...descriptors[first].options, animation: 'none' as const, ...away?.back } } }
+  }, [descriptors, open, away])
   const foot = useContext(Foot)
-  const [first, second] = boxes(here)
+  const [first, second] = boxes(away ? null : here)
   // One over the other, each has both of the window's sides.
-  const [listSides, openSides] = !here ? [null, null] : here.columns.stack ? [BOTH, BOTH] : [LEFT, RIGHT]
+  const [listSides, openSides] = !here || away ? [null, null] : here.columns.stack ? [BOTH, BOTH] : [LEFT, RIGHT]
+  const opened = open ? <NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />
+    : <View testID="nothing-opened" style={styles.nothing}>
+      <Text style={[t.type.body, { color: t.textMuted }]}>Nothing opened</Text>
+      {HINTS[state.routes[0].name] && <Text style={[t.type.detail, styles.hint, { color: t.textMuted }]}>{HINTS[state.routes[0].name]}</Text>}
+    </View>
   return render(
     <View style={[styles.fill, here?.columns.stack ? styles.stacked : styles.beside]} collapsable={false}>
-      <View testID="column-list" style={[first, here && !here.columns.stack && !here.columns.gap && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }]} collapsable={false}>
+      <View testID="column-list" style={[first, here && !away && !here.columns.stack && !here.columns.gap && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }]} collapsable={false}>
         <ColumnSides.Provider value={listSides}><BesideList.Provider value={here !== null}><NativeStackView {...rest} state={list} navigation={forList} descriptors={descriptors} describe={describe} /></BesideList.Provider>{foot}</ColumnSides.Provider>
       </View>
-      {here && (
+      {away && <Handed id={state.key} to={away.to}>{opened}</Handed>}
+      {here && !away && (
         <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}>
-          <ColumnSides.Provider value={openSides}>
-            {open ? <NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />
-              : <View testID="nothing-opened" style={styles.nothing}>
-                <Text style={[t.type.body, { color: t.textMuted }]}>Nothing opened</Text>
-                {HINTS[state.routes[0].name] && <Text style={[t.type.detail, styles.hint, { color: t.textMuted }]}>{HINTS[state.routes[0].name]}</Text>}
-              </View>}
-          </ColumnSides.Provider>
+          <ColumnSides.Provider value={openSides}>{opened}</ColumnSides.Provider>
         </View>
       )}
     </View>,
@@ -86,6 +92,14 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
 /// What fills the empty side, by the list's page (ov-2280). Needs you opens its first question by itself, so with
 /// nothing open there, there is nothing to choose.
 const HINTS: Readonly<Record<string, string>> = { Board: 'Choose a ticket in the list.', Landings: 'Choose a landing in the list.', Home: 'Choose a page or an agent in the list.' }
+
+/// What is opened, given to a column that is elsewhere in the tree, with what the navigator has round its pages.
+function Handed({ id, to, children }: { id: string; to: Away['to']; children: ReactNode }): ReactNode {
+  const helpers = useContext(NavigationHelpersContext), prevent = useContext(PreventRemoveContext), on = useIsFocused()
+  useLayoutEffect(() => to(id, { on, page: <NavigationHelpersContext.Provider value={helpers}><PreventRemoveContext.Provider value={prevent}>{children}</PreventRemoveContext.Provider></NavigationHelpersContext.Provider> }), [id, to, on, helpers, prevent, children])
+  useLayoutEffect(() => () => to(id, null), [id, to])
+  return null
+}
 
 const [LEFT, RIGHT, BOTH] = [{ left: true, right: false }, { left: false, right: true }, { left: true, right: true }]
 

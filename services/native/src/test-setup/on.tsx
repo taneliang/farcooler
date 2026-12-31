@@ -11,6 +11,7 @@ import { PageLock } from './PageLock'
 import { RowsList, RowsNative } from './Rows'
 import { SlideCheck } from './SlideCheck'
 import { slides } from './slides'
+import { SplitShell } from './Split'
 import { Made, TabsCheck } from './TabsCheck'
 import { watchNeeds, watchThread } from './watch'
 
@@ -25,6 +26,9 @@ import { watchNeeds, watchThread } from './watch'
 const run: unknown = Platform.OS === 'ios' ? Settings.get('fcRun') : null
 
 const quiet: unknown = Platform.OS === 'ios' ? Settings.get('fcQuiet') : null
+/// `-fcSplit one` or `both` puts the window on the system's split view (Split.tsx). Only a build made with
+/// RNS_GAMMA_ENABLED=1 has it: any other would crash.
+const split: unknown = Platform.OS === 'ios' ? Settings.get('fcSplit') : Platform.OS === 'web' ? localStorage.getItem('fc.split') : null
 const opened = typeof run === 'string' && run ? `farcooler-spike-test://${run}?run=1` : null
 
 export const testSetup: TestSetup | null = {
@@ -37,6 +41,7 @@ export const testSetup: TestSetup | null = {
   watchNeeds,
   watchThread,
   Made,
+  Window: split === 'one' || split === 'both' ? props => <SplitShell bars={split} {...props} /> : null,
   TabsCheck: props => <TabsCheck opened={opened} {...props} />,
   slides,
   SlideCheck: () => <SlideCheck opened={opened} />,

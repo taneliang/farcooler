@@ -253,6 +253,76 @@ final class FrameTests: XCTestCase {
     XCTAssertTrue(wrong.isEmpty, "the chat draws rows as it slides: \(wrong.joined(separator: "; "))")
   }
 
+  /// The app on the system's own split view (ov-2274, src/test-setup/Split.tsx): what its columns do as the app is folded,
+  /// turned, swiped and dragged. It judges nothing but that the app is there: each step is a picture and the line that the
+  /// columns say, which scripts/ios-shoot.mjs puts in a table.
+  func testSplitView() throws {
+    let bars = try XCTUnwrap(env["FC_SPLIT"]), size = env["FC_SIZE"] ?? "size"
+    let ipad = size.hasPrefix("ipad")
+    let first = duo ? "open-side" : ipad ? "side" : "upright", second = duo ? "folded-upright" : ipad ? "upright" : "side"
+    if duo { _ = ask("fold open") } else { XCUIDevice.shared.orientation = .portrait }
+    launch("board", more: ["-fcSplit", bars])
+    var count = 0
+    func see(_ what: String) throws {
+      Thread.sleep(forTimeInterval: 2.5) // an animation, then the second at which UIKit is asked
+      step("picture \(what)")
+      count += 1
+      let line = found("split-said")
+      print("split \(what): \(line.exists ? line.label : "{}")")
+      if let out = env["FC_OUT"] {
+        let name = "split-\(size)-\(bars)-\(count)-\(what.replacingOccurrences(of: " ", with: "-")).png"
+        try picture().write(to: URL(fileURLWithPath: "\(out)/\(name)"), options: .atomic)
+      }
+      XCTAssertEqual(app.state, .runningForeground, "after '\(what)' the app is gone")
+    }
+    func pose(_ to: String, _ what: String) throws {
+      if poses(to) { try see(what) } else { print("not taken: \(what), the Simulator is not \(to)") }
+    }
+    /// Across the app's middle, by parts of its width.
+    func across(_ from: CGFloat, _ to: CGFloat, hold: TimeInterval = 0.05) {
+      step("drag")
+      app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+        .press(forDuration: hold, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)))
+    }
+    func tap(_ id: String) -> Bool {
+      step("tap \(id)")
+      let at = app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex.first { $0.isHittable }
+      at?.tap()
+      return at != nil
+    }
+
+    try see("the list")
+    try pose(first, "the list, \(first)")
+    // The first ticket under the head of the Board, by its place in the list's own column.
+    step("tap a ticket")
+    found("board-list").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+    try see("a ticket opened")
+    if !found("pane-box").isHittable { _ = tap("strip-chat") }
+    if tap("pane-box") {
+      app.typeText("half")
+      try see("the chat, typed in")
+      across(0.75, 0.75) // off the keyboard, on whatever is there
+    }
+    try pose(second, "\(second), folded or turned")
+    try pose(first, "\(first) again")
+    across(0.005, 0.6)
+    try see("a swipe from the leading edge")
+    across(0.6, 0.05)
+    try see("a swipe back")
+    // The edge after the first column on show, held first: a drag of the system's own.
+    if let said = try? JSONDecoder().decode(SplitSaid.self, from: Data(found("split-said").label.utf8)), let list = said.columns["list"], app.frame.width > 0 {
+      let edge = CGFloat(list.x + list.width) / app.frame.width
+      if edge < 0.95 {
+        across(edge, edge + 0.1, hold: 0.6)
+        try see("the list's edge dragged")
+      }
+    }
+  }
+  private struct SplitSaid: Decodable {
+    struct Column: Decodable { let x, width: Int }
+    let columns: [String: Column]
+  }
+
   // MARK: -
 
   /// What the app says of a move, of src/test-setup/slides.ts's `Slid`.
@@ -381,11 +451,11 @@ final class FrameTests: XCTestCase {
   }
 
   /// Starts the app on one screen (src/test-setup/on.tsx), and waits until it draws: the core's wasm loads first.
-  private func launch(_ screen: String, quiet: String? = nil) {
+  private func launch(_ screen: String, quiet: String? = nil, more: [String] = []) {
     continueAfterFailure = false
     // Inside the script's limit for a launch, when it holds one.
     let seconds: TimeInterval = env["FC_STEPS"] == nil ? 90 : 40
-    app.launchArguments = ["-fcRun", screen] + (quiet.map { ["-fcQuiet", $0] } ?? [])
+    app.launchArguments = ["-fcRun", screen] + (quiet.map { ["-fcQuiet", $0] } ?? []) + more
     // Launched again when nothing came, as scripts/ios-smoke.sh does.
     for _ in 1...3 {
       step("launch \(screen)")

@@ -8,6 +8,8 @@
 #   scripts/mac.sh open <test build's .app> <output folder>
 #       Opens it on the chat and the four lists and takes each at three widths, then asks each native part whether it
 #       works here (scripts/mac-shoot.mjs).
+#   scripts/mac.sh split <the trial's .app> <output folder>
+#       The trial of the system's split view instead (ov-2274, scripts/split-mac.mjs). scripts/split.sh says how it is built.
 #
 # Needs a Mac with Xcode 27.1, CocoaPods, this folder's packages (`npm ci`), and the core in .fc-web (`npm run core`, or
 # CI's artifact). `open` takes over the Mac's screen, and the terminal it runs from needs Accessibility and Screen
@@ -21,9 +23,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 usage() { sed -n '/^#   scripts/p' "$0" >&2; exit 64; }
 
 case ${1-} in
-open)
+open | split)
   [ $# = 3 ] || usage
-  exec node "$here/mac-shoot.mjs" "$2" "$3"
+  exec node "$here/mac-shoot.mjs" "$2" "$3" "$1"
   ;;
 build) [ $# = 2 ] || usage ;;
 *) usage ;;

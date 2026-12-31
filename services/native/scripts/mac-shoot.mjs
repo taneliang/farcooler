@@ -25,6 +25,8 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync
 import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
+import { splitView } from './split-mac.mjs'
+
 const here = import.meta.dirname
 const PORT = Number(process.env.FC_MAC_PORT ?? 8787) // 8787: src/test-setup/note.ts
 
@@ -76,7 +78,7 @@ const cell = text => String(text ?? '').replaceAll('|', '\\|').replaceAll(/\s+/g
 export const table = notes => ['| Native part | Answered | What it said |', '|---|---|---|',
   ...PARTS.map(name => { const n = notes.find(note => note.what === `device: ${name}`); return `| ${name} | ${n ? n.ok ? 'yes' : expected(name, n) ? 'refused, as unsigned' : 'refused' : 'never'} | ${cell(n?.text)}${n?.detail ? ` (${cell(n.detail)})` : ''} |` })].join('\n')
 
-async function main([given, folder]) {
+async function main([given, folder, mode = 'open']) {
   if (!given || !folder) { console.error('usage: scripts/mac.sh open <test build\'s .app> <output folder>'); return 64 }
   const app = resolve(given), out = resolve(folder), name = basename(app, '.app')
   const program = join(app, 'Contents/MacOS', name)
@@ -109,11 +111,11 @@ async function main([given, folder]) {
     }
   }
   /// The app on `screen`, once its core has answered. Its notes are those after `from`.
-  const launch = async screen => {
+  const launch = async (screen, ...more) => {
     await quit()
     const from = (await log()).length
     const said = join(out, `app-${screen}.log`)
-    call('open', ['-n', '-a', app, '--stdout', said, '--stderr', said, '--args', '-ApplePersistenceIgnoreState', 'YES', '-fcRun', screen], 60)
+    call('open', ['-n', '-a', app, '--stdout', said, '--stderr', said, '--args', '-ApplePersistenceIgnoreState', 'YES', '-fcRun', screen, ...more], 60)
     const notes = async () => (await log() ?? []).slice(from)
     const start = await until(SECONDS.start, async () => (await notes()).find(note => note.what === 'core: start'))
     const [pid] = pids()
@@ -128,6 +130,11 @@ async function main([given, folder]) {
     process.env.FC_MAC_PORT = port // for the test's stand-in app
     if (process.platform === 'darwin') console.log(call('sw_vers', []).trim())
     console.log('display', JSON.stringify(ask('display', WINDOWS.at(-1)[0])[0]))
+
+    if (mode === 'split') {
+      await splitView({ launch, ask, call, until, sleep, fail, out })
+      return wrong.length ? 1 : 0
+    }
 
     for (const [screen, what] of Object.entries(SCREENS)) {
       try {
