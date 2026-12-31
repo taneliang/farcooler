@@ -1,17 +1,20 @@
 # ov-2274: Apple's own split view for the columns, a trial
 
-**Not decided yet: the trial is built, and no Mac has run it.** There is no Mac here, and agents hold
+**Not decided yet: the trial is written, and no result from a Mac is in.** There is no Mac here, and agents hold
 no GitHub login. The iOS walk has been compiled and run on stand-ins for XCTest and the split view. The trial's native view
 and the Mac's window tool have only been read. So none of ov-2216's reasons is answered by what happened yet, there is no
 picture of UIKit, and the recommendation below is a lean, not a result.
 
-**The manager has to start one run.** As of Dec 30, 9:15 pm PST, this branch isn't on GitHub, so there has been none. Push it, then:
+**The run has been started, and has no result yet.** On Dec 30 at about 10:45 pm PST the manager's script pushed this branch as
+`mac-try/ov-2274`, at 3efffe907, to run `native.yml` with `split_view`. It deletes that branch when the run is over, and fetches
+the artifacts. Only this file has changed since that commit, so what it shows holds for this branch. The last review found no
+defect and asked for no code change: the run's result is all that is missing. To start it again, push the branch, then:
 
 ```
 gh workflow run native.yml --ref ov-2274-split-view-trial -f split_view=true
 ```
 
-**Push the branch as it is now, and not an earlier copy.** It is rebased onto main at 20e0c2d3b, for two faults that would have cost the run:
+**Don't run an older copy.** 3efffe907 stands on main at 95f908491, and has the fixes for two faults that would have cost the run:
 
 - The Mac app didn't compile before ov-2278, which the branch lacked: Catalyst has neither of the fold's two APIs.
 - The trial's own Back used `headerButton`, which ov-2269 took out of the app. It is now in the trial's file.
@@ -29,9 +32,9 @@ is a finding about UIKit. Anything else that UIKit did never fails it: that is t
 **Then the ticket has to come back once more**, with the run's number: the table below is filled in from its two artifacts, their
 pictures go in `shots/`, and the lean becomes one recommendation.
 
-**If it hasn't run by Jan 1, this is the result:** not shown, so not used. ov-2273 goes on with our own columns, on every
+**If there is no result by Jan 1, this is the answer:** not shown, so not used. ov-2273 goes on with our own columns, on every
 device, and nothing in it waits for this. None of ov-2216's reasons is then confirmed or refuted. I'd then leave the trial
-unlanded, on its branch, and start the run after January 6.
+unlanded, on its branch, and start it again after January 6.
 
 | Acceptance item | State |
 |---|---|
