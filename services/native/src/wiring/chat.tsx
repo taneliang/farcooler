@@ -39,12 +39,12 @@ const GROWS = 1.3
 /// tall enough for the title and, under it, a name of two lines.
 const ONE_LINE = 380
 const STACKED = 84
-/// With less than this of the window over the keyboard, the head is one row (ov-2255): the conversation needs the other.
+/// With less than this of the window over the keyboard, the head is one row, as tall as what is pressed in it (ov-2255):
+/// the conversation needs the rest.
 /// Under this width, shared out as above, a name beside the title wraps there, so the title goes and the workspace's name,
 /// which switches, stays.
 const SHORT = 600
 const BOTH = 440
-const COMPACT = 56
 
 /// The conversation, held; with the offer to renew a key about to end, as the app opens on it.
 export function conversationOf({ loaded: { words }, runner, address, connection: { at, source }, workspace, place }: Wired): ReactNode {
@@ -94,10 +94,10 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
   const room = (width - insets.left - insets.right) / Math.min(fontScale, GROWS)
   const stacked = room < ONE_LINE && !compact
   const titled = !(compact && named && room < BOTH)
-  const head = insets.top + (stacked ? Math.max(HEAD, STACKED) : compact ? Math.min(HEAD, COMPACT) : HEAD)
+  const head = insets.top + (stacked ? Math.max(HEAD, STACKED) : compact ? Math.min(HEAD, t.touch) : HEAD)
   const [thread, setThread] = useState(0)
   const shown = useCallback(() => setThread(n => n + 1), [])
-  const behind = useMemo((): Behind => ({ over: head, under: insets.bottom, status: insets.top, thread, shown }), [head, insets.top, insets.bottom, thread, shown])
+  const behind = useMemo((): Behind => ({ over: head, under: insets.bottom, status: insets.top, slim: compact, thread, shown }), [head, insets.top, insets.bottom, compact, thread, shown])
   const needing = useCount(workspace)
   return (
     <Slid slide={slide} height={height} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows} pointerEvents={shows ? 'auto' : 'none'}
@@ -114,11 +114,11 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
         <View testID="chat-title" style={[styles.titled, { maxWidth: READING - 2 * t.edge }]}>
           {/* Each on a fill of its own, as the conversation's words pass behind. */}
           <View style={styles.whom}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }, !stacked && styles.inLine]}>
-            {titled && <Text style={[t.type.bar, styles.title, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header">{title}</Text>}
+            {titled && <Text style={[t.type.bar, styles.title, !stacked && named && styles.beside, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header">{title}</Text>}
             <View style={!stacked && styles.whose}>{whose}</View>
           </Plate></View>
-          <Plate testID="chat-button" style={{ borderRadius: t.radius.control }}>
-            <KitButton id="to-work" variant="secondary" grows={GROWS} label={chatButtonWords(needing, words, place)} onPress={() => onWork(needing > 0)} />
+          <Plate testID="chat-button">
+            <KitButton id="to-work" variant="ghost" grows={GROWS} label={chatButtonWords(needing, words, place)} onPress={() => onWork(needing > 0)} />
             {/* The longest it can say, unseen and unread, holds its width: a label that changes moves nothing else. */}
             <View style={styles.sizers} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
               {chatButtonLabels(words).map(each => <Text key={each} style={[t.type.button, styles.sizer]} numberOfLines={1} maxFontSizeMultiplier={GROWS}>{each}</Text>)}
@@ -138,10 +138,11 @@ const styles = StyleSheet.create({
   bared: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   titled: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: space['3'] },
   whom: { flex: 1, minWidth: 0 },
-  // As wide as what it says. The workspace's name takes its own room out of this one's (`spaceOf`).
-  plate: { alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: space['3'], justifyContent: 'center' },
-  inLine: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', gap: space['3'] },
-  title: { flexShrink: 0, maxWidth: '100%' },
+  // As wide as what it says. The workspace's name has room of its own at each side.
+  plate: { alignSelf: 'flex-start', maxWidth: '100%', justifyContent: 'center' },
+  inLine: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center' },
+  title: { flexShrink: 0, maxWidth: '100%', paddingHorizontal: space['3'] },
+  beside: { paddingRight: 0 },
   whose: { flexShrink: 1, minWidth: 0 },
   // As wide as the button's own words and padding, and no height.
   sizers: { height: 0, overflow: 'hidden', opacity: 0, alignItems: 'center' },

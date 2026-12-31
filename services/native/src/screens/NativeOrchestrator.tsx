@@ -186,7 +186,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const [foot, setFoot] = useState(0)
   const tall = (set: (height: number) => void) => ({ nativeEvent: { layout } }: LayoutChangeEvent): void => set(layout.height)
   const above = behind.over + banners, below = behind.under + foot
-  const [top, bottom] = [above ? above + CLEAR : 0, below ? below + CLEAR : 0]
+  const [top, bottom] = [above ? above + CLEAR : 0, below]
   const listed = !says.firstRun && !(opening && !view.lines.length)
   const { shown } = behind
   useEffect(() => { if (listed) shown() }, [listed, shown])

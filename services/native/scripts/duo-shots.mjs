@@ -190,6 +190,17 @@ const centered = async (page, box, words) => {
   }, words)
   for (const each of at) assert.ok(Math.abs(each - at[0]) <= 1, `"${words}": column, words and symbol at ${at}`)
 }
+/// What the head says is read over any words behind it: each part has a fill that nothing shows through, all round its words.
+const plated = async page => {
+  for (const id of ['chat-whom', 'chat-button']) {
+    const seen = await page.getByTestId(id).filter({ visible: true }).evaluate(node => {
+      const plate = node.getBoundingClientRect(), [, , , alpha = 1] = getComputedStyle(node).backgroundColor.match(/[\d.]+/g).map(Number)
+      const words = [...(node.childElementCount ? node : node.parentElement).querySelectorAll('[dir="auto"]')].filter(n => !n.closest('[aria-hidden="true"]')).map(n => n.getBoundingClientRect())
+      return { alpha, words: words.length, inside: words.every(r => r.left >= plate.left && r.right <= plate.right + 1 && r.top >= plate.top && r.bottom <= plate.bottom + 1) }
+    })
+    assert.ok(seen.alpha === 1 && seen.words && seen.inside, `${id} has a fill of its own: ${JSON.stringify(seen)}`)
+  }
+}
 /// The conversation runs behind the chat's head and the message box, to the window's top and to under the box (ov-2255).
 /// At rest its last line ends over the box; read further up, its words pass behind it.
 const behind = async page => {
@@ -198,15 +209,7 @@ const behind = async page => {
   const rest = await at()
   assert.ok(rest.top <= 1 && rest.foot >= field.y + field.height, `the conversation runs to the window's top and under the box: ${JSON.stringify({ rest, field })}`)
   assert.ok(rest.last <= field.y, `at rest its last line is over the box: ${rest.last}, ${field.y}`)
-  // What the head says is read over any words behind it: each part has a fill that nothing shows through, all round its words.
-  for (const id of ['chat-whom', 'chat-button']) {
-    const seen = await page.getByTestId(id).filter({ visible: true }).evaluate(node => {
-      const plate = node.getBoundingClientRect(), [, , , alpha = 1] = getComputedStyle(node).backgroundColor.match(/[\d.]+/g).map(Number)
-      const words = [...node.querySelectorAll('[dir="auto"]')].filter(n => !n.closest('[aria-hidden="true"]')).map(n => n.getBoundingClientRect())
-      return { alpha, words: words.length, inside: words.every(r => r.left >= plate.left && r.right <= plate.right + 1 && r.top >= plate.top && r.bottom <= plate.bottom + 1) }
-    })
-    assert.ok(seen.alpha === 1 && seen.words && seen.inside, `${id} has a fill of its own: ${JSON.stringify(seen)}`)
-  }
+  await plated(page)
 }
 /// What of the conversation is read: between its bars in the chat, and inside its fades on a ticket.
 const readable = async (page, list, thread) => {
@@ -269,6 +272,7 @@ const typing = (name, scheme) => test(`${name}, ${scheme}: the message box over 
     const [words, field] = ['box', 'field'].map(part => page.getByTestId(`${id}-${part}`).filter({ visible: true }))
     await field.waitFor()
     await keyboard(cdp, page, name)
+    if (id === 'pane') await plated(page)
     const pads = async () => {
       await page.waitForTimeout(300)
       const [text, round] = [await words.boundingBox(), await field.boundingBox()]

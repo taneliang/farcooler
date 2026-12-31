@@ -163,7 +163,7 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
     <GlacierContext.Provider value={glacier}>
       {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={place.chat} />}
       <Connection source={source}>
-        <Shell app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat')}
+        <Shell app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat', space['3'])}
           after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}</>}>
           {conversationOf(app)}
         </Shell>

@@ -207,7 +207,7 @@ test('a menu\'s button is placed by its host, and its box is drawn inside it', (
     const [plus] = parts(AttachButton({ draftKey: 'a', words: { attach: 'Attach', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' } }, testID: 'attach' })).filter(each => each.type === Menu)
     assert.deepEqual(plus.props.entries.map(({ label, icon }) => [label, icon]), [['Photos', 'image'], ['Camera', 'camera'], ['Files', 'folder']], `${OS}: Attach`)
 
-    const { SpaceSwitch } = load('src/screens/Spaces.tsx', { ...themed, './menu': { Menu }, '../runner/link': { labelOf: ({ id }) => id }, react: { ...hooks(), useSyncExternalStore: (_, now) => now() } })
+    const { SpaceSwitch } = load('src/screens/Spaces.tsx', { ...themed, './menu': { Menu }, '../runner/link': { labelOf: ({ id }) => id }, './behind': { Behind: 'Behind' }, react: { ...hooks(), useContext: () => ({ slim: false }), useSyncExternalStore: (_, now) => now() } })
     const { spaceOf } = load('src/wiring/chat.tsx', { ...themed, '../screens/Spaces': { SpaceSwitch }, react: { ...hooks(), createContext: () => ({}) } })
     const name = edge => drawn(Menu, spaceOf({ loaded: { words: {} }, connection: { source } }, 'chat', edge))
     // In the chat's head, and over a list on its cards' own edge, less what its press shows round it.

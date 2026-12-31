@@ -5,7 +5,7 @@
 /// workspace has its name here and nothing to open. The stand-in runner names
 /// none, so there is nothing to draw.
 
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useContext, useSyncExternalStore, type ReactNode } from 'react'
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 
 import { Icon } from '../icons/Icon'
@@ -13,6 +13,7 @@ import { labelOf } from '../runner/link'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
+import { Behind } from './behind'
 import { Menu } from './menu'
 
 const noSource = (): (() => void) => () => {}
@@ -25,12 +26,13 @@ export const useNamed = (source: RunnerSource | null): boolean =>
 export function SpaceSwitch({ source, label, id, style }: { source: RunnerSource | null; label: string; id: string; style?: StyleProp<ViewStyle> }): ReactNode {
   const t = useTheme()
   const styles = stylesFor(t)
+  const { slim } = useContext(Behind)
   const spaces = useSyncExternalStore(source?.onStatus ?? noSource, () => source?.workspaces ?? null)
   const workspace = useSyncExternalStore(source?.onStatus ?? noSource, () => source?.workspace ?? null)
   const shown = spaces?.find(one => one.id === workspace)
   if (!source || !spaces || !shown) return null
-  // The end of it is what tells two apart, so beside the pane's title it wraps before it is cut.
-  const name = <Text numberOfLines={2} maxFontSizeMultiplier={1.3} style={[styles.name, { color: t.textMuted }]}>{labelOf(shown)}</Text>
+  // The end of it is what tells two apart, so beside the pane's title it wraps before it is cut. With one line, its middle is cut.
+  const name = <Text numberOfLines={slim ? 1 : 2} ellipsizeMode={slim ? 'middle' : 'tail'} maxFontSizeMultiplier={1.3} style={[styles.name, { color: t.textMuted }]}>{labelOf(shown)}</Text>
   if (spaces.length < 2) return <View testID={`${id}-workspace`} style={[styles.line, style]}>{name}</View>
   return (
     <Menu name={`${labelOf(shown)}, ${label}`} title={label} id={`${id}-workspace`} style={[styles.line, style]} onSelect={to => source.show(to)}
