@@ -82,7 +82,7 @@ private func facts() -> [String: Any] {
     controllers += controller.children
   }
 
-  if let focused = UIFocusSystem.focusSystem(for: window)?.focusedItem {
+  if let focused = window.windowScene?.focusSystem?.focusedItem {
     said["focus"] = "\(type(of: focused))"
     if let view = focused as? UIView { said["focusAt"] = box(view.convert(view.bounds, to: window)) }
   }

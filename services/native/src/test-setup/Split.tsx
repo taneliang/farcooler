@@ -21,7 +21,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { Platform, Pressable, ScrollView, StyleSheet, View, type ViewProps } from 'react-native'
 import { SafeAreaView, Split, type SplitHostCommands } from 'react-native-screens/experimental'
 
-import { Clear, HEAD, headerButton } from '../screens/header'
+import { Icon } from '../icons/Icon'
+import { Clear, HEAD } from '../screens/header'
+import { ICONS } from '../shared/icons'
 import { PaneShows } from '../shared/shows'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
@@ -156,7 +158,7 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
   // Folded, the item's page is alone in its column's stack, so its own bar has no Back: this is it.
   const hidden = bars === 'one'
   const { back, tab } = place
-  const away = useMemo((): Away => ({ to: store.set, back: hidden && folded ? headerButton({ of: 'arrow-left', title: tabTitle(words, TAB_IDS.find(id => PLACE_OF[id] === place.place)!), id: 'split-back', onPress: back }) : null }), [store, hidden, folded, back, words, place.place])
+  const away = useMemo((): Away => ({ to: store.set, back: hidden && folded ? backTo(tabTitle(words, TAB_IDS.find(id => PLACE_OF[id] === place.place)!), back) : null }), [store, hidden, folded, back, words, place.place])
   const inColumn = (name: Name, content: ReactNode): ReactNode => <Column name={name} saw={saw}>{ColumnBar && <ColumnBar hidden={hidden} style={styles.none} />}{content}</Column>
 
   return (
@@ -199,6 +201,18 @@ function Column({ name, saw, children }: { name: Name; saw(name: Name, part: Par
   )
 }
 const times: Record<Name, number> = { sidebar: 0, list: 0, open: 0, chat: 0 }
+
+/// A Back at the header's start. The app has none of its own (ov-2269): it is the system's there, and here the page is alone in
+/// its stack. iOS draws it as its own bar item, elsewhere it is ours.
+const backTo = (title: string, onPress: () => void): NonNullable<Away['back']> => ({
+  headerLeft: () => <DrawnBack title={title} onPress={onPress} />,
+  unstable_headerLeftItems: () => [{ type: 'button', label: title, accessibilityLabel: title, identifier: 'split-back', icon: { type: 'sfSymbol', name: ICONS['arrow-left'].ios }, onPress }],
+})
+
+function DrawnBack({ title, onPress }: { title: string; onPress(): void }): ReactNode {
+  const t = useTheme()
+  return <Pressable testID="split-back" onPress={onPress} accessibilityRole="button" accessibilityLabel={title} style={[styles.back, { width: t.touch, height: t.touch }]}><Icon of="arrow-left" like={{ fontSize: 20, color: t.text }} /></Pressable>
+}
 
 function OpenedPages({ store }: { store: ReturnType<typeof openedStore> }): ReactNode {
   const all = useSyncExternalStore(store.subscribe, store.read, store.read)
@@ -252,6 +266,7 @@ const styles = StyleSheet.create({
   rows: { padding: 8, gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12 },
   name: { flex: 1, minWidth: 0 },
+  back: { alignItems: 'center', justifyContent: 'center' },
   away: { alignItems: 'center', justifyContent: 'center' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 })
