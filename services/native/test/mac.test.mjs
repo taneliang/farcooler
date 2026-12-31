@@ -96,7 +96,8 @@ test('the build command leaves the app where it says, and fails one with no Java
   mkdirSync(bin)
   copyFileSync(join(app, 'scripts/mac.sh'), join(dir, 'scripts/mac.sh'))
   // The real one installs the pinned pods (pins.test.mjs).
-  writeFileSync(join(dir, 'scripts/pods.mjs'), "if (process.env.FC_MAC !== '1' || process.argv[2] !== 'install') process.exit(9)\n")
+  writeFileSync(join(dir, 'scripts/pods.mjs'), "if (process.env.FC_MAC !== '1' || process.argv[2] !== 'install') process.exit(9)\nconsole.log('pinned pods')\n")
+  program(join(bin, 'pod'), '#!/bin/sh\necho "pods as they come: $1"\n')
   program(join(bin, 'npx'), '#!/bin/sh\n[ "$FC_MAC" = 1 ] || exit 9\nmkdir -p ios/App.xcworkspace\n')
   program(join(bin, 'xcodebuild'), `#!/bin/bash
 echo "$@" > "$SAID"
@@ -121,6 +122,18 @@ fi
   const blank = await run('blank', { BLANK: '1' })
   assert.equal(blank.code, 1)
   assert.match(blank.said, /has no Contents\/Resources\/main\.jsbundle/)
+  // The pinned pods and no others, but in the split view's trial, which has more. Never in the app the owner installs: its
+  // PlistBuddy is not here, so that build stops after its pods.
+  assert.match(built.said, /pinned pods/)
+  assert.doesNotMatch(built.said, /as they come/)
+  mkdirSync(join(dir, 'modules/fc-split'), { recursive: true })
+  const trial = await run('trial', {})
+  assert.equal(trial.code, 0, trial.said)
+  assert.match(trial.said, /pods as they come: install/)
+  assert.doesNotMatch(trial.said, /pinned pods/)
+  const owners = await run('owners', { FC_MAC_BUILD: '7', FC_MAC_VERSION: '1.0.0' })
+  assert.match(owners.said, /pinned pods/)
+  assert.doesNotMatch(owners.said, /as they come/)
 })
 
 /// A row of each screen, as the app drew it from its stand-in data (Dec 30, in Chrome at the Mac's three widths).

@@ -447,9 +447,9 @@ jobs:
         run: |
           scripts/mac.sh "$WALK" "$(ls -d "$RUNNER_TEMP"/mac/*.app | head -1)" "$RUNNER_TEMP/mac-pictures"
           node scripts/lap.mjs pictures
-      # Whatever the pictures say. With a throwaway key, on two copies of the app just built (ov-2264).
+      # Whatever the pictures say. With a throwaway key, on two copies of the app just built (ov-2264). Not on the split view's trial.
       - name: Sparkle updates it
-        if: ${{ !cancelled() && hashFiles('services/native/ios/Podfile.lock') != '' }}
+        if: ${{ !cancelled() && inputs.split_view != 'mac' && hashFiles('services/native/ios/Podfile.lock') != '' }}
         timeout-minutes: 10
         run: node scripts/mac-update-proof.mjs "$(ls -d "$RUNNER_TEMP"/mac/*.app | head -1)" "$RUNNER_TEMP/mac-pictures"
       - name: Timing, and what a second run would take

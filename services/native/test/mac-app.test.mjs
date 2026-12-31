@@ -290,8 +290,6 @@ test('the Mac’s pods are pinned from the same packages as the iPhone’s', () 
   const glog = read('node_modules/react-native/third-party-podspecs/glog.podspec')
   assert.match(glog, /spec\.version = '0\.3\.5'/)
   assert.match(read('scripts/pods.mjs'), /refs\/tags\/v0\.3\.5', commit: '[0-9a-f]{40}'/)
-  assert.match(read('scripts/mac.sh'), /node scripts\/pods\.mjs install/)
-  assert.doesNotMatch(read('scripts/mac.sh'), /pod install/)
 })
 
 test('the app loads the updater the script puts in it, by one name', () => {
