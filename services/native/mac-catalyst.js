@@ -10,6 +10,7 @@
 // - React Native compiled here too. Its prebuilt archives do have a Mac part, but with folders where a framework needs
 //   links (Versions/Current), which codesign refuses as "bundle format is ambiguous". An unsigned app would run with
 //   it, and nobody could sign that app. Hermes's archive is right, and is used.
+// - The app's name with its space in the menu bar (ov-2302, `named` below).
 // - React Native's own Mac settings, which its Podfile hook has behind a flag.
 // - The Mac's idiom (device family 6, ov-2280). Without it the app is the iPad's, drawn at 77% of its size, and soft.
 // - A scene delegate that gives the window its least size and its place back (ov-2263, `SCENE` below).
@@ -82,7 +83,11 @@ const fromSource = plugin => Array.isArray(plugin) && plugin[0] === 'expo-build-
   : plugin
 
 /// The app's config as the Mac's build has it.
-const mac = config => ({ ...config, plugins: [...config.plugins.map(fromSource), './mac-catalyst'] })
+const mac = config => ({ ...config, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, ...named(config.name) } }, plugins: [...config.plugins.map(fromSource), './mac-catalyst'] })
+
+/// The menu bar, the app's menu and its About, Hide and Quit say CFBundleName, which the template takes from the
+/// target's name, without its space (ov-2302). The folder, the program and the bundle ID keep theirs.
+const named = name => ({ CFBundleName: name })
 
 const withPods = config => withPodfile(config, mod => {
   mod.modResults.contents = podfile(mod.modResults.contents)

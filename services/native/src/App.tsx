@@ -20,7 +20,9 @@
 /// (runner/remote.ts), and the app opens on it again.
 ///
 /// Opening the app and connecting both land on the chat. With no runner in use
-/// it opens on Account, to sign in. A notification tapped opens what it names
+/// it opens on Account, to sign in; a Mac asks for that before it shows
+/// anything, and shows the stand-in's lists only if asked to (ov-2302,
+/// mac/welcome.ts). A notification tapped opens what it names
 /// instead, on its own runner (ov-2075, notices/).
 ///
 /// A screen that fails to draw shows a sentence and a way on, and the rest of the
@@ -35,7 +37,7 @@
 /// (screens/attaching.tsx, runner/uploads.ts).
 
 import { StatusBar } from 'expo-status-bar'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
@@ -43,6 +45,8 @@ import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
 import { CoreProvider, useCore } from './core/CoreProvider'
 import { Held } from './faults/Held'
 import type { KeptLists } from './kept/lists'
+import { MAC } from './mac/is'
+import { asking, sampling, welcomes, type Sample } from './mac/welcome'
 import { Watch } from './notices/Watch'
 import { AskRunner } from './screens/AskRunner'
 import { Connection } from './screens/Connection'
@@ -50,6 +54,8 @@ import { Folds } from './screens/fold'
 import { InSides, SCROLLS, UnderHeader } from './screens/header'
 import { KeyOffer } from './screens/KeyOffer'
 import { ThisDevice, UpdateWatch } from './screens/Updates'
+import { SampleData } from './screens/SampleData'
+import { Welcome } from './screens/Welcome'
 import { space, useTheme } from './shared/theme'
 import { testSetup } from './test-setup'
 import { useConnection } from './wiring/connection'
@@ -103,10 +109,14 @@ function Starting(): ReactNode {
   const loaded = useLoaded(core)
   const { address, asked } = runner
   const kept = useKept(runner.remote?.id ?? null, runner.key)
+  const [sample, setSample] = useState<Sample | null>(null)
   if (loaded && address !== undefined && kept !== undefined) {
+    const { phone, remote } = runner
+    const welcome = welcomes({ mac: MAC, address, remote: remote !== null, phone, sample, run: !!testSetup?.opened })
     return (
       <>
-        <Main key={runner.key} loaded={loaded} runner={runner} tap={tap} address={address} kept={kept} />
+        {welcome ? <Welcome phone={phone} held={asked !== null} onRunner={runner.pick} onSample={() => setSample(asking(phone))} />
+          : <Main key={runner.key} loaded={loaded} runner={runner} tap={tap} address={address} kept={kept} sample={sampling({ phone, sample })} />}
         {asked !== null && <AskRunner asked={asked} onConnect={() => runner.connect(asked)} onCancel={runner.cancel} />}
       </>
     )
@@ -118,7 +128,7 @@ function Starting(): ReactNode {
   )
 }
 
-function Main({ loaded, runner, tap, address, kept }: Started & { address: string | null; kept: KeptLists | null }): ReactNode {
+function Main({ loaded, runner, tap, address, kept, sample }: Started & { address: string | null; kept: KeptLists | null; /** The Mac was asked for sample data. */ sample: boolean }): ReactNode {
   const { words, boardWords, projected, rules } = loaded
   const core = useCore()
   const connection = useConnection(core, address, runner.remote, projected, kept)
@@ -135,7 +145,7 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
   const { columns } = frame
   useColumnsLog(source, frame)
   const boardTab = useBoardTab()
-  const place = usePlace({ source, glacier, workspace, columns, first: address !== null || runner.remote?.ask ? 'chat' : runner.remote ? 'link' : 'account' })
+  const place = usePlace({ source, glacier, workspace, columns, first: address !== null || runner.remote?.ask || sample ? 'chat' : runner.remote ? 'link' : 'account' })
   const { newKey, onKeySeen } = useWanted(tap, place, boardTab[1])
   const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, frame, place, boardTab }
   /// What is round each page: its place under the system's header and beside its bars, and what is drawn if it fails.
@@ -166,7 +176,7 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
       {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={place.chat} />}
       <Connection source={source}>
         <Window app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat', space['3'])}
-          after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}</>}>
+          after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}{MAC && source === null && <SampleData />}</>}>
           {conversationOf(app)}
         </Window>
         <Keys app={app} />

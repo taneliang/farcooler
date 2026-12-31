@@ -62,6 +62,10 @@ test('FC_MAC=1 writes the Mac\'s project, and without it nothing of the Mac\'s i
   assert.deepEqual([...new Set(families(mac))], ['"1,2,6"'])
   assert.ok(families(phone).every(family => !family.includes('6')))
 
+  // The menu bar's name has its space (ov-2302); the project, and so the program and the bundle ID, keep theirs.
+  const called = built => /<key>CFBundleName<\/key>\s*<string>([^<]*)<\/string>/.exec(built.read('FarCoolerTest/Info.plist'))[1]
+  assert.deepEqual([called(mac), called(phone)], ['Far Cooler Test', '$(PRODUCT_NAME)'])
+
   // The window's least size and its place (ov-2263), and no second window: ⌘N has none to open.
   const delegate = built => built.read('FarCoolerTest/SceneDelegate.swift')
   const several = built => /<key>UIApplicationSupportsMultipleScenes<\/key>\s*<true\/>/.test(built.read('FarCoolerTest/Info.plist'))

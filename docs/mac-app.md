@@ -114,7 +114,9 @@ Every command is in it with its key, so Help's search finds it. What can't be do
 ## Without the pointer
 
 - **The first day.** Signed out, the app opens on Sign In with the focus on it, so Return presses it. Use Your
-  Passkey has the focus next. Your runners appear, and Return opens the first.
+  Passkey has the focus next. Your runners appear, and Return opens the first. Nothing else is drawn until then.
+  Look Around With Sample Data, under the button, opens the app over made-up lists, labelled as sample data at the top
+  of the window until you sign in (ov-2302).
 - **The palette (⌘K)** finds workspaces, lists, the open workspace's tickets, agents, terminals and every menu command,
   each with its key. ↑ ↓ choose, Return goes, and ⇧⌘Return opens a new window.
 - **Lists.** The arrows show each item beside the list as you pass it.
