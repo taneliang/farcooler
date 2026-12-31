@@ -6,6 +6,7 @@ import { Linking, ScrollView, useWindowDimensions, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { linkOf, quoteEnd, type Block, type Cell, type Placed, type Span, type Table } from '../prose'
+import { Selectable } from '../shared/selectable'
 import { Text } from '../shared/text'
 import type { Theme } from '../shared/theme'
 import { CELL_GAP, columnWidths, drawn } from '../table'
@@ -50,18 +51,19 @@ export function Blocks({ parts, styles, theme, quiet, picture, level = 0 }: {
 function One({ block, styles, theme, quiet }: { block: Block; styles: Styles; theme: Theme; quiet?: boolean }): ReactNode {
   if (block.kind === 'rule') return <View style={styles.rule} />
   if (block.kind === 'table') return <Grid table={block} styles={styles} theme={theme} />
-  if (block.kind === 'code') return <Text style={styles.pre} selectable>{block.text}</Text>
+  if (block.kind === 'code') return <Selectable style={styles.pre}>{block.text}</Selectable>
   const text = [styles.text, quiet && styles.quieter]
   const inline = <Inline spans={block.spans} styles={styles} />
-  if (block.kind === 'head') return <Text style={[text, block.level <= 2 ? styles.title : styles.strong]} accessibilityRole="header" selectable>{inline}</Text>
-  if (block.kind !== 'item') return <Text style={text} selectable>{inline}</Text>
+  const linked = block.spans.some(span => !!linkOf(span))
+  if (block.kind === 'head') return <Selectable linked={linked} style={[text, block.level <= 2 ? styles.title : styles.strong]} accessibilityRole="header">{inline}</Selectable>
+  if (block.kind !== 'item') return <Selectable linked={linked} style={text}>{inline}</Selectable>
   // A task list's box is the app's own icon, and said in words.
   const done = block.mark === '\u2611' ? true : block.mark === '\u2610' ? false : undefined
   return (
     <View style={styles.item}>
       {done === undefined ? <Text style={[text, styles.mark]}>{block.mark}</Text>
         : <View style={styles.box} accessible accessibilityLabel={done ? 'Done' : 'Not done'}><Icon of={done ? 'check' : 'circle'} like={styles.text} color={quiet ? theme.textMuted : undefined} /></View>}
-      <Text style={[text, styles.flex]} selectable>{inline}</Text>
+      <Selectable linked={linked} style={[text, styles.flex]}>{inline}</Selectable>
     </View>
   )
 }
@@ -86,10 +88,10 @@ function Grid({ table, styles, theme }: { table: Table; styles: Styles; theme: T
         return (
           <View key={i} style={{ width, paddingRight: i < widths.length - 1 ? CELL_GAP : 0 }}>
             {/* A cell is read with its column's name. Its links are still found by VoiceOver and TalkBack, from the text. */}
-            <Text style={[styles.text, head && styles.tableHead, side && { textAlign: side }]} selectable accessibilityRole={head ? 'header' : undefined}
+            <Selectable linked={spans.some(span => !!linkOf(span))} style={[styles.text, head && styles.tableHead, side && { textAlign: side }]} accessibilityRole={head ? 'header' : undefined}
               accessible={!head || !!value} accessibilityLabel={head || !names[i] ? undefined : `${names[i]}: ${value || 'blank'}`}>
               <Inline spans={spans} styles={styles} />
-            </Text>
+            </Selectable>
           </View>
         )
       })}

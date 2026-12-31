@@ -18,7 +18,7 @@ import { boardRead, landingsRead, needsList, orchestratorThread } from '../src/f
 
 const app = resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
-const { podfile, screens, SETTINGS } = require('../mac-catalyst.js')
+const { podfile, scene, screens, SETTINGS } = require('../mac-catalyst.js')
 const xcode = require('xcode')
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-mac-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
@@ -62,6 +62,13 @@ test('FC_MAC=1 writes the Mac\'s project, and without it nothing of the Mac\'s i
   assert.deepEqual([...new Set(families(mac))], ['"1,2,6"'])
   assert.ok(families(phone).every(family => !family.includes('6')))
 
+  // The window's least size and its place (ov-2263), and no second window: ⌘N has none to open.
+  const delegate = built => built.read('FarCoolerTest/SceneDelegate.swift')
+  const several = built => /<key>UIApplicationSupportsMultipleScenes<\/key>\s*<true\/>/.test(built.read('FarCoolerTest/Info.plist'))
+  assert.match(delegate(mac), /minimumSize = CGSize\(width: 480, height: 500\)[\s\S]*requestGeometryUpdate/)
+  assert.doesNotMatch(delegate(phone), /minimumSize/)
+  assert.deepEqual([several(mac), several(phone)], [false, false])
+
   assert.notEqual(of(phone)['ios.buildReactNativeFromSource'], 'true')
   assert.equal(of(phone).EXPO_USE_PRECOMPILED_MODULES, 'true')
   assert.match(phone.read('Podfile'), /:mac_catalyst_enabled => false/)
@@ -79,6 +86,7 @@ test('the iPhone\'s and Android\'s fingerprint has no file of the Mac\'s, so the
 
 test('an edit whose text has changed upstream stops the prebuild and names it', () => {
   assert.throws(() => podfile('target do\nend\n'), /Expo's Podfile has ":mac_catalyst_enabled => false" 0 times, not 1/)
+  assert.throws(() => scene('class SceneDelegate: ExpoAppSceneDelegate {\n  var mine = 1\n}\n'), /SceneDelegate\.swift is not the empty one/)
   assert.throws(() => screens('#if TARGET_OS_IOS\n'), /react-native-screens' ios\/RNSScreen\.mm has .* 0 times, not 3/)
 })
 

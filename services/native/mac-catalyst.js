@@ -12,6 +12,7 @@
 //   it, and nobody could sign that app. Hermes's archive is right, and is used.
 // - React Native's own Mac settings, which its Podfile hook has behind a flag.
 // - The Mac's idiom (device family 6, ov-2280). Without it the app is the iPad's, drawn at 77% of its size, and soft.
+// - A scene delegate that gives the window its least size and its place back (ov-2263, `SCENE` below).
 // - Each pod built for the app's iOS or later. Many ask for 15.1, for which Xcode takes a macOS it no longer builds for.
 // - One file of react-native-screens without a sheet's background effect, which UIKit has not got on a Mac
 //   (`SCREENS`, below).
@@ -97,6 +98,57 @@ const withMac = config => withXcodeProject(config, mod => {
   return mod
 })
 
+/// The Mac's window (ov-2263), in place of the template's scene delegate: it is 480 by 500 or larger (docs/mac-app.md),
+/// opens at 1280 by 800, and then as it was left. There is one, as the template's Info.plist has it.
+const SCENE = `internal import Expo
+import UIKit
+
+private let frameKey = "fc.window.main"
+
+@objc(SceneDelegate)
+class SceneDelegate: ExpoAppSceneDelegate {
+  override func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+    super.scene(scene, willConnectTo: session, options: connectionOptions)
+    guard let windows = scene as? UIWindowScene else { return }
+    windows.sizeRestrictions?.minimumSize = CGSize(width: 480, height: 500)
+    windows.titlebar?.titleVisibility = .hidden
+    let screen = windows.screen.bounds.size
+    let size = CGSize(width: 1280, height: 800)
+    let first = CGRect(x: max(0, (screen.width - size.width) / 2), y: max(0, (screen.height - size.height) / 2), width: size.width, height: size.height)
+    let left = UserDefaults.standard.string(forKey: frameKey).map(NSCoder.cgRect(for:))
+    let frame = left.flatMap { $0.width >= 480 && $0.height >= 500 ? $0 : nil } ?? first
+    windows.requestGeometryUpdate(UIWindowScene.GeometryPreferences.Mac(systemFrame: frame), errorHandler: nil)
+  }
+
+  private func keep(_ scene: UIScene) {
+    guard let frame = (scene as? UIWindowScene)?.effectiveGeometry.systemFrame, !frame.isEmpty, !frame.isNull else { return }
+    UserDefaults.standard.set(NSCoder.string(for: frame), forKey: frameKey)
+  }
+
+  override func sceneWillResignActive(_ scene: UIScene) {
+    keep(scene)
+    super.sceneWillResignActive(scene)
+  }
+
+  override func sceneDidDisconnect(_ scene: UIScene) {
+    keep(scene)
+    super.sceneDidDisconnect(scene)
+  }
+}
+`
+
+const scene = source => {
+  if (!/^class SceneDelegate: ExpoAppSceneDelegate \{\n  \/\/ Extension point for config plugins\.\n\}$/m.test(source)) throw new Error("mac-catalyst.js: Expo's SceneDelegate.swift is not the empty one it was. Read what changed there, then change the plugin.")
+  return SCENE
+}
+
+const withScene = config => withDangerousMod(config, ['ios', mod => {
+  const { platformProjectRoot, projectName } = mod.modRequest
+  const path = join(platformProjectRoot, projectName, 'SceneDelegate.swift')
+  writeFileSync(path, scene(readFileSync(path, 'utf8')))
+  return mod
+}])
+
 /// The iPhone's, the iPad's and the Mac's own idiom (ov-2280), on each target that says which devices it is for: a
 /// target's own value wins over the project's. After every other plugin, since notify-extension.js writes its own.
 function idiom(text) {
@@ -110,5 +162,5 @@ const withIdiom = config => withFinalizedMod(config, ['ios', mod => {
   return mod
 }])
 
-module.exports = config => withIdiom(withMac(withPods(withScreens(config))))
-Object.assign(module.exports, { mac, podfile, screens, SETTINGS })
+module.exports = config => withIdiom(withMac(withPods(withScreens(withScene(config)))))
+Object.assign(module.exports, { mac, podfile, scene, screens, SETTINGS })

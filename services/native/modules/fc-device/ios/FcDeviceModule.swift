@@ -64,6 +64,15 @@ public class FcDeviceModule: Module {
         }
       }
     }
+    /// What the pointer, the trackpad and the clipboard do (MacHand.swift, ov-2263).
+    View(MacHand.self) {
+      Events("onPick", "onFiles", "onBack")
+      Prop("menu") { (view: MacHand, menu: [[String: String]]) in view.entries = menu }
+      Prop("hover") { (view: MacHand, on: Bool) in view.hover = on }
+      Prop("drop") { (view: MacHand, on: Bool) in view.drop = on }
+      Prop("back") { (view: MacHand, on: Bool) in view.back = on }
+    }
+    Constant("hands") { () -> Bool in true }
     #endif
     /// The key commands there are now, as JSON (Keys.swift, ov-2262).
     Function("setKeys") { (json: String) in DispatchQueue.main.async { FcKeys.shared.set(json) } }

@@ -127,7 +127,7 @@ function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: 
   // Once its question is answered, it does what it did before it asked.
   const doing = glyph !== agent.glyph && agent.calmDoing ? agent.calmDoing : agent.doing
   return <Row id={`home-agent-${terminal}`} glyph={{ status: glyph ?? agent.glyph, progress: agent.progress }} {...agentWords(agent.label, title, doing ?? agent.detail)} opens={!!ticket} {...row}
-    onPress={ticket ? () => onTicket(ticket, terminal, !!agent.step) : undefined} />
+    onPress={ticket ? () => onTicket(ticket, terminal, !!agent.step) : undefined} handled={ticket ? { ticket, agent: terminal } : undefined} />
 }
 
 /// The icons of the ways that aren't the test setup's.

@@ -38,6 +38,7 @@ import { headOf, lineUnder, MARK, partOf, wordsAt } from './group'
 import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
+import { Hand } from './hand'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { WEB } from './web'
@@ -390,7 +391,7 @@ const PlanRow = memo(function PlanRow({ id, active, opened, reordering, said, fi
     glyph,
     WEB && say(undefined, { className: 'g-key' }, row.key),
     // In the app what is at the end is level with the title's first line, which the mark is beside.
-    ...(WEB ? told : [box(s.told, undefined, ...told)]))
+    ...(WEB ? told : [box(s.told, undefined, ...told), <Hand key="hand" what={{ ticket: row.task ?? undefined, key: row.key ?? undefined, title: row.title }} open={row.task || inPlace ? () => shared.onOpen(id) : undefined} />]))
   const drawn = box(undefined, {
     id: at, className: 'g-plan-row', 'data-row': what, 'data-opened': opened || undefined, 'data-active': active || undefined,
   },
@@ -437,7 +438,7 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   quiet: { justifyContent: 'center', minHeight: t.list.row, paddingHorizontal: space['4'], paddingVertical: space['2'] },
   more: { alignItems: 'center', paddingTop: space['2'] },
   top: { flexDirection: 'row', alignItems: 'center' },
-  line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], paddingHorizontal: space['4'], paddingVertical: space['2'] },
+  line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], paddingHorizontal: space['4'], paddingVertical: t.list.pad ?? space['2'] },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   told: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: space['3'] },
   note: { flexShrink: 1 },

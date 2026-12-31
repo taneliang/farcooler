@@ -17,6 +17,7 @@ import { overAsks, type ThreadWords } from '@farcooler/glacier-core/select/threa
 import { WAITING } from '../account/words'
 import { ASK_AGAIN, ASK_REMOVE, DELIVERED, EDIT, REMOVE, saysOutgoing, SENDING } from '../drafts/words'
 import { Icon } from '../icons/Icon'
+import { Selectable } from '../shared/selectable'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import { MAYBE_SENT } from '../shared/words'
@@ -48,7 +49,7 @@ export function OutgoingBubble({ id, posting, refused, over, bubble, said }: {
   const names = [...files.map(({ name }) => name), ...dropped]
   const drawn = (
     <>
-      {!!text && <View style={bubble}><Text style={said} selectable={state !== 'failed'}>{text}</Text></View>}
+      {!!text && <View style={bubble}>{state === 'failed' ? <Text style={said}>{text}</Text> : <Selectable style={said}>{text}</Selectable>}</View>}
       {names.map((name, i) => <View key={i} style={s.file}><Icon of="paperclip" like={s.fileText} /><Text style={[s.fileText, s.shrinks]} numberOfLines={1} ellipsizeMode="middle">{name}</Text></View>)}
     </>
   )

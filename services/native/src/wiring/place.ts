@@ -12,13 +12,16 @@ import { CommonActions, useNavigationContainerRef, type NavigatorScreenParams } 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BackHandler, Keyboard, Linking, Platform } from 'react-native'
 
-import { answer, ask, askable, back, follow, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
+import { answer, ask, askable, back, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
 import { WORKSPACE } from '../fixture'
 import type { nativeGlacier } from '../glacier'
 import { linkTo } from '../links'
+import { addressShowing, arrive, type Kept } from '../mac/address'
+import { MAC } from '../mac/is'
+import { keepHad, readHad } from '../mac/kept'
 import { addressOf, type RunnerSource } from '../runner/source'
 import { testSetup } from '../test-setup'
 import { asking, startsWith } from './asking'
@@ -32,7 +35,7 @@ export type Tabs = Record<TabId, NavigatorScreenParams<Screens> | undefined>
 const checks = testSetup?.screens ?? []
 const opened = testSetup?.opened ?? null
 /// The link's thing. A runner's link moves nothing by itself, the screen on show included (ov-2045).
-const linked = (url: string | null): Link | null =>
+const linked = (url: string | null): Kept | null =>
   addressOf(url) !== null ? null : url && testSetup?.onOrchestrator(url) ? { workspace: null, thing: { kind: 'chat' } } : linkTo(url, checks)
 
 /// Back, which there is none of in the chat while Workspaces has no screen.
@@ -44,6 +47,8 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
   source: RunnerSource | null; glacier: ReturnType<typeof nativeGlacier>; workspace: string; columns: boolean; first: 'account' | 'link' | 'chat'
 }) {
   const container = useNavigationContainerRef<Tabs>()
+  /// Where the Mac's window was when it was last closed, or the app quit.
+  const [had] = useState(() => MAC ? readHad().at ?? null : null)
   const [held] = useState(() => {
     // The whole window is the chat's until there is a Workspaces to be beside it.
     let nav = launch({ workspaces: [workspace], last: workspace, columns: columns ? 2 : 1, kept: { full: true, spaces: {} } })
@@ -69,12 +74,12 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
   const moved = useCallback((): void => move(s => s), [move])
 
   /// A link to a workspace that the runner hasn't named yet waits until it has, or until the person goes anywhere.
-  const later = useRef<Link | null>(null)
+  const later = useRef<Kept | null>(null)
   const act = useCallback((change: (s: Nav) => Nav): void => { later.current = null; move(change) }, [move])
-  const go = useCallback((link: Link): void => {
+  const go = useCallback((link: Kept): void => {
     const to = link.workspace
     if (to === null || held.read().spaces[to]) {
-      act(s => follow(s, link))
+      act(s => arrive(s, link))
       if (to !== null) source?.show(to)
       return
     }
@@ -130,19 +135,30 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
 
   // Links: the one the app was launched with, and each that comes.
   const [ready, setReady] = useState(false)
+  /// What the app opens on has been shown, or is waiting for its workspace: from here what shows may be written down.
+  const [restored, setRestored] = useState(false)
   useEffect(() => {
     if (!ready) return
     const show = (url: string | null): void => { const link = linked(url); if (link) go(link) }
-    if (first !== 'chat') void (opened ? Promise.resolve(opened) : Linking.getInitialURL()).then((url = null) => {
+    if (first === 'chat') setRestored(true)
+    else void (opened ? Promise.resolve(opened) : Linking.getInitialURL()).then((url = null) => {
       if (first === 'account' && !linked(url)) go({ workspace: null, thing: { kind: 'account' } })
-      else show(url)
-    }, () => {})
+      else show(url ?? had)
+      setRestored(true)
+    }, () => setRestored(true))
     const sub = Linking.addEventListener('url', ({ url }) => show(url))
     return () => sub.remove()
     // The app starts over (App.tsx's Main) for another way to open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
   const onReady = useCallback((): void => { move(s => s); setReady(true) }, [move])
+  // The Mac's window writes down where it is. Not before what it was has been restored, which the chat it launches
+  // on would be written over, and not while that waits for its workspace.
+  useEffect(() => {
+    if (!MAC || !restored || !source || later.current) return
+    const at = addressShowing(nav)
+    if (at) keepHad({ at })
+  }, [nav, restored, source])
 
   /// How often each list was asked back to its top: the system does it by itself on iOS (kept-list.tsx).
   const [tops, setTops] = useState<Readonly<Partial<Record<Place, number>>>>({})

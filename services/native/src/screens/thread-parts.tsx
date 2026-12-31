@@ -17,6 +17,8 @@ import { lastAlone, useAnswerSize } from '../shared/Action'
 import { coded } from '../shared/coded'
 import { DOT_IN, lineUnder, partOf } from '../shared/group'
 import { useLarge } from '../shared/large'
+import { FilesIn } from '../mac/hands'
+import { Selectable } from '../shared/selectable'
 import { Text } from '../shared/text'
 import { space, useTheme, type Theme } from '../shared/theme'
 import { MAYBE_SENT } from '../shared/words'
@@ -70,11 +72,11 @@ export function MessageBox(props: {
     <View>
       <KeptNote unsure={!!draft.unsure} dropped={draft.dropped} onDismiss={() => actions.draft(draftKey, { unsure: false, dropped: undefined })} styles={styles} />
       {words && <Waiting draftKey={draftKey} files={waiting} words={words} />}
-      <View style={styles.composer}>
+      <FilesIn draftKey={draftKey} on={!!words && !!props.attach && props.editable !== false} style={styles.composer}>
         <MessageField box={box} testID={testID} value={draft.text} onChange={text => actions.draft(draftKey, { text, pasted: [] })} label={label} sendLabel={props.sendLabel} onSend={submit} onBlur={props.onBlur}
           ready={!!draft.text.trim() || !!waiting.length} disabled={props.disabled} editable={props.editable} instead={props.instead}
           before={words && props.attach && <AttachButton draftKey={draftKey} words={words} disabled={props.editable === false} testID={`${testID}-attach`} />} />
-      </View>
+      </FilesIn>
     </View>
   )
 }
@@ -103,7 +105,7 @@ export function Turn({ row, delivered, ...files }: { row: Entity<'row'>; deliver
   const { styles } = files
   return (
     <View style={styles.turnRow}>
-      {!!row.text && <View style={styles.turn}><Text style={styles.turnText} selectable>{row.text}</Text></View>}
+      {!!row.text && <View style={styles.turn}><Selectable style={styles.turnText}>{row.text}</Selectable></View>}
       <Files files={row.files} {...files} />
       {row.note ? <Text style={styles.note}>{row.note}</Text> : delivered && <State said={DELIVERED} />}
     </View>
@@ -132,7 +134,7 @@ export function RowBody({ row, ...files }: { row: Entity<'row'> } & Sending): Re
   if (row.kind === 'prose') return <Prose text={row.text} files={row.files} {...files} />
   return (
     <>
-      {!!row.text && <Text style={row.kind === 'notice' ? styles.notice : styles.text} selectable>{row.text}</Text>}
+      {!!row.text && <Selectable style={row.kind === 'notice' ? styles.notice : styles.text}>{row.text}</Selectable>}
       <Files files={row.files} {...files} />
     </>
   )

@@ -47,7 +47,7 @@ export async function pickFiles(): Promise<Picked[]> {
 }
 
 /// `file` is there only in a browser, where the app's checks run.
-function picked(uri: string, name: string, type = '', size: number | undefined, file: File | undefined): Picked {
+export function picked(uri: string, name: string, type = '', size: number | undefined, file: File | undefined): Picked {
   if (file) return { name, type, size: file.size, arrayBuffer: () => file.arrayBuffer(), drop() {} }
   const copy = new LocalFile(uri)
   return {

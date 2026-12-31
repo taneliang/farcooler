@@ -49,7 +49,7 @@ export const mac = (mono: string): Look => ({
     monoSmall: { fontSize: 11, lineHeight: 14, fontFamily: mono },
   },
   radius: { control: 16, group: 12, sheet: 24, field: 8, box: 16, bubble: 14, code: 8 },
-  list: { row: 36, corner: 0, gap: 0, line: true },
+  list: { row: 28, corner: 0, gap: 0, line: true, pad: space['1'] },
   answer: { height: 32, radius: 16, type: { fontSize: 13, lineHeight: 16, fontWeight: '600' } },
   message: { sendInside: true, send: 28, tail: 14 },
   ripple: null,

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { StyleSheet, TextInput, View } from 'react-native'
 
 import { useAnswerSize } from '../shared/Action'
+import { Selectable } from '../shared/selectable'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { KitButton } from './kit-button'
@@ -38,7 +39,7 @@ export function Form({ field, ...ask }: Question & { field?: FormField }): React
   return (
     <>
       <Text style={[t.type.title, { color: t.text }]} accessibilityRole="header">{ask.title}</Text>
-      {!!ask.about && <Text testID={`${ask.id}-about`} style={[t.type.body, { color: t.text }]} selectable>{ask.about}</Text>}
+      {!!ask.about && <Selectable testID={`${ask.id}-about`} style={[t.type.body, { color: t.text }]}>{ask.about}</Selectable>}
       {!!ask.text && <Text style={[t.type.detail, { color: t.textMuted }]}>{ask.text}</Text>}
       {field && (
         <View style={styles.labeled}>

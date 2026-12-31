@@ -53,6 +53,7 @@ import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt } from './group'
 import type { Beside, IconName } from './icons'
 import { look } from './look'
 import { useLarge } from './large'
+import { Selectable } from './selectable'
 import { box, lines, words as say } from './plain'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
@@ -215,9 +216,9 @@ const beside = (): boolean => window.innerWidth >= BRIEF_BESIDE_MIN
 /// No iPad is as wide as the web's Brief needs.
 const useBeside: () => boolean = WEB ? () => useSyncExternalStore(onResize, beside, beside) : () => false
 
-/// An element of one kind on the web, in the browser's own tag, and a Text natively.
+/// An element of one kind on the web, in the browser's own tag, and words that can be selected natively.
 const text = (tag: string, style: object | undefined, web?: Record<string, unknown>, ...children: ReactNode[]): ReactElement =>
-  WEB ? createElement(tag, web, ...children) : createElement(Text, { style, selectable: true }, ...children)
+  WEB ? createElement(tag, web, ...children) : createElement(Selectable, { style }, ...children)
 
 export function Ticket(props: TicketProps): ReactNode {
   const { ticket, runner = '', words, kit, phone, hidden = false, onTab, agent: chosen } = props
@@ -443,7 +444,7 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
 /// The ticket's whole name, in the app: the header that titles the page has one line for it.
 function Name({ title, s }: { title: string; s: Styles }): ReactNode {
   const t = useTheme()
-  return <View style={[partOf(t, true, true), s.name]}><Text style={s.text} selectable>{title}</Text></View>
+  return <View style={[partOf(t, true, true), s.name]}><Selectable style={s.text}>{title}</Selectable></View>
 }
 
 /// A part of the Brief in the app: its name over a group of rows, a line to each.

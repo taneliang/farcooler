@@ -63,7 +63,7 @@ export interface Theme extends Record<Neutral, ColorValue> {
   }
   /// A group of rows (group.ts): the least a row is tall, the corner between two, the space between them, and whether a
   /// line parts them. iOS's rows are one inset card; Material's are cards of their own, close together.
-  list: { row: number; corner: number; gap: number; line: boolean }
+  list: { row: number; corner: number; gap: number; line: boolean; /** Over and under a row's words, where it isn't the usual. */ pad?: number }
   /// The window's one primary button: iOS's tinted one, Material's filled one.
   primary: { fill: ColorValue; words: ColorValue }
   /// A question's answer: the system's button of the usual size, no smaller than a finger's touch.

@@ -36,6 +36,7 @@ import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt, ring } from './group'
 import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
+import { Hand } from './hand'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { useTouch } from './touch'
@@ -326,7 +327,7 @@ const LandingRow = memo(function LandingRow({ id, active, chosen, first, last, s
   // Natively the mark and what is at the row's end are on the title's first line, however many it has (ov-2223).
   const line = (onToggle ? press : still)([s.line, (large || !retry) && !repairs && s.lineLast], s, { className: 'g-landing-line', tabIndex: -1, ...(beside ? { 'aria-selected': !!chosen } : { 'aria-expanded': opened }) },
     [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => onToggle?.(id),
-    ...(WEB ? cells : [box(s.parts, undefined, ...cells)]))
+    ...(WEB ? cells : [box(s.parts, undefined, ...cells), <Hand key="hand" what={{ ticket: commits.length === 1 ? commits[0].task : undefined, key: landing.key, title }} open={onToggle && (() => onToggle(id))} />]))
   const row = box([!!steps && s.gate, opened && s.openedFoot, ((opened && onToggle && !steps) || chosen) && s.opened], {
     className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
   },
@@ -426,7 +427,7 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   quiet: { color: t.textMuted },
   gate: { paddingBottom: space['4'] },
   top: { flexDirection: 'row', alignItems: 'center', paddingRight: space['2'] },
-  line: { flex: 1, minWidth: 0, minHeight: t.list.row, flexDirection: 'row', alignItems: 'center', paddingLeft: space['4'], paddingRight: space['2'], paddingVertical: space['2'] },
+  line: { flex: 1, minWidth: 0, minHeight: t.list.row, flexDirection: 'row', alignItems: 'center', paddingLeft: space['4'], paddingRight: space['2'], paddingVertical: t.list.pad ?? space['2'] },
   // The mark is at the top, and the words go on the title's first baseline.
   parts: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: space['3'] },
   // With no button after it, what the line ends with is at the card's own margin. A button's own room does that for its mark.

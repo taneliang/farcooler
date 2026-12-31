@@ -9,6 +9,7 @@ import { age } from '../age'
 import { Icon } from '../icons/Icon'
 import { coded } from '../shared/coded'
 import { headOf, lineUnder, MARK, partOf, ring } from '../shared/group'
+import { Hand, type Handled } from '../shared/hand'
 import type { IconName } from '../shared/icons'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
@@ -65,9 +66,11 @@ export interface RowProps {
   first: boolean
   last: boolean
   onPress?(): void
+  /// What a Mac's menu knows of it beside its title (shared/hand.tsx).
+  handled?: Omit<Handled, 'title'>
 }
 
-export function Row({ id, title, sub, warns, glyph, icon, end, value, since, opens, bare, whole, selected, disabled, first, last, active, onPress }: RowProps): ReactNode {
+export function Row({ id, title, sub, warns, glyph, icon, end, value, since, opens, bare, whole, selected, disabled, first, last, active, onPress, handled }: RowProps): ReactNode {
   const t = useTheme()
   const large = useLarge()
   const most = large || whole ? undefined : 2
@@ -93,12 +96,12 @@ export function Row({ id, title, sub, warns, glyph, icon, end, value, since, ope
       {opens && !t.ripple && <View style={styles.chevron}><Icon of="chevron-right" like={t.type.detail} color={t.textFaint} maxFontSizeMultiplier={1.3} /></View>}
     </>
   )
-  const line = [styles.line, { minHeight: t.list.row }]
+  const line = [styles.line, { minHeight: t.list.row }, t.list.pad !== undefined && { paddingVertical: t.list.pad }]
   return (
     <View style={partOf(t, first, last)}>
       {onPress ? (
         <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, selected }} android_ripple={t.ripple ? { color: t.ripple } : undefined}
-          style={({ pressed }) => [line, active && ring(t), pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>{parts}</Pressable>
+          style={({ pressed }) => [line, active && ring(t), pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>{parts}<Hand what={{ title, ...handled }} open={onPress} /></Pressable>
       ) : <View testID={id} accessible style={[line, active && ring(t)]}>{parts}</View>}
       <Under last={last} bare={bare} />
     </View>

@@ -54,6 +54,7 @@ import { inCard, localLine, paneSays } from '../pane'
 import { Icon } from '../icons/Icon'
 import { lineUnder, partOf } from '../shared/group'
 import { useLarge } from '../shared/large'
+import { Selectable } from '../shared/selectable'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { testSetup } from '../test-setup'
@@ -316,14 +317,14 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
         <Pressable onPress={() => shared.onToggle(id)} hitSlop={8} accessibilityRole="button" accessibilityState={{ expanded: open }}>{line}</Pressable>
         {open && (
           <View style={styles.detail}>
-            <Text style={styles.detailName}>{detail.name}</Text>
-            {detail.input && <Text style={styles.pre} selectable>{detail.input}</Text>}
+            <Selectable style={styles.detailName}>{detail.name}</Selectable>
+            {detail.input && <Selectable style={styles.pre}>{detail.input}</Selectable>}
             {detail.diff?.map((lines, at) => (
-              <Text key={at} style={styles.pre} selectable>{lines.map((text, i) => (
+              <Selectable key={at} style={styles.pre}>{lines.map((text, i) => (
                 <Text key={i} style={text.startsWith('+') ? styles.add : text.startsWith('-') ? styles.del : undefined}>{text}{'\n'}</Text>
-              ))}</Text>
+              ))}</Selectable>
             ))}
-            {detail.result && <Text style={styles.pre} selectable>{detail.result}</Text>}
+            {detail.result && <Selectable style={styles.pre}>{detail.result}</Selectable>}
           </View>
         )}
       </View>
@@ -332,7 +333,7 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
   return (
     <View style={styles.row}>
       <RowBody row={row} terminal={terminal} words={words} styles={styles} />
-      {row.note && <Text style={styles.note}>{row.note}</Text>}
+      {row.note && <Selectable style={styles.note}>{row.note}</Selectable>}
     </View>
   )
 }

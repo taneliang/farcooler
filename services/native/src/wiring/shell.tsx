@@ -6,11 +6,14 @@
 
 import { NavigationContainer, type Theme as Colors } from '@react-navigation/native'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Platform, StyleSheet, View, type LayoutRectangle } from 'react-native'
+import { Platform, StyleSheet, View, type LayoutRectangle, type StyleProp, type ViewStyle } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
+import { MacHand } from '../../modules/fc-device/mac-hand'
 import { columnsOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
+import { Doors, RowHand } from '../mac/hands'
 import { useStill } from '../screens/motion'
+import { Hands } from '../shared/hand'
 import { PaneShows } from '../shared/shows'
 import { useTheme } from '../shared/theme'
 import { useNamed } from '../screens/Spaces'
@@ -77,7 +80,8 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const held = useStillWords(workspace, shows)
   const slide = useSlide({ shows, over, height, still: useStill(), words: held, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
   return (
-    <View testID="shell" style={[styles.fill, { backgroundColor: t.bgPanel }]}>
+    <Window back={place.back} style={[styles.fill, { backgroundColor: t.bgPanel }]}>
+      <Hands.Provider value={MacHand ? RowHand : null}><Doors.Provider value={place.link}>
       <Lift.Provider value={slide.lift}>
         <View testID="work" collapsable={false} style={[styles.fill, !foot && styles.row]} accessibilityElementsHidden={shows} importantForAccessibility={shows ? 'no-hide-descendants' : 'auto'} aria-hidden={shows}>
           {!foot && nav}
@@ -93,8 +97,16 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
       </Lift.Provider>
       <Chat height={height} insets={chatIn} slide={slide} shows={shows} over={over} title={words.orchestrator} name={words.pane} whose={whose} named={named} words={words} workspace={workspace} place={place.place} onWork={work} onAway={down}><Still words={held} workspace={workspace}>{children}</Still></Chat>
       {after}
-    </View>
+      </Doors.Provider></Hands.Provider>
+    </Window>
   )
+}
+
+/// The window's own box. On a Mac it takes a two-finger swipe back.
+function Window({ back, style, children }: { back(): void; style: StyleProp<ViewStyle>; children: ReactNode }): ReactNode {
+  return MacHand
+    ? <MacHand testID="shell" style={style} back onBack={back}>{children}</MacHand>
+    : <View testID="shell" style={style}>{children}</View>
 }
 
 /// Whether a room keeps clear of the window's own insets. A point of rounding is let by.

@@ -44,6 +44,7 @@ import { headOf, MARK, ring } from './group'
 import { look } from './look'
 import { isLarge } from './large'
 import { box, title as titled, words as say } from './plain'
+import { Hand } from './hand'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { useTouch } from './touch'
@@ -302,6 +303,7 @@ const BoardRow = memo(function BoardRow(props: {
         !props.narrow && say(s.id, undefined, ticket.key),
         props.large ? box(s.words, undefined, title, age) : title,
         !props.large && age)}
+      <Hand what={{ ticket: ticket.id, key: ticket.key, title: ticket.title }} open={open} />
     </Pressable>
   )
 })

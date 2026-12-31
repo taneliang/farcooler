@@ -1,9 +1,12 @@
 # The Mac app
 
 The iPhone and iPad app with more on show at once, and a key for everything. It has
-[the app's navigation](app-navigation.md), by the same names. This page says what a Mac adds. Built so far (ov-2262): the
+[the app's navigation](app-navigation.md), by the same names. This page says what a Mac adds. Built so far: the
 ⌘K palette, ⌘J, ⌘O, ⌘[, ⌘F for the Board's search, ⌘1 to ⌘9, ⌃⌘1 to ⌃⌘5, the arrows, Return and Esc in
-lists and on a Mac's message box.
+lists and on a Mac's message box (ov-2262); and the window's least size and place, rows' hover and right-click menus,
+the two-finger swipe back, dropping and pasting files, and selecting text, none of it yet tried on a Mac
+([ov-2263](../reports/ov-2263/README.md)). Windows of their own, more than one main window and dragging a column are
+not built.
 [Every action](#every-action), with its key, is the table at the end, for looking things up.
 
 - **One app.** A screen is written once, for every platform. The Mac's own parts are the
@@ -81,6 +84,9 @@ The chat beside the lists is an exception to [the navigation's rule 3](app-navig
 It is the same chat the strip opens *over* them.
 
 ## Several windows
+
+Not built yet: there is one window, and ⌘N opens no other. Links, tapped notifications and the choice of runner have to
+reach one window before there can be more, so this comes after January 6.
 
 - **⌘N opens another main window,** with its own workspace, list, item and scroll. What you typed is shared by all.
 - **A ticket, terminal or chat can have its own window:** double-click its row, or

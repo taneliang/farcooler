@@ -1,0 +1,193 @@
+#if targetEnvironment(macCatalyst)
+import ExpoModulesCore
+import UIKit
+import UniformTypeIdentifiers
+import WebKit
+
+/// What a Mac's pointer, trackpad and clipboard do to a view (ov-2263). One view, and each part of it is off until its
+/// prop turns it on:
+///
+/// - `menu`: a right-click shows these entries. `copy` in one is put on the clipboard here, and nothing is sent.
+/// - `hover`: it is shaded while the pointer is over it.
+/// - `drop`: files dropped on it, or pasted while the keyboard is inside it, are copied and said by `onFiles`.
+/// - `back`: a two-finger swipe to the right says `onBack`.
+public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteractionDelegate, UIGestureRecognizerDelegate {
+  let onPick = EventDispatcher()
+  let onFiles = EventDispatcher()
+  let onBack = EventDispatcher()
+
+  var entries: [[String: String]] = [] { didSet { menuInteraction.map(removeInteraction); menuInteraction = nil; if !entries.isEmpty { let added = UIContextMenuInteraction(delegate: self); addInteraction(added); menuInteraction = added } } }
+  var hover = false { didSet { hovering.isEnabled = hover } }
+  var drop = false { didSet { dropInteraction.map(removeInteraction); dropInteraction = nil; if drop { let added = UIDropInteraction(delegate: self); addInteraction(added); dropInteraction = added } } }
+  var back = false { didSet { swipe.isEnabled = back } }
+
+  private var menuInteraction: UIContextMenuInteraction?
+  private var dropInteraction: UIDropInteraction?
+  private lazy var hovering = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
+  private lazy var swipe = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
+
+  public required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    // Scrolls of a trackpad alone: a drag with the button down stays a drag.
+    swipe.allowedScrollTypesMask = .continuous
+    swipe.allowedTouchTypes = []
+    for recognizer in [hovering, swipe] as [UIGestureRecognizer] {
+      recognizer.delegate = self
+      recognizer.isEnabled = false
+      addGestureRecognizer(recognizer)
+    }
+  }
+
+  /// A file dropped on the message box would else be taken by its text view, as its name.
+  public override func layoutSubviews() {
+    super.layoutSubviews()
+    if drop { noTextDrop(in: self) }
+  }
+
+  private func noTextDrop(in view: UIView) {
+    if let text = view as? UITextView, let own = text.textDropInteraction { text.removeInteraction(own) }
+    view.subviews.forEach(noTextDrop)
+  }
+
+  // MARK: The pointer
+
+  @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
+    switch recognizer.state {
+    case .began, .changed: layer.backgroundColor = UIColor.label.withAlphaComponent(0.06).cgColor
+    default: layer.backgroundColor = nil
+    }
+  }
+
+  public func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+    let entries = self.entries
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+      UIMenu(children: entries.map { entry in
+        UIAction(title: entry["label"] ?? "") { _ in
+          if let text = entry["copy"] { UIPasteboard.general.string = text } else { self?.onPick(["id": entry["id"] ?? ""]) }
+        }
+      })
+    }
+  }
+
+  // MARK: The trackpad
+
+  public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+  /// A swipe to the right, more across than down, and not over something that can still scroll that way itself.
+  public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard gestureRecognizer === swipe else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+    let speed = swipe.velocity(in: self)
+    guard speed.x > 0, speed.x > 2 * abs(speed.y) else { return false }
+    var under = hitTest(swipe.location(in: self), with: nil)
+    while let view = under, view !== self {
+      // A page's own scrolling parts can't be asked from here, so none of a page goes back.
+      if view is WKWebView { return false }
+      if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1, scroll.contentOffset.x > 0.5 - scroll.adjustedContentInset.left { return false }
+      under = view.superview
+    }
+    return true
+  }
+
+  @objc private func swiped(_ pan: UIPanGestureRecognizer) {
+    if pan.state == .ended, pan.translation(in: self).x > 80 { onBack([:]) }
+  }
+
+  // MARK: Files
+
+  public func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+    session.items.contains { isFile($0.itemProvider) }
+  }
+
+  public func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+    UIDropProposal(operation: .copy)
+  }
+
+  public func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+    take(session.items.map(\.itemProvider).filter(isFile))
+  }
+
+  /// A file, or a picture that isn't beside words: text copied from a page with pictures in it is pasted as text.
+  private func pasted() -> [NSItemProvider] {
+    let board = UIPasteboard.general
+    let files = board.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+    if !files.isEmpty { return files }
+    return board.hasStrings ? [] : board.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+  }
+
+  private func isFile(_ provider: NSItemProvider) -> Bool {
+    provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) || provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) || provider.suggestedName != nil
+  }
+
+  /// ⌘V while the keyboard is in a view under this one, ahead of the text view's own, but only for files.
+  public override var keyCommands: [UIKeyCommand]? {
+    guard drop, !pasted().isEmpty else { return super.keyCommands }
+    let command = UIKeyCommand(input: "v", modifierFlags: .command, action: #selector(pasteFiles))
+    command.wantsPriorityOverSystemBehavior = true
+    return [command]
+  }
+
+  /// And the Edit menu's Paste, which a text view passes on when there is only a picture.
+  public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    if action == #selector(UIResponderStandardEditActions.paste(_:)) { return drop && !pasted().isEmpty }
+    return super.canPerformAction(action, withSender: sender)
+  }
+
+  public override func paste(_ sender: Any?) { pasteFiles() }
+
+  @objc private func pasteFiles() { take(pasted()) }
+
+  /// Copies each into the app's own temporary folder, and says what it got. A folder is left out.
+  private func take(_ providers: [NSItemProvider]) {
+    guard !providers.isEmpty else { return }
+    let group = DispatchGroup(), lock = NSLock()
+    var files = [Int: [String: Any]](), unreadable = 0
+    for (index, provider) in providers.enumerated() {
+      group.enter()
+      let done: (URL?) -> Void = { url in
+        let file = url.flatMap(Self.keep)
+        lock.lock()
+        if let file { files[index] = file } else { unreadable += 1 }
+        lock.unlock()
+        group.leave()
+      }
+      let type = provider.registeredTypeIdentifiers.first { $0 != UTType.fileURL.identifier && (UTType($0)?.conforms(to: .data) ?? false) }
+      if let type {
+        // The system's copy is gone when this returns, so ours is made inside it.
+        provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in done(url) }
+      } else {
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+          done(data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
+        }
+      }
+    }
+    group.notify(queue: .main) { [weak self] in
+      self?.onFiles(["files": files.sorted { $0.key < $1.key }.map(\.value), "unreadable": unreadable])
+    }
+  }
+
+  private static func keep(_ from: URL) -> [String: Any]? {
+    let scoped = from.startAccessingSecurityScopedResource()
+    defer { if scoped { from.stopAccessingSecurityScopedResource() } }
+    var folder: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: from.path, isDirectory: &folder), !folder.boolValue else { return nil }
+    let room = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    var to = room.appendingPathComponent(from.lastPathComponent)
+    var type = UTType(filenameExtension: from.pathExtension)
+    do {
+      try FileManager.default.createDirectory(at: room, withIntermediateDirectories: true)
+      // No agent reads HEIC or TIFF, which a photo or a screenshot can come as: such a picture goes as JPEG.
+      if let type, type.conforms(to: .image), ![UTType.png, .jpeg, .gif, .webP, .svg].contains(type), let jpeg = UIImage(contentsOfFile: from.path)?.jpegData(compressionQuality: 0.9) {
+        to = to.deletingPathExtension().appendingPathExtension("jpg")
+        try jpeg.write(to: to)
+      } else {
+        try FileManager.default.copyItem(at: from, to: to)
+      }
+      type = UTType(filenameExtension: to.pathExtension)
+      let size = try to.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+      return ["uri": to.absoluteString, "name": to.lastPathComponent, "type": type?.preferredMIMEType ?? "", "size": size]
+    } catch {
+      return nil
+    }
+  }
+}
+#endif

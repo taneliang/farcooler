@@ -51,9 +51,14 @@ import { coded } from './coded'
 import { headOf, lineUnder, MARK, partOf, wordsAt, ring } from './group'
 import { look, type Web } from './look'
 import { useLarge } from './large'
+import { Selectable } from './selectable'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { WEB } from './web'
+
+/// A question's own words, which a Mac selects a part of (ov-2263). The web's are text, which a browser selects.
+const Words = WEB ? Text : Selectable
+import { Hand } from './hand'
 import { MAYBE_SENT } from './words'
 
 const LIST = 'needs'
@@ -444,7 +449,10 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   const line = WEB
     ? <View {...look(undefined, { c: 'g-need-line', data: { active: props.active || undefined, pending: need.pending }, onClick: props.onChoose })}>{parts}</View>
     : !props.onChoose ? <View style={[s.line, need.pending && s.pending]}>{parts}</View> : <Pressable onPress={props.onChoose} android_ripple={s.ripple} accessibilityRole="button" accessibilityState={props.chosen ? { selected: true } : { expanded: props.open }}
-      style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, props.chosen && s.chosen, props.active && ring(t), pressed && !props.open && s.pressed]}>{parts}</Pressable>
+      style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, props.chosen && s.chosen, props.active && ring(t), pressed && !props.open && s.pressed]}>
+      {parts}
+      <Hand what={{ ticket: need.task ?? undefined, key: need.ticket ?? undefined, title: need.ticketTitle || need.ticket || '' }} open={props.onChoose} />
+    </Pressable>
   return (
     <View {...look(undefined, { c: 'g-need', data: { open: props.open || undefined, need: need.id, ticket: need.ticket } })}>
       {props.head && <GroupHead group={need.group} workspace={props.workspace} title={need.groupTitle} s={s} />}
@@ -580,7 +588,7 @@ function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
           {need.ticket}{need.ticketTitle ? ` · ${need.ticketTitle}` : ''}
         </Text></>}
       </Text>
-      {paragraphs.map((paragraph, i) => <Text key={i} {...look(s.text, { c: 'g-need-text', role: 'paragraph' })}>{coded(paragraph, theme)}</Text>)}
+      {paragraphs.map((paragraph, i) => <Words key={i} {...look(s.text, { c: 'g-need-text', role: 'paragraph' })}>{coded(paragraph, theme)}</Words>)}
       {writing && need.reply ? (
         <View {...look(s.reply, { c: 'g-need-reply' })}>
           {!WEB && unsure && <Text {...look(s.noteText)} accessibilityRole="alert">{MAYBE_SENT}</Text>}
@@ -650,7 +658,7 @@ const make = (t: Theme) => ({
   note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, marginHorizontal: t.edge, marginTop: space['2'], borderRadius: t.radius.group, overflow: 'hidden', paddingHorizontal: space['4'], paddingVertical: space['2'] },
   whyNot: { marginTop: 0, marginBottom: space['3'] },
   noteText: { ...t.type.detail, flexShrink: 1, color: t.text },
-  line: { minHeight: t.list.row, paddingVertical: space['2'], flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
+  line: { minHeight: t.list.row, paddingVertical: t.list.pad ?? space['2'], flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingHorizontal: space['4'] },
   pending: { opacity: 0.6 },
   pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
   chosen: { backgroundColor: t.bgSelected },

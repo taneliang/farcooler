@@ -30,14 +30,14 @@ function shell(OS, window) {
     react: {
       useState: first => {
         const i = at++
-        kept[i] ??= { value: first }
+        kept[i] ??= { value: typeof first === 'function' ? first() : first }
         return [kept[i].value, next => { const now = typeof next === 'function' ? next(kept[i].value) : next; changed ||= now !== kept[i].value; kept[i].value = now }]
       },
       useMemo: memo, useCallback: (made, deps) => memo(() => made, deps), useEffect: () => {},
     },
     'react-native': { Platform: { OS }, StyleSheet: { create: styles => styles }, View: 'View' },
     '@react-navigation/native': { NavigationContainer: 'NavigationContainer' },
-    '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH }, '../../modules/fc-device': { FcDevice: {} },
+    '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH }, '../../modules/fc-device': { FcDevice: {} }, '../../modules/fc-device/mac-hand': { MacHand: null }, '../mac/hands': { Doors: { Provider: 'Doors' } }, '../shared/hand': { Hands: { Provider: 'Hands' } },
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: { Provider: 'PaneShows' } }, '../shared/theme': { useTheme: () => ({}) },
     '../screens/Spaces': { useNamed: () => false }, './chat': { Chat: 'Chat' }, './columns': { ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
     './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './still-words': { Still: 'Still', useStillWords: () => ({}) }, './strip': { ACCESSORY: true }, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
