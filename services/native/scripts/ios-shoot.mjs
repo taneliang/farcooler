@@ -96,7 +96,7 @@ export const SPLIT_SEEN = [
   ['the ticket again', 'no ticket is open', said => said.open],
   ['the ticket, opened or turned back', 'the walk had no answer', () => true],
   ['the chat, typed in', 'the chat isn\'t open', said => said.chat],
-  ['the chat, folded or turned', 'the walk had no answer', () => true],
+  ['the chat, folded or turned', 'the chat isn\'t open', said => said.chat],
 ]
 /// The local test setup, which the app sends its notes to (src/test-setup/note.ts).
 const PORT = Number(process.env.FC_LOCAL_PORT ?? 8787)

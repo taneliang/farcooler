@@ -86,10 +86,21 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
   const t = useTheme()
   const host = useRef<SplitHostCommands>(null)
   const [folded, setFolded] = useState(false)
+  // The chat has a column of its own, which the model knows nothing of, or is over the work, which is the model's. An open
+  // one stays open from one to the other: it is drawn as it was until the model has it, so that no turn puts it away.
   const four = width >= FOUR
   const [kept, keep] = useState(true)
-  const chat = four ? kept : place.chat
+  const [beside, setBeside] = useState(four)
+  const chat = beside ? kept : place.chat
   const opened = place.open !== null
+  const { toChat, work, down } = place
+  const uncover = useCallback((): void => (place.over ? down : work)(), [place.over, down, work])
+  useLayoutEffect(() => {
+    if (!four && beside && kept) toChat()
+    // Asked for beside its column, as by the strip, or open over the work as the window widened.
+    if (four && place.chat) { keep(true); uncover() }
+    setBeside(four)
+  }, [four, beside, kept, place.chat, toChat, uncover])
 
   const seen = useRef<Partial<Record<Name, Seen>>>({}), heard = useRef<string[]>([])
   const [said, setSaid] = useState('')
@@ -119,8 +130,9 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
   }, [collapsed])
   const line = said && `${said.slice(0, -1)},"native":${native}}`
   useEffect(() => { if (line) void note('split', { said: JSON.parse(line) }) }, [line])
-  const now = useRef({ place, folded, opened, chat, four, tell })
-  now.current = { place, folded, opened, chat, four, tell }
+  const putAway = useCallback((): void => { if (four) keep(false); else if (chat) uncover() }, [four, chat, uncover])
+  const now = useRef({ place, folded, opened, chat, putAway, tell })
+  now.current = { place, folded, opened, chat, putAway, tell }
   const saw = useCallback((name: Name, part: Partial<Seen>, what?: string): void => {
     seen.current = { ...seen.current, [name]: { ...{ width: 0, height: 0, made: 0, shows: false }, ...seen.current[name], ...part } }
     now.current.tell(what)
@@ -136,10 +148,8 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
   }, [saw])
   const column = (name: Name) => ({ onDidAppear: () => shows(name, true), onDidDisappear: () => shows(name, false) })
   const hid = (): void => {
-    const { four, chat, place } = now.current
     tell('the inspector was hidden')
-    if (four) keep(false)
-    else if (chat) (place.over ? place.down : place.work)()
+    now.current.putAway()
   }
 
   const [store] = useState(openedStore)
@@ -156,18 +166,18 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
           onCollapse={() => { setFolded(true); tell('folded') }} onExpand={() => { setFolded(false); tell('unfolded') }} onInspectorHide={hid}
           onDisplayModeWillChange={({ nativeEvent: { currentDisplayMode, nextDisplayMode } }) => tell(`${currentDisplayMode} to ${nextDisplayMode}`)}>
           <Split.Column {...column('sidebar')}>{inColumn('sidebar',
-            <Sidebar app={app} whose={whose} chat={chat} onChat={() => four ? keep(on => !on) : place.toChat()} onGo={at => { tab(at); if (folded) host.current?.show('supplementary') }} />)}
+            <Sidebar app={app} whose={whose} chat={chat} onChat={() => four ? keep(on => !on) : toChat()} onGo={at => { tab(at); if (folded) host.current?.show('supplementary') }} />)}
           </Split.Column>
           <Split.Column {...column('list')}>{inColumn('list',
-            <PaneShows.Provider value={!chat || four}><Lift.Provider value={{}}><Foot.Provider value={chat ? null : <DrawnStrip {...app} />}><ColumnsHere.Provider value={APART}><OpenAway.Provider value={away}>
+            <PaneShows.Provider value={!chat || beside}><Lift.Provider value={{}}><Foot.Provider value={chat ? null : <DrawnStrip {...app} />}><ColumnsHere.Provider value={APART}><OpenAway.Provider value={away}>
               <AppTabs app={app} ours kind={Pages} pages={pages} pageLayout={pageLayout} columns size="" onFree={nothing} />
             </OpenAway.Provider></ColumnsHere.Provider></Foot.Provider></Lift.Provider></PaneShows.Provider>)}
           </Split.Column>
           <Split.Column {...column('open')}>{inColumn('open',
-            <PaneShows.Provider value={!chat || four}><OpenedPages store={store} /></PaneShows.Provider>)}
+            <PaneShows.Provider value={!chat || beside}><OpenedPages store={store} /></PaneShows.Provider>)}
           </Split.Column>
           <Split.Inspector {...column('chat')}>{inColumn('chat',
-            <Conversation title={words.orchestrator} whose={whose}><PaneShows.Provider value={chat}><Clear of>{children}</Clear></PaneShows.Provider></Conversation>)}
+            <Conversation title={words.orchestrator} whose={whose} onAway={putAway}><PaneShows.Provider value={chat}><Clear of>{children}</Clear></PaneShows.Provider></Conversation>)}
           </Split.Inspector>
         </Split.Host>
       </NavigationContainer>
@@ -214,14 +224,18 @@ function Sidebar({ app: { loaded: { words }, workspace, place: { place } }, whos
   )
 }
 
-/// The conversation, under a head of its own as in wiring/chat.tsx.
-function Conversation({ title, whose, children }: { title: string; whose: ReactNode; children: ReactNode }): ReactNode {
+/// The conversation, under a head of its own as in wiring/chat.tsx. Its button puts it away wherever it is, so that a walk
+/// can always open a ticket with no chat over it.
+function Conversation({ title, whose, onAway, children }: { title: string; whose: ReactNode; onAway(): void; children: ReactNode }): ReactNode {
   const t = useTheme()
   return (
     <SafeAreaView edges={EDGES} style={styles.fill}>
       <View style={[styles.head, { height: HEAD, paddingHorizontal: t.edge }]}>
         <Text style={[t.type.bar, { color: t.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
         <View style={styles.name}>{whose}</View>
+        <Pressable testID="split-chat-away" accessibilityRole="button" accessibilityLabel={`Hide ${title}`} onPress={onAway} style={[styles.away, { minHeight: t.touch, minWidth: t.touch }]}>
+          <Text style={[t.type.body, { color: t.accentText }]}>Hide</Text>
+        </Pressable>
       </View>
       <View testID="chat" style={styles.fill}>{children}</View>
     </SafeAreaView>
@@ -238,5 +252,6 @@ const styles = StyleSheet.create({
   rows: { padding: 8, gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12 },
   name: { flex: 1, minWidth: 0 },
+  away: { alignItems: 'center', justifyContent: 'center' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 })

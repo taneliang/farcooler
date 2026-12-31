@@ -60,7 +60,7 @@ test('a step says each column\'s width, which are on show, and what was made aga
 
 test('the Mac\'s walk drags at a column\'s edge as it is then, goes on past a step that fails, and fails with no columns', async t => {
   t.mock.method(console, 'log', () => {})
-  const run = async (name, { notes, broken, opens = true, at = places, answers = () => true }) => {
+  const run = async (name, { notes, broken, opens = true, drops = false, at = places, answers = () => true }) => {
     const out = join(scratch, name), wrong = [], asked = [], shots = []
     let now, columns, edges
     mkdirSync(out)
@@ -75,12 +75,12 @@ test('the Mac\'s walk drags at a column\'s edge as it is then, goes on past a st
     await splitView({
       out, sleep: async () => {}, until: async (_, look) => look(), fail: text => wrong.push(text), call: (_, args) => shots.push(args.at(-1)),
       launch: async () => {
-        now = { place: 'board', open: false }; columns = at; edges = []
+        now = { place: 'board', open: false, chat: true }; columns = at; edges = []
         // Another second has gone by each time that the log is read.
         const second = () => { if (answers(asked)) edges.push({ what: 'split-edges', width: 2494, columns }) }
         return { pid: 7, start: { ok: true }, notes: async () => { second(); second(); return [...notes.map(note => ({ ...note, said: { ...note.said, ...now } })), ...edges] } }
       },
-      ask: (...args) => { asked.push(args); if (args.includes(broken)) throw new Error(`nothing on show is ${broken}`); if (args[2] === ROW) now.open = opens; if (args[2] === 'split-go-landings') now = { place: 'landings', open: false }; if (args[0] === 'drag') drag(args[2], args[4]); return [{ id: 3, width: 1920 }] },
+      ask: (...args) => { asked.push(args); if (args.includes(broken)) throw new Error(`nothing on show is ${broken}`); if (args[2] === ROW) now.open = opens; if (args[0] === 'size' && drops && args[2] < 1920) now.chat = false; if (args[2] === 'split-go-chat') now.chat = !now.chat; if (args[2] === 'split-chat-away') now.chat = false; if (args[2] === 'split-go-landings') now = { place: 'landings', open: false }; if (args[0] === 'drag') drag(args[2], args[4]); return [{ id: 3, width: 1920 }] },
     })
     return { out, wrong, asked, shots }
   }
@@ -100,6 +100,10 @@ test('the Mac\'s walk drags at a column\'s edge as it is then, goes on past a st
   // A row that opens nothing: the run fails for it, and for the narrowing that then tried no ticket.
   const shut = await run('shut', { notes: [{ what: 'split', said }], opens: false })
   assert.deepEqual(shut.wrong.slice(0, 2), [`split both, a ticket opened: a click on ${ROW} opened nothing`, 'split both: at \'the chat opened\', no ticket is open, so narrowing tried none'])
+
+  // A chat that goes as the window narrows was never tried there, so the run fails (ov-2274's third review).
+  const dropped = await run('dropped', { notes: [{ what: 'split', said }], drops: true })
+  assert.deepEqual(dropped.wrong.slice(0, 2), ['split both: at \'1280 wide, with the chat\', the chat isn\'t open', 'split both: at \'520 wide, with the chat\', the chat isn\'t open'])
 
   // UIKit stops saying where the columns are after the first drag: nothing is dragged by where they were, and the run fails.
   const stale = await run('stale', { notes: [{ what: 'split', said }], answers: asked => !asked.some(([what]) => what === 'drag') })
@@ -137,6 +141,7 @@ test('a walk that never opened a ticket, had the chat over it, or missed a step 
   assert.deepEqual(lacks(walk(at => at), SPLIT_SEEN), [])
   assert.deepEqual(lacks(walk(at => at.step === 'a ticket opened' ? { ...at, said: { open: false } } : at), SPLIT_SEEN), ["at 'a ticket opened', no ticket is open"])
   assert.deepEqual(lacks(walk(at => at.step === 'a swipe back' ? { ...at, said: { chat: true } } : at), SPLIT_SEEN), ["at 'a swipe back', the chat is over the ticket"])
+  assert.deepEqual(lacks(walk(at => at.step === 'the chat, folded or turned' ? { ...at, said: { open: true, chat: false } } : at), SPLIT_SEEN), ["at 'the chat, folded or turned', the chat isn't open"])
   assert.deepEqual(lacks(walk(at => ({ ...at, said: undefined })), SPLIT_SEEN).length, SPLIT_SEEN.length)
 })
 
@@ -171,6 +176,11 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
   assert.deepEqual(at(duo, 'both', 'the chat, folded or turned'), [true, true, true])
   assert.deepEqual(at(duo, 'both', 'a swipe down on the chat'), [false, true, false])
   assert.deepEqual(at(ipad, 'both', 'the ticket, folded or turned'), [false, true, false])
+  // An iPad's chat is beside the ticket until it is turned, and is still open then, with what was typed.
+  assert.deepEqual(at(ipad, 'both', 'the chat put away'), [false, false, false])
+  assert.deepEqual(at(ipad, 'both', 'the chat, typed in'), [false, true, true])
+  assert.deepEqual(at(ipad, 'both', 'the chat, folded or turned'), [false, true, true])
+  assert.match(ipad.table, /typed: folded or turned, the box has 'half'/)
   assert.match(duo.table, /typed: folded or turned, the box has 'half'/)
   assert.deepEqual(readdirSync(duo.out).filter(name => /[":<>|*?\r\n]/.test(name)), [])
 

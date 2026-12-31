@@ -303,7 +303,9 @@ final class FrameTests: XCTestCase {
     try see("the list")
     try pose(first, "the list, \(first)")
 
-    // A ticket, with no chat over it: folded or turned, and the system's own way back to the list.
+    // A ticket, with no chat over it: folded or turned, and the system's own way back to the list. A chat beside the rest
+    // stays open as the window narrows, over the ticket, so it is put away first.
+    if tap("split-chat-away") { try see("the chat put away") }
     if !tap(row) {
       swipeBack() // the list may be out of sight
       Thread.sleep(forTimeInterval: 1)

@@ -8,24 +8,35 @@ import Foundation
 
 @MainActor final class SplitPane {
   let bars: String
-  var open = false, chat = false
+  var open = false
+  /// The chat over the work, which is the model's, and in its column; and whether it had one when last looked at.
+  private var over = false, kept = true, beside = false
 
   init(_ bars: String) { self.bars = bars }
 
   private var collapsed: Bool { pane.size == "phone" || pane.folded }
   /// Room for a chat beside the rest.
   private var four: Bool { pane.screen.width >= 1300 }
-  private var modal: Bool { chat && !four }
+  private var chat: Bool { four ? kept : over }
+  private var modal: Bool { over && !four }
   private var list: Bool { !modal && !(collapsed && open) }
 
-  func shows(_ id: String) -> Bool {
+  /// An open chat stays open as the window narrows or widens, as src/test-setup/Split.tsx has it.
+  private func sync() {
     pane.sync()
+    if !four, beside, kept { over = true }
+    if four, over { kept = true; over = false }
+    beside = four
+  }
+
+  func shows(_ id: String) -> Bool {
+    sync()
     return switch id {
     case "shell", "split-said": !modal
     case "ticket:t-1960", "split-list", "column-list": list
-    case "strip-chat": list && !four
+    case "strip-chat": list && !chat
     case "split-back": bars == "one" && collapsed && open && !modal
-    case "pane-box", "pane-thread", "split-chat": modal || four
+    case "pane-box", "pane-thread", "split-chat", "split-chat-away": chat
     default: false
     }
   }
@@ -33,7 +44,8 @@ import Foundation
   func tap(_ id: String) {
     switch id {
     case "ticket:t-1960": open = pane.fault != .unopened
-    case "strip-chat": chat = true
+    case "strip-chat": if four { kept = true } else { over = true }
+    case "split-chat-away": if four { kept = false } else { over = false }
     case "split-back": open = false
     default: break
     }
@@ -43,13 +55,14 @@ import Foundation
 
   /// The system's swipe back is off where its bar is hidden, as an assumption: the walk then needs our own Back.
   func drag(from: CGPoint, to: CGPoint) {
-    if modal { if to.y > from.y + 200 { chat = false } } else if collapsed, from.x < 10, to.x > 100, bars == "both" { open = false }
+    if modal { if to.y > from.y + 200 { over = false } } else if collapsed, from.x < 10, to.x > 100, bars == "both" { open = false }
   }
 
   /// To the local log, as src/test-setup/note.ts sends it.
   func say() {
+    sync()
     guard pane.fault != .mute, let port = ProcessInfo.processInfo.environment["FC_LOCAL_PORT"] else { return }
-    let chat = modal || four, size = pane.screen.size
+    let size = pane.screen.size
     let said = #"{"what":"split","said":{"bars":"\#(bars)","width":\#(Int(size.width)),"height":\#(Int(size.height)),"folded":\#(collapsed),"chat":\#(chat),"open":\#(open),"item":\#(open ? #"{"kind":"ticket","id":"t-1960"}"# : "null"),"place":"board","columns":{},"native":{"window":true,"collapsed":\#(collapsed),"display":2,"behavior":1,"bars":[]}}}"#
     let curl = Process()
     curl.executableURL = URL(fileURLWithPath: "/usr/bin/curl")

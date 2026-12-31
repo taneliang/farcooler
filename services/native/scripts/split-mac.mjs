@@ -109,6 +109,11 @@ export async function splitView({ launch, ask, call, until, sleep, fail, out }) 
       await step('Control-Command-S again', key(S, 'control', 'command'))
       await step('the chat closed', click('split-go-chat'))
       await step('the chat opened', click('split-go-chat'))
+      // Narrower with the chat open, which stays open, and then with it closed and the ticket alone.
+      await step('1280 wide, with the chat', size(1280, 832))
+      await step('520 wide, with the chat', size(520, 760))
+      await step('1920 again, with the chat', size(1920, 1000))
+      await step('the chat put away', click('split-chat-away'))
       await step('1280 wide', size(1280, 832))
       await step('900 wide', size(900, 760))
       await step('520 wide', size(520, 760))
@@ -120,6 +125,9 @@ export async function splitView({ launch, ask, call, until, sleep, fail, out }) 
       await step('Return, in Landings', key(RETURN))
       for (const why of lacks(steps, [
         ['the chat opened', 'no ticket is open, so narrowing tried none', said => said.open],
+        ['1280 wide, with the chat', 'the chat isn\'t open', said => said.chat],
+        ['520 wide, with the chat', 'the chat isn\'t open', said => said.chat],
+        ['the chat put away', 'the chat is still open, so narrowing had it over the ticket', said => !said.chat],
         ['Landings, for the keys', 'something is open before the keys', said => said.place === 'landings' && !said.open],
       ])) fail(`split ${bars}: ${why}`)
     } catch (error) { fail(`split ${bars}: ${error.message}`) }

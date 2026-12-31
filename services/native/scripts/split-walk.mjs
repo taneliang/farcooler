@@ -49,7 +49,26 @@ try {
   assert.deepEqual([now.place, now.item?.id, now.chat, now.folded], ['board', 't-1960', true, false])
   await shot('four')
 
-  // Folded on an item: the item. The system's Back: its list, where it was. The model has closed the item.
+  // The chat open beside a ticket stays open as the window narrows, as a 13-inch iPad turned upright and then a folded
+  // phone, with what was typed, and is beside the ticket again after.
+  for (const [width, height, folded] of [[1032, 1376, false], [466, 678, true], [1870, 1000, false]]) {
+    await page.setViewportSize({ width, height })
+    now = await said()
+    assert.deepEqual([now.item?.id, now.chat, now.folded], ['t-1960', true, folded], `the chat or the ticket went at ${width} wide`)
+    assert.ok(await seen('split-chat'), `the chat isn't what shows at ${width} wide`)
+    assert.equal(await page.getByTestId('pane-box').inputValue(), 'half a thought')
+    if (width === 1032) await shot('chat-kept')
+  }
+  assert.ok(!now.heard.includes('the inspector was hidden') && !now.heard.includes('chat disappeared'), 'the chat was put away on the way')
+
+  // Put away in its column, and asked for again by the strip under the list.
+  await page.getByTestId('split-chat-away').click()
+  assert.equal((await said()).chat, false)
+  await page.getByTestId('strip-chat').filter({ visible: true }).click()
+  assert.equal((await said()).chat, true, 'the strip didn\'t bring the chat\'s column back')
+  await page.getByTestId('split-chat-away').click()
+
+  // Folded on an item with no chat: the item. The system's Back: its list, where it was. The model has closed the item.
   await page.setViewportSize({ width: 466, height: 678 })
   now = await said()
   assert.deepEqual([now.open, now.folded, now.two], [true, true, false])
@@ -78,7 +97,8 @@ try {
   await page.getByTestId('system-dismiss').click()
   assert.equal((await said()).chat, false, 'the model wasn\'t told that the chat went')
 
-  // Opened again.
+  // Over the list again as the window opens: in its column.
+  await page.getByTestId('strip-chat').filter({ visible: true }).click()
   await page.setViewportSize({ width: 1870, height: 1000 })
   now = await said()
   assert.deepEqual([now.folded, now.two, now.chat], [false, true, true])
