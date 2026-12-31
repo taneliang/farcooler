@@ -64,7 +64,7 @@ test('a test build is another app, and only FC_TEST_BUILD=1 makes one', async ()
     const c = JSON.parse(await run(['config', '--json', '--type', 'public'], flag))
     return [c.scheme, c.android.package, c.ios.bundleIdentifier]
   }
-  const real = ['farcooler-spike', 'dev.farcooler.spike', 'com.farcooler.ios.canary']
+  const real = ['farcooler-spike', 'com.farcooler.android.canary', 'com.farcooler.ios.canary']
   assert.deepEqual(await Promise.all([config(), config('0'), config('1')]), [real, real, [SCHEME, PACKAGE, PACKAGE]])
   assert.deepEqual([{}, { FC_TEST_BUILD: '' }, { FC_TEST_BUILD: 'true' }, { FC_TEST_BUILD: '1' }].map(on), [false, false, false, true])
   // The JavaScript's own copy of the scheme.
@@ -94,7 +94,7 @@ test("the test setup is never bundled into the real app's native project", () =>
     return dir
   }
   for (const [platform, file, line] of [['android', 'android/app/build.gradle', id => `applicationId '${id}'`], ['ios', 'ios/FarCooler.xcodeproj/project.pbxproj', id => `PRODUCT_BUNDLE_IDENTIFIER = "${id}";`]]) {
-    assert.throws(() => checkPrebuilt(project(`real-${platform}`, file, line('dev.farcooler.spike')), platform), /prebuilt as the real app/)
+    assert.throws(() => checkPrebuilt(project(`real-${platform}`, file, line(platform === 'android' ? 'com.farcooler.android.canary' : 'com.farcooler.ios.canary')), platform), /prebuilt as the real app/)
     checkPrebuilt(project(`test-${platform}`, file, line(PACKAGE)), platform)
     checkPrebuilt(join(scratch, 'none'), platform)
   }

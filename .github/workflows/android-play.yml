@@ -1,0 +1,159 @@
+# The Android app, to Google Play's internal testing (ov-2266), as
+# com.farcooler.android.canary, the old app's package and upload key. Started by
+# hand, from main. Nothing here holds a landing or another platform's build: its
+# one trigger is workflow_dispatch, and its queue is its own.
+#
+# The app is built by a job with no secret, because the build runs hundreds of
+# packages' code, and signed by one that runs none of it (as testflight.yml,
+# ov-2146). Each secret is named on the one step that uses it:
+#
+#   PLAY_SERVICE_ACCOUNT_JSON   "Number the build" and "Upload to internal testing"
+#   ANDROID_UPLOAD_*            "Sign with the upload key"
+#
+# No job uses a cache, not even of npm's or Gradle's downloads: any job on main
+# can write one, and restoring it can write any file on the machine (ov-2149).
+# scripts/ci-secrets-lint.py holds this.
+name: Android to Play
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-play
+  cancel-in-progress: false
+
+jobs:
+  # First, so a key Play refuses fails the run in seconds.
+  number:
+    name: Number the build
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    outputs:
+      code: ${{ steps.number.outputs.code }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          # The number counts commits.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Number the build
+        id: number
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: node services/native/scripts/play.mjs number com.farcooler.android.canary "$(scripts/version.sh build)"
+
+  # fc-web's wasm, as native.yml builds it.
+  core:
+    name: The core's wasm
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FARCOOLER_CHANNEL: canary
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat rust-toolchain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: crates/web/test-module.sh "$RUNNER_TEMP/fcweb"
+      - run: node services/native/scripts/core-module.mjs --from "$RUNNER_TEMP/fcweb"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-play-core
+          path: services/native/.fc-web
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  build:
+    name: Build the bundle
+    needs: [number, core]
+    # By version: its Android SDK and JDKs 17 and 21 are the image's.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: services/native
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-play-core
+          path: services/native/.fc-web
+      - name: Install packages
+        run: ../../scripts/npm-retry.sh npm ci --no-audit --no-fund
+      - name: Prebuild
+        env:
+          CODE: ${{ needs.number.outputs.code }}
+        run: |
+          test -z "${FC_TEST_BUILD:-}"
+          npx expo prebuild --platform android --clean --no-install
+          # In android/, which the fingerprint leaves out, not in app.json, which it reads.
+          version=$(../../scripts/version.sh)
+          sed -i -E "s/^( *versionCode )[0-9]+$/\1$CODE/; s/^( *versionName )\"[^\"]*\"$/\1\"$version\"/" android/app/build.gradle
+          grep -qE "^ *versionCode $CODE$" android/app/build.gradle
+          grep -qF "versionName \"$version\"" android/app/build.gradle
+      # arm64 alone, as the old app: the testers' phones.
+      - name: Build the release bundle
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          android/gradlew -p android :app:bundleRelease -PreactNativeArchitectures=arm64-v8a \
+            '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' --no-daemon --console plain > "$RUNNER_TEMP/gradle.log" 2>&1 \
+            || { tail -80 "$RUNNER_TEMP/gradle.log"; exit 1; }
+          mkdir "$RUNNER_TEMP/bundle"
+          cp android/app/build/outputs/bundle/release/app-release.aab android/app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/bundle/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-play-bundle
+          path: ${{ runner.temp }}/bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  upload:
+    name: Sign and upload
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-play-bundle
+          path: ${{ runner.temp }}/bundle
+      - name: Sign with the upload key
+        env:
+          ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: services/native/scripts/play-sign.sh "$RUNNER_TEMP/bundle/app-release.aab"
+      - name: Upload to internal testing
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.farcooler.android.canary
+          releaseFiles: ${{ runner.temp }}/bundle/app-release.aab
+          mappingFile: ${{ runner.temp }}/bundle/mapping.txt
+          track: internal
+          status: completed

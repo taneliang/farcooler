@@ -29,6 +29,7 @@ import machine_limits
 # Meta-tests that copy a tree do not make every copied file an executed input.
 # Missing paths stay full at runtime and fail the coverage test until reviewed.
 SCRIPT_USERS = {
+    '.github/workflows/android-play.yml': {'wire'},  # Wire lints workflow syntax; started by hand in Actions (ov-2266), never a landing.
     '.github/workflows/canary-baseline.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/canary-mac.yml': None,  # Full: the Mac half of canary.yml (ov-2084); retain its fallback.
     '.github/workflows/canary.yml': None,  # Full: transitive gate users not established; retain conservative fallback.

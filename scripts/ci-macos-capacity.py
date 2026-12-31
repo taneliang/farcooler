@@ -51,6 +51,8 @@ RETRY_GROUP = "group: ci-runner-retry\ncancel-in-progress: false\nqueue: max"
 # block each must declare ("" for none).
 LINUX = {
     "advisories.yml": "group: advisories\ncancel-in-progress: false",
+    # The Android app to Play, by hand, in a queue of its own (ov-2266).
+    "android-play.yml": "group: android-play\ncancel-in-progress: false",
     "claude-prices.yml": "group: claude-prices\ncancel-in-progress: false",
     "openai-prices.yml": "group: openai-prices\ncancel-in-progress: false",
     "site-analytics.yml": "group: site-analytics\ncancel-in-progress: false",
@@ -224,8 +226,8 @@ def check(texts):
         if name in LINUX:
             if top.get("concurrency", "").strip() != LINUX[name]:
                 problems.append(f"{name} must declare its own concurrency: {LINUX[name] or 'none'!r}")
-            if counts[name][1] or any(k.get("runs-on") != "ubuntu-latest" for k in jobs.values()):
-                problems.append(f"{name} must run only on ubuntu-latest")
+            if counts[name][1] or any(k.get("runs-on") not in ("ubuntu-latest", "ubuntu-24.04") for k in jobs.values()):
+                problems.append(f"{name} must run only on Ubuntu")
         if workflow_lock:
             entries.append((name, *counts[name]))
             if counts[name][1] > 1:
@@ -453,7 +455,7 @@ def main():
                 problems.append(f"self-test did not keep {name} out of background-macos")
             mac = dict(texts)
             mac[name] = texts[name].replace("runs-on: ubuntu-latest", "runs-on: macos-latest")
-            if name != "site.yml" and not any(f"{name} must run only on ubuntu-latest" in p for p in check(mac)[0]):
+            if name != "site.yml" and not any(f"{name} must run only on Ubuntu" in p for p in check(mac)[0]):
                 problems.append(f"self-test let {name} take a Mac")
         for name in ("relay.yml", "site.yml"):
             unordered = dict(texts)

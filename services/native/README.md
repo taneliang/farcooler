@@ -380,6 +380,23 @@ steps are in `reports/ov-2067/README.md`.
 - The app claims Associated Domains, for passkeys (below). An upload stops until
   that capability is on for the bundle ID.
 
+## Google Play (ov-2266)
+
+The Android app is `com.farcooler.android.canary`, the old app's package, so it
+updates the old canary app where that is installed. To send a build to Play's
+internal testing, run **Android to Play** (`.github/workflows/android-play.yml`)
+on `main`, from Actions or with `gh workflow run android-play.yml --ref main`.
+Nothing else starts it.
+
+- The versionCode is the commit count, or one above the highest Play has
+  (`scripts/play.mjs`).
+- The bundle is built with no secret, then signed by another job with the upload
+  key (`scripts/play-sign.sh`). Gradle's own signature, from React Native's
+  public debug key, is taken out first.
+- It is arm64 alone, and nothing is cached.
+
+[The report](../../reports/ov-2266/README.md) has what Android still lacks.
+
 ## Passkeys on an iPhone (ov-2053)
 
 iOS shows the app the passkey sheet only when both of these name each other:

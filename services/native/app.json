@@ -42,7 +42,7 @@
       ]
     },
     "android": {
-      "package": "dev.farcooler.spike",
+      "package": "com.farcooler.android.canary",
       "scheme": "farcooler-canary",
       "allowBackup": false,
       "predictiveBackGestureEnabled": true,
