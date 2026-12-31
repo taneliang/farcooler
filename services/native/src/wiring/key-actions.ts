@@ -14,6 +14,8 @@ export interface KeyApp {
   columns: boolean
   /// What is open in the list on show, by its id.
   opened: string | null
+  /// `place`'s list has something open, which in one column is over it.
+  openIn(place: Screen): boolean
   sheet: boolean
   workspaces: readonly string[]
   workspace: string
@@ -74,6 +76,15 @@ export function act(id: string, app: KeyApp): void {
   if (goes(id)) leave(app)
   /// From the chat to the work under it, as it was.
   const uncover = (): void => { if (app.chat) (app.over ? app.down : app.work)() }
+  /// `to`'s list, on show. In one column, what is open there is over it, and Back closes that and keeps the list's scroll.
+  /// The system's tab pressed again would go to its top, so it isn't pressed.
+  const list = (to: 'needs' | 'board' | 'landings' | 'home'): void => {
+    uncover()
+    const there = app.place === to
+    if (!there) app.tab(to)
+    // Another list is shown as it was left, unless the list itself is what was asked for (`find`).
+    if (!app.columns && (there || id === 'find') && app.openIn(to)) app.back()
+  }
   switch (id) {
     case 'chat':
       // Already writing there: back to where the person was. Else to the chat's box.
@@ -91,16 +102,9 @@ export function act(id: string, app: KeyApp): void {
       return app.back()
     case 'settings': return app.page('account')
     case 'go:plan': return app.page('plan')
-    case 'go:needs': case 'go:board': case 'go:landings': case 'go:home': {
-      const to = id.slice('go:'.length) as 'needs' | 'board' | 'landings' | 'home'
-      uncover()
-      // Pressed again, the system's tab goes to its top and closes what is open. A key only goes there.
-      if (app.place !== to) app.tab(to)
-      return
-    }
+    case 'go:needs': case 'go:board': case 'go:landings': case 'go:home': return list(id.slice('go:'.length) as 'needs' | 'board' | 'landings' | 'home')
     case 'find':
-      uncover()
-      if (app.place !== 'board') app.tab('board')
+      list('board')
       return app.focusSearch()
     case 'workspaces': return palette.show('workspaces')
     case 'workspace:next': case 'workspace:previous': {

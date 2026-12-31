@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { agentIds } from '@farcooler/glacier-core/select/agents'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { appKeys, keyLabel, paletteMatch, type AppState } from '@farcooler/glacier-core/select/keys'
+import { openIn, type Place } from '@farcooler/glacier-core/select/navigation'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
 import { labelOf } from '../runner/link'
@@ -71,6 +72,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
   const keyApp = (open: boolean): KeyApp => ({
     here: keysHere.read(), chat: place.chat, over: place.over, place: place.place, columns, sheet,
     opened: place.open && 'id' in place.open.item ? place.open.item.id : null,
+    openIn: to => !!openIn(place.nav, to as Place),
     workspaces: workspaces.map(each => each.id), workspace,
     palette: {
       open,

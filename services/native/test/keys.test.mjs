@@ -8,6 +8,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 
 import { appKeys, keyLabel, Keymap, paletteMatch, stepRow, terminalGets } from '@farcooler/glacier-core/select/keys'
+import { back, launch, openIn, shown, tapRow, tapTab, toWork } from '@farcooler/glacier-core/select/navigation'
 import { act, CHAT_BOX, keyState } from '../src/wiring/key-actions.ts'
 import { load } from './load.mjs'
 
@@ -70,7 +71,7 @@ function asked(id, over = {}) {
   const note = name => (...args) => { said.push([name, ...args].join(' ')) }
   const names = ['work', 'down', 'toChat', 'back', 'tab', 'page', 'closeSheet', 'closeTops', 'show', 'focusChat', 'focusSearch']
   act(id, {
-    here: { list: null, box: null, top: null }, chat: false, over: false, place: 'needs', columns: true, opened: null, sheet: false, workspaces: ['a', 'b'], workspace: 'a',
+    here: { list: null, box: null, top: null }, chat: false, over: false, place: 'needs', columns: true, opened: null, openIn: () => false, sheet: false, workspaces: ['a', 'b'], workspace: 'a',
     palette: { open: false, show: note('palette.show'), close: note('palette.close'), step: note('palette.step'), run: note('palette.run') },
     ...Object.fromEntries(names.map(name => [name, note(name)])),
     ...over,
@@ -142,6 +143,30 @@ test('the lists, the workspaces and the search', () => {
   assert.deepEqual(asked('workspace:previous'), ['show b'])
   assert.deepEqual(asked('workspace:b'), ['show b'])
   assert.deepEqual(asked('find'), ['tab board', 'focusSearch'])
+})
+
+test('in one column, a list\'s key and ⌘F close what is open over that list', () => {
+  const one = (...open) => ({ columns: false, openIn: place => open.includes(place) })
+  assert.deepEqual(asked('go:board', { place: 'board', ...one('board') }), ['back'])
+  assert.deepEqual(asked('find', { place: 'board', ...one('board') }), ['back', 'focusSearch'])
+  // Another list is shown as it was left; the search is in the list, so ⌘F closes what is over that too.
+  assert.deepEqual(asked('go:board', one('board')), ['tab board'])
+  assert.deepEqual(asked('find', one('board')), ['tab board', 'back', 'focusSearch'])
+  // From the chat over the work, the chat goes first.
+  assert.deepEqual(asked('go:needs', { chat: true, over: true, ...one('needs') }), ['down', 'back'])
+  // Beside its list, it hides nothing.
+  assert.deepEqual(asked('find', { place: 'board', openIn: () => true }), ['focusSearch'])
+})
+
+/// The same, with the app's own model under the keys.
+test('with a ticket open over the Board in one column, ⌃⌘2 and ⌘F leave the Board on show', () => {
+  for (const id of ['go:board', 'find']) {
+    let nav = tapRow(toWork(launch({ workspaces: ['a'], last: 'a', columns: 1 })), { kind: 'need', id: 'n', ticket: null })
+    nav = tapRow(tapTab(nav, 'board'), { kind: 'ticket', id: 't1' })
+    assert.equal(shown(nav).columns[0].kind, 'page')
+    asked(id, { place: 'board', columns: false, openIn: place => !!openIn(nav, place), back: () => { nav = back(nav) } })
+    assert.deepEqual([shown(nav).columns[0].kind, shown(nav).columns[0].place], ['list', 'board'], id)
+  }
 })
 
 test('with the palette open the keys are its', () => {
