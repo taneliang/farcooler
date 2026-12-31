@@ -8,7 +8,7 @@
 /// is opened has (shell.tsx). On a small iPhone, and where large text leaves as little room, the name goes under the title,
 /// so that both fit beside the button.
 
-import type { ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { READING } from '@farcooler/glacier-core/select/layout'
@@ -16,6 +16,8 @@ import { notTakenIn } from '@farcooler/glacier-core/select/needs'
 import { age } from '../age'
 import { Held } from '../faults/Held'
 import { originOf } from '../runner/choice'
+import { Bar, Behind } from '../screens/behind'
+import { useKeyboard } from '../screens/keyboard'
 import { Clear, HEAD } from '../screens/header'
 import { KeyOffer } from '../screens/KeyOffer'
 import { KitButton } from '../screens/kit-button'
@@ -37,6 +39,12 @@ const GROWS = 1.3
 /// tall enough for the title and, under it, a name of two lines.
 const ONE_LINE = 380
 const STACKED = 84
+/// With less than this of the window over the keyboard, the head is one row (ov-2255): the conversation needs the other.
+/// Under this width, shared out as above, a name beside the title wraps there, so the title goes and the workspace's name,
+/// which switches, stays.
+const SHORT = 600
+const BOTH = 440
+const COMPACT = 56
 
 /// The conversation, held; with the offer to renew a key about to end, as the app opens on it.
 export function conversationOf({ loaded: { words }, runner, address, connection: { at, source }, workspace, place }: Wired): ReactNode {
@@ -57,7 +65,7 @@ export const spaceOf = ({ loaded: { words }, connection: { source } }: Pick<Wire
   <SpaceSwitch source={source} label={words.switchWorkspace} id={id} style={{ marginHorizontal: edge - space['3'] }} />
 )
 
-export function Chat({ height, insets, slide, shows, over, title, name, whose, words, workspace, place, onWork, onAway, children }: {
+export function Chat({ height, insets, slide, shows, over, title, name, whose, named, words, workspace, place, onWork, onAway, children }: {
   height: number
   /// What the system, and a fold, leave at each side.
   insets: Wired['frame']['insets']
@@ -69,6 +77,8 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, w
   /// The layer's own name, to a screen reader.
   name: string
   whose: ReactNode
+  /// `whose` has a name to show.
+  named: boolean
   words: Wired['loaded']['words']
   workspace: string
   /// The list last open.
@@ -78,9 +88,16 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, w
   children: ReactNode
 }): ReactNode {
   const t = useTheme()
-  const { width, fontScale } = useWindowDimensions()
-  const stacked = (width - insets.left - insets.right) / Math.min(fontScale, GROWS) < ONE_LINE
-  const head = insets.top + (stacked ? Math.max(HEAD, STACKED) : HEAD)
+  const { width, height: windowHeight, fontScale } = useWindowDimensions()
+  const keyboard = useKeyboard()
+  const compact = keyboard > 0 && windowHeight - keyboard < SHORT
+  const room = (width - insets.left - insets.right) / Math.min(fontScale, GROWS)
+  const stacked = room < ONE_LINE && !compact
+  const titled = !(compact && named && room < BOTH)
+  const head = insets.top + (stacked ? Math.max(HEAD, STACKED) : compact ? Math.min(HEAD, COMPACT) : HEAD)
+  const [thread, setThread] = useState(0)
+  const shown = useCallback(() => setThread(n => n + 1), [])
+  const behind = useMemo((): Behind => ({ over: head, under: insets.bottom, thread, shown }), [head, insets.bottom, thread, shown])
   const needing = useCount(workspace)
   return (
     <Slid slide={slide} height={height} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows} pointerEvents={shows ? 'auto' : 'none'}
@@ -88,14 +105,15 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, w
       style={{ backgroundColor: t.bgPanel }}>
       <View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
         {/* It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}
-        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={shows}><Clear of>{children}</Clear></PaneShows.Provider></View>
+        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={shows}><Behind.Provider value={behind}><Clear of>{children}</Clear></Behind.Provider></PaneShows.Provider></View>
       </View>
-      <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head, paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
+      <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head }]}>
+        <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
         {over && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
         {/* Over the words, however wide the window is. */}
         <View testID="chat-title" style={[styles.titled, { maxWidth: READING - 2 * t.edge }]}>
           <View style={[styles.whom, !stacked && styles.inLine]}>
-            <Text style={[t.type.bar, styles.title, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header">{title}</Text>
+            {titled && <Text style={[t.type.bar, styles.title, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header">{title}</Text>}
             <View style={!stacked && styles.whose}>{whose}</View>
           </View>
           <View>
@@ -106,6 +124,7 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, w
             </View>
           </View>
         </View>
+        </Bar></Behind.Provider>
       </Gripped>
     </Slid>
   )
@@ -114,7 +133,8 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, w
 const styles = StyleSheet.create({
   words: { flex: 1, alignItems: 'center' },
   column: { flex: 1, width: '100%', maxWidth: READING },
-  head: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
+  head: { position: 'absolute', top: 0, left: 0, right: 0 },
+  bared: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   titled: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: space['3'] },
   whom: { flex: 1, minWidth: 0 },
   inLine: { flexDirection: 'row', alignItems: 'center', gap: space['3'] },

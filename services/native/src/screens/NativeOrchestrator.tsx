@@ -14,6 +14,8 @@
 ///   ground, and lines that open something share the lists' cards (ov-2094).
 /// - A tool call with something behind it opens to what it was called with,
 ///   changed and answered, as on the web; which are open is the store's.
+/// - The list reaches from the window's top to the keyboard, behind the chat's head and behind the box, which float over
+///   it (ov-2255, behind.tsx). Its content keeps clear of both at rest.
 /// - The composer is a native box. What is typed is the store's, by
 ///   workspace, so leaving the pane (a phone's screen) loses none of it. Sent,
 ///   it is a bubble in the thread at once, and what becomes of it is said there
@@ -34,8 +36,8 @@
 /// What it leaves to later tickets: saving any other file, which is a name and
 /// a size, and the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
 
-import { memo, useCallback, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
-import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from 'react-native'
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
+import { KeyboardAvoidingView, Pressable, StyleSheet, type LayoutChangeEvent, type TextInput, View } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
@@ -55,8 +57,8 @@ import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
 import { useTheme } from '../shared/theme'
 import { testSetup } from '../test-setup'
+import { Bar, Behind, CLEAR } from './behind'
 import { ConnectionLine, useSendHeld, useSpins } from './Connection'
-import { Faded } from './faded'
 import { Follows } from './follows'
 import { KeptList, type KeptListHandle } from './kept-list'
 import { useKeyboardClosed } from './keyboard-closed'
@@ -178,10 +180,26 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   }, [newestFirst, quiet, shrunk, shared])
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
+  // How far the list reaches past its place, each way: to the window's top and to under the box.
+  const behind = useContext(Behind)
+  const [banners, setBanners] = useState(0)
+  const [foot, setFoot] = useState(0)
+  const tall = (set: (height: number) => void) => ({ nativeEvent: { layout } }: LayoutChangeEvent): void => set(layout.height)
+  const above = behind.over + banners, below = behind.under + foot
+  const [top, bottom] = [above ? above + CLEAR : 0, below ? below + CLEAR : 0]
+  const listed = !says.firstRun && !(opening && !view.lines.length)
+  const { shown } = behind
+  useEffect(() => { if (listed) shown() }, [listed, shown])
+  // Turned over, the list's own top is the screen's foot.
+  const insets = useMemo(() => ({ contentContainerStyle: { paddingTop: bottom, paddingBottom: top }, scrollIndicatorInsets: { top: bottom, bottom: top }, before: bottom, over: top }), [top, bottom])
+
   return (
-    <KeyboardAvoidingView testID="above-keyboard" ref={keyboard.avoiding} style={styles.pane} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
-      {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
-      <ConnectionLine topic={reads} />
+    <KeyboardAvoidingView testID="above-keyboard" ref={keyboard.avoiding} style={styles.pane} behavior="padding" keyboardVerticalOffset={0}>
+      {/* Over the list, which reaches past them to the window's top. */}
+      <View style={over.banners} onLayout={tall(setBanners)}>
+        {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
+        <ConnectionLine topic={reads} />
+      </View>
       <Follows>
       {says.firstRun ? (
         <View style={styles.first}>
@@ -202,8 +220,9 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       ) : opening && !view.lines.length ? (
         <View style={styles.center}>{spins && <Spinner />}</View>
       ) : (
-        <Faded>{pad => <ViewerHost><KeptList
-          {...pad}
+        <View style={over.reach}><View style={[over.list, { top: -above, bottom: -below }]}><ViewerHost><KeptList
+          {...insets}
+          automaticallyAdjustsScrollIndicatorInsets={false}
           ref={thread}
           inverted
           lines={newestFirst}
@@ -214,8 +233,9 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           onEndReachedThreshold={0.5}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-        /></ViewerHost>}</Faded>
+        /></ViewerHost></View></View>
       )}
+      <Bar end="bottom" onLayout={tall(setFoot)}>
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}
       {says.doing && <Text style={styles.doing} accessibilityLiveRegion="polite">{says.doing}…</Text>}
       {boxHeld && !draft.out?.some(each => each.state === 'failed' && waysPast(each.why).length) && <Text testID="pane-box-held" style={styles.doing} accessibilityLiveRegion="polite">{boxHeld}</Text>}
@@ -226,10 +246,17 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       <MessageBox compose={compose} testID="pane" files={words} attach
         label={words.composer} onBlur={keyboard.blurred} sendLabel={words.send} disabled={!says.live || !!held} editable={says.live || !terminal} styles={styles}
         instead={says.stopping ? <RoundButton of="square" stop label={words.stop} testID="pane-stop" busy={halting} onPress={() => void stop()} /> : undefined} />
+      </Bar>
       </Follows>
     </KeyboardAvoidingView>
   )
 }
+
+const over = StyleSheet.create({
+  banners: { zIndex: 1 },
+  reach: { flex: 1, minHeight: 0 },
+  list: { position: 'absolute', left: 0, right: 0 },
+})
 
 interface Shared extends Asking {
   workspace: string

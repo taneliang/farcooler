@@ -115,7 +115,7 @@ const BEGUN = { android: begun(PHONE, bar), ios: begun(IPHONE, bar), tablet: beg
 /// read changes group behind another tab.
 const moved = (first, under) => ({ first, places: true, steps: [{ tap: 'bar-BoardTab' }, { list: 'board', to: 900 }, { moves: 'rank', under }, { moves: 'group', under }, { tap: 'bar-NeedsTab' }, { tap: 'bar-BoardTab' }, { moves: 'rank', under }, { tap: 'bar-NeedsTab' }, { moves: 'group', under }, { tap: 'bar-BoardTab' }] })
 /// How tall each system's header is there, the clock's strip included, and the chat's own under the clock.
-const HEADER = { android: 88, ios: 100 }, HEAD = { android: 64, ios: 44 }
+const HEADER = { android: 88, ios: 100 }
 
 const MOVED = { android: moved(PHONE, HEADER.android), ios: moved(IPHONE, HEADER.ios) }
 
@@ -307,13 +307,13 @@ function check(t, os, all, runs, tabs, then) {
         return
       }
       assert.deepEqual([seen.header, seen.strip, seen.bar, seen.rail], [['Orchestrator'], null, null, null], said)
-      // All of the box is inside the system's edges, and nothing is left between them: the thread starts under the header and has all the box doesn't.
+      // All of the box is inside the system's edges. The thread runs from the window's top, behind the header, to behind the box (ov-2255).
       const [left, , right, bottom] = seen.box, foot = size.height - size.insets.bottom
       assert.ok(left >= size.insets.left && right <= size.width - size.insets.right && right - left <= 672, said)
       assert.ok(bottom <= foot && bottom >= foot - 16, said)
       assert.ok(seen.thread.lines > 0, said)
-      assert.equal(seen.thread.box[1], size.insets.top + HEAD[os], said)
-      assert.ok(seen.thread.box[3] <= seen.box[1] && seen.thread.box[3] >= seen.box[1] - 16, said)
+      assert.equal(seen.thread.box[1], 0, said)
+      assert.ok(seen.thread.box[3] >= seen.box[3] && seen.thread.box[3] <= size.height + 1, said)
     })
   })
   then(runs)
@@ -365,9 +365,12 @@ function opens(t, os, run) {
     const { offset, from, titleAt } = run[n].pressed
     assert.deepEqual([offset, titleAt], [at, from], `${os}: the list is where it was, after ${n}`)
   }
+  // The list runs behind the head (ov-2255): the top of what is read is the head's foot, and the last line to start over that is cut by it.
   const [was, now] = [run[10].said.lines, run[13].said.lines]
-  assert.ok(Number(was[0].split(' @ ')[1]) < HEADER[os], `${os}: a message is cut by the top of the view: ${was[0]}`)
-  assert.deepEqual([now[0], /one more paragraph/.test(now[1])], [was[0], true], `${os}: a message grows at its end, and what was read of it stays`)
+  const cut = was.findLast(line => Number(line.split(' @ ')[1]) < HEADER[os])
+  assert.ok(cut, `${os}: a message is cut by the head: ${was.slice(0, 4)}`)
+  const at = now.indexOf(cut)
+  assert.deepEqual([at >= 0, /one more paragraph/.test(now[at + 1])], [true, true], `${os}: a message grows at its end, and what was read of it stays: ${cut} in ${now.slice(0, 6)}`)
 }
 
 /// Every line of the conversation is where it was, whatever its questions did under it while another tab showed. An older row

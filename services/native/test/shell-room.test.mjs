@@ -39,7 +39,7 @@ function shell(OS, window) {
     '@react-navigation/native': { NavigationContainer: 'NavigationContainer' },
     '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH }, '../../modules/fc-device': { FcDevice: {} },
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: { Provider: 'PaneShows' } }, '../shared/theme': { useTheme: () => ({}) },
-    './chat': { Chat: 'Chat' }, './columns': { ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
+    '../screens/Spaces': { useNamed: () => false }, './chat': { Chat: 'Chat' }, './columns': { ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
     './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './still-words': { Still: 'Still', useStillWords: () => ({}) }, './strip': { ACCESSORY: true }, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
   })
   const find = (node, type) => Array.isArray(node) ? node.map(each => find(each, type)).find(Boolean) : node?.props && (node.type === type ? node : find(node.props.children, type))
@@ -48,7 +48,7 @@ function shell(OS, window) {
     do {
       at = 0; changed = false
       const frame = { ...now, fold: null, layout: { list: 320, nav: 'tabs' }, edges: { left: 0, right: 0, bottom: 0 } }
-      drawn = Shell({ app: { frame, loaded: { words: { screens: {} } }, workspace: 'w', place: {} }, colors: {}, pages: {} })
+      drawn = Shell({ app: { connection: {}, frame, loaded: { words: { screens: {} } }, workspace: 'w', place: {} }, colors: {}, pages: {} })
     } while (changed)
   }
   draw()

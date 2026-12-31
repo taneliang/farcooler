@@ -7,8 +7,8 @@
 // It fails where a control or a line of words lies on the fold, or under the system's column, where the list or what was
 // opened isn't on show, where the chat is wider than is comfortable to read or not in the middle, and where folding or
 // opening the display loses what was opened, the place in the list, or what is typed. And where the two columns' titles differ in style or
-// height, their margins aren't equal, a question's buttons don't end with its words, an empty place isn't centered in its column, or a line of words is cut over the
-// message box.
+// height, their margins aren't equal, a question's buttons don't end with its words, an empty place isn't centered in its column, or the chat's conversation doesn't run behind its head and message box, or its
+// last line is under the box.
 //
 //   npx expo export --platform web --output-dir DIR
 //   node scripts/duo-shots.mjs DIR --out SHOTS [--look android] [--only REGEX] [--before]
@@ -190,14 +190,24 @@ const centered = async (page, box, words) => {
   }, words)
   for (const each of at) assert.ok(Math.abs(each - at[0]) <= 1, `"${words}": column, words and symbol at ${at}`)
 }
-/// Over the message box the conversation fades: at rest its last line ends before that starts, and scrolled, what the box's edge would cut is faded out.
-const fades = async (page, list) => {
-  const seen = await page.getByTestId(list).filter({ visible: true }).evaluate(node => {
-    const box = node.getBoundingClientRect(), fade = [...document.querySelectorAll('[data-testid="fade-bottom"]')].map(n => n.getBoundingClientRect()).find(r => r.height && Math.abs(r.bottom - box.bottom) < 1 && r.left <= box.left && r.right >= box.right)
-    const ends = [...node.querySelectorAll('[dir="auto"]')].map(n => n.getBoundingClientRect().bottom)
-    return { fade: fade && [fade.top, fade.height], last: Math.max(...ends) }
-  })
-  assert.ok(seen.fade && seen.fade[1] === 20 && seen.last <= seen.fade[0] + 1, `the fade over the message box: ${JSON.stringify(seen)}`)
+/// The conversation runs behind the chat's head and the message box, to the window's top and to under the box (ov-2255).
+/// At rest its last line ends over the box; read further up, its words pass behind it.
+const behind = async page => {
+  const thread = page.getByTestId('pane-thread').filter({ visible: true }), field = await page.getByTestId('pane-field').filter({ visible: true }).boundingBox()
+  const at = () => thread.evaluate(node => ({ top: node.getBoundingClientRect().top, foot: node.getBoundingClientRect().bottom, last: Math.max(...[...node.querySelectorAll('[dir="auto"]')].map(n => n.getBoundingClientRect().bottom)) }))
+  const rest = await at()
+  assert.ok(rest.top <= 1 && rest.foot >= field.y + field.height, `the conversation runs to the window's top and under the box: ${JSON.stringify({ rest, field })}`)
+  assert.ok(rest.last <= field.y, `at rest its last line is over the box: ${rest.last}, ${field.y}`)
+}
+/// What of the conversation is read: between its bars in the chat, and inside its fades on a ticket.
+const readable = async (page, list, thread) => {
+  const box = await thread.boundingBox()
+  if (list !== 'pane-thread') {
+    const fade = Math.min(20, Math.floor(box.height / 10))
+    return [box.y + fade - 1, box.y + box.height - fade + 1]
+  }
+  const [head, field] = await Promise.all(['chat-head', 'pane-field'].map(id => page.getByTestId(id).filter({ visible: true }).boundingBox()))
+  return [head.y + head.height - 1, field.y + 1]
 }
 
 /// A question's answers end where its card's words do: at its age (ov-2233). On show beside the list.
@@ -283,7 +293,7 @@ const typing = (name, scheme) => test(`${name}, ${scheme}: the message box over 
 })
 
 /// A message sent with the keyboard up and questions waiting (ov-2236): all of its bubble and what became of it are in the
-/// conversation, clear of its fades, and nothing here scrolls it there. A tall refusal has at least its foot there, where that is said.
+/// conversation, clear of what is over it, and nothing here scrolls it there. A tall refusal has at least its foot there, where that is said.
 const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over the keyboard`, async () => {
   for (const [at, to, id, list] of [
     ['pane', async () => {}, 'pane', 'pane-thread'],
@@ -303,7 +313,7 @@ const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over 
       await page.waitForTimeout(300)
       const [box, bubble, state] = [await thread.boundingBox(), await sent.nth(nth).boundingBox(), await sent.nth(nth).getByText(said).boundingBox()]
       await page.screenshot({ path: join(out, `${name}-sent-${at}-${String(said).replace(/\W+/g, '').toLowerCase()}-${scheme}.png`) })
-      const fade = Math.min(20, Math.floor(box.height / 10)), [top, foot] = [box.y + fade - 1, box.y + box.height - fade + 1]
+      const [top, foot] = await readable(page, list, thread)
       assert.ok(state.y >= top && state.y + state.height <= foot, `${at}, ${said}: what became of it at ${state.y} to ${state.y + state.height}, in ${top} to ${foot}`)
       assert.ok(bubble.y + bubble.height <= foot && (bubble.y >= top || bubble.height > foot - top), `${at}, ${said}: the message at ${bubble.y} to ${bubble.y + bubble.height}, in ${top} to ${foot}`)
       // In the chat a ticket's question is a line that opens it.
@@ -329,8 +339,8 @@ const sending = (name, scheme) => test(`${name}, ${scheme}: a sent message over 
     // Why is there, whole, and names who it was sent to: the shortest of the core's sentences and the longest.
     const why = async (says, nth) => {
       const line = sent.nth(nth).getByText(says)
-      const [box, { y, height }] = [await thread.boundingBox(), await line.boundingBox()], fade = Math.min(20, Math.floor(box.height / 10))
-      assert.ok(y >= box.y + fade - 1 && y + height <= box.y + box.height - fade + 1, `${at}: why at ${y} to ${y + height}, in ${box.y + fade} to ${box.y + box.height - fade}`)
+      const [[top, foot], { y, height }] = [await readable(page, list, thread), await line.boundingBox()]
+      assert.ok(y >= top && y + height <= foot, `${at}: why at ${y} to ${y + height}, in ${top} to ${foot}`)
     }
     const who = at === 'pane' ? 'orchestrator' : 'agent'
     await why(`The ${who} isn’t running in this pane.`, 0)
@@ -367,7 +377,7 @@ const chat = (name, scheme) => test(`${name}, ${scheme}: the chat`, async () => 
   if (before) return void await context.close()
   await clear(page, name, false)
   await read(page, name)
-  await fades(page, 'pane-thread')
+  await behind(page)
   await page.getByTestId('to-work').tap()
   await page.waitForTimeout(600)
   await page.getByTestId('strip-chat').filter({ visible: true }).tap()

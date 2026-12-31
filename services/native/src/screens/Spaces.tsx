@@ -17,6 +17,10 @@ import { Menu } from './menu'
 
 const noSource = (): (() => void) => () => {}
 
+/// Whether `SpaceSwitch` has a name to show: the chat's head drops its title for it where there is one row (wiring/chat.tsx).
+export const useNamed = (source: RunnerSource | null): boolean =>
+  useSyncExternalStore(source?.onStatus ?? noSource, () => !!source?.workspaces?.some(one => one.id === source.workspace))
+
 /// `label` is the core's "Switch workspace"; `id` tells the Board's from the orchestrator's.
 export function SpaceSwitch({ source, label, id, style }: { source: RunnerSource | null; label: string; id: string; style?: StyleProp<ViewStyle> }): ReactNode {
   const t = useTheme()

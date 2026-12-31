@@ -144,4 +144,4 @@ const TOP = { top: true }
 const BETWEEN = { top: true, bottom: true }
 const SIDES = { left: true, right: true }
 const NONE = { top: false }
-const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0 }, button: { alignItems: 'center', justifyContent: 'center' } })
+const styles = StyleSheet.create({ fill: { flex: 1 }, own: { flex: 0, zIndex: 1 }, button: { alignItems: 'center', justifyContent: 'center' } })

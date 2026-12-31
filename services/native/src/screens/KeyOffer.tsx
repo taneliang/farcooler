@@ -105,5 +105,6 @@ export function Renew({ words, ...renewal }: Renewal & { words: string }): React
 }
 
 const styles = StyleSheet.create({
-  offer: { paddingVertical: space['4'], gap: space['3'], borderBottomWidth: StyleSheet.hairlineWidth },
+  // Over the conversation's list, which reaches up past it (NativeOrchestrator.tsx), as `BelowHeader` is on iOS.
+  offer: { zIndex: 1, paddingVertical: space['4'], gap: space['3'], borderBottomWidth: StyleSheet.hairlineWidth },
 })

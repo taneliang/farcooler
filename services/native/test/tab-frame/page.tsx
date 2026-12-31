@@ -338,7 +338,8 @@ async function run({ first, steps, asks = false, places = false, questions = fal
   const lists = (): object => Object.fromEntries((Object.keys(LISTS) as ListName[]).flatMap(name => {
     const list = listOf(name)
     if (!list) return []
-    const { top } = list.getBoundingClientRect()
+    // The thread runs behind the chat's head (ov-2255): what is read starts at the head's foot.
+    const top = name === 'thread' ? Math.max(list.getBoundingClientRect().top, find('chat-head')?.getBoundingClientRect().bottom ?? 0) : list.getBoundingClientRect().top
     const [first] = [...list.querySelectorAll('[dir="auto"]')].map(each => ({ text: plain(each.textContent!), box: each.getBoundingClientRect() }))
       .filter(({ text, box }) => box.height && text.trim() && box.bottom > top + (name === 'thread' ? 8 : 40) && (name === 'thread' || name === 'ticket' ? text : /^(Need|Ticket|Landing) \d/.test(text))).sort((a, b) => a.box.top - b.box.top)
     return [[name, first ? `${first.text.slice(0, 30)}, ${Math.round(first.box.top - top)}` : 'nothing']]

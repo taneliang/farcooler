@@ -34,6 +34,12 @@ public class FcDeviceModule: Module {
     /// Moves a conversation and its box with a keyboard that is dragged away (KeyboardFollow.swift, ov-2236).
     View(KeyboardFollow.self) {}
     Constant("follows") { () -> Bool in true }
+    /// A bar over the conversation, for the system's scroll edge effect (ScrollEdge.swift, ov-2255).
+    View(ScrollEdge.self) {
+      Prop("end") { (view: ScrollEdge, end: String) in view.end = end }
+      Prop("thread") { (view: ScrollEdge, thread: Int) in view.thread = thread }
+    }
+    Constant("edges") { () -> Bool in true }
     /// The chat over the work, and what a finger takes it by (ChatSlide.swift, ov-2271).
     View(ChatSlide.self) {
       Events("onSlide")

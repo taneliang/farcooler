@@ -13,6 +13,7 @@ import { columnsOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
 import { useStill } from '../screens/motion'
 import { PaneShows } from '../shared/shows'
 import { useTheme } from '../shared/theme'
+import { useNamed } from '../screens/Spaces'
 import { Chat } from './chat'
 import { ColumnsHere, Foot } from './columns'
 import { Nav } from './nav'
@@ -43,6 +44,7 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const t = useTheme()
   const windowName = place.chat ? words.orchestrator : words.screens[place.place]
   useEffect(() => { FcDevice.nameWindow?.(windowName) }, [windowName])
+  const named = useNamed(app.connection.source)
   /// What the bars leave of a tab for two columns, as it last said and the time before, and the window it said it of: until
   /// a turned one has, it is reckoned. iOS lays out what measures before it has given it any insets, which each tab coming
   /// on show says again (bars.tsx, ov-2256): what reaches past the window's own is never used.
@@ -89,7 +91,7 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
           {foot && nav}
         </View>
       </Lift.Provider>
-      <Chat height={height} insets={chatIn} slide={slide} shows={shows} over={over} title={words.orchestrator} name={words.pane} whose={whose} words={words} workspace={workspace} place={place.place} onWork={work} onAway={down}><Still words={held} workspace={workspace}>{children}</Still></Chat>
+      <Chat height={height} insets={chatIn} slide={slide} shows={shows} over={over} title={words.orchestrator} name={words.pane} whose={whose} named={named} words={words} workspace={workspace} place={place.place} onWork={work} onAway={down}><Still words={held} workspace={workspace}>{children}</Still></Chat>
       {after}
     </View>
   )

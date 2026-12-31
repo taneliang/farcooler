@@ -80,7 +80,7 @@ public class KeyboardFollow: ExpoView {
     return conversation?.isTracking == true
   }
 
-  private static func conversation(in view: UIView) -> UIScrollView? {
+  static func conversation(in view: UIView) -> UIScrollView? {
     // The message box is a scroll view too, but not one of this kind.
     if let found = view as? UIScrollView, found.keyboardDismissMode == .interactive { return found }
     for child in view.subviews {

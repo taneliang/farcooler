@@ -74,6 +74,9 @@ export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'key
   row(index: number): ReactNode
   /// What the content has over its first row: its padding, and what the list draws there.
   before?: number
+  /// What of an inverted list's far end, the top of the screen, isn't read: what lies over it (behind.tsx), or a fade.
+  /// The same as `before` where the two ends are alike.
+  over?: number
   /// Where every row is known before it is drawn: each one's top, from `before` on, and the end of the last.
   tops?: readonly number[]
   /// Holds a list on show at its place as rows come or go before the one being read, and as this changes, which says how
@@ -85,18 +88,19 @@ export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'key
   onRow?(line: string, place: { y: number; height: number }): void
 }
 
-export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart, onRow, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
+export function KeptList({ ref, lines, row, before = 0, over = before, tops, steady, fromStart, onRow, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollBegin, onMomentumScrollEnd, onLayout, onContentSizeChange, ...rest }: KeptListProps): ReactNode {
   const list = useRef<FlatList<string>>(null)
   const drawn = useRef(new Map<string, Drawn>()).current
   const cells = useRef(new Map<string, { offsetTop: number }>()).current
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
   const covered = useCovered()
-  const now = useRef({ rows: null as unknown as Rows, covered, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
+  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
   const [whole, setWhole] = useState(false)
   const at = now.current
   at.inverted = !!rest.inverted
+  at.over = over
   at.onRow = onRow
   // React Native counts what is over the rows as the list's first cell.
   at.stuck = rest.stickyHeaderIndices?.map(cell => cell - (rest.ListHeaderComponent ? 1 : 0)) ?? []
@@ -110,7 +114,7 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
     at.offset = offset
     at.past = Math.max(0, offset - (at.total - at.height))
     at.resting = at.inverted ? offset <= 2 : offset <= 2 - at.covered
-    at.place = at.resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.rows.before : offset + at.covered)
+    at.place = at.resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.over : offset + at.covered)
   }, [at])
   const settle = useCallback(() => {
     if ((!at.holding && !at.checking) || !at.place) return
@@ -119,7 +123,7 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
     const first = at.inverted ? 0 : -at.covered
     // No further past the end than it was, once rows have gone from it.
     const last = at.total ? Math.max(first, at.total - at.height + at.past) : Infinity
-    const offset = Math.min(last, Math.max(first, at.inverted ? edge + at.rows.before - at.height : edge - at.covered))
+    const offset = Math.min(last, Math.max(first, at.inverted ? edge + at.over - at.height : edge - at.covered))
     at.offset = offset
     list.current?.scrollToOffset({ offset, animated: false })
   }, [at])
@@ -203,7 +207,8 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
       hold()
     }
   }, [at, lines, steady, hold, keepWhole])
-  useLayoutEffect(again, [again, lines, known, before])
+  // Not as what covers the ends changes: in a turn that comes before the list's new size, and the offset is still the old one's.
+  useLayoutEffect(again, [again, lines, known])
   useImperativeHandle(ref, () => {
     const goTo = (offset: number): void => {
       release()
