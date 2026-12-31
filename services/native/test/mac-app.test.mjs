@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
 import { check, claims, extensionClaims, profileFaults, readProfile, ready, signedFaults, summary, updates } from '../scripts/mac-app.mjs'
+import { clean, makeProfiles } from '../scripts/mac-profiles.mjs'
 import { appcast, verdict } from '../scripts/mac-update-proof.mjs'
 import { BUNDLE_ID, EXTENSION_ID, plist } from '../scripts/testflight.mjs'
 
@@ -112,6 +113,132 @@ test('the check says yes only when the app can be signed, and names no one', asy
   }
   // An older profile with a fault doesn't hide a good one.
   assert.ok((await run({ forApp: [given(profile(BUNDLE_ID, { der: other.der })), given(profile(BUNDLE_ID))] })).ok)
+})
+
+/// Apple with a memory: what is made is there afterwards. `refuse` answers a request with an error, or throws.
+function standIn({ certificates = [other.der, mine.der], refuse = () => null, ...said } = {}) {
+  const has = answers({ forApp: [], forNotify: [], ...said }), made = [], asked = []
+  has.certificates = certificates.map((der, n) => ({ id: `C${n}`, type: 'certificates', attributes: { certificateContent: der.toString('base64') } }))
+  const fetcher = async (url, { method = 'GET', body } = {}) => {
+    const { hostname, pathname, searchParams } = new URL(url), path = pathname.slice(4)
+    if (hostname !== 'api.appstoreconnect.apple.com') return Response.json({ webcredentials: { apps: has.apps } })
+    asked.push(`${method} ${path}`)
+    const request = body && JSON.parse(body), refused = refuse(method, path, request)
+    if (refused) return Response.json({ errors: refused.errors }, { status: refused.status })
+    if (path === 'certificates') assert.equal(searchParams.get('filter[certificateType]'), 'DEVELOPER_ID_APPLICATION,DEVELOPER_ID_APPLICATION_G2')
+    if (method === 'GET') return Response.json({ data: has[path] })
+    // Nothing is sent to Apple but this.
+    assert.equal(`${method} ${path}`, 'POST profiles')
+    made.push(request)
+    const bundle = has.bundleIds.find(b => b.id === request.data.relationships.bundleId.data.id)
+    const one = given(profile(bundle.attributes.identifier), request.data.attributes.profileType)
+    one.attributes.name = request.data.attributes.name
+    has[`bundleIds/${bundle.id}/profiles`].push(one)
+    return Response.json({ data: one }, { status: 201 })
+  }
+  const run = async (more = {}) => {
+    const lines = []
+    const ok = await makeProfiles({ ...env, ...more }, { fetcher, say: line => lines.push(line) }), text = lines.join('\n')
+    for (const secret of ['Private Person', 'private@', 'KEYID12345', 'issuer-secret', TEAM, 'PRIVATE KEY', 'eyJ', 'app-password']) assert.ok(!text.includes(secret), `${secret} in ${text}`)
+    for (const content of Object.values(has).flat().map(x => x.attributes?.profileContent).filter(Boolean)) assert.ok(!text.includes(content.slice(0, 40)))
+    return { ok, text }
+  }
+  return { run, made, asked, fetcher }
+}
+
+test('both profiles are made once, for the certificate in the secret, and pass the check', async () => {
+  const apple = standIn(), first = await apple.run()
+  assert.ok(first.ok, first.text)
+  assert.equal(first.text.match(/^Made “/gm).length, 2)
+  // Every field, as Apple's reference for ProfileCreateRequest has them (reports/ov-2264/README.md).
+  assert.deepEqual(apple.made.map(({ data: { attributes: { name, ...attributes }, ...data } }) => { assert.match(name, /^Far Cooler Mac (app|notify) \d{14}$/); return { ...data, attributes } }),
+    ['A', 'N'].map(id => ({ type: 'profiles', attributes: { profileType: 'MAC_CATALYST_APP_DIRECT' }, relationships: { bundleId: { data: { type: 'bundleIds', id } }, certificates: { data: [{ type: 'certificates', id: 'C1' }] } } })))
+  assert.ok(ready(await check(env, { fetcher: apple.fetcher })))
+  const second = await apple.run()
+  assert.ok(second.ok)
+  assert.equal(second.text.match(/There is a good profile/g).length, 2)
+  assert.equal(apple.made.length, 2)
+})
+
+test('only the profile that is missing is made', async () => {
+  const apple = standIn({ forApp: [given(profile(BUNDLE_ID, { der: other.der })), given(profile(BUNDLE_ID), 'MAC_APP_DIRECT')] }), { ok, text } = await apple.run()
+  assert.ok(ok, text)
+  assert.deepEqual(apple.made.map(m => m.data.relationships.bundleId.data.id), ['N'])
+})
+
+test('a profile with a fault is named, and then nothing is made or deleted', async () => {
+  const bad = given(profile(EXTENSION_ID, { der: other.der }))
+  bad.attributes.name = 'Mac notices'
+  const apple = standIn({ forNotify: [bad] }), { ok, text } = await apple.run()
+  assert.equal(ok, false)
+  assert.match(text, /::error::Nothing was made.*“Mac notices”, for com\.farcooler\.ios\.canary\.notify, is for another certificate.*Delete it at/)
+  assert.ok(apple.asked.every(request => request.startsWith('GET ')), apple.asked.join())
+})
+
+test('with no certificate of Apple’s that matches, or no bundle ID, nothing is made', async () => {
+  for (const [how, more, says] of [
+    [{ certificates: [other.der] }, {}, /Apple lists no Developer ID Application certificate that matches/],
+    [{ certificates: [] }, {}, /Apple lists no Developer ID Application certificate that matches/],
+    [{}, { MACOS_CERTIFICATE_PASSWORD: 'wrong' }, /can’t be opened/],
+    [{}, { APP_STORE_KEY_P8: 'not a key' }, /APP_STORE_KEY_P8 is not a private key/],
+    [{}, { APPLE_TEAM_ID: '' }, /Not set in the release environment: APPLE_TEAM_ID/],
+    [{ refuse: (_, path) => path === 'bundleIds' && { status: 200 } }, {}, /could not be had or read/],
+  ]) {
+    const apple = standIn(how), { ok, text } = await apple.run(more)
+    assert.equal(ok, false)
+    assert.match(text, says)
+    assert.ok(apple.asked.every(request => request.startsWith('GET ')))
+  }
+  const apple = standIn(), gone = async (url, init) => new URL(url).pathname === '/v1/bundleIds' ? Response.json({ data: [] }) : apple.fetcher(url, init)
+  const lines = []
+  assert.equal(await makeProfiles(env, { fetcher: gone, say: line => lines.push(line) }), false)
+  assert.match(lines.join(), /com\.farcooler\.ios\.canary is not registered/)
+  assert.equal(apple.made.length, 0)
+})
+
+test('a refusal says the request, Apple’s status, code and words, and the way by hand', async () => {
+  const words = { status: '403', code: 'FORBIDDEN_ERROR', title: 'Not allowed.', detail: `Private Person (${TEAM}), private@example.com, may not.\n::warning::x ${'Q'.repeat(60)}` }
+  const post = standIn({ refuse: method => method === 'POST' && { status: 403, errors: [words] } }), refused = await post.run()
+  assert.equal(refused.ok, false)
+  assert.match(refused.text, /^::error::Apple refused POST \/v1\/profiles \(MAC_CATALYST_APP_DIRECT, for com\.farcooler\.ios\.canary\) with 403\. FORBIDDEN_ERROR: Not allowed\. \[hidden\].* may not\..*The owner can make the profile by hand/m)
+  assert.doesNotMatch(refused.text, /::warning|QQQQ/)
+  // It asks once: another type wouldn't change this answer.
+  assert.equal(post.asked.filter(request => request.startsWith('POST')).length, 1)
+  const list = await standIn({ refuse: (_, path) => path === 'certificates' && { status: 401, errors: [{ code: 'NOT_AUTHORIZED', title: 'No.' }] } }).run()
+  assert.match(list.text, /Apple refused GET \/v1\/certificates with 401\. NOT_AUTHORIZED: No\..*by hand/)
+  assert.match((await standIn({ refuse: method => method === 'POST' && { status: 500 } }).run()).text, /with 500\. It gave no reason/)
+  const silent = standIn({ refuse: method => { if (method === 'POST') throw new TypeError('fetch failed') } })
+  assert.match((await silent.run()).text, /may or may not be made\. Run this again/)
+  assert.equal(silent.asked.filter(request => request.startsWith('POST')).length, 1)
+})
+
+test('the plain Mac type is asked for only when Apple refuses the Catalyst one as a type', async () => {
+  const wrong = { status: 409, errors: [{ code: 'ENTITY_ERROR.ATTRIBUTE.INVALID', title: 'Wrong.', detail: 'Not this type', source: { pointer: '/data/attributes/profileType' } }] }
+  const apple = standIn({ refuse: (method, _, body) => method === 'POST' && body.data.attributes.profileType === 'MAC_CATALYST_APP_DIRECT' && wrong }), { ok, text } = await apple.run()
+  assert.ok(ok, text)
+  assert.match(text, /with 409\. ENTITY_ERROR\.ATTRIBUTE\.INVALID: Wrong\. Not this type\. Trying MAC_APP_DIRECT/)
+  assert.deepEqual(apple.made.map(m => m.data.attributes.profileType), ['MAC_APP_DIRECT', 'MAC_APP_DIRECT'])
+  const both = standIn({ refuse: method => method === 'POST' && wrong })
+  assert.equal((await both.run()).ok, false)
+  assert.equal(both.asked.filter(request => request.startsWith('POST')).length, 2)
+  assert.doesNotMatch(clean('a | `b`\r\n<c>'), /[|`<>\r\n]/)
+})
+
+test('the command ends with the check’s own table, whether or not it could make them', async () => {
+  const run = async (name, forApp, forNotify) => {
+    const stub = join(scratch, `${name}.mjs`), page = join(scratch, `${name}.md`)
+    writeFileSync(stub, `const answers = ${JSON.stringify({ ...answers({ forApp, forNotify }), certificates: [] })}
+globalThis.fetch = async url => { const { hostname, pathname } = new URL(url); return Response.json(hostname.startsWith('api.') ? { data: answers[pathname.slice(4)] } : { webcredentials: { apps: answers.apps } }) }\n`)
+    const ran = await said(process.execPath, [`--import=${stub}`, join(app, 'scripts/mac-profiles.mjs')], { env: { PATH: process.env.PATH, FARCOOLER_SCRATCH: scratch, GITHUB_STEP_SUMMARY: page, ...env } })
+    return { ...ran, page: readFileSync(page, 'utf8') }
+  }
+  const good = await run('there', [given(profile(BUNDLE_ID))], [given(profile(EXTENSION_ID))])
+  const table = summary(await check(env, { fetcher: fetcher(answers()) }))
+  assert.equal(good.status, 0, good.stdout + good.stderr)
+  assert.ok(good.stdout.endsWith(table) && good.page.endsWith(table), good.stdout)
+  const none = await run('none', [], [])
+  assert.equal(none.status, 1)
+  assert.match(none.stdout, /::error::Apple lists no[^]*\| ❌ \| Profile for the app \| None for/)
 })
 
 const said = (file, args, options) => new Promise(done => execFile(file, args, { encoding: 'utf8', ...options }, (error, stdout, stderr) => done({ status: error ? error.code : 0, stdout, stderr })))
@@ -267,6 +394,14 @@ test('the workflow is the owner’s alone, and signs nowhere that runs the app�
   assert.match(workflow, /^on:\n  workflow_dispatch:\n(?!  \w)/m)
   for (const name of ['check', 'core', 'build', 'sign', 'open']) assert.match(job(name), /if: \$\{\{ github\.ref == 'refs\/heads\/main' && github\.actor == github\.repository_owner && /)
   for (const name of ['core', 'build', 'open']) assert.doesNotMatch(job(name), /secrets\.|environment:/)
+  // Making a profile is one step's, which only its own action starts, and nothing else runs the file that can.
+  assert.match(workflow, /options: \[check, profiles, build\]\n        default: check/)
+  const steps = job('check').split('\n      - ')
+  assert.deepEqual(steps.filter(step => /mac-(app|profiles)\.mjs/.test(step)).map(step => [step.match(/if: (.*)/)[1], step.match(/run: (.*)/)[1]]), [
+    ["${{ inputs.action == 'profiles' }}", 'node services/native/scripts/mac-profiles.mjs'], ["${{ inputs.action != 'profiles' }}", 'node services/native/scripts/mac-app.mjs check']])
+  for (const name of ['core', 'build', 'sign', 'open']) assert.match(job(name), /if: .* && inputs\.action == 'build' \}\}/)
+  assert.equal(workflow.split('mac-profiles.mjs').length, 2)
+  assert.doesNotMatch(readFileSync(join(app, 'scripts/mac-app.mjs'), 'utf8') + readFileSync(join(app, 'scripts/testflight.mjs'), 'utf8'), /mac-profiles\.mjs'|method:\s*'(POST|PATCH|DELETE)/)
   assert.doesNotMatch(job('sign'), /npm|npx|mac-open|pod /)
   for (const name of ['build', 'sign', 'open']) assert.match(job(name), /group: mac-app-macos/)
   assert.doesNotMatch(workflow, /actions\/cache|testflight-|background-macos/)

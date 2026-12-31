@@ -358,7 +358,7 @@ It needs a Mac with Xcode 27.1 and CocoaPods. In CI, run Native by hand with `ma
   write them too: `FC_MAC=1 npx expo prebuild --platform ios --clean --no-install`, then `FC_MAC=1 node scripts/pods.mjs pin`.
 - **`.github/workflows/mac-app.yml` makes the app the owner installs** (ov-2264): Developer ID, notarised, a download. Only
   the owner can start it, from `main`; the steps are in `reports/ov-2264/README.md`. `scripts/mac-app.mjs` says what the app
-  claims, `scripts/mac-sign.sh` signs it, and `scripts/mac-open.sh` opens it on a Mac with no key.
+  claims, `scripts/mac-profiles.mjs` makes its two profiles at Apple and is the only file that changes anything there, `scripts/mac-sign.sh` signs it, and `scripts/mac-open.sh` opens it on a Mac with no key.
 - **Its updates are off** until `mac/updates.json` names a lasting key and a feed. Then `scripts/mac-updater.sh` puts Sparkle
   in, which `scripts/mac-update-proof.mjs` tries in Native's `mac` job.
 - `src/test-setup/mac.ts` asks each native part whether it works there. `reports/ov-2260` has what each needs.

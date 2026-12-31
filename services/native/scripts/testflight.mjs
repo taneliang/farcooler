@@ -48,8 +48,8 @@ export function reader(env, fetcher = fetch) {
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
     const answer = await fetcher(url, { headers: { authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(30_000) })
     const body = await answer.json().catch(() => ({}))
-    // Apple's error code is a fixed word. Its text can name people, so it stays here.
-    if (!answer.ok) throw Object.assign(new Error(`App Store Connect answered ${answer.status}`), { status: answer.status, code: String(body.errors?.[0]?.code ?? '').replace(/[^A-Z0-9_.]/g, '') })
+    // Apple's error code is a fixed word. Its text can name people: `errors` is for mac-profiles.mjs, which takes those out.
+    if (!answer.ok) throw Object.assign(new Error(`App Store Connect answered ${answer.status}`), { status: answer.status, code: String(body.errors?.[0]?.code ?? '').replace(/[^A-Z0-9_.]/g, ''), request: `GET /v1/${path}`, errors: body.errors })
     return body.data
   }
 }

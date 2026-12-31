@@ -8,8 +8,8 @@
 //   mac-app.mjs signed FILE DIR [extension]   exit 1 unless the entitlements it is signed with (as JSON) are those
 //   mac-app.mjs updates [PLIST]            whether it updates itself, in words; with PLIST, written into it
 //
-// DIR holds the profiles. The owner makes them at developer.apple.com, and this reads them from there, so nothing has to
-// be copied into a secret and none is ever made here.
+// DIR holds the profiles. mac-profiles.mjs makes them at Apple (ov-2298), or the owner by hand, and this reads them from
+// there, so nothing has to be copied into a secret and none is ever made here.
 //
 // "Developer ID" is how an app reaches a Mac outside the App Store. An app signed so may claim the Keychain groups, push
 // and associated domains only with a profile inside it that allows them. Without one, macOS stops it as it opens.
@@ -24,13 +24,13 @@ import { BUNDLE_ID, certificateIn, claims as phoneClaims, EXTENSION_ID, extensio
 
 const HOST = 'app.canary.farcooler.com'
 /// Apple's names for a Developer ID profile. The first is what a Catalyst app is meant to have.
-const TYPES = ['MAC_CATALYST_APP_DIRECT', 'MAC_APP_DIRECT']
+export const TYPES = ['MAC_CATALYST_APP_DIRECT', 'MAC_APP_DIRECT']
 const IDS = ['com.apple.application-identifier', 'application-identifier']
 const TEAM_ID = 'com.apple.developer.team-identifier'
 const PUSH = 'com.apple.developer.aps-environment'
 const DOMAINS = 'com.apple.developer.associated-domains'
 const GROUPS = 'keychain-access-groups'
-const SECRETS = ['APP_STORE_KEY_ID', 'APP_STORE_ISSUER_ID', 'APP_STORE_KEY_P8', 'APPLE_TEAM_ID', 'MACOS_CERTIFICATE', 'MACOS_CERTIFICATE_PASSWORD', 'MACOS_SIGN_IDENTITY', 'APPLE_ID', 'APPLE_APP_PASSWORD']
+export const SECRETS = ['APP_STORE_KEY_ID', 'APP_STORE_ISSUER_ID', 'APP_STORE_KEY_P8', 'APPLE_TEAM_ID', 'MACOS_CERTIFICATE', 'MACOS_CERTIFICATE_PASSWORD', 'MACOS_SIGN_IDENTITY', 'APPLE_ID', 'APPLE_APP_PASSWORD']
 
 /// What a Developer ID build can't have, for the run's summary. The first is Apple's rule for every Mac. The rest are the
 /// rows of Apple's table of capabilities with no mark under Developer ID (reports/ov-2264/README.md).
@@ -97,20 +97,24 @@ export function signedFaults(signed, claimed) {
   ]
 }
 
-const certificateOf = env => certificateIn({ IOS_CERTIFICATE: env.MACOS_CERTIFICATE, IOS_CERTIFICATE_PASSWORD: env.MACOS_CERTIFICATE_PASSWORD })
+export const certificateOf = env => certificateIn({ IOS_CERTIFICATE: env.MACOS_CERTIFICATE, IOS_CERTIFICATE_PASSWORD: env.MACOS_CERTIFICATE_PASSWORD })
 
-/// The best profile Apple has for `id`: its bytes, and what is wrong with it. Null when there is none.
-async function profileFor(get, id, context) {
+/// Apple's record of `id`, and its active Developer ID profiles: each one's name, bytes, and what is wrong with it. One with
+/// nothing wrong is first. The record is null when `id` is not registered.
+export async function profilesFor(get, id, context) {
   const bundle = (await get('bundleIds', { 'filter[identifier]': id, limit: 200 })).find(b => b.attributes.identifier === id)
-  if (!bundle) return null
+  if (!bundle) return { bundle: null, found: [] }
   const found = (await get(`bundleIds/${bundle.id}/profiles`, { limit: 200 })).map(p => p.attributes)
     .filter(p => TYPES.includes(p.profileType) && p.profileState === 'ACTIVE')
     .sort((a, b) => TYPES.indexOf(a.profileType) - TYPES.indexOf(b.profileType) || String(b.createdDate).localeCompare(String(a.createdDate)))
-    .map(p => { const bytes = Buffer.from(p.profileContent, 'base64'); return { bytes, faults: profileFaults(readProfile(bytes), { ...context, id }) } })
-  return found.find(p => !p.faults.length) ?? found[0] ?? null
+    .map(p => { const bytes = Buffer.from(p.profileContent, 'base64'); return { name: p.name, bytes, faults: profileFaults(readProfile(bytes), { ...context, id }) } })
+  return { bundle, found: [...found.filter(p => !p.faults.length), ...found.filter(p => p.faults.length)] }
 }
 
-const TARGETS = [['app', BUNDLE_ID, false], ['notify', EXTENSION_ID, true]]
+/// The best of them, or undefined.
+const profileFor = async (...asked) => (await profilesFor(...asked)).found[0]
+
+export const TARGETS = [['app', BUNDLE_ID, false], ['notify', EXTENSION_ID, true]]
 
 /// Every row of the check. `stop` rows are what signing can't work without.
 export async function check(env, { fetcher = fetch, now = Date.now() } = {}) {
@@ -131,7 +135,7 @@ export async function check(env, { fetcher = fetch, now = Date.now() } = {}) {
       const what = extension ? 'Profile for its notifications' : 'Profile for the app'
       try {
         const profile = await profileFor(reader(env, fetcher), id, { team: env.APPLE_TEAM_ID, certificate, extension, now })
-        row(what, profile && !profile.faults.length, !profile ? `None for ${id}. Make a Developer ID one (reports/ov-2264/README.md, step 2)`
+        row(what, profile && !profile.faults.length, !profile ? `None for ${id}. Make it with this workflow’s “profiles” action`
           : profile.faults.length ? `The one for ${id} ${profile.faults.join('. It ')}` : `There is one for ${id}, and it allows what ${name === 'app' ? 'the app' : 'the extension'} claims`)
       } catch (e) { row(what, false, e.status ? `App Store Connect answered ${e.status}${e.code ? ` (${e.code})` : ''}` : 'Could not be read') }
     }

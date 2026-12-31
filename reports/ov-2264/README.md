@@ -1,29 +1,43 @@
 # ov-2264: a Mac app the owner can install
 
 **The workflow is ready, and nothing has been signed, opened or installed yet.** There is no Mac here, GitHub refused this
-ticket's token, and two profiles that only you can make are missing. Your steps are below. They take about ten minutes on a phone.
+ticket's token, and two profiles are missing at Apple. The workflow now makes those itself (ov-2298), and the manager runs that
+part. Your steps are below. They take a few minutes on a phone.
 
 **One question first.** The ticket says two things: its first lines say the Mac app goes out by TestFlight, and its
 acceptance list asks for Developer ID, which is Apple's way of signing a download outside the App Store. I built the list's.
 [What TestFlight would take](#testflight-instead) is below, if that is what you meant.
 
-## Your steps, before January 5
+## The manager's step, before January 5
 
-All but the last can be done on a phone. In Safari, choose Request Desktop Website if a button is missing.
+**Make the two profiles.** GitHub, Actions, **Mac app**, Run workflow on `main`, `profiles`. It takes a minute, and ends with
+the table `check` prints. It makes only what is missing, so it can be run again. You have nothing to do unless it stops:
 
-1. **Make two profiles.** developer.apple.com/account, Profiles, **+**. Under Distribution choose **Developer ID**, and
-   **Mac Catalyst** if it asks for a type. Pick the app `com.farcooler.ios.canary`, then the certificate, name it, and
-   Generate. Do the same for `com.farcooler.ios.canary.notify`. There is nothing to download or paste: the workflow reads them from Apple.
-2. **Run the check.** GitHub, Actions, **Mac app**, Run workflow, `check`. It takes a minute and changes nothing. Each ❌ says
-   what to do. If it names the wrong certificate, make that profile again with the other one in the list.
-3. **Build it.** The same, with `build`. Allow an hour and a half, or more if GitHub is short of Macs. If a job never got a
+- **Apple refused.** The run says which request, and Apple's reason. Make them [by hand](#by-hand).
+- **A profile there has a fault.** The run names it and makes nothing. Delete it at developer.apple.com, Profiles. Then the manager runs `profiles` again.
+- **No certificate matches.** The one GitHub holds isn't on Apple's list, so it was revoked or is another team's. That needs a new one, which only you can make.
+
+## Your steps
+
+All but the last can be done on a phone.
+
+1. **Build it.** GitHub, Actions, **Mac app**, Run workflow, `build`. It does `check` first, and each ❌ says what to do. Allow an hour and a half, or more if GitHub is short of Macs. If a job never got a
    Mac, open the run and choose Re-run failed jobs. It stops at once if an iPhone upload is running.
-4. **On the Mac, January 6.** If the iPad's Far Cooler is on it, delete that first: the two have the same identity. Open the
+2. **On the Mac, January 6.** If the iPad's Far Cooler is on it, delete that first: the two have the same identity. Open the
    run, download **Far Cooler for Mac** under Artifacts, unzip it twice, move it to Applications and open it. Then go through
    [the list](#not-checked) with an agent.
 
 Nothing else needs you. The certificate, Apple's notary login and the App Store Connect key are the ones GitHub already has
 for the Mac runner and the iPhone. **If this isn't ready by the 6th,** the iPad app from TestFlight or the web client is the way to work.
+
+### By hand
+
+Only if the manager's run was refused. In Safari, choose Request Desktop Website if a button is missing.
+
+developer.apple.com/account, Profiles, **+**. Under Distribution choose **Developer ID**, and **Mac Catalyst** if it asks for a
+type. Pick the app `com.farcooler.ios.canary`, then the certificate, name it, and Generate. Do the same for
+`com.farcooler.ios.canary.notify`. There is nothing to download or paste: the workflow reads them from Apple. Then run `check`.
+If it names the wrong certificate, make that profile again with the other one in the list.
 
 ## Where each item stands
 
@@ -74,13 +88,31 @@ notes can't be shown that way, so they are off.
 
 ### TestFlight instead
 
-It updates the app by itself, and Apple makes the profiles, so **step 1 goes away**. It would take:
+It updates the app by itself, and Apple makes the profiles, so **the manager's step goes away**. It would take:
 
 - **You:** add macOS to the app's record in App Store Connect. Apple allows a Catalyst app the iPhone app's bundle ID.
 - **A ticket:** the App Sandbox for the app, with its claims for the network, camera and chosen files; and an upload job like the iPhone's.
 - **What it costs:** a build stops working after 90 days, and the sandbox is one more thing that could refuse something on the first day.
 
 I'd stay with the download for January 6, since it is written, and move to TestFlight if you want updates before a Sparkle key exists.
+
+## How the profiles are made (ov-2298)
+
+**Not run yet.** It was tried on a stand-in for Apple, so whether Apple takes the request is known only from the first run.
+The request was checked against Apple's reference on December 31:
+
+| What | Apple's page |
+|---|---|
+| `POST /v1/profiles`, the only request that changes anything | [Create a profile][make] |
+| Its fields: `name`, `profileType`, `bundleId` and `certificates`. `devices` is optional, and left out | [ProfileCreateRequest][body] |
+| The types: `MAC_CATALYST_APP_DIRECT`, then `MAC_APP_DIRECT` only if Apple refuses the first as a type | [its attributes][types] |
+| Finding the certificate: types `DEVELOPER_ID_APPLICATION` and `DEVELOPER_ID_APPLICATION_G2`, compared by fingerprint | [List certificates][certs] |
+| A refusal's `status`, `code`, `title` and `detail` | [ErrorResponse][errors] |
+
+- **Apple's reference doesn't say in words that the two `DIRECT` types are Developer ID.** [fastlane][fastlane], which many teams
+  release with, uses them so. The table at the end reads what was made and says if it isn't one.
+- **Nor does it say which keys may make one.** Apple asks for the Account Holder or an Admin for [other profiles][role], and this key is meant to be an Admin's.
+- **The logs are public.** Apple's words are printed without your name, the team, the key's names, e-mail addresses, or anything long enough to be a key.
 
 ## Choices made here
 
@@ -117,6 +149,13 @@ I'd stay with the download for January 6, since it is written, and move to TestF
 **Native with `mac` ticked, on this code.** It compiles the new Swift, tries the pins on a real Mac and proves Sparkle. A fault
 found there costs nobody's January 6.
 
+[make]: https://developer.apple.com/documentation/appstoreconnectapi/post-v1-profiles
+[body]: https://developer.apple.com/documentation/appstoreconnectapi/profilecreaterequest
+[types]: https://developer.apple.com/documentation/appstoreconnectapi/profilecreaterequest/data-data.dictionary/attributes-data.dictionary
+[certs]: https://developer.apple.com/documentation/appstoreconnectapi/get-v1-certificates
+[errors]: https://developer.apple.com/documentation/appstoreconnectapi/errorresponse
+[fastlane]: https://github.com/fastlane/fastlane/blob/master/sigh/lib/sigh/module.rb
+[role]: https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/
 [cap]: https://developer.apple.com/help/account/reference/supported-capabilities-macos/
 [cert]: https://developer.apple.com/help/account/certificates/create-developer-id-certificates/
 [sparkle]: https://sparkle-project.org/documentation/programmatic-setup/

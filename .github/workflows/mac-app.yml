@@ -2,6 +2,7 @@
 # starts it by hand, from main; reports/ov-2264/README.md has the steps from a phone.
 #
 #   check    (the default) says whether the app can be signed, and changes nothing
+#   profiles makes the two Developer ID profiles where there is none, then prints what check does (ov-2298)
 #   build    the same check, then builds, signs, notarises and opens the app, and leaves it as a download
 #
 # It is testflight.yml's shape, for the same reasons: only the owner's run on main does anything, the app is built by a
@@ -19,9 +20,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: check changes nothing. build makes the signed app, in about an hour and a half.
+        description: check changes nothing. profiles makes the two profiles Apple has to have, where they are missing. build makes the signed app, in about an hour and a half.
         type: choice
-        options: [check, build]
+        options: [check, profiles, build]
         default: check
 
 permissions:
@@ -52,7 +53,33 @@ jobs:
           running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow testflight.yml --limit 20 --json status,displayTitle \
             --jq '[.[] | select(.status != "completed" and .displayTitle == "TestFlight upload")] | length')
           [ "$running" = 0 ] || { echo "::error::An iPhone upload is running, and the two would use a Mac a landing may need. Start this again when it is done"; exit 1; }
+      # Two at once could each find no profile and make one.
+      - name: No other run is making the profiles
+        if: ${{ inputs.action == 'profiles' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow mac-app.yml --limit 20 --json databaseId,status,displayTitle \
+            --jq "[.[] | select(.status != \"completed\" and .displayTitle == \"Mac app profiles\" and .databaseId != $GITHUB_RUN_ID)] | length")
+          [ "$running" = 0 ] || { echo "::error::Another run is making the profiles. Start this again when it is done"; exit 1; }
+      # The only step that makes anything at Apple: a Developer ID profile for the app and one for its notifications, where
+      # there is none (ov-2298). It ends with what Check prints.
+      - name: Make the profiles that are missing
+        if: ${{ inputs.action == 'profiles' }}
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_KEY_P8: ${{ secrets.APP_STORE_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: node services/native/scripts/mac-profiles.mjs
       - name: Check
+        if: ${{ inputs.action != 'profiles' }}
         shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
         env:
           APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
