@@ -29,6 +29,8 @@ export interface Theme extends Record<Neutral, ColorValue> {
   onAccent: ColorValue
   /// Asks, and is done; `okText` is the second as a mark among words.
   warn: ColorValue
+  /// Words on a fill of `warn`, the same in light and dark.
+  onWarn: ColorValue
   ok: ColorValue
   okText: ColorValue
   diffAdd: ColorValue
@@ -83,7 +85,7 @@ const plain: Type = { fontSize: 0, lineHeight: 0 }
 const web: Theme = {
   bgPanel: none, bgRaised: none, bgCard: none, fill: none, button: none, segment: none, bgSelected: none, bgPressed: none, border: none, borderStrong: none, controlEdge: none,
   text: none, textMuted: none, textFaint: none, placeholder: none, danger: none, dangerText: none,
-  accent: none, accentPressed: none, accentText: none, accentSoft: none, onAccent: none, warn: none, ok: none, okText: none, diffAdd: none, diffDel: none, scrim: none,
+  accent: none, accentPressed: none, accentText: none, accentSoft: none, onAccent: none, warn: none, onWarn: none, ok: none, okText: none, diffAdd: none, diffDel: none, scrim: none,
   type: { title: plain, bar: plain, heading: plain, body: plain, detail: plain, meta: plain, group: plain, small: plain, button: plain, mono: plain, monoSmall: plain },
   radius: { control: 0, group: 0, sheet: 0, field: 0, box: 0, bubble: 0, code: 0 },
   list: { row: 0, corner: 0, gap: 0, line: false }, primary: { fill: none, words: none }, answer: { height: 0, radius: 0, type: plain }, message: { sendInside: false, send: 0, tail: 0 }, ripple: null,

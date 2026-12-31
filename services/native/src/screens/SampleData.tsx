@@ -12,7 +12,7 @@ export function SampleData(): ReactNode {
   return (
     <View testID="sample-data" style={styles.over} pointerEvents="none">
       <View style={[styles.label, { backgroundColor: t.warn }]}>
-        <Text style={[t.type.meta, styles.words]} maxFontSizeMultiplier={1.3}>Sample data. None of this is yours.</Text>
+        <Text style={[t.type.meta, styles.words, { color: t.onWarn }]} maxFontSizeMultiplier={1.3}>Sample data. None of this is yours.</Text>
       </View>
     </View>
   )
@@ -21,6 +21,5 @@ export function SampleData(): ReactNode {
 const styles = StyleSheet.create({
   over: { position: 'absolute', top: space['1'], left: 0, right: 0, alignItems: 'center' },
   label: { paddingHorizontal: space['3'], paddingVertical: 2, borderRadius: 999 },
-  // Black on amber reads in light and dark alike.
-  words: { color: '#000', fontWeight: '600' },
+  words: { fontWeight: '600' },
 })

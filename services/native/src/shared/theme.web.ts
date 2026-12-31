@@ -25,7 +25,7 @@ function ios(isDark: boolean): Theme {
   const ours = isDark ? dark : light
   return {
     ...named(IOS, system), ...named(IOS_STATES, system),
-    accent: ours.accent, accentPressed: ours.accentPressed, accentText: ours.accentText, accentSoft: ours.accentSoft, onAccent: ours.onAccent,
+    accent: ours.accent, accentPressed: ours.accentPressed, accentText: ours.accentText, accentSoft: ours.accentSoft, onAccent: ours.onAccent, onWarn: ours.onWarn,
     primary: { fill: ours.accentSoft, words: ours.accentText },
     diffAdd: ours.diffAdd, diffDel: ours.diffDel,
     scrim: isDark ? 'rgba(0, 0, 0, 0.48)' : 'rgba(0, 0, 0, 0.2)', // token-lint: allow the system's own dimming

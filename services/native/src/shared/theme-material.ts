@@ -24,6 +24,7 @@ export function material(colors: Palette, isDark: boolean, strong: boolean, wide
     accentText: more ? ours.accentPressed : ours.accentText,
     accentSoft: ours.accentSoft,
     onAccent: ours.onAccent,
+    onWarn: ours.onWarn,
     warn: ours.amber,
     ok: ours.green,
     okText: ours.greenText,

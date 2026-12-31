@@ -27,6 +27,7 @@ const theme: Theme = {
   accentText: ours('accentText', 'accentPressed'),
   accentSoft: ours('accentSoft'),
   onAccent: ours('onAccent'),
+  onWarn: ours('onWarn'),
   // UIKit's tinted button. A large filled one is for a page with nothing else on it.
   primary: { fill: ours('accentSoft'), words: ours('accentText', 'accentPressed') },
   diffAdd: ours('diffAdd'),

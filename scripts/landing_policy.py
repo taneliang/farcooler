@@ -868,12 +868,25 @@ def native_tests_read(path):
     return _listed(path, NATIVE_TEST_READS) and (not path.endswith(".md") or path in NATIVE_TEST_READS)
 
 
+# services/web's token check reads every color in the app's source and the web's stylesheets (ov-2303). The web job,
+# which runs it in `npm test`, is skipped for most of services/native/src, so it is a step of its own here.
+# --no-packages leaves out the icon sprite, the one part that needs `npm ci`; a change to the icons runs the web job.
+TOKEN_LINT = ("node scripts/token-lint.mjs --self-test\n"
+              "node scripts/token-lint.mjs --no-packages\n")
+
+
+def token_lint_read(path):
+    return path.startswith("services/native/src/") or (path.startswith("services/web/src/") and path.endswith(".css"))
+
+
 def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=None):
     """Keep workflow validation without selecting a platform build for it, and the web job's browser walks to
     the changes they cover. Returns what it chose for the walks, or None with no web job."""
     said = web_walks(plans["web"], files, landing, repo, changes) if "web" in plans else None
     if any(path.startswith(".github/workflows/") for path in files):
         plans["wire"].append(step_type("wire", "Workflow lint", "./scripts/actionlint.sh\n"))
+    if any(token_lint_read(path) for path in files):
+        plans["wire"].append(step_type("wire", "Colors come from the theme", TOKEN_LINT, "services/web"))
     if any(path in WORKFLOW_TEST_READS for path in files):
         plans["wire"].append(step_type("wire", "The app's update and TestFlight workflows", WORKFLOW_TEST + "\n"))
     if any(native_tests_read(path) for path in files):

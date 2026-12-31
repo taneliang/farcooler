@@ -125,7 +125,7 @@ test('the light neutrals are UIKit\'s, by React Native\'s copy of them', () => {
 
 test('the shared tokens bring the app our accent, amber, green, diffs and spacing, and nothing else', () => {
   assert.deepEqual(Object.keys(tokens).sort(), ['dark', 'light', 'space'])
-  const ours = ['accent', 'accentPressed', 'accentSoft', 'accentText', 'amber', 'diffAdd', 'diffDel', 'green', 'greenText', 'onAccent']
+  const ours = ['accent', 'accentPressed', 'accentSoft', 'accentText', 'amber', 'diffAdd', 'diffDel', 'green', 'greenText', 'onAccent', 'onWarn']
   assert.deepEqual(Object.keys(tokens.light).sort(), ours)
   assert.deepEqual(Object.keys(tokens.dark).sort(), ours)
 })

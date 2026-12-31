@@ -208,6 +208,35 @@ class LandingTests(unittest.TestCase):
             self.assertTrue((ROOT / path).exists(), path)
             self.assertTrue(runs([path]), path)
 
+    def test_a_color_written_by_hand_in_the_app_fails_the_landing_check(self):
+        """ov-2303: ov-2302's `#000` in SampleData.tsx landed, as no landing check ran token-lint for it."""
+        def steps(path):
+            plans = {"wire": []}
+            policy.workflow_checks(plans, [path], lane.Step, True)
+            quick, _ = policy.split_quick(plans, ["wire"], "HEAD", lane.Step, typeshare_ready=True, review=False)
+            return [s for s in quick["wire"] if s.run == policy.TOKEN_LINT]  # quick: nothing to install or build
+        for path in ("services/native/src/screens/SampleData.tsx", "services/web/src/client/tokens.css",
+                     "services/web/src/client/glacier/glacier.css"):
+            [step] = steps(path)
+            self.assertEqual((step.cwd, step.skip), ("services/web", None), path)
+            self.assertIn("wire", self.script_reach([path]), path)
+        for path in ("services/native/README.md", "services/web/src/index.ts", "crates/daemon/src/git.rs"):
+            self.assertEqual(steps(path), [], path)
+        # The step run for real, on a copy of what it reads with no node_modules, then with such a color in it.
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            for folder in ("services/web/src", "services/web/scripts", "services/native/src"):
+                shutil.copytree(ROOT / folder, tree / folder)
+            def run():
+                return subprocess.run(["bash", "-euo", "pipefail", "-c", policy.TOKEN_LINT], cwd=tree / "services/web",
+                                      capture_output=True, text=True)
+            said = run()
+            self.assertEqual(said.returncode, 0, said.stderr)
+            (tree / "services/native/src/screens/Hand.tsx").write_text("const c = '#000'\n")
+            said = run()
+            self.assertNotEqual(said.returncode, 0)
+            self.assertIn("Hand.tsx:1: writes the color #000", said.stderr)
+
     def test_a_change_to_the_app_runs_its_tests(self):
         """ov-2169: ov-2092's own files, landed as 4ffb7f5b2, turned main red on a test no landing check ran."""
         landed = ["reports/ov-2092/README.md", "services/glacier-core/src/select/layout.ts", "services/native/scripts/shell-shots.mjs",

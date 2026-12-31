@@ -205,6 +205,8 @@
   --ok-text: #18703F;
   --ok-soft: rgb(35 137 90 / .12);
   --warn: #C47D12;
+  /* Words on a fill of --warn (the app's sample-data label): black reads on both ambers. */
+  --on-warn: #000000;
   --danger: #C93A2F;
   --danger-text: #B02F25;
   --danger-soft: rgb(201 58 47 / .1);
@@ -248,6 +250,7 @@
     --ok-text: #62D497;
     --ok-soft: rgb(61 190 124 / .14);
     --warn: #E0A23F;
+    --on-warn: #000000;
     --danger: #EE7A6D;
     --danger-text: #F49286;
     --danger-soft: rgb(238 122 109 / .14);
@@ -286,6 +289,7 @@
   --ok-text: #62D497;
   --ok-soft: rgb(61 190 124 / .14);
   --warn: #E0A23F;
+  --on-warn: #000000;
   --danger: #EE7A6D;
   --danger-text: #F49286;
   --danger-soft: rgb(238 122 109 / .14);

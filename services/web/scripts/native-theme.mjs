@@ -17,7 +17,7 @@ export const OUT = '../native/src/shared/tokens.ts'
 /// The colors the app takes, by the name it has for each.
 export const TAKEN = {
   accent: '--accent', accentPressed: '--accent-pressed', accentText: '--accent-text', accentSoft: '--accent-soft', onAccent: '--on-accent',
-  amber: '--warn', green: '--ok', greenText: '--ok-text',
+  amber: '--warn', onWarn: '--on-warn', green: '--ok', greenText: '--ok-text',
   diffAdd: '--ok-text', diffDel: '--danger-text',
 }
 // Run from any folder: both paths are services/web's and its neighbor's.
