@@ -22,11 +22,15 @@
 //! claude itself: ctrl+s empties the box ("draft stashed"), and claude puts
 //! the draft back after the next message (measured on 2.1.358). It keeps one
 //! stash, so a stash there already is never replaced (`stashed`). A message
-//! refused after the stash brings it back with ctrl+s again. A leftover in
-//! the box goes into the stash with it, and comes back still known for the
-//! runner's own (`leftover`, "In a stash").
+//! refused after the stash brings it back with ctrl+s again. One that goes
+//! behind messages already held (`compose::held`) would find the draft back
+//! after the first of them, so the line puts the same draft aside again
+//! before each (`stash_again`), and it's back for good after the last. A
+//! leftover in the box goes into the stash with it, and comes back still
+//! known for the runner's own (`leftover`, "In a stash").
 
 use farcooler_core::composer::draft::{self, Draft, Held};
+use farcooler_core::composer::{self, Composer};
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::PutAside;
@@ -63,6 +67,14 @@ impl Over {
 
 fn squeezed(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// What claude's box shows on `screen`, squeezed: empty for no box.
+fn box_text(screen: &str) -> String {
+    match composer::read("claude", screen) {
+        Composer::Holds(held) => squeezed(&held),
+        Composer::Empty | Composer::Unrecognized => String::new(),
+    }
 }
 
 impl Watcher {
@@ -148,14 +160,14 @@ impl Watcher {
             }
             Cleared::Words { aside, .. } => say_aside(&aside),
             // Nothing was submitted, so claude won't bring it back itself.
-            Cleared::Stashed if !sent => {
+            Cleared::Stashed(_) if !sent => {
                 let _typing = self.typing(to.id).await;
                 if matches!(self.shown_draft(to).await, Ok(Draft::Empty)) {
                     let runtime = Runtime { marks: None, ..self.service.runtime() };
                     let _ = runtime.send_bytes_hex(to.id, STASH).await;
                 }
             }
-            Cleared::Stashed | Cleared::Nothing => {}
+            Cleared::Stashed(_) | Cleared::Nothing => {}
         }
     }
 
@@ -180,6 +192,7 @@ impl Watcher {
             return Err(conflict("stashed"));
         }
         self.quiet(to)?;
+        let shown = box_text(&screen);
         self.pastes_stashed(to.id);
         let runtime = Runtime { marks: None, ..self.service.runtime() };
         runtime.send_bytes_hex(to.id, STASH).await?;
@@ -188,10 +201,19 @@ impl Watcher {
             tokio::time::sleep(super::PASTE_POLL).await;
             if matches!(self.shown_draft(to).await, Ok(Draft::Empty)) {
                 self.brought.lock().unwrap_or_else(|e| e.into_inner()).insert(to.id, now_millis());
-                return Ok(Cleared::Stashed);
+                return Ok(Cleared::Stashed(shown));
             }
         }
         Err(conflict("changed"))
+    }
+
+    /// Put the draft in `to`'s box aside once more, as a person asked for the
+    /// messages held there: only while the box shows what it did then
+    /// (`shown`), so nothing typed since goes.
+    pub(super) async fn stash_again(&self, to: &Terminal, shown: &str) -> bool {
+        let Ok(_typing) = tokio::time::timeout(self.timing().typing_wait, self.typing(to.id)).await else { return false };
+        let same = self.service.screen(to.id).await.is_ok_and(|(screen, _, _)| box_text(&screen) == shown);
+        same && matches!(self.stash(to).await, Ok(Cleared::Stashed(_)))
     }
 
     async fn shown_draft(&self, to: &Terminal) -> Result<Draft> {
@@ -212,5 +234,6 @@ pub(super) enum Cleared {
     Nothing,
     /// Cleared, and kept; `own` when the message is these words.
     Words { aside: PutAside, own: bool },
-    Stashed,
+    /// In claude's own stash, with what the box showed (`box_text`).
+    Stashed(String),
 }

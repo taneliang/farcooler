@@ -323,6 +323,14 @@ impl Watcher {
         sent
     }
 
+    /// Wait until the last message told `id` is out of its box.
+    async fn told_settles(&self, id: Uuid) {
+        let told = self.told.lock().unwrap_or_else(|e| e.into_inner()).get(&id).copied();
+        if let Some(left) = told.map(|at| self.told_spacing_ms() - (now_millis() - at)).filter(|left| *left > 0) {
+            tokio::time::sleep(Duration::from_millis(left as u64)).await;
+        }
+    }
+
     /// The request's own checks: the pane, and the message (`composition_with`).
     fn compose_request(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf]) -> Result<(Terminal, Composition)> {
         let to = self.service.store.get_terminal(id)?;
@@ -349,10 +357,7 @@ impl Watcher {
         // Deleted at once if the send ends before a path is pasted; once one
         // is, claude may read them all, so the sweep takes them within a day.
         let mut unpasted = Unpasted(paths.clone());
-        let told = self.told.lock().unwrap_or_else(|e| e.into_inner()).get(&to.id).copied();
-        if let Some(left) = told.map(|at| self.told_spacing_ms() - (now_millis() - at)).filter(|left| *left > 0) {
-            tokio::time::sleep(Duration::from_millis(left as u64)).await;
-        }
+        self.told_settles(to.id).await;
         // The watcher's reading can lag a turn: while claude runs a hook, the
         // pane's foreground is the hook's process, and the watcher reads no
         // agent there for a sample. Held as busy for that alone, the send

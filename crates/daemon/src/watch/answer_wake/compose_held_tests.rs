@@ -581,16 +581,14 @@ async fn a_held_message_waits_out_a_draft() {
     retries(&b, &clock, agent.id, 4).await;
     nothing_typed(&si);
     assert!(b.svc.store.holds_compose(agent.id).unwrap(), "dropped over a draft");
-    let next = b.watcher.compose_into(agent.id, "next", &[]).await;
-    assert_eq!(next.expect("behind it, not refused for the draft"), Turn::During);
-    // The person clears it, the turn still running: each goes into claude's
-    // queue, in order.
+    // A new one isn't queued behind the draft, which could wait there for
+    // hours: whoever sends it is asked what to do with the draft (ov-2235).
+    assert_eq!(super::tell_tests::refused_with(b.watcher.compose_into(agent.id, "next", &[]).await), "draft");
+    // The person clears it, the turn still running: it goes into claude's
+    // queue.
     si.show("working-cleared").await;
     nothing_held(&b, &clock, agent.id).await;
     logs(&si, "QUEUED kept").await;
-    logs(&si, "QUEUED next").await;
-    let log = si.log();
-    assert!(log.find("QUEUED kept").unwrap() < log.find("QUEUED next").unwrap(), "{log}");
 }
 
 /// A message held past `GIVE_UP_MS` is given up: Withdrawn on the pane's
@@ -651,10 +649,110 @@ async fn a_message_waits_for_another_person_typing_and_says_who() {
     let sent = b.watcher.deliver(agent.id, Delivery { behind: Some("nia".into()), ..Delivery::prompt("what is next?") }).await;
     assert!(matches!(sent, Ok(Delivered::Queued)), "{sent:?}");
     assert_eq!(held_rows(agent.id), [("what is next?".to_string(), QueuedState::Waiting)]);
-    assert_eq!(not_sent(agent.id), ["nia is typing there. Your message goes once they stop."]);
+    assert_eq!(not_sent(agent.id), ["nia is typing there. Your message goes once they’re done and the box is empty."]);
     retries(&b, &clock, agent.id, 2).await;
     assert!(si.submitted().is_empty(), "typed over them: {}", si.log());
     std::fs::remove_file(crate::runtime::input_mark(b.svc.root_dir(), agent.id)).unwrap();
     nothing_held(&b, &clock, agent.id).await;
     assert_eq!(si.submitted(), ["what is next?"], "{}", si.log());
+}
+
+const STOPPED: &str = "“first” is still waiting: Claude’s message box has words in it that nobody sent. Send a message here to choose what to do with them.";
+
+/// The person a message was held behind stops, their words left in the box
+/// (ov-2235): the pane says so, the next message is refused for them rather
+/// than queued, and put aside at the sender's word, both go in order.
+#[tokio::test]
+async fn a_draft_left_by_the_typist_stops_the_line_until_its_put_aside() {
+    use crate::watch::answer_wake::over::Over;
+    let b = board().await;
+    let clock = on_clock(&b);
+    let agent = b.agent("Agent 2", "claude").await;
+    let si = b.stand_in_with(&agent, "claude", "claude", "STAND_IN_DRAFT=1").await;
+    b.doing(agent.id, AgentActivity::Idle).await;
+    super::compose_tests::hooked(&b);
+    rows_open(&b, agent.id);
+    let _hook = hook_on_submit(&b, &si);
+    si.show("draft:half a thought").await;
+    b.screen_with(agent.id, "half a thought").await;
+    let held = b.watcher.compose_behind(agent.id, "first", &[], &[], Some(&[]), "nia").await.expect("claude's are held");
+    assert_eq!(held.unwrap(), Turn::During);
+    retries(&b, &clock, agent.id, 4).await;
+    assert_eq!(not_sent(agent.id), ["nia is typing there. Your message goes once they’re done and the box is empty.", STOPPED]);
+    assert_eq!(super::tell_tests::refused_with(b.watcher.compose_into(agent.id, "second", &[]).await), "draft");
+    assert_eq!(held_rows(agent.id), [("first".to_string(), QueuedState::Waiting)], "queued behind the draft");
+
+    let over = Over::Words(b.watcher.their_draft(agent.id).await.expect("read"));
+    assert_eq!(over, Over::Words("half a thought".into()));
+    let sent = b.watcher.compose_marked_into(agent.id, "second", &[], &[], Some(&[]), Some(&over)).await;
+    assert_eq!(sent.expect("behind the first"), Turn::During);
+    nothing_held(&b, &clock, agent.id).await;
+    si.submits(2).await;
+    assert_eq!(si.submitted(), ["first", "second"], "{}", si.log());
+    let aside: Vec<String> = b.svc.store.words_put_aside(0).unwrap().into_iter().map(|a| a.text).collect();
+    assert_eq!(aside, ["half a thought"]);
+}
+
+/// A draft typed while a message is held mid-turn stops the line the same
+/// way. Sent first at the person's word, it goes after the message held
+/// before it and ahead of their new one.
+#[tokio::test]
+async fn a_draft_typed_as_a_message_is_held_mid_turn_is_the_persons_to_send() {
+    use crate::watch::answer_wake::over::Over;
+    let b = board().await;
+    let clock = on_clock(&b);
+    let agent = b.agent("Agent 2", "claude").await;
+    let si = b.stand_in_with(&agent, "claude", "claude", "STAND_IN_DRAFT=1").await;
+    super::compose_tests::hooked(&b);
+    rows_open(&b, agent.id);
+    let _hook = hook_on_submit(&b, &si);
+    si.show("working").await;
+    b.screen_with(agent.id, "esc to interrupt").await;
+    b.doing(agent.id, AgentActivity::Working).await;
+    b.svc.hooks().asks().mark_tool_starting(SESSION, Some("toolu_1"));
+    assert_eq!(b.watcher.compose_into(agent.id, "first", &[]).await.expect("held for the call"), Turn::During);
+    // Free of the draft, the next is queued behind it as ever.
+    assert_eq!(b.watcher.compose_into(agent.id, "also", &[]).await.expect("behind it"), Turn::During);
+    si.show("draft:half a thought").await;
+    b.screen_with(agent.id, "half a thought").await;
+    retries(&b, &clock, agent.id, 4).await;
+    assert_eq!(not_sent(agent.id), [STOPPED]);
+    assert_eq!(super::tell_tests::refused_with(b.watcher.compose_into(agent.id, "second", &[]).await), "draft");
+
+    let over = Over::Words("half a thought".into());
+    let sent = b.watcher.compose_marked_into(agent.id, "half a thought", &[], &[], Some(&[]), Some(&over)).await;
+    assert_eq!(sent.expect("behind them"), Turn::During);
+    assert_eq!(b.watcher.compose_into(agent.id, "second", &[]).await.expect("behind it"), Turn::During);
+    b.svc.hooks().asks().tool_ended(SESSION, Some("toolu_1"));
+    b.doing(agent.id, AgentActivity::Idle).await;
+    nothing_held(&b, &clock, agent.id).await;
+    si.submits(4).await;
+    assert_eq!(si.submitted(), ["first", "also", "half a thought", "second"], "{}", si.log());
+}
+
+/// A draft that can't be read goes into claude's stash, which claude brings
+/// back after each message: it's put aside again for every one in the line,
+/// and is in the box after the last.
+#[tokio::test]
+async fn a_stashed_draft_stops_no_message_of_the_line() {
+    use crate::watch::answer_wake::over::Over;
+    let b = board().await;
+    let clock = on_clock(&b);
+    let agent = b.agent("Agent 2", "claude").await;
+    let si = b.stand_in_with(&agent, "claude", "claude", "STAND_IN_DRAFT=1 STAND_IN_CURSOR_BACK=4").await;
+    b.doing(agent.id, AgentActivity::Idle).await;
+    super::compose_tests::hooked(&b);
+    let _hook = hook_on_submit(&b, &si);
+    si.show("draft:half a thought").await;
+    b.screen_with(agent.id, "half a thought").await;
+    let held = b.watcher.compose_behind(agent.id, "first", &[], &[], Some(&[]), "nia").await.expect("claude's are held");
+    assert_eq!(held.unwrap(), Turn::During);
+    retries(&b, &clock, agent.id, 2).await;
+    let sent = b.watcher.compose_marked_into(agent.id, "second", &[], &[], Some(&[]), Some(&Over::Stash)).await;
+    assert_eq!(sent.expect("behind the first"), Turn::During);
+    nothing_held(&b, &clock, agent.id).await;
+    si.submits(2).await;
+    assert_eq!(si.submitted(), ["first", "second"], "{}", si.log());
+    assert_eq!(si.log().matches("STASH").count(), 2, "{}", si.log());
+    b.screen_with(agent.id, "half a thought").await;
 }

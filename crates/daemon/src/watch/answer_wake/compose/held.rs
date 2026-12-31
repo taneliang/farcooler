@@ -21,7 +21,12 @@
 //!
 //! **Told.** Every `RETRY` the pane's teller tries the oldest through the
 //! whole gate again (`compose_checked`). A draft in the box, someone typing
-//! or a dialog up keeps it held, as the gate's own wait does. Told, its row
+//! or a dialog up keeps it held, as the gate's own wait does. A draft can
+//! stay for hours, and only a person can say what becomes of it (ov-2235):
+//! the pane's rows say it stops the line (`say_stopped`), and a new message
+//! is refused as `draft` rather than queued behind it, so whoever sends it is
+//! asked. Their answer empties the box (`compose_over`), and the line goes in
+//! order: those held before, then theirs. Told, its row
 //! goes. Given up (the agent gone, `GIVE_UP_MS` passed, or a refusal once
 //! typing began), it goes too, and the pane's rows say so.
 //!
@@ -42,9 +47,11 @@ use tokio::time::Instant;
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::ComposeHold;
+use farcooler_store::models::Terminal;
 use uuid::Uuid;
 
-use super::super::Turn;
+use super::super::leftover::Refused;
+use super::super::{Held, Turn};
 use crate::watch::{Watcher, now_millis};
 
 /// What `compose_locked` refuses with for a send that should wait rather
@@ -104,6 +111,13 @@ pub(crate) struct Tellers {
     /// When each pane's registry first read torn, in a run of tries that
     /// all did (`torn_for`).
     torn_since: HashMap<Uuid, Instant>,
+    /// The held message a draft or a leftover stops in each pane, and how many
+    /// tries running it has (`say_stopped`).
+    stopped: HashMap<Uuid, (Uuid, u32)>,
+    /// What each pane's box showed as a person had it stashed for the
+    /// messages held there: put aside again before each (`over`), until none
+    /// is held. In memory: after a restart the person is asked again.
+    stashed: HashMap<Uuid, String>,
     /// Each pane's parked messages wait on this, which the watcher wakes
     /// when that pane's activity moves (`pending`, "Parked", ov-827).
     pub(super) turns: HashMap<Uuid, Arc<tokio::sync::Notify>>,
@@ -143,7 +157,8 @@ impl Watcher {
     }
 
     /// `compose_or_hold` in place of the draft in the box (`over`). In the
-    /// pane's slot throughout, so nothing else is told in between.
+    /// pane's slot throughout, so nothing else is told in between; behind
+    /// any message held already, which the draft may have stopped.
     pub(super) async fn compose_over(
         &self,
         id: Uuid,
@@ -159,12 +174,18 @@ impl Watcher {
         self.bring_gate(id)?;
         let cleared = self.clear_for(&to, raw, over).await?;
         let composed = self.compose_in_slot(id, raw, images, files, pasted).await;
+        if let super::super::over::Cleared::Stashed(shown) = &cleared
+            && composed.is_ok()
+            && self.service.store.holds_compose(id).unwrap_or(false)
+        {
+            self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).stashed.insert(id, shown.clone());
+        }
         self.went_over(&to, cleared, &composed).await;
         composed
     }
 
     /// Hold a message behind `who`, typing there now (ov-2235): it goes by
-    /// itself once they stop, and the pane's rows say who. `None` for an
+    /// itself once they stop and leave the box empty, and the pane's rows say who. `None` for an
     /// agent whose messages aren't held.
     pub(in crate::watch::answer_wake) async fn compose_behind(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf], pasted: Option<&[String]>, who: &str) -> Option<Result<Turn>> {
         let to = self.service.store.get_terminal(id).ok()?;
@@ -175,15 +196,19 @@ impl Watcher {
         // What would be refused anyway is, and by the send's own path.
         self.compose_request(id, raw, images, files).ok()?;
         Some(self.hold_composed(id, raw, images, files, pasted).map(|()| {
-            let said = format!("{who} is typing there. Your message goes once they stop.");
+            let said = format!("{who} is typing there. Your message goes once they’re done and the box is empty.");
             crate::session_projectors::global().runner_dropped(id, &format!("behind:{}", Uuid::now_v7()), &said, now_millis());
             Turn::During
         }))
     }
 
     async fn compose_in_slot(&self, id: Uuid, raw: &str, images: &[(String, Vec<u8>)], files: &[PathBuf], pasted: Option<&[String]>) -> Result<Turn> {
-        if self.service.store.holds_compose(id)? || self.enter_pending(id) {
-            self.compose_request(id, raw, images, files)?;
+        let pending = self.enter_pending(id);
+        if pending || self.service.store.holds_compose(id)? {
+            let (to, _) = self.compose_request(id, raw, images, files)?;
+            if !pending && let Some(what) = self.line_stopped(&to).await {
+                return Err(DomainError::Conflict { what });
+            }
             self.hold_composed(id, raw, images, files, pasted)?;
             return Ok(Turn::During);
         }
@@ -203,6 +228,57 @@ impl Watcher {
             }
             other => other,
         }
+    }
+
+    /// What only a person can clear from `to`'s box, stopping the messages
+    /// held for it: the word the gate refuses a message with when none is
+    /// held. `None` for a box that's free, or stopped by what passes.
+    async fn line_stopped(&self, to: &Terminal) -> Option<&'static str> {
+        let _typing = self.typing(to.id).await;
+        self.told_settles(to.id).await;
+        // Someone typing now isn't done with it.
+        if self.ready(to).await.is_err_and(|held| held != Held::Busy) {
+            return None;
+        }
+        match self.proven_past_leftover(to).await {
+            Err(Refused::Held(Held::Draft)) => Some("draft"),
+            Err(Refused::Stuck) => Some("leftover"),
+            _ => None,
+        }
+    }
+
+    /// `hold`, the first in its pane's line, was refused for `what`. For a
+    /// draft or a leftover, twice running (one read can be a redraw's), the
+    /// pane's rows say so, once.
+    fn say_stopped(&self, hold: &ComposeHold, what: &str) {
+        let tries = {
+            let mut tellers = self.composed_held.lock().unwrap_or_else(|e| e.into_inner());
+            if !matches!(what, "draft" | "leftover") {
+                tellers.stopped.remove(&hold.terminal);
+                return;
+            }
+            let stopped = tellers.stopped.entry(hold.terminal).or_insert((hold.id, 0));
+            if stopped.0 != hold.id {
+                *stopped = (hold.id, 0);
+            }
+            stopped.1 = stopped.1.saturating_add(1);
+            stopped.1
+        };
+        if tries != 2 {
+            return;
+        }
+        let agent = self.service.store.get_terminal(hold.terminal).map(|t| agent_name(&t.command_preset)).unwrap_or("The agent");
+        let whose = if what == "draft" { "that nobody sent" } else { "that Far Cooler left there" };
+        let said = format!("“{}” is still waiting: {agent}’s message box has words in it {whose}. Send a message here to choose what to do with them.", quoted(&hold.text));
+        crate::session_projectors::global().runner_dropped(hold.terminal, &format!("stopped:{}", hold.id), &said, now_millis());
+    }
+
+    /// Put the draft that stops `id`'s line aside again, if a person had it
+    /// put aside for the messages held there.
+    async fn stash_for_line(&self, id: Uuid) -> bool {
+        let shown = self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).stashed.get(&id).cloned();
+        let (Some(shown), Ok(to)) = (shown, self.service.store.get_terminal(id)) else { return false };
+        self.stash_again(&to, &shown).await
     }
 
     #[cfg(test)]
@@ -303,7 +379,10 @@ impl Watcher {
                 Ok(Some(hold)) => hold,
                 Ok(None) => {
                     self.torn_for(id, false);
-                    self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).running.remove(&id);
+                    let mut tellers = self.composed_held.lock().unwrap_or_else(|e| e.into_inner());
+                    tellers.running.remove(&id);
+                    tellers.stopped.remove(&id);
+                    tellers.stashed.remove(&id);
                     return false;
                 }
                 Err(_) => return true,
@@ -343,6 +422,10 @@ impl Watcher {
             match tried {
                 Err(DomainError::Conflict { what }) if !capped && STILL_HELD.contains(&what) => {
                     let _ = self.service.store.claim_compose_hold(hold.id, false);
+                    // Put aside again, the next try finds the box empty.
+                    if !(matches!(what, "draft" | "leftover") && self.stash_for_line(id).await) {
+                        self.say_stopped(&hold, what);
+                    }
                     return true;
                 }
                 Ok(_) => {

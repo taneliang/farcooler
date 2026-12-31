@@ -204,3 +204,18 @@ async fn a_box_that_keeps_messages_out_for_ten_minutes_is_said() {
     }
     panic!("still said once the box emptied");
 }
+
+/// One that can't be cleared stops the messages held for its pane too: the
+/// next is refused with its word, never queued behind it for hours.
+#[tokio::test]
+async fn a_leftover_that_stops_the_line_refuses_the_next_message() {
+    let b = board().await;
+    let (agent, si) = left_beside(&b, "", "").await;
+    std::fs::write(format!("{}.deaf", si.control.display()), "").unwrap();
+    b.svc.store.hold_compose(agent.id, "first", &[], &[]).unwrap();
+    assert_eq!(refused_with(b.watcher.compose_into(agent.id, "second", &[]).await), "leftover");
+    let hold = b.svc.store.first_compose_hold(agent.id).unwrap().expect("still held");
+    b.svc.store.drop_compose_hold(hold.id).unwrap();
+    assert!(!b.svc.store.holds_compose(agent.id).unwrap(), "queued behind it");
+    assert!(si.submitted().is_empty(), "{}", si.log());
+}
