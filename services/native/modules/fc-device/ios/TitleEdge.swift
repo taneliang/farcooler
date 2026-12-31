@@ -43,7 +43,9 @@ public class TitleEdge: ExpoView {
   private func keepToColumn(_ stack: UINavigationController, in window: UIWindow) {
     let at = stack.view.convert(stack.view.bounds, to: window)
     let safe = stack.view.safeAreaInsets, now = stack.additionalSafeAreaInsets
-    let (left, right) = columnInsets(minX: at.minX, maxX: at.maxX, width: window.bounds.width, safe: (safe.left, safe.right), own: (now.left, now.right))
+    // A stack in a sheet isn't at the window's edges, so the window's insets say nothing of it.
+    let system = stack.presentingViewController == nil ? window.safeAreaInsets : .zero
+    let (left, right) = columnInsets(minX: at.minX, maxX: at.maxX, width: window.bounds.width, window: (system.left, system.right), safe: (safe.left, safe.right), own: (now.left, now.right))
     if abs(left - now.left) > 0.5 || abs(right - now.right) > 0.5 { stack.additionalSafeAreaInsets = UIEdgeInsets(top: now.top, left: left, bottom: now.bottom, right: right) }
   }
 

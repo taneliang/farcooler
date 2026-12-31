@@ -45,6 +45,8 @@ public enum Fault: String {
   case still
   /// It turns on its side as its first upright picture is taken, as a turn the Simulator takes late does (ov-2234).
   case late
+  /// Its list's column is given the system's width at the far side of the window too (ov-2284).
+  case setin
 }
 
 @MainActor public final class Pane {
@@ -156,6 +158,17 @@ public enum Fault: String {
     let above: CGFloat = wide && size == "phone" ? 50 : 110
     return CGRect(x: (screen.width - width) / 2, y: above, width: width, height: screen.height - above - 90)
   }
+  /// A list's column: the whole of one screen, and on iPhone Duo's inner display the first of two.
+  var column: CGRect { acrossTheFold ? CGRect(x: 0, y: 0, width: wide ? 320 : 300, height: screen.height) : screen }
+  /// The Board's search field and its list's scroll bar.
+  func board() -> XCUIElementSnapshot {
+    let short: CGFloat = fault == .setin ? 84 : 0
+    return Node(elementType: .other, frame: screen, children: [
+      Node(elementType: .searchField, frame: CGRect(x: 16, y: 80, width: column.width - 32 - short, height: 44)),
+      Node(elementType: .other, label: "Vertical scroll bar, 4 pages", frame: CGRect(x: column.maxX - 9 - short, y: 180, width: 6, height: column.height - 260)),
+    ])
+  }
+
   /// The thread, then the open questions under it, a line each.
   var rows: [[String]] {
     if fault == .gone && turned { return [] }
@@ -236,6 +249,7 @@ public enum Fault: String {
   }
 
   func snapshot() -> XCUIElementSnapshot {
+    if opened == "board" { return board() }
     let message = Node(elementType: .textView, identifier: "pane-box", label: "Message the orchestrator", frame: CGRect(x: box.minX, y: box.maxY - 50, width: box.width, height: 50))
     let at = fault == .outside ? box.offsetBy(dx: 0, dy: 62) : box
     return Node(elementType: .other, identifier: "chat", frame: at, children: fault == .bare ? [message] : [list(), message])

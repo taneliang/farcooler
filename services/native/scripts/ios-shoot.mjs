@@ -291,7 +291,7 @@ class Size {
   async asked(what) {
     const [verb, how] = what.split(' '), began = now(), log = join(this.set.out, `${this.size}-asked.log`)
     const pose = ['simctl', 'spawn', this.udid, this.set.pose]
-    const to = how === 'closed' ? 0 : 180
+    const to = how === 'closed' ? 0 : how === 'bent' ? 100 : 180
     const args = verb === 'look' ? ['simctl', 'ui', this.udid, 'appearance', how]
       // From where it was left, and at first from the other end: a hinge that doesn't move changes no display.
       : verb === 'fold' ? [...pose, 'fold', String(this.hinge ?? 180 - to), String(to)] : [...pose, 'hold', how]

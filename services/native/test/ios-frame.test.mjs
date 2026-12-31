@@ -377,12 +377,14 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
         }
         return { codes, log, taken: () => taken(join(artifacts, 'shell-shots'), 'duo'), out: join(artifacts, 'shell-shots') }
       }
-      const [all, unfolding, hung] = await Promise.all([
+      const [all, unfolding, hung, setin] = await Promise.all([
         go('all', {}),
         // The helper that folds it didn't build: the inner display, unturned, is what there is.
         go('unfolding', {}, products => rmSync(join(products, 'duo-pose'))),
         // Its 30th picture never comes: another test goes on after it, with fewer than 30 to take.
         go('hung', { FC_HANG: 'picture:duo:30' }),
+        // The Board's list given the system's width at its far side (ov-2284). Only the real UI test measures.
+        go('setin', { FC_PANE: 'setin' }),
       ])
       assert.deepEqual([all.codes, all.taken()], [[0, 0], 40], all.log)
       assert.equal(all.taken(), SCREENS.length * 2 * 2 * 2)
@@ -391,6 +393,13 @@ for (const [kind, skip] of [['a stand-in for the UI test', false], ['the UI test
       assert.match(unfolding.log, /duo: 10 of 40 pictures; missing: needs\/folded-upright\/light /)
       assert.deepEqual([hung.codes, hung.taken()], [[0, 1], 39], hung.log)
       assert.match(hung.log, /duo: STUCK: 'picture duo-open-side-board-dark' passed its limit of 5 s/)
+      if (kind === 'the UI test itself') {
+        assert.deepEqual([setin.codes, setin.taken()], [[0, 1], 40], setin.log)
+        for (const when of ['open-side', 'back from another tab', 'partly folded', 'folded and opened']) {
+          assert.match(setin.log, new RegExp(`${when}: the search field ends 100 pt short`), when)
+          assert.match(setin.log, new RegExp(`${when}: the scroll bar ends 87 pt short`), when)
+        }
+      }
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

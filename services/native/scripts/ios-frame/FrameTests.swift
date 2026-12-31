@@ -20,6 +20,8 @@ final class FrameTests: XCTestCase {
     let out = try XCTUnwrap(env["FC_OUT"]), size = try XCTUnwrap(env["FC_SIZE"])
     var at = "", pose = "", look = "", posed = false
     var lost: Set<String> = []
+    var wrong: [String] = []
+    var measured: Set<String> = []
     for shot in try XCTUnwrap(env["FC_SHOTS"]).split(separator: ",") {
       let parts = shot.split(separator: "/").map(String.init)
       if parts[0] != at {
@@ -38,6 +40,8 @@ final class FrameTests: XCTestCase {
         look = ask("look \(parts[2])") ? parts[2] : ""
         Thread.sleep(forTimeInterval: 1) // the app draws itself again
       }
+      // Before the picture, which the pose is looked at again around.
+      if posed, duo, at == "board", pose.hasPrefix("open"), measured.insert(pose).inserted { wrong += edges(pose) }
       let name = "\(size)-\(pose)-\(at)-\(parts[2])"
       guard posed, look == parts[2], let image = try still(pose, name) else {
         print("not taken: \(name), the Simulator is not \(pose) and \(parts[2])")
@@ -47,6 +51,52 @@ final class FrameTests: XCTestCase {
       try image.write(to: URL(fileURLWithPath: file), options: .atomic)
       print("shot \(file)")
     }
+    XCTAssertTrue(wrong.isEmpty, "the list's column: \(wrong.joined(separator: "; "))")
+  }
+
+  /// The Board's search field and scroll bar end at its column's own edge on an open iPhone Duo (ov-2284), not the
+  /// system's width short of it: as it opens, after another tab and back, held the other way up, partly folded, and
+  /// after folding shut and open. It says what was wrong, and leaves the app in the pose it had.
+  private func edges(_ pose: String) -> [String] {
+    var wrong = keptEdges(pose)
+    step("switch tabs")
+    for tab in [0, 1] { app.tabBars.buttons.element(boundBy: tab).tap() }
+    Thread.sleep(forTimeInterval: 2)
+    wrong += keptEdges("\(pose), back from another tab")
+    // The other way up from how it was last held. Unheld, the inner display is wide with the phone upright.
+    let now = held["false \(isWide)"] ?? (isWide ? "portrait" : "landscape-left")
+    let other = ["portrait": "pud", "pud": "portrait", "landscape-left": "landscape-right"][now] ?? "landscape-left"
+    if ask("hold \(other)") {
+      Thread.sleep(forTimeInterval: 3)
+      wrong += keptEdges("\(pose), held \(other)")
+      _ = ask("hold \(now)")
+    }
+    for (fold, when) in [("bent", "partly folded"), ("open", "flat again"), ("closed", ""), ("open", "folded and opened")] where ask("fold \(fold)") {
+      Thread.sleep(forTimeInterval: 3)
+      if !when.isEmpty { wrong += keptEdges("\(pose), \(when)") }
+    }
+    _ = poses(pose)
+    return wrong
+  }
+
+  /// Nothing where the column reaches the window's right side, where the system's own column may be.
+  private func keptEdges(_ when: String) -> [String] {
+    step("read the thread")
+    let column = found("column-list").frame
+    guard column.maxX < app.frame.maxX - 1, let tree = try? app.snapshot() else { return [] }
+    func all(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [node] + node.children.flatMap(all) }
+    let inColumn = all(tree).filter { $0.frame.width > 0 && $0.frame.midX > column.minX && $0.frame.midX < column.maxX }
+    let search = inColumn.first { $0.elementType == .searchField }
+    let bar = inColumn.first { $0.label.hasPrefix("Vertical scroll bar") }
+    print("edges, \(when): column \(column), search field \(String(describing: search?.frame)), scroll bar \(String(describing: bar?.frame))")
+    var wrong: [String] = []
+    // A search field has the page's margin past it, and a scroll bar next to none.
+    for (name, part, most) in [("search field", search, CGFloat(40)), ("scroll bar", bar, CGFloat(12))] {
+      guard let part else { wrong.append("\(when): no \(name)"); continue }
+      let short = column.maxX - part.frame.maxX
+      if short > most || short < -1 { wrong.append("\(when): the \(name) ends \(Int(short)) pt short of the column's edge") }
+    }
+    return wrong
   }
 
   /// The picture of a pose, or nil where the app won't keep it: a turn the Simulator takes late changes the app after it

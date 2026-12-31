@@ -96,7 +96,7 @@ struct Node: XCUIElementSnapshot {
 }
 
 @MainActor public class XCUIElement {
-  public enum ElementType: UInt { case any, other, scrollView, staticText, textView }
+  public enum ElementType: UInt { case any, other, scrollView, staticText, textView, searchField }
   let id: String
   init(id: String) { self.id = id }
   public var isHittable: Bool { true }
@@ -108,7 +108,7 @@ struct Node: XCUIElementSnapshot {
   public var value: Any? { id == "pane-box" ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); return id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
-  public var frame: CGRect { pane.sync(); return id == "rows-said" ? pane.rowsSaid : pane.screen }
+  public var frame: CGRect { pane.sync(); return id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen }
   /// Where a finger takes the chat by is its foot, and its head.
   public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: pane.screen.midX, y: id == "strip-chat" ? pane.screen.maxY - 40 : id == "chat-title" ? 40 : 0)) }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }

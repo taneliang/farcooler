@@ -27,8 +27,8 @@ test('a list in the left and in the right column is set in only at a side of the
     execFileSync(swiftc, ['-o', check, join(app, 'modules/fc-device/ios/ColumnInsets.swift'), join(app, 'test/column-check/main.swift')], { stdio: 'inherit' })
     // An open iPhone Duo on its side: two columns of 430, and the system's 84 at one side of the window.
     const [width, left, right] = [860, [0, 430], [430, 860]]
-    const read = (column, system, own = [0, 0]) => {
-      const [l, r, ...added] = execFileSync(check, { input: [...column, width, ...system, ...own].join(' '), encoding: 'utf8' }).trim().split(' ').map(Number)
+    const read = (column, system, own = [0, 0], heard = 1) => {
+      const [l, r, ...added] = execFileSync(check, { input: [...column, width, ...system, ...own, heard].join(' '), encoding: 'utf8' }).trim().split(' ').map(Number)
       return { list: [l, r], added }
     }
     const atRight = [0, 84], atLeft = [84, 0]
@@ -47,6 +47,13 @@ test('a list in the left and in the right column is set in only at a side of the
     for (const system of [atRight, atLeft, [62, 62], [0, 0]]) {
       assert.deepEqual(read([0, width], system, read(left, atRight).added), { list: system, added: [0, 0] })
     }
+    // The stack read before it is given its insets: what is added is the same as after (ov-2284).
+    for (const [column, system] of [[left, atRight], [right, atLeft], [left, atLeft], [right, atRight]]) {
+      assert.deepEqual(read(column, system, [0, 0], 0), read(column, system), `${column} ${system}, unheard`)
+    }
+    // A flat Duo's list is its own width, not half (ov-2272): 320 on its side, beside 84 at the right.
+    assert.deepEqual(read([0, 320], atRight, [0, 0], 0).list, [0, 0])
+    assert.deepEqual(read([320, width], atRight, [0, 0], 0).list, [0, 84])
     // Columns where the system has nothing at the sides, as on an iPad.
     for (const column of [left, right]) assert.deepEqual(read(column, [0, 0]), { list: [0, 0], added: [0, 0] })
   } finally {

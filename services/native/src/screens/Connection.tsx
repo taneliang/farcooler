@@ -83,10 +83,14 @@ export function ConnectionLine({ topic }: { topic: string }): ReactNode {
   return line && <Drawn {...line} />
 }
 
-function Drawn({ says, then, again }: Line): ReactNode {
+/// `card`: over a list, it is a card as the rows are, on their edges (ov-2284). Over the conversation it is a band.
+function Drawn({ says, then, again, card = false }: Line & { card?: boolean }): ReactNode {
   const t = useTheme()
+  const shape = card
+    ? [styles.card, { marginHorizontal: t.edge, borderRadius: t.radius.group }]
+    : [styles.band, { paddingHorizontal: t.edge, borderBottomColor: t.border }]
   return (
-    <View testID="connection" style={[styles.line, { paddingHorizontal: t.edge, backgroundColor: t.bgCard, borderBottomColor: t.border }]}>
+    <View testID="connection" style={[styles.line, shape, { backgroundColor: t.bgCard }]}>
       <View style={styles.words} accessibilityLiveRegion="polite">
         <Text style={[t.type.detail, { color: t.text }]}>{says}</Text>
         {then !== null && <Text testID="connection-stale" style={[t.type.meta, { color: t.textMuted }]}>{then}</Text>}
@@ -116,7 +120,7 @@ export function Connected({ topic, children }: { topic: string; children: ReactN
   const clear = useClearOfHeader()
   return (
     <View style={styles.screen}>
-      {line && <BelowHeader><Drawn {...line} /></BelowHeader>}
+      {line && <BelowHeader><Drawn {...line} card /></BelowHeader>}
       <Clear of={clear || line !== null}>{children}</Clear>
     </View>
   )
@@ -124,6 +128,8 @@ export function Connected({ topic, children }: { topic: string; children: ReactN
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingVertical: space['2'], borderBottomWidth: StyleSheet.hairlineWidth },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingVertical: space['2'] },
+  band: { borderBottomWidth: StyleSheet.hairlineWidth },
+  card: { marginVertical: space['2'], paddingHorizontal: space['4'], overflow: 'hidden' },
   words: { flex: 1, gap: space['1'] },
 })
