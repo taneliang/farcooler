@@ -10,6 +10,9 @@
 // each native part answered), app-<screen>.log, and any crash report. A native part that never answered fails the run.
 // So does one that is refused, unless it is for a reason an unsigned app must be refused for (UNSIGNED, ov-2288).
 //
+// The session key is the Keychain's alone (ov-2264): a real one is left in the app's defaults, where any program can put or
+// read one, and the run fails if the app signs with it, or if the defaults hold one of the app's own at the end.
+//
 // The app draws in the Mac's idiom (ov-2280), so its points are the Mac's. The run fails where the `window` check says
 // another idiom, where the window isn't named for what it shows, where a list has no strip under it, where what Needs
 // you opens is not named, and where the slide check's line shows (ov-2288).
@@ -46,7 +49,11 @@ export const NAMES = { orchestrator: 'Orchestrator', needs: 'Needs you', board: 
 /// The strip's button (wiring/strip.tsx). The system's bar accessory draws it, which a Mac may not (ov-2280).
 const STRIP = /^strip-ask$/
 /// src/test-setup/Device.tsx's RUN on a Mac.
-export const PARTS = ['window', 'keychain', 'noticeKey', 'notices', 'pushToken', 'camera', 'updates', 'sessionKey', 'alone']
+export const PARTS = ['window', 'keychain', 'noticeKey', 'notices', 'pushToken', 'camera', 'updates', 'plantedKey', 'sessionKey', 'alone']
+/// The session key left in the app's defaults (src/test-setup/mac.ts), and what the app called each it kept there.
+const PLANTED = 'fc-test-planted', KEPT = 'fc.session.se.'
+/// The names of the session keys in `defaults read`'s words.
+export const keysIn = text => [...new Set([...text.matchAll(/fc\.session\.s[ew]\.([\w.-]+)/g)].map(found => found[1]))]
 /// The ticket Needs you opens by itself (src/fixture.ts), which its column names (ov-2288).
 export const OPENED = /^Board:\skeep\sthe\stab\sacross\sa\sreload$/
 /// What the slide check says, which only a launch that asks for it may show.
@@ -56,6 +63,8 @@ export const UNSIGNED = {
   keychain: /A required entitlement is not present/,
   noticeKey: /-34018\b/,
   pushToken: /Notifications are not allowed for this application/,
+  plantedKey: /-34018\b/,
+  sessionKey: /-34018\b/,
   alone: /ASAuthorizationError 1004\b.*does not have an application identifier/,
 }
 /// What a part said, with what came with it.
@@ -165,7 +174,11 @@ async function main([given, folder, mode = 'open']) {
       }
     }
 
+    let id = ''
     try {
+      await quit()
+      id = call('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', '--', join(app, 'Contents/Info.plist')]).trim()
+      call('defaults', ['write', id, KEPT + PLANTED, '-data', ask('blob')[0].blob])
       const { notes } = await launch('device')
       const answered = async () => (await notes()).filter(note => PARTS.some(part => note.what === `device: ${part}`))
       // Each part, not as many notes as there are parts: the page can be made again and run its checks twice, and then
@@ -185,10 +198,16 @@ async function main([given, folder, mode = 'open']) {
         // A runner that turns the session key's signature down is a refusal too (Device.tsx).
         else if (part === 'sessionKey' && own.some(note => /REFUSED/.test(words(note)))) fail(`${part}: ${words(own[0])}`)
       }
+      // As another program reads them. The planted one has to be there, or this looked in the wrong place.
+      const kept = keysIn(call('defaults', ['read', id]))
+      if (!kept.includes(PLANTED)) fail('the session key left in the app’s defaults was not found there')
+      for (const alias of kept) if (alias !== PLANTED) fail(`the session key ${alias} is in the app's defaults, where any program can read it`)
       const window = said.find(note => note.what === 'device: window')
       if (window && !window.text.includes('the Mac’s idiom')) fail(`the app is not in the Mac's idiom: ${window.text}`)
     } catch (error) {
       fail(`the native parts: ${error.message}`)
+    } finally {
+      if (id) spawnSync('defaults', ['delete', id, KEPT + PLANTED], { timeout: 30_000 })
     }
   } catch (error) {
     fail(error.message)

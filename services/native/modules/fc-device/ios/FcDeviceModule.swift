@@ -14,7 +14,7 @@ import UIKit
 /// - A device with no Secure Enclave gets no session key: the passkey signs in
 ///   each time. Only the Simulator may use a software key, and that code is
 ///   not in a device build.
-/// - `signBytes` is the one way to ask it for a signature.
+/// - `signBytes` is the one way to ask it for a signature, so its blob is kept where no other app reads it (SessionKeys.swift).
 public class FcDeviceModule: Module {
   private let network = NetworkReturn()
 
@@ -123,13 +123,12 @@ public class FcDeviceModule: Module {
     /// out): what an SSH login asks it to sign (ov-1965).
     Function("signBytes") { (alias: String, data: String) -> String in
       guard let bytes = Data(base64Encoded: data) else { throw DeviceException("Not base64") }
-      let defaults = UserDefaults.standard
-      if let blob = defaults.data(forKey: enclaveName(alias)) {
+      if let blob = try SessionKeys.find(alias) {
         let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob)
         return try key.signature(for: bytes).derRepresentation.base64EncodedString()
       }
       #if targetEnvironment(simulator)
-      if let raw = defaults.data(forKey: softwareName(alias)) {
+      if let raw = UserDefaults.standard.data(forKey: softwareName(alias)) {
         return try P256.Signing.PrivateKey(rawRepresentation: raw).signature(for: bytes).derRepresentation.base64EncodedString()
       }
       #endif
@@ -140,19 +139,22 @@ public class FcDeviceModule: Module {
     /// Enclave (PhoneKeys.swift, ov-2167). Only a name is taken: a key or a hash
     /// from JavaScript would have Apple vouch for one kept anywhere.
     AsyncFunction("provePhoneKey") { (alias: String, account: String) async throws -> String in
-      guard let blob = UserDefaults.standard.data(forKey: enclaveName(alias)) else { throw DeviceException("No enclave key named \(alias)") }
+      guard let blob = try SessionKeys.find(alias) else { throw DeviceException("No enclave key named \(alias)") }
       let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob)
       return try await PhoneKeys.prove(key, named: alias, account: account)
     }
 
     /// Deletes the session key: the runner refused it, or the person signed out.
     Function("forgetSessionKey") { (alias: String) -> Bool in
-      let defaults = UserDefaults.standard
-      let names = [enclaveName(alias), softwareName(alias)]
-      let had = names.contains { defaults.data(forKey: $0) != nil }
-      names.forEach(defaults.removeObject(forKey:))
       PhoneKeys.forget(alias)
+      let had = try SessionKeys.forget(alias)
+      #if targetEnvironment(simulator)
+      let soft = UserDefaults.standard.data(forKey: softwareName(alias)) != nil
+      UserDefaults.standard.removeObject(forKey: softwareName(alias))
+      return had || soft
+      #else
       return had
+      #endif
     }
 
     /// A key for the notices a runner seals to the session key `fingerprint`
@@ -193,14 +195,10 @@ public class FcDeviceModule: Module {
   }
 }
 
-private func enclaveName(_ alias: String) -> String { "fc.session.se.\(alias)" }
-private func softwareName(_ alias: String) -> String { "fc.session.sw.\(alias)" }
-
 /// The Secure Enclave key named `alias`, and whether it was made now. What is
 /// stored is the enclave's own sealed blob, which opens on no other device.
 private func enclaveKey(_ alias: String) throws -> (SecureEnclave.P256.Signing.PrivateKey, Bool) {
-  let defaults = UserDefaults.standard
-  if let blob = defaults.data(forKey: enclaveName(alias)),
+  if let blob = try SessionKeys.find(alias),
      let found = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
     return (found, false)
   }
@@ -212,11 +210,13 @@ private func enclaveKey(_ alias: String) throws -> (SecureEnclave.P256.Signing.P
   // A blob that didn't open is from a backup of another device, or the device
   // is locked. A locked one can't sign either, so this throws and keeps it.
   _ = try key.signature(for: Data(alias.utf8))
-  defaults.set(key.dataRepresentation, forKey: enclaveName(alias))
+  try SessionKeys.keep(alias, key.dataRepresentation)
   return (key, true)
 }
 
 #if targetEnvironment(simulator)
+private func softwareName(_ alias: String) -> String { "fc.session.sw.\(alias)" }
+
 /// The Simulator's stand-in for the enclave. Never in a device build.
 private func softwareKey(_ alias: String) -> (P256.Signing.PrivateKey, Bool) {
   let defaults = UserDefaults.standard

@@ -45,7 +45,9 @@ So a Mac build won't start while an upload runs. If you start an upload after it
 Each needs the signed app on your Mac:
 
 - **Signing in** with your passkey.
-- **The session key.** No Mac has Apple's App Attest, so a runner can't be shown the key is in hardware. The passkey should renew it every 7 days.
+- **The session key.** It is to be kept in the Keychain ([below](#choices-made-here)). CI's Mac app is unsigned, so macOS refuses it the
+  Keychain, and making a key and signing with it there is first tried in the signed app. After signing in,
+  `defaults read com.farcooler.ios.canary | grep fc.session` in Terminal should print nothing. No Mac has Apple's App Attest, so a runner can't be shown the key is in hardware. The passkey should renew it every 7 days.
 - **Notifications:** turning them on, one arriving, and its words being readable with the app closed.
 - **Staying connected** through sleep and a change of network.
 
@@ -82,7 +84,12 @@ I'd stay with the download for January 6, since it is written, and move to TestF
 
 ## Choices made here
 
-- **The app isn't sandboxed.** Developer ID doesn't ask for it. Its notification extension is, as macOS asks of every extension.
+- **The app isn't sandboxed,** which Developer ID doesn't ask for. Its notification extension is, as macOS asks of every extension.
+  So the app's settings are a plain file that any program of yours on the Mac can read, an agent's included.
+- **So the session key is kept in the Mac's Keychain, in the app's own group,** and never in those settings. The iPhone keeps it in the
+  app's settings, which no other app can read there. On a Mac, any program that read it could have signed in to your runners as
+  you, for up to 7 days. macOS gives a Keychain group only to apps signed by your team. If the Keychain refuses, no key is kept
+  anywhere. Native's `mac` job leaves a key in the settings and fails if the app signs with it, or if the app leaves one there.
 - **The Mac's pods are pinned** (`mac/Podfile.lock`, `mac/pods.json`). They were made on Linux. The same method made the
   iPhone's committed pins again exactly, so they should hold. If a Mac disagrees, the build stops and prints the difference.
   Five headers that glog writes for the Mac it is on aren't pinned. Its source and its tag's commit are.

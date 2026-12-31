@@ -427,6 +427,8 @@ names instead.
   unlock isn't enough for it: unlock with the PIN, or press Connect. A phone
   with no secure hardware for the key keeps none, and each connection asks for
   the passkey. Only a test build and the Simulator use a software key.
+  Its sealed blob is in the app's defaults on an iPhone, and in the Keychain on a Mac,
+  where every program can read an app's defaults (`ios/SessionKeys.swift`, ov-2264).
 - **A key that lasts** (ov-2167). Once a key is enrolled, and on each connection by
   one that still ends, the phone's own module says what shows that its hardware
   holds the key (`provePhoneKey`), and the runner keeps it until it is revoked: no

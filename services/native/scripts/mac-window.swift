@@ -6,11 +6,13 @@
 //   mac-window click <pid> <identifier>       the mouse, on the middle of the first thing on show with that identifier
 //   mac-window drag <pid> <x> <y> <to x>      the mouse, from a point of the window's across it
 //   mac-window key <pid> <code> [modifiers]   a key by its virtual code, with command, control, option or shift
+//   mac-window blob                           a new Secure Enclave key's sealed blob, in hex (ov-2264)
 //
-// All but `display` need Accessibility for whatever runs them, and say so without it. The last three are ov-2274's.
+// All but `display` and `blob` need Accessibility for whatever runs them, and say so without it. `click`, `drag` and `key` are ov-2274's.
 
 import AppKit
 import ApplicationServices
+import CryptoKit
 
 func fail(_ text: String) -> Never {
   FileHandle.standardError.write(Data((text + "\n").utf8))
@@ -148,6 +150,14 @@ func key(_ pid: pid_t, _ code: Int, _ with: [String]) {
   say(["key": code])
 }
 
+/// Made as the app's session key is, so that it would sign for any program on this Mac.
+func blob() {
+  guard SecureEnclave.isAvailable else { fail("this Mac has no Secure Enclave") }
+  guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .privateKeyUsage, nil),
+        let key = try? SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: true, accessControl: access) else { fail("the Secure Enclave made no key") }
+  say(["blob": key.dataRepresentation.map { String(format: "%02x", $0) }.joined()])
+}
+
 let given = Array(CommandLine.arguments.dropFirst())
 let numbers = given.dropFirst().compactMap { Double($0) }
 switch (given.first ?? "", numbers.count) {
@@ -157,5 +167,6 @@ case ("read", 1): read(pid_t(numbers[0]))
 case ("click", _) where given.count == 3 && !numbers.isEmpty: click(pid_t(numbers[0]), given[2])
 case ("drag", 4): drag(pid_t(numbers[0]), numbers[1], numbers[2], numbers[3])
 case ("key", 2): key(pid_t(numbers[0]), Int(numbers[1]), Array(given.dropFirst(3)))
-default: fail("usage: mac-window display <wide> | size <pid> <width> <height> | read <pid> | click <pid> <identifier> | drag <pid> <x> <y> <to x> | key <pid> <code> [modifiers]")
+case ("blob", 0): blob()
+default: fail("usage: mac-window display <wide> | size <pid> <width> <height> | read <pid> | click <pid> <identifier> | drag <pid> <x> <y> <to x> | key <pid> <code> [modifiers] | blob")
 }

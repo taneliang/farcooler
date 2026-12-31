@@ -60,9 +60,12 @@ enum NoticeKeys {
     SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as [CFString: Any] as CFDictionary)
   }
 
-  /// The group both can read, whole: `<team>.<app>.notices`. The app can't look
+  /// The group both can read, whole: `<team>.<app>.notices`.
+  private static func sharedGroup() throws -> String { try ownGroup() + ".notices" }
+
+  /// The app's own group, `<team>.<app>`, which the extension isn't given. The app can't look
   /// up its own team, so it reads which group an item of its own went to.
-  private static func sharedGroup() throws -> String {
+  static func ownGroup() throws -> String {
     let probe: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "fc.group", kSecAttrAccount: "own"]
     let read = probe.merging([kSecReturnAttributes: true]) { $1 }
     var found: CFTypeRef?
@@ -74,6 +77,6 @@ enum NoticeKeys {
     guard let own = (found as? [String: Any])?[kSecAttrAccessGroup as String] as? String, let app = Bundle.main.bundleIdentifier, own.hasSuffix(app) else {
       throw Failure(description: "The app’s own Keychain group isn’t first among its groups")
     }
-    return own + ".notices"
+    return own
   }
 }

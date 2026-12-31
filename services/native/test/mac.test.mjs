@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
-import { holds, NAMES, OPENED, PARTS, SCREENS, sizeOf, table, WINDOWS } from '../scripts/mac-shoot.mjs'
+import { holds, keysIn, NAMES, OPENED, PARTS, SCREENS, sizeOf, table, WINDOWS } from '../scripts/mac-shoot.mjs'
 import { slideAsked } from '../src/test-setup/slide-asked.ts'
 import { boardRead, landingsRead, needsList, orchestratorThread } from '../src/fixture.ts'
 
@@ -137,6 +137,8 @@ const REFUSED = {
   keychain: "Calling the 'setValueWithKeySync' function has failed → Caused by: A required entitlement is not present.",
   noticeKey: "Calling the 'makeNoticeKey' function has failed → Caused by: No notice key: The Keychain wasn’t readable (-34018)",
   pushToken: 'Notifications are not allowed for this application',
+  plantedKey: "Calling the 'signBytes' function has failed → Caused by: The Keychain wasn’t readable (-34018)",
+  sessionKey: "Calling the 'sessionKey' function has failed → Caused by: The Keychain wasn’t readable (-34018)",
   alone: "failed (Calling the 'passkeyCreate' function has failed → Caused by: ASAuthorizationError 1004: The operation couldn’t be completed. The calling process does not have an application identifier. Make sure it is properly configured.)",
 }
 
@@ -179,8 +181,18 @@ const { readFileSync, writeFileSync } = require('fs')
 const [what, , width, height] = process.argv.slice(2), wide = Math.min(Number(width), Number(process.env.WIDEST ?? 9999))
 if (what === 'size') writeFileSync(process.env.SHOWN + '.wide', String(wide))
 const shown = () => JSON.parse(readFileSync(process.env.SHOWN, 'utf8'))
-const lines = what === 'read' ? [{ role: 'AXWindow', words: ['SceneWindow', shown().name] }, { role: 'AXGroup', words: shown().words }] : [what === 'size' ? { id: 7, width: wide, height: Number(height) } : { width: 1920 }]
+const lines = what === 'blob' ? [{ blob: '0a1b' }] : what === 'read' ? [{ role: 'AXWindow', words: ['SceneWindow', shown().name] }, { role: 'AXGroup', words: shown().words }] : [what === 'size' ? { id: 7, width: wide, height: Number(height) } : { width: 1920 }]
 console.log(lines.map(line => JSON.stringify(line)).join('\\n'))
+`)
+  program(join(bin, 'plutil'), '#!/bin/sh\necho dev.farcooler.spike.test\n')
+  // The defaults as a file of lines; LEAKED is a key the app itself left there.
+  program(join(bin, 'defaults'), `#!/bin/sh
+[ "$2" = dev.farcooler.spike.test ] || exit 1
+case $1 in
+write) echo "$3 = {length = 2, bytes = 0x$5};" >> "$SHOWN.defaults" ;;
+read) cat "$SHOWN.defaults"; [ -z "$LEAKED" ] || echo "\\"fc.session.se.$LEAKED\\" = 1;" ;;
+delete) rm "$SHOWN.defaults" ;;
+esac
 `)
   program(join(bin, 'swiftc'), `#!/bin/sh\nfor last; do :; done\ncp "${join(dir, 'window')}" "$last"\n`)
   return { dir, bin }
@@ -223,6 +235,7 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   ])
   assert.equal(good.code, 0, good.said)
   assert.deepEqual(good.shots.sort(), every)
+  assert.ok(!existsSync(join(scratch, 'good/shown.defaults')), 'the planted key is taken away again')
   // A refusal an unsigned app must get is an answer, and said to be expected.
   const parts = readFileSync(join(good.out, 'parts.md'), 'utf8')
   for (const part of Object.keys(REFUSED)) assert.match(parts, new RegExp(`\\| ${part} \\| refused, as unsigned \\|`))
@@ -232,9 +245,9 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   assert.doesNotMatch(bad.said, /FAILED: home at 900/)
   assert.doesNotMatch(good.said, /never answered/)
   // Anything else refused fails: another part, or the passkey for another reason.
-  const other = await open('other', { UNNAMED: '1', STRAY: 'home', REFUSALS: JSON.stringify({ ...REFUSED, camera: 'no camera', alone: 'ASAuthorizationError 1004: the domain is not associated' }) })
+  const other = await open('other', { UNNAMED: '1', STRAY: 'home', LEAKED: 'fc-test-session', REFUSALS: JSON.stringify({ ...REFUSED, camera: 'no camera', plantedKey: 'SIGNED with a session key that was only in the app’s defaults', alone: 'ASAuthorizationError 1004: the domain is not associated' }) })
   assert.equal(other.code, 1)
-  for (const what of [/FAILED: camera was refused: no camera/, /FAILED: alone was refused: .*not associated/, /FAILED: needs at 900: the opened ticket is not named/, /FAILED: home at 900: the slide check's line shows/]) assert.match(other.said, what)
+  for (const what of [/FAILED: camera was refused: no camera/, /FAILED: plantedKey was refused: SIGNED/, /FAILED: the session key fc-test-session is in the app's defaults/, /FAILED: alone was refused: .*not associated/, /FAILED: needs at 900: the opened ticket is not named/, /FAILED: home at 900: the slide check's line shows/]) assert.match(other.said, what)
   assert.doesNotMatch(other.said, /FAILED: keychain/)
 })
 
@@ -264,6 +277,42 @@ test('what Catalyst lacks is compiled out of the Mac app', () => {
   assert.match(mac, /onFold\(/)
 })
 
+/// The Swift that a Catalyst build compiles (`mac`), or an iPhone's, with no comments.
+function compiled(swift, mac) {
+  const is = { 'targetEnvironment(macCatalyst)': mac, '!targetEnvironment(macCatalyst)': !mac, 'targetEnvironment(simulator)': false, 'os(iOS)': true }
+  const open = []
+  const kept = swift.split('\n').filter(line => {
+    const [, word, what] = /^\s*#(if|else|endif|elseif)\b\s*(.*)$/.exec(line) ?? []
+    if (word === 'if') { assert.ok(what in is, `#if ${what}`); open.push(is[what]) }
+    else if (word === 'else') open.push(!open.pop())
+    else if (word === 'endif') open.pop()
+    else { assert.equal(word, undefined, line); return open.every(Boolean) && !/^\s*\/\//.test(line) }
+    return false
+  })
+  assert.equal(open.length, 0)
+  return kept.join('\n')
+}
+
+/// On a Mac the app has no container, so its defaults are a file any program of the same person reads, and the enclave's
+/// blob signs for whichever of them holds it (ov-2264).
+test('the Mac keeps the session key in the Keychain alone, and the iPhone where it did', () => {
+  const source = file => readFileSync(join(app, 'modules/fc-device/ios', file), 'utf8')
+  const mac = compiled(source('SessionKeys.swift'), true), phone = compiled(source('SessionKeys.swift'), false)
+  assert.doesNotMatch(mac, /UserDefaults|try\?/)
+  for (const what of ['kSecUseDataProtectionKeychain: true', 'kSecAttrAccessGroup: try NoticeKeys.ownGroup()', 'kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly']) assert.ok(mac.includes(what), what)
+  assert.doesNotMatch(phone, /SecItem/)
+  assert.match(phone, /UserDefaults\.standard\.set\(blob, forKey: name\(alias\)\)/)
+  // The module has no other way to a blob: each of the four that use one asks SessionKeys, and none swallows a refusal.
+  for (const built of [true, false]) {
+    const module = compiled(source('FcDeviceModule.swift'), built)
+    assert.doesNotMatch(module, /UserDefaults|fc\.session|try\? SessionKeys/)
+    assert.equal(module.match(/try SessionKeys\.find\(alias\)/g).length, 3)
+    assert.equal(module.match(/try SessionKeys\.keep\(alias, key\.dataRepresentation\)/g).length, 1)
+    assert.equal(module.match(/try SessionKeys\.forget\(alias\)/g).length, 1)
+    assert.equal(module.match(/dataRepresentation/g).length, 4)
+  }
+})
+
 test('what the run looks for is what the app has', () => {
   // Each screen's words are in its own rows alone: not in another's, an empty list, the tab bar, or what is open beside it.
   const beside = ['needs-list', 'board-list', 'landings-list', 'home-list', 'pane-thread', 'column-list', 'Home', 'Needs you', 'Board', 'Landings', 'Nothing opened', 'ov-1951', 'Board: keep the tab across a reload', 'Asks to run a command', 'Nothing new since the last landing.']
@@ -282,6 +331,10 @@ test('what the run looks for is what the app has', () => {
   assert.ok(OPENED.test('Board: keep the tab across a reload'))
   const source = file => readFileSync(join(app, file), 'utf8')
   assert.match(source('src/wiring/screens/home.tsx'), SCREENS.home)
+  // The key the run plants is the one the check asks for, and both runs and the iPhone's Swift name it alike.
+  for (const file of ['src/test-setup/mac.ts', 'scripts/mac-shoot.mjs']) assert.match(source(file), /PLANTED = 'fc-test-planted'/)
+  assert.match(source('modules/fc-device/ios/SessionKeys.swift'), /"fc\.session\.se\.\\\(alias\)"/)
+  assert.deepEqual(keysIn('"fc.session.se.a-1" = {length = 2};\n    "fc.session.sw.b" = 1;\n    "fc.crashes" = 1;'), ['a-1', 'b'])
   assert.deepEqual([...source('src/test-setup/mac.ts').matchAll(/^  async (\w+)\(\) \{$/gm)].map(found => found[1]), PARTS.slice(0, -2))
   assert.match(source('src/test-setup/Device.tsx'), /\[\.\.\.Object\.keys\(MAC\), 'sessionKey', 'alone'\]/)
   assert.deepEqual(sizeOf(Buffer.concat([Buffer.alloc(16), Buffer.from([0, 0, 7, 128, 0, 0, 4, 0])])), [1920, 1024])

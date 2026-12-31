@@ -15,6 +15,8 @@ import { ACCESSORY } from '../wiring/strip'
 import { GLASS } from '../screens/glass'
 
 const KEY = 'fc-test-mac'
+/// What scripts/mac-shoot.mjs names the session key it leaves in the app's defaults, as another program could (ov-2264).
+const PLANTED = 'fc-test-planted'
 const OPTIONS = { keychainService: 'fc.test' }
 
 /// Apple's push service can leave a request unanswered.
@@ -58,6 +60,20 @@ const checks: Record<string, () => Promise<string>> = {
   async updates() {
     if (!Updates.isEnabled) throw new Error('updates are off')
     return `on, ${Updates.isEmbeddedLaunch ? 'running the embedded one' : `running ${Updates.updateId}`}, runtime ${Updates.runtimeVersion}`
+  },
+  /// The session key is kept in the Keychain and nowhere else (ios/SessionKeys.swift, ov-2264): one that is only in the
+  /// app's defaults opens on this Mac, and must not sign. `sessionKey`, next, makes one and signs with it, and
+  /// mac-shoot.mjs then looks for it in the defaults.
+  async plantedKey() {
+    let signed = false
+    try {
+      FcDevice.signBytes(PLANTED, 'AAAA')
+      signed = true
+    } catch (e) {
+      if (!String((e as Error).message).includes(`No session key named ${PLANTED}`)) throw e
+    }
+    if (signed) throw new Error('SIGNED with a session key that was only in the app’s defaults')
+    return 'a session key that was only in the app’s defaults was not used'
   },
 }
 
