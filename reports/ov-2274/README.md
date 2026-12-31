@@ -107,13 +107,13 @@ speaks against the split view in that pose.
 
 ## The size of it
 
-**It removes little of our own code.** Android, the web and the Duo need `columns.tsx` (114 lines), `shell.tsx` (97) and
+**It removes little of our own code.** Android, the web and the Duo need `columns.tsx` (114 lines), `shell.tsx` (99) and
 the sizes in glacier-core, so all of that stays. The owner's best case, our column code gone on Apple's devices, would still leave it in the
 repository. What we would save is the code not yet written: dragging, hiding, and focus between columns.
 
 | | Lines, about |
 |---|---|
-| Only for Apple: the window on `Split.Host` | 120 of the trial's 272; the rest measures, or is a sidebar and chat head we need either way |
+| Only for Apple: the window on `Split.Host` | 120 of the trial's 271; the rest measures, or is a sidebar and chat head we need either way |
 | Only for Apple: handing what is opened to its column | 20, in `columns.tsx` |
 | Only for Apple: hiding the second bar | 30 of Swift, and its pod |
 | Goes, if the Duo moves too | 13 in `ColumnInsets.swift`, and 8 in `TitleEdge.swift` |
@@ -142,18 +142,18 @@ ready and tried by January 6.
   wide, and back; the code before this fix fails that at 1032. The stand-in follows the library's source, so this checks our code and not UIKit.
 - On the rebased branch, the app's own columns are as they were: `nav-walk.mjs` (1,067 actions against the model) and `duo-shots.mjs`, in both
   looks, and `shell-shots.mjs`, all pass.
-- **The iOS walk, compiled with Swift 6.4.4 and run on stand-ins** for XCTest and the split view, as a Duo, an iPad and an iPhone. This was
-  before the rebase, which didn't change the walk:
+- **The iOS walk, compiled with Swift 6.2.3 and run on stand-ins** for XCTest and the split view, as a Duo, an iPad and an iPhone, on the
+  branch as last rebased, over ov-2271's chat slide:
   it folds on a ticket with the chat closed, goes back, and then folds with the chat, which on the iPad was beside the ticket. The stand-in's modal hides all else from the
   test. A ticket that doesn't open, and columns that say nothing, each fail it. `test/split-view.test.mjs` has all this. The
   stand-ins are ours, so it says nothing of Xcode or UIKit.
 - The Mac's walk on a stand-in for its window: a click that opens nothing fails the run. A column that moves and keeps its
   width is dragged at the edge it has then, and places that are old or still moving fail the step, with no drag.
-- The typecheck, the trial in Chrome, and the split view's and the Mac's tests pass on the rebased branch. There was no Swift compiler to hand this time, so the
-  trial's Swift module and the Mac's window tool are still only read. The module now asks the scene for the keyboard's focus: Apple lists the
-  call it had both as a function and as an initializer, and Swift may refuse the first.
-- In full, on the rebased branch: 727 tests, 695 pass, 11 are skipped, and 21 fail. 19 are in `sign.test.mjs` and
-  `sign-proof.test.mjs`: this machine refuses `bwrap` its namespaces. One was the icon rule on the trial's Back, passing since it lists that file.
-  `duo-bars.test.mjs` failed, and the first `shell-shots.mjs` timed out, with four suites at once; each passes alone.
+- The trial's Swift module and the Mac's window tool are still only read, as they need Apple's SDK. The module asks the scene for the keyboard's
+  focus: Apple lists the call it had both as a function and as an initializer, and Swift may refuse the first.
+- As last rebased, over ov-2271: the typecheck passes, and so do the trial in Chrome, `nav-walk.mjs` (1,067 actions) and `slide-walk.mjs`. The
+  other walks above, and the workflow checks below, were run before that rebase and not again. In full: 733 tests, 703 pass, 11 are skipped,
+  and 19 fail, all in `sign.test.mjs` and `sign-proof.test.mjs`: this machine refuses `bwrap` its namespaces. The tests that need
+  a Swift compiler were skipped in that run, and pass in one of their own.
 - The workflow checks pass, and the Mac budget still has one background Mac. One test in `landing-policy-test.py` fails in
   a checkout with packages installed, as this one, and passes on the base in a clean one.
