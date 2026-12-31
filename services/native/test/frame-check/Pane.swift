@@ -111,7 +111,7 @@ public enum Fault: String {
   func slideSays() -> String {
     guard moves > 0 else { return #"{"n":0}"# }
     let late = fault == .slow || (fault == .busy && moves == 5)
-    return #"{"n":\#(moves),"by":"tap","up":\#(tab == 0),"drawn":\#(fault == .drawn ? 3 : 0),"frames":30,"missed":\#(late ? 2 : 0),"longestMs":\#(late ? 50.1 : 16.7),"hz":60}"#
+    return #"{"n":\#(moves),"by":"tap","up":\#(tab == 0),"drawn":\#(fault == .drawn ? 3 : 0),"frames":30,"missed":\#(late ? 2 : 0),"longestMs":\#(late ? 50.1 : 16.7),"hz":60,"busy":["50.1 ms: 25 samples; 20 of CTLineDraw (CoreText) in -[RCTParagraphTextView drawRect:] (FarCoolerTest)"]}"#
   }
 
   func choose(_ next: Int) {

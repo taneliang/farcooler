@@ -37,7 +37,7 @@ export function SlideCheck({ opened }: { opened: string | null }): ReactNode {
     }, EVERY)
     return () => clearInterval(timer)
   }, [asked, store])
-  return asked ? <Text testID="slide-said" pointerEvents="none" maxFontSizeMultiplier={1} style={[styles.said, { color: t.textFaint }]}>{JSON.stringify(said ?? { n: 0 })}</Text> : null
+  return asked ? <Text testID="slide-said" pointerEvents="none" numberOfLines={1} maxFontSizeMultiplier={1} style={[styles.said, { color: t.textFaint }]}>{JSON.stringify(said ?? { n: 0 })}</Text> : null
 }
 
 const styles = StyleSheet.create({ said: { position: 'absolute', top: 0, left: 0, fontSize: 6 } })

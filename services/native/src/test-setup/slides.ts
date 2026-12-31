@@ -32,8 +32,8 @@ export const slides = {
     if (!now) return
     const { by, before } = now, rows = drawn - before
     now = null
-    const { frames = 0, missed = 0, longestMs = 0, hz = 0 } = ChatSlide ? counted : browser.stop()
-    const slid = { n: ++n, by, up, drawn: rows, frames, missed, longestMs, hz }
+    const { frames = 0, missed = 0, longestMs = 0, hz = 0, busy } = ChatSlide ? counted : browser.stop()
+    const slid = { n: ++n, by, up, drawn: rows, frames, missed, longestMs, hz, busy }
     heard.forEach(listener => listener(slid))
   },
 }

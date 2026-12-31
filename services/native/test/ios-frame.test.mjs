@@ -88,8 +88,9 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['over', all.slice(0, 2), /tab 1, and the chat is still over it/],
       ['many', all.slice(2, 3), /600 rows at once, more than 120/],
       ['redraws', all.slice(2, 3), /one ticket's change drew 1 to 88 rows/],
-      ['slow', all.slice(3), /error: .*the chat doesn't slide: slide, close by drag: 30 frames at 60, 2 missed, longest 50\.1 ms, 0 rows drawn; .*slide-writing, open by tap: /],
-      ['drawn', all.slice(3), /error: .*the chat doesn't slide: .*longest 16\.7 ms, 3 rows drawn/],
+      // Late frames are said and judge nothing (ov-2287).
+      ['slow', [], /slides, slide, close by drag: 30 frames at 60, 2 missed \(6%\), longest 50\.1 ms, 0 rows drawn/],
+      ['drawn', all.slice(3), /error: .*the chat draws rows as it slides: slide, close by drag: .*longest 16\.7 ms, 3 rows drawn; .*slide-writing, open by tap: /],
       ['busy', [], /slides, slide, close by tap: 30 frames at 60, 0 missed/],
       ['stiff', all.slice(3), /error: .*the chat didn't go by a drag/],
       ['bare', all.slice(0, 2), /no thread in the chat: 1 with that name, the first has 1 elements in it: .*'pane-box' "Message the orchestrator"/],
@@ -97,6 +98,16 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
     ]) {
       const { status, stdout, stderr } = spawnSync(script, ['parts', 'phone', tests, join(scratch, fault)], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
       const log = readFileSync(join(scratch, fault, 'parts.log'), 'utf8')
+      // All eight moves' times are said, and of those made while a reply is written, what the main thread did (ov-2287).
+      // The other parts say what they found whatever the slide did.
+      if (fault === 'slow' || fault === 'drawn') {
+        assert.match(stdout, /rows-native: \{/)
+        for (const move of ['close by tap', 'open by tap', 'close by drag', 'open by drag']) {
+          for (const screen of ['slide', 'slide-writing']) assert.match(stdout, new RegExp(`^slides, ${screen}, ${move}: 30 frames`, 'm'))
+          assert.match(stdout, new RegExp(`^main thread, slide-writing, ${move}: 50\\.1 ms: 25 samples; 20 of CTLineDraw`, 'm'))
+        }
+        assert.doesNotMatch(stdout, /^main thread, slide, /m)
+      }
       assert.equal(status, failing.length ? 1 : 0, `${fault}: ${stdout}${stderr}${log}`)
       for (const name of all) assert.equal(log.includes(`${name}]' passed`), !failing.includes(name), `${fault}, ${name}: ${log}`)
       assert.match(log, words, fault)

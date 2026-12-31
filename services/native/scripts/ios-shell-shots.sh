@@ -54,10 +54,15 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd) # the test writes there from inside the Simulator
 
 log=$out/parts.log code=0
-TEST_RUNNER_FC_OUT=$out xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" \
-  -only-testing:Frame/FrameTests/testTabsKeepThePlace -only-testing:Frame/FrameTests/testTabsKeepWhatIsTyped \
-  -only-testing:Frame/FrameTests/testRowsStayFew \
-  -only-testing:Frame/FrameTests/testTheChatSlides > "$log" 2>&1 || code=1
-grep -E '^kept |^not kept|^turned to |^the tabs turned to |^back from |^rows-|^slides, |error: |Test Case .*(passed|failed)' "$log" || true
+: > "$log"
+# How the chat slides runs apart, so that one that fails, or takes the test runner with it, costs the others nothing
+# (ov-2287).
+run() {
+  TEST_RUNNER_FC_OUT=$out xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" "$@" >> "$log" 2>&1
+}
+run -only-testing:Frame/FrameTests/testTabsKeepThePlace -only-testing:Frame/FrameTests/testTabsKeepWhatIsTyped \
+  -only-testing:Frame/FrameTests/testRowsStayFew || code=1
+run -only-testing:Frame/FrameTests/testTheChatSlides || code=1
+grep -E '^kept |^not kept|^turned to |^the tabs turned to |^back from |^rows-|^slides, |^main thread, |error: |Test Case .*(passed|failed)' "$log" || true
 [ "$code" = 0 ] || tail -30 "$log"
 exit "$code"

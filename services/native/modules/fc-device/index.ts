@@ -20,7 +20,14 @@ export interface SessionKey {
 }
 
 /// What a move of the chat was like (ios/Frames.swift, android's Frames.kt, ov-2271).
-export interface FramesCounted { frames: number; missed: number; longestMs: number; hz: number }
+export interface FramesCounted {
+  frames: number
+  missed: number
+  longestMs: number
+  hz: number
+  /// iPhone's, for the longest frames: how long, and where the main thread was meanwhile (ios/MainStacks.h, ov-2287).
+  busy?: string[]
+}
 
 interface Native {
   /// On iOS, whether this is the Simulator. Android doesn't say.

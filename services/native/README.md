@@ -22,7 +22,8 @@ it (`chat.tsx`), as wide as is comfortable to read. `strip.tsx` joins them, in t
 accessory over the tab bar from iOS 26 and drawn at the list's foot elsewhere. `slide.tsx` has the
 finger, which on a phone the system's own views follow (`modules/fc-device`'s `ChatSlide`, ov-2271; [the report](../../reports/ov-2271/README.md)). The chat is made once and never moved, so it keeps its place and what is typed.
 Down, or on its way, its conversation is hidden or still: it stays laid out and draws none of the words that come until it is up
-(`still-words.tsx`). A Native run says what each opening and closing was like, and fails an iPhone's frame over 17 ms.
+(`still-words.tsx`). A Native run says what each opening and closing was like, and fails an iPhone's that draws a row
+of the conversation; its frame times judge nothing ([why](../../reports/ov-2287/README.md)).
 `src/shared/Frame.tsx`, which docks the orchestrator, is the web client's alone.
 
 The tab bar and the headers are the system's own (ov-2091;

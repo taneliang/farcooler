@@ -90,7 +90,8 @@ async function main([given, folder]) {
   const ask = (...args) => call(tool, args.map(String), 60).trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
 
   const server = spawn(process.execPath, [join(here, '../local/server.mjs'), '--port', String(PORT)], { stdio: 'ignore' })
-  const log = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/log`)).json() } catch { return null } }
+  // Bounded, as a port something else holds can take a connection and never answer, which fetch waits 5 minutes for.
+  const log = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/log`, { signal: AbortSignal.timeout(5000) })).json() } catch { return null } }
   const pids = () => (spawnSync('pgrep', ['-f', program], { encoding: 'utf8' }).stdout ?? '').split('\n').filter(Boolean).map(Number)
   const quit = async () => {
     for (const signal of ['SIGTERM', 'SIGKILL']) {
