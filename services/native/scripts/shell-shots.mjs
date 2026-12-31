@@ -589,7 +589,9 @@ const duo = () => test('iPhone Duo: nothing is under the system\'s column, and f
     assert.equal(await pane(page).inputValue(), 'half a thought', name)
     await page.screenshot({ path: join(out, `native-duo-${name}-orchestrator-light.png`) })
   }
+  // With things waiting the button leads to them: the Board's tab has the ticket as it was.
   await toWork(page)
+  await page.getByTestId('nav-Board').tap()
   assert.equal(await page.getByTestId('ticket-box').filter({ visible: true }).inputValue(), 'to the ticket')
   assert.deepEqual(errors, [])
   await context.close()

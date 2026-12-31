@@ -2,12 +2,14 @@
 /// their bars included. It is one conversation, made once and in one place in the tree, whichever way it is reached: a
 /// fold, a turn, a tab and the work leave its words, the line being read and what is typed as they were.
 ///
-/// It has a head of its own, since no page of the navigator's is over the system's tab bar: whose chat it is, and Work.
-/// Over the work there is a grabber too, and a drag down puts it away (slide.ts). On a wide window it is as wide as is
-/// comfortable to read, in the middle. Partly folded, it has the part of the display that what is opened has (shell.tsx).
+/// It has a head of its own, since no page of the navigator's is over the system's tab bar: whose chat it is, and the
+/// button to its lists (ov-2269). Over them there is a grabber too, and a drag down puts it away (slide.ts). On a wide
+/// window it is as wide as is comfortable to read, in the middle. Partly folded, it has the part of the display that what
+/// is opened has (shell.tsx). On a small iPhone, and where large text leaves as little room, the name goes under the title,
+/// so that both fit beside the button.
 
 import type { ReactNode } from 'react'
-import { Animated, StyleSheet, View } from 'react-native'
+import { Animated, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { READING } from '@farcooler/glacier-core/select/layout'
 import { notTakenIn } from '@farcooler/glacier-core/select/needs'
@@ -25,10 +27,16 @@ import { space, useTheme } from '../shared/theme'
 import { testSetup } from '../test-setup'
 import type { Slide } from './slide'
 import type { Wired } from './stack'
+import { useCount } from './strip'
+import { chatButtonLabels, chatButtonWords } from './tab-names'
 import { note } from './test-log'
 
-/// The way to the work, wherever it is said.
-export const WORK = 'Work'
+/// How far the head's words grow with the person's text size, as the strip's and the workspace's name do.
+const GROWS = 1.3
+/// Under this width, shared out by the text size, the title and the name don't fit beside the button. The head is then
+/// tall enough for the title and, under it, a name of two lines.
+const ONE_LINE = 380
+const STACKED = 84
 
 /// The conversation, held; with the offer to renew a key about to end, as the app opens on it.
 export function conversationOf({ loaded: { words }, runner, address, connection: { at, source }, workspace, place }: Wired): ReactNode {
@@ -38,7 +46,7 @@ export function conversationOf({ loaded: { words }, runner, address, connection:
       onOpenTicket={id => place.link({ kind: 'ticket', id })} onOpenLanding={landing => place.link(landing)} age={age} notTaken={notTakenIn(words.needs)} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
   )
   return (
-    <Held screen="Orchestrator" back={{ title: `Go to ${WORK}`, press: place.work }}>
+    <Held screen="Orchestrator" back={{ title: `Go to ${words.screens[place.place]}`, press: () => place.work() }}>
       <KeyOffer phone={runner.phone} older current={at} source={source} onRenew={runner.renewOther}>{testSetup ? <testSetup.Made>{chat}</testSetup.Made> : chat}</KeyOffer>
     </Held>
   )
@@ -49,7 +57,7 @@ export const spaceOf = ({ loaded: { words }, connection: { source } }: Pick<Wire
   <SpaceSwitch source={source} label={words.switchWorkspace} id={id} style={{ marginHorizontal: edge - space['3'] }} />
 )
 
-export function Chat({ height, insets, slide, shows, over, title, name, whose, onWork, onAway, children }: {
+export function Chat({ height, insets, slide, shows, over, title, name, whose, words, workspace, place, onWork, onAway, children }: {
   height: number
   /// What the system, and a fold, leave at each side.
   insets: Wired['frame']['insets']
@@ -61,12 +69,19 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, o
   /// The layer's own name, to a screen reader.
   name: string
   whose: ReactNode
-  onWork(): void
+  words: Wired['loaded']['words']
+  workspace: string
+  /// The list last open.
+  place: Wired['place']['place']
+  onWork(needing: boolean): void
   onAway(): void
   children: ReactNode
 }): ReactNode {
   const t = useTheme()
-  const head = insets.top + HEAD
+  const { width, fontScale } = useWindowDimensions()
+  const stacked = (width - insets.left - insets.right) / Math.min(fontScale, GROWS) < ONE_LINE
+  const head = insets.top + (stacked ? Math.max(HEAD, STACKED) : HEAD)
+  const needing = useCount(workspace)
   return (
     <Animated.View testID="chat" collapsable={false} accessibilityLabel={name} accessibilityViewIsModal={shows} pointerEvents={shows ? 'auto' : 'none'}
       accessibilityElementsHidden={!shows} importantForAccessibility={shows ? 'auto' : 'no-hide-descendants'} aria-hidden={!shows} onAccessibilityEscape={over ? onAway : undefined}
@@ -80,9 +95,17 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, o
         {over && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
         {/* Over the words, however wide the window is. */}
         <View testID="chat-title" style={[styles.titled, { maxWidth: READING - 2 * t.edge }]}>
-          <Text style={[t.type.bar, styles.title, { color: t.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
-          <View style={styles.whose}>{whose}</View>
-          <KitButton id="to-work" variant="secondary" label={WORK} onPress={onWork} />
+          <View style={[styles.whom, !stacked && styles.inLine]}>
+            <Text style={[t.type.bar, styles.title, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header">{title}</Text>
+            <View style={!stacked && styles.whose}>{whose}</View>
+          </View>
+          <View>
+            <KitButton id="to-work" variant="secondary" grows={GROWS} label={chatButtonWords(needing, words, place)} onPress={() => onWork(needing > 0)} />
+            {/* The longest it can say, unseen and unread, holds its width: a label that changes moves nothing else. */}
+            <View style={styles.sizers} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+              {chatButtonLabels(words).map(each => <Text key={each} style={[t.type.button, styles.sizer]} numberOfLines={1} maxFontSizeMultiplier={GROWS}>{each}</Text>)}
+            </View>
+          </View>
         </View>
       </View>
     </Animated.View>
@@ -95,8 +118,13 @@ const styles = StyleSheet.create({
   column: { flex: 1, width: '100%', maxWidth: READING },
   head: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
   titled: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: space['3'] },
-  title: { flexShrink: 0 },
+  whom: { flex: 1, minWidth: 0 },
+  inLine: { flexDirection: 'row', alignItems: 'center', gap: space['3'] },
+  title: { flexShrink: 0, maxWidth: '100%' },
   whose: { flex: 1, minWidth: 0 },
+  // As wide as the button's own words and padding, and no height.
+  sizers: { height: 0, overflow: 'hidden', opacity: 0, alignItems: 'center' },
+  sizer: { paddingHorizontal: space['4'] },
   grabber: { position: 'absolute', alignItems: 'center' },
   bar: { width: 36, height: 5, borderRadius: 3 },
 })

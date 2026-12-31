@@ -1,12 +1,15 @@
 # The app's navigation
 
-A **workspace** is a chat with its orchestrator, and its work is behind the chat.
+A **workspace** is a chat with its orchestrator, and its lists are behind the chat.
 You have several, as you have several chats, and they never mix.
 
 - **Workspaces** lists the chats: each one's name, what its orchestrator does or
   last said, when, whether that is unread, and how many things need you there.
 - **Chat** is the conversation with one workspace's orchestrator.
-- **Work** is that workspace's four lists: Needs you, Board, Landings and Home. Each says whose it is.
+- **The lists** are that workspace's four: Needs you, Board, Landings and Home. Each says whose it is.
+- **The chat's button** leads to them. While something needs you it says how many ("3 need you",
+  "1 needs you", "99+ need you") and opens Needs you. Else it says the list last open ("Board") and
+  opens that as you left it. It is as wide whatever it says.
 
 A workspace has tickets, landings, agents and questions. Each **thing** has one
 page and is a row of one list. A ticket's page has its questions, activity, agent,
@@ -16,17 +19,19 @@ ticket opens that ticket's page.
 ## Rules
 
 1. Only counts cross workspaces. No list does.
-2. With room for two columns, Workspaces is beside the chat, and in Work a list is
+2. With room for two columns, Workspaces is beside the chat, and a list is
    beside what was opened from it. With one column, one of them shows.
 3. The second column holds an item of the list at its left: in Needs you the first
    one, if you opened none. Otherwise it says "Nothing opened". The orchestrator is
-   never a column or a tab in Work.
-4. In Work a strip has one line of what the orchestrator does or last said.
+   never a column or a tab beside the lists.
+4. On every list, at every size, a strip has one line of what the orchestrator does or last said.
 5. A workspace keeps its level, place, item, scroll and typed words. A list has at
    most one item open.
 6. A ticket's question is asked on its page. The chat has only a line that opens it.
    The orchestrator's own question is asked in the chat.
-7. Back goes up: item, list, chat, Workspaces.
+7. Back goes up: item, list, chat, Workspaces. A back arrow, and the edge swipe, only undo a
+   step: from an item to its list, or from a page to the one before. A list has neither, folded or
+   open, as the strip is the way to the chat. Android's own Back still goes from a list to the chat.
 8. Folding, opening and turning change how many columns show, and nothing else.
 
 ## Every action
@@ -34,20 +39,20 @@ ticket opens that ticket's page.
 | Action | One column | Two columns |
 | --- | --- | --- |
 | **The app opens** | The chat of the workspace you were last on. With none, Workspaces | The same chat, with Workspaces beside it unless you chose full screen |
-| **A workspace** | It, as you left it: its chat, or its work | The same |
+| **A workspace** | It, as you left it: its chat, or its lists | The same |
 | **Full screen** (button or swipe) | There is none | The chat alone, from now on. Again, or Back: Workspaces is beside it |
-| **Work** (in the chat's header) | The list or item you left. At first, Needs you | That list, and its item beside it |
+| **The chat's button** | With something needing you, the Needs you list. Else the list or item you left; at first, Needs you | Needs you or that list, and its item beside it |
 | **A row** | Its page, over the list | Its page, beside the list |
 | **A tab** | That list, or the item you left open in it | That list and its item |
 | **The same tab** | The list, at its top | The list goes to its top. The item stays |
 | **A link** (in a chat or on a page) | The thing's page in its workspace, over its own list. An orchestrator's opens that chat | Its own list, with the page beside it. An orchestrator's opens that chat |
 | **A notification** | As a link. One about several things opens their list. One about the account or the runner opens its page in Home | The same, with the list beside it |
-| **The strip's tap** | The chat, over the work | The same, over both columns |
-| **Its swipe sideways** | The next workspace's work, as you left it. After the last comes the first | The same |
-| **Its long press** | The workspaces, in a menu. One chosen shows its work, as a swipe does | The same |
-| **Ask** | On a ticket: the chat over the work, with the message starting with that ticket. Elsewhere: the strip's tap | The same |
-| **Swipe down, or Work** (in the chat over the work) | The work, exactly as it was | The same |
-| **Back** | A menu or the chat over the work closes. Else item, list, chat, Workspaces. There, no button | The same, but a list and its item are one step, and there is no button once Workspaces is beside the chat |
+| **The strip's tap** | The chat, over the lists | The same, over both columns |
+| **Its swipe sideways** | The next workspace's lists, as you left them. After the last comes the first | The same |
+| **Its long press** | The workspaces, in a menu. One chosen shows its lists, as a swipe does | The same |
+| **Ask** | On a ticket: the chat over the lists, with the message starting with that ticket. Elsewhere: the strip's tap | The same |
+| **Swipe down** (in the chat over the lists) | The lists, exactly as they were | The same |
+| **Back** | A menu or the chat over the lists closes. Else item, list, chat, Workspaces. An arrow from an item; none on a list or on Workspaces | The same, but a list and its item are one step with no arrow, and there is no button once Workspaces is beside the chat |
 | **An answer** | The next question's page. After the last, the list. On a ticket opened from elsewhere, nothing moves | The next beside the list. After the last, "Nothing opened". The same elsewhere |
 | **Fold** | Already folded | What you were on: the item if you opened it, else the list; the chat, not Workspaces beside it, unless you opened the display on Workspaces and haven't used the chat since |
 | **Open** | The other column joins what shows. On Workspaces that is the chat you came from, even with full screen on | Already open |
@@ -70,8 +75,11 @@ Where the model left a case open, the simplest rule was taken.
 
 - **Back goes up, not back in time.** A ticket opened from a landing goes back to the
   Board. The landing is still open under its tab.
-- **A workspace opens as you left it,** even if that is its work. Each launch starts
-  every workspace at its chat, with its work kept behind it.
+- **A workspace opens as you left it,** even if that is its lists. Each launch starts
+  every workspace at its chat, with its lists kept behind it.
+- **The number on the chat's button** is the badge on Needs you, so the orchestrator's own question,
+  asked in the chat already, isn't in it. With one column it closes an item left open in Needs you,
+  to show the list.
 - **The first question, shown unasked, isn't opened by you.** Folded, you see the
   list. It counts as opened once you tap it or type in it.
 - **Using the chat beside Workspaces** (typing, scrolling) makes it what you are on, so a
@@ -90,7 +98,7 @@ Where the model left a case open, the simplest rule was taken.
   workspaces. One answer clears them all.
 - **A question answered on another device** doesn't bring up the next, which would
   come under your finger.
-- **The chat over the work, the menu and a fold don't leave a page,** so one that says
+- **The chat over the lists, the menu and a fold don't leave a page,** so one that says
   its thing is gone is still there after them. Opening the app again does leave it.
 - **A question newer than the list as last read** isn't gone, only not known yet. It is
   asked, and can be answered. Only a read begun after you opened it can say it is gone.

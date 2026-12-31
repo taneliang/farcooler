@@ -1,5 +1,5 @@
 /// The page's header, by each system (ov-2089), and the one way to put a
-/// button in it (ov-2090).
+/// menu in it (ov-2090).
 ///
 /// iOS's has no fill of ours, and what scrolls passes under it. From iOS 26 the
 /// system draws its Liquid Glass there by itself. Before that a header with no
@@ -20,7 +20,7 @@ import { HeaderHeightContext } from '@react-navigation/elements'
 import type { NativeStackHeaderItem, NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { useNavigation } from '@react-navigation/native'
 import { createContext, useContext, useEffect, useLayoutEffect, type ReactNode } from 'react'
-import { Platform, Pressable, StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { TitleEdge } from '../../modules/fc-device/title-edge'
@@ -103,26 +103,6 @@ export function useHeader(options: NativeStackNavigationOptions): void {
   const navigation = useNavigation()
   useLayoutEffect(() => navigation.setOptions(options), [navigation, options])
   useEffect(() => navigation.setOptions(options), [navigation, options])
-}
-
-interface HeaderPress { of: IconName; title: string; id: string; onPress(): void }
-
-/// A button at the header's start: the header's own on iOS, whose items the system draws and moves to iPhone Duo's side.
-export const headerButton = (button: HeaderPress): NativeStackNavigationOptions => ({
-  headerLeft: () => <HeaderButton {...button} />,
-  unstable_headerLeftItems: () => [{
-    type: 'button', label: button.title, accessibilityLabel: button.title, identifier: button.id, icon: { type: 'sfSymbol', name: ICONS[button.of].ios }, onPress: button.onPress,
-  }],
-})
-
-function HeaderButton({ of, title, id, onPress }: HeaderPress): ReactNode {
-  const t = useTheme()
-  return (
-    <Pressable testID={id} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} android_ripple={t.ripple ? { color: t.ripple, borderless: true } : undefined}
-      style={({ pressed }) => [styles.button, { width: t.touch, height: t.touch, borderRadius: t.touch / 2 }, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>
-      <Icon of={of} like={{ fontSize: 20, color: t.text }} maxFontSizeMultiplier={1.3} />
-    </Pressable>
-  )
 }
 
 interface HeaderMenu extends Pick<MenuProps, 'entries' | 'onSelect'> { of: IconName; title: string; id: string }

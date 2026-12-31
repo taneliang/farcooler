@@ -31,6 +31,8 @@ export interface ActionProps {
   mark?: ReactNode
   /// The app's: a spinner drawn over the words, which keep their room, while it is being done.
   busy?: ReactNode
+  /// The app's: how far the person's text size grows its words, where its place is fixed.
+  grows?: number
   /// The web's: the key that presses it, and its `data-` attributes.
   shortcut?: string
   data?: Web['data']
@@ -73,7 +75,7 @@ export function Action(props: ActionProps): ReactNode {
         accessibilityRole={props.link ? 'link' : 'button'} accessibilityLabel={props.name ?? (busy ? props.label : undefined)} accessibilityHint={props.hint} aria-disabled={off} aria-busy={!!busy}
         style={({ pressed }: { pressed: boolean }) => [s.press, answer && s.answerPress, pressed && s.pressed]}>
         {props.mark}
-        <Text style={[answer ? s.answerText : s.text, variant === 'primary' && s.primaryText, variant === 'ghost' && s.ghostText, props.destructive && s.destructiveText, !!busy && s.unseen]}>{props.label}</Text>
+        <Text maxFontSizeMultiplier={props.grows} style={[answer ? s.answerText : s.text, variant === 'primary' && s.primaryText, variant === 'ghost' && s.ghostText, props.destructive && s.destructiveText, !!busy && s.unseen]}>{props.label}</Text>
         {busy && <View style={s.over}>{busy}</View>}
       </Pressable>
     </View>

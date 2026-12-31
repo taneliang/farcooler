@@ -10,6 +10,7 @@ import {
   showPart, shown, signOut, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, type, unask, unfold, workspacesNow,
 } from '@farcooler/glacier-core/select/navigation'
 import { workspaceNames } from '@farcooler/glacier-core/select/workspace-names'
+import { chatButtonWords } from '../src/wiring/tab-names.ts'
 
 /// What waits, read just now, unless the read `begun` earlier.
 const needsNow = (s, workspace, waiting, begun = s.opens) => needsRead(s, workspace, waiting, begun)
@@ -78,9 +79,20 @@ row('Full screen', columns => {
   if (columns === 2) for (const s of [back(toWork(full)), unfold(fold(full))]) shows(s, 'chat fc')
 })
 
-row('Work', columns => {
+row("The chat's button", columns => {
+  const { screens } = { screens: { needs: 'Needs you', board: 'Board', landings: 'Landings', home: 'Home' } }
   shows(toWork(opens(columns)), either(columns, 'needs fc', 'needs fc | ticket t5 ask n1'))
   shows(toWork(tapWorkspace(opens(columns), 'idea')), either(columns, 'needs idea', 'needs idea | nothing'))
+  // It says how many need the person, else the list last open.
+  assert.deepEqual([0, 1, 3, 100].map(needing => chatButtonWords(needing, { screens }, 'board')), ['Board', '1 needs you', '3 need you', '99+ need you'])
+  // With nothing waiting it opens that list as it was left; else Needs you, in one tap, over whatever was last open.
+  const left = tapRow(board(columns), ticket('t5')), home = tapStrip(left)
+  shows(toWork(home, false), say(left))
+  for (const from of [home, back(back(left) ?? left) ?? left]) shows(toWork(from, true), either(columns, 'needs fc', 'needs fc | ticket t5 ask n1'))
+  // An item left open in Needs you is closed for its list, with one column.
+  const asked = tapStrip(tapRow(toWork(opens(columns)), need(login)))
+  shows(toWork(asked, true), either(columns, 'needs fc', 'needs fc | need n3'))
+  shows(toWork(asked, false), either(columns, 'need n3', 'needs fc | need n3'))
 })
 
 row('A row', columns => {
@@ -175,7 +187,7 @@ row('Ask', columns => {
   assert.deepEqual(ask(later), tapStrip(later))
 })
 
-row('Swipe down, or Work', columns => {
+row('Swipe down', columns => {
   const s = scrolled(tapRow(board(columns), ticket('t5')), 'page', { line: 'x', into: 4 })
   assert.deepEqual(swipeDown(tapStrip(s)), s)
   assert.deepEqual(toWork(tapStrip(s)), s)
@@ -188,6 +200,14 @@ row('Back', columns => {
   assert.deepEqual(path, either(columns, ['ticket t5 | over: chat fc', 'ticket t5', 'board fc', 'chat fc', 'workspaces'],
     ['board fc | ticket t5 | over: chat fc', 'board fc | ticket t5', 'workspaces | chat fc']))
   shows(back(fullScreen(opens(2))), 'workspaces | chat fc')
+  // A list has no arrow, though Android's own Back goes to the chat; what one column has over its list has one.
+  for (const place of PLACES) {
+    const list = tapTab(board(columns), place)
+    assert.equal(shown(list).back, false, place)
+    assert.equal(levelOf(back(list)), 'chat', place)
+  }
+  assert.equal(shown(tapRow(board(columns), ticket('t5'))).back, columns === 1)
+  assert.equal(shown(tapStrip(tapRow(board(columns), ticket('t5')))).back, false)
 })
 
 row('An answer', columns => {
@@ -296,16 +316,16 @@ test('a thing that is gone is closed by every way of leaving it', () => {
   const link = (workspace, thing) => s => follow(s, { workspace, thing })
   // Each way out, and the way in again.
   const ways = {
-    'the chat': [s => back(s.columns === 1 ? back(s) ?? s : s), toWork],
+    'the chat': [s => back(s.columns === 1 ? back(s) ?? s : s), s => toWork(s)],
     'a swipe': [s => swipeStrip(s, 1), s => swipeStrip(s, -1)],
     'the menu': [s => pickWorkspace(holdStrip(s), 'idea'), s => pickWorkspace(s, 'fc')],
     'a tab': [s => tapTab(s, 'home'), (s, place) => tapTab(s, place)],
-    'a link to its chat': [link('fc', { kind: 'chat' }), toWork],
+    'a link to its chat': [link('fc', { kind: 'chat' }), s => toWork(s)],
     'a link to another workspace': [link('verdela', ticket('v3')), s => pickWorkspace(s, 'fc')],
     'a link to its Home': [link('fc', { kind: 'plan' }), (s, place) => tapTab(s, place)],
     'a link to Workspaces': [link(null, { kind: 'workspaces' }), s => tapWorkspace(s, 'fc')],
     'a link to no workspace': [link('never', ticket('x')), s => tapWorkspace(s, 'fc')],
-    'a launch': [s => launch({ workspaces: s.order, last: 'fc', columns: s.columns, kept: s }), toWork],
+    'a launch': [s => launch({ workspaces: s.order, last: 'fc', columns: s.columns, kept: s }), s => toWork(s)],
   }
   for (const [name, [out, into]] of Object.entries(ways)) for (const columns of [1, 2]) {
     const is = (s, one, two) => assert.equal(say(s), either(columns, one, two), `${name}, ${columns}`)
@@ -503,11 +523,13 @@ function holds(s, read) {
     assert.deepEqual(shown(used).columns, columns)
     assert.equal(levelOf(fold(used)), 'chat')
   }
-  // Back is there when it goes somewhere, somewhere else shows after it, and it ends.
+  // An arrow only where Back goes somewhere, and in the lists only from what one column has over its list. Back goes
+  // somewhere else each time, and ends.
   const path = []
   for (let at = s, next; (next = back(at)); at = next) {
-    assert.ok(shown(at).back)
-    assert.notDeepEqual({ ...shown(next), back: null }, { ...shown(at), back: null })
+    const see = shown(at)
+    assert.equal(see.back, see.level === 'work' ? at.columns === 1 && see.over === null && see.columns[0].kind === 'page' : true)
+    assert.notDeepEqual({ ...shown(next), back: null }, { ...see, back: null })
     path.push(next)
     assert.ok(path.length <= 6)
   }

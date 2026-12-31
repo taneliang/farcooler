@@ -84,7 +84,7 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
           {foot && nav}
         </View>
       </Lift.Provider>
-      <Chat height={height} insets={chatIn} slide={slide} shows={shows} over={over} title={words.orchestrator} name={words.pane} whose={whose} onWork={work} onAway={down}>{children}</Chat>
+      <Chat height={height} insets={chatIn} slide={slide} shows={shows} over={over} title={words.orchestrator} name={words.pane} whose={whose} words={words} workspace={workspace} place={place.place} onWork={work} onAway={down}>{children}</Chat>
       {after}
     </View>
   )

@@ -17,14 +17,14 @@
 /// badge to it. A page's is its header's.
 
 import { useIsFocused } from '@react-navigation/native'
-import { useMemo, type ComponentProps, type ReactNode } from 'react'
+import { type ComponentProps, type ReactNode } from 'react'
 import { Platform, StyleSheet, View, type LayoutRectangle } from 'react-native'
 
 import { sideColumn } from '@farcooler/glacier-core/select/layout'
 import type { Place } from '@farcooler/glacier-core/select/navigation'
 import { tabBarIcon } from '../icons/tabs'
 import { ListTop } from '../screens/kept-list'
-import { headerButton, headerOf } from '../screens/header'
+import { headerOf } from '../screens/header'
 import { stackMotion, tabMotion, useStill } from '../screens/motion'
 import { useTheme } from '../shared/theme'
 import { Free } from './bars'
@@ -65,8 +65,6 @@ export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree }:
   // Held here, where a fold makes nothing anew: what measures is often made by the fold itself, and needs its second pass.
   const { pass } = useSettled(size)
   const small = columns || sideColumn(insets)
-  // A list's Back is to the chat, which is no page of the navigator's.
-  const toChat = useMemo(() => headerButton({ of: 'arrow-left', title: words.orchestrator, id: 'to-chat', onPress: place.back }), [words.orchestrator, place.back])
   return (
     // Which one shows, and where Back goes, are the model's to say (place.ts).
     <Tab.Navigator initialRouteName={TAB_IDS[0]} backBehavior="none" screenListeners={({ route }: { route: { name: string } }) => ({ tabPress: () => place.pressed(route.name) })} screenOptions={{
@@ -80,7 +78,7 @@ export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree }:
       {TAB_IDS.map(tab => (
         <Tab.Screen key={tab} name={tab} options={{ title: tabTitle(words, tab), tabBarIcon: tabBarIcon(PLACE_OF[tab]), tabBarBadge: (tab === 'NeedsTab' && count) || undefined }}>
           {() => <ListTop.Provider value={place.tops[PLACE_OF[tab]] ?? 0}>
-            <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name, small, columns), ...(route.name === ROOTS[tab] && toChat), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
+            <Stack.Navigator initialRouteName={ROOTS[tab]} screenOptions={({ route }) => ({ ...headerOf(route.name, small, columns), ...stackMotion(still, Platform.OS) })} screenLayout={pageLayout}>{pages[tab]}</Stack.Navigator>
             {/* Last, so that iOS still finds the page's own list first, for the title and the bar that shrink over it. */}
             {columns && <View style={StyleSheet.absoluteFill} pointerEvents="none"><InFront><Free key={pass} onFree={onFree} /></InFront></View>}
           </ListTop.Provider>}

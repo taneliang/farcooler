@@ -239,6 +239,9 @@ async function run({ first, steps, asks = false, places = false, questions = fal
   const onShow = (each: Element): boolean => !each.closest('[aria-hidden="true"]')
   const find = (id: string): HTMLElement | null => { const all = [...host.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)]; return all.find(each => onShow(each) && each.getClientRects().length) ?? all[0] ?? null }
   const shows = (id: string): boolean => { const it = find(id); return !!it && onShow(it) && it.getClientRects().length > 0 }
+  /// Back to the lists as they were: over them the chat is put down, which no press does in a browser. From the chat that
+  /// has no list under it, its button.
+  const toLists = (): void => { if (shows('chat-grabber')) at.down(); else find('to-work')?.click() }
   const box = (id: string): number[] | null => {
     if (!shows(id)) return null
     const { left, top, right, bottom } = find(id)!.getBoundingClientRect()
@@ -396,11 +399,11 @@ async function run({ first, steps, asks = false, places = false, questions = fal
       turned = true
     } else if ('pop' in step) at.container.goBack()
     else if ('chat' in step) find('strip-chat')?.click()
-    else if ('work' in step) find('to-work')?.click()
+    else if ('work' in step) toLists()
     else if ('tap' in step) {
       // A tab is reached from the chat by the work, and one that is there then needs no tap.
       const [, tab] = /^(?:bar|nav)-(\w+?)(?:Tab)?$/.exec(step.tap) ?? [], over = tab !== undefined && shows('chat')
-      if (over) flushSync(() => find('to-work')!.click())
+      if (over) flushSync(toLists)
       if (!over || !shows(`tab-${tab}Tab`)) find(step.tap)?.click()
     }
     else if ('scroll' in step) find(`scroll-${step.scroll}`)!.scrollTop = step.to

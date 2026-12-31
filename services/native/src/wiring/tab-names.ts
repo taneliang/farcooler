@@ -20,6 +20,12 @@ export const tabTitle = (words: { screens: Record<Place, string> }, tab: TabId):
 
 interface State { index?: number; routes: readonly { key?: string; name: string; state?: State; params?: object }[] }
 
+/// What the chat's button says (ov-2269): how many things need the person while any does, else the list last open.
+export const chatButtonWords = (needing: number, words: { screens: Record<Place, string> }, place: Place): string =>
+  needing > 99 ? '99+ need you' : needing > 1 ? `${needing} need you` : needing === 1 ? '1 needs you' : words.screens[place]
+/// Every such label, for the longest to size the button: it is as wide for one as for another.
+export const chatButtonLabels = (words: { screens: Record<Place, string> }): string[] => ['99+ need you', ...TAB_IDS.map(tab => tabTitle(words, tab))]
+
 /// The route a page's sheet is on, over it (screens/sheet.tsx). It is no page: where the app is, is the page under it.
 export const SHEET = 'Sheet'
 export const shownRoute = (state: State | undefined): State['routes'][number] | undefined =>

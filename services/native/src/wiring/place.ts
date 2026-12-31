@@ -176,7 +176,8 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     need: ({ id, task }: { id: string; task?: string }) => go({ workspace: null, thing: { kind: 'need', id, ticket: task ?? null } }),
     part: (part: string | null, agent?: string) => act(s => showPart(s, part as Part | null, agent)),
     back: () => act(s => up(s) ?? s),
-    work: () => act(toWork),
+    /// The chat's button, while something needs the person or not.
+    work: (needing = false) => act(s => toWork(s, needing)),
     toChat: () => act(tapStrip),
     down: () => act(swipeDown),
     ask: askOf,

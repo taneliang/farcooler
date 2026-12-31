@@ -56,7 +56,7 @@ function tabsOn(OS, { isPad = false, version = '26.2', ours = false, count = 3, 
     'react-native': { Platform: { OS, isPad, Version: version }, StyleSheet: { create: styles => styles, absoluteFill: {} }, View: 'View' },
     react: { useMemo: make => make(), createContext: () => ({ Provider: 'Provider' }) }, 'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' }, '@farcooler/glacier-core/select/layout': { sideColumn },
     '../icons/tabs': { tabBarIcon: tab => `icon ${tab}` },
-    '../screens/header': { headerButton: ({ id, onPress }) => ({ start: id, onPress }), headerOf: (screen, small, columns) => ({ header: screen, small, columns }) },
+    '../screens/header': { headerOf: (screen, small, columns) => ({ header: screen, small, columns }) },
     '../screens/motion': { ...motion, useStill: () => still },
     '../shared/theme': { useTheme: () => ({ accentText: 'accentText', accentSoft: 'accentSoft', textMuted: 'textMuted', bgCard: 'bgCard' }) },
     './stack': { Stack: stack('Stack') }, './tab-names': { PLACE_OF, ROOTS, TAB_IDS, tabTitle }, './strip': { ACCESSORY: OS === 'ios' && parseInt(version, 10) >= 26, Strip: 'Strip', useCount: () => count }, '../screens/kept-list': { ListTop: { Provider: 'ListTop' } },
@@ -90,12 +90,12 @@ test('iOS\'s tab bar is the system\'s, in its own material, with an icon and a n
   for (const tab of tabs) assert.ok(TAB_ICONS[PLACE_OF[tab.props.name]], `${tab.props.name}'s icon is on the list`)
 })
 
-test('where a tab, a press of one and a list\'s Back lead is the model\'s to say, and a list\'s Back is the chat', () => {
+test('where a tab and a press of one lead is the model\'s to say, and a list has no button at its start', () => {
   for (const OS of ['ios', 'android']) {
     const { back, press, list, page } = tabsOn(OS)
     assert.equal(back, 'none')
     assert.equal(press('BoardTab'), 'BoardTab')
-    assert.deepEqual([list.start, list.onPress, page.start], ['to-chat', 'back', undefined])
+    assert.deepEqual([list.start, page.start], [undefined, undefined])
   }
 })
 

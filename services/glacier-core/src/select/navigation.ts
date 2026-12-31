@@ -150,6 +150,7 @@ export interface Shown {
   /// The tab lit, and with it the strip; null where there are neither.
   readonly tab: Place | null
   readonly menu: boolean
+  /// Whether there is a back button. Where there is none, Android's own Back may still go somewhere (`back`).
   readonly back: boolean
 }
 
@@ -163,7 +164,10 @@ export const openIn = (s: Nav, place: Place): Open | null => {
 
 export function shown(s: Nav): Shown {
   const level = levelOf(s), space = here(s)
-  const rest = { level, over: level === 'work' && space!.over ? s.at : null, tab: level === 'work' && !space!.over ? space!.place : null, menu: s.menu, back: back(s) !== null }
+  // In a list's level an arrow only undoes a step: from what one column has over its list. At a list the strip is the way
+  // to the chat, though the system's own Back goes there too.
+  const arrow = level === 'work' ? s.columns === 1 && !space!.over && !!openOn(s) : back(s) !== null
+  const rest = { level, over: level === 'work' && space!.over ? s.at : null, tab: level === 'work' && !space!.over ? space!.place : null, menu: s.menu, back: arrow }
   if (level !== 'work') {
     const list: Column = { kind: 'workspaces', chosen: s.columns === 2 ? s.at : null }
     const chat: Column = s.at === null ? { kind: 'nothing' } : { kind: 'chat', workspace: s.at }
@@ -248,8 +252,14 @@ export const signOut = (s: Nav): Nav => launch({ workspaces: [], last: null, col
 export const tapWorkspace = (s: Nav, workspace: string): Nav => s.spaces[workspace] ? enter(s, workspace, {}) : s
 /// The chat's button, or the swipe, that gives it the whole display, and gives it back.
 export const fullScreen = (s: Nav): Nav => s.columns === 2 && s.at !== null && levelOf(s) !== 'work' ? { ...s, listing: false, full: levelOf(s) !== 'chat' || !s.full } : s
-/// Work, in the chat's header: the work as it was left.
-export const toWork = (s: Nav): Nav => s.at === null || (here(s)!.level === 'work' && !here(s)!.over) ? s : enter(s, s.at, { level: 'work', over: false })
+/// The chat's button. While something needs the person (`needing`) it says how many, and leads to the Needs you list
+/// itself, closing what one column had over it. Else it says the list last open, and opens that as it was left.
+export function toWork(s: Nav, needing = false): Nav {
+  const space = here(s)
+  if (!space) return s
+  if (!needing) return space.level === 'work' && !space.over ? s : enter(s, s.at!, { level: 'work', over: false })
+  return enter(s, s.at!, { level: 'work', over: false, place: 'needs', ...(s.columns === 1 && withList(space, 'needs', { open: null })) })
+}
 
 // Work.
 
@@ -317,7 +327,8 @@ export const unask = (s: Nav): Nav => here(s)?.about ? withSpace(inChat(s), s.at
 
 // Back.
 
-/// Back goes up, one thing at a time. Null: there is nowhere to go, so there is no button, and Android's own leaves the app.
+/// Back goes up, one thing at a time. Null: there is nowhere to go, so Android's own leaves the app. Where there is a button
+/// is `shown`'s to say: a list has none.
 export function back(s: Nav): Nav | null {
   if (s.menu) return { ...s, menu: false }
   const level = levelOf(s), space = here(s)

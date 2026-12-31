@@ -24,6 +24,7 @@ import * as model from '@farcooler/glacier-core/select/navigation'
 import { needsList } from '../src/fixture.ts'
 import { ticketPages, WORKED } from '../src/fixture-ticket.ts'
 import { plain } from '../test/plain-words.ts'
+import { chatButtonWords } from '../src/wiring/tab-names.ts'
 
 const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright-core')
 const said = (name, or) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or
@@ -85,7 +86,7 @@ const seen = page => page.evaluate(() => {
   }
   const [chat] = all('chat')
   return {
-    chat: !!chat, over: all('chat-grabber').length > 0, work: all('to-work').length > 0, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
+    chat: !!chat, over: all('chat-grabber').length > 0, button: all('to-work')[0]?.textContent ?? null, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
     typed: all('pane-box')[0]?.value ?? null, strips: all('strip').length, tab: [...document.querySelectorAll('[role="tab"][data-testid^="nav-"][aria-selected="true"]')].filter(on).map(node => node.dataset.testid.slice(4).toLowerCase())[0] ?? null,
     list: column('column-list'), open: column('column-open'),
   }
@@ -169,7 +170,8 @@ class App {
     same([is.chat, is.over], [level === 'chat' || over !== null, over !== null], all)
     if (is.chat) {
       // It is never beside anything, has the way to the work, and is no wider than is comfortable to read.
-      holds(is.work && !is.list && !is.open && !is.strips && !is.tab, all)
+      holds(!is.list && !is.open && !is.strips && !is.tab, all)
+      same(is.button, chatButtonWords(this.waiting.length, { screens: TITLES }, this.nav.spaces.w.place), all)
       const { width, insets } = SIZES[this.name]
       same(Math.round(is.words), Math.min(READING, width - (insets.left ?? 0) - (insets.right ?? 0)), all)
       return
@@ -211,7 +213,8 @@ class App {
 
   // What a person does.
   on(id) { return this.page.locator(`[data-testid="${id}"]:visible`).last() }
-  work = () => this.does('Work', () => this.on('to-work').tap(), model.toWork)
+  button = () => this.does('the chat\'s button', () => this.on('to-work').tap(), s => model.toWork(s, this.waiting.length > 0))
+  down = () => this.does('a swipe down', () => this.drag('chat-head', SIZES[this.name].height * 0.5), model.swipeDown)
   tab = place => this.does(`the tab ${TITLES[place]}`, () => this.on(`nav-${{ needs: 'Needs', board: 'Board', landings: 'Landings', home: 'Home' }[place]}`).tap(), s => model.tapTab(s, place))
   strip = () => this.does('the strip', () => this.on('strip-chat').tap(), model.tapStrip)
   ask = () => this.does('Ask', () => this.on('strip-ask').tap(), model.ask)
@@ -243,7 +246,7 @@ const KEYSTORE = ['Native app: the session key in the Keystore', 't-1960']
 const WALKS = {
   'The app opens, Work, a row, a tab, the same tab, and Back': async app => {
     await app.check('opening the app')
-    await app.work()
+    await app.button()
     await app.needRow(DECISION)
     await app.tab('board')
     await app.scroll('board-list', 300)
@@ -265,10 +268,11 @@ const WALKS = {
     await app.tab('landings')
     if (!app.two) await app.back()
     await app.row('a landing of three', MANY, list => list.getByRole('button', { name: /ov-1940/ }))
-    // Up: the item, its list, the chat. A list and what is beside it are one step.
+    // Up: from the item to its list, which has no arrow: the strip is the way to the chat, and its button leads to what
+    // needs the person. A list and what is beside it have no arrow at all.
     if (!app.two) await app.back()
-    await app.back()
-    await app.work()
+    await app.strip()
+    await app.button()
   },
   'A link in the chat and on a page': async app => {
     await app.does('a question in the chat', () => app.page.getByTestId('chat').getByText(/^ov-1949 asks/).tap(), s => model.follow(s, { workspace: null, thing: need(DECISION) }))
@@ -280,7 +284,7 @@ const WALKS = {
     await app.tab('landings')
   },
   'The strip, the finger, and Ask': async app => {
-    await app.work()
+    await app.button()
     await app.tab('board')
     await app.scroll('board-list', 240)
     await app.ticketRow('Pane: remember docked or folded', 't-1952')
@@ -291,8 +295,8 @@ const WALKS = {
     assert.ok(was.length >= (app.two ? 2 : 1), JSON.stringify(was))
     const same = async what => assert.deepEqual(await app.kept(), was, `${what}: both sides as they were`)
     await app.strip()
-    await app.work()
-    await same('Work')
+    await app.down()
+    await same('a swipe down, from the tap')
     // The finger is held still meanwhile, and a busy machine may draw the chat there a little later.
     const follows = async part => {
       let at
@@ -313,18 +317,18 @@ const WALKS = {
     // Ask starts the message with the ticket on show, once, and with nothing where there is none.
     await app.ask()
     assert.match((await seen(app.page)).typed, /^ov-1952 $/)
-    await app.work()
+    await app.down()
     await app.ask()
     assert.match((await seen(app.page)).typed, /^ov-1952 $/)
-    await app.work()
+    await app.down()
     // Elsewhere it is the tap: the message stays as it is, whether it still starts with that ticket or is all one's own.
     const types = async (text, says) => {
       await app.on('pane-box').fill(text)
       app.nav = model.type(app.nav, 'chat', text)
-      await app.work()
+      await app.down()
       await app.ask()
       assert.equal((await seen(app.page)).typed, says)
-      await app.work()
+      await app.down()
     }
     await app.tab('home')
     await app.ask()
@@ -336,27 +340,27 @@ const WALKS = {
     await app.row('a landing of three', MANY, list => list.getByRole('button', { name: /ov-1940/ }))
     await app.ask()
     assert.equal((await seen(app.page)).typed, 'my own words')
-    await app.work()
+    await app.down()
     // On a ticket again it starts with that one, before one's own words, and with another in its place.
     await app.tab('board')
     await app.ask()
     assert.equal((await seen(app.page)).typed, 'ov-1952 my own words')
-    await app.work()
+    await app.down()
     if (!app.two) await app.back()
     await app.ticketRow('Relay regions', 't-1956')
     await app.ask()
     assert.equal((await seen(app.page)).typed, 'ov-1956 my own words')
-    await app.work()
+    await app.down()
     // With the list alone, or nothing beside it, its ticket is no longer on show.
     if (!app.two) {
       await app.back()
       await app.ask()
       assert.equal((await seen(app.page)).typed, 'ov-1956 my own words')
-      await app.work()
+      await app.down()
     }
   },
   'An answer': async app => {
-    await app.work()
+    await app.button()
     await app.needRow(DECISION)
     await app.answers('Drop it now', 'n-decision')
     // The next is a review, whose answer is on its Changes. One that isn't the first goes to the one after it too.
@@ -370,18 +374,22 @@ const WALKS = {
     await app.tab('needs')
   },
   'The last answer': async app => {
-    await app.work()
+    await app.button()
     if (!app.two) await app.needRow(DECISION)
     await app.answers('Keep it', 'n-decision')
     await app.tab('board')
     await app.tab('needs')
+    // With nothing waiting the button says the list last open, and opens it as it was left.
+    await app.tab('board')
+    await app.strip()
+    await app.button()
   },
   'Fold, open and turn': async app => {
     const { name } = app, { other } = SIZES[name]
     // The chat stays the chat, the first question shown unasked is only beside a list, and what was opened stays open.
     await app.turn(other)
     await app.turn(name)
-    await app.work()
+    await app.button()
     await app.turn(other)
     await app.turn(name)
     await app.needRow(NEEDS[2])
@@ -397,12 +405,12 @@ const WALKS = {
     await app.strip()
     await app.turn(other)
     await app.turn(name)
-    await app.work()
+    await app.down()
     assert.equal(await app.on('ticket-box').inputValue(), 'Keep these words')
   },
   'Typing in the first question\'s ticket opens it': async app => {
     if (!app.two) return
-    await app.work()
+    await app.button()
     await app.on('ticket-box').fill('A note')
     app.nav = model.type(app.nav, `ticket:${NEEDS[0].ticket}`, 'A note')
     await app.turn(SIZES[app.name].other)
@@ -412,7 +420,7 @@ const WALKS = {
 const jobs = Object.keys(SIZES).flatMap(name => [
   ...Object.entries(WALKS).map(([title, run]) => () => walk(name, title, run, title === 'The last answer' ? { quiet: 'one' } : {})),
   // A link, or a notification, that opened the app.
-  () => walk(name, 'Opened by a link to a ticket', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'ticket', id: 't-1951' } })); await app.check('the link'); await app.back() }, { at: 'ticket/t-1951' }),
+  () => walk(name, 'Opened by a link to a ticket', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'ticket', id: 't-1951' } })); await app.check('the link'); if (!app.two) await app.back(); await app.strip() }, { at: 'ticket/t-1951' }),
   () => walk(name, 'Opened by a link to a list, and to a page of Home', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'plan' } })); await app.check('the link'); await app.tab('needs') }, { at: 'plan' }),
 ])
 await Promise.all([1, 2, 3, 4, 5, 6].map(async () => { while (jobs.length) await jobs.shift()() }))
