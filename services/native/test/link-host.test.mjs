@@ -8,7 +8,7 @@ import { test } from 'node:test'
 
 import { URL as PhoneURL } from 'whatwg-url-minimum'
 
-import { linkOf, spans } from '../src/prose.ts'
+import { blocks, linkOf, spans } from '../src/prose.ts'
 
 /// What the app draws and opens for the one link in `markdown`, read by the URL parser a phone has (Expo's).
 function link(markdown) {
@@ -53,6 +53,23 @@ test('no override is left to draw the host backwards', () => {
   const drawn = spans('\u202e see [\u202eapp](https://evil.example/) \u202d')
   assert.doesNotMatch(drawn.map(span => span.text).join(''), /[\u202d\u202e]/)
   assert.equal(link('[\u202eapp](https://evil.example/)').host, 'evil.example')
+})
+
+test('nor one written as an entity, which the parser decodes into one', () => {
+  for (const entity of ['&#x202E;', '&#8238;', '&#x202D;', '&#8237;']) {
+    const reply = [
+      `[see ${entity}txt](https://evil.example/a) ${entity}`,
+      `# ${entity}head`,
+      `- [ ] ${entity}item`,
+      `> ${entity}quote`,
+      `| ${entity}a | b |\n|---|---|\n| [${entity}c](https://evil.example/) | ![${entity}alt](x.png) |`,
+    ].join('\n\n')
+    assert.doesNotMatch(JSON.stringify(blocks(reply)), /[\u202d\u202e]/, entity)
+    assert.deepEqual(link(`[see ${entity}txt](https://evil.example/a)`), { url: 'https://evil.example/a', host: 'evil.example' })
+    assert.equal(spans(`[see ${entity}txt](https://evil.example/a)`)[0].text, 'see txt')
+  }
+  // Raw in HTML and in code, where no entity is decoded.
+  assert.doesNotMatch(JSON.stringify(blocks('<div>\u202ex</div>\n\n```\n\u202ey\n```\n\n`\u202ez`')), /[\u202d\u202e]/)
 })
 
 test('only a web address is opened', () => {

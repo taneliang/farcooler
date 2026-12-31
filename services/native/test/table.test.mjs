@@ -75,6 +75,17 @@ test('pipes that are not a table arriving are left as written', () => {
   for (const text of ['a | b is one of two', OWNERS, '|x| is the size of x', '```\n| a', '    | a', 'a | b\n--|--\n| c |', '| a |\nwords', '| a | b |\n\nmore']) assert.equal(arriving(text), text, JSON.stringify(text))
 })
 
+test('a finished message that ends in pipes keeps them', () => {
+  for (const last of ['|| true', '||true', '|| exit 1', '> || true', '|---|---|', '|:--|--:|', '|---|']) {
+    for (const before of ['', 'Run it:\n\n', 'make\n']) {
+      const text = before + last
+      assert.equal(arriving(text), text, JSON.stringify(text))
+      assert.equal(table(text), undefined, JSON.stringify(text))
+      assert.ok(rawPipes(text).length, JSON.stringify(text))
+    }
+  }
+})
+
 test('the other parts the web draws are drawn, not shown raw', () => {
   const of = text => blocks(text).map(({ kind, mark, depth, quote, level }) => [kind, mark, depth, quote, level].filter(each => each !== undefined).join(' '))
   assert.deepEqual(of('- a\n  1. b\n     - c\n2. d'), ['item •', 'item 1. 1', 'item • 2', 'item 2.'])

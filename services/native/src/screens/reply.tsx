@@ -5,7 +5,7 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { Linking, ScrollView, useWindowDimensions, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
-import { linkOf, type Block, type Cell, type Placed, type Span, type Table } from '../prose'
+import { linkOf, quoteEnd, type Block, type Cell, type Placed, type Span, type Table } from '../prose'
 import { Text } from '../shared/text'
 import type { Theme } from '../shared/theme'
 import { CELL_GAP, columnWidths, drawn } from '../table'
@@ -34,18 +34,13 @@ export function Blocks({ parts, styles, theme, quiet, picture, level = 0 }: {
   const out: ReactNode[] = []
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]
-    if (part.kind === 'picture') { out.push(picture?.(part, i)); continue }
     if ((part.quote ?? 0) > level) {
-      let end = i + 1
-      while (end < parts.length) {
-        const next = parts[end]
-        if (next.kind !== 'picture' && (next.quote ?? 0) <= level) break
-        end++
-      }
+      const end = quoteEnd(parts, i, level)
       out.push(<View key={i} style={styles.quoted}><Blocks parts={parts.slice(i, end)} styles={styles} theme={theme} quiet picture={picture && ((each, at) => picture(each, i + at))} level={level + 1} /></View>)
       i = end - 1
       continue
     }
+    if (part.kind === 'picture') { out.push(picture?.(part, i)); continue }
     const drawn = <One block={part} styles={styles} theme={theme} quiet={quiet} />
     out.push(part.depth ? <View key={i} style={{ paddingLeft: part.depth * theme.edge }}>{drawn}</View> : <Fragment key={i}>{drawn}</Fragment>)
   }

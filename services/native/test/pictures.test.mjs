@@ -10,7 +10,7 @@ import { PushTransport } from '@farcooler/glacier-core/protocol/push'
 import { Files } from '@farcooler/glacier-core/sync/files'
 import { makeBridge } from '../src/core/bridge.ts'
 import { localPicture, lookOf, pictureKeeper } from '../src/local-picture.ts'
-import { blocks, placed } from '../src/prose.ts'
+import { blocks, placed, quoteEnd } from '../src/prose.ts'
 import { Downloads } from '../src/runner/downloads.ts'
 import { bridgedLink } from '../src/runner/link.ts'
 import { PIECE_BYTES } from '../src/runner/uploads.ts'
@@ -162,6 +162,16 @@ test('a reply\'s picture is where the reply names it, and one it names nowhere c
   // As Markdown writes them: a title, an escaped space, and a round bracket.
   assert.deepEqual(drawn('![x](/w/a%20b.png "Title")', [sent('a', '/w/a b.png')]), [['[a|x]'], []])
   assert.deepEqual(drawn('![x](/w/a(1).png)', [sent('a', '/w/a(1).png')]), [['[a|x]'], []])
+})
+
+test('a quote ends before a picture that is not in it, and holds one that is', () => {
+  const [a, b] = [sent('a', '/w/a.png'), sent('b', '/w/b.png')]
+  const { parts } = placed(blocks('> q\n\n![a](/w/a.png)'), [a])
+  assert.deepEqual(parts.map(part => [part.kind, part.quote ?? 0]), [['quote', 1], ['picture', 0]])
+  assert.equal(quoteEnd(parts, 0, 0), 1)
+  const inside = placed(blocks('> q ![a](/w/a.png) more\n>\n> > ![b](/w/b.png)\n\nafter'), [a, b]).parts
+  assert.deepEqual(inside.map(part => [part.kind, part.quote ?? 0]), [['quote', 1], ['picture', 1], ['quote', 1], ['picture', 2], ['para', 0]])
+  assert.deepEqual([quoteEnd(inside, 0, 0), quoteEnd(inside, 3, 1)], [4, 4])
 })
 
 test('an address an agent wrote is never a picture, a link or a load: it is its alt text', () => {

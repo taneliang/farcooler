@@ -33,6 +33,8 @@ export function arriving(text: string): string {
   if (end - start !== 1 && end - start !== 2) return text
   const prefix = PIPED.exec(lines[start])![1]
   const line = lines[start].slice(prefix.length).trimEnd()
+  // `|| true` is a command, and a lone `|---|---|` has no header: finished messages end in both, and keep their pipes.
+  if (line.startsWith('||') || /^\|[-:| \t]*-[-:| \t]*\|$/.test(line)) return text
   // `|x| is the size` is a sum, not a table.
   if (/^\|(?![ \t|])[^|]*\|[ \t]/.test(line)) return text
   if (end - start === 2 && !/^\|[-:| \t]*$/.test(lines[start + 1].replace(PIPED, '|'))) return text
@@ -45,6 +47,13 @@ export function arriving(text: string): string {
 
 // A direction override (U+202D, U+202E) would draw the words after it backwards, a link's host among them (ov-2154).
 const plainly = (text: string): string => text.replace(/[\u202d\u202e]/g, '')
+
+/// The parser's tokens with no override in their words. It decodes `&#x202E;` into one after the reply was read for them.
+function parsed(text: string): Token[] {
+  const tokens = parseMarkdown(text)
+  for (const token of tokens) for (const each of [token, ...(token.children ?? [])]) each.content = plainly(each.content)
+  return tokens
+}
 
 /// A reply's blocks, from the web's own parser (`parseMarkdown`, ov-2268), so both read one Markdown.
 export function blocks(reply: string): Block[] {
@@ -73,7 +82,7 @@ export function blocks(reply: string): Block[] {
     if (mark) out.push({ ...inside(), kind: 'item', mark, spans: [] })
     out.push({ ...block, depth: lists.length })
   }
-  for (const token of parseMarkdown(text)) {
+  for (const token of parsed(text)) {
     switch (token.type) {
       case 'bullet_list_open': lists.push({ next: null, mark: null }); break
       case 'ordered_list_open': lists.push({ next: Number(attribute(token, 'start') ?? 1), mark: null }); break
@@ -166,7 +175,13 @@ export const spans = (reply: string): Span[] => {
 /// A reply's blocks with the pictures it sent in their places, each on a line of its own, and those it names nowhere, for
 /// after them. An image is matched to a file by the destination the runner says the reply names it by, and by nothing
 /// else: one that is no file of the row's is its alt text, and no address in a reply is ever loaded.
-export type Placed = Block | { kind: 'picture'; file: RowFile; alt: string }
+export type Placed = Block | { kind: 'picture'; file: RowFile; alt: string; quote?: number }
+/// Where the quote at `at`, one deeper than `level`, ends: at the first part outside it, a picture as any other.
+export function quoteEnd(parts: readonly Placed[], at: number, level: number): number {
+  let end = at + 1
+  while (end < parts.length && (parts[end].quote ?? 0) > level) end++
+  return end
+}
 export function placed(drawn: readonly Block[], files: readonly RowFile[] = []): { parts: Placed[]; left: RowFile[] } {
   const parts: Placed[] = []
   const used = new Set<RowFile>()
@@ -185,7 +200,7 @@ export function placed(drawn: readonly Block[], files: readonly RowFile[] = []):
       if (!file) return void words.push(span)
       flush()
       used.add(file)
-      parts.push({ kind: 'picture', file, alt: span.text })
+      parts.push({ kind: 'picture', file, alt: span.text, ...(block.quote && { quote: block.quote }) })
     })
     flush()
   }
