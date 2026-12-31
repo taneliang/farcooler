@@ -198,6 +198,15 @@ const behind = async page => {
   const rest = await at()
   assert.ok(rest.top <= 1 && rest.foot >= field.y + field.height, `the conversation runs to the window's top and under the box: ${JSON.stringify({ rest, field })}`)
   assert.ok(rest.last <= field.y, `at rest its last line is over the box: ${rest.last}, ${field.y}`)
+  // What the head says is read over any words behind it: each part has a fill that nothing shows through, all round its words.
+  for (const id of ['chat-whom', 'chat-button']) {
+    const seen = await page.getByTestId(id).filter({ visible: true }).evaluate(node => {
+      const plate = node.getBoundingClientRect(), [, , , alpha = 1] = getComputedStyle(node).backgroundColor.match(/[\d.]+/g).map(Number)
+      const words = [...node.querySelectorAll('[dir="auto"]')].filter(n => !n.closest('[aria-hidden="true"]')).map(n => n.getBoundingClientRect())
+      return { alpha, words: words.length, inside: words.every(r => r.left >= plate.left && r.right <= plate.right + 1 && r.top >= plate.top && r.bottom <= plate.bottom + 1) }
+    })
+    assert.ok(seen.alpha === 1 && seen.words && seen.inside, `${id} has a fill of its own: ${JSON.stringify(seen)}`)
+  }
 }
 /// What of the conversation is read: between its bars in the chat, and inside its fades on a ticket.
 const readable = async (page, list, thread) => {

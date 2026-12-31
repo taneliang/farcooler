@@ -5,13 +5,15 @@
 ///   edge under it. The pane is laid out as it was, and only its list reaches past it (NativeOrchestrator.tsx).
 /// - From iOS 26 what parts the words from a bar is the system's scroll edge effect (modules/fc-device's ScrollEdge).
 ///   Elsewhere it is a light scrim of the page's own color, which the words show through (Android, and iOS before 26).
+/// - Neither is enough to read a label by, with words right behind it. So what a bar says is on a `Plate` of its own, as
+///   the message box is: glass from iOS 26, and elsewhere a fill that nothing shows through.
 
 import { createContext, useContext, type ReactNode } from 'react'
 import { StyleSheet, useColorScheme, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
 
 import { ScrollEdge } from '../../modules/fc-device/scroll-edge'
 import { space, useTheme } from '../shared/theme'
-import { GLASS } from './glass'
+import { Glass, GLASS } from './glass'
 
 export interface Behind {
   /// What the chat's head, and the system's edge under the pane, take of the window past the pane's own box.
@@ -32,13 +34,10 @@ const TAIL = 16
 /// What a conversation keeps clear past a bar, at rest: a scrim has all but faded out there.
 export const CLEAR = space['2']
 
-/// How much of the page's color a scrim has, from its faded end: [how far in, how much]. Little, so that the words are
-/// seen passing behind. Under the head it is more where its labels are, and most under a status bar, where there is one
-/// (`STATUS`). Under the foot little will do, as the message box has a fill of its own. Each starts TAIL past its bar.
-const SCRIMS = {
-  top: { from: 'to top', stops: [['0px', 0], ['8px', 0.1], ['16px', 0.28], ['28px', 0.45], ['44px', 0.58], ['100%', 0.6]] },
-  bottom: { from: 'to bottom', stops: [['0px', 0], ['8px', 0.05], ['16px', 0.14], ['28px', 0.26], ['100%', 0.45]] },
-} as const
+/// How much of the page's color a scrim has, from its faded end: [how far in, how much]. Little, as what is said in a bar
+/// has a fill of its own: words beside it are read through this. Only under a status bar, which has none, is it `STATUS`.
+const STOPS = [[0, 0], [8, 0.05], [16, 0.12], [28, 0.2]] as const
+const LEAST = 0.25
 const STATUS = 0.85
 
 /// A bar over the conversation, at its `end`. `style` is the bar's own.
@@ -48,18 +47,28 @@ export function Bar({ end, style, onLayout, children }: { end: 'top' | 'bottom';
   return <View pointerEvents="box-none" style={style} onLayout={onLayout}><Scrim end={end} />{children}</View>
 }
 
+/// What a bar over the conversation says, on a fill of its own that the words behind don't show through. `style` is its
+/// shape and room.
+export function Plate({ testID, style, children }: { testID: string; style?: StyleProp<ViewStyle>; children: ReactNode }): ReactNode {
+  const { bgCard, radius } = useTheme()
+  return <Glass testID={testID} style={[{ borderRadius: radius.box, borderCurve: 'continuous' }, !GLASS && { backgroundColor: bgCard }, style]}>{children}</Glass>
+}
+
 /// The page's color under a bar, fading out past it: one gradient, as strips side by side showed as bands, and layers one
 /// over another (faded.tsx) drew a band darker than the page in the dark.
 function Scrim({ end }: { end: 'top' | 'bottom' }): ReactNode {
   const { bgPanel } = useTheme()
   const dark = useColorScheme() === 'dark'
-  const { status } = useContext(Behind)
+  const { over, status } = useContext(Behind)
   // A gradient takes a color's parts. iOS's own colors have none to give: these are systemGroupedBackground's.
   const page = typeof bgPanel === 'string' ? bgPanel : dark ? '#000000' : '#f2f2f7' // token-lint: allow the system's own page color
   const parts = [1, 3, 5].map(at => parseInt(page.slice(at, at + 2), 16)).join(', ')
-  const { from, stops } = SCRIMS[end]
-  const drawn = stops.map(([at, much]) => `rgba(${parts}, ${status && end === 'top' && at === '100%' ? STATUS : much}) ${at}`)
-  const backgroundImage = `linear-gradient(${from}, ${drawn.join(', ')})`
+  const color = (much: number): string => `rgba(${parts}, ${much})`
+  const drawn = STOPS.map(([at, much]) => `${color(much)} ${at}px`)
+  // From the status bar's own foot up, once past the labels.
+  const clock = TAIL + over - status
+  drawn.push(...end === 'top' && status ? [`${color(LEAST)} ${clock - 8}px`, `${color(STATUS)} ${clock + 8}px`, `${color(STATUS)} 100%`] : [`${color(LEAST)} 100%`])
+  const backgroundImage = `linear-gradient(${end === 'top' ? 'to top' : 'to bottom'}, ${drawn.join(', ')})`
   return <View testID={`scrim-${end}`} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
     style={[styles.scrim, end === 'top' ? { bottom: -TAIL } : { top: -TAIL }, { backgroundImage }]} />
 }

@@ -16,7 +16,7 @@ import { notTakenIn } from '@farcooler/glacier-core/select/needs'
 import { age } from '../age'
 import { Held } from '../faults/Held'
 import { originOf } from '../runner/choice'
-import { Bar, Behind } from '../screens/behind'
+import { Bar, Behind, Plate } from '../screens/behind'
 import { useKeyboard } from '../screens/keyboard'
 import { Clear, HEAD } from '../screens/header'
 import { KeyOffer } from '../screens/KeyOffer'
@@ -112,17 +112,18 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
         {over && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
         {/* Over the words, however wide the window is. */}
         <View testID="chat-title" style={[styles.titled, { maxWidth: READING - 2 * t.edge }]}>
-          <View style={[styles.whom, !stacked && styles.inLine]}>
+          {/* Each on a fill of its own, as the conversation's words pass behind. */}
+          <View style={styles.whom}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }, !stacked && styles.inLine]}>
             {titled && <Text style={[t.type.bar, styles.title, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header">{title}</Text>}
             <View style={!stacked && styles.whose}>{whose}</View>
-          </View>
-          <View>
+          </Plate></View>
+          <Plate testID="chat-button" style={{ borderRadius: t.radius.control }}>
             <KitButton id="to-work" variant="secondary" grows={GROWS} label={chatButtonWords(needing, words, place)} onPress={() => onWork(needing > 0)} />
             {/* The longest it can say, unseen and unread, holds its width: a label that changes moves nothing else. */}
             <View style={styles.sizers} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
               {chatButtonLabels(words).map(each => <Text key={each} style={[t.type.button, styles.sizer]} numberOfLines={1} maxFontSizeMultiplier={GROWS}>{each}</Text>)}
             </View>
-          </View>
+          </Plate>
         </View>
         </Bar></Behind.Provider>
       </Gripped>
@@ -137,9 +138,11 @@ const styles = StyleSheet.create({
   bared: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   titled: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: space['3'] },
   whom: { flex: 1, minWidth: 0 },
-  inLine: { flexDirection: 'row', alignItems: 'center', gap: space['3'] },
+  // As wide as what it says. The workspace's name takes its own room out of this one's (`spaceOf`).
+  plate: { alignSelf: 'flex-start', maxWidth: '100%', paddingHorizontal: space['3'], justifyContent: 'center' },
+  inLine: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', gap: space['3'] },
   title: { flexShrink: 0, maxWidth: '100%' },
-  whose: { flex: 1, minWidth: 0 },
+  whose: { flexShrink: 1, minWidth: 0 },
   // As wide as the button's own words and padding, and no height.
   sizers: { height: 0, overflow: 'hidden', opacity: 0, alignItems: 'center' },
   sizer: { paddingHorizontal: space['4'] },
