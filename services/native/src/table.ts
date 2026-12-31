@@ -25,7 +25,7 @@ const em = (letter: string): number => {
 }
 
 /// What a span draws: its words, and after a link the host it opens.
-const drawn = (span: Span): string => {
+export const drawn = (span: Span): string => {
   const host = linkOf(span)?.host
   return host ? `${span.text} (${host})` : span.text
 }

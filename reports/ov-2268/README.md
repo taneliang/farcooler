@@ -40,12 +40,20 @@ Every other part: `parts-{folded,open}-{light,dark}.png`.
 Ticket text: the Brief (intent, acceptance, constraints and the rest) and notes
 are Markdown in the app. On the web, the intent and notes are too; its lists of
 lines and criteria stay plain text. A quiet note stays plain on both.
+A criterion's mark says Done or Open in the app, and its words are read as drawn.
+
+## While a table arrives
+
+A table is one from its first pipe: its second line is filled in until it comes,
+so the header can gain columns but never turns back into words.
 
 ## Not checked
 
 - VoiceOver, TalkBack and selection on a device or emulator. In Chrome each body
   cell's label is `Column: value`, the header cells are headings, and the text can
-  be selected.
+  be selected. A link in a cell stays reachable despite the cell's label by
+  React Native's source: iOS adds an element for each link in a paragraph, and
+  Android a virtual view for each, apart from the label.
 - How it runs on a phone. `hermesc` compiles the Android bundle with the parser
   in it; it hasn't been run there.
 - Selection is by cell (and by paragraph), not across a whole table.

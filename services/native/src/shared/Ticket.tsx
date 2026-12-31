@@ -455,8 +455,9 @@ function Section({ section, words, kit, s }: { section: Page['brief'][number]; w
         const under = lineUnder(t, last, met === undefined ? 0 : MARK)
         return (
           <View key={i} style={partOf(t, i === 0, last)}>
-            <View style={s.item} {...(met !== undefined && { accessible: true, accessibilityLabel: `${text}, ${met ? words.done : words.open}` })}>
-              {met !== undefined && <kit.Icon of={met ? 'check' : 'circle'} like={met ? s.met : s.mark} />}
+            <View style={s.item}>
+              {/* The mark says whether it is met, and the words are left to be read as drawn, their links opened (ov-2268). */}
+              {met !== undefined && <View accessible accessibilityRole="image" accessibilityLabel={met ? words.done : words.open}><kit.Icon of={met ? 'check' : 'circle'} like={met ? s.met : s.mark} /></View>}
               <View style={s.fill}><kit.Words text={text} quiet={met || section.quiet} /></View>
             </View>
             {under && <View style={under} />}

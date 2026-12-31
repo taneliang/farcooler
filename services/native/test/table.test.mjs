@@ -50,14 +50,29 @@ test('a link\'s host is part of what its column holds', () => {
   assert.ok(words(cell, sizes).longest > 200)
 })
 
-test('a table still arriving is a table from its first line', () => {
-  for (const cut of [1, 2]) {
-    const text = `Here:\n\n${OWNERS.split('\n').slice(0, cut).join('\n')}`
-    assert.equal(blocks(text).at(-1).kind, 'table', text)
+/// The reply as it arrives, a character at a time.
+const prefixes = text => Array.from({ length: text.length }, (_, i) => text.slice(0, i + 1))
+const rawPipes = text => blocks(text).filter(block => 'spans' in block && block.spans.some(span => span.text.includes('|')))
+
+test('a table still arriving is a table from its first pipe, and never goes back to words', () => {
+  for (const before of ['', 'Intro:\n\n', 'Intro:\n']) {
+    for (const source of [OWNERS, '|a|b|\n|:-|--:|\n|1|2|', '| `a\\|b` | c |\n| --- | --- |\n| d | e |', '> | a | b |\n> |---|---|\n> | c | d |']) {
+      let seen = false
+      for (const text of prefixes(before + source)) {
+        // The quote's mark alone, before its first pipe, is not a table yet.
+        if (!text.slice(before.length).includes('|')) continue
+        assert.ok(table(text), JSON.stringify(text))
+        // A pipe written as a word (`\|`) is one in a cell.
+        if (!source.includes('\\|')) assert.deepEqual(rawPipes(text), [], JSON.stringify(text))
+        seen = true
+      }
+      assert.ok(seen)
+    }
   }
-  assert.equal(blocks('| a | b |\n|--').at(-1).kind, 'table')
-  assert.equal(arriving('a | b is one of two'), 'a | b is one of two')
-  assert.equal(arriving(OWNERS), OWNERS)
+})
+
+test('pipes that are not a table arriving are left as written', () => {
+  for (const text of ['a | b is one of two', OWNERS, '|x| is the size of x', '```\n| a', '    | a', 'a | b\n--|--\n| c |', '| a |\nwords', '| a | b |\n\nmore']) assert.equal(arriving(text), text, JSON.stringify(text))
 })
 
 test('the other parts the web draws are drawn, not shown raw', () => {

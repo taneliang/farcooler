@@ -19,9 +19,29 @@ export type Block = Inside & (
   | { kind: 'rule' }
 ) | Table
 
-/// A table whose second line hasn't arrived yet, finished, so it never shows as pipes and then turns into a table.
-export const arriving = (text: string): string =>
-  text.replace(/((?:^|\n[ \t]*\n)\|(?:[^|\n]*\|){2,})[ \t]*(?:\n\|[-:| \t]*)?\n?$/, (_, head: string) => `${head}\n${'|---'.repeat(head.slice(head.lastIndexOf('\n') + 1).split('|').length - 2)}|`)
+/// What a line of a table starts with: its pipe, after any indent or quote marks.
+const PIPED = /^([ \t]*(?:>[ \t]*)*)\|/
+
+/// A table whose second line hasn't arrived yet, finished, so it is a table from its first pipe and never shows as pipes
+/// and then turns into one. Only the last lines are finished, and only where they would be read as words.
+export function arriving(text: string): string {
+  const lines = text.split('\n')
+  // A new line with nothing on it yet, but the quote's marks.
+  const end = lines.length - (/^[ \t]*(?:>[ \t]*)*$/.test(lines[lines.length - 1]) ? 1 : 0)
+  let start = end
+  while (start > 0 && PIPED.test(lines[start - 1])) start--
+  if (end - start !== 1 && end - start !== 2) return text
+  const prefix = PIPED.exec(lines[start])![1]
+  const line = lines[start].slice(prefix.length).trimEnd()
+  // `|x| is the size` is a sum, not a table.
+  if (/^\|(?![ \t|])[^|]*\|[ \t]/.test(line)) return text
+  if (end - start === 2 && !/^\|[-:| \t]*$/.test(lines[start + 1].replace(PIPED, '|'))) return text
+  if (!parseMarkdown(text).some(({ type, map }) => type === 'paragraph_open' && map![0] <= start && start < map![1])) return text
+  // A backslash at the end would take the pipe put after it for a word.
+  const cells = line.slice(1).replace(/(?<!\\)\|$/, '').replace(/(?<!\\)\\$/, '')
+  const count = cells.split(/(?<!\\)\|/).length
+  return [...lines.slice(0, start), `${prefix}|${cells || ' '}|`, `${prefix}${'|---'.repeat(count)}|`].join('\n')
+}
 
 // A direction override (U+202D, U+202E) would draw the words after it backwards, a link's host among them (ov-2154).
 const plainly = (text: string): string => text.replace(/[\u202d\u202e]/g, '')

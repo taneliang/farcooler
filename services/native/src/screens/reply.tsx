@@ -8,7 +8,7 @@ import { Icon } from '../icons/Icon'
 import { linkOf, type Block, type Cell, type Placed, type Span, type Table } from '../prose'
 import { Text } from '../shared/text'
 import type { Theme } from '../shared/theme'
-import { CELL_GAP, columnWidths } from '../table'
+import { CELL_GAP, columnWidths, drawn } from '../table'
 import type { Styles } from './thread-parts'
 
 export function Inline({ spans, styles }: { spans: Span[]; styles: Styles }): ReactNode {
@@ -80,15 +80,17 @@ function Grid({ table, styles, theme }: { table: Table; styles: Styles; theme: T
   const [measured, setRoom] = useState<number>()
   const room = measured ?? lastRoom ?? window.width - 2 * theme.edge
   const { widths, fits } = columnWidths(table, room, { size: theme.type.body.fontSize, mono: theme.type.mono.fontSize, scale: window.fontScale })
-  const names = table.head.map(cell => cell.spans.map(span => span.text).join(''))
+  // A cell is said as it is drawn: a link with the host it opens (ov-2154).
+  const said = (spans: Span[]): string => spans.map(drawn).join('')
+  const names = table.head.map(cell => said(cell.spans))
   const line = (cells: Cell[], head: boolean, key: number): ReactNode => (
     <View key={key} style={styles.tableRow}>
       {widths.map((width, i) => {
         const { spans, side } = cells[i] ?? { spans: [] }
-        const value = spans.map(span => span.text).join('')
+        const value = said(spans)
         return (
           <View key={i} style={{ width, paddingRight: i < widths.length - 1 ? CELL_GAP : 0 }}>
-            {/* A cell is read with its column's name. */}
+            {/* A cell is read with its column's name. Its links are still found by VoiceOver and TalkBack, from the text. */}
             <Text style={[styles.text, head && styles.tableHead, side && { textAlign: side }]} selectable accessibilityRole={head ? 'header' : undefined}
               accessible={!head || !!value} accessibilityLabel={head || !names[i] ? undefined : `${names[i]}: ${value || 'blank'}`}>
               <Inline spans={spans} styles={styles} />
