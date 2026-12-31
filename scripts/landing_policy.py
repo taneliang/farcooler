@@ -868,6 +868,12 @@ def native_tests_read(path):
     return _listed(path, NATIVE_TEST_READS) and (not path.endswith(".md") or path in NATIVE_TEST_READS)
 
 
+# That NATIVE_TEST_READS has every path the app's tests open. A test that names a new one broke this check only for
+# the next landing to change the scripts, as neither its own nor main's CI ran it (ov-2308). Seconds, so it is quick.
+NATIVE_PATHS_CHECK = ("python3 landing-policy-test.py "
+                      "LandingTests.test_the_app_step_is_selected_by_every_path_its_tests_name\n")
+
+
 # services/web's token check reads every color in the app's source and the web's stylesheets (ov-2303). The web job,
 # which runs it in `npm test`, is skipped for most of services/native/src, so it is a step of its own here.
 # --no-packages leaves out the icon sprite, the one part that needs `npm ci`; a change to the icons runs the web job.
@@ -891,6 +897,8 @@ def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=N
         plans["wire"].append(step_type("wire", "The app's update and TestFlight workflows", WORKFLOW_TEST + "\n"))
     if any(native_tests_read(path) for path in files):
         plans["wire"].append(step_type("wire", "The app's type check and tests", NATIVE_TEST, "services/native"))
+    if any(path.startswith("services/native/test/") for path in files):
+        plans["wire"].append(step_type("wire", "The app's tests name only listed paths", NATIVE_PATHS_CHECK, "scripts"))
     return said
 
 

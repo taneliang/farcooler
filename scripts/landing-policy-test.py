@@ -265,30 +265,63 @@ class LandingTests(unittest.TestCase):
                      "test/fixtures/passkey-proof.json", "reports/ov-2092/README.md"):
             self.assertEqual(steps([path]), [], path)
 
+    @staticmethod
+    def app_paths_said(text, folder):
+        """The repository's paths outside the app that `text`, a file in `folder`, names with `../`."""
+        app = ROOT / "services/native"
+        names = []
+        for said in re.findall(r"""['"`]((?:\.\./)+[\w.@/-]+)['"`]""", text):
+            for base in (app, folder):  # tests join them to the app, imports to their own folder
+                path = Path(os.path.normpath(base / said))
+                # The repository's own folder is no path read: a test climbs to it to join names onto (ov-2308).
+                if path != ROOT and path.is_relative_to(ROOT) and not path.is_relative_to(app) and path.exists():
+                    name = path.relative_to(ROOT).as_posix()
+                    if name == ".github/workflows":  # the files are named apart from the folder
+                        names += [f"{name}/{file}" for file in re.findall(r"""['"]([\w-]+\.yml)['"]""", text)]
+                    else:
+                        names.append(name + "/" if path.is_dir() else name)
+        return names
+
     def test_the_app_step_is_selected_by_every_path_its_tests_name(self):
         """ov-2211: budget.json and wrangler.toml were read by tests and missing from the list, which a loop over
         the list cannot see. So take the `../` paths from the tests that run, and their helpers, and ask for each."""
-        app = ROOT / "services/native"
         left_out = {f"{name}.test.mjs" for name in policy.NATIVE_ONLY_TESTS}
         named = {}
-        for source in (app / "test").rglob("*.mjs"):
-            if source.name in left_out:
-                continue
-            text = source.read_text()
-            for said in re.findall(r"""['"`]((?:\.\./)+[\w.@/-]+)['"`]""", text):
-                for base in (app, source.parent):  # tests join them to the app, imports to their own folder
-                    path = Path(os.path.normpath(base / said))
-                    if path.is_relative_to(ROOT) and not path.is_relative_to(app) and path.exists():
-                        name = path.relative_to(ROOT).as_posix()
-                        if name == ".github/workflows":  # the files are named apart from the folder
-                            names = [f"{name}/{file}" for file in re.findall(r"""['"]([\w-]+\.yml)['"]""", text)]
-                        else:
-                            names = [name + "/" if path.is_dir() else name]
-                        named.update(dict.fromkeys(names, source.name))
+        for source in (ROOT / "services/native/test").rglob("*.mjs"):
+            if source.name not in left_out:
+                # The whole path of the test, so the gate sends back the ticket that changed it.
+                named.update(dict.fromkeys(self.app_paths_said(source.read_text(), source.parent),
+                                           source.relative_to(ROOT).as_posix()))
         # It finds them in both forms; a pattern that matched nothing would pass.
         self.assertLessEqual({"services/web/test/browser/budget.json", "services/web/wrangler.toml",
                               "test/fixtures/notice-seal.json", ".github/workflows/testflight.yml"}, named.keys())
         self.assertEqual({path: source for path, source in named.items() if not policy.native_tests_read(path)}, {})
+
+    def test_the_repositorys_folder_is_not_a_path_the_app_tests_read(self):
+        """ov-2308: scan-timeout.test.mjs's `'../../..'` read as `./`, and every landing was refused."""
+        folder = ROOT / "services/native/test"
+        self.assertEqual(self.app_paths_said("resolve(here, '../../..')", folder), [])
+        # A real one that the list has not is still found, and refused.
+        said = self.app_paths_said("resolve(here, '../../..'); join(app, '../relay/package.json')", folder)
+        self.assertEqual(said, ["services/relay/package.json"])
+        self.assertFalse(policy.native_tests_read(said[0]))
+
+    def test_a_change_to_the_apps_tests_checks_the_paths_they_name(self):
+        """ov-2308: ov-2307's test broke the check above, and only the next ticket's landing ran it."""
+        def steps(path, review=False):
+            plans = {"wire": []}
+            policy.workflow_checks(plans, [path], lane.Step, True)
+            quick, _ = policy.split_quick(plans, ["wire"], "HEAD", lane.Step, typeshare_ready=True, review=review)
+            return [s for s in quick["wire"] if s.run == policy.NATIVE_PATHS_CHECK]
+        for path in ("services/native/test/scan-timeout.test.mjs", "services/native/test/load.mjs"):
+            for review in (False, True):
+                [step] = steps(path, review)
+                self.assertEqual((step.cwd, step.skip), ("scripts", None), path)
+            self.assertIn("wire", self.script_reach([path]), path)
+        self.assertEqual(steps("services/native/src/shared/Board.tsx"), [])
+        # The command names a test that is here: a renamed one would fail every such landing.
+        named = policy.NATIVE_PATHS_CHECK.split()[-1].split(".")
+        self.assertTrue(callable(getattr(globals()[named[0]], named[1])))
 
     def test_the_app_step_runs_every_test_but_the_named_ones(self):
         """ov-2211: the shell loop in NATIVE_TEST, run for real, with `node` and npm's tools only saying their words."""
