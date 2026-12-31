@@ -77,6 +77,7 @@ READERS = {
     "crates/store/fixtures/": "store",
     "crates/store/src/migrate/": "store",
     ".claude/agent/reports/ov-1071/workflow-main.json": "daemon store",
+    ".github/workflows/advisories.yml": "daemon",  # ci_watch_tests.rs checks its name (ov-2281).
     "docs/light-review.md": "daemon",
     "proto/": EVERY,  # protocol/build.rs compiles it.
     "reports/ov-1439/parity.md": "client",
