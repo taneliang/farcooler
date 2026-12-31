@@ -138,7 +138,10 @@
 /* Files waiting to go, above the box. */
 .g-composer { flex-wrap: wrap; }
 .g-attached { flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: var(--sp-2) 0 var(--sp-1); list-style: none; }
-.g-composer-waiting { flex: 0 0 100%; margin: 0; padding-top: var(--sp-1); color: var(--text-muted); font: var(--fs-sm)/var(--lh-prose) var(--font-ui); }
+.g-composer-waiting { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-1); color: var(--text-muted); font: var(--fs-sm)/var(--lh-prose) var(--font-ui); }
+.g-composer-waiting > p { margin: 0; }
+/* The message that waits, as the thread draws a person's: it scrolls rather than push the box off. */
+.g-composer-waiting > .g-composer-held { align-self: flex-end; max-width: 80%; max-height: var(--max-held-vh); overflow-y: auto; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-bubble) var(--r-bubble) var(--r-sm); background: var(--accent); color: var(--on-accent); white-space: pre-wrap; overflow-wrap: anywhere; }
 .g-waiting { position: relative; display: flex; align-items: center; max-width: 100%; border-radius: var(--r-lg); background: var(--bg-selected); }
 .g-waiting[data-image] { width: var(--thumb); height: var(--thumb); }
 .g-waiting > img { width: 100%; height: 100%; border-radius: var(--r-lg); object-fit: cover; }

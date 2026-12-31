@@ -9,6 +9,7 @@ import { Button, IconButton } from '../../ui'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
 import type { Compose } from '@farcooler/glacier-core/select/compose'
+import type { Draft } from '@farcooler/glacier-core/store/store'
 import { useGlacier } from '@farcooler/glacier-core/select/hooks'
 import { isPaste, Pasted, type Selection } from '@farcooler/glacier-core/select/pasted'
 import { draftOf } from '@farcooler/glacier-core/select/thread'
@@ -86,7 +87,7 @@ export function Composer(props: {
   const waiting = draft.files ?? []
   return (
     <form className={props.className ? `g-composer ${props.className}` : 'g-composer'} onSubmit={onSubmit} aria-label={props.label}>
-      {draft.waiting && draft.sending && <p className="g-composer-waiting" role="status">Waiting for the connection. It will send by itself.</p>}
+      {draft.waiting && draft.sending && <Held message={draft.waiting} text={draft.text} files={waiting} />}
       {words && waiting.length > 0 && <ul className="g-attached" aria-label={words.attached}>
         {waiting.map(file => <Waiting key={file.id} file={file} remove={words.remove.replace('{name}', file.name)} onRemove={() => actions.detach(draftKey, file.id)} />)}
       </ul>}
@@ -96,6 +97,18 @@ export function Composer(props: {
       {props.instead ?? <IconButton icon="arrow-up" label={props.sendLabel} className="g-send" type="submit" loading={draft.sending}
         disabled={props.disabled || (!draft.text.trim() && !waiting.length)} />}
     </form>
+  )
+}
+
+/// A message that waits for the connection (ov-2239). The line says it of the box's words while the box holds just
+/// them; once it holds other words or files, or none of them (a first-run ask), the message is shown with the line.
+function Held({ message, text, files }: { message: NonNullable<Draft['waiting']>; text: string; files: readonly Attachment[] }): ReactNode {
+  const held = message.text === text && message.files.length === files.length && message.files.every((file, i) => file.id === files[i].id)
+  return (
+    <div className="g-composer-waiting" role="status">
+      {!held && <p className="g-composer-held">{[...message.files.map(file => file.name), message.text].filter(Boolean).join('\n')}</p>}
+      <p>Waiting for the connection. It will send by itself.</p>
+    </div>
   )
 }
 

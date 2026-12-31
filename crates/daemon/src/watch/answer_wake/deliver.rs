@@ -333,6 +333,9 @@ impl Watcher {
             .process_group(0);
         let queued_at = now_millis();
         let mut child = command.spawn().ok()?;
+        // Once it runs, codex may hold the message, however it ends: a send
+        // that asked with a key is never made again (ov-2239).
+        super::route::pasting();
         // `codex` may be a launcher whose real program is its child. Killing
         // only the launcher at `QUEUE_PATIENCE` left that child running for as
         // long as it liked (ov-1574). The queue leads its own group, and its

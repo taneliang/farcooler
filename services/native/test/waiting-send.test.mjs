@@ -108,21 +108,21 @@ test('the app looks at its link each second, only while in front', () => {
 test('a loss that mends within three seconds is never said, and a longer one is', () => {
   let timer = null, told = 0
   const late = lateLine((run, ms) => { assert.equal(ms, QUIET_MS); timer = run; return () => { timer = null } }, () => told++)
-  late.say(true)
-  late.say(true)
-  late.say(false)
+  late.say('lost')
+  late.say('lost')
+  late.say(null)
   assert.deepEqual([timer, late.due(), told], [null, false, 0])
-  late.say(true)
+  late.say('lost')
   timer()
   assert.deepEqual([late.due(), told], [true, 1])
-  late.say(false)
+  late.say(null)
   assert.equal(late.due(), false)
 })
 
-/// screens/Connection.tsx's line on one screen whose list was never read, over the real `lateLine`: `draw` is given the
-/// source's status and answers what the line says after that draw and its effects, or null.
+/// screens/Connection.tsx's line on one screen, over the real `lateLine`: `draw` is given the source's status, and
+/// the screen's topic once its list was read, and answers what the line says after that draw and its effects, or null.
 function lineOn() {
-  let status, at = 0
+  let status, topics = {}, at = 0
   const slots = [], effects = []
   const react = {
     createContext: () => ({ Provider: 'Provider' }),
@@ -137,7 +137,7 @@ function lineOn() {
   }
   const { Connected } = load('src/screens/Connection.tsx', {
     react, '@react-navigation/native': { useIsFocused: () => true }, 'react-native': { StyleSheet: { create: of => of }, View: 'View' },
-    '@farcooler/glacier-core/select/hooks': { useSelector: select => select({ topics: {} }) },
+    '@farcooler/glacier-core/select/hooks': { useSelector: select => select({ topics }) },
     '@farcooler/glacier-core/select/kept': { keptAt: () => null, writesHeld: () => false },
     '../account/words': words, '../connection': connection, '../shared/text': { Text: 'Text' }, '../shared/theme': { space: {} },
     './header': { BelowHeader: 'BelowHeader', Clear: 'Clear', useClearOfHeader: () => false },
@@ -147,8 +147,9 @@ function lineOn() {
     const below = Connected({ topic: 'needs', children: null }).props.children[0]
     return below ? below.props.children.props.says : null
   }
-  return next => {
+  return (next, list) => {
     status = next
+    topics = list ? { needs: list } : {}
     render()
     for (const effect of effects.splice(0)) effect()
     return render()
@@ -180,6 +181,22 @@ test('a line that became due by waiting stays through what follows too', t => {
   assert.ok(draw(lost))
   assert.ok(draw(locked))
   assert.ok(draw({ state: 'dialing', tries: 2, why: 'key_locked' }))
+})
+
+test('a move under three seconds is not said by the read that follows it, which has its own time', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const draw = lineOn(), live = { state: 'live', workspaces: [] }
+  const read = { cursor: '1', status: 'live' }, reading = { cursor: '1', status: 'resyncing' }
+  assert.equal(draw({ state: 'lost', why: 'lost', retryMs: 1000 }, read), null)
+  t.mock.timers.tick(1000)
+  assert.equal(draw({ state: 'dialing', tries: 1, why: 'lost' }, read), null)
+  t.mock.timers.tick(1700)
+  assert.equal(draw(live, reading), null)
+  t.mock.timers.tick(310)
+  assert.equal(draw(live, reading), null)
+  t.mock.timers.tick(QUIET_MS - 310)
+  assert.equal(draw(live, reading), words.UPDATING)
+  assert.equal(draw(live, read), null)
 })
 
 test('a message to a ticket\'s agent sent while the link is down says it waits', async () => {
@@ -302,4 +319,39 @@ test('a try too old for the runner to still hold its key is not made again', asy
   transport.connect(link())
   assert.equal(await sent, 'disconnected')
   assert.deepEqual([typed, said.unsure], [['Test'], true])
+})
+
+/// The web's box over the real `useCompose`, with a message sent while the link is down and `edit` typed after it.
+async function sentThenTyped(edit, other = false) {
+  const { typed, link } = runner()
+  const transport = new PushTransport({ after: () => () => {} })
+  const store = new Store(initialState())
+  const actions = new Actions(store, transport)
+  const hooks = { useGlacier: () => ({ actions, store }), useSelector: select => select(store.read()) }
+  const react = { useMemo: run => run(), useRef: current => ({ current }) }
+  const { useCompose } = load('../glacier-core/src/select/compose.ts', { react, './hooks': hooks, './pasted': { Pasted }, './thread': { draftOf } })
+  const first = { ...link(), runner: 'a' }
+  transport.connect(first)
+  lose(first, transport)
+  actions.draft('w', { text: 'Test' })
+  useCompose('w', (text, pasted, files, unheard, waiting) => actions.say('t', text, pasted, files, unheard, waiting)).submit()
+  await settle()
+  actions.draft('w', { text: edit })
+  const draft = () => store.read().ui.drafts.w
+  const waits = draft().waiting?.text
+  transport.connect({ ...link(), runner: other ? 'b' : 'a' })
+  await settle()
+  return { waits, typed, draft: draft() }
+}
+
+test('a box edited while its message waits still says what waits, and keeps the new words', async () => {
+  const { waits, typed, draft } = await sentThenTyped('Also stop')
+  assert.deepEqual([waits, typed, draft.text, draft.waiting], ['Test', ['Test'], 'Also stop', undefined])
+})
+
+test('a waiting message that can no longer go is put back before the words typed since', async () => {
+  for (const [edit, held] of [['Also stop', 'Test\nAlso stop'], ['', 'Test'], ['Test more', 'Test more']]) {
+    const { typed, draft } = await sentThenTyped(edit, true)
+    assert.deepEqual([typed, draft.text, draft.notSent], [[], held, true])
+  }
 })

@@ -157,6 +157,7 @@
   --page-top: 6vh;
   --column-sign: 1ch;
   --max-image-vh: 70vh;
+  --max-held-vh: 20vh;
 
   /* Heights that cap a box that scrolls. */
   --max-code-h: 320px;

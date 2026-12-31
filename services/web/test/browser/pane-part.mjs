@@ -111,7 +111,11 @@ const withPage = async (options, run) => {
   }
 }
 const pane = '[data-region="pane"]'
-const writes = page => page.evaluate(() => window.__pane.writes())
+/// What was written, each message without its key, which is new every time (ov-2239).
+const writes = async page => (await page.evaluate(() => window.__pane.writes())).map(({ key, ...write }) => {
+  assert.equal(typeof key, write.action === 'say' ? 'string' : 'undefined')
+  return write
+})
 const route = page => page.evaluate(() => Object.fromEntries(new URL(location.href).searchParams))
 const text = (page, selector) => page.locator(selector).first().innerText()
 

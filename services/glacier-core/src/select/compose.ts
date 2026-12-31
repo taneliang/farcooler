@@ -37,12 +37,19 @@ export function useCompose<Box = HTMLTextAreaElement>(draftKey: string, deliver:
     const own = held().text === text
     actions.draft(draftKey, { sending: true, aside: !own, notSent: false, notAttached: null })
     let lost = false
+    let waited = false
     // The words go as typed (ov-1739): nothing trimmed or rewrapped, and what was pasted said so.
-    const why = await deliver(text, pasted, files, () => { lost = true }, waiting => actions.draft(draftKey, { waiting }))
+    const why = await deliver(text, pasted, files, () => { lost = true }, waiting => {
+      waited ||= waiting
+      actions.draft(draftKey, { waiting: waiting ? { text, files } : undefined })
+    })
     // The page may have moved on by now: what follows is the store's, not this box's.
     const { text: now, files: waiting } = held()
     // An empty box takes back what went, its own or not (a first-run ask), and the mark goes with the words.
-    if (why !== null) return actions.draft(draftKey, { sending: false, notSent: true, why, ...(now ? {} : { text }), ...((own || !now) && lost ? { unsure: true } : {}) })
+    // A message that waited was on show apart from the box, which may hold the next one by now: it goes back before
+    // those words, or it would be nowhere (ov-2239).
+    const back = !now || (waited && !!text && !now.includes(text))
+    if (why !== null) return actions.draft(draftKey, { sending: false, notSent: true, why, ...(back ? { text: [text, now].filter(Boolean).join('\n') } : {}), ...((own || back) && lost ? { unsure: true } : {}) })
     // Words typed and files attached while it was going wait for the next message.
     actions.draft(draftKey, { sending: false, files: waiting?.filter(file => !files.includes(file)), ...(now === text ? { text: '', pasted: [] } : {}), ...(own ? { unsure: false, dropped: undefined } : {}) })
   }

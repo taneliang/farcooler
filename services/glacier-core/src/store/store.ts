@@ -50,8 +50,9 @@ export interface Draft {
   /// What of `text` was pasted, as ranges of it (ov-1739).
   readonly pasted: readonly { readonly start: number; readonly end: number }[]
   readonly sending: boolean
-  /// The message on its way waits for the connection (ov-2239).
-  readonly waiting?: boolean
+  /// The message on its way while it waits for the connection (ov-2239): the
+  /// box may hold other words by now, and this is what goes.
+  readonly waiting?: { readonly text: string; readonly files: readonly Attachment[] }
   /// The last send was refused, and the word it was refused with.
   readonly notSent: boolean
   readonly why?: string

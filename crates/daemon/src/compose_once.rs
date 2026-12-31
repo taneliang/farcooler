@@ -7,7 +7,8 @@
 //! - still going: the second waits for it;
 //! - taken: the second gets the same answer;
 //! - refused before anything was typed: forgotten, so the second is a new try
-//!   (a refusal after a paste went in is not one, whatever its word);
+//!   (a refusal after a paste went in, or after `codex queue` started, is
+//!   not one, whatever its word);
 //! - anything else (it may have been typed, it was dropped part way, or an
 //!   earlier daemon had it): the second is refused `unconfirmed`, which the app
 //!   words as "may have been sent".
@@ -72,7 +73,8 @@ impl Ticket {
         let mut map = self.map.lock().unwrap_or_else(PoisonError::into_inner);
         let state = match came {
             Ok(queued) => State::Taken { queued: *queued },
-            // A paste may have been submitted from the terminal since.
+            // A paste may have been submitted from the terminal since, and
+            // `codex queue` may have taken it before it failed or ran long.
             Err(e) if pasted() || may_have_typed(e) => State::Unknown,
             Err(_) => {
                 map.remove(&self.key);

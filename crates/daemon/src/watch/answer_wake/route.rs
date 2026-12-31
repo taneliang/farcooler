@@ -402,7 +402,7 @@ impl Watcher {
 }
 
 tokio::task_local! {
-    /// Whether this send has pasted anything (`watched`).
+    /// Whether this send has put anything where the agent may read it (`watched`).
     static PASTED: Cell<bool>;
 }
 
@@ -416,7 +416,8 @@ pub(crate) fn pasted() -> bool {
     PASTED.try_with(Cell::get).unwrap_or(false)
 }
 
-/// Said by a compose's paste, as it goes in.
+/// Said by a compose's paste, as it goes in, and by the codex queue as it
+/// starts: from either on, the agent may have the message.
 pub(crate) fn pasting() {
     let _ = PASTED.try_with(|pasted| pasted.set(true));
 }

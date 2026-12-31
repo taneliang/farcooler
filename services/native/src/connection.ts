@@ -37,20 +37,27 @@ export function saidOf(status: SourceStatus | null): Said {
 /// How long a loss may take to mend before the line says it (ov-2239).
 export const QUIET_MS = 3000
 
-/// Whether a line that has something to say is due: not until it has had it for `QUIET_MS` without a break, so a
-/// connection moved to another path sooner is never seen. A line shown at once (`now`) is due from then. Once due it
-/// stays so until there is nothing left to say, so it never leaves the screen while the loss goes on. `changed` is
-/// told when the wait runs out.
-export function lateLine(after: (run: () => void, ms: number) => () => void, changed: () => void): { say(pending: boolean, now?: boolean): void; due(): boolean } {
+/// What a line has to say: the connection is lost, or it is back and the list on show is still being read again.
+export type Pending = 'lost' | 'updating' | null
+
+/// Whether a line that has something to say is due: not until it has had the same thing to say for `QUIET_MS`
+/// without a break, so a connection moved to another path sooner is never seen, nor the read that follows it: that
+/// read has its own quiet time. A line shown at once (`now`) is due from then. Once due it stays so until there is
+/// nothing left to say, so it never leaves the screen while the loss goes on. `changed` is told when the wait runs
+/// out.
+export function lateLine(after: (run: () => void, ms: number) => () => void, changed: () => void): { say(pending: Pending, now?: boolean): void; due(): boolean } {
   let cancel: (() => void) | null = null
   let due = false
+  let waits: Pending = null
   return {
     say(pending, now = false) {
-      if (!pending || now) {
+      if (!pending || now || (!due && pending !== waits)) {
         cancel?.()
         cancel = null
-        due = pending
-      } else if (!due && !cancel) cancel = after(() => { cancel = null; due = true; changed() }, QUIET_MS)
+      }
+      waits = pending
+      if (!pending || now) due = pending !== null
+      else if (!due && !cancel) cancel = after(() => { cancel = null; due = true; changed() }, QUIET_MS)
     },
     due: () => due,
   }

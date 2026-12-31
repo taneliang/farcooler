@@ -12,7 +12,7 @@ import { StyleSheet, View } from 'react-native'
 import { useSelector } from '@farcooler/glacier-core/select/hooks'
 import { keptAt, writesHeld } from '@farcooler/glacier-core/select/kept'
 import { CURRENT, HELD, HELD_SEND, HELD_SEND_UPDATING, HELD_UPDATING, saysRead, STALE, UPDATING } from '../account/words'
-import { CONNECTED, lateLine, saidOf, type Said } from '../connection'
+import { CONNECTED, lateLine, saidOf, type Pending, type Said } from '../connection'
 import type { RunnerSource } from '../runner/source'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
@@ -61,19 +61,19 @@ function useLine(topic: string): Line | null {
   const updating = useSelector(state => state.topics[topic]?.status === 'resyncing')
   // Or another is, and nothing can be sent yet: every screen says it is updating, a ticket's too.
   const held = useSelector(writesHeld)
-  const pending = line !== null || (read && (updating || held))
+  const pending: Pending = line !== null ? 'lost' : read && (updating || held) ? 'updating' : null
   // What waits for the person, and a kept list's age, are said at once; a loss only once it has lasted (ov-2239).
   const now = waits || !!kept
   const due = useLate(pending, now)
   if (!due) return null
   return { says: line ?? UPDATING, then: kept ? saysRead(kept, Date.now()) : read && line !== null ? STALE : null, again: waits ? again : undefined }
 }
-function useLate(pending: boolean, now: boolean): boolean {
+function useLate(pending: Pending, now: boolean): boolean {
   const [, changed] = useReducer((n: number) => n + 1, 0)
   const [late] = useState(() => lateLine((run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }, changed))
   useEffect(() => late.say(pending, now), [late, pending, now])
-  useEffect(() => () => late.say(false), [late])
-  return pending && (now || late.due())
+  useEffect(() => () => late.say(null), [late])
+  return pending !== null && (now || late.due())
 }
 interface Line { says: string; then: string | null; again?(): void }
 
