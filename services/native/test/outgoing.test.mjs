@@ -60,7 +60,7 @@ function start(on = disk(), status = 'live') {
     /// The box's own hook.
     get compose() {
       let compose
-      const Box = () => { compose = usePosting('w', toThread('t'), (text, files, unheard, over) => glacier.actions.say('t', text, [], files, unheard, over), 't'); return null }
+      const Box = () => { compose = usePosting('w', toThread('t'), (text, files, unheard, waiting, over) => glacier.actions.say('t', text, [], files, unheard, waiting, over), 't'); return null }
       renderToStaticMarkup(createElement(GlacierContext.Provider, { value: glacier }, createElement(Box)))
       return compose
     },

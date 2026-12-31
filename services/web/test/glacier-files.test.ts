@@ -8,6 +8,7 @@ import { recallDrafts } from '../src/client/glacier/app'
 import { isPlain, parseMarkdown } from '../src/client/glacier/components/prose/markdown'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import type { RowFile } from '@farcooler/glacier-core/protocol/messages'
+import type { Write } from '@farcooler/glacier-core/protocol/transport'
 import { initialState, Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
 import { admit, MOST } from '@farcooler/glacier-core/sync/attach'
@@ -71,9 +72,22 @@ describe('attach and say', () => {
       composeOver: async (...args: unknown[]) => { calls.push(args); return true }, boxDraft: async () => 'theirs',
     } as unknown as LinkedRunner, {} as never)
     expect(await link.boxDraft!('t')).toBe('theirs')
-    await link.write({ action: 'say', terminal: 't', text: 'mine', pasted: [], over: { expected: 'theirs' } })
+    await link.write({ action: 'say', terminal: 't', text: 'mine', pasted: [], over: { expected: 'theirs' }, key: 'k' })
     await link.write({ action: 'say', terminal: 't', text: 'mine', pasted: [], over: { expected: null } })
-    expect(calls).toEqual([['t', 'mine', [], [], [], 'theirs'], ['t', 'mine', [], [], [], undefined]])
+    expect(calls).toEqual([['t', 'mine', [], [], [], 'theirs', 'k'], ['t', 'mine', [], [], [], undefined, undefined]])
+  })
+
+  it('a message in place of words left in the box is made again under its own key when the link took its answer (ov-2235)', async () => {
+    const runner = Object.assign(new MemoryRunner(), { linked: () => runner, relinked: async () => {} })
+    runner.limits = () => ({ ...limits, once: true, over: true })
+    const tried: Write[] = []
+    runner.onWrite = async write => { if (tried.push(write) === 1) throw new Error('closed'); return null }
+    const waited: boolean[] = []
+    expect(await new Actions(new Store(initialState()), runner).say('t', 'mine', [], [], undefined, on => waited.push(on), { expected: 'theirs' })).toBeNull()
+    expect(tried).toHaveLength(2)
+    expect(tried[1]).toEqual(tried[0])
+    expect(tried[0]).toMatchObject({ text: 'mine', over: { expected: 'theirs' }, key: expect.any(String) })
+    expect(waited.at(-1)).toBe(false)
   })
 
   it('a refusal with no word of its own is said by its code (ov-2235)', async () => {
