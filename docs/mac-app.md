@@ -1,7 +1,9 @@
 # The Mac app
 
 The iPhone and iPad app with more on show at once, and a key for everything. It has
-[the app's navigation](app-navigation.md), by the same names. This page says what a Mac adds. None of it is built yet.
+[the app's navigation](app-navigation.md), by the same names. This page says what a Mac adds. Built so far (ov-2262): the
+⌘K palette, ⌘J, ⌘O, ⌘[, ⌘F for the Board's search, ⌘1 to ⌘9, ⌃⌘1 to ⌃⌘5, the arrows, Return and Esc in
+lists and on a Mac's message box.
 [Every action](#every-action), with its key, is the table at the end, for looking things up.
 
 - **One app.** A screen is written once, for every platform. The Mac's own parts are the

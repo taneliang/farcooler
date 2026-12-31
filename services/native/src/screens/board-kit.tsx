@@ -17,6 +17,7 @@ import { SCREEN_ICONS } from '../shared/icons'
 import { space, useTheme } from '../shared/theme'
 import { useCovered } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
+import { useListKeys } from './keys-here'
 import { FIRST_ROWS, viewsFor } from './list-window'
 import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { Segments } from './segments'
@@ -63,16 +64,17 @@ function List(props: BoardListProps): ReactNode {
   const [height, setHeight] = useState(0)
   const views = viewsFor(height, Math.min(props.rowHeight, headHeight))
   const onLayout = (e: LayoutChangeEvent): void => { setHeight(e.nativeEvent.layout.height); near.onLayout(e) }
+  const list = useRef<KeptListHandle>(null)
+  const cursor = useListKeys({ keys: lines, selectable: line => line.startsWith('ticket:'), open: props.onOpen, reveal: line => list.current?.reveal(line) })
   const drawn = useCallback((index: number) => {
     const height = tops[index + 1] - tops[index]
     if (lines[index].startsWith('head:')) return <View style={{ height }}>{row(index, false)}</View>
     const last = lines[index + 1]?.startsWith('head:') ?? true
     const under = lineUnder(t, last)
-    return <View style={[partOf(t, index === 0 || lines[index - 1].startsWith('head:'), last), { height: height - (last ? 0 : t.list.gap) }]}>{row(index, false)}{under && <View style={under} />}</View>
-  }, [tops, row, lines, t])
+    return <View style={[partOf(t, index === 0 || lines[index - 1].startsWith('head:'), last), { height: height - (last ? 0 : t.list.gap) }]}>{row(index, lines[index] === cursor)}{under && <View style={under} />}</View>
+  }, [tops, row, lines, t, cursor])
   // Another tab's rows, with this list kept: from their top, unless the tabs are in view, as they are when one is pressed.
   // So are another search's results.
-  const list = useRef<KeptListHandle>(null)
   const covered = useRef(0)
   covered.current = useCovered()
   const { scrolled } = near

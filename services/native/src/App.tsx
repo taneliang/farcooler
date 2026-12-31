@@ -54,6 +54,7 @@ import { space, useTheme } from './shared/theme'
 import { testSetup } from './test-setup'
 import { useConnection } from './wiring/connection'
 import { useFaults, wayBack } from './wiring/faults'
+import { Keys } from './wiring/keys'
 import { conversationOf, spaceOf } from './wiring/chat'
 import { useKeeper, useKept } from './wiring/kept'
 import { useFrame, useNavigatorTheme } from './wiring/frame'
@@ -166,6 +167,7 @@ function Main({ loaded, runner, tap, address, kept }: Started & { address: strin
           after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}</>}>
           {conversationOf(app)}
         </Shell>
+        <Keys app={app} />
       </Connection>
       <StatusBar style="auto" />
     </GlacierContext.Provider>

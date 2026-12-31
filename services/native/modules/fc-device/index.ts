@@ -47,8 +47,12 @@ interface Native {
   /// first, kept until the first `count` are forgotten. `onCrash` says there is another. Android has none yet.
   crashes?(): string
   forgetCrashes?(count: number): void
+  /// iOS's: the key commands there are now, as JSON of glacier-core's `AppKey`s (ios/Keys.swift, ov-2262). `onKey` says
+  /// which was pressed. And whether this is a Mac.
+  setKeys?(json: string): void
+  readonly onMac?: boolean
   /// `onNetwork` says the phone has a network again after having none (ov-2116).
-  addListener?(event: 'onCrash' | 'onNetwork', heard: () => void): { remove(): void }
+  addListener?(event: 'onCrash' | 'onNetwork' | 'onKey', heard: (said: { id: string }) => void): { remove(): void }
   /// On Android, whether Back would leave the app: then it is left to the system, which shows what is behind the app
   /// under the finger (predictive back, ov-2091). iOS has no Back.
   backLeaves?(leaves: boolean): void

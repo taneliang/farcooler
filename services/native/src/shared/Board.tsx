@@ -40,7 +40,7 @@ import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import { findTickets, searchable } from '@farcooler/glacier-core/select/search'
-import { headOf, MARK } from './group'
+import { headOf, MARK, ring } from './group'
 import { look } from './look'
 import { isLarge } from './large'
 import { box, title as titled, words as say } from './plain'
@@ -296,7 +296,7 @@ const BoardRow = memo(function BoardRow(props: {
   }
   return (
     <Pressable onPress={open} android_ripple={s.ripple} accessibilityRole="button" accessibilityHint={ticket.detail} accessibilityState={props.chosen ? CHOSEN : undefined}
-      style={({ pressed }: { pressed: boolean }) => [s.line, ticket.pending && s.pending, props.chosen && s.chosen, pressed && s.pressed]}>
+      style={({ pressed }: { pressed: boolean }) => [s.line, ticket.pending && s.pending, props.chosen && s.chosen, props.active && s.ring, pressed && s.pressed]}>
       {/* The mark and the age are on the title's first line, however many it has (ov-2223). */}
       {box(s.parts, undefined, glyph,
         !props.narrow && say(s.id, undefined, ticket.key),
@@ -317,7 +317,7 @@ const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
 /// The native look, by the system's own (theme.ts); the web's is glacier.css.
-const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
+const make = (t: Theme) => ({ ...headOf(t), ring: ring(t), ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   top: { paddingHorizontal: t.edge, paddingVertical: space['2'] },
   said: { ...t.type.detail, paddingHorizontal: t.edge, paddingBottom: space['2'], color: t.textMuted },

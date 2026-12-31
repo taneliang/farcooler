@@ -8,7 +8,7 @@ import { useAge } from '@farcooler/glacier-core/select/clock'
 import { age } from '../age'
 import { Icon } from '../icons/Icon'
 import { coded } from '../shared/coded'
-import { headOf, lineUnder, MARK, partOf } from '../shared/group'
+import { headOf, lineUnder, MARK, partOf, ring } from '../shared/group'
 import type { IconName } from '../shared/icons'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
@@ -37,6 +37,8 @@ export function Head({ title, note }: { title: string; note?: string | number })
 }
 
 export interface RowProps {
+  /// The keyboard is on it (ov-2262).
+  active?: boolean
   id?: string
   title: string
   /// A line under the title, and one more, in the color of what needs looking at.
@@ -65,7 +67,7 @@ export interface RowProps {
   onPress?(): void
 }
 
-export function Row({ id, title, sub, warns, glyph, icon, end, value, since, opens, bare, whole, selected, disabled, first, last, onPress }: RowProps): ReactNode {
+export function Row({ id, title, sub, warns, glyph, icon, end, value, since, opens, bare, whole, selected, disabled, first, last, active, onPress }: RowProps): ReactNode {
   const t = useTheme()
   const large = useLarge()
   const most = large || whole ? undefined : 2
@@ -96,7 +98,7 @@ export function Row({ id, title, sub, warns, glyph, icon, end, value, since, ope
     <View style={partOf(t, first, last)}>
       {onPress ? (
         <Pressable testID={id} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled, selected }} android_ripple={t.ripple ? { color: t.ripple } : undefined}
-          style={({ pressed }) => [line, pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>{parts}</Pressable>
+          style={({ pressed }) => [line, active && ring(t), pressed && !t.ripple && { backgroundColor: t.bgPressed }]}>{parts}</Pressable>
       ) : <View testID={id} accessible style={line}>{parts}</View>}
       <Under last={last} bare={bare} />
     </View>

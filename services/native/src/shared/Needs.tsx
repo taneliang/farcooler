@@ -48,7 +48,7 @@ import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { Action, lastAlone, tip, useAnswerSize, type AnswerSize } from './Action'
 import { coded } from './coded'
-import { headOf, lineUnder, MARK, partOf, wordsAt } from './group'
+import { headOf, lineUnder, MARK, partOf, wordsAt, ring } from './group'
 import { look, type Web } from './look'
 import { useLarge } from './large'
 import { Text } from './text'
@@ -441,7 +441,7 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   const line = WEB
     ? <View {...look(undefined, { c: 'g-need-line', data: { active: props.active || undefined, pending: need.pending }, onClick: props.onChoose })}>{parts}</View>
     : !props.onChoose ? <View style={[s.line, need.pending && s.pending]}>{parts}</View> : <Pressable onPress={props.onChoose} android_ripple={s.ripple} accessibilityRole="button" accessibilityState={props.chosen ? { selected: true } : { expanded: props.open }}
-      style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, props.chosen && s.chosen, pressed && !props.open && s.pressed]}>{parts}</Pressable>
+      style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, props.chosen && s.chosen, props.active && ring(t), pressed && !props.open && s.pressed]}>{parts}</Pressable>
   return (
     <View {...look(undefined, { c: 'g-need', data: { open: props.open || undefined, need: need.id, ticket: need.ticket } })}>
       {props.head && <GroupHead group={need.group} workspace={props.workspace} title={need.groupTitle} s={s} />}

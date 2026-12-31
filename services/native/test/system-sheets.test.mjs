@@ -47,9 +47,10 @@ const ENTRIES = [
   { id: 'close', label: 'Close', danger: true, disabled: true },
 ]
 
-test('React Native\'s Modal is the sheet\'s way out of a page and a picture\'s whole screen alone, and the app has no switch to draw', () => {
+test('React Native\'s Modal is the sheet\'s way out of a page, a picture\'s whole screen and the palette alone, and the app has no switch to draw', () => {
   const using = name => sources.filter(file => new RegExp(`import [^;]*?\\b${name}\\b[^;]*? from 'react-native'`).test(read(file).replace(/import type[^\n]*\n/g, '').split('\n').filter(line => /^import /.test(line)).join('\n')))
-  assert.deepEqual(using('Modal'), ['src/screens/sheet.tsx', 'src/screens/viewer.tsx'])
+  // The palette (⌘K, ov-2262) is over whatever is on show, a sheet too.
+  assert.deepEqual(using('Modal'), ['src/screens/palette.tsx', 'src/screens/sheet.tsx', 'src/screens/viewer.tsx'])
   // An alert of React Native's is the question's alone.
   assert.deepEqual(using('Alert'), ['src/screens/alert.tsx'])
   // None is the system's, and none is drawn by hand.

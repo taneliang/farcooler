@@ -18,6 +18,7 @@ import { useNearEnd } from './board-kit'
 import { Form } from './form'
 import { useCovered } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
+import { useListKeys } from './keys-here'
 import { KitButton } from './kit-button'
 import { inView, offsetFor, type Place } from './list-window'
 import { Menu as SystemMenu } from './menu'
@@ -64,6 +65,8 @@ function List(props: LandingsListProps): ReactNode {
     later.current = setTimeout(bring, 50)
   }, [places])
   const known = useCallback((): void => { if (wanted.current !== null) later.current ??= setTimeout(bring, 0) }, [bring])
+  const first = above ? 1 : 0
+  const cursor = useListKeys({ keys: lines, selectable: line => !line.startsWith('head:'), open: index => props.onOpen(index - first), reveal: line => list.current?.reveal(line as LandingLine) })
   const shown = lines.length > 0
   useEffect(() => {
     wanted.current = lines.find(line => line === activeKey) ?? null
@@ -74,7 +77,7 @@ function List(props: LandingsListProps): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKey, shown])
   return (
-    <KeptList ref={list} testID="landings-list" style={fixed.list} contentContainerStyle={fixed.rows} before={ABOVE} lines={lines} row={useCallback((index: number) => !above ? row(index, false) : index ? row(index - 1, false) : above, [row, above])}
+    <KeptList ref={list} testID="landings-list" style={fixed.list} contentContainerStyle={fixed.rows} before={ABOVE} lines={lines} row={useCallback((index: number) => above && !index ? above : row(index - first, lines[index] === cursor), [row, above, lines, cursor])}
       onRow={(line, place) => {
         places.set(line, place)
         if (places.size === 1) known()

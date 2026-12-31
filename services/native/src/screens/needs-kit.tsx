@@ -17,6 +17,7 @@ import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
 import { BelowHeader } from './header'
 import { KeptList, type KeptListHandle } from './kept-list'
+import { useListKeys } from './keys-here'
 import { MessageField } from './message-field'
 import { Revealed, useReveals } from './reveal'
 import { Spinner } from './spinner'
@@ -30,8 +31,10 @@ function List(props: NeedsListProps): ReactNode {
   const lines = useMemo(() => [...(above ? ['above:'] : []), ...Array.from({ length: count }, (_, i) => keyOf(i))], [count, keyOf, !above])
   const list = useRef<KeptListHandle>(null)
   const { onScroll, reveals } = useReveals(offset => list.current?.goTo(offset))
+  const first = above ? 1 : 0
+  const cursor = useListKeys({ keys: lines, selectable: key => key !== 'above:', open: index => props.onActive(keyOf(index - first)), reveal: key => list.current?.reveal(key) })
   return (
-    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => !above ? reveals(row(index, false)) : index ? reveals(row(index - 1, false)) : above, [row, reveals, above])}
+    <KeptList ref={list} onScroll={onScroll} automaticallyAdjustKeyboardInsets lines={lines} row={useCallback((index: number) => above && !index ? above : reveals(row(index - first, lines[index] === cursor)), [row, reveals, above, lines, cursor])}
       accessibilityLabel={props.label} before={ABOVE} contentContainerStyle={styles.list} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" />
   )
 }

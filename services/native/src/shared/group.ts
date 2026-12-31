@@ -50,4 +50,7 @@ export const headOf = (t: Theme): Pick<Group, 'head' | 'headText' | 'headCount' 
 /// The longest answer that has half the card's width, in characters: all of it is on one line there.
 const SHORT = 12
 /// Whether a question's answers go two to a line. If any is long, or the person's text is large, each has a line of its own.
+/// The ring round the row the keyboard is on (ov-2262). An outline, so nothing moves as it comes and goes.
+export const ring = (t: Theme) => ({ outlineWidth: 2, outlineColor: t.accent, outlineStyle: 'solid' as const, outlineOffset: -2 })
+
 export const inPairs = (labels: readonly string[], fontScale: number): boolean => !isLarge(fontScale) && labels.every(label => label.length <= SHORT)

@@ -1,0 +1,87 @@
+/// What each key command does (ov-2262), by its id (glacier-core's select/keys.ts). It draws nothing, so the Node tests
+/// run it with an app that only notes what it was asked.
+
+import type { Screen } from '@farcooler/glacier-core/select/keys'
+import type { Here } from '../screens/keys-here'
+
+export interface KeyApp {
+  here: Here
+  /// The chat is what shows, and whether it is over the work.
+  chat: boolean
+  over: boolean
+  place: Screen
+  /// Two columns: what is chosen shows beside its list.
+  columns: boolean
+  /// What is open in the list on show, by its id.
+  opened: string | null
+  sheet: boolean
+  workspaces: readonly string[]
+  workspace: string
+  palette: { open: boolean; show(mode: 'all' | 'workspaces'): void; close(): void; step(by: 1 | -1): void; run(): void }
+  /// Where the app goes (wiring/place.ts).
+  work(): void
+  down(): void
+  toChat(): void
+  back(): void
+  tab(place: 'needs' | 'board' | 'landings' | 'home'): void
+  page(kind: 'plan' | 'account'): void
+  closeSheet(): void
+  show(workspace: string): void
+  /// The chat's box, once the chat is up; the Board's search field, once it is on show.
+  focusChat(): void
+  focusSearch(): void
+}
+
+export const CHAT_BOX = 'pane'
+
+export function act(id: string, app: KeyApp): void {
+  const { here, palette } = app
+  if (id === 'palette') return palette.open ? palette.close() : palette.show('all')
+  if (palette.open) {
+    if (id === 'up') palette.step(-1)
+    else if (id === 'down') palette.step(1)
+    else if (id === 'open') palette.run()
+    else if (id === 'close') palette.close()
+    return
+  }
+  /// From the chat to the work under it, as it was.
+  const uncover = (): void => { if (app.chat) (app.over ? app.down : app.work)() }
+  switch (id) {
+    case 'chat':
+      // Already writing there: back to where the person was. Else to the chat's box.
+      if (app.chat && here.box?.testID === CHAT_BOX) { here.box.blur(); return uncover() }
+      if (!app.chat) app.toChat()
+      return app.focusChat()
+    case 'back':
+      return app.sheet ? app.closeSheet() : app.back()
+    case 'close':
+      if (app.sheet) return app.closeSheet()
+      if (here.box) return here.box.blur()
+      if (app.over) return app.down()
+      return app.back()
+    case 'settings': return app.page('account')
+    case 'go:plan': return app.page('plan')
+    case 'go:needs': case 'go:board': case 'go:landings': case 'go:home': {
+      const to = id.slice('go:'.length) as 'needs' | 'board' | 'landings' | 'home'
+      uncover()
+      // Pressed again, the system's tab goes to its top and closes what is open. A key only goes there.
+      if (app.place !== to) app.tab(to)
+      return
+    }
+    case 'find':
+      uncover()
+      if (app.place !== 'board') app.tab('board')
+      return app.focusSearch()
+    case 'workspaces': return palette.show('workspaces')
+    case 'workspace:next': case 'workspace:previous': {
+      const { workspaces, workspace } = app, step = id.endsWith('next') ? 1 : -1
+      if (workspaces.length > 1) app.show(workspaces[(workspaces.indexOf(workspace) + step + workspaces.length) % workspaces.length])
+      return
+    }
+    case 'send': return here.box?.send()
+    case 'up': return here.list?.step(-1, app.opened, app.columns)
+    case 'down': return here.list?.step(1, app.opened, app.columns)
+    case 'open': return here.list?.open()
+  }
+  if (id.startsWith('workspace:')) app.show(id.slice('workspace:'.length))
+}

@@ -9,18 +9,19 @@
 /// - A list nobody has read yet says so, and with no connection it isn't here:
 ///   the line over the screen says why (Connection.tsx).
 
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, type ReactNode } from 'react'
 import { StyleSheet } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentIds, agentOf, glyphOf } from '@farcooler/glacier-core/select/agents'
 import { Minutes } from '@farcooler/glacier-core/select/clock'
-import { sameItems, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { SCREEN_ICONS, type IconName } from '../shared/icons'
 import { space, useTheme } from '../shared/theme'
 import { useSpins } from './Connection'
-import { KeptList } from './kept-list'
+import { KeptList, type KeptListHandle } from './kept-list'
+import { useListKeys } from './keys-here'
 import { Apart, Head, Quiet, Row } from './rows'
 
 /// The core's words (`glacier_shell::home_words`).
@@ -71,6 +72,19 @@ export function Home({ workspace, words, ways, above, onTicket }: HomeProps): Re
   const agents = useSelector(useMemo(() => atWork(workspace), [workspace]), sameItems)
   const reading = useSpins()
   const lines = useMemo(() => [...(above ? ['above:'] : []), ...homeLines(readAgents ? agents : null, ways.map(way => way.id), reading)], [!above, readAgents, agents, ways, reading])
+  const list = useRef<KeptListHandle>(null)
+  const { store } = useGlacier()
+  const cursor = useListKeys({
+    keys: lines,
+    selectable: line => kindOf(line) === 'agent' || kindOf(line) === 'way',
+    open: index => {
+      const line = lines[index], id = idOf(line)
+      if (kindOf(line) === 'way') return ways.find(way => way.id === id)?.go()
+      const agent = agentOf(id)(store.read())
+      if (agent?.ticket) onTicket(agent.ticket, agent.terminal, !!agent.step)
+    },
+    reveal: line => list.current?.reveal(line),
+  })
   const row = useCallback((index: number): ReactNode => {
     const line = lines[index], id = idOf(line)
     const place = { first: kindOf(lines[index - 1]) === 'head', last: index === lines.length - 1 || kindOf(lines[index + 1]) === 'head' }
@@ -79,16 +93,16 @@ export function Home({ workspace, words, ways, above, onTicket }: HomeProps): Re
       case 'head': return id === 'agents' ? <Head title={words.atWork} note={agents.length} /> : <Apart />
       case 'reading': return <Quiet>{words.reading}</Quiet>
       case 'none': return <Quiet>{words.idle}</Quiet>
-      case 'agent': return <AgentRow id={id} {...place} onTicket={onTicket} />
+      case 'agent': return <AgentRow id={id} {...place} active={line === cursor} onTicket={onTicket} />
       default: {
         const way = ways.find(each => each.id === id)!
-        return <Row id={`home-${id}`} icon={way.icon} title={way.title} sub={way.about} opens {...place} onPress={way.go} />
+        return <Row id={`home-${id}`} icon={way.icon} title={way.title} sub={way.about} opens {...place} active={line === cursor} onPress={way.go} />
       }
     }
-  }, [lines, words, agents.length, ways, above, onTicket])
+  }, [lines, words, agents.length, ways, above, onTicket, cursor])
   return (
     <Minutes>
-      <KeptList testID="home-list" lines={lines} row={row} style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.list}
+      <KeptList ref={list} testID="home-list" lines={lines} row={row} style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.list}
         accessibilityLabel={words.label} contentInsetAdjustmentBehavior="automatic" />
     </Minutes>
   )
@@ -103,7 +117,7 @@ export function agentWords(name: string, ticket: string | undefined, doing: stri
   return ticket && ticket !== name ? { title: ticket, sub: [name, doing].filter(Boolean).join(BEFORE_DOT) } : { title: name, sub: doing }
 }
 
-function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; onTicket: HomeProps['onTicket'] }): ReactNode {
+function AgentRow({ id, onTicket, ...row }: { id: string; first: boolean; last: boolean; active: boolean; onTicket: HomeProps['onTicket'] }): ReactNode {
   const agent = useSelector(useMemo(() => agentOf(id), [id]))
   const glyph = useSelector(useMemo(() => glyphOf(id), [id]))
   const on = agent?.ticket

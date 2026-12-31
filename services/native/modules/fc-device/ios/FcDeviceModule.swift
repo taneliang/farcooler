@@ -59,11 +59,18 @@ public class FcDeviceModule: Module {
       }
     }
     #endif
+    /// The key commands there are now, as JSON (Keys.swift, ov-2262).
+    Function("setKeys") { (json: String) in DispatchQueue.main.async { FcKeys.shared.set(json) } }
+    /// A Mac, where this is the Mac's build or the iPad's app run there.
+    Constant("onMac") { () -> Bool in ProcessInfo.processInfo.isMacCatalystApp || ProcessInfo.processInfo.isiOSAppOnMac }
     #endif
 
     /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).
-    Events("onCrash", "onNetwork")
+    Events("onCrash", "onNetwork", "onKey")
     OnCreate {
+      #if os(iOS)
+      FcKeys.shared.heard = { [weak self] id in self?.sendEvent("onKey", ["id": id]) }
+      #endif
       Crashes.shared.start { [weak self] in self?.sendEvent("onCrash", [:]) }
       self.network.start { [weak self] in self?.sendEvent("onNetwork", [:]) }
     }

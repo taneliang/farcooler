@@ -63,6 +63,8 @@ export interface KeptListHandle {
   goTo(offset: number): void
   /// Goes to where `line` ends at the foot of an inverted list, as `goTo`.
   show(line: string): void
+  /// Brings `line` into view in a list that isn't inverted, moving no further than it takes (ov-2262).
+  reveal(line: string): void
 }
 
 export interface KeptListProps extends Omit<FlatListProps<string>, 'data' | 'keyExtractor' | 'getItemLayout' | 'CellRendererComponent' | 'renderItem' | 'horizontal' | 'numColumns' | 'onViewableItemsChanged' | 'viewabilityConfig' | 'viewabilityConfigCallbackPairs'> {
@@ -207,7 +209,15 @@ export function KeptList({ ref, lines, row, before = 0, tops, steady, fromStart,
       take(offset)
       list.current?.scrollToOffset({ offset, animated: false })
     }
-    return { goTo, show: line => goTo(at.rows.lines.slice(0, Math.max(0, at.rows.lines.indexOf(line))).reduce((sum, each) => sum + (at.rows.height(each) ?? 0), 0)) }
+    const reveal = (line: string): void => {
+      const index = at.rows.lines.indexOf(line)
+      if (index < 0) return
+      const top = at.rows.lines.slice(0, index).reduce((sum, each) => sum + (at.rows.height(each) ?? 0), at.rows.before)
+      const end = top + (at.rows.height(line) ?? 0), offset = at.offset ?? -at.covered
+      if (top < offset + at.covered) goTo(top - at.covered)
+      else if (end > offset + at.height) goTo(end - at.height)
+    }
+    return { goTo, reveal, show: line => goTo(at.rows.lines.slice(0, Math.max(0, at.rows.lines.indexOf(line))).reduce((sum, each) => sum + (at.rows.height(each) ?? 0), 0)) }
   }, [at, release, take])
 
   const scrolled = ({ nativeEvent: e }: Event): void => {

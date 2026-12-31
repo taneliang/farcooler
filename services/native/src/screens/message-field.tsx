@@ -9,9 +9,10 @@
 /// - The text view is as tall as its words at once, in a window that grows to it (`Growing`): the box, and the thread over
 ///   it, move there together, and the words never scroll on the way.
 /// - Send comes with the first character. On iOS its room is there before it, so the words don't wrap anew.
-/// - The keyboard's Return is a new line, as in both. So it isn't drawn as Send, which it was.
+/// - The keyboard's Return is a new line, as in both. So it isn't drawn as Send, which it was. A Mac's Return sends, and
+///   Shift-Return makes the line: there the key command takes Return alone (wiring/keys.tsx, ov-2262).
 
-import { useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import { Animated, Easing, LayoutAnimation, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
@@ -22,6 +23,7 @@ import { useFieldTouch } from './field-touch'
 import { PageRoom } from './follows'
 import { Glass, GLASS, GlassGroup } from './glass'
 import { useKeyboard } from './keyboard'
+import { keysHere } from './keys-here'
 import { useStill } from './motion'
 import { Spinner } from './spinner'
 
@@ -71,6 +73,17 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
     <Appears still={still}><RoundButton of="send" label={sendLabel} onPress={onSend} testID={`${testID}-send`} disabled={disabled} busy={busy} /></Appears>
   ))
   const { layer, touch } = useFieldTouch(theme.radius.box)
+  // The keyboard's (ov-2262): ⌘J comes here, and on a Mac Return sends while this has the keys.
+  const sends = useRef(() => {})
+  sends.current = () => { if (ready && !disabled && !busy) onSend() }
+  const keys = useMemo(() => ({ testID, send: () => sends.current(), focus: () => box.current?.focus(), blur: () => box.current?.blur() }), [testID, box])
+  useEffect(() => {
+    keysHere.boxes.set(testID, keys)
+    return () => {
+      if (keysHere.boxes.get(testID) === keys) keysHere.boxes.delete(testID)
+      keysHere.blurred(keys)
+    }
+  }, [keys, testID])
   const inside = (
     <>
         {layer}
@@ -79,7 +92,7 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
         {!sendInside && before}
         <Pressable accessible={false} focusable={false} onPress={() => box.current?.focus()} {...touch} style={[styles.words, { paddingVertical: pad }, !(before && !sendInside) && styles.alone]}>
           <Growing line={lineHeight} still={still}>{onLayout => (
-            <TextInput ref={box} testID={`${testID}-box`} value={value} onChangeText={change} onLayout={onLayout} onBlur={onBlur} {...touch}
+            <TextInput ref={box} testID={`${testID}-box`} value={value} onChangeText={change} onLayout={onLayout} onFocus={() => keysHere.focused(keys)} onBlur={() => { keysHere.blurred(keys); onBlur?.() }} {...touch}
               style={[styles.text, WEB, WEB && { lineHeight }, { fontSize, maxHeight: tallest }]}
               placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={editable} multiline submitBehavior="newline" />
           )}</Growing>

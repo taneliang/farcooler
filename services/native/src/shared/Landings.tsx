@@ -32,7 +32,7 @@ import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/selec
 import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type LandingLine } from '@farcooler/glacier-core/select/landings'
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import type { BoardListProps } from './Board'
-import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt } from './group'
+import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt, ring } from './group'
 import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
@@ -346,7 +346,7 @@ const LandingRow = memo(function LandingRow({ id, active, chosen, first, last, s
       commits.length === 1 && box(s.acts, { className: 'g-landing-acts' }, <kit.Button label={words.openChanges} stop={stop} onPress={() => shared.onChanges(commits[0])} />)))
   if (WEB) return row
   const rule = lineUnder(t, !!last)
-  return <View style={partOf(t, !!first, !!last)}>{row}{rule && <View style={rule} />}</View>
+  return <View style={[partOf(t, !!first, !!last), active && ring(t)]}>{row}{rule && <View style={rule} />}</View>
 })
 
 /// One ticket's commit, which opens the ticket's changes; `several` says which ticket it is.
