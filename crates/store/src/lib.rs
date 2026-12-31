@@ -26,6 +26,7 @@ mod member_marks;
 mod compat;
 mod closed_named;
 mod crash_signatures;
+mod decoded;
 mod error;
 pub mod landing;
 pub mod landings;

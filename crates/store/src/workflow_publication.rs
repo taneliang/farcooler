@@ -241,12 +241,17 @@ impl Store {
             "SELECT d.definition,b.adapter FROM workflow_bundles b JOIN workflow_definitions d ON d.pin=b.definition_pin WHERE b.pin=?1",
             [pin], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
         raw.map(|(definition,adapter)| {
+            let notifications: Option<String> = self.read().query_row("SELECT policy FROM workflow_notification_policies WHERE bundle_pin=?1", [pin], |r| r.get(0)).optional()?;
+            // The engine reads bundles on every look. One whose rows are as they were when its pin was checked is the
+            // same bundle, so it isn't decoded and hashed again (ov-2290). No JSON text has a NUL in it.
+            let text = [definition.as_str(), adapter.as_str(), notifications.as_deref().unwrap_or_default()].join("\0");
+            if let Some(known) = self.decoded_bundles.get(pin, &text) { return Ok(Configuration::clone(&known)); }
             let definition = serde_json::from_str(&definition)?;
             let adapter: Option<AdapterConfiguration> = serde_json::from_str(&adapter)?;
-            let notifications: Option<String> = self.read().query_row("SELECT policy FROM workflow_notification_policies WHERE bundle_pin=?1", [pin], |r| r.get(0)).optional()?;
             let notifications: Option<NotificationPolicy> = notifications.map(|s| serde_json::from_str(&s)).transpose()?;
             if notification_configuration_pin(&definition, adapter.as_ref(), notifications.as_ref()) != pin { return Err(WorkflowError::IdentityConflict); }
-            Ok(Configuration { pin:pin.into(),definition,adapter,notifications })
+            let bundle = Configuration { pin:pin.into(),definition,adapter,notifications };
+            Ok(Configuration::clone(&self.decoded_bundles.keep(pin, text, bundle)))
         }).transpose()
     }
     pub fn workflow_definition(&self, pin: &str) -> Result<Option<Definition>> {

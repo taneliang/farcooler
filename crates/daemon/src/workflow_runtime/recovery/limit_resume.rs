@@ -29,7 +29,7 @@ impl Runtime {
         let mut resumed = Vec::new();
         for stopped in self.store.workflow_limit_stops(crate::provider_limit::PREFIX)? {
             if stopped.lifts_ms.is_none_or(|lifts| lifts > now_ms) { continue; }
-            let Some(state) = self.state(&stopped.workspace)? else { continue };
+            let Some(state) = self.state_shared(&stopped.workspace)? else { continue };
             let Some(item) = state.items.get(&stopped.item).filter(|item| item.limit_lifted(now_ms)) else { continue };
             let Some(stop) = &item.limit_stop else { continue };
             let key = (stopped.workspace.clone(), stopped.item.clone(), item.fence);

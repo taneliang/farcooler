@@ -246,6 +246,7 @@
    "watch_view"
   ],
   "process": [
+   "own_cpu",
    "clock",
    "boot_session",
    "native_hold",

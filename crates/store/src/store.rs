@@ -47,6 +47,9 @@ pub struct Store {
     pub(crate) board_ledger: std::sync::Mutex<crate::board_summary::Ledger>,
     /// Each landing's last seen content fingerprint and the version it carries (ov-1765).
     pub(crate) landing_versions: std::sync::Mutex<std::collections::HashMap<uuid::Uuid, (u64, u64)>>,
+    /// Each board's workflow state, and each bundle by its pin, as last decoded (ov-2290).
+    pub(crate) decoded_states: crate::decoded::Decoded<farcooler_workflow::State>,
+    pub(crate) decoded_bundles: crate::decoded::Decoded<crate::workflow_publication::Configuration>,
 }
 
 impl Store {
@@ -85,7 +88,7 @@ impl Store {
     }
 
     fn on(conn: Connection) -> Store {
-        Store { db: std::sync::Mutex::new(conn), readers: Default::default(), workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default() }
+        Store { db: std::sync::Mutex::new(conn), readers: Default::default(), workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default(), decoded_states: Default::default(), decoded_bundles: Default::default() }
     }
 
     /// This database's schema, as `read_schema` reads a file's: what

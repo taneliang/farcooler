@@ -26,7 +26,7 @@ impl Runtime {
         if reds.is_empty() { return Ok(None); }
         let mut held = false;
         for workspace in workspaces {
-            held |= self.state(workspace)?.is_some_and(|s| s.items.values().any(|i| i.landing_hold().is_some()));
+            held |= self.state_shared(workspace)?.is_some_and(|s| s.items.values().any(|i| i.landing_hold().is_some()));
         }
         if self.continuous && !held && self.last_main_look.is_some_and(|last| at < last + IDLE) { return Ok(None); }
         self.last_main_look = Some(at);
@@ -61,7 +61,7 @@ impl Runtime {
     pub(in crate::workflow_runtime) async fn close_landed_on_green(&mut self, workspaces: &[String], now_ms: i64) -> Result<usize> {
         let mut closed = 0;
         for workspace in workspaces {
-            let Some(state) = self.state(workspace)? else { continue };
+            let Some(state) = self.state_shared(workspace)? else { continue };
             let landed: Vec<Landed> = state.items.iter().filter_map(|(id, item)| {
                 if let Some(sha) = item.landed_red_ci() { return Some((id.clone(), sha.to_owned(), None)) }
                 unmarked_landed(item).map(|sha| (id.clone(), sha.to_owned(), Some((item.run.clone(), item.pin.clone()))))
@@ -109,7 +109,7 @@ impl Runtime {
         }
         exec.launched = Some((now_ms, exec.clock.now()));
         let base = exec.item_base(&red.workspace, &stored.effect)?;
-        let iteration = self.state(&red.workspace)?.and_then(|s| s.items.get(&red.group).map(|i| i.iteration)).unwrap_or(1);
+        let iteration = self.state_shared(&red.workspace)?.and_then(|s| s.items.get(&red.group).map(|i| i.iteration)).unwrap_or(1);
         let binding = Binding::new(&red.workspace, &stored.effect, generation, iteration, &base);
         Ok(Some((exec, binding)))
     }

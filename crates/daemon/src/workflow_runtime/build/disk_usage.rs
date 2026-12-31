@@ -62,7 +62,7 @@ impl Exec {
         let mut waiting_build_bytes = BTreeMap::new();
         for workspace in self.store.workflow_workspaces()? {
             let mut folders = BTreeSet::new();
-            if let Some(state) = self.state(&workspace)? {
+            if let Some(state) = self.state_shared(&workspace)? {
                 for (id, item) in &state.items {
                     if !farcooler_workflow::cleanup::waiting_at_rest(&item.phase)
                         || item.definition.is_ticket() || item.group_of.is_some() || item.follows.is_some() {
@@ -87,6 +87,10 @@ impl Exec {
 }
 
 pub(in crate::workflow_runtime) fn total_bytes(paths: impl IntoIterator<Item = PathBuf>) -> Option<u64> {
+    crate::own_cpu::DISK_WALKS.during(|| allocated_in(paths))
+}
+
+fn allocated_in(paths: impl IntoIterator<Item = PathBuf>) -> Option<u64> {
     let mut bytes = 0u64;
     let mut seen = BTreeSet::new();
     for path in paths {

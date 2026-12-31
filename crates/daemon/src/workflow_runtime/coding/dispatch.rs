@@ -20,7 +20,7 @@ impl Runtime {
         // Steps whose wait after a provider outage is over (ov-1686): each asks for one advance.
         let mut outages_over = Vec::new();
         for workspace in workspaces {
-            if let Some(state) = self.state(workspace)? {
+            if let Some(state) = self.state_shared(workspace)? {
                 let waiting_landing = state.items.values().any(|i| i.group_of.is_some()
                     && matches!(i.phase, Phase::Blocked | Phase::WaitingApproval));
                 if waiting_landing || state.items.values().any(|i| i.phase == Phase::Blocked) {
@@ -95,7 +95,7 @@ impl Runtime {
         for (at, (workspace, _, effects, _)) in boards.iter_mut().enumerate() {
             let mut places = vec![None; effects.len()];
             if contested && effects.iter().any(|stored| stored.can_wait_for_slot()) {
-                let state = self.state(workspace)?.ok_or(Error::Refused("missing state"))?;
+                let state = self.state_shared(workspace)?.ok_or(Error::Refused("missing state"))?;
                 self.order_effects(&state, effects)?;
                 places = self.slot_places(&state, effects)?;
             }
@@ -117,7 +117,7 @@ impl Runtime {
                 uncertain.insert(effect.id.clone());
                 continue;
             }
-            let state = self.state(workspace)?.ok_or(Error::Refused("missing state"))?;
+            let state = self.state_shared(workspace)?.ok_or(Error::Refused("missing state"))?;
             // A finished item has left live state and has nothing left to run.
             let Some(item) = state.items.get(&effect.item) else { continue };
             if item.pending.as_ref() != Some(&effect.id) { continue; }
@@ -209,7 +209,7 @@ impl Runtime {
                     *count += 1;
                     if resolving && item.failure.is_some() { crate::engine_stuck::announce(); }
                     // An interrupted step resumed by this recovery starts next sweep; its place is kept until then.
-                    if let Some(after) = self.state(workspace)?.and_then(|s| s.items.get(&effect.item).cloned())
+                    if let Some(after) = self.state_shared(workspace)?.and_then(|s| s.items.get(&effect.item).cloned())
                         && after.resumed && let Some(pool) = Pool::of(&effect, &after) { kept.push(pool); }
                 }
                 continue;

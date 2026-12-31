@@ -124,6 +124,11 @@ impl Exec {
     pub fn state(&self, workspace: &str) -> Result<Option<State>> {
         Ok(self.store.workflow_state(workspace)?)
     }
+    /// `state`, to read and not to change. What runs on every look uses this one: a board nothing has changed isn't
+    /// decoded again, nor copied (ov-2290).
+    pub(crate) fn state_shared(&self, workspace: &str) -> Result<Option<std::sync::Arc<State>>> {
+        Ok(self.store.workflow_state_shared(workspace)?)
+    }
 }
 impl std::ops::Deref for Runtime { type Target = Exec; fn deref(&self) -> &Exec { &self.exec } }
 impl std::ops::DerefMut for Runtime { fn deref_mut(&mut self) -> &mut Exec { &mut self.exec } }
@@ -279,12 +284,12 @@ impl Runtime {
     }
     /// `apply`, with the card history naming `by` for any card the command moves (R-108).
     fn apply_by(&self, request: Request, source: &str, grant: Grant, now_ms: i64, by: Option<&farcooler_store::models::Actor>) -> Result<Receipt> {
-        let before = self.state(&request.workspace)?;
+        let before = self.state_shared(&request.workspace)?;
         let epoch = before.as_ref().map_or(1, |s| s.epoch);
         // A group held for the gate's own self-tests is a Needs You item (ov-2220): its coming and going is announced.
         let held = |s: &farcooler_workflow::State| s.items.iter().filter(|(_, i)| i.self_test_wait().is_some())
             .map(|(id, _)| id.clone()).collect::<Vec<_>>();
-        let held_before = before.as_ref().map(&held).unwrap_or_default();
+        let held_before = before.as_deref().map(&held).unwrap_or_default();
         let may_hold = matches!(&request.command, Command::Observe { outcome: Outcome::SelfTestsHeld(_), .. }
             | Command::Resolve { outcome: Outcome::SelfTestsHeld(_), .. });
         let request_workspace = request.workspace.clone();
@@ -297,7 +302,7 @@ impl Runtime {
         if receipt.result.is_ok() {
             if let Ok(board) = Uuid::parse_str(&request_workspace) { crate::engine_stuck::announce_workflow_moved(board); }
             if (may_hold || !held_before.is_empty())
-                && self.state(&request_workspace)?.as_ref().map(&held).unwrap_or_default() != held_before
+                && self.state_shared(&request_workspace)?.as_deref().map(&held).unwrap_or_default() != held_before
             {
                 crate::engine_stuck::announce();
             }
@@ -305,7 +310,7 @@ impl Runtime {
         Ok(receipt)
     }
     fn internal(&self, workspace: &str, command: Command, grant: Grant, now_ms: i64) -> Result<Receipt> {
-        let state = self.state(workspace)?.ok_or(Error::Refused("missing workspace"))?;
+        let state = self.state_shared(workspace)?.ok_or(Error::Refused("missing workspace"))?;
         let sequence = state.source_sequences.get("runtime").copied().unwrap_or(0) + 1;
         self.apply(Request { id: format!("runtime:{}", Uuid::now_v7()), workspace: workspace.into(),
             expected_revision: state.revision, sequence, command }, "runtime", grant, now_ms)
@@ -316,7 +321,7 @@ impl Runtime {
             let grouping = Grouping { definition: published.definition, policy_pin: published.pin };
             // Ungrouped workflows need no grouping event. Once a grouping exists, an empty
             // publication must still replace it so old landing rules cannot survive removal.
-            if self.state(workspace)?.is_some_and(|s| s.grouping.as_ref() != Some(&grouping)
+            if self.state_shared(workspace)?.is_some_and(|s| s.grouping.as_ref() != Some(&grouping)
                 && (s.grouping.is_some() || !grouping.definition.groups.is_empty())
                 // Give the migration first use of an idle group and its tickets.
                 && (!self.service_mode || !s.items.values().any(|i| i.group_of.is_some() && i.phase == Phase::Blocked
@@ -398,7 +403,7 @@ impl Runtime {
                 Ok(false) => continue,
                 Err(error) => { tracing::warn!(%workspace, %error, "could not tell whether a board was deleted"); continue; }
             }
-            let Some(state) = self.state(workspace)? else { continue };
+            let Some(state) = self.state_shared(workspace)? else { continue };
             let asks: Vec<(String, Phase)> = state.items.iter().filter(|(id, i)| cancellable_on_deleted_board(i) && !self.cancel_refused.contains(&(workspace.clone(), (*id).clone())))
                 .map(|(id, i)| (id.clone(), i.phase.clone())).collect();
             for (id, phase) in asks {
@@ -432,9 +437,10 @@ impl Runtime {
                 // Idle polling is due one second after the latest scan. A long cleanup
                 // can leave this sweep open for several scans.
                 self.next_lease = self.service_mode.then_some(scan_at.saturating_add(1_000));
-                if !stopping { count += self.resume_lifted(scan_at)?; }
-                self.launch_ready(&current, scan_at, running, futures, &mut count).await?;
-                count += self.close_landed_on_green(&current, scan_at).await?;
+                use crate::own_cpu::ENGINE_LOOKS;
+                if !stopping { count += ENGINE_LOOKS.during(|| self.resume_lifted(scan_at))?; }
+                ENGINE_LOOKS.metered(self.launch_ready(&current, scan_at, running, futures, &mut count)).await?;
+                count += ENGINE_LOOKS.metered(self.close_landed_on_green(&current, scan_at)).await?;
                 cleanup_requested |= count != before;
                 if main_look.is_none() && !stopping {
                     main_look = self.main_look(&current, scan_at)?;
@@ -529,7 +535,7 @@ impl Runtime {
                         // A command may have started work, and a long wait must not hold it back.
                         scan |= self.continuous && !stopping;
                         for job in running.iter() {
-                            if self.state(&job.workspace)?.is_some_and(|s| s.items.get(&job.effect.item)
+                            if self.state_shared(&job.workspace)?.is_some_and(|s| s.items.get(&job.effect.item)
                                 .is_some_and(|i| i.phase == Phase::Cancelling)) {
                                 job.cancel.send_replace(true);
                             }
@@ -592,7 +598,7 @@ impl Runtime {
                     };
                     // A cancel fences the original Observe; its private settlement
                     // remains available for the Stop effect's quiescence check.
-                    let current = self.state(&workspace)?.ok_or(Error::Refused("missing state"))?;
+                    let current = self.state_shared(&workspace)?.ok_or(Error::Refused("missing state"))?;
                     if current.items.get(&effect.item).is_some_and(|i| i.pending.as_ref() == Some(&effect.id))
                         && self.observe(&workspace, &effect, outcome, false, clock())?
                         && let Some(why) = why

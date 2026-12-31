@@ -67,6 +67,7 @@ pub(crate) mod pane_runner;
 pub mod paste_mode;
 pub mod pastes;
 pub mod tmp_sweep;
+pub mod own_cpu;
 pub mod paths;
 pub mod landing_update;
 pub mod daemon_log;

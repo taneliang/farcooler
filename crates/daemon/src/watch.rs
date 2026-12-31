@@ -4534,7 +4534,7 @@ impl Watcher {
         loop {
             tokio::select! {
                 _ = ticker.tick() => {
-                    self.sample().await;
+                    crate::own_cpu::TERMINALS.metered(self.sample()).await;
                     // A held task whose time came (ov-212): an indexed probe.
                     // Before the pump, so its orchestrator is told on this
                     // tick and not the next.

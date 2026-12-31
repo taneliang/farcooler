@@ -344,7 +344,7 @@ impl Exec {
     pub(in crate::workflow_runtime) fn private_tree_in_use(&self, tree: &Path) -> Result<bool> {
         let key = self.tree_key(tree);
         for workspace in self.store.workflow_workspaces()? {
-            if let Some(state) = self.state(&workspace)? {
+            if let Some(state) = self.state_shared(&workspace)? {
                 for (id, item) in &state.items {
                     if matches!(item.phase, Phase::Done | Phase::Failed | Phase::Cancelled) { continue; }
                     let path = item.tree.as_ref().map_or_else(|| self.item_tree_for(&workspace, id, item.restart.as_deref()),
@@ -465,7 +465,7 @@ impl Exec {
         if let Some(adopted) = adopted {
             // The cleanup records the stage that just ended. Entering the waiting
             // stage changes the run ID, while restart identifies the same start.
-            let waiting = self.state(&effect.workspace)?.is_some_and(|state| state.items.get(&effect.item).is_some_and(|item|
+            let waiting = self.state_shared(&effect.workspace)?.is_some_and(|state| state.items.get(&effect.item).is_some_and(|item|
                 farcooler_workflow::cleanup::waiting_at_rest(&item.phase)
                     && item.restart == effect.restart && item.tree.as_ref() == Some(adopted)));
             if !waiting { return Ok(skip("adopted worktree has no waiting run")); }
@@ -542,7 +542,7 @@ impl Exec {
     fn check_tree_usage(&self, effect: &CleanupEffect, tree: &Path) -> Result<Option<CleanupResult>> {
         let skip = |why: &str| CleanupResult { skipped: vec![why.into()], ..CleanupResult::default() };
         for workspace in &self.store.workflow_workspaces()? {
-            let Some(state) = self.state(workspace)? else { continue };
+            let Some(state) = self.state_shared(workspace)? else { continue };
             for (id, item) in &state.items {
                 if item.tree.is_none() && item.definition.is_ticket() { continue; }
                 let path = item.tree.as_ref().map_or_else(|| self.item_tree_for(workspace, id, item.restart.as_deref()), |t| PathBuf::from(&t.path));

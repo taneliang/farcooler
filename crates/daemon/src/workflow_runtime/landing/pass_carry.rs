@@ -25,7 +25,7 @@ impl Runtime {
         for workspace in workspaces {
             if self.shutdown.as_ref().is_some_and(|s| *s.borrow()) { break; }
             if self.service_mode && self.store.workflow_board_deleted(workspace)? { continue; }
-            let Some(state) = self.state(workspace)? else { continue };
+            let Some(state) = self.state_shared(workspace)? else { continue };
             for check in state.pass_checks() {
                 let compared = match self.compare_pass(workspace, &state, &check).await {
                     Ok(compared) => compared,

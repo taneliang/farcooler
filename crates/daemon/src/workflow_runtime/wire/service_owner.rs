@@ -291,7 +291,7 @@ impl Runtime {
     pub(in crate::workflow_runtime) fn adopt_publication(&self, workspace: &str, now_ms: i64) -> Result<bool> {
         if !self.service_mode { return Ok(false); }
         let Some(current) = self.store.workflow_configuration(workspace)? else { return Ok(false) };
-        let Some(state) = self.state(workspace)? else { return Ok(false) };
+        let Some(state) = self.state_shared(workspace)? else { return Ok(false) };
         let waits = |i: &Item| !settled(i) && !i.definition.is_ticket() && (i.changed_step.is_some() || i.policy_pin != current.pin);
         if !state.items.values().any(waits) {
             self.places().moving.retain(|(board, _), _| board != workspace);

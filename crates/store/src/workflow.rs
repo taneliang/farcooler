@@ -5,6 +5,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use crate::Store;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[path = "workflow_landing_ci.rs"]
 pub(crate) mod landing_ci;
@@ -223,10 +224,27 @@ impl Store {
     }
 
     pub fn workflow_state(&self, workspace: &str) -> Result<Option<State>> {
-        let raw: Option<String> = self.read().query_row(
-            "SELECT state FROM workflow_states WHERE workspace = ?1", [workspace], |r| r.get(0),
+        Ok(self.workflow_state_shared(workspace)?.map(|state| State::clone(&state)))
+    }
+    /// The same, to read and not to change: it is decoded only when the stored text is not what was decoded last, so
+    /// a look that finds nothing new costs little (ov-2290).
+    pub fn workflow_state_shared(&self, workspace: &str) -> Result<Option<Arc<State>>> {
+        // Compared where SQLite holds it, so an unchanged state isn't even copied.
+        enum Row { Known(Arc<State>), New(String) }
+        let row = self.read().query_row(
+            "SELECT state FROM workflow_states WHERE workspace = ?1", [workspace], |r| {
+                let text = r.get_ref(0)?.as_str()?;
+                Ok(self.decoded_states.get(workspace, text).map_or_else(|| Row::New(text.into()), Row::Known))
+            },
         ).optional()?;
-        raw.map(|s| serde_json::from_str(&s)).transpose().map_err(Into::into)
+        Ok(match row {
+            None => None,
+            Some(Row::Known(state)) => Some(state),
+            Some(Row::New(text)) => {
+                let state = serde_json::from_str(&text)?;
+                Some(self.decoded_states.keep(workspace, text, state))
+            }
+        })
     }
     /// Ask `workspace`'s waiting stops again where their cards carry another release's question (ov-2171), for the
     /// runner to call as it starts. Returns how many it asked.
@@ -266,6 +284,13 @@ impl Store {
             workspace: r.get(0)?, item: r.get(1)?, since_ms: r.get(2)?, reason: r.get(3)?, lifts_ms: r.get(4)?, group: r.get(5)?,
         }))?
             .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Test-only: how many times a workflow state and a bundle have been decoded (ov-2290).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn workflow_decodes_for_tests(&self) -> (u64, u64) {
+        let of = |count: &std::sync::atomic::AtomicU64| count.load(std::sync::atomic::Ordering::Relaxed);
+        (of(&self.decoded_states.decodes), of(&self.decoded_bundles.decodes))
     }
 
     /// Test-only: replace a workspace's state as it stands, outside the reducer, for a fixture that needs a

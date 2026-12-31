@@ -29,7 +29,7 @@ impl Runtime {
         for workspace in workspaces {
             if self.shutdown.as_ref().is_some_and(|s| *s.borrow()) { break; }
             if self.service_mode && self.store.workflow_board_deleted(workspace)? { continue; }
-            let Some(state) = self.state(workspace)? else { continue };
+            let Some(state) = self.state_shared(workspace)? else { continue };
             let published = if self.service_mode { self.store.workflow_configuration(workspace)? } else { None };
             for (key, item) in state.items.iter().filter(|(_, i)| i.phase == Phase::WaitingJoin && i.may_auto_queue()
                 && (i.queue_hold.is_some() || i.definition.start_policy.as_ref().is_some_and(|p| p.auto_queue)))
@@ -55,7 +55,7 @@ impl Runtime {
         epoch: Option<u64>, run: Option<(&str, &str)>) -> QueueCheck
     {
         let result = async {
-            let Some(state) = self.state(workspace)? else { return Ok(QueueCheck::Ready) };
+            let Some(state) = self.state_shared(workspace)? else { return Ok(QueueCheck::Ready) };
             if revision != state.revision || epoch.is_some_and(|epoch| epoch != state.epoch) { return Ok(QueueCheck::Ready); }
             let Some(item) = state.items.get(key).filter(|i| i.phase == Phase::WaitingJoin && !i.never_lands
                 && run.is_none_or(|(run, pin)| i.run == run && i.pin == pin)) else { return Ok(QueueCheck::Ready) };
@@ -110,7 +110,7 @@ impl Runtime {
     pub(in crate::workflow_runtime) fn record_queue_hold(&self, workspace: &str, key: &str, checked: &Item,
         reason: &str, now_ms: i64) -> Result<()>
     {
-        let Some(state) = self.state(workspace)? else { return Ok(()) };
+        let Some(state) = self.state_shared(workspace)? else { return Ok(()) };
         let Some(item) = state.items.get(key).filter(|i| i.phase == Phase::WaitingJoin
             && i.run == checked.run && i.pin == checked.pin && i.candidate == checked.candidate
             && i.policy_pin == checked.policy_pin) else { return Ok(()) };
@@ -136,7 +136,7 @@ impl Runtime {
             QueueCheck::Held(reason) => return Ok(Some(reason)),
             QueueCheck::Conflict { run, pin, candidate, base, paths } => (run, pin, candidate, base, paths),
         };
-        let Some(state) = self.state(workspace)? else { return Ok(Some("The workspace changed during the landing check.".into())) };
+        let Some(state) = self.state_shared(workspace)? else { return Ok(Some("The workspace changed during the landing check.".into())) };
         if !state.items.get(key).is_some_and(|i| i.phase == Phase::WaitingJoin && i.run == run
             && i.pin == pin && i.candidate.as_ref() == Some(&candidate))
         {

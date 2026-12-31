@@ -404,7 +404,8 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
 
     // The PR watch (ov-312): re-reads the pull requests of lanes in review or
     // landing every minute, and reads nothing while none is.
-    tokio::spawn(on_a_thread(farcooler_daemon::pr_watch::run(service.clone(), watcher.clone())));
+    let pull_requests = farcooler_daemon::pr_watch::run(service.clone(), watcher.clone());
+    tokio::spawn(on_a_thread(farcooler_daemon::own_cpu::PULL_REQUESTS.metered(pull_requests)));
 
     // The review requests of this runner's `gh` login (ov-315): read only
     // while a board lands through pull requests.
@@ -430,6 +431,9 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
 
     // This runner's old test leftovers, at startup and daily (ov-1913).
     tokio::spawn(farcooler_daemon::tmp_sweep::run());
+
+    // This process's own CPU, in the log once an hour, to compare one build with the next (ov-2290).
+    tokio::spawn(farcooler_daemon::own_cpu::run());
 
     let server = {
         let _on = connections.enter();

@@ -318,6 +318,62 @@ mod tests {
         definition
     }
 
+    /// A board of `count` runs waiting for a person, each carrying its definition as a live one does.
+    async fn waiting_board(runtime: &mut Runtime, count: usize) -> String {
+        let titles: Vec<_> = (0..count).map(|n| format!("ticket {n}")).collect();
+        let (workspace, tasks) = todo_cards(runtime, &titles.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut definition = coding_definition(false);
+        definition.start_policy = None;
+        publish_on(runtime, &workspace, definition.clone());
+        runtime.track_tickets(&tasks.iter().map(|task| (workspace.clone(), task.key.clone(), "todo".into())).collect::<Vec<_>>()).unwrap();
+        let mut state = runtime.state(&workspace).unwrap().unwrap();
+        for item in state.items.values_mut() {
+            item.definition = definition.clone();
+            item.phase = Phase::WaitingApproval;
+        }
+        runtime.store.workflow_state_for_tests(&state).unwrap();
+        workspace
+    }
+
+    /// ov-2290: the engine looks once a second, and each look decoded every board's state and bundle several times.
+    #[tokio::test]
+    async fn a_look_at_a_board_nothing_changed_decodes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+        let workspace = waiting_board(&mut runtime, 3).await;
+        runtime.pump(1_000).await.unwrap();
+        let revision = runtime.state(&workspace).unwrap().unwrap().revision;
+        let before = runtime.store.workflow_decodes_for_tests();
+        for look in 2..5 { runtime.pump(look * 1_000).await.unwrap(); }
+        assert_eq!(runtime.state(&workspace).unwrap().unwrap().revision, revision, "a look changed the board");
+        assert_eq!(runtime.store.workflow_decodes_for_tests(), before, "a look decoded what it had already read");
+        // What the row says next is read, even with its revision left alone.
+        let mut state = runtime.state(&workspace).unwrap().unwrap();
+        state.never_land.insert("changed".into());
+        runtime.store.workflow_state_for_tests(&state).unwrap();
+        assert_eq!(*runtime.state_shared(&workspace).unwrap().unwrap(), state);
+    }
+
+    /// Prints what one look costs on a quiet board: `cargo test --release ... -- --ignored --nocapture` (ov-2290).
+    #[tokio::test]
+    #[ignore = "a measurement, for reports/ov-2290.md"]
+    async fn measure_a_quiet_look() {
+        fn cpu() -> f64 {
+            let at = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+            at.tv_sec as f64 * 1e3 + at.tv_nsec as f64 / 1e6
+        }
+        for count in [50, 200] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+            let workspace = waiting_board(&mut runtime, count).await;
+            let bytes = serde_json::to_string(&runtime.state(&workspace).unwrap().unwrap()).unwrap().len();
+            runtime.pump(1_000).await.unwrap();
+            let before = cpu();
+            for look in 0..50 { runtime.pump(2_000 + look * 1_000).await.unwrap(); }
+            println!("{count} runs, {} KB of state: {:.2} ms of CPU a look", bytes / 1024, (cpu() - before) / 50.0);
+        }
+    }
+
     #[tokio::test]
     async fn automatic_starts_follow_the_board_order_out_of_key_order() {
         let dir = tempfile::tempdir().unwrap();
