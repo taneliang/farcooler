@@ -62,7 +62,8 @@ export function DrawnStrip(props: StripProps): ReactNode {
 const styles = StyleSheet.create({
   // As tall as the strip. A 0 is that natively, and nothing on the web.
   own: { flex: -1 },
-  strip: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  // Grows into the system's accessory, and keeps its own height in our card. `flex: 1` gave it none there (ov-2265).
+  strip: { flexGrow: 1, flexDirection: 'row', alignItems: 'center' },
   line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: space['4'], paddingRight: space['2'] },
   said: { flex: 1, minWidth: 0 },
   card: { marginVertical: space['2'], borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
