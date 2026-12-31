@@ -121,8 +121,8 @@ const Button = ({ label, name, primary, ghost, large, disabled, loading, onPress
   <KitButton label={label} name={name} variant={primary ? 'primary' : ghost ? 'ghost' : 'secondary'} answer={large ? 'whole' : undefined} disabled={disabled} busy={loading} onPress={onPress} />
 )
 
-function Mark({ of, like }: Props<'Icon'>): ReactNode {
-  return <View style={marks.column}><Icon of={of} like={like} /></View>
+function Mark({ of, like, over }: Props<'Icon'>): ReactNode {
+  return <View style={marks.column}><Icon of={of} like={like} over={over} /></View>
 }
 
 /// In large text what is over the tabs has a third of the page, and scrolls in it.

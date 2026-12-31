@@ -153,7 +153,8 @@ export interface TicketKit {
   Scroll: ComponentType<{ className: string; label?: string; children: ReactNode }>
   Glyph: ComponentType<{ status: Glyph; progress?: number; label?: string; tip?: boolean }>
   /// `like` is the style of the words beside it, which it follows; the web's follows them by its stylesheet.
-  Icon: ComponentType<{ of: IconName; like: Beside }>
+  /// `over` turns it upside down, in the app; the web's turns by its stylesheet.
+  Icon: ComponentType<{ of: IconName; like: Beside; over?: boolean }>
   Loading: ComponentType<{ label: string }>
   /// What the title and state over the tabs are in, in the app: large text would leave the tab under them no room.
   Over?: ComponentType<{ children: ReactNode }>
@@ -799,20 +800,26 @@ const Moves = memo(function Moves(props: {
   const age = <Age key="age" at={last.at} age={props.age} s={s} />
   const parts = [
     WEB && <View key="mark" {...look(s.noMark)} />,
-    <View key="words" {...look(s.fill, { c: 'g-act-note' })}>{text('p', s.muted, undefined, fill(props.words.moves, { said: last.text, n: notes.length }))}{large && age}</View>,
+    <View key="words" {...look(s.fill, { c: 'g-act-note' })}>
+      <View {...look(s.folded, { c: 'g-act-fold' })}>
+        {text('p', open ? s.unfolded : s.foldWords, undefined, fill(props.words.moves, { said: last.text, n: notes.length }))}
+        <props.kit.Icon of="chevron-down" like={s.time} over={open} />
+      </View>
+      {large && age}
+    </View>,
     !large && age,
   ]
   const line = WEB ? createElement('button', { type: 'button', className: 'g-act', tabIndex: -1, 'aria-expanded': open, onClick: props.toggle }, ...parts)
     : <Pressable onPress={props.toggle} android_ripple={s.ripple} accessibilityRole="button" aria-expanded={open}
       style={({ pressed }: { pressed: boolean }) => [s.act, pressed && s.pressed]}>{parts}</Pressable>
   return box(part?.style, { className: 'g-act-line', 'data-kind': 'note', 'data-quiet': true, 'data-active': props.active },
-    line, part?.under && <View style={part.under} />, open && notes.map(note => (
+    line, open && notes.map(note => (
       <View key={note.id} {...look(s.act, { c: 'g-act g-act-move' })}>
         {WEB && <View {...look(s.noMark)} />}
-        <View {...look(s.fill, { c: 'g-act-note' })}>{text('p', s.muted, undefined, note.text)}</View>
+        <View {...look(s.moved, { c: 'g-act-note' })}>{text('p', s.muted, undefined, note.text)}</View>
         <Age at={note.at} age={props.age} s={s} />
       </View>
-    )))
+    )), part?.under && <View style={part.under} />)
 })
 
 function Age({ at, age, s }: { at: number; age(ms: number): string; s: Styles }): ReactNode {
@@ -869,6 +876,11 @@ const make = (t: Theme) => {
     act: { flexDirection: 'row', alignItems: 'flex-start', gap: space['3'], minHeight: t.touch, paddingHorizontal: space['4'], paddingVertical: Math.floor((t.touch - t.type.body.lineHeight) / 2) },
     pressed: t.ripple ? {} : { backgroundColor: t.bgPressed },
     noMark: { width: MARK },
+    // The moves' one line, its chevron after its words as a check-in's is; the moves it opens are set in under it.
+    folded: { flexDirection: 'row', alignItems: 'center', gap: space['2'] },
+    foldWords: { ...t.type.detail, flexShrink: 1, color: t.textMuted },
+    unfolded: { ...t.type.detail, flexShrink: 1, color: t.text },
+    moved: { flex: 1, minWidth: 0, paddingLeft: space['5'] },
     // Beside `tool`, fainter.
     callMark: { ...t.type.detail, ...beside, color: t.textFaint },
     tool: { ...t.type.detail, ...beside, flex: 1, color: t.textMuted },

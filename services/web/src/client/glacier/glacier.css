@@ -300,7 +300,18 @@ button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool {
 .g-act-note p + :is(p, ul, ol, pre, blockquote, .g-prose-table), .g-act-note :is(ul, ol, pre, blockquote, .g-prose-table) + p { margin-top: var(--sp-2); }
 .g-act-by { display: block; color: var(--text-faint); font-size: var(--fs-sm); }
 .g-act-line[data-quiet] { color: var(--text-faint); font-size: var(--fs-sm); }
+/* The runner's moves as one line (ov-2270): its chevron is a check-in's (.g-call-line, pane.css), and also shows where
+   there is no pointer to hover with. The moves it opens are set in under it, and end with a gap. */
+.g-act-fold { display: flex; flex-direction: row; align-items: center; gap: var(--sp-2); }
+.g-act-fold > p { min-width: 0; }
+.g-act-fold > .ui-icon { flex: none; opacity: 0; }
+button.g-act:is(:hover, [aria-expanded="true"]), .g-act-line[data-active="true"] > button.g-act { color: var(--text-muted); }
+button.g-act:is(:hover, :focus-visible, [aria-expanded="true"]) .g-act-fold > .ui-icon, .g-act-line[data-active="true"] .g-act-fold > .ui-icon, .g-ticket-page[data-phone] .g-act-fold > .ui-icon { opacity: 1; }
+@media (pointer: coarse) { .g-act-fold > .ui-icon { opacity: 1; } }
+button.g-act[aria-expanded="true"] .g-act-fold > .ui-icon { transform: rotate(180deg); }
 .g-act-move { margin-top: var(--sp-1); }
+.g-act-move > .g-act-note { padding-inline-start: var(--sp-5); }
+.g-act-move:last-child { margin-bottom: var(--sp-2); }
 .g-act-words { white-space: pre-wrap; overflow-wrap: anywhere; }
 .g-act-line:is([data-kind="prose"], [data-kind="files"]) { padding-block: var(--sp-2); padding-inline-start: calc(var(--page-pad) + var(--glyph) + var(--sp-3)); line-height: var(--lh-prose); }
 .g-act-line[data-kind="notice"], .g-act-line[data-kind="ask"] { padding-inline-start: calc(var(--page-pad) + var(--glyph) + var(--sp-3)); color: var(--text-faint); font-size: var(--fs-sm); }

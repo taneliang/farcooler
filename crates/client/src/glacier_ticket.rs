@@ -325,7 +325,8 @@ fn note(note: &Value, ticket: &str) -> Option<Value> {
     let (text, by) = match said {
         Some(said) => (match person(actor) {
             Some(name) if matches!(kind, "status_change" | "created") => format!("{said} by {name}"),
-            Some(name) => format!("{said} · {name}"),
+            // A sentence's full stop would sit against the separator; an ellipsis stays.
+            Some(name) => format!("{} · {name}", said.strip_suffix('.').filter(|cut| !cut.ends_with('.')).unwrap_or(&said)),
             None => said,
         }, None),
         None => {
@@ -509,6 +510,14 @@ mod tests {
             let line = note(&json!({ "id": "n", "kind": "status_change", "actor": actor, "at": 1,
                 "body": "moved from in_progress to in_review", "extra": { "from": "in_progress", "to": "in_review" } }), "t").unwrap();
             assert_eq!((&line["text"], line["moved"] == true), (&json!(said), folds), "{actor}");
+        }
+    }
+
+    #[test]
+    fn a_name_follows_a_sentence_without_its_full_stop() {
+        for (body, said) in [("In line to start.", "In line to start · bo"), ("Waiting...", "Waiting... · bo"), ("Why?", "Why? · bo")] {
+            let line = note(&json!({ "id": "n", "kind": "wait", "actor": "member:bo", "at": 1, "body": body }), "t").unwrap();
+            assert_eq!(line["text"], said);
         }
     }
 
