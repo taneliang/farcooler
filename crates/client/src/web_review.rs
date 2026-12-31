@@ -275,7 +275,7 @@ impl<'a> Candidate<'a> {
                 comments
                     .entry(anchor.line)
                     .or_default()
-                    .push(json!({"actor": note.actor, "body": note.body}));
+                    .push(json!({"actor": crate::glacier_ticket::who(&note.actor).unwrap_or("Someone"), "body": note.body}));
             }
         }
         let mut position = self.position.clone();

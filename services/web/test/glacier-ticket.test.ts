@@ -52,6 +52,17 @@ describe('activityView', () => {
     expect(folded.quiet).toEqual({ a: ['a', 'b'], c: ['c'] })
   })
 
+  it('makes one line of the runner\'s moves in a row, keyed by the first, and leaves the rest apart (ov-2270)', () => {
+    const moved = (id: string, at: number): Entity<'note'> => ({ ...note(id, at), quiet: true, moved: true })
+    const view = activityView('x', 't', topics)
+    const first = state({ note: { put: [note('a', 1), moved('m1', 2), moved('m2', 3), note('b', 4), moved('m3', 5)] } })
+    expect(view(first).lines).toEqual(['note:a', 'note:m1', 'note:b', 'note:m3'])
+    expect(view(first).moves).toEqual({ 'note:m1': ['note:m1', 'note:m2'], 'note:m3': ['note:m3'] })
+    // Older moves paged in keep the line's key, so it stays open.
+    const older = view(state({ note: { put: [moved('m0', 1.5), note('a', 1), moved('m1', 2), moved('m2', 3)] } }))
+    expect(older.moves['note:m1']).toEqual(['note:m0', 'note:m1', 'note:m2'])
+  })
+
   it('says the running call as the last line, not as a row', () => {
     const working = view({ row: { put: [row('turn', 1, 10, { kind: 'turn', turn: true, working: true }), row('call', 2, 11, { kind: 'tool', text: 'chat.css', doing: 'Editing chat.css', state: 'run' })] } })
     expect(working).toMatchObject({ lines: ['turn'], working: true, turn: 'turn', doing: 'Editing chat.css' })

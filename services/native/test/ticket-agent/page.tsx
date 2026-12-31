@@ -32,7 +32,7 @@ const needsWords = { title: 'Needs you', label: 'Waiting on you', empty: '', ope
 const words = {
   tabs: 'Ticket', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: 'Nothing yet', message: 'Message {key}', note: 'Note on {key}', send: 'Send', notSent: '', retry: '', notAdded: '', output: '',
   terminal: { none: 'NO AGENT', unread: 'AGENTS NOT READ', unsent: 'NOT SENT: NO CONNECTION', bar: 'tmux · {key} · {columns} × {rows}', typing: 'Typing' },
-  refused: { not_an_agent: 'THE AGENT ISN’T RUNNING', no_agent: 'ONLY AN AGENT TAKES FILES' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open',
+  refused: { not_an_agent: 'THE AGENT ISN’T RUNNING', no_agent: 'ONLY AN AGENT TAKES FILES' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: {}, rename: {}, close: {}, done: 'Done', open: 'Open', moves: '{said} · {n} moves',
 } as never
 const thread = { thread: 'Thread', composer: '', send: '', stop: '', attach: 'Attach files', attached: 'Files to send', remove: 'Remove {name}', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' }, refused: { not_an_agent: 'THE ORCHESTRATOR ISN’T RUNNING' }, firstRun: { asks: [] } } as never
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
@@ -85,6 +85,9 @@ function makeRunner(): Runner {
   push({ kind: 'ticket', id: 'mn-1' }, { page: { put: [ticket('mn-1', MAIN)] } })
   push({ kind: 'ticket', id: 'sd-3' }, { page: { put: [ticket('sd-3', SIDE)] } })
   push({ kind: 'ticket', id: 'mn-2' }, { page: { put: [ticket('mn-2', MAIN)] } })
+  // The runner took one of them round twice (ov-2270).
+  const move = (id: string, at: number, to: string): object => ({ id, v: 1, ticket: 'mn-1', at, text: `Moved to ${to}`, quiet: true, moved: true })
+  push({ kind: 'ticket', id: 'mn-1' }, { note: { put: [move('a', 1, 'In review'), move('b', 2, 'In progress'), move('c', 3, 'In review')] } })
   return runner
 }
 
@@ -200,6 +203,12 @@ async function all(): Promise<object> {
     await until('its terminal', () => attached.length && at.says('tmux · mn-1 ·'))
     out.first = at.seen()
     out.toAgent = await refusedSend(at, 'not_an_agent')
+    const line = (): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('[role="button"]')].find(n => plain(n.innerText).includes('· 3 moves'))
+    await until('the moves as one line', line)
+    const folded = { line: at.says('Moved to In review · 3 moves'), each: at.says('Moved to In progress') }
+    line()!.click()
+    await until('each move', () => at.says('Moved to In progress'))
+    out.moves = { folded, open: line()!.getAttribute('aria-expanded') }
   })
   await opened('mn-2', nothing, async at => {
     await until('its terminal', () => attached.length && at.says('tmux · mn-2 ·'))

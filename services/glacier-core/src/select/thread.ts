@@ -56,28 +56,34 @@ export const sameRuns = (a: QuietRuns, b: QuietRuns): boolean => {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameItems(a[key], b[key]))
 }
 
-/// `lines` with each run of quiet rows as one line, and the runs. `was`, the runs before, gives a run the key it had
-/// (a new one takes its first row's), and the ones that still stand, so a line draws again only when its own run grows.
-export function foldQuiet(rows: Collection<Entity<'row'>>, lines: readonly ThreadLine[], was: QuietRuns = {}): { lines: ThreadLine[]; quiet: QuietRuns } {
+/// `lines` with each run of those that `folds` as one line, and the runs. `was`, the runs before, gives a run the key it had
+/// (a new one takes its first line's), and the ones that still stand, so a line draws again only when its own run grows.
+export function foldRuns(lines: readonly ThreadLine[], folds: (line: ThreadLine) => boolean, was: QuietRuns = {}): { lines: ThreadLine[]; runs: QuietRuns } {
   const out: ThreadLine[] = []
-  const quiet: Record<ThreadLine, readonly string[]> = {}
+  const runs: Record<ThreadLine, readonly string[]> = {}
   let run: string[] = []
   const end = (): void => {
     if (!run.length) return
     const key = run.find(id => Object.hasOwn(was, id)) ?? run[0]
-    quiet[key] = Object.hasOwn(was, key) && sameItems(was[key], run) ? was[key] : run
+    runs[key] = Object.hasOwn(was, key) && sameItems(was[key], run) ? was[key] : run
     out.push(key)
     run = []
   }
   for (const line of lines) {
-    if (rows.byId.get(line)?.quiet) run.push(line)
+    if (folds(line)) run.push(line)
     else {
       end()
       out.push(line)
     }
   }
   end()
-  return { lines: out, quiet: sameRuns(was, quiet) ? was : quiet }
+  return { lines: out, runs: sameRuns(was, runs) ? was : runs }
+}
+
+/// `lines` with each run of quiet rows as one line.
+export function foldQuiet(rows: Collection<Entity<'row'>>, lines: readonly ThreadLine[], was: QuietRuns = {}): { lines: ThreadLine[]; quiet: QuietRuns } {
+  const { lines: out, runs } = foldRuns(lines, line => !!rows.byId.get(line)?.quiet, was)
+  return { lines: out, quiet: runs }
 }
 
 /// What a folded line says: "Check-in, 1:45 PM", or "3 check-ins, 1:45 PM" by the newest one's time.

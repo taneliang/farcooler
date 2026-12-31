@@ -38,6 +38,9 @@ test('a ticket in another workspace shows its agent, and offers to start one onl
   has('toAgent', { agent: true, files: false, orchestrator: false })
   has('toNotes', { agent: false, files: true, orchestrator: false })
 
+  // The runner's moves in a row are one line, which opens to each (ov-2270).
+  assert.deepEqual(runs.moves, { folded: { line: true, each: false }, open: 'true' })
+
   has('offered', { unread: false, none: true, start: 'on', unsent: false })
   has('unsent', { unsent: true, start: 'on', agent: 'Agent, Codex' })
   has('refused', { unsent: false, start: 'on' })

@@ -300,6 +300,7 @@ button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool {
 .g-act-note p + :is(p, ul, ol, pre, blockquote, .g-prose-table), .g-act-note :is(ul, ol, pre, blockquote, .g-prose-table) + p { margin-top: var(--sp-2); }
 .g-act-by { display: block; color: var(--text-faint); font-size: var(--fs-sm); }
 .g-act-line[data-quiet] { color: var(--text-faint); font-size: var(--fs-sm); }
+.g-act-move { margin-top: var(--sp-1); }
 .g-act-words { white-space: pre-wrap; overflow-wrap: anywhere; }
 .g-act-line:is([data-kind="prose"], [data-kind="files"]) { padding-block: var(--sp-2); padding-inline-start: calc(var(--page-pad) + var(--glyph) + var(--sp-3)); line-height: var(--lh-prose); }
 .g-act-line[data-kind="notice"], .g-act-line[data-kind="ask"] { padding-inline-start: calc(var(--page-pad) + var(--glyph) + var(--sp-3)); color: var(--text-faint); font-size: var(--fs-sm); }

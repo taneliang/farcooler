@@ -300,6 +300,8 @@ export interface Note {
 	/** What it is and who wrote it; none on a `quiet` line, whose text says it. */
 	by?: string;
 	quiet?: boolean;
+	/** A move the runner made: several in a row are drawn as one line (ov-2270). */
+	moved?: boolean;
 	done?: boolean;
 }
 

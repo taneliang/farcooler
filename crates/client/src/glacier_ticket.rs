@@ -140,6 +140,9 @@ pub struct Note {
     pub by: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet: Option<bool>,
+    /// A move the runner made: several in a row are drawn as one line (ov-2270).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub done: Option<bool>,
 }
@@ -194,6 +197,8 @@ pub fn words() -> Value {
             "body": "The agent stops and its terminal goes away. The ticket, its notes and its worktree stay.",
         },
         "done": "Done", "open": "Not done",
+        // Moves in a row, as one line: the newest one's words and how many there are.
+        "moves": "{said} · {n} moves",
     })
 }
 
@@ -270,30 +275,71 @@ fn brief(task: &Value) -> Vec<BriefSection> {
     out
 }
 
-/// One note as a line of the Activity. A note the runner wrote about itself
-/// (a move, a start) is `quiet`: one faint line.
+/// A status as the board names its column; `None` for one this build doesn't know.
+fn column(status: &str) -> Option<&'static str> {
+    Some(match status {
+        "backlog" => "Backlog",
+        "todo" => "Up next",
+        "needs_decision" => "Needs you",
+        "in_progress" => "In progress",
+        "in_review" => "In review",
+        "done" => "Done",
+        "cancelled" => "Canceled",
+        _ => return None,
+    })
+}
+
+/// The person a note's actor is: "you", or a member's handle.
+fn person(actor: &str) -> Option<&str> {
+    if actor == "user" { return Some("you") }
+    actor.strip_prefix("member:").filter(|handle| !handle.is_empty())
+}
+
+/// Who wrote it, in the app's words rather than the store's; `None` where there's nobody to name.
+pub(crate) fn who(actor: &str) -> Option<&str> {
+    person(actor).or_else(|| match actor {
+        "manager" | "orchestrator" => Some("orchestrator"),
+        _ => actor.starts_with("agent:").then_some("agent"),
+    })
+}
+
+/// One note as a line of the Activity. A note about the ticket itself (a move,
+/// a start) is `quiet`: one faint line, naming who only when it was a person.
 fn note(note: &Value, ticket: &str) -> Option<Value> {
     let id = note["id"].as_str().filter(|id| !id.is_empty())?;
     let body = note["body"].as_str().unwrap_or_default().trim();
-    let (kind, quiet) = match note["kind"].as_str().unwrap_or_default() {
-        "decision" => ("Decision", false),
-        "finding" => ("Note · finding", false),
-        "question" => ("Question", false),
-        "answer" => ("Answer", false),
-        "progress" => ("Note · progress", false),
-        "status_change" => ("Moved", true),
-        "created" => ("Created", true),
-        "wait" => ("Start", true),
-        "worker" => ("Agent", true),
-        _ => ("Note", false),
+    let kind = note["kind"].as_str().unwrap_or_default();
+    let actor = note["actor"].as_str().unwrap_or_default();
+    // What a quiet line says, before who.
+    let said = match kind {
+        // From the note's structure: its body is in the store's own words.
+        "status_change" => Some(column(note["extra"]["to"].as_str().unwrap_or_default())
+            .map_or_else(|| "Moved".to_string(), |to| format!("Moved to {to}"))),
+        // Its body is the title, which the page's head already says.
+        "created" => Some("Created".to_string()),
+        "wait" => Some(if body.is_empty() { "Start changed".to_string() } else { body.to_string() }),
+        "worker" => Some(if body.is_empty() { "Agent changed".to_string() } else { body.to_string() }),
+        _ => None,
     };
-    if body.is_empty() && !quiet { return None }
-    let actor = match note["actor"].as_str().unwrap_or_default() { "user" => "you", other => other };
-    let by = if actor.is_empty() { kind.to_string() } else { format!("{kind} · {actor}") };
-    let (text, by) = if quiet {
-        (if body.is_empty() { by } else { format!("{by}: {body}") }, None)
-    } else {
-        (body.to_string(), Some(by))
+    let quiet = said.is_some();
+    let (text, by) = match said {
+        Some(said) => (match person(actor) {
+            Some(name) if matches!(kind, "status_change" | "created") => format!("{said} by {name}"),
+            Some(name) => format!("{said} · {name}"),
+            None => said,
+        }, None),
+        None => {
+            if body.is_empty() { return None }
+            let label = match kind {
+                "decision" => "Decision",
+                "finding" => "Note · finding",
+                "question" => "Question",
+                "answer" => "Answer",
+                "progress" => "Note · progress",
+                _ => "Note",
+            };
+            (body.to_string(), Some(who(actor).map_or_else(|| label.to_string(), |name| format!("{label} · {name}"))))
+        }
     };
     Some(entity_of(&Note {
         id: id.to_string(),
@@ -302,7 +348,8 @@ fn note(note: &Value, ticket: &str) -> Option<Value> {
         text,
         by,
         quiet: quiet.then_some(true),
-        done: (!quiet && note["kind"] == "progress").then_some(true),
+        moved: (kind == "status_change" && actor == "runner").then_some(true),
+        done: (!quiet && kind == "progress").then_some(true),
     }))
 }
 
@@ -401,8 +448,9 @@ mod tests {
                 "constraints": ["Tokens only", "No toasts"], "labels": ["web", "calm"], "waiting_on": [], "wait": null,
             },
             "notes": [
-                { "id": "n1", "kind": "progress", "actor": "builder", "at": 100, "body": "Step 2 done" },
-                { "id": "n2", "kind": "status_change", "actor": "orchestrator", "at": 90, "body": "todo → in_progress" },
+                { "id": "n1", "kind": "progress", "actor": "agent:0190", "at": 100, "body": "Step 2 done" },
+                { "id": "n2", "kind": "status_change", "actor": "manager", "at": 90, "body": "moved from todo to in_progress",
+                  "extra": { "from": "todo", "to": "in_progress" } },
                 { "id": "n3", "kind": "comment", "actor": "user", "at": 80, "body": "  " },
             ],
             "older": "n2", "worktree": { "id": "wt", "branch": "ov-1743-pane" }, "scope": "control", "files": true, "changes": true, "reads": true,
@@ -442,12 +490,48 @@ mod tests {
         let out = page(&request());
         let notes = out["changes"]["note"]["put"].as_array().unwrap();
         assert_eq!(notes.len(), 2, "an empty note is not drawn");
-        assert_eq!((&notes[0]["text"], &notes[0]["by"], &notes[0]["done"]), (&json!("Step 2 done"), &json!("Note · progress · builder"), &json!(true)));
-        assert_eq!((&notes[1]["quiet"], &notes[1]["text"]), (&json!(true), &json!("Moved · orchestrator: todo → in_progress")));
+        assert_eq!((&notes[0]["text"], &notes[0]["by"], &notes[0]["done"]), (&json!("Step 2 done"), &json!("Note · progress · agent"), &json!(true)));
+        assert_eq!((&notes[1]["quiet"], &notes[1]["text"]), (&json!(true), &json!("Moved to In progress")));
         assert_eq!(notes[0]["ticket"], "t");
         let older = super::notes(&json!({ "notes": [{ "id": "a", "kind": "comment", "actor": "user", "at": 1, "body": "Hi" }], "next": null }), "t");
         assert_eq!(older["changes"]["note"]["put"][0]["by"], "Note · you");
         assert!(older["more"].is_null());
+    }
+
+    #[test]
+    fn a_move_names_its_column_and_only_a_person() {
+        for (actor, said, folds) in [
+            ("runner", "Moved to In review", true),
+            ("manager", "Moved to In review", false),
+            ("user", "Moved to In review by you", false),
+            ("member:bo", "Moved to In review by bo", false),
+        ] {
+            let line = note(&json!({ "id": "n", "kind": "status_change", "actor": actor, "at": 1,
+                "body": "moved from in_progress to in_review", "extra": { "from": "in_progress", "to": "in_review" } }), "t").unwrap();
+            assert_eq!((&line["text"], line["moved"] == true), (&json!(said), folds), "{actor}");
+        }
+    }
+
+    /// Every kind of note the runner sends, by every kind of actor, moved to every status (ov-2270).
+    #[test]
+    fn no_activity_line_shows_a_name_from_the_store() {
+        use farcooler_protocol::v1::{TaskNoteKind, TaskStatus};
+        let kinds: Vec<i32> = (0..).take_while(|raw| TaskNoteKind::try_from(*raw).is_ok()).collect();
+        let statuses: Vec<&str> = (0..).take_while(|raw| TaskStatus::try_from(*raw).is_ok())
+            .map(crate::tasks_json::status_word).chain(["a_newer_status"]).collect();
+        assert!(kinds.len() > 10 && statuses.len() > 7);
+        for kind in kinds.into_iter().map(crate::tasks_json::note_kind_word).chain(["a_newer_kind"]) {
+            for to in &statuses {
+                for actor in ["user", "member:bo", "manager", "runner", "unknown", "agent:0190-a", "a_newer_actor"] {
+                    // A move's body is the store's own words; the others are sentences.
+                    let body = if kind == "status_change" { format!("moved from needs_decision to {to}") } else { "Words.".into() };
+                    let line = note(&json!({ "id": "n", "kind": kind, "actor": actor, "at": 1, "body": body,
+                        "extra": { "from": "needs_decision", "to": to } }), "t").unwrap();
+                    let shown = format!("{} {}", line["text"].as_str().unwrap(), line["by"].as_str().unwrap_or_default());
+                    assert!(!shown.contains(['_', ':']), "{kind} by {actor} to {to}: {shown}");
+                }
+            }
+        }
     }
 
     /// Below Control, and for a runner behind the one in front, nothing that opens a terminal or source is offered.

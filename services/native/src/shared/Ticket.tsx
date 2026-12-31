@@ -654,8 +654,9 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
   const isOpen = useCallback((row: Entity<'row'>) => !!answerOf(row) && (opened[row.id] ?? row.state === 'fail'), [opened])
   const toggle = useCallback((id: string) => {
     const row = rowOf(id)(store.read())
-    if (row && (row.quiet || answerOf(row))) setOpened(was => ({ ...was, [id]: !(was[id] ?? row.state === 'fail') }))
-  }, [store])
+    const opens = view.moves[id]?.length > 1 || !!row && (!!row.quiet || !!answerOf(row))
+    if (opens) setOpened(was => ({ ...was, [id]: !(was[id] ?? row?.state === 'fail') }))
+  }, [store, view.moves])
   useEffect(() => {
     onAsks?.(true)
     return () => onAsks?.(false)
@@ -686,12 +687,15 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
     const line = lines[i]
     // What is over and under a row says where it is in its group's card. The web's rows have none.
     const [before, after] = WEB ? [] : [lines[i - 1], lines[i + 1]]
-    if (line.startsWith('note:')) return <Note id={line.slice('note:'.length)} before={before} after={after} active={active} age={props.age} kit={kit} s={s} />
+    const moves = view.moves[line]
+    if (moves?.length > 1) return <Moves run={moves} before={before} after={after} active={active} open={!!opened[line]} toggle={() => toggle(line)} words={words} age={props.age} kit={kit} s={s} />
+    // A run of one keeps the line's key, which may have been another note's.
+    if (line.startsWith('note:')) return <Note id={(moves?.[0] ?? line).slice('note:'.length)} before={before} after={after} active={active} age={props.age} kit={kit} s={s} />
     if (line.startsWith('need:')) return <kit.Question id={line.slice('need:'.length)} active={active} asks={asks} />
     if (line.startsWith(outLine(''))) return <Sent id={line.slice(outLine('').length)} ticket={ticket} runner={runner} to={to} control={control} refused={words.refused} over={props.thread?.over} kit={kit} />
     if (quiet[line]) return <Quiet id={line} run={quiet[line]} active={active} open={!!opened[line]} toggle={toggle} terminal={terminal} thread={props.thread} kit={kit} s={s} />
     return <Row id={line} ticket={ticket} before={before} after={after} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
-  }, [lines, quiet, opened, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s, ticket, runner, to, control])
+  }, [lines, quiet, view.moves, opened, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s, ticket, runner, to, control])
   const live = useSelector(state => state.topics[`ticket:${ticket}${topic.runner ? `@${topic.runner}` : ''}`]?.status === 'live')
 
   return <>
@@ -780,6 +784,35 @@ const Note = memo(function Note(props: { id: string; before?: string; after?: st
         large && age),
       !large && age),
     part?.under && <View style={part.under} />)
+})
+
+/// The runner's moves in a row, as one line that opens to each (ov-2270): a ticket that goes round twice says so once.
+const Moves = memo(function Moves(props: {
+  run: readonly string[]; before?: string; after?: string; active: boolean; open: boolean; toggle(): void; words: TicketWords; age(ms: number): string; kit: TicketKit; s: Styles
+}): ReactNode {
+  const { run, open, s } = props
+  const notes = useSelector(useMemo(() => (state: State) => run.map(line => noteOf(line.slice('note:'.length))(state)).filter(note => note !== undefined), [run]), sameItems)
+  const large = useLarge()
+  const part = usePart(props.before, props.after, s, 0)
+  const last = notes.at(-1)
+  if (!last) return null
+  const age = <Age key="age" at={last.at} age={props.age} s={s} />
+  const parts = [
+    WEB && <View key="mark" {...look(s.noMark)} />,
+    <View key="words" {...look(s.fill, { c: 'g-act-note' })}>{text('p', s.muted, undefined, fill(props.words.moves, { said: last.text, n: notes.length }))}{large && age}</View>,
+    !large && age,
+  ]
+  const line = WEB ? createElement('button', { type: 'button', className: 'g-act', tabIndex: -1, 'aria-expanded': open, onClick: props.toggle }, ...parts)
+    : <Pressable onPress={props.toggle} android_ripple={s.ripple} accessibilityRole="button" aria-expanded={open}
+      style={({ pressed }: { pressed: boolean }) => [s.act, pressed && s.pressed]}>{parts}</Pressable>
+  return box(part?.style, { className: 'g-act-line', 'data-kind': 'note', 'data-quiet': true, 'data-active': props.active },
+    line, part?.under && <View style={part.under} />, open && notes.map(note => (
+      <View key={note.id} {...look(s.act, { c: 'g-act g-act-move' })}>
+        {WEB && <View {...look(s.noMark)} />}
+        <View {...look(s.fill, { c: 'g-act-note' })}>{text('p', s.muted, undefined, note.text)}</View>
+        <Age at={note.at} age={props.age} s={s} />
+      </View>
+    )))
 })
 
 function Age({ at, age, s }: { at: number; age(ms: number): string; s: Styles }): ReactNode {

@@ -11,13 +11,15 @@
 import type { Entity } from '../protocol/messages'
 import type { Collection, State } from '../store/store'
 import { sameItems } from './hooks'
-import { foldQuiet, rowLines, sameRuns, type QuietRuns } from './thread'
+import { foldQuiet, foldRuns, rowLines, sameRuns, type QuietRuns } from './thread'
 
 export interface ActivityView {
   /// Every line's key, oldest first: a row's id, `note:<id>` or `need:<id>`.
   lines: readonly string[]
   /// The turns nobody typed among them, folded as the thread's are.
   quiet: QuietRuns
+  /// The runner's moves among them, those in a row under one key (ov-2270). A run of one is drawn as its note.
+  moves: QuietRuns
   /// The agent is on its newest turn, and which.
   working: boolean
   turn: string | null
@@ -28,7 +30,7 @@ export interface ActivityView {
 }
 
 export const sameActivity = (a: ActivityView, b: ActivityView): boolean =>
-  a === b || (a.working === b.working && a.turn === b.turn && a.doing === b.doing && a.older === b.older && sameItems(a.lines, b.lines) && sameRuns(a.quiet, b.quiet))
+  a === b || (a.working === b.working && a.turn === b.turn && a.doing === b.doing && a.older === b.older && sameItems(a.lines, b.lines) && sameRuns(a.quiet, b.quiet) && sameRuns(a.moves, b.moves))
 
 const NO_LANDINGS: Collection<Entity<'landing'>> = Object.freeze({ byId: new Map() })
 
@@ -74,7 +76,9 @@ export function activityView(ticket: string, terminal: string | null, topics: { 
     before(Infinity)
     for (const id of ticketNeeds(state, ticket, runner)) lines.push(`need:${id}`)
     const older = moreRows && rowsFrom >= from ? 'rows' : moreNotes ? 'notes' : moreRows ? 'rows' : null
-    const view = { ...foldQuiet(row, lines, was?.view.quiet), working: part.working, turn: part.turn, doing: part.doing, older } satisfies ActivityView
+    const quietly = foldQuiet(row, lines, was?.view.quiet)
+    const moved = foldRuns(quietly.lines, line => line.startsWith('note:') && !!note.byId.get(line.slice('note:'.length))?.moved, was?.view.moves)
+    const view = { lines: moved.lines, quiet: quietly.quiet, moves: moved.runs, working: part.working, turn: part.turn, doing: part.doing, older } satisfies ActivityView
     was = { row, note, need, moreRows, moreNotes, view }
     return view
   }
@@ -119,6 +123,8 @@ export interface TicketWords {
   close: { title: string; save: string; body: string }
   done: string
   open: string
+  /// Several moves in a row as one line: `{said}` is the newest one's, `{n}` how many.
+  moves: string
 }
 
 export const fill = (words: string, values: Readonly<Record<string, string | number>>): string =>
