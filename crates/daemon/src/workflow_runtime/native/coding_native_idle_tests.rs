@@ -317,7 +317,9 @@ async fn a_message_reaches_an_idle_agent_beside_its_real_hook_wait_also_after_an
             async move {
                 std::fs::write(agent.path("result.txt"), "started, not committed").unwrap();
                 *waiter.lock().unwrap() = Some(agent.pinned_waiter("Stop").await);
-                agent.pinned_hook("Stop", json!({})).await;
+                // Its work is uncommitted, so its Stop is answered with a request to commit (ov-2213). Claude takes
+                // that as another turn and ends it too, until it isn't asked again.
+                while agent.pinned_hook("Stop", json!({})).await.is_some() {}
                 let message = agent.at_prompt(0).await;
                 assert!(message.contains("Use the new API"), "{message}");
                 takes(&agent, &message, "steered candidate").await;
@@ -325,6 +327,8 @@ async fn a_message_reaches_an_idle_agent_beside_its_real_hook_wait_also_after_an
                 None
             }
         })).await;
+        // The long quiet wait, so the unfinished step doesn't end before the message is sent.
+        at.runtime.seams.native_unfinished_waiting = Some(Default::default());
         // The standalone runner's layout: hooks run `current`, a link an update points at the next release.
         let (releases, current) = (at.dir.path().join("releases"), at.dir.path().join("current"));
         for release in ["6710-old", "6752-new"] {
@@ -341,6 +345,11 @@ async fn a_message_reaches_an_idle_agent_beside_its_real_hook_wait_also_after_an
         let (_cancel, cancelled) = tokio::sync::watch::channel(false);
         let steer = async {
             at.drew("? for shortcuts").await;
+            // Not the screen alone: until the engine has read the turn's end, the agent is rightly "queued" for.
+            let id = terminal(&at.binding);
+            assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(20), Duration::from_millis(20),
+                || crate::engine_steering::reach_now(id) == Some(crate::engine_steering::Reach::AtPrompt)).await,
+                "the engine never read the agent as at its prompt");
             assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(20), Duration::from_millis(20),
                 || mailbox.waiter(&pid_alive).is_some()).await, "the real waiter never took the mailbox");
             if updated {

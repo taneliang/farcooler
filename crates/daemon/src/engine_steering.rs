@@ -78,6 +78,12 @@ pub(crate) fn reached(id: Uuid, reach: Reach) {
         (agent.reach, agent.watched, agent.look) = (reach, true, false);
     }
 }
+/// What the turn's reader last said of the agent: a test sends on this, not on the screen, which a hook that gave up
+/// waiting lets the agent draw before the engine has read its turn's end.
+#[cfg(test)]
+pub(crate) fn reach_now(id: Uuid) -> Option<Reach> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).get(&id).map(|agent| agent.reach)
+}
 /// Whether a message came that the agent hasn't been looked at for.
 pub(crate) fn look_wanted(id: Uuid) -> bool {
     LIVE.lock().unwrap_or_else(|e| e.into_inner()).get(&id).is_some_and(|agent| agent.look)
