@@ -24,6 +24,8 @@
 // FC_SET_STARTED (seconds since 1970): when the set began, if not now.
 // FC_LIMITS ("boot=1,turn=2"): other limits, for test/ios-frame.test.mjs.
 // FC_LOCAL_PORT: another port for the local log that `split` reads, for the same test.
+// FC_BARS ("one"): the walks that `split` takes, of `one` and `both`. FC_SECONDS: the time that it has for each size.
+// FC_KEEP: its Simulator stays up, for the next walk.
 // FC_CLOCK (40): seconds that pass here in each real one, so that test can replay a slow Mac.
 
 import { spawn } from 'node:child_process'
@@ -68,8 +70,8 @@ export const PICTURES_SECONDS = 420
 
 /// Seconds from the set's start by which each size has its pictures.
 export const DONE_BY = { duo: 1620, phone: 2100, 'ipad-mini': 2400, 'ipad-13': 2700 }
-/// The same for the split view's walk (`split`), which has no phone but one: a boot, and a walk with both bars and with one.
-export const SPLIT_BY = { duo: 1500, 'ipad-13': 2700, phone: 3600, 'ipad-mini': 4500 }
+/// The split view's walk (`split`) has this for each size, from its own start: a boot, and a walk with one bar and with both.
+export const SPLIT_SECONDS = 1740
 /// The turning checks come after every size's pictures, in what is left until then.
 export const SET_SECONDS = 3000
 /// The most that one size's turning check takes of it.
@@ -177,6 +179,9 @@ class Size {
     if (this.late) return new OutOfTime(`${Math.round(took)} s into '${name}', whose own limit is ${this.limit(name)} s`)
   }
 
+  /// Said as it starts, so that the log of a run that was cut off says where it was (ov-2274).
+  begins(name) { say(`${this.size}: ${name} begins, ${this.limit(name)} s at most`) }
+
   took(name, began) {
     const seconds = (now() - began).toFixed(1)
     say(`${this.size}: ${name}, ${seconds} s of ${this.limit(name)}`)
@@ -187,6 +192,7 @@ class Size {
   /// upload-artifact refuses a whole folder for one file name with a colon in it.
   async step(name, args, command = 'xcrun') {
     const began = now(), log = join(this.set.out, `${this.size}-${name.split(' ')[0]}.log`)
+    this.begins(name)
     const code = await run(command, args, { log, over: () => this.over(name, began) })
     this.took(name, began)
     if (code !== 0) throw new Error(`${name} failed (${code}): ${text(log).trim().split('\n').slice(-5).join(' / ')}`)
@@ -279,6 +285,7 @@ class Size {
     const sdk = (await this.step('find the SDK', ['--sdk', 'iphonesimulator', '--show-sdk-version'])).trim().split('\n').at(-1).split('.').map(Number)
     const began = now(), log = join(this.set.out, `${this.size}-list.json`)
     writeFileSync(log, '')
+    this.begins('find')
     const code = await run('xcrun', ['simctl', 'list', '-j'], { log, over: () => this.over('find', began) })
     this.took('find', began)
     if (code !== 0) throw new Error(`find failed (${code})`)
@@ -333,12 +340,14 @@ class Size {
     writeFileSync(`${steps}.answers`, '')
     let how = 'failed'
     let at = 'start', began = now(), seen = 0
+    this.begins(at)
     const follow = () => {
       const lines = text(steps).split('\n').slice(0, -1)
       for (const line of lines.slice(seen)) {
         this.took(at, began)
         at = line
         began = now()
+        this.begins(at)
         if (/^(fold|hold|look|said) /.test(line)) void this.asked(line).then(answer => appendFileSync(`${steps}.answers`, `${answer}\n`))
       }
       seen = lines.length
@@ -398,7 +407,7 @@ class Size {
     await this.tests('turning', ['testTurningKeepsThePlace', 'testTurningKeepsWhatIsTyped'], {}, Math.min(this.end, now() + this.set.turning))
   }
 
-  /// The trial's walk, with both bars and with one. A walk that fails keeps what it had seen.
+  /// The trial's walk, with one bar, the one we would ship, and with both. A walk that fails keeps what it had seen.
   async split() {
     const server = spawn(process.execPath, [join(import.meta.dirname, '../local/server.mjs'), '--port', String(PORT)], { stdio: 'ignore' })
     try {
@@ -407,14 +416,13 @@ class Size {
         await wait(0.25)
       }
       await this.up()
-      for (const bars of ['both', 'one']) {
+      for (const bars of this.set.bars) {
         if (this.late) return this.fail(`NOT WALKED: its time was up before '${bars}'`)
         const walk = this.walk = { bars, from: (await notes())?.length ?? 0, steps: [] }
         await this.tests(`split-${bars}`, ['testSplitView'], { FC_SPLIT: bars })
         for (const why of lacks(walk.steps, SPLIT_SEEN)) this.fail(`split ${bars}: ${why}`)
         const typed = text(join(this.set.out, `${this.size}-split-${bars}.log`)).split('\n').filter(line => /^(typed|not taken)[ :]/.test(line))
         appendFileSync(join(this.set.out, 'split.md'), `## ${this.size}, ${bars === 'both' ? 'both bars' : 'one bar'}\n\n${splitTable(walk.steps.filter(({ said }) => said))}\n\n${typed.map(line => `- ${line}\n`).join('')}\n`)
-        writeFileSync(join(this.set.out, `${this.size}-split-${bars}.json`), JSON.stringify(walk.steps, null, 2))
       }
     } finally {
       server.kill()
@@ -431,6 +439,9 @@ class Size {
       if (said?.native?.window || now() >= end) break
     }
     steps.push({ step, said })
+    // Kept and printed now: a run that is cut off has both up to here.
+    writeFileSync(join(this.set.out, `${this.size}-split-${bars}.json`), JSON.stringify(steps, null, 2))
+    if (said) say(`${this.size}: ${splitTable([{ step, said }]).split('\n')[2]}`)
     if (said?.native?.window) return 'ok'
     this.fail(`split ${bars}, ${step}: ${said ? 'UIKit' : 'the columns'} said nothing`)
     return 'nothing said'
@@ -476,19 +487,22 @@ async function main([mode, app, tests, out, ...sizes]) {
     out: resolve(out), // the test writes there from inside the Simulator
     tests: join(products, readdirSync(products).find(name => name.endsWith('.xctestrun'))),
   }
+  const bars = (process.env.FC_BARS || 'one,both').split(',')
+  if (bars.some(each => !['one', 'both'].includes(each))) { console.error(`no bars ${bars}`); return 64 }
+  set.bars = bars
   const started = Number(process.env.FC_SET_STARTED) || now()
   if (!sizes.length) sizes = Object.keys(DONE_BY)
   for (const size of sizes) if (!DONE_BY[size]) { console.error(`no size ${size}`); return 64 }
 
   let failed = false
   for (const size of sizes) {
-    const work = new Size(size, set, started + (mode === 'shoot' ? DONE_BY[size] : mode === 'split' ? SPLIT_BY[size] : SET_SECONDS))
+    const work = new Size(size, set, mode === 'split' ? now() + (Number(process.env.FC_SECONDS) || SPLIT_SECONDS) : started + (mode === 'shoot' ? DONE_BY[size] : SET_SECONDS))
     const left = work.end - CLOSING - now()
     if (left <= 0) work.fail(mode === 'shoot' ? 'NOT TAKEN: its time was up before it began' : 'NOT CHECKED: no time was left to turn it')
     else {
       say(`${size}: ${{ shoot: 'pictures', split: 'the split view' }[mode] ?? 'turning'}, ${Math.round(left)} s left`)
       try { await (mode === 'shoot' ? work.pictures() : mode === 'split' ? work.split() : work.turning()) } catch (error) { await work.caught(error) }
-      await work.down()
+      if (!process.env.FC_KEEP) await work.down()
       if (mode === 'shoot') await work.count()
     }
     failed ||= work.failed

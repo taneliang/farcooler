@@ -145,6 +145,27 @@ test('a walk that never opened a ticket, had the chat over it, or missed a step 
   assert.deepEqual(lacks(walk(at => ({ ...at, said: undefined })), SPLIT_SEEN).length, SPLIT_SEEN.length)
 })
 
+/// The two jobs that a device named by hand has, as native.yml words them: each `name:` with its limit.
+test('the iOS half is a build and then one device, each with 45 minutes that its steps\' own limits stay inside', () => {
+  const workflow = readFileSync(join(app, '../../.github/workflows/native.yml'), 'utf8')
+  assert.match(workflow, /split_view:\n(?: {8}.*\n)*? {8}options: \[none, duo, ipad-13, phone, mac\]\n/)
+  for (const name of ['split-app', 'split-ios']) {
+    const [, head, body] = new RegExp(`^  ${name}:\\n([^]*?)^    steps:\\n([^]*?)^(?=  \\S)`, 'm').exec(workflow)
+    assert.match(head, /^ {4}timeout-minutes: 45$/m)
+    const steps = body.split(/^ {6}- /m).slice(1), limits = steps.map(step => Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step)?.[1]))
+    assert.ok(limits.every(limit => limit > 0), `${name}: a step with no limit of its own could take the upload's time`)
+    assert.ok(limits.reduce((sum, limit) => sum + limit) < 45, `${name}: ${limits}`)
+    assert.match(steps.at(-1), /^uses: actions\/upload-artifact[^]*if: always\(\)/)
+    // A walk's own time ends before its step's, and what it left is uploaded before the next begins.
+    for (const [i, step] of steps.entries()) {
+      if (!step.includes('FC_SECONDS')) continue
+      assert.ok(Number(/FC_SECONDS: '(\d+)'/.exec(step)[1]) < limits[i] * 60)
+      assert.match(steps[i + 1], /^uses: actions\/upload-artifact[^]*if: always\(\)/)
+      assert.ok(step.includes(`split-${/FC_BARS: (\w+)/.exec(step)[1]}"`))
+    }
+  }
+})
+
 /// The UI test itself, compiled on the stand-ins of test/frame-check, whose split view hides all but the chat under the
 /// chat. native.yml gives a compiler on every run.
 test('the UI test goes back from a ticket with the chat closed, and a step that says nothing fails', { skip: !process.env.FC_SWIFTC && 'FC_SWIFTC names no Swift compiler' }, async () => {
@@ -159,9 +180,11 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
     const steps = bars => JSON.parse(readFileSync(join(out, `${size}-split-${bars}.json`), 'utf8'))
     return { code, stdout, steps, table: readFileSync(join(out, 'split.md'), 'utf8'), out }
   }
-  const [duo, phone, ipad, shut, mute] = await Promise.all([
+  const [duo, phone, ipad, shut, mute, hung] = await Promise.all([
     walk('duo', 'duo', 18921), walk('phone', 'phone', 18922), walk('ipad', 'ipad-13', 18923),
     walk('shut', 'phone', 18924, { FC_PANE: 'unopened' }), walk('mute', 'phone', 18925, { FC_PANE: 'mute', FC_LIMITS: 'said=1' }),
+    // As native.yml walks a device, and its fourth picture never comes.
+    walk('hung', 'duo', 18926, { FC_BARS: 'one', FC_KEEP: '1', FC_SECONDS: '600', FC_HANG: 'picture:duo:4', FC_LIMITS: 'picture=2' }),
   ])
   for (const { code, stdout } of [duo, phone, ipad]) assert.equal(code, 0, stdout)
   const at = (walked, bars, step) => { const { said } = walked.steps(bars).find(found => found.step === step); return [said.folded, said.open, said.chat] }
@@ -188,4 +211,13 @@ test('the UI test goes back from a ticket with the chat closed, and a step that 
   assert.match(shut.stdout, /split both: at 'a ticket opened', no ticket is open/)
   assert.equal(mute.code, 1)
   assert.match(mute.stdout, /split both, the list: the columns said nothing/)
+
+  // What it had seen is there, with each step said as it started, the one that hung last of all.
+  assert.equal(hung.code, 1)
+  const kept = hung.steps('one').map(({ step }) => step)
+  assert.equal(kept.length, 3, hung.stdout)
+  assert.equal(readdirSync(hung.out).filter(name => /^split-duo-one-\d.*\.png$/.test(name)).length, 3)
+  assert.ok(existsSync(join(hung.out, 'duo-split-one.log')) && !hung.table.includes('both bars'))
+  for (const step of kept) assert.ok(hung.stdout.includes(`duo: | ${step} |`), step)
+  assert.match(hung.stdout, /duo: boot begins, 540 s at most[^]*duo: picture the ticket, folded or turned begins, 2 s at most[^]*STUCK: 'picture the ticket, folded or turned' passed its limit of 2 s/)
 })

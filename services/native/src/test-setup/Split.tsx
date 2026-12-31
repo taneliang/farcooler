@@ -46,17 +46,17 @@ const ColumnBar: ComponentType<ViewProps & { hidden: boolean }> | null = Native 
 /// The tabs are the sidebar's to choose, so the navigator has no bar: each tab's page is made as it is first shown, and kept.
 const Pages = createTabNavigator()
 
-/// docs/mac-app.md's widths are a Mac window's points. The app draws in the iPad's idiom there, at 77% of its own (ov-2260).
+/// docs/mac-app.md's widths, in a Mac window's points: the app's own there, in the Mac's idiom (ov-2280). Run 52937007539
+/// was in the iPad's, and had them divided by its 77%.
 const MAC = Platform.OS === 'ios' && Platform.isMacCatalyst
-const pt = (points: number): number => Math.round(MAC ? points / 0.77 : points)
 const WIDTHS = {
-  minimumPrimaryColumnWidth: pt(180), preferredPrimaryColumnWidthOrFraction: pt(220), maximumPrimaryColumnWidth: pt(320),
-  minimumSupplementaryColumnWidth: pt(260), preferredSupplementaryColumnWidthOrFraction: pt(320), maximumSupplementaryColumnWidth: pt(480),
-  minimumSecondaryColumnWidth: pt(340),
-  minimumInspectorColumnWidth: pt(300), preferredInspectorColumnWidthOrFraction: pt(380), maximumInspectorColumnWidth: pt(520),
+  minimumPrimaryColumnWidth: 180, preferredPrimaryColumnWidthOrFraction: 220, maximumPrimaryColumnWidth: 320,
+  minimumSupplementaryColumnWidth: 260, preferredSupplementaryColumnWidthOrFraction: 320, maximumSupplementaryColumnWidth: 480,
+  minimumSecondaryColumnWidth: 340,
+  minimumInspectorColumnWidth: 300, preferredInspectorColumnWidthOrFraction: 380, maximumInspectorColumnWidth: 520,
 }
 /// The chat keeps a column of its own from here: a Mac's 1440, and a 13-inch iPad on its side.
-const FOUR = MAC ? pt(1440) : 1300
+const FOUR = MAC ? 1440 : 1300
 
 /// Always two parts, folded or not: which of them shows then is the system's to do.
 const APART = { columns: { list: 0, gap: 0, stack: null }, left: 0 }

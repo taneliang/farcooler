@@ -1,162 +1,166 @@
 # ov-2274: Apple's own split view for the columns, a trial
 
-**Not decided yet: the trial is written, and no result from a Mac is in.** There is no Mac here, and agents hold
-no GitHub login. The iOS walk has been compiled and run on stand-ins for XCTest and the split view. The trial's native view
-and the Mac's window tool have only been read. So none of ov-2216's reasons is answered by what happened yet, there is no
-picture of UIKit, and the recommendation below is a lean, not a result.
+**For the Mac: keep our own columns, and add edges that drag to them.** Apple's split view ran on a Mac with our real screens in
+all four columns. It dragged, hid and remembered its columns well. But in a narrow window it hides the list and leaves no way
+back to it, once its own bar is hidden. It chose how many columns to show against our design at three of the four widths tried. And the
+keys between columns, which we hoped to get free, didn't come. What it does save is small enough to write ourselves: about one
+review.
 
-**The run has been started, and has no result yet.** On Dec 30 at about 10:45 pm PST the manager's script pushed this branch as
-`mac-try/ov-2274`, at 3efffe907, to run `native.yml` with `split_view`. It deletes that branch when the run is over, and fetches
-the artifacts. Only this file has changed since that commit, so what it shows holds for this branch. The last review found no
-defect and asked for no code change: the run's result is all that is missing. To start it again, push the branch, then:
+The iPhone Duo, iPad and iPhone have no answer yet. ov-2285 fills that in, and nothing here waits for it.
+
+## The run
+
+Native run 52937007539, Dec 31, at 3ed503db4. Its Mac job built the app in 23.5 minutes and walked it in under 4. The pictures
+and numbers below are from its `mac` artifact.
+
+- **The Mac job is red for one reason, which is a finding:** with one bar, UIKit put the chat away itself at 520 wide, and
+  the walk needs it open there. Every one of the 25 steps was taken in both walks, but for the chat's edge.
+- **The iOS job gave nothing.** It built the app, and GitHub lost the Mac during the walk, 69 minutes in. No picture and no log
+  were saved. Why the Mac was lost isn't known. The jobs are now made so that this can't cost everything (below).
+- **That app was in the iPad's idiom, drawn at 77%.** Main has the Mac's idiom since ov-2280. Dragging, hiding and
+  narrowing are the split view's own and I expect them to be the same, but the look and the bars may differ, and that wasn't seen.
+  Window widths below are the Mac's points. In the walk's own tables the app's are 1.3 times as many.
+
+![Four columns with one bar, after dragging the sidebar and the list wider](shots/mac-one-bar.png)
+
+## ov-2216's reasons, by what happened on the Mac
+
+| Reason in ov-2216 | What happened | Holds on the Mac? |
+|---|---|---|
+| A second navigation bar over ours | Yes, an empty one over every column, about 42 points high. Our 28 lines of Swift hide it cleanly, and it stayed hidden through every resize. **But the system's sidebar button is in that bar, and goes with it** | Yes. Hiding it costs us a button |
+| Collapses without saying which page shows | Worse: it never collapsed. At 520 wide it hid the sidebar, list and chat, and still called itself expanded (`collapsed: false`), so no collapse event came. The ticket stayed on show. **With one bar no button leads to the list.** Control-Command-S may, but wasn't tried there | Yes |
+| The same, for the chat | At 520 with both bars, our model said the chat was open while UIKit showed none. With one bar UIKit told us it had hidden it. The same step, two outcomes | Yes |
+| Marked experimental | It built with Xcode 27.1 and didn't crash. It needs a build flag, and react-native-screens compiled from source | Yes, but it cost nothing here |
+| Wraps every phone | Not a Mac question | ov-2285 |
+| Nothing on Android | Still true, so our own columns stay in the app whatever we choose | Yes |
+
+![520 wide: both bars, with the system's button, and one bar, with no way to the list](shots/mac-520.png)
+
+![Both bars: an empty bar over each column, with the sidebar button in the first](shots/mac-both-bars.png)
+
+## What comes free
+
+| What | Seen |
+|---|---|
+| Edges that drag | Yes. The sidebar's and the list's each moved exactly as far as the mouse: 60 and 80 points. The other columns gave way. The chat's edge wasn't tried (see below) |
+| Widths remembered | Yes. The app opened again with the widths dragged before it was closed, and they came back after each narrowing |
+| Hiding the sidebar | Yes. Control-Command-S hides and shows it, and the list and ticket take the room |
+| Room shared out as the window narrows | Yes. At 1280 with the chat, the chat and the ticket went down to their least widths and the list gave some. At 900 without it, the ticket was at its least again. Nothing was hidden for it, and the sidebar kept nearly all the width it was dragged to |
+| State kept | Yes. No column's content was made twice, in 25 steps, and the ticket stayed open throughout |
+| Keys between columns | **No.** Tab went into the sidebar, then to the search field. Right arrow did nothing. In Landings, Tab stopped at a sidebar row, and Down and Return then did nothing |
+| The sidebar's look | Not much: a plain, lighter gray, with no blur seen. It was the iPad's idiom, so this isn't the last word |
+
+The keys no longer count for it anyway: ov-2262 has since put list keys and shortcuts of our own on main.
+
+![Landings after Tab, Down and Return: the ring is on a sidebar row, and nothing opened](shots/mac-keys.png)
+
+## What looked wrong
+
+Of the split view:
+
+- **How many columns show isn't docs/mac-app.md's.** At 1280 it kept all four, with the ticket at 340 points and its title cut
+  off. The design has the chat over the work there. At 900 it kept three, where the design slides the sidebar over two. The library
+  has settings for this (`preferredDisplayMode`), so it can be fixed, but then the widths are ours to decide anyway.
+- **At 520 there is no list and no way to it**, as above. The design asks for one column with a way back.
+- **The list's view reaches under the sidebar, and the ticket's under the chat.** So a column's own width isn't what is seen of
+  it: "list 702" in the walk's table is 416 on show. Anything of ours that lays out by width has to take the safe area off.
+
+![1280 wide with the chat: four columns, and the ticket's title cut off](shots/mac-1280.png)
+
+Of our own screens, in it:
+
+- On the Board at launch, the "Needs you" heading lies over its rows. That is the fault ov-2288 found in our own columns.
+- With a ticket opened, an empty gap stood between the Board's search field and its tabs until the field had the focus. I don't
+  know whose fault that is.
+- A line of the chat shows at the very foot of the list in some pictures (900 wide, and Landings).
+- "Nothing opened" was on white beside a gray list. That is the trial's own code.
+
+![The Board at launch, with a heading over its rows, and the empty column in white](shots/mac-heads.png)
+
+**Not shown:** whether the chat's edge drags. The ticket's view runs under the chat to the window's edge, so the walk found no edge
+there to take. Nor what happens at 520 with no ticket open, nor half-way between 520 and 900.
+
+## The recommendation, and its size
+
+**Our own columns on the Mac, with draggable edges.** The rule written before the run said not to use the split view if what shows after
+folding differs from the model, and it does. All of that is at the narrow end, and could be worked around. But each
+workaround takes back what made it worth having: we'd draw the sidebar button, choose the columns for each width, and find our own way back.
+
+| | Our own columns | The split view |
+|---|---|---|
+| Still to write for the Mac | Dragging two or three edges, with least and most widths, and keeping them. Hiding the sidebar | The window on `Split.Host`, hiding its bar, a sidebar button, how many columns at each width, and one column with a way back below about 760 |
+| Size, by judgment | About 150 lines, one review | About 300 lines and 30 of Swift, two or three reviews |
+| Also on | iPad, and Android if wanted | iPad perhaps |
+| What it adds to the builds | Nothing | A flag, and react-native-screens compiled for every iOS build |
+| Code it lets us delete | | Next to none: Android, the web and the Duo need `columns.tsx` (122 lines) and `shell.tsx` (102) |
+
+For ov-2273: go on with our own columns. Copy what felt right here: the edge follows the mouse, and the widths last across a
+restart and a narrower window.
+
+**It was close, and the owner may reasonably choose the other.** Above 760 points wide it worked, and nobody had to write
+the dragging. After January 6 it would be worth another look if Apple's own feel matters more than one set of columns for every device, or if the
+library learns to hide its bar and report what it hides. A native view of our own over `UISplitViewController` would solve the
+bar, but not the narrow window, so I wouldn't write one.
+
+## What the Duo, iPad and iPhone still have to show
+
+One run for each device, the open Duo first. Each needs a GitHub login, and queues for the repository's one background Mac:
 
 ```
-gh workflow run native.yml --ref ov-2274-split-view-trial -f split_view=true
+gh workflow run native.yml --ref ov-2274-split-view-trial -f split_view=duo
+gh workflow run native.yml --ref ov-2274-split-view-trial -f split_view=ipad-13
+gh workflow run native.yml --ref ov-2274-split-view-trial -f split_view=phone
 ```
 
-**Don't run an older copy.** 3efffe907 stands on main at 95f908491, and has the fixes for two faults that would have cost the run:
+Once this is on main, use `--ref main`. The pictures and logs are then in two artifacts for each run:
 
-- The Mac app didn't compile before ov-2278, which the branch lacked: Catalyst has neither of the fold's two APIs.
-- The trial's own Back used `headerButton`, which ov-2269 took out of the app. It is now in the trial's file.
+```
+gh run download RUN -n split-duo-one-bar -n split-duo-both-bars
+```
 
-It is two Mac jobs, one after the other, on the one background Mac: the Mac app, then iPhone Duo, a 13-inch iPad and an
-iPhone. The jobs stop themselves at 100 and 120 minutes. Android's walk is skipped, as for the Mac app's own run.
-It leaves the artifacts `mac` and `split-ios`, and the Mac app itself in `mac-app`. The first two have a picture of
-every step and `split.md`, a table of what the columns and UIKit said after it. The tables are on the run's summary page too.
+| Question | Duo, opened and folded | 13-inch iPad, turned | iPhone |
+|---|---|---|---|
+| Does folding keep the ticket, and does the column on show match the model? | "the ticket, folded or turned", then "opened or turned back" | The same steps | The same |
+| Does the system's Back go from ticket to list? | "a swipe back". "our own Back" follows if it did nothing | The same | The same |
+| Are we told of a fold? | `heard` in the `.json`: "and no event said so" if not | The same | The same |
+| Is the chat kept, with the words typed in it? | "the chat, folded or turned", and the `typed` lines | The same | The same |
+| Is a phone's one page wrapped, and with a second bar? | | | The first picture with both bars |
+| Do columns drag and hide by touch? | "the list's edge dragged", "a swipe from the leading edge" | The same | |
+| Does a column end at the fold? | `fold`, beside the widths. Half folded isn't tried | | |
 
-**A red run can be a run that saw nothing.** It fails when no ticket was opened, when the chat was over the ticket in the
-steps that want it closed or gone in the steps that want it open, or when a step had no answer, and says which. If it says
-"the chat isn't open", look in that step's `heard` for "the inspector was hidden": then UIKit put the chat away itself, and that
-is a finding about UIKit. Anything else that UIKit did never fails it: that is the table.
+A red walk can still hold an answer: if it says the chat isn't open, look in that step's `heard` for "the inspector was hidden".
 
-**Then the ticket has to come back once more**, with the run's number: the table below is filled in from its two artifacts, their
-pictures go in `shots/`, and the lean becomes one recommendation.
+### How the jobs are made now
 
-**If there is no result by Jan 1, this is the answer:** not shown, so not used. ov-2273 goes on with our own columns, on every
-device, and nothing in it waits for this. None of ov-2216's reasons is then confirmed or refuted. I'd then leave the trial
-unlanded, on its branch, and start it again after January 6.
+- **Two jobs, each stopping itself inside 45 minutes:** one builds the app and packs it, and one walks the one device named, on a fresh Mac.
+  Every step has a limit of its own, and together they are 44 minutes, so the uploads always have their time.
+- **What was seen is saved in parts.** The walk with one bar comes first, being the one we would ship. Its pictures and log are uploaded before the
+  walk with both bars begins, and also when it hangs. Uploads happen on the same Mac, so if GitHub loses that Mac, the walk it was
+  at is still lost, except for what it had printed.
+- **Each step is printed as it starts, with its limit**, and what the columns said is printed as it ends.
+- A walk that fails can be run again without the build, by re-running that job, for three days.
+- `-f split_view=mac` is the Mac's walk again, now in the Mac's idiom.
 
-| Acceptance item | State |
-|---|---|
-| Four columns on `Split.Host` with our real screens, behind a test switch, on Mac, iPad and the open Duo | Written, and drawn in Chrome on a stand-in for `Split.Host`. **Never compiled for a Mac or an iPhone** |
-| Each of ov-2216's reasons answered by what happened, with pictures | **Not done.** The run does it (below) |
-| What it gives for free, as seen | **Not done.** Each is a step of the run |
-| Android and the web keep our columns; how much code is for one platform | Kept, and checked. The size is below |
-| One recommendation, with the size of the change | A lean, and the rule that turns the run into an answer |
-| A small native view of ours, weighed | Below, from the library's source |
+## With the switch off
 
-## The trial
-
-`-fcSplit both` or `-fcSplit one` on a test build puts the window on `Split.Host` (`src/test-setup/Split.tsx`). The real app
-has none of it: its web bundle doesn't, and the trial's native part is not in the iPhone app's fingerprint.
-
-| Column | Holds |
-|---|---|
-| Primary | A plain stand-in for the sidebar, which isn't built |
-| Supplementary | The list, as the app draws it |
-| Secondary | What is opened from it |
-| Inspector | The chat |
-
-`both` leaves the library's bar over ours. `one` hides it with a 28-line native view, since the library has no setting for it.
-
-![Four columns, in Chrome on a stand-in, not UIKit](shots/four.png)
-![Folded on a ticket, the same; the word Back at the top is the stand-in's](shots/folded-item.png)
-
-## What the run answers
-
-Every walk opens the Board's first ticket by its row's name. These are the steps of each table to look at.
-
-| Question | Mac | Duo, iPad and iPhone |
-|---|---|---|
-| A second bar over ours | `Bars` and the pictures, `both` against `one` | The same |
-| Folding, and which page shows: the model and the column on show agree | "1280 wide" and "520 wide, with the chat", then "1280", "900" and "520 wide" with it closed; after each, "1920 again" | "the ticket, folded or turned", with the ticket open and the chat closed, then "the ticket, opened or turned back"; and "the chat, folded or turned", with the chat open |
-| Which ticket is kept | `The model` names it: t-1960 | The same |
-| The system's Back, from item to list | Not tried | "a swipe back". If it did nothing with one bar, "our own Back" follows |
-| Whether we were told of a fold | `heard` in `split.json`: "and no event said so" where UIKit folded without telling us | The same, in `<size>-split-<bars>.json` |
-| Phones | None | The iPhone's table: it wraps the phone's one page too |
-| State kept | `Made again` is "no" | The same, and the typed "half" after "the chat, folded or turned" and back: the `typed` lines under each table |
-| The chat put away | "the chat closed" and "opened", by the sidebar; "the chat put away", by its own Hide | "the chat put away", on the iPad; "a swipe down on the chat" |
-| Widths, and dragging an edge | The lines under the table: where each edge was held, and where it was then. `Columns` has the widths | "the list's edge dragged" |
-| Hiding, and swipes | Control-Command-S | "a swipe from the leading edge", and the other way |
-| Keyboard focus between columns | `Focus`, after "Tab", "Tab again" and "Right arrow" | Not tried |
-| Opening something by the keys alone | "Return, in Landings": `The model` says something is open, or not | Not tried |
-| The sidebar's look | The pictures at 1920 | The iPad's |
-| The fold | None | On the Duo, `fold` beside the widths. Open flat, no column has to end there (ov-2272) |
-
-Five things to know as you read it:
-
-- **An open chat stays open as the window narrows**, over the ticket, on the Mac and the iPad alike. It goes back to its
-  column as the window widens. That is our code's doing, not UIKit's: whether its words last is what the run shows. So each
-  walk narrows with the chat open and with it closed, and puts it away by a Hide button in its head.
-- **On an iPhone the chat is never over a ticket**, since the way to it is in the list: the walk goes back first. On the open
-  Duo it is over one, and folds so.
-- **The state on iOS comes from the app's own log**, and not from the screen, where the chat's modal would hide it from the test.
-- **What a walk couldn't do is listed under its table**, as "not taken". On the Mac that is an edge that wasn't on show. Half folded isn't tried on the Duo.
-- **On the Mac, an edge that stayed is not proof that it can't be dragged.** The mouse goes to the column's right edge as UIKit
-  gives it just before, and the step fails if UIKit doesn't say. If the system's handle is some points beside that edge, the
-  mouse misses it. So look at the picture before reading "held at 780, then at 780" as a no.
-
-## The lean, and what would change it
-
-**Use it on Mac and iPad, and keep our own columns on the Duo.** Dragging, hiding and the sidebar's look are what we would
-otherwise write for the Mac. On a Duo that is partly folded our columns part at the fold,
-and the library has no way to be told where that is. Open flat, the list has its own width there too since ov-2272, so the fold no longer
-speaks against the split view in that pose.
-
-- **Not at all**, if any of these happens on the Mac or iPad: the second bar can't be hidden cleanly, a column is made
-  again, or what shows after folding differs from the model. An app that crashes or doesn't build says the same.
-- **The Duo too**, only if folding keeps the ticket, and half folded a column ends at the fold by itself. The run doesn't half fold it, so it can
-  rule the Duo out but not in.
-
-## The size of it
-
-**It removes little of our own code.** Android, the web and the Duo need `columns.tsx` (114 lines), `shell.tsx` (99) and
-the sizes in glacier-core, so all of that stays. The owner's best case, our column code gone on Apple's devices, would still leave it in the
-repository. What we would save is the code not yet written: dragging, hiding, and focus between columns.
-
-| | Lines, about |
-|---|---|
-| Only for Apple: the window on `Split.Host` | 120 of the trial's 271; the rest measures, or is a sidebar and chat head we need either way |
-| Only for Apple: handing what is opened to its column | 20, in `columns.tsx` |
-| Only for Apple: hiding the second bar | 30 of Swift, and its pod |
-| Goes, if the Duo moves too | 13 in `ColumnInsets.swift`, and 8 in `TitleEdge.swift` |
-
-Also: the split view is left out of react-native-screens unless it is built with `RNS_GAMMA_ENABLED=1`. Expo's ready-made copy never
-has it, so every iOS build would compile that library. The run's `xcodebuild.log` files have what that costs. I'd call it two
-reviews: the window, then the sidebar and keys. That is a judgment, not a measurement.
-
-## A native view of our own, instead
-
-| | The library's | Ours over `UISplitViewController` |
-|---|---|---|
-| Size | Theirs to keep, about 2,000 lines of Objective-C++ | A few hundred lines of Swift, a guess |
-| The second bar | Hidden by a workaround | Never made |
-| Which column shows | Only that each came or went, and that it folded | UIKit's own callbacks, passed on as we need them |
-| The build | Flag, and compiled from source | Neither |
-| The risk | "Might change without notice", in its own words | Keeping React Native's layout in step with columns that move, which is most of what theirs does |
-
-**Not now.** It is worth it only if the run shows that columns are right and the bar or the folding is what fails. It couldn't be
-ready and tried by January 6.
+The trial is behind `-fcSplit` in a test build. A normal web bundle holds none of it, and its native part isn't in the iPhone app's
+fingerprint. Four files of the app differ: the window is `Shell` unless a test build says otherwise, the columns and tabs
+take an option that only the trial sets, and the Board's rows have a name for tests.
 
 ## Checks here
 
-- The trial in Chrome (`scripts/split-walk.mjs`): folded on a ticket it shows the ticket, Back leads to the list where it
-  was, the typed words stay, and each column is made once. An open chat stays open beside a ticket at 1870, 1032 and 466
-  wide, and back; the code before this fix fails that at 1032. The stand-in follows the library's source, so this checks our code and not UIKit.
-- On the rebased branch, the app's own columns are as they were: `nav-walk.mjs` (1,067 actions against the model) and `duo-shots.mjs`, in both
-  looks, and `shell-shots.mjs`, all pass.
-- **The iOS walk, compiled with Swift 6.2.3 and run on stand-ins** for XCTest and the split view, as a Duo, an iPad and an iPhone, on the
-  branch as last rebased, over ov-2271's chat slide:
-  it folds on a ticket with the chat closed, goes back, and then folds with the chat, which on the iPad was beside the ticket. The stand-in's modal hides all else from the
-  test. A ticket that doesn't open, and columns that say nothing, each fail it. `test/split-view.test.mjs` has all this. The
-  stand-ins are ours, so it says nothing of Xcode or UIKit.
-- The Mac's walk on a stand-in for its window: a click that opens nothing fails the run. A column that moves and keeps its
-  width is dragged at the edge it has then, and places that are old or still moving fail the step, with no drag.
-- The trial's Swift module and the Mac's window tool are still only read, as they need Apple's SDK. The module asks the scene for the keyboard's
-  focus: Apple lists the call it had both as a function and as an initializer, and Swift may refuse the first.
-- As last rebased, over ov-2271: the typecheck passes, and so do the trial in Chrome, `nav-walk.mjs` (1,067 actions) and `slide-walk.mjs`. The
-  other walks above, and the workflow checks below, were run before that rebase and not again. In full: 733 tests, 703 pass, 11 are skipped,
-  and 19 fail, all in `sign.test.mjs` and `sign-proof.test.mjs`: this machine refuses `bwrap` its namespaces. The tests that need
-  a Swift compiler were skipped in that run, and pass in one of their own.
-- The workflow checks pass, and the Mac budget still has one background Mac. One test in `landing-policy-test.py` fails in
-  a checkout with packages installed, as this one, and passes on the base in a clean one.
+No Mac or iOS build was run for this change. That is what ov-2285's runs are for.
+
+On this branch as rebased on ea299aec1, main of Dec 31:
+
+- **The native tests:** 778, of which 755 pass, 4 are skipped and 19 fail, all in `sign.test.mjs` and `sign-proof.test.mjs`, where this machine refuses
+  `bwrap` its namespaces. The UI test was compiled with Swift 6.2.3 and run on stand-ins for XCTest and the split view, on all three devices. New: a
+  walk whose fourth picture never comes keeps the three before it, its log and its numbers, and says which step hung; and the
+  limits of both jobs' steps are read from the workflow and must add up to less than 45.
+- **The workflow checks** pass: actionlint, the Mac budget (still one background Mac), the wire lint and the runner's retry. One test of
+  `landing-policy-test.py` fails in this checkout, which has packages installed, and passes in a clean one.
+- **With the switch off, against ea299aec1's own web build:** `nav-walk.mjs` passes with 1,067 actions on both, and `duo-shots.mjs` passes. Of the pictures both
+  took, those that differ do so in small places; the ones I opened were a clock, an age or a press fading. Four of a message being sent also differed, taken on a busy machine; taken
+  again, all 48 of those were the same to the byte. `shell-shots.mjs` fails 17 times here (a failed Stop, the
+  conversation, and iPhone Duo's column). Main fails the same 17, and in one run three more that timed out, so this branch didn't cause them. They need a ticket.
+- The trial itself in Chrome (`split-walk.mjs`) and the chat's slide (`slide-walk.mjs`, on a test build with the switch off) pass.

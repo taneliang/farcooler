@@ -22,11 +22,16 @@ ios)
   mkdir -p "$2"
   out=$(cd "$2" && pwd)
   export FC_TEST_BUILD=1 RNS_GAMMA_ENABLED=1
+  # Each part as it starts, so that a build that hangs says in which.
+  at() { echo "$(date +%T) $1" >&2; }
+  at 'expo prebuild'
   npx expo prebuild --platform ios --clean --no-install >&2
+  at 'pod install'
   (cd ios && pod install) >&2
   workspace=$(ls -d ios/*.xcworkspace | head -1)
   scheme=$(basename "$workspace" .xcworkspace)
   log=$out/xcodebuild.log
+  at 'xcodebuild'
   xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
     -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/dd" ARCHS=arm64 \
     CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary build > "$log" 2>&1 \
