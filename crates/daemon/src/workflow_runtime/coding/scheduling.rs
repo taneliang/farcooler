@@ -301,8 +301,10 @@ mod tests {
     fn todo_cards(runtime: &Runtime, titles: &[&str]) -> (String, Vec<farcooler_store::models::Task>) {
         use farcooler_store::models::{Actor, TaskStatus};
         let host = Uuid::now_v7();
-        let root = runtime.store.create_repository_root(host, "/repos/ordered", 0).unwrap();
-        let repo = runtime.store.create_repository(host, root.id, "ordered", "/repos/ordered/.git", "").unwrap();
+        // Its own path, so that a test may have several boards.
+        let path = format!("/repos/{host}");
+        let root = runtime.store.create_repository_root(host, &path, 0).unwrap();
+        let repo = runtime.store.create_repository(host, root.id, "ordered", &format!("{path}/.git"), "").unwrap();
         let workspace = runtime.store.ensure_main_workspace(repo.id).unwrap().id;
         let tasks = titles.iter().map(|title| {
             let task = runtime.store.create_task(workspace, title, Actor::User).unwrap();
@@ -324,6 +326,9 @@ mod tests {
         let (workspace, tasks) = todo_cards(runtime, &titles.iter().map(String::as_str).collect::<Vec<_>>());
         let mut definition = coding_definition(false);
         definition.start_policy = None;
+        // Each board's own, so that each has a bundle of its own.
+        let build = definition.stages.iter().find(|stage| stage.kind == StageKind::Build).unwrap().id.clone();
+        definition.models.insert(build, vec![format!("claude:{workspace}")]);
         publish_on(runtime, &workspace, definition.clone());
         runtime.track_tickets(&tasks.iter().map(|task| (workspace.clone(), task.key.clone(), "todo".into())).collect::<Vec<_>>()).unwrap();
         let mut state = runtime.state(&workspace).unwrap().unwrap();
@@ -352,6 +357,26 @@ mod tests {
         state.never_land.insert("changed".into());
         runtime.store.workflow_state_for_tests(&state).unwrap();
         assert_eq!(*runtime.state_shared(&workspace).unwrap().unwrap(), state);
+    }
+
+    /// ov-2290: every look reads the boards in the same order, so a cache with room for fewer than all of them finds
+    /// none. The first one had room for 16.
+    #[tokio::test]
+    async fn a_look_at_many_boards_nothing_changed_decodes_nothing() {
+        const BOARDS: usize = 20;
+        let dir = tempfile::tempdir().unwrap();
+        let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+        let mut boards = Vec::new();
+        for _ in 0..BOARDS { boards.push(waiting_board(&mut runtime, 1).await); }
+        let pins: BTreeSet<_> = boards.iter().map(|b| runtime.store.workflow_configuration(b).unwrap().unwrap().pin).collect();
+        assert_eq!(pins.len(), BOARDS, "each board needs its own bundle");
+        // Only the service's runtime reads the published bundles. Set after publishing, which then wants an adapter.
+        runtime.exec.service_mode = true;
+        runtime.pump(1_000).await.unwrap();
+        let before = runtime.store.workflow_decodes_for_tests();
+        assert!(before.0 >= BOARDS as u64 && before.1 >= BOARDS as u64, "{before:?}");
+        for look in 2..5 { runtime.pump(look * 1_000).await.unwrap(); }
+        assert_eq!(runtime.store.workflow_decodes_for_tests(), before, "a look decoded what it had already read");
     }
 
     /// Prints what one look costs on a quiet board: `cargo test --release ... -- --ignored --nocapture` (ov-2290).

@@ -4,16 +4,21 @@
 //! several times over, whether or not anything had changed. Each entry here is the text a row held and what it
 //! decoded to. It is used only when the row's text is still exactly that, so whoever wrote the row, and whether or
 //! not they moved its revision, a stale value is never returned. Comparing the text is a small part of decoding it.
+//!
+//! There is no cap on how many are kept. The engine reads every board in turn, the same way each time, so with room
+//! for one board fewer than there are, each would drop the one it needs next and nothing would ever be found. An
+//! entry goes once nothing has read it for a while instead, such as a bundle no board or run uses any more.
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-/// How many rows are kept: more than a runner has boards, or bundles in use at a time.
-const KEPT: usize = 16;
+/// How long an entry is kept unread: far longer than the engine takes to come round to every board again.
+const UNREAD: Duration = Duration::from_secs(600);
 
-struct Entry<T> { key: String, text: String, value: Arc<T> }
+struct Entry<T> { text: String, value: Arc<T>, read: Instant }
 
-/// The last used is last.
 pub(crate) struct Decoded<T> {
-    kept: Mutex<Vec<Entry<T>>>,
+    kept: Mutex<HashMap<String, Entry<T>>>,
     /// How many times a row was decoded, for a test to see that an unchanged one wasn't.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) decodes: std::sync::atomic::AtomicU64,
@@ -29,20 +34,23 @@ impl<T> Decoded<T> {
     /// What `key`'s row decoded to, if its text was `text` then.
     pub(crate) fn get(&self, key: &str, text: &str) -> Option<Arc<T>> {
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        let at = kept.iter().position(|entry| entry.key == key && entry.text == text)?;
-        kept[at..].rotate_left(1);
-        kept.last().map(|entry| entry.value.clone())
+        let entry = kept.get_mut(key).filter(|entry| entry.text == text)?;
+        entry.read = Instant::now();
+        Some(entry.value.clone())
     }
 
-    /// Keep what `text` decoded to, in place of what `key` had and, when full, of the entry unused the longest.
+    /// Keep what `text` decoded to, in place of what `key` had, and drop what has gone unread for `UNREAD`.
     pub(crate) fn keep(&self, key: &str, text: String, value: T) -> Arc<T> {
+        self.keep_at(key, text, value, Instant::now())
+    }
+
+    fn keep_at(&self, key: &str, text: String, value: T, now: Instant) -> Arc<T> {
         #[cfg(any(test, feature = "testing"))]
         self.decodes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let value = Arc::new(value);
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|entry| entry.key != key);
-        if kept.len() >= KEPT { kept.remove(0); }
-        kept.push(Entry { key: key.into(), text, value: value.clone() });
+        kept.retain(|_, entry| now.saturating_duration_since(entry.read) < UNREAD);
+        kept.insert(key.into(), Entry { text, value: value.clone(), read: now });
         value
     }
 }
@@ -64,13 +72,21 @@ mod tests {
     }
 
     #[test]
-    fn the_entry_unused_the_longest_goes_first() {
+    fn reading_every_row_in_turn_finds_them_all_however_many() {
         let kept = Decoded::default();
-        for n in 0..KEPT { kept.keep(&n.to_string(), String::new(), n); }
-        kept.get("0", "").unwrap();
-        kept.keep("new", String::new(), 99);
-        assert!(kept.get("0", "").is_some(), "the one just used went");
-        assert!(kept.get("1", "").is_none());
-        assert_eq!(kept.kept.lock().unwrap().len(), KEPT);
+        for n in 0..500 { kept.keep(&n.to_string(), String::new(), n); }
+        for n in 0..500 { assert_eq!(kept.get(&n.to_string(), "").as_deref(), Some(&n)); }
+    }
+
+    #[test]
+    fn an_entry_nothing_reads_any_more_goes() {
+        let kept = Decoded::default();
+        let start = Instant::now();
+        kept.keep_at("old", String::new(), 1, start);
+        kept.keep_at("used", String::new(), 2, start + UNREAD / 2);
+        kept.keep_at("new", String::new(), 3, start + UNREAD);
+        assert!(kept.get("old", "").is_none());
+        assert!(kept.get("used", "").is_some());
+        assert_eq!(kept.kept.lock().unwrap().len(), 2);
     }
 }
