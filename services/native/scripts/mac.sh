@@ -39,7 +39,7 @@ export FC_MAC=1
 
 npx expo prebuild --platform ios --clean --no-install
 # The split view's trial (split.sh prepare) has pods the pins don't, as its iOS build does. Never the numbered app the owner installs.
-if [ -d modules/fc-split ] && [ -z "${FC_MAC_BUILD:-}" ]; then (cd ios && pod install); else node scripts/pods.mjs install; fi
+if [ -d modules/fc-split ] && [ -z "${FC_MAC_BUILD:-}" ]; then node scripts/scan-timeout.mjs; (cd ios && pod install); else node scripts/pods.mjs install; fi
 if [ -n "${FC_MAC_BUILD:-}" ]; then
   # In ios/, as testflight.yml does: an extension with another number than its app's is refused.
   for plist in ios/FarCooler/Info.plist ios/FarCoolerNotify/FarCoolerNotify-Info.plist; do

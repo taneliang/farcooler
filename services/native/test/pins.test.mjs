@@ -55,6 +55,8 @@ function installed(name) {
   mkdirSync(join(dir, 'scripts'), { recursive: true })
   copyFileSync(join(app, 'scripts/pods.mjs'), join(dir, 'scripts/pods.mjs'))
   copyFileSync(join(app, 'test-build.js'), join(dir, 'test-build.js'))
+  // This app has no Expo to patch (scan-timeout.test.mjs).
+  write(dir, 'scripts/scan-timeout.mjs', 'export const scanner = () => null\nexport const allowSlowScan = () => {}\n')
   write(dir, 'Podfile.lock', LOCK)
   write(dir, 'ios/Podfile', PODFILE)
   write(dir, 'ios/Podfile.lock', LOCK)

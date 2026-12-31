@@ -27,6 +27,7 @@ ios)
   at 'expo prebuild'
   npx expo prebuild --platform ios --clean --no-install >&2
   at 'pod install'
+  node scripts/scan-timeout.mjs >&2
   (cd ios && pod install) >&2
   workspace=$(ls -d ios/*.xcworkspace | head -1)
   scheme=$(basename "$workspace" .xcworkspace)

@@ -101,6 +101,8 @@ test('the build command leaves the app where it says, and fails one with no Java
   copyFileSync(join(app, 'scripts/mac.sh'), join(dir, 'scripts/mac.sh'))
   // The real one installs the pinned pods (pins.test.mjs).
   writeFileSync(join(dir, 'scripts/pods.mjs'), "if (process.env.FC_MAC !== '1' || process.argv[2] !== 'install') process.exit(9)\nconsole.log('pinned pods')\n")
+  // And this one lets their scan be slow (scan-timeout.test.mjs).
+  writeFileSync(join(dir, 'scripts/scan-timeout.mjs'), "console.log('slow scan allowed')\n")
   program(join(bin, 'pod'), '#!/bin/sh\necho "pods as they come: $1"\n')
   program(join(bin, 'npx'), '#!/bin/sh\n[ "$FC_MAC" = 1 ] || exit 9\nmkdir -p ios/App.xcworkspace\n')
   program(join(bin, 'xcodebuild'), `#!/bin/bash
@@ -133,7 +135,7 @@ fi
   mkdirSync(join(dir, 'modules/fc-split'), { recursive: true })
   const trial = await run('trial', {})
   assert.equal(trial.code, 0, trial.said)
-  assert.match(trial.said, /pods as they come: install/)
+  assert.match(trial.said, /slow scan allowed\npods as they come: install/)
   assert.doesNotMatch(trial.said, /pinned pods/)
   const owners = await run('owners', { FC_MAC_BUILD: '7', FC_MAC_VERSION: '1.0.0' })
   assert.match(owners.said, /pinned pods/)

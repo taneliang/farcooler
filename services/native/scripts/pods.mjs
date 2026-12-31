@@ -234,6 +234,11 @@ function install(app) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const app = resolve(import.meta.dirname, '..')
   const what = process.argv[2]
+  // Both `pod install`s scan for Expo's modules, and so does the build after them (scan-timeout.mjs).
+  if (what === 'install' || what === 'pin') {
+    const { allowSlowScan, scanner } = await import('./scan-timeout.mjs')
+    allowSlowScan(scanner(app))
+  }
   if (what === 'check') process.exitCode = check(app)
   else if (what === 'install') process.exitCode = install(app)
   else if (what === 'pin') {
