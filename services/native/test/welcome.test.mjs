@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { asking, next, returnKeys, sampling, welcomes } from '../src/mac/welcome.ts'
+import { asking, lasting, next, returnKeys, sampling, welcomes } from '../src/mac/welcome.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const me = {}, out = { mac: true, address: null, remote: false, phone: null, sample: null, run: false }
@@ -29,6 +29,17 @@ test('sample data lasts until someone signs in or out', () => {
   assert.equal(sampling({ phone: null, sample: null }), false)
 })
 
+test('sample data asked for signed out does not come back on signing out', () => {
+  // As App.tsx holds it: asked for, then kept or dropped at each change of who is signed in.
+  let sample = asking(null)
+  for (const phone of [null, me]) sample = lasting(sample, phone)
+  assert.equal(sample, null, 'signing in drops it')
+  sample = lasting(sample, null)
+  assert.equal(welcomes({ ...out, sample }), true, 'signed out again, the app opens on signing in')
+  const still = asking(null)
+  assert.equal(lasting(still, null), still, 'and it stays while nobody signs in')
+})
+
 test('Return signs in, then uses the passkey, then opens the first runner', () => {
   assert.deepEqual(next(null, null), { kind: 'sign-in' })
   assert.deepEqual(next(me, []), { kind: 'passkey' })
@@ -43,6 +54,7 @@ test('Return signs in, then uses the passkey, then opens the first runner', () =
 
 test('the app asks before it draws, and labels the sample lists over every screen', () => {
   const app_ = readFileSync(join(app, 'src/App.tsx'), 'utf8')
+  assert.match(app_, /if \(sample !== lasting\(sample, runner\.phone\)\) setSample\(null\)/)
   assert.match(app_, /welcome \? <Welcome [^]*?: <Main /)
   assert.match(app_, /after=\{<>[^\n]*\{MAC && source === null && <SampleData \/>\}<\/>\}/)
 })

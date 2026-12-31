@@ -21,7 +21,11 @@ export interface Opening {
 export interface Sample { by: object | null }
 export const asking = (phone: object | null): Sample => ({ by: phone })
 
-/// Still asked for: signing in or out since ends it.
+/// What is still held of it under `phone`: signing in or out drops it for good, or signing back out would bring the
+/// sample lists up unasked. App.tsx stores this on every change.
+export const lasting = (sample: Sample | null, phone: object | null): Sample | null => sample?.by === phone ? sample : null
+
+/// Still asked for.
 export const sampling = ({ phone, sample }: Pick<Opening, 'phone' | 'sample'>): boolean => sample !== null && sample.by === phone
 
 export const welcomes = (now: Opening): boolean => now.mac && now.address === null && !now.remote && !now.run && !sampling(now)

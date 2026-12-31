@@ -46,7 +46,7 @@ import { CoreProvider, useCore } from './core/CoreProvider'
 import { Held } from './faults/Held'
 import type { KeptLists } from './kept/lists'
 import { MAC } from './mac/is'
-import { asking, sampling, welcomes, type Sample } from './mac/welcome'
+import { asking, lasting, sampling, welcomes, type Sample } from './mac/welcome'
 import { Watch } from './notices/Watch'
 import { AskRunner } from './screens/AskRunner'
 import { Connection } from './screens/Connection'
@@ -110,6 +110,8 @@ function Starting(): ReactNode {
   const { address, asked } = runner
   const kept = useKept(runner.remote?.id ?? null, runner.key)
   const [sample, setSample] = useState<Sample | null>(null)
+  // Signed in or out since it was asked for, by the owner or by the relay.
+  if (sample !== lasting(sample, runner.phone)) setSample(null)
   if (loaded && address !== undefined && kept !== undefined) {
     const { phone, remote } = runner
     const welcome = welcomes({ mac: MAC, address, remote: remote !== null, phone, sample, run: !!testSetup?.opened })
