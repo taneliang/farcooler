@@ -3,7 +3,7 @@
 /// - iPhone: the system's tab bar, in the material the system gives it, and
 ///   large titles that shrink on scroll (screens/header.tsx). iPhone Duo's bar
 ///   goes to the side by itself. From iOS 26 the strip is its accessory (strip.tsx).
-/// - iPad: the system's bar at the top, which opens to its sidebar.
+/// - iPad: the system's bar at the top, which opens to its sidebar. A Mac has the sidebar.
 /// - Android: Material's navigation bar and top app bar. Where the layout has
 ///   its navigation at the side, the bar is hidden and ours is there (nav.tsx):
 ///   no system part is a rail (ov-2088).
@@ -43,7 +43,8 @@ const Tab = createTabNavigator<Tabs>()
 
 const IOS = Platform.OS === 'ios'
 /// An iPhone's bar stays a bar on Duo's open display too: the columns need the sidebar's width.
-const MODE = IOS && (Platform as { isPad?: boolean }).isPad ? 'tabSidebar' : 'tabBar'
+// A Mac in its own idiom is no iPad to `isPad` (ov-2280).
+const MODE = IOS && ((Platform as { isPad?: boolean }).isPad || (Platform as { isMacCatalyst?: boolean }).isMacCatalyst) ? 'tabSidebar' : 'tabBar'
 
 export function AppTabs({ app, ours, pages, pageLayout, columns, size, onFree }: {
   app: Wired

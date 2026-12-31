@@ -22,7 +22,7 @@ ticket opens that ticket's page.
 2. With room for two columns, Workspaces is beside the chat, and a list is
    beside what was opened from it. With one column, one of them shows.
 3. The second column holds an item of the list at its left: in Needs you the first
-   one, if you opened none. Otherwise it says "Nothing opened". The orchestrator is
+   one, if you opened none. Otherwise it says "Nothing opened", and what to choose in the list. The orchestrator is
    never a column or a tab beside the lists.
 4. On every list, at every size, a strip has one line of what the orchestrator does or last said.
 5. A workspace keeps its level, place, item, scroll and typed words. A list has at

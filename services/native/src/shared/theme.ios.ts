@@ -7,7 +7,7 @@ import { DynamicColorIOS, Platform, PlatformColor } from 'react-native'
 
 import { IOS, IOS_STATES } from './system-colors'
 import type { Theme } from './theme'
-import { apple } from './theme-apple'
+import { apple, mac } from './theme-apple'
 import { dark, light } from './tokens'
 
 export { space } from './tokens'
@@ -33,7 +33,7 @@ const theme: Theme = {
   diffDel: ours('diffDel'),
   // How far iOS dims what is under a sheet. It has no name for it.
   scrim: DynamicColorIOS({ light: 'rgba(0, 0, 0, 0.2)', dark: 'rgba(0, 0, 0, 0.48)' }), // token-lint: allow the system's own dimming
-  ...apple(glass, 'ui-monospace'),
+  ...((Platform as { isMacCatalyst?: boolean }).isMacCatalyst ? mac('ui-monospace') : apple(glass, 'ui-monospace')),
 }
 
 export const useTheme = (): Theme => theme

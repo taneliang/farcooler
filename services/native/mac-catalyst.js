@@ -11,10 +11,11 @@
 //   links (Versions/Current), which codesign refuses as "bundle format is ambiguous". An unsigned app would run with
 //   it, and nobody could sign that app. Hermes's archive is right, and is used.
 // - React Native's own Mac settings, which its Podfile hook has behind a flag.
+// - The Mac's idiom (device family 6, ov-2280). Without it the app is the iPad's, drawn at 77% of its size, and soft.
 // - Each pod built for the app's iOS or later. Many ask for 15.1, for which Xcode takes a macOS it no longer builds for.
 // - One file of react-native-screens without a sheet's background effect, which UIKit has not got on a Mac
 //   (`SCREENS`, below).
-const { withDangerousMod, withPodfile, withXcodeProject } = require('expo/config-plugins')
+const { IOSConfig, withDangerousMod, withFinalizedMod, withPodfile, withXcodeProject } = require('expo/config-plugins')
 const { mkdirSync, readFileSync, writeFileSync } = require('fs')
 const { dirname, join } = require('path')
 
@@ -96,5 +97,18 @@ const withMac = config => withXcodeProject(config, mod => {
   return mod
 })
 
-module.exports = config => withMac(withPods(withScreens(config)))
+/// The iPhone's, the iPad's and the Mac's own idiom (ov-2280), on each target that says which devices it is for: a
+/// target's own value wins over the project's. After every other plugin, since notify-extension.js writes its own.
+function idiom(text) {
+  const own = /TARGETED_DEVICE_FAMILY = "?[0-9,]+"?;/g
+  if (!own.test(text)) throw new Error('mac-catalyst.js: the project says no TARGETED_DEVICE_FAMILY. Read what changed, then change the plugin.')
+  return text.replace(own, 'TARGETED_DEVICE_FAMILY = "1,2,6";')
+}
+const withIdiom = config => withFinalizedMod(config, ['ios', mod => {
+  const path = IOSConfig.Paths.getPBXProjectPath(mod.modRequest.projectRoot)
+  writeFileSync(path, idiom(readFileSync(path, 'utf8')))
+  return mod
+}])
+
+module.exports = config => withIdiom(withMac(withPods(withScreens(config))))
 Object.assign(module.exports, { mac, podfile, screens, SETTINGS })

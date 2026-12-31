@@ -47,6 +47,18 @@ public class FcDeviceModule: Module {
       Prop("on") { (view: ChatGrip, on: Bool) in view.on = on }
     }
     Constant("slides") { () -> Bool in true }
+    #if targetEnvironment(macCatalyst)
+    /// The window's name, which the Window menu and Mission Control say (ov-2280). The title bar doesn't draw it: the
+    /// page under it has the same words as its own title.
+    Function("nameWindow") { (name: String) in
+      DispatchQueue.main.async {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+          scene.title = name
+          scene.titlebar?.titleVisibility = .hidden
+        }
+      }
+    }
+    #endif
     #endif
 
     /// This phone's crashes, each as its signature alone (Crashes.swift, ov-2103).

@@ -52,6 +52,8 @@ interface Native {
   /// On Android, whether Back would leave the app: then it is left to the system, which shows what is behind the app
   /// under the finger (predictive back, ov-2091). iOS has no Back.
   backLeaves?(leaves: boolean): void
+  /// On a Mac, the window's name (ov-2280): the title bar no longer draws one.
+  nameWindow?(name: string): void
   /// The system's own haptics for an answer that was pressed, and for one the runner refused (src/glacier.ts, ov-2095).
   /// The person's settings for them hold. Nothing on a device with none.
   feel?(what: 'answered' | 'refused'): void

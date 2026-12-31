@@ -24,10 +24,11 @@ const within = <T,>(seconds: number, asked: Promise<T>): Promise<T> => Promise.r
 ])
 
 const checks: Record<string, () => Promise<string>> = {
-  /// How the system says it draws the app: a Mac window's points are not the app's in the iPad idiom.
+  /// How the system says it draws the app, which is to be in the Mac's idiom (ov-2280): the run fails for another.
   async window() {
     const { width, height } = Dimensions.get('window')
-    return `iOS ${Platform.Version}, ${Platform.OS === 'ios' && Platform.isPad ? 'the iPad’s idiom' : 'the Mac’s idiom'}, ${width} by ${height} points at ${PixelRatio.get()}x, glass ${GLASS}, bar accessory ${ACCESSORY}`
+    const idiom = (Platform.constants as { interfaceIdiom?: string }).interfaceIdiom
+    return `iOS ${Platform.Version}, ${idiom === 'mac' ? 'the Mac’s idiom' : `the ${idiom} idiom`}, ${width} by ${height} points at ${PixelRatio.get()}x, glass ${GLASS}, bar accessory ${ACCESSORY}`
   },
   async keychain() {
     SecureStore.setItem(KEY, 'kept', OPTIONS)

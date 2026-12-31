@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
-import { holds, PARTS, SCREENS, sizeOf, table, WINDOWS } from '../scripts/mac-shoot.mjs'
+import { holds, NAMES, PARTS, SCREENS, sizeOf, table, WINDOWS } from '../scripts/mac-shoot.mjs'
 import { boardRead, landingsRead, needsList, orchestratorThread } from '../src/fixture.ts'
 
 const app = resolve(import.meta.dirname, '..')
@@ -53,6 +53,11 @@ test('FC_MAC=1 writes the Mac\'s project, and without it nothing of the Mac\'s i
   for (const settings of mac.whole) for (const [name, value] of Object.entries(SETTINGS)) assert.equal(settings[name], value, name)
   assert.deepEqual(mac.targets.map(([name]) => name), ['FarCoolerTest', 'FarCoolerNotify'])
   for (const [, configurations] of mac.targets) for (const settings of configurations) for (const name of Object.keys(SETTINGS)) assert.equal(settings[name], undefined)
+  // The Mac's own idiom, on every target that says which devices it is for (ov-2280).
+  const families = built => [...built.whole, ...built.targets.flatMap(([, own]) => own)].map(settings => settings.TARGETED_DEVICE_FAMILY).filter(Boolean)
+  assert.ok(families(mac).length)
+  assert.deepEqual([...new Set(families(mac))], ['"1,2,6"'])
+  assert.ok(families(phone).every(family => !family.includes('6')))
 
   assert.notEqual(of(phone)['ios.buildReactNativeFromSource'], 'true')
   assert.equal(of(phone).EXPO_USE_PRECOMPILED_MODULES, 'true')
@@ -126,9 +131,16 @@ const screen = process.argv[process.argv.indexOf('-fcRun') + 1]
 const note = body => fetch('http://127.0.0.1:' + process.env.FC_MAC_PORT + '/note', { method: 'POST', body: JSON.stringify(body) })
 const shows = JSON.parse(process.env.DRAWN)
 // A blank list still has its identifier, and the ticket open beside it has its key.
-writeFileSync(process.env.SHOWN, process.env.BLANK === screen ? JSON.stringify([screen + '-list', 'pane-thread', 'ov-1951 · Board: keep the tab across a reload']) : JSON.stringify(shows[screen] ?? ['device']))
+const names = JSON.parse(process.env.NAMES)
+const rows = process.env.BLANK === screen ? [screen + '-list', 'pane-thread', 'ov-1951 · Board: keep the tab across a reload'] : shows[screen] ?? ['device']
+writeFileSync(process.env.SHOWN, JSON.stringify({ name: process.env.MISNAMED === screen ? 'Far Cooler Test' : names[screen] ?? 'Home', words: process.env.BARE === screen ? rows : [...rows, 'strip-ask'] }))
 note({ what: 'core: start', ok: true }).then(async () => {
-  if (screen === 'device') for (const part of process.env.PARTS.split(',')) await note({ what: 'device: ' + part, ok: part !== 'keychain', text: 'a | b' })
+  if (screen !== 'device') return
+  const say = part => note({ what: 'device: ' + part, ok: part !== 'keychain', text: part === 'window' ? process.env.IDIOM ?? 'the Mac’s idiom' : 'a | b' })
+  const parts = process.env.PARTS.split(',')
+  // As the app did: every check but the last twice over, and the last one late.
+  for (const part of [...parts.slice(0, -1), ...parts.slice(0, -1)]) await say(part)
+  setTimeout(() => say(parts.at(-1)), 700)
 })
 setInterval(() => {}, 1000)
 `)
@@ -143,7 +155,9 @@ writeFileSync(process.argv.at(-1), png)
 const { readFileSync, writeFileSync } = require('fs')
 const [what, , width, height] = process.argv.slice(2), wide = Math.min(Number(width), Number(process.env.WIDEST ?? 9999))
 if (what === 'size') writeFileSync(process.env.SHOWN + '.wide', String(wide))
-console.log(JSON.stringify(what === 'read' ? { role: 'AXGroup', words: JSON.parse(readFileSync(process.env.SHOWN, 'utf8')) } : what === 'size' ? { id: 7, width: wide, height: Number(height) } : { width: 1920 }))
+const shown = () => JSON.parse(readFileSync(process.env.SHOWN, 'utf8'))
+const lines = what === 'read' ? [{ role: 'AXWindow', words: ['SceneWindow', shown().name] }, { role: 'AXGroup', words: shown().words }] : [what === 'size' ? { id: 7, width: wide, height: Number(height) } : { width: 1920 }]
+console.log(lines.map(line => JSON.stringify(line)).join('\\n'))
 `)
   program(join(bin, 'swiftc'), `#!/bin/sh\nfor last; do :; done\ncp "${join(dir, 'window')}" "$last"\n`)
   return { dir, bin }
@@ -153,13 +167,13 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   const run = async (name, port, env = {}) => {
     const { dir, bin } = standIns(name), out = join(dir, 'out')
     const seconds = JSON.stringify({ start: 20, drawn: 0.1, settle: 0, parts: 5 })
-    const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), PARTS: PARTS.join(), FC_MAC_PORT: String(port), FC_MAC_SECONDS: seconds, ...env } })
+    const ran = await exec('bash', [join(app, 'scripts/mac.sh'), 'open', join(dir, 'App.app'), out], { env: { ...clean, HOME: dir, GITHUB_STEP_SUMMARY: '', PATH: `${bin}:${process.env.PATH}`, SHOWN: join(dir, 'shown'), DRAWN: JSON.stringify(DRAWN), NAMES: JSON.stringify(NAMES), PARTS: PARTS.join(), FC_MAC_PORT: String(port), FC_MAC_SECONDS: seconds, ...env } })
     return { ...ran, out, shots: existsSync(out) ? readdirSync(out).filter(file => /^mac-.*\.png$/.test(file)) : [] }
   }
   const every = Object.keys(SCREENS).flatMap(screen => WINDOWS.map(([width]) => `mac-${screen}-${width}.png`)).sort()
   const [good, bad] = await Promise.all([
     run('good', 18941),
-    run('bad', 18942, { BLANK: 'needs', WIDEST: '1800', PARTS: PARTS.filter(part => part !== 'camera').join() }),
+    run('bad', 18942, { BLANK: 'needs', WIDEST: '1800', MISNAMED: 'board', BARE: 'landings', IDIOM: 'the pad idiom', PARTS: PARTS.filter(part => part !== 'camera').join() }),
   ])
   assert.equal(good.code, 0, good.said)
   assert.deepEqual(good.shots.sort(), every)
@@ -167,8 +181,9 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   assert.match(readFileSync(join(good.out, 'parts.md'), 'utf8'), /\| keychain \| refused \| a \\\| b \|/)
   assert.equal(bad.code, 1)
   assert.deepEqual(bad.shots.sort(), every)
-  for (const what of [/FAILED: needs at 900: nothing in the window/, /FAILED: home: the window is 1800 wide, not 1920/, /FAILED: camera never answered/]) assert.match(bad.said, what)
-  assert.doesNotMatch(bad.said, /FAILED: board at/)
+  for (const what of [/FAILED: needs at 900: nothing in the window/, /FAILED: home: the window is 1800 wide, not 1920/, /FAILED: camera never answered/, /FAILED: board at 900: the window is named .*Far Cooler Test, not Board/, /FAILED: landings at 900: there is no strip/, /FAILED: the app is not in the Mac's idiom/]) assert.match(bad.said, what)
+  assert.doesNotMatch(bad.said, /FAILED: home at 900/)
+  assert.doesNotMatch(good.said, /never answered/)
 })
 
 test('what Catalyst lacks is compiled out of the Mac app', () => {

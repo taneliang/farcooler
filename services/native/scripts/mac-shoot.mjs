@@ -10,8 +10,8 @@
 // each native part answered), app-<screen>.log, and any crash report. A native part that is refused doesn't fail the
 // run: unsigned, some must be. One that never answered does.
 //
-// A Mac's window is counted in the Mac's points. The app draws in the iPad's idiom, at 77% of its own: 900 of the Mac's
-// are about 1169 of the app's. The `window` check has the app's.
+// The app draws in the Mac's idiom (ov-2280), so its points are the Mac's. The run fails where the `window` check says
+// another idiom, where the window isn't named for what it shows, and where a list has no strip under it.
 //
 // FC_MAC_SECONDS and FC_MAC_PORT: other limits, and another port, for test/mac.test.mjs.
 
@@ -34,6 +34,10 @@ export const SCREENS = {
   landings: /Push:\sone\snotice\sper\squestion/,
   home: /Sign\sin\sand\srunners/,
 }
+/// What each screen's window is named (ov-2280): the core's words for it.
+export const NAMES = { orchestrator: 'Orchestrator', needs: 'Needs you', board: 'Board', landings: 'Landings', home: 'Home' }
+/// The strip's button (wiring/strip.tsx). The system's bar accessory draws it, which a Mac may not (ov-2280).
+const STRIP = /^strip-ask$/
 /// src/test-setup/Device.tsx's RUN on a Mac.
 export const PARTS = ['window', 'keychain', 'noticeKey', 'notices', 'pushToken', 'camera', 'updates', 'sessionKey', 'alone']
 const SECONDS = { start: 90, drawn: 20, settle: 1, parts: 150, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
@@ -115,6 +119,9 @@ async function main([given, folder]) {
           if (shape.width !== width) fail(`${screen}: the window is ${shape.width} wide, not ${width}`)
           else if (wide % width) fail(`${screen}: the picture is ${wide} wide, for a window of ${width}`)
           if (!drawn) fail(`${screen} at ${width}: nothing in the window is ${what}`)
+          const named = held.find(line => line.role === 'AXWindow')?.words ?? []
+          if (!named.includes(NAMES[screen])) fail(`${screen} at ${width}: the window is named ${named.join(', ') || 'nothing'}, not ${NAMES[screen]}`)
+          if (screen !== 'orchestrator' && !holds(held, STRIP)) fail(`${screen} at ${width}: there is no strip under the list`)
         }
       } catch (error) {
         fail(`${screen}: ${error.message}`)
@@ -124,13 +131,18 @@ async function main([given, folder]) {
     try {
       const { notes } = await launch('device')
       const answered = async () => (await notes()).filter(note => PARTS.some(part => note.what === `device: ${part}`))
-      await until(SECONDS.parts, async () => (await answered()).length >= PARTS.length)
+      // Each part, not as many notes as there are parts: the page can be made again and run its checks twice, and then
+      // there were enough notes before the last had answered (ov-2280).
+      const heard = notes => PARTS.every(part => notes.some(note => note.what === `device: ${part}`))
+      await until(SECONDS.parts, async () => heard(await answered()))
       const said = await answered()
       writeFileSync(join(out, 'parts.json'), JSON.stringify(said, null, 2))
       writeFileSync(join(out, 'parts.md'), table(said) + '\n')
       console.log(table(said))
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### The Mac app's native parts\n\n${table(said)}\n`)
       for (const part of PARTS) if (!said.some(note => note.what === `device: ${part}`)) fail(`${part} never answered`)
+      const window = said.find(note => note.what === 'device: window')
+      if (window && !window.text.includes('the Mac’s idiom')) fail(`the app is not in the Mac's idiom: ${window.text}`)
     } catch (error) {
       fail(`the native parts: ${error.message}`)
     }

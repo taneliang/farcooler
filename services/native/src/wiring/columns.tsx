@@ -72,13 +72,20 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
         <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}>
           <ColumnSides.Provider value={openSides}>
             {open ? <NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />
-              : <View testID="nothing-opened" style={styles.nothing}><Text style={[t.type.body, { color: t.textMuted }]}>Nothing opened</Text></View>}
+              : <View testID="nothing-opened" style={styles.nothing}>
+                <Text style={[t.type.body, { color: t.textMuted }]}>Nothing opened</Text>
+                {HINTS[state.routes[0].name] && <Text style={[t.type.detail, styles.hint, { color: t.textMuted }]}>{HINTS[state.routes[0].name]}</Text>}
+              </View>}
           </ColumnSides.Provider>
         </View>
       )}
     </View>,
   )
 }
+
+/// What fills the empty side, by the list's page (ov-2280). Needs you opens its first question by itself, so with
+/// nothing open there, there is nothing to choose.
+const HINTS: Readonly<Record<string, string>> = { Board: 'Choose a ticket in the list.', Landings: 'Choose a landing in the list.', Home: 'Choose a page or an agent in the list.' }
 
 const [LEFT, RIGHT, BOTH] = [{ left: true, right: false }, { left: false, right: true }, { left: true, right: true }]
 
@@ -96,5 +103,6 @@ const styles = StyleSheet.create({
   beside: { flexDirection: 'row' },
   // What was opened is over the fold, and the list under it.
   stacked: { flexDirection: 'column-reverse' },
-  nothing: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'] },
+  nothing: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'], gap: space['2'] },
+  hint: { textAlign: 'center' },
 })

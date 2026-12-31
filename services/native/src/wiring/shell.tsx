@@ -5,9 +5,10 @@
 /// Where the window has two columns each tab has its list and what was opened from it side by side (columns.tsx).
 
 import { NavigationContainer, type Theme as Colors } from '@react-navigation/native'
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Platform, StyleSheet, View, type LayoutRectangle } from 'react-native'
 
+import { FcDevice } from '../../modules/fc-device'
 import { columnsOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
 import { useStill } from '../screens/motion'
 import { PaneShows } from '../shared/shows'
@@ -40,6 +41,8 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const { frame, place, workspace, loaded } = app, { words } = loaded
   const { layout, edges, width, height, insets, fold } = frame
   const t = useTheme()
+  const windowName = place.chat ? words.orchestrator : words.screens[place.place]
+  useEffect(() => { FcDevice.nameWindow?.(windowName) }, [windowName])
   /// What the bars leave of a tab for two columns, as it last said and the time before, and the window it said it of: until
   /// a turned one has, it is reckoned. iOS lays out what measures before it has given it any insets, which each tab coming
   /// on show says again (bars.tsx, ov-2256): what reaches past the window's own is never used.

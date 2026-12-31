@@ -20,6 +20,7 @@ import { KeptList, type KeptListHandle } from './kept-list'
 import { FIRST_ROWS, viewsFor } from './list-window'
 import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { Segments } from './segments'
+import { Scrolled } from './scrolled'
 import { StickyHead } from './sticky'
 
 /// Asks for the next page within a screen of the last row, or while the rows don't fill the view: asked again as each
@@ -75,13 +76,15 @@ function List(props: BoardListProps): ReactNode {
   const covered = useRef(0)
   covered.current = useCovered()
   const { scrolled } = near
+  const [hasScrolled, setHasScrolled] = useState(false)
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>): void => { setHasScrolled(true); near.onScroll(e) }
   useEffect(() => { if ((head || props.tab?.startsWith('search ')) && scrolled() > 0) list.current?.goTo(-covered.current) }, [props.tab])
   return (
-    <KeptList ref={list} testID="board-list" style={styles.list} contentContainerStyle={padded ? styles.results : undefined} lines={lines} row={drawn} tops={tops} before={tops[0]} stickyHeaderIndices={stuck}
-      initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={near.onScroll}
+    <Scrolled.Provider value={hasScrolled}><KeptList ref={list} testID="board-list" style={styles.list} contentContainerStyle={padded ? styles.results : undefined} lines={lines} row={drawn} tops={tops} before={tops[0]} stickyHeaderIndices={stuck}
+      initialNumToRender={FIRST_ROWS} windowSize={views} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={onLayout} onScroll={onScroll}
       // With the search field's keyboard up, one tap opens a row, and a drag puts the keyboard away.
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" StickyHeaderComponent={StickyHead} />
+      ListHeaderComponent={head ? <View onLayout={e => setAbove(e.nativeEvent.layout.height)}>{head}</View> : undefined} ListFooterComponent={<View testID="board-foot" style={styles.foot} />} contentInsetAdjustmentBehavior="automatic" StickyHeaderComponent={StickyHead} /></Scrolled.Provider>
   )
 }
 

@@ -33,11 +33,11 @@ function shell(OS, window) {
         kept[i] ??= { value: first }
         return [kept[i].value, next => { const now = typeof next === 'function' ? next(kept[i].value) : next; changed ||= now !== kept[i].value; kept[i].value = now }]
       },
-      useMemo: memo, useCallback: (made, deps) => memo(() => made, deps),
+      useMemo: memo, useCallback: (made, deps) => memo(() => made, deps), useEffect: () => {},
     },
     'react-native': { Platform: { OS }, StyleSheet: { create: styles => styles }, View: 'View' },
     '@react-navigation/native': { NavigationContainer: 'NavigationContainer' },
-    '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH },
+    '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH }, '../../modules/fc-device': { FcDevice: {} },
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: { Provider: 'PaneShows' } }, '../shared/theme': { useTheme: () => ({}) },
     './chat': { Chat: 'Chat' }, './columns': { ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
     './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './still-words': { Still: 'Still', useStillWords: () => ({}) }, './strip': { ACCESSORY: true }, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
@@ -48,7 +48,7 @@ function shell(OS, window) {
     do {
       at = 0; changed = false
       const frame = { ...now, fold: null, layout: { list: 320, nav: 'tabs' }, edges: { left: 0, right: 0, bottom: 0 } }
-      drawn = Shell({ app: { frame, loaded: { words: {} }, workspace: 'w', place: {} }, colors: {}, pages: {} })
+      drawn = Shell({ app: { frame, loaded: { words: { screens: {} } }, workspace: 'w', place: {} }, colors: {}, pages: {} })
     } while (changed)
   }
   draw()

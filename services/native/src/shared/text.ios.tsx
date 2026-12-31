@@ -5,7 +5,7 @@
 /// each have their own size (theme.ios.ts draws in no other), so the size names it.
 
 import type { ComponentProps, ReactNode } from 'react'
-import { StyleSheet, Text as Plain } from 'react-native'
+import { Platform, StyleSheet, Text as Plain } from 'react-native'
 
 type Props = ComponentProps<typeof Plain>
 const RAMP: Record<number, Props['dynamicTypeRamp']> = {
@@ -16,5 +16,6 @@ const RAMP: Record<number, Props['dynamicTypeRamp']> = {
 export function Text(props: Props): ReactNode {
   const size = StyleSheet.flatten(props.style)?.fontSize
   // The last line of what wraps isn't one word alone (ov-2233).
-  return <Plain lineBreakStrategyIOS="push-out" dynamicTypeRamp={size === undefined ? undefined : RAMP[size]} {...props} />
+  // A Mac's sizes (theme-apple.ts) are not iOS's styles' sizes, and nothing grows them.
+  return <Plain lineBreakStrategyIOS="push-out" dynamicTypeRamp={size === undefined || (Platform as { isMacCatalyst?: boolean }).isMacCatalyst ? undefined : RAMP[size]} {...props} />
 }
