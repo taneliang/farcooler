@@ -45,7 +45,8 @@ test('a lookalike letter shows as its xn-- form, and that is what opens', () => 
 })
 
 test('what opens is the address as parsed, so the phone cannot read another host in it', () => {
-  assert.deepEqual(link('[app.farcooler.com](https://evil.example\\@app.farcooler.com)'), { url: 'https://evil.example/@app.farcooler.com', host: 'evil.example' })
+  // `\@` is Markdown's escape for `@`, as on the web (ov-2268): what opens is on the host the words name, after userinfo.
+  assert.deepEqual(link('[app.farcooler.com](https://evil.example\\@app.farcooler.com)'), { url: 'https://evil.example@app.farcooler.com/', host: null })
 })
 
 test('no override is left to draw the host backwards', () => {
@@ -56,14 +57,17 @@ test('no override is left to draw the host backwards', () => {
 
 test('only a web address is opened', () => {
   for (const href of ['mailto:a@example.com', 'javascript:alert', 'farcooler://x', 'file:///etc/passwd', 'https://']) assert.equal(link(`[x](${href})`), null, href)
+  // A link's words of two looks say the host once, at their end, as the web's do.
+  assert.deepEqual(spans('[app.farcooler.com **now**](https://app.farcooler.com/)').map(span => linkOf(span)?.host), [null, 'app.farcooler.com'])
 })
 
 test('both threads draw a reply with the Prose that says the host', () => {
   const read = file => readFileSync(new URL(`../src/screens/${file}`, import.meta.url), 'utf8')
-  const parts = read('thread-parts.tsx')
-  assert.match(parts, /const link = linkOf\(span\)/)
-  assert.match(parts, /\{` \(\$\{link\.host\}\)`\}/)
-  assert.match(parts, /Linking\.openURL\(link\.url\)/)
+  const parts = read('thread-parts.tsx'), drawn = read('reply.tsx')
+  assert.match(drawn, /const link = linkOf\(span\)/)
+  assert.match(drawn, /\{` \(\$\{link\.host\}\)`\}/)
+  assert.match(drawn, /Linking\.openURL\(link\.url\)/)
   assert.match(parts, /<Prose text=\{row\.text\}/)
+  assert.match(parts, /<Blocks parts=\{parts\}/)
   for (const screen of ['NativeOrchestrator.tsx', 'ticket-kit.tsx']) assert.match(read(screen), /<RowBody row=\{row\}/, screen)
 })

@@ -4,21 +4,21 @@
 /// message box and its Send. Their list is kept-list.tsx's.
 
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
-import { Linking, Pressable, StyleSheet, View, type TextInput } from 'react-native'
+import { Pressable, StyleSheet, View, type TextInput } from 'react-native'
 
 import type { Entity, NeedAnswer, Press, RowFile } from '@farcooler/glacier-core/protocol/messages'
 import type { Compose } from '@farcooler/glacier-core/select/compose'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { needOf, primaryQuestion, quietLine, refusalOf, sent, type ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
-import { blocks, linkOf, placed, type Span } from '../prose'
+import { blocks, placed } from '../prose'
 import { Icon } from '../icons/Icon'
 import { lastAlone, useAnswerSize } from '../shared/Action'
 import { coded } from '../shared/coded'
 import { DOT_IN, lineUnder, partOf } from '../shared/group'
 import { useLarge } from '../shared/large'
 import { Text } from '../shared/text'
-import { space, type Theme } from '../shared/theme'
+import { space, useTheme, type Theme } from '../shared/theme'
 import { MAYBE_SENT } from '../shared/words'
 import { AttachButton, Waiting } from './attaching'
 import { HELD_QUESTION_UPDATING } from '../account/words'
@@ -29,6 +29,7 @@ import { MessageField } from './message-field'
 import { LINE_MARK, LineGlyph } from './needs-kit'
 import { State } from './outgoing'
 import { Picture } from './pictures'
+import { Blocks } from './reply'
 
 /// What a question's card is told by the thread around it.
 export interface Asking {
@@ -191,36 +192,24 @@ export function LineWords({ words, lines, sub, end, styles }: { words: ReactNode
 
 function Prose({ text, files, ...sending }: { text: string; files?: readonly RowFile[] } & Sending): ReactNode {
   const { styles } = sending
+  const theme = useTheme()
   const { parts, left } = useMemo(() => placed(blocks(text), files), [text, files])
   return (
     <View style={styles.prose}>
-      {parts.map((block, i) => {
-        if (block.kind === 'picture') return sending.terminal && sending.words
-          // By its file too: a reply that is still being written may have another here next.
-          ? <Picture key={`${i}:${block.file.from}:${block.file.row}:${block.file.index}`} terminal={sending.terminal} file={block.file} words={sending.words.files} alt={block.alt} /> : <Files key={i} files={[block.file]} {...sending} />
-        if (block.kind === 'code') return <Text key={i} style={styles.pre} selectable>{block.text}</Text>
-        const inline = <Inline spans={block.spans} styles={styles} />
-        if (block.kind === 'head') return <Text key={i} style={[styles.text, styles.strong]} accessibilityRole="header">{inline}</Text>
-        if (block.kind === 'item') return <View key={i} style={styles.item}><Text style={styles.text}>{block.mark}</Text><Text style={[styles.text, styles.flex]} selectable>{inline}</Text></View>
-        return <Text key={i} style={[styles.text, block.kind === 'quote' && styles.quote]} selectable>{inline}</Text>
-      })}
+      <Blocks parts={parts} styles={styles} theme={theme} picture={(part, i) => sending.terminal && sending.words
+        // By its file too: a reply that is still being written may have another here next.
+        ? <Picture key={`${i}:${part.file.from}:${part.file.row}:${part.file.index}`} terminal={sending.terminal} file={part.file} words={sending.words.files} alt={part.alt} /> : <Files key={i} files={[part.file]} {...sending} />} />
       <Files files={left} {...sending} />
     </View>
   )
 }
 
-function Inline({ spans, styles }: { spans: Span[]; styles: Styles }): ReactNode {
-  return spans.map((span, i) => {
-    const link = linkOf(span)
-    return (
-      <Text key={i} style={[span.code && styles.code, span.strong && styles.strong, span.em && styles.em, link && styles.link]}
-        onPress={link ? () => void Linking.openURL(link.url) : undefined}>
-        {span.text}
-        {/* The host it opens, after the words (ov-2154). */}
-        {!!link?.host && <Text style={styles.linkHost}>{` (${link.host})`}</Text>}
-      </Text>
-    )
-  })
+/// Words a ticket has of its own, which are Markdown too (ov-2268).
+export function Words({ text, quiet }: { text: string; quiet?: boolean }): ReactNode {
+  const theme = useTheme()
+  const styles = stylesFor(theme)
+  const parts = useMemo(() => blocks(text), [text])
+  return <View style={styles.prose}><Blocks parts={parts} styles={styles} theme={theme} quiet={quiet} /></View>
 }
 
 /// A question: the thread's one filled card, with its answers. The newest
@@ -320,7 +309,17 @@ const make = (t: Theme) => StyleSheet.create({
   turnText: { ...t.type.body, color: t.onAccent },
   prose: { gap: space['2'] },
   item: { flexDirection: 'row', gap: space['2'], paddingLeft: space['1'] },
-  quote: { color: t.textMuted, borderLeftWidth: 3, borderLeftColor: t.borderStrong, paddingLeft: space['3'] },
+  quoted: { gap: space['2'], borderLeftWidth: 3, borderLeftColor: t.borderStrong, paddingLeft: space['3'] },
+  quieter: { color: t.textMuted },
+  title: { ...t.type.heading },
+  mark: { minWidth: space['4'] },
+  box: { minWidth: space['4'], height: t.type.body.lineHeight, justifyContent: 'center' },
+  strike: { textDecorationLine: 'line-through' },
+  rule: { height: StyleSheet.hairlineWidth, backgroundColor: t.borderStrong, marginVertical: space['1'] },
+  table: { alignSelf: 'stretch' },
+  tableScroll: { paddingBottom: space['2'] },
+  tableRow: { flexDirection: 'row', paddingVertical: space['1'], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.borderStrong },
+  tableHead: { fontWeight: '600', color: t.textMuted },
   code: { fontFamily: t.type.mono.fontFamily, fontSize: t.type.mono.fontSize, backgroundColor: t.fill },
   strong: { fontWeight: '600' },
   em: { fontStyle: 'italic' },

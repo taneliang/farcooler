@@ -15,6 +15,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type Compone
 import { Ticket as Screen, TerminalDialog as SharedDialog, type ActivityListProps, type TicketDialogProps, type TicketKit, type TicketProps as ScreenProps } from '@farcooler/screens/Ticket'
 import { Button, Dialog, Field, IconButton, Icon, Menu, Select, Skeleton, StatusGlyph, Tabs } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
+import { Prose } from '../components/prose/Prose'
 import { Composer } from './Composer'
 import type { Viewing } from './Files'
 import { quietLine } from '@farcooler/glacier-core/select/thread'
@@ -80,6 +81,7 @@ function Asking({ field, body, failed, destructive: _, ...props }: TicketDialogP
 
 const KIT: TicketKit = Object.freeze({
   List, Body, Quiet,
+  Words: ({ text }: ComponentProps<TicketKit['Words']>) => <Prose text={text} stop={0} />,
   Question: Asked,
   Composer: (props: ComponentProps<TicketKit['Composer']>) => <Composer {...props} className="g-ticket-composer" />,
   Tabs: ({ items, ...props }: ComponentProps<TicketKit['Tabs']>) => <Tabs {...props} items={[...items]} />,

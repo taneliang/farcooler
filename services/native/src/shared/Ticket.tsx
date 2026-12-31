@@ -122,6 +122,8 @@ export interface TicketKit {
   List: ComponentType<ActivityListProps>
   /// What a row says and the files it draws: a reply is Markdown, anything else as written.
   Body: ComponentType<{ row: Entity<'row'>; terminal: string | null; words?: ThreadWords; active: boolean }>
+  /// A part of the Brief in words, or a note: Markdown, a table among it (ov-2268). `quiet` for what is said less loudly.
+  Words: ComponentType<{ text: string; quiet?: boolean }>
   /// Turns nobody typed, in a row: one quiet line that opens to what each says (ov-2229).
   Quiet: ComponentType<{ rows: readonly Entity<'row'>[]; open: boolean; onToggle(): void; terminal: string | null; words?: ThreadWords; active: boolean }>
   Question: ComponentType<{ id: string; active: boolean; asks: Asks }>
@@ -426,7 +428,7 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
         <View key={section.id} {...look(undefined, { c: 'g-brief-part' })}>
           <Text {...look(undefined, { role: 'heading', 'aria-level': 3 })}>{section.title}</Text>
           {section.lines && (section.lines.length === 1
-            ? <Text {...look(undefined, { role: 'paragraph', data: { quiet: section.quiet || undefined } })}>{section.lines[0]}</Text>
+            ? <View {...look(undefined, { data: { quiet: section.quiet || undefined } })}><kit.Words text={section.lines[0]} /></View>
             : <View {...look(undefined, { role: 'list' })}>{section.lines.map((line, i) => item(i, line))}</View>)}
           {section.criteria && <View {...look(undefined, { role: 'list' })}>{section.criteria.map((each, i) => item(i, each.text, each.met))}</View>}
         </View>
@@ -455,7 +457,7 @@ function Section({ section, words, kit, s }: { section: Page['brief'][number]; w
           <View key={i} style={partOf(t, i === 0, last)}>
             <View style={s.item} {...(met !== undefined && { accessible: true, accessibilityLabel: `${text}, ${met ? words.done : words.open}` })}>
               {met !== undefined && <kit.Icon of={met ? 'check' : 'circle'} like={met ? s.met : s.mark} />}
-              <Text style={[s.text, s.fill, (met || section.quiet) && s.quiet]} selectable={met === undefined}>{text}</Text>
+              <View style={s.fill}><kit.Words text={text} quiet={met || section.quiet} /></View>
             </View>
             {under && <View style={under} />}
           </View>
@@ -751,7 +753,7 @@ const Note = memo(function Note(props: { id: string; before?: string; after?: st
     box(s.act, { className: 'g-act' },
       note.quiet ? WEB && box(s.noMark) : note.done ? <kit.Glyph key="mark" status="done" /> : <kit.Icon key="mark" of="message-square" like={s.mark} />,
       box(s.fill, { className: 'g-act-note' },
-        text('p', note.quiet ? s.muted : s.text, undefined, note.text),
+        note.quiet ? text('p', s.muted, undefined, note.text) : <kit.Words key="words" text={note.text} />,
         note.by && say(s.time, { className: 'g-act-by' }, note.by),
         large && age),
       !large && age),

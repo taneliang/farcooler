@@ -297,6 +297,7 @@ button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool {
 .g-act-out { margin: var(--sp-1) 0 0 calc(var(--glyph) + var(--sp-3)); padding: var(--sp-2) var(--sp-3); max-height: var(--max-code-h); overflow: auto; border-radius: var(--r-md); background: var(--bg-card); color: var(--text-muted); font: var(--fs-mono)/var(--lh-body) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .g-act-note { min-width: 0; }
 .g-act-note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-act-note p + :is(p, ul, ol, pre, blockquote, .g-prose-table), .g-act-note :is(ul, ol, pre, blockquote, .g-prose-table) + p { margin-top: var(--sp-2); }
 .g-act-by { display: block; color: var(--text-faint); font-size: var(--fs-sm); }
 .g-act-line[data-quiet] { color: var(--text-faint); font-size: var(--fs-sm); }
 .g-act-words { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -312,7 +313,8 @@ button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool {
 .g-brief h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--w-strong); }
 .g-brief-part:first-child h3 { margin-top: 0; }
 .g-brief p, .g-brief ul { margin: 0 0 var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; }
-.g-brief p[data-quiet] { color: var(--text-muted); }
+.g-brief [data-quiet] { color: var(--text-muted); }
+.g-brief-part .g-prose { overflow-wrap: anywhere; }
 .g-brief ul { padding-left: var(--sp-5); white-space: normal; }
 .g-brief li + li { margin-top: var(--sp-0); }
 .g-brief li[data-met] { color: var(--text-muted); }

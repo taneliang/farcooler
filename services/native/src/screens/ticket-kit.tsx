@@ -29,7 +29,7 @@ import { EmptyMark, LineGlyph, Loading } from './needs-kit'
 import { OutgoingBubble, State, useNewest } from './outgoing'
 import { Segments } from './segments'
 import { Sheet } from './sheet'
-import { MessageBox, Question, QuietLine, RowBody, stylesFor as partsFor, type Asking } from './thread-parts'
+import { MessageBox, Question, QuietLine, RowBody, Words, stylesFor as partsFor, type Asking } from './thread-parts'
 import { ViewerHost } from './viewer'
 
 const none = (): void => {}
@@ -132,7 +132,7 @@ function Over({ children }: Props<'Over'>): ReactNode {
 }
 
 export const ticketKit: TicketKit = {
-  List, Body, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
+  List, Body, Words, Quiet, Question: Asked, Composer, Outgoing, Delivered: () => <State said={DELIVERED} />, Follows, Spare, Tabs, Menu, Dialog, Picker, Button, Glyph: LineGlyph, Icon: Mark, Loading, EmptyMark, Over,
   // The navigator draws Back.
   Back: () => null,
   Scroll: Brief,

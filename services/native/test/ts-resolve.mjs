@@ -35,7 +35,7 @@ export async function resolve(specifier, context, next) {
       if (existsSync(fileURLToPath(target + ext))) return next(target + ext, context)
     }
   }
-  if (target === specifier && !specifier.startsWith('.') && !specifier.includes(':') && context.parentURL?.startsWith(core.href)) {
+  if (target === specifier && !specifier.startsWith('.') && !specifier.includes(':') && (context.parentURL?.startsWith(core.href) || context.parentURL?.startsWith(webClient.href))) {
     return next(specifier, { ...context, parentURL: import.meta.url })
   }
   return next(target === specifier ? specifier : target, context)

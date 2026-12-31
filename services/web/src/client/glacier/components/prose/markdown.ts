@@ -18,6 +18,14 @@ function parser(): ReturnType<typeof MarkdownIt> {
   // is only ever drawn from the runner's bytes.
   const allowed = markdown.validateLink.bind(markdown)
   markdown.validateLink = url => /^file:/i.test(url) || allowed(url)
+  // A task list's `[ ]` and `[x]` are a box, empty or ticked (ov-2268): CommonMark has no such thing, and agents write it.
+  markdown.core.ruler.after('inline', 'task', ({ tokens }) => {
+    tokens.forEach((token, i) => {
+      const first = token.children?.find(child => child.type !== 'text' || child.content)
+      if (first?.type !== 'text' || tokens[i - 2]?.type !== 'list_item_open') return
+      first.content = first.content.replace(/^\[([ xX])\](?=\s|$)/, (_, done) => done === ' ' ? '\u2610' : '\u2611')
+    })
+  })
   return markdown
 }
 

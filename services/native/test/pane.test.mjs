@@ -82,7 +82,7 @@ test('a reply is drawn in blocks: paragraphs, heads, items, quotes and fenced co
   assert.deepEqual(blocks(text).map(b => b.kind), ['head', 'para', 'item', 'item', 'quote', 'code'])
   assert.equal(blocks(text)[5].text, 'farcooler gate retry *x*')
   assert.deepEqual(blocks(text)[1].spans, [
-    { text: 'Four tickets landed: ' }, { text: 'ov-1745', strong: true }, { text: ' and ' }, { text: 'ov-1731', code: true }, { text: '. Main is green.' },
+    { text: 'Four tickets landed: ' }, { text: 'ov-1745', strong: true }, { text: ' and ' }, { text: 'ov-1731', code: true }, { text: '.\nMain is green.' },
   ])
   assert.deepEqual(spans('see [the log](https://example.com/l) or *this*'), [{ text: 'see ' }, { text: 'the log', href: 'https://example.com/l' }, { text: ' or ' }, { text: 'this', em: true }])
   // Nothing the agent wrote is lost: a lone mark is text.
