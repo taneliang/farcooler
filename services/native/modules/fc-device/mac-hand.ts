@@ -20,5 +20,5 @@ export type MacHandProps = ViewProps & {
   onBack?(): void
 }
 
-const native = Platform.OS === 'ios' ? requireOptionalNativeModule<{ hands?: boolean }>('FcDevice') : null
-export const MacHand: ComponentType<MacHandProps> | null = native?.hands ? requireNativeViewManager('FcDevice', 'MacHand') : null
+export const MacHand: ComponentType<MacHandProps> | null =
+  Platform.OS === 'ios' && requireOptionalNativeModule<{ hands?: boolean }>('FcDevice')?.hands ? requireNativeViewManager('FcDevice', 'MacHand') : null
