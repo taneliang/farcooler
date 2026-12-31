@@ -75,7 +75,9 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
 
   /// A link to a workspace that the runner hasn't named yet waits until it has, or until the person goes anywhere.
   const later = useRef<Kept | null>(null)
-  const act = useCallback((change: (s: Nav) => Nav): void => { later.current = null; move(change) }, [move])
+  /// Whether anything has gone anywhere since the app started: a press, a link or a tapped notification.
+  const gone = useRef(false)
+  const act = useCallback((change: (s: Nav) => Nav): void => { gone.current = true; later.current = null; move(change) }, [move])
   const go = useCallback((link: Kept): void => {
     const to = link.workspace
     if (to === null || held.read().spaces[to]) {
@@ -84,6 +86,7 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
       return
     }
     if (!source) return
+    gone.current = true
     later.current = link
     if (source.status.state !== 'live') return source.show(to)
     // Made since the runner was dialed, or gone: it is asked. With no Workspaces to say that it is gone, the app then
@@ -143,7 +146,8 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     if (first === 'chat') setRestored(true)
     else void (opened ? Promise.resolve(opened) : Linking.getInitialURL()).then((url = null) => {
       if (first === 'account' && !linked(url)) go({ workspace: null, thing: { kind: 'account' } })
-      else show(url ?? had)
+      // The Mac's old place gives way to whatever has gone somewhere first, as a tapped notification has by now.
+      else show(url ?? (gone.current ? null : had))
       setRestored(true)
     }, () => setRestored(true))
     const sub = Linking.addEventListener('url', ({ url }) => show(url))
@@ -169,6 +173,7 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
   /// A press on the system's bar, before the navigator has moved. iOS closes what is over the list by itself, and says so.
   const pressed = useCallback((name: string | undefined): void => {
     const place = PLACE_OF[name as TabId], s = held.read()
+    gone.current = true
     later.current = null
     if (Platform.OS !== 'ios' && s.at !== null && s.spaces[s.at].place === place) tab(place)
   }, [held, tab])

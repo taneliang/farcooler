@@ -44,7 +44,7 @@ export function Strip({ loaded: { words }, workspace, place: { toChat, ask }, sm
         style={({ pressed }) => [styles.line, { minHeight: t.touch }, pressed && !t.ripple && { opacity: 0.6 }]}>
         <Icon of="message-square" like={{ fontSize: 18, color: t.accentText }} maxFontSizeMultiplier={1.3} />
         <Text testID="strip-line" style={[t.type.detail, styles.said, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{said}</Text>
-        <Hand what={{ title: said }} open={toChat} />
+        <Hand what={{}} open={toChat} />
       </Pressable>
       {!small && <KitButton id="strip-ask" variant="ghost" label="Ask" name={`Ask ${words.orchestrator}`} onPress={ask} />}
     </Gripped>

@@ -81,7 +81,8 @@ export function Account({ current, source, newKey, onKeySeen, onRenew, onRunner,
         <Head title="Runners" />
         {runners!.map((r, i) => (
           <Row key={r.id} id={`account-runner-${r.label}`} title={r.label} value={r.id === current ? 'In use' : 'Connect'} selected={r.id === current} disabled={busy}
-            bare first={i === 0} last={false} onPress={() => { if (r.id !== current) onKeySeen(); onRunner(r.id) }} />
+            bare first={i === 0} last={false} onPress={() => { if (r.id !== current) onKeySeen(); onRunner(r.id) }}
+            handled={{ title: undefined, opens: r.id === current ? '' : 'Connect' }} />
         ))}
         <Act id="account-passkey" title={many ? 'Find Runners Again' : 'Use Your Passkey'} onPress={run(() => phone.usePasskey())} disabled={busy} first={!many} last />
         {!many && <Foot>Your passkey knows your runners. Use it once and they appear here.</Foot>}

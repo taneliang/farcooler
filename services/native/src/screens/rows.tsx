@@ -66,8 +66,8 @@ export interface RowProps {
   first: boolean
   last: boolean
   onPress?(): void
-  /// What a Mac's menu knows of it beside its title (shared/hand.tsx).
-  handled?: Omit<Handled, 'title'>
+  /// What a Mac's menu knows of it beside its title (shared/hand.tsx). A `title` here is used in the row's place.
+  handled?: Handled
 }
 
 export function Row({ id, title, sub, warns, glyph, icon, end, value, since, opens, bare, whole, selected, disabled, first, last, active, onPress, handled }: RowProps): ReactNode {

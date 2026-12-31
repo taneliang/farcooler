@@ -4,7 +4,10 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react'
 
 export interface Handled {
-  title: string
+  /// Its title, to copy. A row whose words are no title has none.
+  title?: string
+  /// What the menu calls pressing it, where that isn't "Open". Empty: it isn't offered.
+  opens?: string
   /// A ticket's id, when the row has one: its pages can be opened from the menu.
   ticket?: string
   /// Its key, as `ov-12`.

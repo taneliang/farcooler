@@ -451,7 +451,7 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
     : !props.onChoose ? <View style={[s.line, need.pending && s.pending]}>{parts}</View> : <Pressable onPress={props.onChoose} android_ripple={s.ripple} accessibilityRole="button" accessibilityState={props.chosen ? { selected: true } : { expanded: props.open }}
       style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, props.chosen && s.chosen, props.active && ring(t), pressed && !props.open && s.pressed]}>
       {parts}
-      <Hand what={{ ticket: need.task ?? undefined, key: need.ticket ?? undefined, title: need.ticketTitle || need.ticket || '' }} open={props.onChoose} />
+      <Hand what={{ ticket: need.task ?? undefined, key: need.ticket ?? undefined, title: need.ticketTitle || need.title }} open={props.onChoose} />
     </Pressable>
   return (
     <View {...look(undefined, { c: 'g-need', data: { open: props.open || undefined, need: need.id, ticket: need.ticket } })}>

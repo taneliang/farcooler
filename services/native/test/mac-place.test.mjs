@@ -119,3 +119,39 @@ test('a place in a workspace not yet named is kept until the workspace is', asyn
   await main.ready()
   assert.deepEqual(main.written, [])
 })
+
+test('a tapped notification that launched the app is not left for the window\'s old place', async () => {
+  const main = place({ had })
+  main.now.onReady()
+  main.draw()
+  // useWanted runs after usePlace in the same commit, so the tap has gone before the launch link is heard.
+  main.now.go({ workspace: null, thing: { kind: 'list', place: 'landings' } })
+  await turn()
+  main.draw()
+  assert.equal(main.now.place, 'landings')
+  assert.equal(main.written.at(-1), 'fcwindow://landings?workspace=main')
+})
+
+test('a tap on a workspace not yet named is still waited for over the old place', async () => {
+  const main = place({ had })
+  main.now.onReady()
+  main.draw()
+  main.now.go({ workspace: 'later', thing: { kind: 'list', place: 'landings' } })
+  await turn()
+  main.draw()
+  assert.equal(main.now.open, null)
+  assert.deepEqual(main.written, [])
+})
+
+test('what the person presses before the launch link is heard is not undone', async () => {
+  const main = place({ had })
+  main.now.onReady()
+  main.draw()
+  main.now.work()
+  main.draw()
+  const pressed = main.at()
+  await turn()
+  main.draw()
+  assert.notEqual(pressed, had)
+  assert.equal(main.at(), pressed)
+})

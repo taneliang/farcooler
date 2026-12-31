@@ -18,12 +18,12 @@ const PAGES = [['terminal', 'Terminal'], ['changes', 'Changes'], ['brief', 'Brie
 export function RowHand({ what, open }: HandProps): ReactNode {
   const show = useContext(Doors)
   if (!MacHand || !show) return null
-  const { ticket, agent, key, title } = what
+  const { ticket, agent, key, title, opens = 'Open' } = what
   const entries: HandEntry[] = [
-    ...(open ? [{ id: 'open', label: 'Open' }] : []),
+    ...(open && opens ? [{ id: 'open', label: opens }] : []),
     ...(ticket ? PAGES.map(([id, label]) => ({ id, label: `Open ${label}` })) : []),
     ...(key ? [{ label: 'Copy Key', copy: key }] : []),
-    { label: 'Copy Title', copy: title },
+    ...(title ? [{ label: 'Copy Title', copy: title }] : []),
   ]
   const pick = (id: string): void => {
     if (id === 'open') open?.()
