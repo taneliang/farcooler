@@ -6,7 +6,8 @@
 //!
 //! - still going: the second waits for it;
 //! - taken: the second gets the same answer;
-//! - refused before anything was typed: forgotten, so the second is a new try;
+//! - refused before anything was typed: forgotten, so the second is a new try
+//!   (a refusal after a paste went in is not one, whatever its word);
 //! - anything else (it may have been typed, it was dropped part way, or an
 //!   earlier daemon had it): the second is refused `unconfirmed`, which the app
 //!   words as "may have been sent".
@@ -23,6 +24,8 @@ use farcooler_store::Store;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use uuid::Uuid;
+
+use crate::watch::answer_wake::route::pasted;
 
 /// How long what a message came to is kept: the store keeps its key a day.
 const KEPT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -63,13 +66,14 @@ pub(crate) struct Ticket {
 }
 
 impl Ticket {
-    /// What the typing came to.
+    /// What the typing came to. Said inside `route::watched`.
     pub(crate) fn came_to(mut self, came: &Result<bool, DomainError>) {
         self.done = true;
         let mut map = self.map.lock().unwrap_or_else(PoisonError::into_inner);
         let state = match came {
             Ok(queued) => State::Taken { queued: *queued },
-            Err(e) if may_have_typed(e) => State::Unknown,
+            // A paste may have been submitted from the terminal since.
+            Err(e) if pasted() || may_have_typed(e) => State::Unknown,
             Err(_) => {
                 map.remove(&self.key);
                 if let Err(error) = self.store.forget_idempotency(&self.key, Uuid::nil()) {
@@ -95,14 +99,15 @@ impl Drop for Ticket {
 }
 
 /// The refusals after which text may be in the agent's box, or past it: the
-/// app's own list (glacier-core's `mayHaveArrived`).
+/// app's own list (glacier-core's `mayHaveArrived`), and the words said once
+/// something is pasted.
 fn may_have_typed(e: &DomainError) -> bool {
     matches!(
         e,
         DomainError::OperationFailed
             | DomainError::TmuxTimedOut
             | DomainError::TmuxUnavailable
-            | DomainError::Conflict { what: "unconfirmed" }
+            | DomainError::Conflict { what: "unconfirmed" | "paste_left" | "left_at_shell" | "process_unreadable" }
     )
 }
 

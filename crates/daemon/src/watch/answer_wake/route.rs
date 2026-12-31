@@ -71,6 +71,7 @@
 //! `terminal send-hex`, `terminal input` and plain `terminal send` are a
 //! person's own keyboard, byte for byte: nothing is checked or framed.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 
 use farcooler_core::{DomainError, Result};
@@ -398,6 +399,26 @@ impl Watcher {
         }
         self.compose_files_into(to.id, &tagged, &[], &[]).await.map(Delivered::from)
     }
+}
+
+tokio::task_local! {
+    /// Whether this send has pasted anything (`watched`).
+    static PASTED: Cell<bool>;
+}
+
+/// Run `send`, noting whether it pastes, for `pasted` inside it (ov-2239).
+pub(crate) async fn watched<F: Future>(send: F) -> F::Output {
+    PASTED.scope(Cell::new(false), send).await
+}
+
+/// Whether the send `watched` here has pasted anything.
+pub(crate) fn pasted() -> bool {
+    PASTED.try_with(Cell::get).unwrap_or(false)
+}
+
+/// Said by a compose's paste, as it goes in.
+pub(crate) fn pasting() {
+    let _ = PASTED.try_with(|pasted| pasted.set(true));
 }
 
 /// Unfiled sends in the last hour, by sender and pane: no wake row counts them.

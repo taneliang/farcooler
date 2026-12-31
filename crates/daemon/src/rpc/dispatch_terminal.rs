@@ -534,12 +534,15 @@ impl Rpc {
                     }
                 };
                 Ok::<_, DomainError>(said)
-                }
-                .await;
-                if let Some(ticket) = ticket {
-                    ticket.came_to(&typed.as_ref().map(|said| matches!(said, Delivered::Queued)).map_err(Clone::clone));
-                }
-                let said = typed?;
+                };
+                let said = crate::watch::answer_wake::route::watched(async {
+                    let typed = typed.await;
+                    if let Some(ticket) = ticket {
+                        ticket.came_to(&typed.as_ref().map(|said| matches!(said, Delivered::Queued)).map_err(Clone::clone));
+                    }
+                    typed
+                })
+                .await?;
                 match said {
                     Delivered::Drafted(crate::watch::answer_wake::draft_hold::Drafted::Held(hold)) => Ok(result::Value::DraftHold(hold)),
                     Delivered::Drafted(_) => self.terminal_result(id).await,

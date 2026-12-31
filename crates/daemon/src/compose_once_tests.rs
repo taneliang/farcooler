@@ -1,4 +1,5 @@
 use super::*;
+use crate::watch::answer_wake::route::{pasting, watched};
 
 fn store() -> (tempfile::TempDir, Arc<Store>) {
     let dir = tempfile::tempdir().expect("a folder");
@@ -56,6 +57,27 @@ async fn a_try_that_may_have_typed_is_not_typed_again() {
     for key in ["timed-out", "dropped"] {
         assert!(matches!(had(&map, &store, key).await, Err(DomainError::Conflict { what: "unconfirmed" })));
     }
+}
+
+#[tokio::test]
+async fn a_refusal_after_a_paste_is_not_typed_again() {
+    let ((_dir, store), map) = (store(), Map::default());
+    for what in ["paste_left", "left_at_shell", "process_unreadable"] {
+        go(&map, &store, what).await.came_to(&Err(DomainError::Conflict { what }));
+        assert!(matches!(had(&map, &store, what).await, Err(DomainError::Conflict { what: "unconfirmed" })), "{what}");
+    }
+    // Any other refusal too, once a paste went in: a pane gone mid-read.
+    let ticket = go(&map, &store, "gone").await;
+    watched(async {
+        pasting();
+        ticket.came_to(&Err(DomainError::NotFound));
+    })
+    .await;
+    assert!(matches!(had(&map, &store, "gone").await, Err(DomainError::Conflict { what: "unconfirmed" })));
+    // The same refusal with nothing pasted is a new try.
+    let ticket = go(&map, &store, "before").await;
+    watched(async { ticket.came_to(&Err(DomainError::NotFound)) }).await;
+    go(&map, &store, "before").await.came_to(&Ok(false));
 }
 
 #[tokio::test]

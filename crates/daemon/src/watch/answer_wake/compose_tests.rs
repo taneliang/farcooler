@@ -390,6 +390,38 @@ async fn a_key_typed_after_the_read_back_gets_no_enter() {
     assert!(si.log().contains("PASTE ") && !si.log().contains("ENTER"), "{}", si.log());
 }
 
+/// A phone's keyed message left in the box is not typed again by its resend
+/// (ov-2239): the person at the terminal may have entered it meanwhile.
+#[tokio::test]
+async fn a_resend_after_a_paste_left_in_the_box_types_nothing() {
+    use farcooler_protocol::v1 as pb;
+    use farcooler_transport::Handler as _;
+    let b = board().await;
+    let (agent, si) = idle_claude(&b).await;
+    let (root, id) = (b.svc.root_dir().to_path_buf(), agent.id);
+    *b.watcher.before_enter.lock().unwrap() = Some(Box::new(move || crate::runtime::mark_input(&root, id)));
+    let peer = farcooler_transport::Peer { client_id: Some("phone".into()), scope: pb::Scope::HostAdmin };
+    let factory = crate::rpc::RpcFactory::new(b.svc.clone(), b.watcher.clone(), std::sync::Arc::new(tokio::sync::Notify::new()), peer);
+    let request = pb::Request {
+        method: "terminal.compose".into(),
+        idempotency_key: Some("k".into()),
+        payload: Some(pb::request::Payload::AgentPrompt(pb::AgentPrompt {
+            terminal_id: crate::wire::id_bytes(agent.id),
+            blocks: vec![pb::AgentPromptBlock { content: Some(pb::agent_prompt_block::Content::Text("one".into())) }],
+            hold_behind_dialog: false,
+            pastes: None,
+        })),
+        ..Default::default()
+    };
+    for want in ["paste_left", "unconfirmed"] {
+        match factory.handle(request.clone()).await.outcome {
+            Some(pb::response::Outcome::Error(e)) => assert_eq!(e.what, want),
+            other => panic!("refused {want}, not {other:?}"),
+        }
+    }
+    assert_eq!(si.log().matches("PASTE ").count(), 1, "{}", si.log());
+}
+
 /// Bracketed paste turned off between the gate and the first paste (a
 /// shell taking the pane would): the paste is refused, nothing typed, so a
 /// multi-line text's lines never run.

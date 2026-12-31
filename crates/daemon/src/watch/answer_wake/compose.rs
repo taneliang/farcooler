@@ -515,6 +515,7 @@ impl Watcher {
                 return Err(DomainError::Conflict { what: if agent { "paste_left" } else { "left_at_shell" } });
             }
         }
+        super::route::pasting();
         runtime.paste_text(to.id, preset, text).await
     }
 
