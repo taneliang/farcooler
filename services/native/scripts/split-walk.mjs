@@ -13,6 +13,8 @@ import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { extname, join, resolve } from 'node:path'
 
+import { ROW } from './split-mac.mjs'
+
 const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright-core')
 const dir = resolve(process.argv[2]), out = resolve(process.argv[process.argv.indexOf('--out') + 1])
 mkdirSync(out, { recursive: true })
@@ -39,12 +41,12 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`)
   await page.getByTestId('split-go-board').waitFor({ timeout: 60_000 })
   await page.getByTestId('split-go-board').click()
-  await page.getByTestId('board-list').getByText('Native app: the session key in the Keystore').first().click()
+  await page.getByTestId(ROW).click() // the row that the Mac's and iOS's walks open
   await page.getByTestId('ticket-tab-activity').filter({ visible: true }).waitFor()
   await page.getByTestId('pane-box').fill('half a thought')
   await page.getByTestId('board-list').evaluate(list => { list.scrollTop = 300 })
   let now = await said()
-  assert.deepEqual([now.place, now.open, now.chat, now.folded], ['board', true, true, false])
+  assert.deepEqual([now.place, now.item?.id, now.chat, now.folded], ['board', 't-1960', true, false])
   await shot('four')
 
   // Folded on an item: the item. The system's Back: its list, where it was. The model has closed the item.

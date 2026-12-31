@@ -11,7 +11,16 @@ import { join } from 'node:path'
 const NAMES = { sidebar: 'sidebar', list: 'list', open: 'item', chat: 'chat' }
 /// The Mac draws the app's points at 77% (ov-2260).
 const SCALE = 0.77
-const [TAB, DOWN, RIGHT, S] = [48, 125, 124, 1]
+const [TAB, DOWN, RIGHT, RETURN, S] = [48, 125, 124, 36, 1]
+/// The first row of the Board on the stand-in runner's data (src/fixture.ts), by the name src/shared/Board.tsx gives it.
+export const ROW = 'ticket:t-1960'
+
+/// What a walk never saw, so that its table can't be read as an answer: `[step, what is wrong there, whether it is right]`.
+/// What UIKit did with what was there is for the table, and is not judged.
+export const lacks = (steps, needs) => needs.flatMap(([name, wrong, right]) => {
+  const at = steps.find(({ step }) => step === name)
+  return !at?.said ? [`'${name}' was not seen`] : right(at.said) ? [] : [`at '${name}', ${wrong}`]
+})
 
 /// A row for each step. Widths are the app's points, and a column that says it isn't on show is in brackets.
 export function splitTable(steps) {
@@ -23,7 +32,7 @@ export function splitTable(steps) {
       return !column ? `${name} ?` : column.shows ? `${name} ${column.width}` : `(${name} ${column.width})`
     }).join(', ') + (fold ? `; fold ${Math.round(fold.x)},${Math.round(fold.y)} ${Math.round(fold.width)} × ${Math.round(fold.height)}` : '')
     const again = Object.entries(NAMES).filter(([id]) => columns[id]?.made > 1).map(([id, name]) => `${name} ${columns[id].made} times`).join(', ')
-    const model = [said.place, said.open && 'item open', said.chat && 'chat'].filter(Boolean).join(', ')
+    const model = [said.place, said.open && `${said.item?.id ?? 'item'} open`, said.chat && 'chat'].filter(Boolean).join(', ')
     const uikit = native?.window ? [native.collapsed ? 'collapsed' : 'columns', `display ${native.display}`, `behavior ${native.behavior}`].join(', ') : 'not asked'
     return [step, `${said.width} × ${said.height}`, widths, uikit, native?.bars?.length, model, native?.focus ?? 'none', again || 'no']
   })
@@ -60,7 +69,10 @@ export async function splitView({ launch, ask, call, until, sleep, fail, out }) 
       await step('1920 wide', size(1920, 1000))
       await step('a list from the sidebar', click('split-go-needs'))
       await step('the Board again', click('split-go-board'))
-      await step('its first ticket, by the keyboard', async () => { ask('key', pid, TAB); await sleep(0.3); ask('key', pid, DOWN) })
+      await step('a ticket opened', async () => {
+        ask('click', pid, ROW)
+        if (!await until(10, async () => (await last())?.open)) throw new Error(`a click on ${ROW} opened nothing`)
+      })
       await step('Tab', key(TAB))
       await step('Tab again', key(TAB))
       await step('Right arrow', key(RIGHT))
@@ -75,6 +87,15 @@ export async function splitView({ launch, ask, call, until, sleep, fail, out }) 
       await step('900 wide', size(900, 760))
       await step('520 wide', size(520, 760))
       await step('1920 again', size(1920, 1000))
+      // Whether the keys alone open something, last, so that nothing else rests on it: on a list with nothing open.
+      await step('Landings, for the keys', click('split-go-landings'))
+      await step('Tab, in Landings', key(TAB))
+      await step('Down, in Landings', key(DOWN))
+      await step('Return, in Landings', key(RETURN))
+      for (const why of lacks(steps, [
+        ['the chat opened', 'no ticket is open, so narrowing tried none', said => said.open],
+        ['Landings, for the keys', 'something is open before the keys', said => said.place === 'landings' && !said.open],
+      ])) fail(`split ${bars}: ${why}`)
     } catch (error) { fail(`split ${bars}: ${error.message}`) }
     if (steps.some(({ said }) => !said)) fail(`split ${bars}: a step had no answer`)
     const seen = steps.filter(({ said }) => said)

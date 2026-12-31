@@ -47,6 +47,8 @@ public enum Fault: String {
   case late
   /// Its list's column is given the system's width at the far side of the window too (ov-2284).
   case setin
+  /// The trial's split view (Split.swift): a tap on a ticket opens nothing, or the columns say nothing.
+  case unopened, mute
 }
 
 @MainActor public final class Pane {

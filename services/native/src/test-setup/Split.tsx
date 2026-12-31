@@ -12,7 +12,8 @@
 /// - `-fcSplit both` leaves the navigation bar that Split.Host puts over each column. `-fcSplit one` hides it, with a native
 ///   view of ours that only the trial's build has (test/split/module), and the pages keep their own.
 /// - The columns' widths are docs/mac-app.md's. How many show, and over or beside, is left to the system, to see what it does.
-/// - What happened is one line of JSON (`split-said`), on the screen for a UI test and in the local log for a Mac.
+/// - What happened is one line of JSON, in the local log, where the walks read it: on the screen (`split-said`, for Chrome's) it
+///   is under the chat's modal, where a UI test sees nothing.
 
 import { NavigationContainer } from '@react-navigation/native'
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core'
@@ -94,8 +95,8 @@ export function SplitShell({ bars, app, colors, pages, pageLayout, whose, childr
   const [said, setSaid] = useState('')
   const tell = useCallback((what?: string): void => {
     if (what) heard.current = [...heard.current.slice(-59), what]
-    setSaid(JSON.stringify({ bars, bar: ColumnBar !== null, width, height, fold, two: columns, folded, chat, open: opened, place: place.place, columns: seen.current, heard: heard.current }))
-  }, [bars, width, height, fold, columns, folded, chat, opened, place.place])
+    setSaid(JSON.stringify({ bars, bar: ColumnBar !== null, width, height, fold, two: columns, folded, chat, open: opened, item: place.open?.item ?? null, place: place.place, columns: seen.current, heard: heard.current }))
+  }, [bars, width, height, fold, columns, folded, chat, opened, place.open, place.place])
   useEffect(() => tell(), [tell])
   // Once the columns are at rest, with what UIKit says then: after an animation, and again each second, as the keyboard's
   // focus moves and says nothing to React Native.

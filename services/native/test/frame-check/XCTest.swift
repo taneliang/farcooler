@@ -99,16 +99,16 @@ struct Node: XCUIElementSnapshot {
   public enum ElementType: UInt { case any, other, scrollView, staticText, textView, searchField }
   let id: String
   init(id: String) { self.id = id }
-  public var isHittable: Bool { true }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
-  public var exists: Bool { id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over }
+  public var isHittable: Bool { split?.shows(id) ?? true }
+  public func waitForExistence(timeout: TimeInterval) -> Bool { split != nil || ["pane-box", "column-list", "chat", "rows-said", "tabs-made", "slide-said"].contains(id) || id == "Nothing is waiting on you." && pane.nothing }
+  public var exists: Bool { split.map { $0.shows(id) } ?? (id == "Nothing is waiting on you." ? pane.nothing : id == "pane-thread" ? pane.fault != .bare : id != "pane-box" || pane.tab == 0 || pane.fault == .over) }
   public var label: String { id == "tabs-made" ? "made \(pane.made)" : id == "slide-said" ? pane.slideSays() : pane.listSays() }
-  public func tap() { if id == "strip-chat" { pane.choose(0) } else if id == "to-work", pane.slides { pane.choose(1) } else if let tab = Int(id) { pane.choose(tab + 1) } }
+  public func tap() { if let split { split.tap(id) } else if id == "strip-chat" { pane.choose(0) } else if id == "to-work", pane.slides { pane.choose(1) } else if let tab = Int(id) { pane.choose(tab + 1) } }
   public func typeText(_ text: String) { pane.typed += text }
   public var value: Any? { id == "pane-box" ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { pane.sync(); return id == "pane-thread" ? pane.list() : pane.snapshot() }
   public var debugDescription: String { "what XCTest saw" }
-  public var frame: CGRect { pane.sync(); return id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen }
+  public var frame: CGRect { pane.sync(); return split?.frame(id) ?? (id == "rows-said" ? pane.rowsSaid : id == "column-list" ? pane.column : pane.screen) }
   /// Where a finger takes the chat by is its foot, and its head.
   public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: pane.screen.midX, y: id == "strip-chat" ? pane.screen.maxY - 40 : id == "chat-title" ? 40 : 0)) }
   public func descendants(matching: ElementType) -> XCUIElementQuery { XCUIElementQuery(id: "") }
@@ -116,6 +116,7 @@ struct Node: XCUIElementSnapshot {
 @MainActor public struct XCUIElementQuery {
   let id: String
   public func matching(identifier: String) -> XCUIElementQuery { XCUIElementQuery(id: identifier) }
+  public var allElementsBoundByIndex: [XCUIElement] { [firstMatch] }
   public var firstMatch: XCUIElement { XCUIElement(id: id) }
   public var count: Int { 1 }
   public var buttons: XCUIElementQuery { self }
@@ -127,10 +128,13 @@ struct Node: XCUIElementSnapshot {
   public func launch() {
     let said = { (name: String) in self.launchArguments.firstIndex(of: name).map { self.launchArguments[$0 + 1] } }
     pane.launch(said("-fcRun") ?? "", quiet: said("-fcQuiet") != nil)
+    split = said("-fcSplit").map(SplitPane.init)
   }
   public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
   public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
-  public override func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: .zero) }
+  public override func coordinate(withNormalizedOffset by: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: frame.width * by.dx, y: frame.height * by.dy)) }
+  public enum State { case notRunning, runningForeground }
+  public var state: State { .runningForeground }
 }
 
 public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUIGestureVelocity(), fast = XCUIGestureVelocity() }
@@ -139,6 +143,7 @@ public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUI
   init(at: CGPoint) { self.at = at }
   public func tap() {}
   public func withOffset(_ by: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: at.x + by.dx, y: at.y + by.dy)) }
+  public func press(forDuration: TimeInterval, thenDragTo to: XCUICoordinate) { split?.drag(from: at, to: to.at) }
   public func press(forDuration: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity: XCUIGestureVelocity, thenHoldForDuration: TimeInterval) {
     pane.drag(from: at, to: to.at)
   }
@@ -163,6 +168,7 @@ public struct UIImage {
   public struct Shot { public let image: UIImage }
   public func screenshot() -> Shot {
     pane.sync()
+    split?.say()
     if pane.fault == .late, !pane.late, !pane.wide { pane.late = true; pane.wide = true }
     guard pane.size == "duo", inner == pane.folded else {
       hang("picture")

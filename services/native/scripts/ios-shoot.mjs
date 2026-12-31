@@ -23,6 +23,7 @@
 //
 // FC_SET_STARTED (seconds since 1970): when the set began, if not now.
 // FC_LIMITS ("boot=1,turn=2"): other limits, for test/ios-frame.test.mjs.
+// FC_LOCAL_PORT: another port for the local log that `split` reads, for the same test.
 // FC_CLOCK (40): seconds that pass here in each real one, so that test can replay a slow Mac.
 
 import { spawn } from 'node:child_process'
@@ -30,7 +31,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { cpus, loadavg } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
-import { splitTable } from './split-mac.mjs'
+import { lacks, splitTable } from './split-mac.mjs'
 
 /// Seconds. The UI test's own are named by their first word, as FrameTests.swift's `step` has them.
 export const LIMITS = {
@@ -41,6 +42,7 @@ export const LIMITS = {
   look: 15, // light or dark
   fold: 30, // iPhone Duo, or open it
   hold: 20, // it another way up
+  said: 20, // what the split view's trial says of itself, from the local log
   start: 120, // xcodebuild, until the UI test names its first step
   launch: 75, // the app, until it draws
   turn: 45, // and until the app has the other shape
@@ -85,6 +87,20 @@ export const shotsOf = size => SCREENS.flatMap(screen => posesOf(size).flatMap((
   (i % 2 ? ['dark', 'light'] : ['light', 'dark']).map(look => `${screen}/${pose}/${look}`)))
 /// The picture's file.
 export const fileOf = (size, shot) => { const [screen, pose, look] = shot.split('/'); return `ios-${size}-${pose}-${screen}-${look}.png` }
+
+/// What a walk of the split view has to have seen (FrameTests.swift's testSplitView) to answer for folding and going back.
+export const SPLIT_SEEN = [
+  ['a ticket opened', 'no ticket is open', said => said.open],
+  ['the ticket, folded or turned', 'the chat is over the ticket', said => !said.chat],
+  ['a swipe back', 'the chat is over the ticket', said => !said.chat],
+  ['the ticket again', 'no ticket is open', said => said.open],
+  ['the ticket, opened or turned back', 'the walk had no answer', () => true],
+  ['the chat, typed in', 'the chat isn\'t open', said => said.chat],
+  ['the chat, folded or turned', 'the walk had no answer', () => true],
+]
+/// The local test setup, which the app sends its notes to (src/test-setup/note.ts).
+const PORT = Number(process.env.FC_LOCAL_PORT ?? 8787)
+const notes = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/log`, { signal: AbortSignal.timeout(5000) })).json() } catch { return null } }
 
 const NAMES = { duo: /^iPhone Duo/, phone: /^iPhone 1[5-9]/, 'ipad-mini': /^iPad mini/, 'ipad-13': /^iPad (Pro|Air) .*13/ }
 const APP = 'dev.farcooler.spike.test'
@@ -294,6 +310,7 @@ class Size {
 
   /// Does what the UI test asks for, and says `ok` or why not. Its command ends before the test's own wait would.
   async asked(what) {
+    if (what.startsWith('said ')) return this.heard(what.slice(5))
     const [verb, how] = what.split(' '), began = now(), log = join(this.set.out, `${this.size}-asked.log`)
     const pose = ['simctl', 'spawn', this.udid, this.set.pose]
     const to = how === 'closed' ? 0 : how === 'bent' ? 100 : 180
@@ -322,7 +339,7 @@ class Size {
         this.took(at, began)
         at = line
         began = now()
-        if (/^(fold|hold|look) /.test(line)) void this.asked(line).then(answer => appendFileSync(`${steps}.answers`, `${answer}\n`))
+        if (/^(fold|hold|look|said) /.test(line)) void this.asked(line).then(answer => appendFileSync(`${steps}.answers`, `${answer}\n`))
       }
       seen = lines.length
       if (now() >= end - CLOSING && end < this.end) return new OutOfTime(`in '${at}': this check has ${this.set.turning} s`)
@@ -383,17 +400,40 @@ class Size {
 
   /// The trial's walk, with both bars and with one. A walk that fails keeps what it had seen.
   async split() {
-    await this.up()
-    for (const bars of ['both', 'one']) {
-      if (this.late) return this.fail(`NOT WALKED: its time was up before '${bars}'`)
-      await this.tests(`split-${bars}`, ['testSplitView'], { FC_SPLIT: bars })
-      const said = text(join(this.set.out, `${this.size}-split-${bars}.log`)).split('\n').flatMap(line => {
-        const found = /^split (.+?): (\{.*\})$/.exec(line)
-        try { return found ? [{ step: found[1], said: JSON.parse(found[2]) }] : [] } catch { return [] }
-      })
-      if (!said.length) this.fail(`split ${bars}: the columns never said anything`)
-      appendFileSync(join(this.set.out, 'split.md'), `## ${this.size}, ${bars === 'both' ? 'both bars' : 'one bar'}\n\n${splitTable(said)}\n\n`)
+    const server = spawn(process.execPath, [join(import.meta.dirname, '../local/server.mjs'), '--port', String(PORT)], { stdio: 'ignore' })
+    try {
+      for (let tries = 40; !await notes(); tries--) {
+        if (!tries) throw new Error(`nothing answers on ${PORT}`)
+        await wait(0.25)
+      }
+      await this.up()
+      for (const bars of ['both', 'one']) {
+        if (this.late) return this.fail(`NOT WALKED: its time was up before '${bars}'`)
+        const walk = this.walk = { bars, from: (await notes())?.length ?? 0, steps: [] }
+        await this.tests(`split-${bars}`, ['testSplitView'], { FC_SPLIT: bars })
+        for (const why of lacks(walk.steps, SPLIT_SEEN)) this.fail(`split ${bars}: ${why}`)
+        const typed = text(join(this.set.out, `${this.size}-split-${bars}.log`)).split('\n').filter(line => /^(typed|not taken)[ :]/.test(line))
+        appendFileSync(join(this.set.out, 'split.md'), `## ${this.size}, ${bars === 'both' ? 'both bars' : 'one bar'}\n\n${splitTable(walk.steps.filter(({ said }) => said))}\n\n${typed.map(line => `- ${line}\n`).join('')}\n`)
+        writeFileSync(join(this.set.out, `${this.size}-split-${bars}.json`), JSON.stringify(walk.steps, null, 2))
+      }
+    } finally {
+      server.kill()
     }
+  }
+
+  /// What the columns and UIKit last said, kept as a step of the walk. From the log and not the screen, where the chat's
+  /// modal hides it. A step with no answer fails the run, and the walk goes on.
+  async heard(step) {
+    const { bars, from, steps } = this.walk
+    let said
+    for (const end = now() + this.limit('said') / 2; ; await wait(0.25)) {
+      said = (await notes())?.slice(from).filter(note => note.what === 'split' && note.said?.bars === bars).at(-1)?.said
+      if (said?.native?.window || now() >= end) break
+    }
+    steps.push({ step, said })
+    if (said?.native?.window) return 'ok'
+    this.fail(`split ${bars}, ${step}: ${said ? 'UIKit' : 'the columns'} said nothing`)
+    return 'nothing said'
   }
 
   async down() {

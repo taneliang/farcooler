@@ -295,7 +295,7 @@ const BoardRow = memo(function BoardRow(props: {
     }, glyph, say(undefined, { className: 'ui-row-id' }, ticket.key), title, age)
   }
   return (
-    <Pressable onPress={open} android_ripple={s.ripple} accessibilityRole="button" accessibilityHint={ticket.detail} accessibilityState={props.chosen ? CHOSEN : undefined}
+    <Pressable testID={line} onPress={open} android_ripple={s.ripple} accessibilityRole="button" accessibilityHint={ticket.detail} accessibilityState={props.chosen ? CHOSEN : undefined}
       style={({ pressed }: { pressed: boolean }) => [s.line, ticket.pending && s.pending, props.chosen && s.chosen, props.active && s.ring, pressed && s.pressed]}>
       {/* The mark and the age are on the title's first line, however many it has (ov-2223). */}
       {box(s.parts, undefined, glyph,

@@ -254,26 +254,29 @@ final class FrameTests: XCTestCase {
   }
 
   /// The app on the system's own split view (ov-2274, src/test-setup/Split.tsx): what its columns do as the app is folded,
-  /// turned, swiped and dragged. It judges nothing but that the app is there: each step is a picture and the line that the
-  /// columns say, which scripts/ios-shoot.mjs puts in a table.
+  /// turned, swiped and dragged, first with a ticket open and the chat closed, then with the chat over it. The script takes
+  /// what the columns say at each step from the app's log (`ask("said …")`), since the chat is a modal that hides the rest
+  /// of the app from a test. It also judges whether the walk saw what it is for (SPLIT_SEEN in scripts/ios-shoot.mjs):
+  /// here, what can't be done is said, and the walk goes on.
   func testSplitView() throws {
     let bars = try XCTUnwrap(env["FC_SPLIT"]), size = env["FC_SIZE"] ?? "size"
     let ipad = size.hasPrefix("ipad")
     let first = duo ? "open-side" : ipad ? "side" : "upright", second = duo ? "folded-upright" : ipad ? "upright" : "side"
-    if duo { _ = ask("fold open") } else { XCUIDevice.shared.orientation = .portrait }
-    launch("board", more: ["-fcSplit", bars])
+    let row = "ticket:t-1960" // the Board's first, of src/fixture.ts
+    // An iPad on its side from the start: upright, the system may keep the list out of sight.
+    if duo { _ = ask("fold open") } else { XCUIDevice.shared.orientation = ipad ? .landscapeLeft : .portrait }
+    launch("board", more: ["-fcSplit", bars], until: "shell")
     var count = 0
     func see(_ what: String) throws {
       Thread.sleep(forTimeInterval: 2.5) // an animation, then the second at which UIKit is asked
       step("picture \(what)")
       count += 1
-      let line = found("split-said")
-      print("split \(what): \(line.exists ? line.label : "{}")")
       if let out = env["FC_OUT"] {
-        let name = "split-\(size)-\(bars)-\(count)-\(what.replacingOccurrences(of: " ", with: "-")).png"
+        let name = "split-\(size)-\(bars)-\(count)-\(what.filter { $0 != "," }.replacingOccurrences(of: " ", with: "-")).png"
         try picture().write(to: URL(fileURLWithPath: "\(out)/\(name)"), options: .atomic)
       }
-      XCTAssertEqual(app.state, .runningForeground, "after '\(what)' the app is gone")
+      _ = ask("said \(what)")
+      XCTAssertTrue(app.state == .runningForeground, "after '\(what)' the app is gone")
     }
     func pose(_ to: String, _ what: String) throws {
       if poses(to) { try see(what) } else { print("not taken: \(what), the Simulator is not \(to)") }
@@ -284,43 +287,84 @@ final class FrameTests: XCTestCase {
       app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
         .press(forDuration: hold, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)))
     }
+    func swipeBack() { across(0.005, 0.6) }
     func tap(_ id: String) -> Bool {
       step("tap \(id)")
       let at = app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex.first { $0.isHittable }
       at?.tap()
       return at != nil
     }
+    func typed(_ what: String) {
+      step("read what is typed")
+      let box = found("pane-box")
+      print("typed: \(what), the box has '\(box.exists ? box.value as? String ?? "" : "no box")'")
+    }
 
     try see("the list")
     try pose(first, "the list, \(first)")
-    // The first ticket under the head of the Board, by its place in the list's own column.
-    step("tap a ticket")
-    found("board-list").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
-    try see("a ticket opened")
-    if !found("pane-box").isHittable { _ = tap("strip-chat") }
-    if tap("pane-box") {
-      app.typeText("half")
-      try see("the chat, typed in")
-      across(0.75, 0.75) // off the keyboard, on whatever is there
+
+    // A ticket, with no chat over it: folded or turned, and the system's own way back to the list.
+    if !tap(row) {
+      swipeBack() // the list may be out of sight
+      Thread.sleep(forTimeInterval: 1)
+      if !tap(row) { print("not taken: a tap on \(row), which is not on show") }
     }
-    try pose(second, "\(second), folded or turned")
-    try pose(first, "\(first) again")
-    across(0.005, 0.6)
+    try see("a ticket opened")
+    try pose(second, "the ticket, folded or turned")
+    swipeBack()
+    try see("a swipe back")
+    // Where the swipe did nothing, our own Back, which only the walk with one bar has.
+    if tap("split-back") { try see("our own Back") }
+    _ = tap(row)
+    try see("the ticket again")
+    try pose(first, "the ticket, opened or turned back")
+
+    // The chat, with words typed in it. A phone's ticket is over the list, which has the way to the chat.
+    if !tap("pane-box") {
+      if !tap("strip-chat") {
+        swipeBack()
+        Thread.sleep(forTimeInterval: 1)
+        if !tap("strip-chat"), tap("split-back") {
+          Thread.sleep(forTimeInterval: 1)
+          _ = tap("strip-chat")
+        }
+      }
+      Thread.sleep(forTimeInterval: 2)
+      if !tap("pane-box") { print("not taken: a tap on the chat's box, which is not on show") }
+    }
+    if found("pane-box").exists {
+      step("type")
+      found("pane-box").typeText("half")
+      // The keyboard, when there is one on the screen, goes with a tap on the thread's margin.
+      if app.keyboards.firstMatch.exists, found("pane-thread").exists {
+        let thread = found("pane-thread").frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: thread.minX + 4, dy: thread.midY)).tap()
+      }
+      try see("the chat, typed in")
+      typed("typed in")
+      try pose(second, "the chat, folded or turned")
+      typed("folded or turned")
+      try pose(first, "the chat, opened or turned back")
+      typed("opened or turned back")
+      // Down from the chat's head, which puts a modal away. Beside the rest it is no modal, and nothing should move.
+      let chat = found("split-chat").exists ? found("split-chat").frame : app.frame
+      let top = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: chat.midX, dy: chat.minY + 12))
+      step("drag")
+      top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: app.frame.maxY - chat.minY - 40)))
+      try see("a swipe down on the chat")
+    }
+
+    swipeBack()
     try see("a swipe from the leading edge")
     across(0.6, 0.05)
-    try see("a swipe back")
-    // The edge after the first column on show, held first: a drag of the system's own.
-    if let said = try? JSONDecoder().decode(SplitSaid.self, from: Data(found("split-said").label.utf8)), let list = said.columns["list"], app.frame.width > 0 {
-      let edge = CGFloat(list.x + list.width) / app.frame.width
-      if edge < 0.95 {
-        across(edge, edge + 0.1, hold: 0.6)
-        try see("the list's edge dragged")
-      }
-    }
-  }
-  private struct SplitSaid: Decodable {
-    struct Column: Decodable { let x, width: Int }
-    let columns: [String: Column]
+    try see("a swipe the other way")
+    // The edge after the list, held first: a drag of the system's own.
+    let list = found("split-list")
+    let edge = list.exists && app.frame.width > 0 ? (list.frame.maxX - app.frame.minX) / app.frame.width : 1
+    if (0.05..<0.95).contains(edge) {
+      across(edge, min(edge + 0.1, 0.99), hold: 0.6)
+      try see("the list's edge dragged")
+    } else { print("not taken: the list's edge dragged, there is none on show") }
   }
 
   // MARK: -
@@ -366,7 +410,7 @@ final class FrameTests: XCTestCase {
     file.closeFile()
   }
 
-  /// Asks the script for what no test can do, `fold closed` or `open`, `hold <orientation>` and `look light` or `dark`,
+  /// Asks the script for what no test can do, `fold closed` or `open`, `hold <orientation>`, `look light` or `dark`, and `said <step>`,
   /// and waits for its answer: a line for each, `ok` or why not. An ask is a step too, whose limit ends the wait.
   private func ask(_ what: String) -> Bool {
     guard let path = env["FC_STEPS"] else { return false }
@@ -451,7 +495,7 @@ final class FrameTests: XCTestCase {
   }
 
   /// Starts the app on one screen (src/test-setup/on.tsx), and waits until it draws: the core's wasm loads first.
-  private func launch(_ screen: String, quiet: String? = nil, more: [String] = []) {
+  private func launch(_ screen: String, quiet: String? = nil, more: [String] = [], until: String? = nil) {
     continueAfterFailure = false
     // Inside the script's limit for a launch, when it holds one.
     let seconds: TimeInterval = env["FC_STEPS"] == nil ? 90 : 40
@@ -460,7 +504,7 @@ final class FrameTests: XCTestCase {
     for _ in 1...3 {
       step("launch \(screen)")
       app.launch()
-      if found(["orchestrator": "pane-box", "tabs": "pane-box", "slide": "slide-said", "slide-writing": "slide-said", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "column-list").waitForExistence(timeout: seconds) {
+      if found(until ?? ["orchestrator": "pane-box", "tabs": "pane-box", "slide": "slide-said", "slide-writing": "slide-said", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "column-list").waitForExistence(timeout: seconds) {
         // `thread` says what is there in its place if it never comes.
         if ["orchestrator", "tabs", "slide", "slide-writing"].contains(screen) {
           step("read the thread, once it is there")

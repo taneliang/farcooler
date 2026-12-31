@@ -1,7 +1,8 @@
 # ov-2274: Apple's own split view for the columns, a trial
 
-**Not decided yet: the trial is built, and no Mac has run it.** There is no Mac or Swift compiler here, and agents hold
-no GitHub login. The Swift has only been read. So none of ov-2216's reasons is answered by what happened yet, there is no
+**Not decided yet: the trial is built, and no Mac has run it.** There is no Mac here, and agents hold
+no GitHub login. The iOS walk has been compiled and run on stand-ins for XCTest and the split view. The trial's native view
+and the Mac's window tool have only been read. So none of ov-2216's reasons is answered by what happened yet, there is no
 picture of UIKit, and the recommendation below is a lean, not a result.
 
 **The manager has to start one run.** Push this branch, then:
@@ -13,6 +14,9 @@ gh workflow run native.yml --ref ov-2274-split-view-trial -f split_view=true
 It is two Mac jobs, one after the other, on the one background Mac: the Mac app, then iPhone Duo, a 13-inch iPad and an
 iPhone. The jobs stop themselves at 100 and 120 minutes. It leaves two artifacts, `mac` and `split-ios`. Each has a picture of
 every step and `split.md`, a table of what the columns and UIKit said after it. The tables are on the run's summary page too.
+
+**A red run can be a run that saw nothing.** It fails when no ticket was opened, when the chat was over the ticket as it was
+folded, or when a step had no answer, and says which. What UIKit did with what was there never fails it: that is the table.
 
 **If it hasn't run by Jan 1, ov-2273 goes on with our own columns.** Nothing in it waits for this.
 
@@ -44,18 +48,31 @@ has none of it: its web bundle doesn't, and the trial's native part is not in th
 
 ## What the run answers
 
-| Question | Look at |
-|---|---|
-| A second bar over ours | The `Bars` column and pictures, `both` against `one` |
-| Knowing which page shows after folding | After "folded", the model and the column on show agree. `heard` in `split.json`, or a `split-said` line on iOS, says "and no event said so" where UIKit folded without telling us |
-| Phones | The iPhone's table: it wraps the phone's one page too |
-| State kept when it collapses | `Made again` is "no", and the pictures still have the ticket and the typed "half" (iOS) |
-| Widths, and dragging an edge | The `Columns` widths after each "edge" step |
-| Hiding | Control-Command-S, and "the chat closed" |
-| Swipes | "a swipe from the leading edge", and back |
-| Keyboard focus between columns | `Focus`, after Tab and the arrows on the Mac |
-| The sidebar's look | The pictures at 1920 |
-| The fold | On the Duo, `fold` beside the widths: whether a column ends there |
+Every walk opens the Board's first ticket by its row's name. These are the steps of each table to look at.
+
+| Question | Mac | Duo, iPad and iPhone |
+|---|---|---|
+| A second bar over ours | `Bars` and the pictures, `both` against `one` | The same |
+| Folding, and which page shows: the model and the column on show agree | "1280", "900" and "520 wide", with the ticket open and the chat closed; then "1920 again" | "the ticket, folded or turned", with the ticket open and the chat closed, then "the ticket, opened or turned back" |
+| Which ticket is kept | `The model` names it: t-1960 | The same |
+| The system's Back, from item to list | Not tried | "a swipe back". If it did nothing with one bar, "our own Back" follows |
+| Whether we were told of a fold | `heard` in `split.json`: "and no event said so" where UIKit folded without telling us | The same, in `<size>-split-<bars>.json` |
+| Phones | None | The iPhone's table: it wraps the phone's one page too |
+| State kept | `Made again` is "no" | The same, and the typed "half" after "the chat, folded or turned" and back: the `typed` lines under each table |
+| The chat put away | "the chat closed" and "opened", by the sidebar | "a swipe down on the chat" |
+| Widths, and dragging an edge | `Columns`, after each "edge" step | "the list's edge dragged" |
+| Hiding, and swipes | Control-Command-S | "a swipe from the leading edge", and the other way |
+| Keyboard focus between columns | `Focus`, after "Tab", "Tab again" and "Right arrow" | Not tried |
+| Opening something by the keys alone | "Return, in Landings": `The model` says something is open, or not | Not tried |
+| The sidebar's look | The pictures at 1920 | The iPad's |
+| The fold | None | On the Duo, `fold` beside the widths: whether a column ends there |
+
+Three things to know as you read it:
+
+- **On an iPhone the chat is never over a ticket**, since the way to it is in the list: the walk goes back first. On the open
+  Duo it is over one, and folds so.
+- **The state on iOS comes from the app's own log**, and not from the screen, where the chat's modal would hide it from the test.
+- **What a walk couldn't do is listed under its table**, as "not taken". Half folded isn't tried on the Duo.
 
 ## The lean, and what would change it
 
@@ -64,7 +81,7 @@ otherwise write for the Mac. On the Duo our columns part at the fold, and the li
 
 - **Not at all**, if any of these happens on the Mac or iPad: the second bar can't be hidden cleanly, a column is made
   again, or what shows after folding differs from the model. An app that crashes or doesn't build says the same.
-- **The Duo too**, only if a column ends at the fold by itself, open and half folded, and folding keeps the ticket.
+- **The Duo too**, only if a column ends at the fold by itself, open and half folded, and folding keeps the ticket. The run doesn't half fold it, so that part would still have to be tried.
 
 ## The size of it
 
@@ -74,7 +91,7 @@ repository. What we would save is the code not yet written: dragging, hiding, an
 
 | | Lines, about |
 |---|---|
-| Only for Apple: the window on `Split.Host` | 110 of the trial's 237; the rest measures, or is a sidebar and chat head we need either way |
+| Only for Apple: the window on `Split.Host` | 110 of the trial's 238; the rest measures, or is a sidebar and chat head we need either way |
 | Only for Apple: handing what is opened to its column | 20, in `columns.tsx` |
 | Only for Apple: hiding the second bar | 30 of Swift, and its pod |
 | Goes, if the Duo moves too | 13 in `ColumnInsets.swift`, and 8 in `TitleEdge.swift` |
@@ -100,8 +117,14 @@ ready and tried by January 6.
 
 - The trial in Chrome (`scripts/split-walk.mjs`): folded on a ticket it shows the ticket, Back leads to the list where it
   was, the typed words stay, and each column is made once. The stand-in follows the library's source, so this checks our code and not UIKit.
-- The app's own columns are as they were: `nav-walk.mjs` and `duo-shots.mjs` in both looks, and `shell-shots.mjs`, all pass.
-- The typecheck passes. 684 of the app's tests pass, 10 are skipped, and 19 fail, all in `sign.test.mjs` and
+- The app's own columns are as they were: `nav-walk.mjs` and `duo-shots.mjs` in both looks, and `shell-shots.mjs`, all passed on 3f10c8c1d.
+  Since then the app itself has changed only in that each of the Board's rows has a name for tests.
+- **The iOS walk, compiled with Swift 6.4.4 and run on stand-ins** for XCTest and the split view, as a Duo, an iPad and an iPhone:
+  it folds on a ticket with the chat closed, goes back, and then folds with the chat. The stand-in's modal hides all else from the
+  test. A ticket that doesn't open, and columns that say nothing, each fail it. `test/split-view.test.mjs` has all this. The
+  stand-ins are ours, so it says nothing of Xcode or UIKit.
+- The Mac's walk on a stand-in for its window: a click that opens nothing fails the run.
+- The typecheck passes. 693 of the app's tests pass, 4 are skipped, and 19 fail, all in `sign.test.mjs` and
   `sign-proof.test.mjs`: this machine refuses `bwrap` its namespaces.
 - The workflow checks pass, and the Mac budget still has one background Mac. One test in `landing-policy-test.py` fails in
   a checkout with packages installed, as this one, and passes on the base in a clean one.
