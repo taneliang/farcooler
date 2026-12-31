@@ -228,8 +228,10 @@ class LandingTests(unittest.TestCase):
             for folder in ("services/web/src", "services/web/scripts", "services/native/src"):
                 shutil.copytree(ROOT / folder, tree / folder)
             def run():
+                # The wire job's node is whatever is on PATH, which may be built without TypeScript.
+                env = {**os.environ, "NODE_OPTIONS": "--no-experimental-strip-types"}
                 return subprocess.run(["bash", "-euo", "pipefail", "-c", policy.TOKEN_LINT], cwd=tree / "services/web",
-                                      capture_output=True, text=True)
+                                      capture_output=True, text=True, env=env)
             said = run()
             self.assertEqual(said.returncode, 0, said.stderr)
             (tree / "services/native/src/screens/Hand.tsx").write_text("const c = '#000'\n")

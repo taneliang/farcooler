@@ -6,7 +6,8 @@
 //   node scripts/token-lint.mjs [--self-test | --no-packages]        (in services/web)
 //
 // --no-packages runs without `npm ci`, as the landing check does (ov-2303): all
-// but the icon sprite's freshness, which reads lucide-static.
+// but the icon sprite's freshness, which reads lucide-static. Neither it nor
+// --self-test loads sprite.mjs, whose TypeScript import some Node builds refuse.
 //
 // What fails, in src/client's stylesheets and the Worker's page style:
 // - a color: hex, rgb()/hsl()/oklch() and the like, or a named color;
@@ -29,7 +30,6 @@ import { pathToFileURL } from 'node:url'
 
 import { OUT as PAGE_TOKENS_FILE, pageTokens } from './page-tokens.mjs'
 import { OUT as NATIVE_TOKENS_FILE, themeSource } from './native-theme.mjs'
-import { sprite, SPRITE } from './sprite.mjs'
 
 const TOKENS = 'src/client/tokens.css'
 /// Set by a library at run time, so no stylesheet defines them.
@@ -232,7 +232,7 @@ const walk = dir => readdirSync(dir).flatMap(name => {
   return statSync(path).isDirectory() ? walk(path) : [path]
 })
 
-export function lintTree({ packages = true } = {}) {
+export async function lintTree({ packages = true } = {}) {
   const read = path => readFileSync(path, 'utf8')
   const tokens = read(TOKENS)
   const client = walk('src/client')
@@ -254,7 +254,10 @@ export function lintTree({ packages = true } = {}) {
   else faults.push(...lintStylesheet('src/pages.ts (STYLE)', style.replace(/\$\{PAGE_TOKENS\}/g, ''), defined))
   faults.push(...lintSource('src/pages.ts', pages.replace(/const STYLE = `[\s\S]*?`/, '')))
   if (read(PAGE_TOKENS_FILE) !== pageTokens(tokens)) faults.push(`${PAGE_TOKENS_FILE} is out of date: run node scripts/page-tokens.mjs`)
-  if (packages && read(SPRITE) !== sprite()) faults.push(`${SPRITE} is out of date: run node scripts/sprite.mjs`)
+  if (packages) {
+    const { sprite, SPRITE } = await import('./sprite.mjs')
+    if (read(SPRITE) !== sprite()) faults.push(`${SPRITE} is out of date: run node scripts/sprite.mjs`)
+  }
   faults.push(...lintThemeColor('src/client/index.html', read('src/client/index.html'), tokens))
   // The native app's tokens (ov-1962) are written from tokens.css; no native
   // source but that file writes a color. The system's own are asked of it by name (ov-2089).
@@ -310,7 +313,7 @@ function selfTest() {
 if (import.meta.url !== pathToFileURL(process.argv[1] ?? '').href) { /* imported */ }
 else if (process.argv.includes('--self-test')) selfTest()
 else {
-  const faults = lintTree({ packages: !process.argv.includes('--no-packages') })
+  const faults = await lintTree({ packages: !process.argv.includes('--no-packages') })
   if (faults.length) {
     console.error(faults.join('\n'))
     console.error(`\ntoken-lint: ${faults.length} value(s) written outside ${TOKENS}. Use a token, or add one there.`)
