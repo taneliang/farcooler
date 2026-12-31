@@ -39,6 +39,7 @@ import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
 import { Hand } from './hand'
+import { Selectable } from './selectable'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { WEB } from './web'
@@ -311,7 +312,7 @@ const SectionLine = memo(function SectionLine({ line, active, said, workspace, s
 /// Why a change wasn't taken, said aloud as it comes.
 const saying = (s: Styles, text: string): ReactNode => WEB
   ? say(undefined, { as: 'p', className: 'g-plan-said', role: 'alert' }, text)
-  : createElement(Text, { style: s.said, accessibilityRole: 'alert', accessibilityLiveRegion: 'polite' }, text)
+  : createElement(Selectable, { style: s.said, accessibilityRole: 'alert', accessibilityLiveRegion: 'polite' }, text)
 
 /// A row's line: a plain <button> on the web, as plain.ts's parts are; in the app a Pressable, or a box where a press does nothing.
 const press = (style: object[], s: Styles, web: ButtonHTMLAttributes<HTMLButtonElement>, onPress: (() => void) | undefined, ...children: ReactNode[]): ReactNode => {
@@ -404,7 +405,7 @@ const PlanRow = memo(function PlanRow({ id, active, opened, reordering, said, fi
       }} />
     ),
     opened && row.edit === undefined && box(s.open, { className: 'g-plan-open' },
-      !!row.more && allOf(s.why, { as: 'p' }, row.more),
+      !!row.more && (WEB ? allOf(undefined, { as: 'p' }, row.more) : <Selectable style={s.why}>{row.more}</Selectable>),
       row.keep && <kit.Button kind="keep" label={words.keep} hint={words.keepHint} stop={stop} onPress={() => {
         toList()
         void shared.send(id, { action: 'keep', workspace: row.workspace, ruling: id })

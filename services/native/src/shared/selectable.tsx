@@ -3,7 +3,7 @@
 /// are a text view that can't be edited. Words with a link in them stay `Text`, since a text view would not press it.
 
 import type { ComponentProps, ReactNode } from 'react'
-import { Platform, TextInput } from 'react-native'
+import { Platform, StyleSheet, TextInput } from 'react-native'
 
 import { Text } from './text'
 
@@ -13,12 +13,17 @@ export function Selectable({ children, linked, ...props }: ComponentProps<typeof
   if (!MAC || linked) return <Text {...props} selectable>{children}</Text>
   const { style, testID, accessible, accessibilityLabel, accessibilityRole } = props
   return (
-    <TextInput multiline editable={false} scrollEnabled={false} style={[FLUSH, style]} testID={testID}
+    <TextInput multiline editable={false} scrollEnabled={false} style={flush(style)} testID={testID}
       accessible={accessible} accessibilityLabel={accessibilityLabel} accessibilityRole={accessibilityRole}>
       <Text>{children}</Text>
     </TextInput>
   )
 }
 
-/// A text view has padding of its own, which text has not.
-const FLUSH = { padding: 0, paddingTop: 0 }
+/// A text view has padding of its own, which text has not: it is taken off where the caller sets none. A `paddingTop`
+/// beats the `padding` shorthand whatever their order, so one is added only to a style that says nothing of the top.
+function flush(style: ComponentProps<typeof Text>['style']) {
+  const own = StyleSheet.flatten(style)
+  const top = own?.padding ?? own?.paddingVertical ?? own?.paddingTop
+  return [{ padding: 0 }, top === undefined && { paddingTop: 0 }, style]
+}

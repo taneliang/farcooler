@@ -16,6 +16,6 @@ export class TextInput extends Component<any> {
 export const Pressable: ComponentType<any>
 export const Platform: { OS: 'web' | 'ios' | 'android' }
 export const Linking: { openURL(url: string): Promise<void> }
-export const StyleSheet: { create<T>(styles: T): T; hairlineWidth: number }
+export const StyleSheet: { create<T>(styles: T): T; hairlineWidth: number; flatten(style: unknown): Record<string, unknown> | undefined }
 export function useColorScheme(): 'light' | 'dark' | null | undefined
 export function useWindowDimensions(): { width: number; height: number; fontScale: number }

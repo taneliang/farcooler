@@ -216,6 +216,9 @@ const beside = (): boolean => window.innerWidth >= BRIEF_BESIDE_MIN
 /// No iPad is as wide as the web's Brief needs.
 const useBeside: () => boolean = WEB ? () => useSyncExternalStore(onResize, beside, beside) : () => false
 
+/// A refusal or a failure in words, which a Mac selects a part of (ov-2263). The web's are text, which a browser selects.
+const Said = WEB ? Text : Selectable
+
 /// An element of one kind on the web, in the browser's own tag, and words that can be selected natively.
 const text = (tag: string, style: object | undefined, web?: Record<string, unknown>, ...children: ReactNode[]): ReactElement =>
   WEB ? createElement(tag, web, ...children) : createElement(Selectable, { style }, ...children)
@@ -328,7 +331,7 @@ export function Ticket(props: TicketProps): ReactNode {
         {WEB ? <Text {...look(undefined, { c: 'g-ticket-title', role: 'heading', 'aria-level': 2 })}>{page.title}</Text>
           : <Over><View style={s.top}><View style={s.fill}>{state}</View>{controls}</View></Over>}
         {WEB && state}
-        {notStopped && notStopped.terminal === terminal && view.working && <Text {...look([s.failed, s.notStopped], { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{notStopped.words}</Text>}
+        {notStopped && notStopped.terminal === terminal && view.working && <Said {...look([s.failed, s.notStopped], { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{notStopped.words}</Said>}
         <View {...look(s.tabs, { c: 'g-ticket-tabs' })}><kit.Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></View>
         <View {...look(s.body, { c: 'g-ticket-body', role: 'tabpanel', 'aria-label': tabs.find(each => each.id === lit)?.label ?? tabs[0]?.label })}>
           {tab === 'activity' && (
@@ -518,8 +521,8 @@ function Seat({ line, why, failed, s, children }: { line: string; why?: string; 
     <View {...look([partOf(useTheme(), true, true), s.seat], { c: 'g-seat g-ticket-stopped' })}>
       <Text {...look(s.text, { role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{line}</Text>
       {children && <View {...look(s.actions, { c: 'g-seat-actions' })}>{children}</View>}
-      {why && <Text {...look(s.muted, { c: 'g-seat-why', role: 'paragraph' })}>{why}</Text>}
-      {failed && <Text {...look(s.failed, { c: 'g-seat-why', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{failed}</Text>}
+      {why && <Said {...look(s.muted, { c: 'g-seat-why', role: 'paragraph' })}>{why}</Said>}
+      {failed && <Said {...look(s.failed, { c: 'g-seat-why', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{failed}</Said>}
     </View>
   )
 }
@@ -572,7 +575,7 @@ export function TicketComposer(props: { ticket: string; runner: string; page: Pa
     </View>
   ) : refused && (
     <View key="why" {...look(over && past ? s.asks : s.notSent, { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>
-      <Text {...look(over && past ? s.failed : [s.failed, s.fill])}>{refused}</Text>
+      <Said {...look(over && past ? s.failed : [s.failed, s.fill])}>{refused}</Said>
       {over && past ? <View {...look(s.actions, { c: 'g-not-sent-ways' })}>{over.ways.map(how => (
         <kit.Button key={how} label={past[how]} loading={draft.looking === how} disabled={!!draft.looking || draft.sending} onPress={() => over.pick(how)} />
       ))}</View> : draft.notSent && <kit.Button ghost retry label={words.retry} loading={draft.sending} onPress={compose.submit} />}

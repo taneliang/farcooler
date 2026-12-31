@@ -37,6 +37,7 @@ import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
 import { Hand } from './hand'
+import { Selectable } from './selectable'
 import { Text } from './text'
 import { space, useTheme, type Theme } from './theme'
 import { useTouch } from './touch'
@@ -273,7 +274,7 @@ const still: typeof press = (style, _s, _web, label, _onPress, ...children) =>
 /// What came of a repair, said aloud as it comes.
 const saying = (style: object, failed: boolean, ...children: ReactNode[]): ReactNode => WEB
   ? say(undefined, { as: 'p', className: 'g-landing-said', 'data-failed': failed || undefined, role: 'status' }, ...children)
-  : createElement(Text, { style, accessibilityLiveRegion: 'polite' }, ...children)
+  : createElement(Selectable, { style, accessibilityLiveRegion: 'polite' }, ...children)
 
 /// A title with a reason after it, off a phone, in the app: it keeps the width of its own words, up to `most`, so a long
 /// reason is cut before it is (ov-2018), and only when the two don't fit. Yoga has no min-content, so the words are there
@@ -340,8 +341,8 @@ const LandingRow = memo(function LandingRow({ id, active, chosen, first, last, s
       ...steps.map(step => box(s.step, { as: 'li', 'data-now': step.now || undefined, 'aria-current': step.now ? 'step' : undefined },
         <kit.Glyph status={step.glyph} progress={step.glyph === 'run' ? 0.5 : undefined} tip={false} />,
         WEB ? step.title : say([s.stepText, step.now && s.now], undefined, step.title)))),
-    note && (steps || opened) && say([s.said, under], { as: 'p', className: 'g-landing-said' }, note),
-    !!repairing?.said && saying([s.said, under, !repairing.ok && s.failed], !repairing.ok, repairing.said, repairing.detail && say(undefined, undefined, ' ', repairing.detail)),
+    note && (steps || opened) && (WEB ? say(undefined, { as: 'p', className: 'g-landing-said' }, note) : <Selectable style={[s.said, under]}>{note}</Selectable>),
+    !!repairing?.said && saying([s.said, under, !repairing.ok && s.failed], !repairing.ok, repairing.said, repairing.detail && (WEB ? say(undefined, undefined, ' ', repairing.detail) : ` ${repairing.detail}`)),
     opened && box(under, { className: 'g-commits' },
       ...commits.map(commit => <CommitLine key={commit.task} commit={commit} several={commits.length > 1} stop={stop} shared={shared} />),
       commits.length === 1 && box(s.acts, { className: 'g-landing-acts' }, <kit.Button label={words.openChanges} stop={stop} onPress={() => shared.onChanges(commits[0])} />)))
