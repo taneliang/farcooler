@@ -163,10 +163,12 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
 /// Whether it wrote one.
 fn ask(tx: &Transaction<'_>, task: &[u8], item: &Item) -> Result<bool> {
     let Some(crate::wait_line::Stop { line, key: stop, commit, .. }) = crate::wait_line::of_run(item) else { return Ok(false) };
-    // Its own latest, by actor: another's question with this `stop` in it is not the engine asking.
+    // Its own latest, by actor: another's question with this `stop` in it is not the engine asking. The
+    // orchestrator's question to a named decider (as `task ask` writes it) is passed over: it is this stop put to
+    // that person, not one to ask over (ov-2244).
     let asked: Option<Option<String>> = tx.query_row("SELECT CASE WHEN actor=?3 THEN json_extract(extra,'$.stop') END FROM task_notes
-        WHERE task_id=?1 AND kind=?2 ORDER BY at DESC, rowid DESC LIMIT 1",
-        params![task, NoteKind::Question.as_str(), Actor::Runner.to_string()], |r| r.get(0)).optional()?;
+        WHERE task_id=?1 AND kind=?2 AND NOT (actor=?4 AND json_extract(extra,'$.decider') IS NOT NULL) ORDER BY at DESC, rowid DESC LIMIT 1",
+        params![task, NoteKind::Question.as_str(), Actor::Runner.to_string(), Actor::Manager.to_string()], |r| r.get(0)).optional()?;
     if asked.flatten().as_deref() == Some(stop.as_str()) { return Ok(false); }
     let id = uuid::Uuid::from_slice(task).map_err(|e| WorkflowError::Board(e.to_string()))?;
     let mut extra = serde_json::json!({ "decider": line.decider, "options": line.options, "stop": stop });

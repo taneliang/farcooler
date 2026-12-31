@@ -196,7 +196,7 @@ async fn a_tasks_notices_and_the_count_say_which_only_sealed() {
     let body = heard(&mut relay, "a decision", |b| b["event"] == "decision").await;
     assert_eq!((&body["kind"], &body["needsYou"]), (&"task".into(), &1.into()), "{body}");
     let said = opened(&body);
-    assert!(said.contains(TITLE) && said.contains(&format!("{} needs your decision", task.key)), "{said}");
+    assert!(said.contains(QUESTION) && said.contains(&format!("{} needs your decision", task.key)), "{said}");
     assert!(said.contains(r#""count":1"#), "the count sealed is the count sent: {said}");
 
     watcher.announce_pr_review(2).await;

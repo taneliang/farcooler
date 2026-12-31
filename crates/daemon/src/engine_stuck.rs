@@ -210,7 +210,14 @@ pub fn list() -> Vec<Stuck> {
 }
 
 /// Read blocks the engine has committed so they survive a runner restart.
+#[cfg(test)]
 pub(crate) fn persisted_blocks(store: &farcooler_store::Store) -> Vec<Stuck> {
+    persisted_blocks_but(store, &Default::default())
+}
+
+/// The blocks the engine has committed, which survive a runner restart, but for an uncertain run on a card in
+/// `taken`, whose stop is the orchestrator's (ov-2244).
+pub(crate) fn persisted_blocks_but(store: &farcooler_store::Store, taken: &std::collections::HashSet<uuid::Uuid>) -> Vec<Stuck> {
     use farcooler_workflow::Phase;
     let mut items = Vec::new();
     for workspace in store.workflow_workspaces().unwrap_or_default() {
@@ -219,6 +226,7 @@ pub(crate) fn persisted_blocks(store: &farcooler_store::Store) -> Vec<Stuck> {
         for (item, run) in state.items {
             let waits = leftover_wait(&workspace, &run).is_some_and(|wait| overdue(&wait, now_ms()));
             let question = if run.phase == Phase::Uncertain && !waits {
+                if store.workflow_item_task(&workspace, &item).ok().flatten().is_some_and(|card| taken.contains(&card)) { continue; }
                 run.failure
             } else {
                 run.start_wait().or_else(|| run.self_test_wait()).map(str::to_owned)

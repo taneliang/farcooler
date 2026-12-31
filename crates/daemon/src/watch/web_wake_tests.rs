@@ -607,3 +607,33 @@ async fn resumes_settled(watcher: &Watcher) {
 /// Every body whole, for a word that should have been sealed (ov-2105).
 #[path = "sealed_only_tests.rs"]
 mod sealed_only;
+
+/// A red main is the orchestrator's first (ov-2244): the owner hears nothing while it is fresh, and after an hour
+/// with nobody acting hears that too.
+#[tokio::test]
+async fn main_red_is_the_orchestrators_for_an_hour() {
+    use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
+    use farcooler_workflow::LandingCi;
+    let (_dir, svc, workspace) = crate::needs_you::run_tests::runner().await;
+    svc.start_orchestrator(workspace, "claude", false, None).await.expect("an orchestrator");
+    let watcher = Watcher::new(svc.clone());
+    watcher.web_wakes.started_at(now_millis() - 3 * 60 * 60 * 1000);
+    watcher.with_timing(|t| t.count_notice_every = std::time::Duration::from_millis(1));
+    let tasks = seed_landing_groups(&svc.store, workspace, 2);
+    let mut taps = watcher.tap_notices();
+    let verdict = |group: usize, observed_ms| {
+        let red = LandingCi::Red { observed_ms, origin: None, inherited: vec![] };
+        seed_landing_verdict(&svc.store, workspace, &format!("group-{group:03}"), &format!("{group}").repeat(40), red);
+        watcher.tell_landings_changed(workspace);
+    };
+    verdict(0, now_millis());
+    assert!(next(&mut taps).await.is_none(), "the orchestrator's first");
+    let told = svc.store.notes_for(tasks[0].id, None).unwrap().into_iter()
+        .filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
+    assert_eq!(told, 1);
+
+    verdict(0, now_millis() - 61 * 60 * 1000);
+    let sent = next(&mut taps).await.expect("nobody acted");
+    assert_eq!(sent.web, Some("main_red"));
+    assert!(sent.subtitle.ends_with("No one has acted on it for an hour."), "{}", sent.subtitle);
+}

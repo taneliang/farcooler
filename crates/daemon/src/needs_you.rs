@@ -41,6 +41,7 @@ mod engine;
 pub(crate) mod kept;
 pub(crate) mod login;
 pub(crate) mod pr;
+pub(crate) mod stops;
 
 /// One tier's width on the rank scale: `Terminal.rank`'s, so an item and a
 /// terminal read on one scale. `farcooler_core::feed`'s constant is private;
@@ -168,6 +169,10 @@ pub struct Inputs {
     /// The QUESTION and ANSWER notes of each task in Needs Decision, in the
     /// order they were appended.
     pub notes: HashMap<Uuid, Vec<models::TaskNote>>,
+    /// The workspaces with an orchestrator running: their engine stops are its before the owner's (`stops`).
+    pub orchestrated: std::collections::HashSet<Uuid>,
+    /// When somebody last acted on each such stop (`stops::acted_at`).
+    pub acted: HashMap<Uuid, i64>,
     pub worktrees: HashMap<Uuid, WorktreeFacts>,
     /// Workspace names, by id.
     pub workspaces: HashMap<Uuid, String>,
@@ -255,6 +260,9 @@ async fn gather_with(
                 tasks.insert(task.id, task);
             }
         }
+        if stops::orchestrated(svc, workspace.id) {
+            inputs.orchestrated.insert(workspace.id);
+        }
         inputs.workspaces.insert(workspace.id, workspace.name);
     }
     // The runner's one rule for which task an agent works for, so an agent is
@@ -270,8 +278,20 @@ async fn gather_with(
             inputs.with_run.insert(task.id);
         }
     }
+    // The cards whose engine stop an orchestrator takes, passed on or not.
+    let mut taken = std::collections::HashSet::new();
     for task in tasks.values().filter(|t| t.status == TaskStatus::NeedsDecision) {
-        inputs.notes.insert(task.id, svc.store.questions_and_answers(task.id)?);
+        let notes = svc.store.questions_and_answers(task.id)?;
+        if inputs.orchestrated.contains(&task.workspace_id)
+            && let Some(question) = waiting_question(task.status_since, &notes).flatten()
+            && notes.iter().any(stops::is_orchestrators)
+        {
+            taken.insert(task.id);
+            if stops::is_orchestrators(question) {
+                inputs.acted.insert(task.id, stops::acted_at(question, &svc.store.notes_for(task.id, None)?));
+            }
+        }
+        inputs.notes.insert(task.id, notes);
     }
     for task in tasks.values().filter(|t| t.status == TaskStatus::NeedsDecision) {
         let escalates = inputs.notes.get(&task.id).is_some_and(|n| n.iter().any(|n| n.extra.get("thread").is_some()));
@@ -283,7 +303,8 @@ async fn gather_with(
     inputs.tasks = tasks.into_values().collect();
     inputs.pr_requests = svc.pr_requests.current(millis(SystemTime::now()));
     inputs.engine_stuck = crate::engine_stuck::list();
-    inputs.engine_stuck.extend(crate::engine_stuck::persisted_blocks(&svc.store));
+    // An uncertain run is one stop, and its card says it: the orchestrator's, or in its words, never the raw block.
+    inputs.engine_stuck.extend(crate::engine_stuck::persisted_blocks_but(&svc.store, &taken));
     crate::engine_stuck::include_refusals(&svc.store, &mut inputs.engine_stuck);
     crate::engine_stuck::include_process_cleanups(&svc.store, &mut inputs.engine_stuck);
     inputs.at_limit = crate::engine_stuck::include_limits(&svc.store, &mut inputs.engine_stuck);
@@ -477,8 +498,11 @@ fn terminal_signal(t: &models::Terminal, inputs: &Inputs, subject: Subject) -> O
     })
 }
 
+/// A decision's text when its card holds no question.
+pub(crate) const UNASKED: &str = "Needs a decision";
+
 /// A task's signal from the board, if it has one.
-fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
+fn task_signal(task: &models::Task, inputs: &Inputs, now_ms: i64) -> Option<Signal> {
     match task.status {
         TaskStatus::NeedsDecision => {
             let notes = inputs.notes.get(&task.id).map(Vec::as_slice).unwrap_or_default();
@@ -486,6 +510,16 @@ fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
             // The provider's one item speaks for a run at its limit, and so for the engine's own wait line on it.
             let engines = question.is_none_or(|q| farcooler_store::wait_line::stop_of(q).is_some());
             if engines && inputs.at_limit.contains(&task.id) { return None; }
+            // The orchestrator's stop until it passes it on or an hour goes by (`stops`).
+            let held = question.and_then(|q| {
+                let acted = inputs.acted.get(&task.id).copied().unwrap_or(q.at);
+                stops::hold(q, acted, inputs.orchestrated.contains(&task.workspace_id), now_ms)
+            });
+            let overdue = match held {
+                Some(stops::Hold::Held) => return None,
+                Some(stops::Hold::Overdue { since_ms }) => Some(since_ms),
+                None => None,
+            };
             let hosts = inputs.remote_hosts.get(&task.repository_id).map(Vec::as_slice).unwrap_or_default();
             if let Some((note, thread)) = question.and_then(|q| Some((q, pr::thread_of(q, hosts)?))) {
                 return Some(pr::thread_signal(task, note, thread, hosts));
@@ -493,14 +527,15 @@ fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
             Some(Signal {
                 kind: NeedsYouKind::Decision,
                 id: format!("decision:{}", task.id),
-                since_ms: question.map_or(task.status_since, |q| q.at),
+                since_ms: overdue.unwrap_or_else(|| question.map_or(task.status_since, |q| q.at)),
                 subject: Subject::Task(task.id),
                 terminal: None,
                 // The wait line is the row's text (ov-1977): why, who decides, and between what.
                 question: question
                     .map(|q| farcooler_store::wait_line::of_note(q).map_or_else(|| q.body.clone(), |line| line.row_text()))
                     .filter(|b| !b.trim().is_empty())
-                    .unwrap_or_else(|| "Needs a decision".to_string()),
+                    .map(|said| if overdue.is_some() { format!("{}{said}", stops::NOBODY_ACTED) } else { said })
+                    .unwrap_or_else(|| UNASKED.to_string()),
                 detail: None,
                 ask_id: None,
                 link: None,
@@ -553,7 +588,7 @@ pub fn assemble(inputs: &Inputs, now: SystemTime) -> Vec<pb::NeedsYouItem> {
         signals.extend(terminal_signal(t, inputs, subject));
     }
     for task in &inputs.tasks {
-        signals.extend(task_signal(task, inputs));
+        signals.extend(task_signal(task, inputs, now_ms));
     }
     signals.extend(inputs.pr_requests.iter().enumerate().map(|(i, r)| pr::request_signal(i, r)));
     signals.extend(inputs.engine_stuck.iter().enumerate().map(|(i, s)| engine::signal(i, s, &inputs.tasks)));
@@ -732,3 +767,7 @@ mod tests;
 #[cfg(test)]
 #[path = "needs_you/run_tests.rs"]
 pub(crate) mod run_tests;
+
+#[cfg(test)]
+#[path = "needs_you/stops_tests.rs"]
+mod stops_tests;

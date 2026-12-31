@@ -136,7 +136,7 @@ struct Item {
 }
 
 /// What `item` is, in a notification's words: whose it is and what it asks,
-/// then its ticket's title or its question. `None` for a quiet notice.
+/// then its question or its ticket's title. `None` for a quiet notice.
 fn line_of(item: &farcooler_protocol::v1::NeedsYouItem, task: Option<Uuid>, terminal: Option<Uuid>) -> Option<Line> {
     use farcooler_protocol::v1::NeedsYouKind as K;
     let key = item.task.as_ref().map(|t| t.key.as_str()).filter(|k| !k.is_empty());
@@ -148,7 +148,11 @@ fn line_of(item: &farcooler_protocol::v1::NeedsYouItem, task: Option<Uuid>, term
         K::Blocked if let Some(provider) = resumed::limited(&item.id) => (format!("{provider} is at its usage limit"), item.question.clone()),
         K::Ask => (format!("{who} asks your permission"), either(&item.question, &title)),
         K::Blocked => (format!("{who} is waiting for you"), either(&item.question, &title)),
-        K::Decision => (format!("{who} needs your decision"), either(&title, &item.question)),
+        // What is asked, in the asker's words: the ticket's title alone doesn't say what waits (ov-2244).
+        K::Decision => {
+            let asked = if item.question == crate::needs_you::UNASKED { &title } else { &item.question };
+            (format!("{who} needs your decision"), either(asked, &title))
+        }
         K::Review => (format!("{who} is ready for your review"), either(&title, &item.question)),
         K::PrReview => ("A pull request needs your review".to_string(), either(&item.question, &title)),
         K::PrThread => (format!("{who}: a review thread needs you"), either(&item.question, &title)),
@@ -265,6 +269,13 @@ impl Watcher {
             }
         }
         news
+    }
+
+    /// Each item's notice line and what it is about.
+    #[cfg(test)]
+    pub(crate) async fn web_lines(&self) -> Vec<(String, String)> {
+        let Some(read) = self.needs_you_read().await else { return Vec::new() };
+        read.items.iter().filter_map(|i| i.line.as_ref()).map(|l| (l.line.clone(), l.about.clone())).collect()
     }
 
     /// What the owner's browsers are told `read` holds: its count, and its

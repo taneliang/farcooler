@@ -783,6 +783,8 @@ pub struct Watcher {
     host_walk: crate::hostwalk::HostWalk,
     /// Whether a count notice is already scheduled. See `schedule_count_notice`.
     count_pending: std::sync::atomic::AtomicBool,
+    /// The engine stops that were the owner's at the last look (`release_held_stops`, ov-2244).
+    pub(crate) owners_stops: std::sync::Mutex<std::collections::HashSet<Uuid>>,
     /// The key inventory the relay last took in full (ov-510). See `beat`.
     inventory_ack: crate::push::InventoryAck,
     /// The needs-you count the relay was last told, by any notice. A count
@@ -2822,6 +2824,7 @@ impl Watcher {
             me: me.clone(),
             host_walk: crate::hostwalk::HostWalk::default(),
             count_pending: std::sync::atomic::AtomicBool::new(false),
+            owners_stops: Default::default(),
             inventory_ack: crate::push::InventoryAck::default(),
             last_count: std::sync::Mutex::new(None),
             web_wakes: Default::default(),
@@ -4535,6 +4538,9 @@ impl Watcher {
         // the inventory against itself before anything has had a chance to
         // diverge would only ever report a false alarm.
         backstop.tick().await;
+        // Its first tick is immediate and wanted: a stop may have come due while the runner was down (ov-2244).
+        let mut releases = tokio::time::interval(std::time::Duration::from_secs(60));
+        releases.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
             tokio::select! {
@@ -4557,6 +4563,7 @@ impl Watcher {
                     // `RECONCILE_BACKSTOP_MS`, measured per repository inside.
                     self.reconcile_worktrees().await;
                 }
+                _ = releases.tick() => self.release_held_stops(now_millis()),
                 _ = backstop.tick() => {
                     self.service.backstop_reconcile().await;
                 }

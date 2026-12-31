@@ -20,7 +20,7 @@
 //! `relay_is_back` sends it, as it does a needs-you item. Kept in memory only:
 //! a restart while the relay is away forgets it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use farcooler_store::BoardMove;
@@ -29,6 +29,7 @@ use farcooler_store::ticket_lines::Stage;
 use farcooler_store::workflow::RedMain;
 
 use super::*;
+use crate::needs_you::stops;
 
 /// How long a landing nobody could be told of is still news: as long as the
 /// relay keeps a notice for a browser.
@@ -67,6 +68,10 @@ struct Main {
     held: bool,
     /// A sender is on it.
     sending: bool,
+    /// The red targets an orchestrator has yet to act on: not the owner's to hear of (ov-2244).
+    waiting: BTreeSet<String>,
+    /// The red commits an orchestrator was told of.
+    handed: BTreeSet<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -77,9 +82,10 @@ enum MainNews {
 
 impl Main {
     /// Main as just read. A target that is no longer red is news when it next is.
-    fn look(&mut self, reds: Vec<RedMain>, started: i64) {
+    /// `due` is when each target would be the owner's to hear of.
+    fn look(&mut self, reds: Vec<RedMain>, started: i64, due: &BTreeMap<String, i64>) {
         if self.red.is_none() {
-            self.told = reds.iter().filter(|r| r.since < started).map(|r| r.resource.clone()).collect();
+            self.told = reds.iter().filter(|r| due.get(&r.resource).copied().unwrap_or(r.since) < started).map(|r| r.resource.clone()).collect();
             self.held = !self.told.is_empty();
         }
         self.told.retain(|t| reds.iter().any(|r| r.resource == *t));
@@ -89,7 +95,8 @@ impl Main {
     /// What the relay is still to be told, if anything.
     fn news(&self) -> Option<MainNews> {
         let reds = self.red.as_deref()?;
-        let new: Vec<RedMain> = reds.iter().filter(|r| !self.told.contains(&r.resource)).cloned().collect();
+        let new: Vec<RedMain> = reds.iter()
+            .filter(|r| !self.told.contains(&r.resource) && !self.waiting.contains(&r.resource)).cloned().collect();
         match new.is_empty() {
             false => Some(MainNews::Red(new)),
             true => (reds.is_empty() && self.held).then_some(MainNews::Green),
@@ -194,13 +201,30 @@ impl Watcher {
     }
 
     /// The landings moved: main may have turned red, or green again.
-    pub(in crate::watch) fn web_main(&self) {
+    pub(crate) fn web_main(&self) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
         {
             // Held over the read, so of two boards' passes the later look is the one kept.
             let mut main = locked(&self.web_wakes.untold.main);
             let Ok(reds) = self.service.store.workflow_red_mains() else { return };
-            main.look(reds, self.web_wakes.started_ms.load(Ordering::SeqCst));
+            let now = now_millis();
+            // When each would be the owner's: at once, or an hour on where an orchestrator takes it first.
+            let mut due = BTreeMap::new();
+            main.waiting.clear();
+            // A fix marked to jump the queue is somebody acting on it.
+            let fixing = self.service.store.workflow_red_main_fix().ok().flatten().map(|(workspace, _)| workspace);
+            for red in &reds {
+                let held = Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w));
+                let at = if held { red.since.saturating_add(stops::ACT_WITHIN_MS) } else { red.since };
+                due.insert(red.resource.clone(), at);
+                if held && (now < at || fixing.as_deref() == Some(red.workspace.as_str())) {
+                    main.waiting.insert(red.resource.clone());
+                    if main.handed.insert(red.sha.clone()) {
+                        self.tell_orchestrator_of_red(red);
+                    }
+                }
+            }
+            main.look(reds, self.web_wakes.started_ms.load(Ordering::SeqCst), &due);
             if main.sending || main.news().is_none() {
                 return;
             }
@@ -259,16 +283,42 @@ impl Watcher {
         }
     }
 
-    /// "Main is red", and which commit and tickets it went red at.
-    fn red_line(&self, red: &RedMain) -> Line {
+    /// The tickets whose landing main went red at.
+    fn red_tickets(&self, red: &RedMain) -> Vec<String> {
         let state = self.service.store.workflow_state(&red.workspace).ok().flatten();
-        let tickets: Vec<String> = state
+        state
             .map(|s| match (s.items.get(&red.group), s.archive.get(&red.group).and_then(|a| a.group.as_ref())) {
                 (Some(group), _) => group.members.iter().map(|m| m.item.clone()).collect(),
                 (None, Some(group)) => group.tickets.clone(),
                 (None, None) => Vec::new(),
             })
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
+
+    /// Main went red where an orchestrator takes it first: told on one of the landing's cards (ov-2244).
+    fn tell_orchestrator_of_red(&self, red: &RedMain) {
+        let store = &self.service.store;
+        let card = self.red_tickets(red).iter().find_map(|t| store.workflow_item_task(&red.workspace, t).ok().flatten());
+        let Some(task) = card.and_then(|id| store.get_task(id).ok()) else { return };
+        let body = format!("Main is red at {}, and it is yours to settle. The owner isn't told unless nobody acts for an hour: \
+            mark the fix with `workflow red-main-fix`, or ask them in plain words with `task ask`.", red.sha.get(..7).unwrap_or(&red.sha));
+        let extra = serde_json::json!({ "message": { "to": "the orchestrator" } });
+        match store.send_runner_notice(task.id, &body, extra) {
+            Ok(_) => {
+                self.announce_task_changed(&task, None, Actor::Runner);
+                self.message_queued();
+            }
+            Err(farcooler_core::DomainError::Conflict { what: "typing_off" }) => {}
+            Err(error) => tracing::warn!(%error, "couldn't tell the orchestrator main is red"),
+        }
+    }
+
+    /// "Main is red", and which commit and tickets it went red at.
+    fn red_line(&self, red: &RedMain) -> Line {
+        let tickets = self.red_tickets(red);
+        let overdue = now_millis() >= red.since.saturating_add(stops::ACT_WITHIN_MS)
+            && Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w));
+        let unacted = if overdue { " No one has acted on it for an hour." } else { "" };
         let after = match tickets.len() {
             0 => String::new(),
             1..=3 => format!(", after {} landed", tickets.join(", ")),
@@ -277,7 +327,7 @@ impl Watcher {
         Line {
             id: format!("main_red:{}", red.sha),
             line: farcooler_core::MAIN_IS_RED.to_string(),
-            about: format!("CI failed at {}{after}.", red.sha.get(..7).unwrap_or(&red.sha)),
+            about: format!("CI failed at {}{after}.{unacted}", red.sha.get(..7).unwrap_or(&red.sha)),
             ticket: None,
             terminal: None,
             workspace: Uuid::parse_str(&red.workspace).ok().map(|w| w.to_string()),
