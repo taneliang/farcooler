@@ -20,12 +20,14 @@ if [ "$1 $2 ${4##*/}" = 'simctl spawn duo-pose' ]; then
 fi
 if [ "$1 $2 ${4-}" = 'simctl ui appearance' ]; then echo "$5" > "$FC_POSES/$3.look"; exit; fi
 # The app that Pane.swift runs while $FC_RUNNING is there (ov-2330). FC_PANE=unkillable never ends it, and stubborn
-# every second time it is asked.
+# every second time it is asked. hangs never answers the first of each two asks, and wedged none.
 if [ "$1 $2" = 'simctl terminate' ] && [ -n "${FC_RUNNING-}" ]; then
   echo "$3 $4" >> "$FC_RUNNING.asked"
   case ${FC_PANE-} in
     unkillable) ;;
     stubborn) [ $(($(wc -l < "$FC_RUNNING.asked") % 2)) = 1 ] || rm -f "$FC_RUNNING" ;;
+    hangs) if [ $(($(wc -l < "$FC_RUNNING.asked") % 2)) = 1 ]; then sleep 600; else rm -f "$FC_RUNNING"; fi ;;
+    wedged) sleep 600 ;;
     *) rm -f "$FC_RUNNING" ;;
   esac
   exit

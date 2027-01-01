@@ -494,6 +494,20 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
       assert.match(readFileSync(`${running}.asked`, 'utf8'), /^phone dev\.farcooler\.spike\.test$/m)
     }
 
+    // A `simctl terminate` that hangs is given up on and asked again, inside the steps' limits; one that hangs twice
+    // is the Simulator's fault, by name. A short `quit`, whose give-up and the wait after it are longer together.
+    for (const [fault, wanted, words] of [
+      ['hangs', 0, /testTheBoxGrows\]' passed/],
+      ['wedged', 1, /error: the Simulator was at fault: it did not end dev\.farcooler\.spike\.test, asked twice/],
+    ]) {
+      const out = join(scratch, fault), running = join(scratch, `${fault}.running`)
+      const { status, stdout } = spawnSync(script, ['turn', 'App.app', tests, out, 'phone'], { env: { ...env, FC_PANE: fault, FC_RUNNING: running, FC_LIMITS: 'quit=6' }, encoding: 'utf8' })
+      assert.doesNotMatch(stdout, /STUCK/)
+      assert.equal(status, wanted, stdout)
+      assert.match(stdout, /phone: 'quit' failed \(no answer\)/)
+      assert.match(['turning', 'growing'].map(part => readFileSync(join(out, `phone-${part}.log`), 'utf8')).join(''), words, stdout)
+    }
+
     const kept = run('none')
     for (const size of SIZES) {
       const log = kept.log(size)

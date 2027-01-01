@@ -42,7 +42,8 @@ export const LIMITS = {
   boot: 540, // a first boot took 157 to 519 s (reports/ov-1972)
   settle: 300, // the Mac, after a boot: less when the size's time is short
   install: 140, // over 60 s at load 364 on 3 cores
-  quit: 30, // the app, by simctl, and until XCTest knows
+  quit: 30, // the app, by simctl
+  ending: 30, // until XCTest knows: its 10 s wait, and what it reads of the app around it
   look: 15, // light or dark
   fold: 30, // iPhone Duo, or open it
   hold: 20, // it another way up

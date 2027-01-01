@@ -63,7 +63,8 @@ public enum Fault: String {
   /// The trial's split view (Split.swift): a tap on a ticket opens nothing, or the columns say nothing.
   case unopened, mute
   /// XCTest can't quit the app, as on a tired Mac, and `simctl terminate` can (ov-2330); or does only when asked twice; or can't.
-  case lingers, stubborn, unkillable
+  /// Or `simctl terminate` hangs, the first of each two times or every time.
+  case lingers, stubborn, unkillable, hangs, wedged
 }
 
 @MainActor public final class Pane {

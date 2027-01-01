@@ -703,6 +703,8 @@ final class FrameTests: XCTestCase {
     for _ in 1...2 {
       if app.state == .notRunning { return }
       if asks { _ = ask("quit") } else { add("quit", to: env["FC_QUIT"]) }
+      // A step of its own: the script can take most of the ask's limit to give up on simctl, and this is more.
+      step("ending the app")
       if app.wait(for: .notRunning, timeout: 10) { return }
     }
     XCTFail("the Simulator was at fault: it did not end dev.farcooler.spike.test, asked twice")

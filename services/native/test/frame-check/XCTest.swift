@@ -128,7 +128,7 @@ struct Node: XCUIElementSnapshot {
   public var launchArguments: [String] = []
   public func launch() {
     // It ends one that is running first, and fails the test where it can't.
-    if pane.runs != nil, pane.running, [.lingers, .stubborn, .unkillable].contains(pane.fault) { XCTFail("Failed to terminate dev.farcooler.spike.test:79897") }
+    if pane.runs != nil, pane.running, [.lingers, .stubborn, .unkillable, .hangs, .wedged].contains(pane.fault) { XCTFail("Failed to terminate dev.farcooler.spike.test:79897") }
     pane.launched = true
     if let runs = pane.runs { FileManager.default.createFile(atPath: runs, contents: nil) }
     let said = { (name: String) in self.launchArguments.firstIndex(of: name).map { self.launchArguments[$0 + 1] } }
