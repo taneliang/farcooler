@@ -8,9 +8,9 @@ import { Connected, useHeld } from '../../screens/Connection'
 import { ItemPage } from '../../screens/item-page'
 import { needsKit } from '../../screens/needs-kit'
 import { NeedItem, Needs, type NeedsProps } from '../../shared/Needs'
-import { useTheme } from '../../shared/theme'
-import { spaceOf } from '../chat'
+import { SpotAt } from '../spot-at'
 import { Stack, type Wired } from '../stack'
+import { spaceOf } from '../whose'
 
 /// Needs you's ages, looked at again each minute.
 export const useNeedsClock = (glacier: ReturnType<typeof nativeGlacier>) =>
@@ -30,7 +30,7 @@ const leads = ({ loaded: { words }, connection: { glacier }, clock, place: { lin
 
 export const needsScreen = (app: Wired): ReactElement => (
   <Stack.Screen name="Needs" options={{ title: app.loaded.words.needs.title }}>
-    {() => <ScrollsAboveKeyboard><Connected topic="needs"><List {...app} /></Connected></ScrollsAboveKeyboard>}
+    {() => <ScrollsAboveKeyboard><Connected topic="needs"><SpotAt app={app} list="needs"><List key={app.workspace} {...app} /></SpotAt></Connected></ScrollsAboveKeyboard>}
   </Stack.Screen>
 )
 
@@ -38,10 +38,9 @@ export const needsScreen = (app: Wired): ReactElement => (
 function List(app: Wired): ReactNode {
   const { workspace, frame: { columns }, place: { open, place, row } } = app
   const { store } = useGlacier()
-  const { edge } = useTheme()
   const need = place === 'needs' && open?.item.kind === 'need' ? open.item : null
   const beside = {
-    workspace, above: spaceOf(app, 'needs', edge), chosen: columns && need ? need.id : null, alone: !need || need.ticket !== null,
+    workspace, above: spaceOf(app, 'needs'), chosen: columns && need ? need.id : null, alone: !need || need.ticket !== null,
     onChoose: (id: string) => row({ kind: 'need', id, ticket: needOf(id)(store.read())?.task ?? null }),
   }
   return <Needs {...leads(app)} held={useHeld()} beside={beside} />

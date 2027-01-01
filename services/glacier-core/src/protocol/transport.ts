@@ -101,6 +101,8 @@ export type Write =
   | { action: 'note'; ticket: string; runner: string; text: string }
   /// An open ticket was read, up to `through` by the runner's clock.
   | { action: 'seen'; workspace: string; ticket: string; through: number }
+  /// A workspace's chat was read, up to `at` by the runner's clock: its row's own (ov-2246).
+  | { action: 'chatRead'; workspace: string; at: number }
   | { action: 'rename'; terminal: string; name: string }
   /// Stop the terminal and take it away.
   | { action: 'close'; terminal: string }

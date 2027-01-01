@@ -71,7 +71,7 @@ test('a sheet is the stack\'s own form sheet, as tall as what it holds', () => {
   assert.deepEqual([on('ios').sheetCornerRadius, on('android').sheetCornerRadius], [undefined, 28])
   // Each tab with a page that opens one has its route.
   const tabs = read('src/App.tsx')
-  for (const tab of ['needsScreen(app)', 'boardScreen(app, t)', 'landingsScreen(app)']) assert.ok(tabs.includes(`{${tab}}{ticketScreen(app)}{sheetScreen(app)}`), tab)
+  for (const tab of ['needsScreen(app)', 'boardScreen(app)', 'landingsScreen(app)']) assert.ok(tabs.includes(`{${tab}}{ticketScreen(app)}{sheetScreen(app)}`), tab)
 })
 
 test('a sheet over a page is on that page\'s stack, and off it once the page isn\'t showing', async () => {
@@ -195,7 +195,6 @@ test('a menu\'s button is placed by its host, and its box is drawn inside it', (
     const [view] = [...of('View', own), ...of('Pressable', own)]
     return { host: flatten(host.props.style), box: flatten(typeof view.props.style === 'function' ? view.props.style({ pressed: false }) : view.props.style) }
   }
-  const source = { onStatus() {}, workspaces: [{ id: 'a' }, { id: 'b' }], workspace: 'a' }
   for (const [OS, Menu] of Object.entries(menus())) {
     const { AttachButton } = load('src/screens/attaching.tsx', { ...themed, './menu': { Menu }, './pick': { HAS_CAMERA: true }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ actions: {} }) } })
     const attach = drawn(Menu, AttachButton({ draftKey: 'a', words: { attach: 'Attach', attachFrom: {} }, testID: 'attach' }))
@@ -206,15 +205,6 @@ test('a menu\'s button is placed by its host, and its box is drawn inside it', (
     // + opens Photos, Camera and Files, each with its icon (ov-2236).
     const [plus] = parts(AttachButton({ draftKey: 'a', words: { attach: 'Attach', attachFrom: { photos: 'Photos', camera: 'Camera', files: 'Files' } }, testID: 'attach' })).filter(each => each.type === Menu)
     assert.deepEqual(plus.props.entries.map(({ label, icon }) => [label, icon]), [['Photos', 'image'], ['Camera', 'camera'], ['Files', 'folder']], `${OS}: Attach`)
-
-    const { SpaceSwitch } = load('src/screens/Spaces.tsx', { ...themed, './menu': { Menu }, '../runner/link': { labelOf: ({ id }) => id }, './behind': { Behind: 'Behind' }, react: { ...hooks(), useContext: () => ({ slim: false }), useSyncExternalStore: (_, now) => now() } })
-    const { spaceOf } = load('src/wiring/chat.tsx', { ...themed, '../screens/Spaces': { SpaceSwitch }, react: { ...hooks(), createContext: () => ({}) } })
-    const name = edge => drawn(Menu, spaceOf({ loaded: { words: {} }, connection: { source } }, 'chat', edge))
-    // In the chat's head, and over a list on its cards' own edge, less what its press shows round it.
-    assert.deepEqual([name().host, name(16).host.marginHorizontal], [{ alignSelf: 'flex-start', maxWidth: '100%', marginHorizontal: -12 }, 4], OS)
-    assert.deepEqual([name().box.minHeight, name().box.paddingHorizontal, name().box.flexDirection], [44, 12, 'row'], OS)
-    // The Board's is given the page's margin, less what its press shows round it.
-    assert.deepEqual(drawn(Menu, SpaceSwitch({ source, label: '', id: 'board', style: { marginHorizontal: 4 } })).host.marginHorizontal, 4, `${OS}: the Board`)
   }
 })
 

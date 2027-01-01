@@ -41,6 +41,9 @@
 ///   sections (`plan.sections`), and after that only the ones that moved. Its
 ///   writes are a ruling's Keep, Keep all and an initiative's Next line.
 ///
+/// - `chats` is Workspaces (ov-2246): `workspace.chats` whole, then followed as
+///   a thread is, each answer only the rows that differ from those held.
+///
 /// Nothing here polls.
 
 import type { LandingAt, Limits, Outcome, PushLink, Repair, Topic, TopicRead, Write, WriterState } from './glacier/app'
@@ -61,6 +64,9 @@ export interface LinkedRunner extends BoardRunner, LandingsRunner {
   /// An open ticket (ov-1757): its page with the newest notes, the notes before one, and how many files it changes.
   glacierTicket?(task: string, front: boolean): Promise<string>
   glacierNotes?(task: string, before: string): Promise<string>
+  /// The workspaces as chats (ov-2246), and how far one was read.
+  glacierChats?(after: string, waitMs: number): Promise<string>
+  chatRead?(workspace: string, atMs: number): Promise<void>
   glacierChanged?(task: string, worktree: string): Promise<string>
   addNote?(task: string, body: string): Promise<void>
   board_intent?(workspace: string, intent: string): Promise<void>
@@ -193,6 +199,11 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       await runner.board_intent(write.workspace, JSON.stringify({ action: 'mark', task: write.ticket, through: write.through }))
       return true
     },
+    chatRead: async write => {
+      if (!runner.chatRead) return undefined
+      await runner.chatRead(write.workspace, write.at)
+      return true
+    },
     keep: async write => {
       if (!runner.keepRuling) return undefined
       await runner.keepRuling(write.ruling)
@@ -275,6 +286,17 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       if (message !== 'refused' && message !== 'runner_too_old' && message !== 'not-found') throw error
       const missing = project.ticketFailure?.(message, code ?? '', what ?? '') ?? message
       return { changes: { page: { put: [{ id, v: 0, key: '', title: '', glyph: 'todo', state: '', tabs: [], brief: [], missing }] } }, more: null }
+    }
+  }
+  /// Every workspace as a chat (ov-2246): the rows, then only those that changed, which the runner answers as they do. A
+  /// runner from before them has none and nothing to follow, and the app lists its workspaces by name.
+  const chats = async (): Promise<TopicRead> => {
+    if (!runner.glacierChats) return nothing()
+    try {
+      return JSON.parse(await runner.glacierChats('', 0)) as TopicRead
+    } catch (error) {
+      if ((error as Error).message === 'runner_too_old') return nothing()
+      throw error
     }
   }
   /// What the agents are read from. An event moves both the Agents list and an open ticket's agents, so reads begun
@@ -407,6 +429,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)
       if (topic.kind === 'ticket') return ticket(topic)
+      if (topic.kind === 'chats') return chats()
       if (topic.kind === 'changed') return runner.glacierChanged ? JSON.parse(await runner.glacierChanged(topic.ticket, topic.worktree)) as TopicRead : nothing()
       if (topic.kind === 'board') return topic.tab ? board.tab(topic.workspace, topic.tab) : board.first(topic.workspace)
       if (topic.kind === 'search') return board.search(topic.workspace)
@@ -415,6 +438,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       return nothing()
     },
     async follow(topic, after) {
+      if (topic.kind === 'chats' && runner.glacierChats) return JSON.parse(await runner.glacierChats(after, FOLLOW_WAIT_MS)) as { changes: TopicRead['changes']; after: string }
       if (topic.kind !== 'thread' || !runner.agentRowsFollow || !project.rowsFollow) return null
       const [epoch, rev] = after.split(':').map(Number)
       const answer = await runner.agentRowsFollow(topic.terminal, epoch, rev, FOLLOW_WAIT_MS)

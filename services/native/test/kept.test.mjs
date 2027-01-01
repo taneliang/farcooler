@@ -200,7 +200,7 @@ test('a kept workspace the runner no longer names is let go, and holds nothing f
   assert.equal(writesHeld(glacier.store.read()), true)
   source.now('live')
   assert.equal(writesHeld(glacier.store.read()), false)
-  assert.deepEqual(Object.keys(glacier.store.read().topics), ['needs'])
+  assert.deepEqual(Object.keys(glacier.store.read().topics), ['needs', 'chats'])
   stop()
   glacier.dispose()
 })

@@ -1,0 +1,74 @@
+# ov-2246: Workspaces is a list of chats, and switching is instant
+
+**Nothing here has run on a Mac, a Simulator or a device.** The pictures and walks are the app's own
+React Native tree in Chromium, on stand-in data. iOS's list is SwiftUI's own (`Workspaces.ios.tsx`) and a browser has
+none, so the iOS pictures show the drawn list that stands in for it. It type-checks; how it looks and swipes on an
+iPhone is still to be seen.
+
+The model is [docs/app-navigation.md](../../docs/app-navigation.md) (ov-2242), and the rows are ov-2245's.
+
+| Acceptance item | State |
+|---|---|
+| Workspaces looks and moves as each system's own message list | Written. iOS: SwiftUI's `List` and its swipe actions, **not seen on iOS**. Android: drawn as Google Messages has it, since `@expo/ui` has no Compose swipe |
+| A workspace opens at once from what the device kept, then live; ten switches under 100 ms | Done in Chromium: 9 to 61 ms to the first row, at 11 sizes in both looks (`nav-walk.mjs`, "Ten switches"). Each had been opened once since launch. It is timed by the clock: with other builds running here (load 30 on 12 cores) some switches took up to 352 ms, so the walk tries up to three times and prints each |
+| The strip's swipe and long press switch workspaces, each at the place left; words, scroll and what was opened survive a switch and the app closing | Done in Chromium, walked at every size |
+| With two workspaces busy, nothing of one shows in the other | Done. `test/workspaces.test.mjs` runs both at once over list, badge, box, thread and notification, and the walk looks for the other three workspaces' words after every action |
+| Before and after, folded and open, light and dark | Below |
+
+## Before and after
+
+On one column: before, then Workspaces, then the chat.
+
+![Folded](shots/folded-light.png)
+![Folded, dark](shots/folded-dark.png)
+![iPhone](shots/iphone-light.png)
+![iPhone, dark](shots/iphone-dark.png)
+![Android](shots/android-light.png)
+![Android, dark](shots/android-dark.png)
+
+Open, before at the left and after at the right:
+
+![On its side](shots/side-light.png)
+![On its side, dark](shots/side-dark.png)
+![Upright](shots/upright-light.png)
+![Upright, dark](shots/upright-dark.png)
+
+The work: before, after, and the strip's long press.
+
+![Folded](shots/folded-work-light.png)
+![Folded, dark](shots/folded-work-dark.png)
+![iPhone](shots/iphone-work-light.png)
+![iPhone, dark](shots/iphone-work-dark.png)
+![Android](shots/android-work-light.png)
+![Android, dark](shots/android-work-dark.png)
+![On its side](shots/side-work-light.png)
+![On its side, dark](shots/side-work-dark.png)
+![Upright](shots/upright-work-light.png)
+![Upright, dark](shots/upright-work-dark.png)
+
+A row swiped:
+
+![Pin](shots/swipe.png)
+
+## What was chosen
+
+- **Pinned rows are at the top of the list, with a mark,** in the order they were pinned. The pins are the device's: the runner has nowhere to keep them.
+- **A swipe marks a row read, never unread.** The runner keeps only how far a chat was read.
+- **The strip's menu is ours.** Neither system lets an app open its own menu from a press it didn't make.
+- **A notification about several workspaces opens Workspaces,** since no list has them all.
+- **Android's Back** goes from the chat to Workspaces, and from there out of the app.
+- **With two columns the app opens on the chat beside Workspaces.** The full-screen button gives the chat the whole display, and that is remembered.
+
+## What isn't instant
+
+- **A workspace never opened on this device** needs one read.
+- **The first opening after a launch on Android** does too: Android writes no lists down, only places and typed words.
+- On disk a chat keeps its newest 30 rows, without what its tools said. In memory it keeps 100. Older rows come as they do today.
+- **A runner from before ov-2245** gives no rows, so its workspaces are listed by name alone.
+
+## What was run
+
+- `nav-walk.mjs`: every walk passes, in both looks.
+- `duo-shots.mjs`'s chat, `every-screen.mjs`'s Home and Plan, `slide-walk.mjs`, `split-walk.mjs` and `failed-screen-shots.mjs` pass.
+- `shell-shots.mjs` fails in "a failed Stop", "the conversation" and one iPhone Duo case. It fails in the same three on main.
+- `npm test`: the 19 tests of `sign.test.mjs` and `sign-proof.test.mjs` fail on this computer, whose kernel gives `bwrap` no namespace. They fail the same on main. The rest pass.

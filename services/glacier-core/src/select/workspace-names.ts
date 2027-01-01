@@ -1,6 +1,6 @@
 /// What a workspace is called (ov-2242, docs/app-navigation.md). Every repository starts with one named "Main", which
 /// says nothing in a list of chats, so that one goes by its repository's name. Only where two would read the same does a
-/// second line say what differs. Nothing reads this yet: the app and the web still draw the core's labels
+/// second line say what differs. The app's Workspaces reads this (chats.ts, ov-2246); the web still draws the core's labels
 /// (`workspace_labels` in crates/client/src/work_view.rs).
 
 export interface Named {

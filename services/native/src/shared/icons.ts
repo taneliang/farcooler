@@ -48,12 +48,18 @@ export const ICONS = {
   keyboard: { web: 'keyboard', ios: 'keyboard', android: 'keyboard' },
   link: { web: 'link', ios: 'link', android: 'link' },
   'message-square': { web: 'message-square', ios: 'bubble.left', android: 'chat_bubble' },
+  /// A chat that was read.
+  'mail-open': { web: 'mail-open', ios: 'envelope.open', android: 'mark_chat_read' },
+  /// The chat on the whole display.
+  maximize: { web: 'maximize-2', ios: 'arrow.up.left.and.arrow.down.right', android: 'open_in_full' },
   /// The web's More tab.
   more: { web: 'ellipsis', ios: 'ellipsis', android: 'more_horiz' },
   'panel-left': { web: 'panel-left', ios: 'sidebar.left', android: 'left_panel_open' },
   'panel-right': { web: 'panel-right', ios: 'sidebar.right', android: 'right_panel_open' },
   paperclip: { web: 'paperclip', ios: 'paperclip', android: 'attach_file' },
   pencil: { web: 'pencil', ios: 'pencil', android: 'edit' },
+  pin: { web: 'pin', ios: 'pin', android: 'keep' },
+  'pin-off': { web: 'pin-off', ios: 'pin.slash', android: 'keep_off' },
   plus: { web: 'plus', ios: 'plus', android: 'add' },
   'rotate-ccw': { web: 'rotate-ccw', ios: 'arrow.counterclockwise', android: 'replay' },
   route: { web: 'route', ios: 'point.topleft.down.curvedto.point.bottomright.up', android: 'route' },

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Every row of docs/app-navigation.md's table that is about one workspace (ov-2243), done in the app: its web export on the
+// Every row of docs/app-navigation.md's table (ov-2243, and ov-2246 for those about several workspaces), done in the app: its web export on the
 // stand-in runner, in headless Chromium, at the sizes and the system edges of an iPhone Duo, iPads, phones and Android's.
 // After each action what shows is read off the page, and has to be what the model (glacier-core's select/navigation.ts,
 // ov-2242) says it is after the same action: the level, the list with its tab lit, the page beside it or over it, whose
@@ -10,8 +10,8 @@
 //
 // What a browser can't do is test/tab-frame.test.mjs's, on the same frame: the systems' own tab bars and Back, and a
 // question that goes by itself. A notification is a link by then (test/notices.test.mjs), as is the address opened here.
-// The chat's reading width, and both sides being as they were after it, are looked at too. The rows about several
-// workspaces wait for their screens: Workspaces, Full screen, the strip's sideways swipe and its long press.
+// The chat's reading width, and both sides being as they were after it, are looked at too. So is that nothing of another
+// workspace shows in one, after every action, and how long a switch takes to its first row.
 
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -21,7 +21,7 @@ import { extname, join, resolve } from 'node:path'
 
 import { appLayoutOf, besideOf, READING } from '@farcooler/glacier-core/select/layout'
 import * as model from '@farcooler/glacier-core/select/navigation'
-import { needsList } from '../src/fixture.ts'
+import { needsList, otherNeeds, OTHERS } from '../src/fixture.ts'
 import { ticketPages, WORKED } from '../src/fixture-ticket.ts'
 import { plain } from '../test/plain-words.ts'
 import { chatButtonWords } from '../src/wiring/tab-names.ts'
@@ -65,7 +65,13 @@ const besideAt = ({ width, height, insets }) => { const sides = { left: 0, right
 const columnsAt = ({ width, height, insets }) => appLayoutOf(width, height, { left: 0, right: 0, ...insets }).list === undefined ? 1 : 2
 
 // The stand-in's things, by what their rows say.
-const NEEDS = needsList(Date.now()).items.map(({ id, task, question }) => ({ id, ticket: task.id, asks: question.split('\n')[0].replaceAll('`', '') }))
+const ALL = [...needsList(Date.now()).items, ...otherNeeds(Date.now())].map(({ id, task, question, workspace_id }) => ({ id, ticket: task.id, asks: question.split('\n')[0].replaceAll('`', ''), workspace: workspace_id }))
+const NEEDS = ALL.filter(({ workspace }) => workspace === 'w')
+/// Every workspace by the name its row has, the newest word first.
+const NAMES = Object.fromEntries([...OTHERS, { id: 'w', repository: 'farcooler', ago: 4 }].sort((a, b) => a.ago - b.ago).map(({ id, repository }) => [id, repository]))
+/// What only one has: its questions, the titles on its Board and its orchestrator's words.
+const OWN = Object.fromEntries(OTHERS.map(({ id, asks, tickets, says }) => [id, [...asks, ...tickets, says.slice(0, 24)]]))
+OWN.w = ['Passkey refusals', 'Relay regions', 'ov-19', 'Two landings overnight']
 const DECISION = NEEDS.find(({ id }) => id === 'n-decision')
 const TITLES = { needs: 'Needs you', board: 'Board', landings: 'Landings', home: 'Home', plan: 'Plan', runner: 'Runner', account: 'Account', device: 'This device' }
 const TICKETS = new Map(ticketPages(Date.now()).map(({ id, page }) => [id, page.title]))
@@ -92,9 +98,13 @@ const seen = page => page.evaluate(() => {
       back: [...box.querySelectorAll('[data-testid="to-chat"], [aria-label$="back" i]')].some(node => on(node) && top(node)),
     }
   }
-  const [chat] = all('chat')
+  const [chat] = all('chat'), [spaces] = all('workspaces')
   return {
-    chat: !!chat, over: all('chat-grabber').length > 0, button: all('to-work')[0]?.getAttribute('aria-label') ?? all('to-work')[0]?.textContent ?? null, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
+    chat: !!chat, whose: chat ? heading(chat) : null, aside: chat ? [chat.getBoundingClientRect().left, innerWidth - chat.getBoundingClientRect().right].map(Math.round) : null, goes: all('to-workspaces').length ? 'back' : all('chat-full').length ? 'full' : null,
+    rows: spaces ? [...spaces.querySelectorAll('[data-testid^="name-"]')].map(node => node.textContent) : null, chosen: spaces?.querySelector('[data-testid^="workspace-"][aria-current]')?.dataset.testid.slice(10) ?? null,
+    menu: all('strip-menu').length > 0, picks: [[...document.querySelectorAll('[data-testid^="pick-"]')].map(node => node.getAttribute('aria-label').split(',')[0]), document.querySelector('[data-testid^="pick-"][aria-current]')?.getAttribute('aria-label').split(',')[0]], names: [...document.querySelectorAll('[data-testid$="-workspace"]')].filter(on).map(node => node.textContent),
+    /// All that is read on it but the rows of Workspaces and the strip's menu, which are about every one.
+    text: (() => { const of = node => node.nodeType === 3 ? [node.data] : node.nodeType !== 1 || !node.checkVisibility({ visibilityProperty: true }) || ['workspaces', 'strip-menu'].includes(node.dataset.testid) || node.getAttribute('aria-hidden') === 'true' ? [] : [...node.childNodes].flatMap(of); return of(document.body).join(' ') })(), over: all('chat-grabber').length > 0, button: all('to-work')[0]?.getAttribute('aria-label') ?? all('to-work')[0]?.textContent ?? null, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
     beside: all('hide-beside').length, typed: all('pane-box')[0]?.value ?? null, strips: all('strip').length, tab: [...document.querySelectorAll('[role="tab"][data-testid^="nav-"][aria-selected="true"]')].filter(on).map(node => node.dataset.testid.slice(4).toLowerCase())[0] ?? null,
     list: column('column-list'), open: column('column-open'),
   }
@@ -108,14 +118,14 @@ async function walk(name, title, run, { at = 'orchestrator', quiet = null } = {}
   context.setDefaultTimeout(6000)
   const page = await context.newPage(), cdp = await context.newCDPSession(page), errors = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('console', line => { if (line.type() === 'error') errors.push(line.text().slice(0, 600)) })
   let done = 'opening the app'
   try {
     await page.addInitScript(([look, quiet]) => { localStorage.setItem('fc.look', look); if (quiet) localStorage.setItem('fc.quiet', quiet) }, [look, quiet])
-    const app = new App(page, cdp, name, what => { done = what }, quiet === 'one' ? [DECISION] : NEEDS)
+    const app = new App(page, cdp, name, what => { done = what }, quiet === 'one' ? [DECISION] : ALL)
     await app.size(name)
     await page.goto(`http://127.0.0.1:${server.address().port}/${at}`, { timeout: 60_000 })
-    await page.getByTestId('chat').waitFor({ state: 'attached', timeout: 60_000 })
-    await app.rest()
+    await app.opens()
     await run(app)
     assert.deepEqual(errors, [])
     console.log(`ok   ${name}: ${title}`)
@@ -133,12 +143,18 @@ const holds = (is, all) => { if (!is) assert.fail(`${new Error().stack.split('\n
 
 class App {
   constructor(page, cdp, name, note, waiting) {
-    Object.assign(this, { page, cdp, name, note, waiting })
-    this.nav = this.read(model.launch({ workspaces: ['w'], last: 'w', columns: columnsAt(SIZES[name]), kept: { full: true, spaces: {} } }))
+    Object.assign(this, { page, cdp, name, note, waiting, first: name })
+    this.nav = this.read(model.launch({ workspaces: Object.keys(NAMES), last: 'w', columns: columnsAt(SIZES[name]) }))
     this.nav = this.read(model.besides(this.nav, besideAt(SIZES[name])))
   }
   get two() { return this.nav.columns === 2 }
-  read(nav) { return model.needsNow(nav, 'w', this.waiting.map(({ id, ticket }) => ({ id, ticket })), nav.opens) }
+  /// What waits is read where the person is, as the app reads it.
+  read(nav) { return nav.at === null ? nav : model.needsNow(nav, nav.at, this.here(nav).map(({ id, ticket }) => ({ id, ticket })), nav.opens) }
+  here = (nav = this.nav) => this.waiting.filter(({ workspace }) => workspace === nav.at)
+  async opens() {
+    await this.page.getByTestId('chat').waitFor({ state: 'attached', timeout: 60_000 })
+    await this.rest()
+  }
   /// `before` is done right before the window has its new size.
   async size(name, before) {
     const { width, height, insets, fold } = SIZES[name]
@@ -158,8 +174,7 @@ class App {
     for (let i = 0; i < 80 && same < 3; i++) {
       await this.page.waitForTimeout(60)
       const now = await this.page.evaluate(() => {
-        const { transform } = getComputedStyle(document.querySelector('[data-testid="chat"]') ?? document.body)
-        return transform + [...document.querySelectorAll('[role="heading"], [data-testid="nothing-opened"]')].filter(node => node.getClientRects().length).map(node => `${node.textContent}${Math.round(node.getBoundingClientRect().left)}`).join()
+        return ['front', 'chat', 'workspaces'].map(id => getComputedStyle(document.querySelector(`[data-testid="${id}"]`) ?? document.body).transform).join() + [...document.querySelectorAll('[role="heading"], [data-testid="nothing-opened"]')].filter(node => node.getClientRects().length).map(node => `${node.textContent}${Math.round(node.getBoundingClientRect().left)}`).join()
       })
       same = now === was ? same + 1 : 0
       was = now
@@ -178,19 +193,32 @@ class App {
   async check(what) {
     const want = model.shown(this.nav), is = await seen(this.page), { level, over } = want
     const all = `${what}: the model shows ${JSON.stringify(want)}, and the app ${JSON.stringify(is)}`
-    const beside = want.columns.at(-1).kind === 'chat' && level === 'work'
-    same([is.chat, is.over, !!is.beside], [level === 'chat' || over !== null || beside, over !== null, beside], all)
-    if (beside) same([is.button, is.strips], [null, 0], `no way to the lists, and no strip: ${all}`)
-    else if (is.chat) {
-      // It is never beside anything, has the way to the work, and is no wider than is comfortable to read.
+    const kinds = want.columns.map(({ kind }) => kind), list = level !== 'work' && kinds.includes('workspaces'), beside = level === 'work' && kinds.at(-1) === 'chat', chat = over !== null || (level !== 'work' && kinds.includes('chat'))
+    same([is.chat, is.over, is.rows !== null, is.menu, !!is.beside], [chat || beside, over !== null, list, want.menu, beside], all)
+    // Nothing of any other workspace is on it, and it says whose it is.
+    const { at } = this.nav, whose = NAMES[at]
+    if (chat || level === 'work') for (const id of Object.keys(OWN)) if (id !== at) for (const own of OWN[id]) holds(!is.text.includes(own), `“${own}” of ${id} in ${at}. ${all}`)
+    if (list) {
+      same(is.rows, this.order ?? Object.values(NAMES), all)
+      same(is.chosen, this.two ? at : null, all)
       holds(!is.list && !is.open && !is.strips && !is.tab, all)
-      same(is.button, chatButtonWords(this.waiting.length, { screens: TITLES }, this.nav.spaces.w.place), all)
-      const { width, insets } = SIZES[this.name]
-      same(Math.round(is.words), Math.min(READING, width - (insets.left ?? 0) - (insets.right ?? 0)), all)
-      return
     }
+    if (chat) {
+      same(is.whose, whose, all)
+      same(is.goes, over !== null ? null : list ? 'full' : 'back', all)
+      // It is beside Workspaces alone, has the way to the work, and is no wider than is comfortable to read.
+      holds(!is.list && !is.open && !is.strips && !is.tab, all)
+      same(is.button, chatButtonWords(this.here().length, { screens: TITLES }, this.nav.spaces[at].place), all)
+      const { width, insets } = SIZES[this.name]
+      same(Math.round(is.words), Math.min(READING, width - is.aside[0] - is.aside[1] - (is.aside[0] ? 0 : insets.left ?? 0) - (is.aside[1] ? 0 : insets.right ?? 0)), all)
+    }
+    if (chat || list) return
+    if (want.columns[0].kind === 'list') same(is.names, [whose], all)
     same(is.tab, want.tab, all)
     same(is.strips, want.strip ? 1 : 0, `one strip: ${all}`)
+    if (beside) same([is.whose, is.goes, is.button], [whose, null, null], `whose it is, and no way to the lists: ${all}`)
+    // Under the strip's menu they are as they were, and out of reach.
+    if (want.menu) return same(is.picks, [Object.values(NAMES), whose], all)
     const [first, second] = want.columns
     same(!!is.open, !!second, all)
     this.list(first, is.list, all)
@@ -220,13 +248,13 @@ class App {
     // At its top is the question it was opened for, or the landing.
     const top = part === 'activity' && (page.ask !== null || item.kind === 'landing')
     same(is.card, top, all)
-    if (page.ask !== null && top) holds(plain(is.need).includes(NEEDS.find(({ id }) => id === page.ask).asks), all)
+    if (page.ask !== null && top) holds(plain(is.need).includes(ALL.find(({ id }) => id === page.ask).asks), all)
     if (item.kind === 'landing' && top) holds(is.landing, all)
   }
 
   // What a person does.
   on(id) { return this.page.locator(`[data-testid="${id}"]:visible`).last() }
-  button = () => this.does('the chat\'s button', () => this.on('to-work').tap(), s => model.toWork(s, this.waiting.length > 0))
+  button = () => this.does('the chat\'s button', () => this.on('to-work').tap(), s => model.toWork(s, this.here(s).length > 0))
   down = () => this.does('a swipe down', () => this.drag('chat-head', SIZES[this.name].height * 0.5), model.swipeDown)
   tab = place => this.does(`the tab ${TITLES[place]}`, () => this.on(`nav-${{ needs: 'Needs', board: 'Board', landings: 'Landings', home: 'Home' }[place]}`).tap(), s => model.tapTab(s, place))
   strip = () => this.does('the strip', () => this.on('strip-chat').tap(), model.tapStrip)
@@ -235,12 +263,23 @@ class App {
   needRow = each => this.row(each.asks, need(each), list => list.getByRole('button', { name: each.asks.slice(0, 24) }))
   ticketRow = (title, id) => this.row(title, { kind: 'ticket', id }, list => list.getByTestId('board-list').getByText(title))
   answers = (label, id) => this.does(`answering ${id}`, () => this.on('need-page').getByRole('button', { name: label, exact: true }).tap(), s => { this.waiting = this.waiting.filter(each => each.id !== id); return model.answer(s, id) })
-  back = () => this.does('Back', () => this.on('column-list').locator('[data-testid="to-chat"]:visible, [aria-label$="back" i]:visible').last().tap(), s => model.back(s))
+  back = () => this.does('Back', () => model.levelOf(this.nav) === 'chat' ? this.on('to-workspaces').tap() : this.on('column-list').locator('[data-testid="to-chat"]:visible, [aria-label$="back" i]:visible').last().tap(), s => model.back(s))
+  space = id => this.does(`the workspace ${NAMES[id]}`, () => this.on(`workspace-${id}`).tap(), s => model.tapWorkspace(s, id))
+  full = () => this.does('full screen', () => this.on('chat-full').tap(), model.fullScreen)
+  sideways = step => this.does(`the strip swiped ${step > 0 ? 'left' : 'right'}`, () => this.drag('strip-chat', -step * 110, null, 8, 'x'), s => model.swipeStrip(s, step))
+  hold = () => this.does('the strip held', () => this.press('strip-chat', 700), model.holdStrip)
+  pick = id => this.does(`${NAMES[id]} in the strip's menu`, () => this.on(`pick-${id}`).tap(), s => model.pickWorkspace(s, id))
+  async press(id, ms) {
+    const { x, y, height } = await this.on(id).boundingBox()
+    await this.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 50, y: y + height / 2 }] })
+    await this.page.waitForTimeout(ms)
+    await this.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
   turn = (to, before) => this.does(`${this.name} to ${to}`, () => this.size(to, before), s => model.besides(model.turn(s, columnsAt(SIZES[to])), besideAt(SIZES[to])))
   /// A finger that goes `by` points from the middle of `id`, and is lifted there. `midway` is asked while it is down.
-  async drag(id, by, midway, slowly = Math.ceil(Math.abs(by) / 10)) {
-    const { x, y, width, height } = await this.on(id).boundingBox(), at = { x: x + width / 3, y: y + height / 2 }
-    const touch = (type, to) => this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: to === undefined ? [] : [{ x: at.x, y: at.y + to }] })
+  async drag(id, by, midway, slowly = Math.ceil(Math.abs(by) / 10), way = 'y') {
+    const { x, y, width, height } = await this.on(id).boundingBox(), at = { x: x + width / (way === 'x' ? 2 : 3), y: y + height / 2 }
+    const touch = (type, to) => this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: to === undefined ? [] : [{ ...at, [way]: at[way] + to }] })
     await touch('touchStart', 0)
     for (let i = 1; i <= slowly; i++) { await touch('touchMove', by * i / slowly); await this.page.waitForTimeout(16) }
     await this.page.waitForTimeout(80)
@@ -248,7 +287,7 @@ class App {
     await touch('touchEnd')
   }
   /// How far down the chat is, in points.
-  chatAt = () => this.page.evaluate(() => { const chat = document.querySelector('[data-testid="chat"]'); return chat.getClientRects().length ? Math.round(chat.getBoundingClientRect().top) : null })
+  chatAt = () => this.page.evaluate(() => { const chat = document.querySelector('[data-testid="front"]'); return chat.getClientRects().length ? Math.round(chat.getBoundingClientRect().top) : null })
   /// Where each list and page on show is scrolled to, and what is typed on them.
   kept = () => this.page.evaluate(() => [...document.querySelectorAll('[data-testid="work"] *')].filter(node => node.getClientRects().length && (node.scrollTop || (node.matches('textarea, input') && node.value))).map(node => node.scrollTop || node.value))
   scroll = (id, to) => this.page.locator(`[data-testid="${id}"]:visible`).last().evaluate((node, to) => { const box = [node, ...node.querySelectorAll('*')].find(each => each.scrollHeight > each.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(each).overflowY)); box.scrollTop = to }, to)
@@ -606,14 +645,153 @@ const beside = async app => {
   assert.deepEqual([await app.on('ticket-box').inputValue(), (await seen(app.page)).typed], ['Keep these words', 'ov-1952 why?'])
 }
 
-const jobs = [...WIDE.map(name => () => walk(name, 'The chat in a column of its own', beside)), ...Object.keys(SIZES).filter(name => !WIDE.includes(name) && name !== 'ipad-13').flatMap(name => [
-  ...Object.entries(WALKS).map(([title, run]) => () => walk(name, title, run, { 'The last answer': { quiet: 'one' }, 'A ticket read half-way, folded and opened': { quiet: 'long' } }[title])),
+const OPENED = ['Hold a wet plate', 'kr-10']
+Object.assign(WALKS, {
+  'Workspaces, its chats, and each as it was left': async app => {
+    if (!app.two) await app.back()
+    await app.space('kitchen')
+    // Its words are its own: the box is empty, and what is typed there stays there.
+    await app.on('pane-box').fill('Longer, please')
+    app.nav = model.type(app.nav, 'chat', 'Longer, please')
+    await app.check('typing in the chat')
+    await app.button()
+    await app.tab('board')
+    await app.ticketRow(...OPENED)
+    if (!app.two) await app.back()
+    await app.strip()
+    assert.equal((await seen(app.page)).typed, 'Longer, please')
+    await app.down()
+    await app.sideways(1)
+    await app.strip()
+    assert.equal((await seen(app.page)).typed, '')
+    await app.down()
+    await app.sideways(-1)
+    await app.strip()
+    assert.equal((await seen(app.page)).typed, 'Longer, please')
+  },
+  'The chat on the whole display, and back beside the list': async app => {
+    if (!app.two) return
+    await app.space('shop')
+    await app.full()
+    await app.turn(SIZES[app.name].other)
+    await app.turn(app.first)
+    await app.back()
+    await app.space('notes')
+  },
+  'The strip swiped sideways and held': async app => {
+    await app.button()
+    await app.tab('board')
+    await app.scroll('board-list', 300)
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    if (!app.two) await app.back()
+    await app.rest()
+    const was = await app.topOf('board-list')
+    assert.ok(was > 200, `${was}`)
+    await app.sideways(1)
+    await app.tab('board')
+    await app.sideways(1)
+    await app.sideways(1)
+    await app.sideways(1)
+    const close = async what => { const now = await app.topOf('board-list'); assert.ok(Math.abs(now - was) <= 2, `${what}: the Board is where it was left: ${now} of ${was}`) }
+    await close('round from the end')
+    await app.hold()
+    await app.does('a press beside the menu', () => app.page.touchscreen.tap(SIZES[app.name].width - 12 - (SIZES[app.name].insets.right ?? 0), 60), s => model.back(s))
+    await app.hold()
+    await app.pick('kitchen')
+    await app.hold()
+    await app.pick('w')
+    await close('from the menu')
+    // Short of a swipe, it stays. Its first move is already one, so that a busy computer doesn't make it a long press.
+    await app.does('a short swipe', () => app.drag('strip-chat', -30, null, 2, 'x'), s => s)
+  },
+  'The app closed and opened again': async app => {
+    const thread = '[data-testid="pane-thread"]:visible', from = () => app.page.locator(thread).evaluate(node => node.scrollTop)
+    await app.scroll('pane-thread', 700)
+    await app.rest()
+    const was = await from()
+    await app.button()
+    await app.tab('board')
+    await app.scroll('board-list', 300)
+    await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    if (!app.two) await app.back()
+    if (!app.two) await app.ticketRow('Pane: remember docked or folded', 't-1952')
+    const board = app.two ? await app.topOf('board-list') : null
+    await app.sideways(1)
+    await app.tab('board')
+    await app.ticketRow(...OPENED)
+    await app.page.waitForTimeout(2600)
+    await app.page.reload()
+    app.nav = app.read(model.launch({ workspaces: app.nav.order, last: 'w', columns: app.nav.columns, kept: app.nav }), true)
+    await app.opens()
+    await app.check('the app opened again')
+    await app.page.waitForTimeout(700)
+    assert.ok(Math.abs(await from() - was) <= 2, `the chat is where it was left: ${await from()} of ${was}`)
+    await app.does('the list last open', () => app.on('to-work').tap(), s => model.toWork(s, true))
+    await app.tab('board')
+    if (board !== null) assert.ok(Math.abs(await app.topOf('board-list') - board) <= 2, `the Board is where it was left: ${await app.topOf('board-list')} of ${board}`)
+    await app.sideways(1)
+  },
+  'Ten switches, each under 100 ms to its first row': async app => {
+    if (!app.two) await app.back()
+    // Each has been opened once: from here on the device has its words.
+    for (const id of Object.keys(NAMES)) { await app.space(id); if (!app.two) await app.back() }
+    // By the clock, so a busy computer counts against the app: ten that aren't all in time are done again, twice at most,
+    // and each ten is said.
+    for (let go = 1; ; go++) {
+      const took = []
+      for (let i = 0; i < 10; i++) {
+        const id = Object.keys(NAMES)[(i + 1) % 4]
+        took.push(await app.page.evaluate(([id, name]) => new Promise(done => {
+          const start = performance.now(), chat = document.querySelector('[data-testid="chat"]')
+          const look = () => {
+            const rows = chat.querySelector('[data-testid="pane-thread"]')?.textContent ?? ''
+            if (chat.querySelector('[role="heading"]')?.textContent === name && rows.length > 40 && chat.getAttribute('aria-hidden') !== 'true') done(Math.round(performance.now() - start))
+            else if (performance.now() - start > 5000) done(5000)
+            else requestAnimationFrame(look)
+          }
+          document.querySelector(`[data-testid="workspace-${id}"]`).click()
+          requestAnimationFrame(look)
+        }), [id, NAMES[id]]))
+        app.nav = app.read(model.tapWorkspace(app.nav, id))
+        await app.rest()
+        await app.check(`switch ${i + 1}`)
+        if (!app.two) await app.back()
+      }
+      times.push(`${app.name}: ${took.join(', ')} ms${go > 1 ? `, try ${go}` : ''}`)
+      if (Math.max(...took) < 100) break
+      assert.ok(go < 3, `the switches took ${took.join(', ')} ms`)
+    }
+  },
+  'A row is swiped': async app => {
+    if (!app.two) await app.back()
+    const marks = () => app.page.evaluate(() => [...document.querySelectorAll('[data-testid^="unread-"]')].map(node => node.dataset.testid.slice(7)))
+    assert.deepEqual(await marks(), ['kitchen'])
+    const width = (await app.on('swipe-kitchen').boundingBox()).width
+    await app.does('kitchen-robot swiped left', () => app.drag('swipe-kitchen', -width * 0.45, null, 10, 'x'), s => s)
+    assert.deepEqual(await marks(), [], 'read, and not opened')
+    app.order = ['flower-shop', 'notes-app', 'farcooler', 'kitchen-robot']
+    await app.does('flower-shop swiped right', () => app.drag('swipe-shop', width * 0.45, null, 10, 'x'), s => ({ ...s, order: ['shop', 'notes', 'w', 'kitchen'] }))
+    app.order = Object.values(NAMES)
+    await app.does('flower-shop swiped right again', () => app.drag('swipe-shop', width * 0.45, null, 10, 'x'), s => ({ ...s, order: Object.keys(NAMES) }))
+    await app.does('a row pushed a little', () => app.drag('swipe-shop', width * 0.15, null, 30, 'x'), s => s)
+  },
+})
+const times = []
+
+/// Every other size but the one that a wide one turns to.
+const NARROW = Object.keys(SIZES).filter(name => !WIDE.includes(name) && name !== 'ipad-13')
+const TIMED = 'Ten switches, each under 100 ms to its first row'
+const jobs = [...WIDE.map(name => () => walk(name, 'The chat in a column of its own', beside)), ...NARROW.flatMap(name => [
+  ...Object.entries(WALKS).filter(([title]) => title !== TIMED).map(([title, run]) => () => walk(name, title, run, { 'The last answer': { quiet: 'one' }, 'A ticket read half-way, folded and opened': { quiet: 'long' } }[title])),
   // A link, or a notification, that opened the app.
   () => walk(name, 'Opened by a link to a ticket', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'ticket', id: 't-1951' } })); await app.check('the link'); if (!app.two) await app.back(); await app.strip() }, { at: 'ticket/t-1951' }),
   () => walk(name, 'Opened by a link to a list, and to a page of Home', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'plan' } })); await app.check('the link'); await app.tab('needs') }, { at: 'plan' }),
 ])]
 await Promise.all([1, 2, 3, 4, 5, 6].map(async () => { while (jobs.length) await jobs.shift()() }))
+// What is timed has the browser to itself.
+for (const name of NARROW) await walk(name, TIMED, WALKS[TIMED])
 await browser.close()
 server.close()
+for (const time of times.sort()) console.log(`to the first row, ${time}`)
 console.log(`${checks} actions, each compared with the model`)
 if (failures.length) { console.log(`${failures.length} failed`); process.exit(1) }

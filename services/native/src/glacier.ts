@@ -3,7 +3,7 @@
 /// under protocol/, store/, sync/ and select/ runs unchanged on Hermes; only
 /// screens/ and components/ draw the DOM.
 
-import type { Sends } from '@farcooler/glacier-core/protocol/messages'
+import type { Changes, Sends, Topic } from '@farcooler/glacier-core/protocol/messages'
 import type { Transport } from '@farcooler/glacier-core/protocol/transport'
 import type { Glacier } from '@farcooler/glacier-core/select/hooks'
 import { writesHeld } from '@farcooler/glacier-core/select/kept'
@@ -13,6 +13,7 @@ import { Clock } from '@farcooler/glacier-core/sync/clock'
 import { Files } from '@farcooler/glacier-core/sync/files'
 import { Sync } from '@farcooler/glacier-core/sync/sync'
 import { HELD_SEND } from './account/words'
+import { NEWEST, newest } from './kept/lists'
 import { pictureKeeper, type LocalPicture, type Save } from './local-picture'
 
 /// What the phone's own haptics say (modules/fc-device, ov-2095): an answer was pressed, or the runner didn't take one.
@@ -46,12 +47,26 @@ class FeltActions extends Actions {
 export const picturesOf = ({ sync }: Glacier): Files<LocalPicture> => sync.files as unknown as Files<LocalPicture>
 const noPictures: Save = () => Promise.reject(new Error('unsupported'))
 
+/// What of a workspace stays once another is on show (ov-2246), so that it is there at once as it is opened again: its
+/// lists, and the newest of its chat. Another thread, such as an agent's, goes.
+export const keepsOf = (store: Pick<Store, 'read'>) => (topic: Topic): ((held: Changes) => Changes) | null => {
+  switch (topic.kind) {
+    case 'chats': case 'agents': case 'landings': return held => held
+    case 'board': return topic.tab ? null : held => held
+    case 'thread': {
+      const state = store.read()
+      return [...state.server.agent.byId.values()].some(({ orchestrator, terminal }) => orchestrator && terminal === topic.terminal) ? held => newest(held, NEWEST) : null
+    }
+    default: return null
+  }
+}
+
 export function nativeGlacier(transport: Transport, feel: (what: Felt) => void = () => {}, save: Save = noPictures): Glacier & { onAnswer(listener: (need: string) => void): () => void; connected(live: boolean): void; dispose(): void } {
   const store = new Store(initialState())
-  const sync = new Sync(store, transport, { files: new Files(transport, pictureKeeper(save)) as unknown as Files })
+  const sync = new Sync(store, transport, { files: new Files(transport, pictureKeeper(save)) as unknown as Files, keeps: keepsOf(store) })
   // While a kept list is on show, nothing is written (ov-2207).
   const old = (): boolean => writesHeld(store.read())
-  const write: Transport['write'] = what => what.action !== 'seen' && old() ? Promise.reject(Object.assign(new Error('closed'), { unsent: true })) : transport.write(what)
+  const write: Transport['write'] = what => what.action !== 'seen' && what.action !== 'chatRead' && old() ? Promise.reject(Object.assign(new Error('closed'), { unsent: true })) : transport.write(what)
   const writes = new Proxy(transport, { get: (of, name) => { if (name === 'write') return write; const value = Reflect.get(of, name); return typeof value === 'function' ? value.bind(of) : value } })
   const actions = new FeltActions(store, writes, feel, old)
   const clock = new Clock()

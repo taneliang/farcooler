@@ -203,6 +203,9 @@ declare module 'fc-web' {
     /// pageAfter, omitFinished}` JSON, each optional; the answer as
     /// `{summaries, revision, next, removed, readAgain}`.
     boardSummary(workspace: string, read: string): Promise<string>
+    /// The workspaces as chats (ov-2246): what differs from `after`, held while nothing does; and how far one was read.
+    glacierChats(after: string, waitMs: number): Promise<string>
+    chatRead(workspace: string, atMs: number): Promise<void>
     /// An open ticket (ov-1757) as Glacier's entities: its page and newest notes; the notes before one; its changed files.
     glacierTicket(task: string, front: boolean): Promise<string>
     glacierNotes(task: string, before: string): Promise<string>

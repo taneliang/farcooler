@@ -53,6 +53,7 @@ import { listLog } from './list-log'
 import { Near, NearRow } from './near'
 import { useOnShow } from './on-show'
 import { SPLIT } from './split'
+import { SpotHere } from './spots'
 
 /// How long after a turn or a return the rows go on being laid out, from the last that was. Two frames drawn after it are
 /// waited for too: a slow phone, busy making rows, is late with this timer, and says how tall they are only after it (ov-2170).
@@ -109,10 +110,14 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   const onPage = useOnShow(), inPane = useContext(PaneShows)
   const shown = onPage && inPane
   const covered = useCovered()
-  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, lately: [] as { until: number; place: Place | null }[], past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, reading: null as ReturnType<typeof setTimeout> | null, onRow })
+  const spot = useContext(SpotHere), kept = useRef(spot)
+  kept.current = spot
+  /// Where it was when it was last made, as in another workspace's place (ov-2246): taken for a place that a turn must keep.
+  const [had] = useState(() => spot?.had() ?? null)
+  const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: had && { line: had.line, through: had.into, into: 0, past: 0, lines: [had.line] } as Place | null, lately: [] as { until: number; place: Place | null }[], past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: !had, owed: false, turned: !!had, seeking: null as string | null, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, reading: null as ReturnType<typeof setTimeout> | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
-  const [whole, setWhole] = useState(false)
-  /// Made again, and not yet at the place it was given.
+  const [whole, setWhole] = useState(!!had && !tops)
+  /// Made again, and not yet at the place it was given. Not for a place of `had`'s: a switch shows its first row at once.
   const [coming, setComing] = useState(false)
   const at = now.current
   const log = useMemo(() => listLog(rest.testID), [rest.testID])
@@ -129,9 +134,11 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   /// The place at an offset: the row at the top of the view, below what covers it. An inverted list's top is its far edge.
   const take = useCallback((offset: number) => {
     at.offset = offset
+    at.seeking = null
     at.past = Math.max(0, offset - (at.total - at.height))
     at.resting = at.inverted ? offset <= 2 : offset <= 2 - at.covered
     at.place = at.resting ? null : placeAt(at.rows, at.inverted ? offset + at.height - at.over : offset + at.covered)
+    kept.current?.keep(at.place && { line: at.place.line, into: at.place.through })
   }, [at])
   /// Back to the place that stood before the scrolls of the last moment, which no finger made. A list that was at rest stays where it is.
   const stood = useCallback(() => {
@@ -182,6 +189,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     at.holding = setTimeout(() => {
       at.frame = requestAnimationFrame(() => {
         at.frame = requestAnimationFrame(() => {
+          // Its row isn't here since it was last made: it is at its start, until the row comes with the rest of them.
+          if (at.place && at.offset === null && edgeOf(at.rows, at.place) === null) at.seeking = at.place.line
           settle()
           at.holding = at.frame = null
           // From a turn until the person scrolls.
@@ -194,6 +203,13 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     }, SETTLE_MS)
     settle()
   }, [at, release, settle])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as it is made
+  useLayoutEffect(() => { if (had) hold() }, [])
+  useLayoutEffect(() => {
+    if (!at.seeking || !lines.includes(at.seeking)) return
+    at.seeking = null
+    hold()
+  }, [at, lines, hold])
   /// The place again, where rows that changed on show have moved another one there, once those before it are laid out.
   const again = useCallback(() => {
     if (at.place && at.offset !== null && !at.holding && !at.checking && !at.reading && !at.away && !at.hidden && drawnTo(at.rows, at.place)) take(at.offset)
@@ -204,6 +220,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     at.resting = true
     at.place = null
     at.lately = []
+    kept.current?.keep(null)
     // One hidden, as under the page that this press of its tab closed, has its scroll back only as it has a size again.
     at.owed = at.hidden
     if (at.hidden || at.moving) return
@@ -293,6 +310,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   /// `finger` is whether one made it, or its momentum.
   const scrolled = ({ nativeEvent: e }: Event, finger = at.moving): void => {
     log?.('scrolled', { y: Math.round(e.contentOffset.y), wide: Math.round(e.layoutMeasurement.width), by: finger ? 'a finger' : at.offset !== null && Math.abs(e.contentOffset.y - at.offset) <= 1 ? 'the app' : 'the system or a wheel', held: at.holding ? 'held' : at.checking ? 'checked' : 'no' })
+    if (at.seeking && !at.moving && e.contentOffset.y <= 2) return
     // A size not heard of yet is a turn under way: this scroll is the list's own, not the person's.
     if (at.holding || at.hidden || at.away || !e.layoutMeasurement.width || Math.abs(e.layoutMeasurement.width - at.width) > 1) return
     // Where the list was put is no place that the person chose: turned, it may be short of the one it keeps.

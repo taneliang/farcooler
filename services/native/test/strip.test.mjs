@@ -13,8 +13,8 @@ const layout = yogaLayout()
 function strips(os) {
   const t = { touch: os === 'android' ? 48 : 44, edge: 16, type: { detail: {} }, bgPanel: 'the page' }
   return { t, ...load('src/wiring/strip.tsx', {
-    react: { useContext: () => null, useMemo: make => make() },
-    'react-native': { Platform: { OS: os, Version: os === 'ios' ? '18.5' : 36 }, Pressable: 'Pressable', View: 'View', StyleSheet: { create: styles => styles, hairlineWidth: 0.5 } },
+    react: { useContext: () => null, useMemo: make => make(), useRef: current => ({ current }), useState: first => [typeof first === 'function' ? first() : first, () => {}] },
+    'react-native': { Platform: { OS: os, Version: os === 'ios' ? '18.5' : 36 }, Animated: { View: 'View', Value: class {} }, PanResponder: { create: () => ({ panHandlers: {} }) }, Pressable: 'Pressable', View: 'View', StyleSheet: { create: styles => styles, hairlineWidth: 0.5 } },
     'react-native-screens/experimental': { SafeAreaView: 'SafeAreaView' },
     '@farcooler/glacier-core/select/agents': { seatOf: () => () => null },
     '@farcooler/glacier-core/select/hooks': { useSelector: () => 'Reading the tests' },
@@ -23,6 +23,7 @@ function strips(os) {
     '../screens/column': { ColumnSides: {} },
     '../screens/faded': { Edge: 'Edge' },
     '../screens/glass': { Glass: 'View' },
+    '../screens/motion': { useStill: () => false },
     '../screens/kit-button': { KitButton: 'KitButton' },
     '../shared/hand': { Hand: 'Hand' },
     '../shared/text': { Text: 'Text' },
@@ -32,11 +33,11 @@ function strips(os) {
   }) }
 }
 
-const props = { loaded: { words: { thread: { composer: 'Message' }, orchestrator: 'Orchestrator' } }, workspace: 'w', place: { toChat() {}, ask() {} } }
+const props = { loaded: { words: { thread: { composer: 'Message' }, orchestrator: 'Orchestrator' } }, workspace: 'w', place: { toChat() {}, ask() {}, hold() {}, next() {} }, spaces: { rows: [{ id: 'w' }, { id: 'b' }] } }
 /// The system's tab bar, drawn over the foot of the page, with what the system has under it.
 const BAR = 128
 /// Those that change no height.
-const ASIDE = ['marginHorizontal', 'backgroundColor', 'borderColor', 'borderRadius', 'overflow', 'minWidth', 'gap', 'paddingLeft', 'paddingRight', 'opacity', 'color', 'position', 'left', 'right', 'bottom']
+const ASIDE = ['marginHorizontal', 'backgroundColor', 'borderColor', 'borderRadius', 'overflow', 'minWidth', 'gap', 'paddingLeft', 'paddingRight', 'opacity', 'color', 'position', 'left', 'right', 'bottom', 'transform']
 
 /// What `element` draws, as layout.cpp's lines, and each box's `testID` in the same order.
 function boxes(element, t, depth = 0, lines = [], ids = []) {

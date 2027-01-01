@@ -1,5 +1,6 @@
 /// The strip in Work (ov-2243): one line of what the orchestrator does or last said. A tap or a drag up opens the chat over
-/// the work, and Ask does with the ticket on show.
+/// the work, and Ask does with the ticket on show. A swipe sideways shows the next workspace's lists, or the one before's, and
+/// a long press lists them all (ov-2246): TalkBack and VoiceOver have the three as the strip's actions.
 ///
 /// From iOS 26 it is the system's own bar accessory, over the tab bar and in it as that shrinks (tabs.tsx). That is as wide as
 /// the window, so where the system has two columns it is a piece of the same glass over the list's foot, and the list's alone
@@ -8,8 +9,8 @@
 /// drawn over the page, so the strip must leave it its room: without, an Android phone had it behind the bar and its Home
 /// button (ov-2327).
 
-import { useMemo, useContext, type ReactNode } from 'react'
-import { Platform, Pressable, StyleSheet, View } from 'react-native'
+import { useMemo, useContext, useRef, useState, type ReactNode } from 'react'
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, View, type GestureResponderHandlers } from 'react-native'
 import { SafeAreaView } from 'react-native-screens/experimental'
 
 import { seatOf } from '@farcooler/glacier-core/select/agents'
@@ -21,6 +22,7 @@ import { stripLine } from '../pane'
 import { ColumnSides } from '../screens/column'
 import { Edge } from '../screens/faded'
 import { Glass } from '../screens/glass'
+import { useStill } from '../screens/motion'
 import { KitButton } from '../screens/kit-button'
 import { Hand } from '../shared/hand'
 import { Text } from '../shared/text'
@@ -35,27 +37,66 @@ export const ACCESSORY = Platform.OS === 'ios' && parseInt(String(Platform.Versi
 /// How many things wait on the person in a workspace: the badge on Needs you.
 export const useCount = (workspace: string): number => useSelector(useMemo(() => needCountIn(workspace), [workspace]))
 
-export type StripProps = Pick<Wired, 'loaded' | 'workspace' | 'place'>
+export type StripProps = Pick<Wired, 'loaded' | 'workspace' | 'place' | 'spaces'>
 
 /// `small` is its place in a bar that has shrunk: the line alone.
-export function Strip({ loaded: { words }, workspace, place: { toChat, ask }, small = false }: StripProps & { small?: boolean }): ReactNode {
+export function Strip({ loaded: { words }, workspace, place: { toChat, ask, hold, next }, spaces: { rows }, small = false }: StripProps & { small?: boolean }): ReactNode {
   const t = useTheme()
   const lift = useContext(Lift)
+  const many = rows.length > 1, { x, touches } = useSideways(many, next)
   const said = useSelector(useMemo(() => {
     const seat = seatOf(workspace), line = stripLine()
     return state => seat(state)?.line ?? line(state, orchestratorTerminal(state, workspace))
   }, [workspace])) ?? words.thread.composer
   return (
     <Gripped grip={lift} testID="strip" style={styles.strip}>
-      <Pressable testID="strip-chat" onPress={toChat} accessibilityRole="button" accessibilityLabel={`${words.orchestrator}: ${said}`} android_ripple={t.ripple ? { color: t.ripple } : undefined}
+      <Animated.View {...touches} style={[styles.sways, { transform: [{ translateX: x }] }]}>
+      <Pressable testID="strip-chat" onPress={toChat} onLongPress={many ? hold : undefined} accessibilityActions={many ? SIDEWAYS : undefined}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => actionName === 'all' ? hold() : next(actionName === 'next' ? 1 : -1)} accessibilityRole="button" accessibilityLabel={`${words.orchestrator}: ${said}`} android_ripple={t.ripple ? { color: t.ripple } : undefined}
         style={({ pressed }) => [styles.line, { minHeight: t.touch }, pressed && !t.ripple && { opacity: 0.6 }]}>
         <Icon of="message-square" like={{ fontSize: 18, color: t.accentText }} maxFontSizeMultiplier={1.3} />
         <Text testID="strip-line" style={[t.type.detail, styles.said, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{said}</Text>
         <Hand what={{}} open={toChat} />
       </Pressable>
+      </Animated.View>
       {!small && <KitButton id="strip-ask" variant="ghost" label="Ask" name={`Ask ${words.orchestrator}`} onPress={ask} />}
     </Gripped>
   )
+}
+
+const SIDEWAYS = [{ name: 'next', label: 'Next workspace' }, { name: 'previous', label: 'Previous workspace' }, { name: 'all', label: 'All workspaces' }]
+/// How far a finger goes before it is a swipe, how far or how fast (px a millisecond) one goes to the next, and how much of
+/// the way the line goes with it.
+const SLOP = 8, FAR = 56, FAST = 0.4, WITH = 0.5
+/// Still for this long before it is lifted, it isn't a flick (slide.tsx).
+const HELD_MS = 60
+
+/// The line goes with the finger, and where that goes on the next workspace's comes in its place. The chat's own drag, up, is
+/// the strip's (slide.tsx), and each leaves the other's alone.
+function useSideways(on: boolean, next: (step: 1 | -1) => void): { x: Animated.Value; touches: GestureResponderHandlers } {
+  const [x] = useState(() => new Animated.Value(0))
+  const still = useStill()
+  const now = useRef({ on, next, still }), last = useRef(0)
+  now.current = { on, next, still }
+  const touches = useMemo(() => {
+    const rest = (): void => {
+      if (now.current.still) return x.setValue(0)
+      Animated.spring(x, { toValue: 0, stiffness: 420, damping: 42, mass: 1, overshootClamping: true, useNativeDriver: Platform.OS !== 'web' }).start()
+    }
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => now.current.on && Math.abs(dx) > SLOP && Math.abs(dx) > 2 * Math.abs(dy),
+      onPanResponderGrant: () => x.stopAnimation(),
+      onPanResponderMove: (_, { dx }) => { last.current = Date.now(); x.setValue(dx * WITH) },
+      onPanResponderRelease: (_, { dx, vx }) => {
+        const way = Math.sign(dx)
+        if (Math.abs(dx) > FAR || (Date.now() - last.current < HELD_MS && vx * way > FAST)) { x.setValue(0); now.current.next(way < 0 ? 1 : -1) }
+        else rest()
+      },
+      onPanResponderTerminate: rest,
+      onPanResponderTerminationRequest: () => false,
+    }).panHandlers
+  }, [x])
+  return { x, touches }
 }
 
 /// Ours: a card under the list, clear of the system's tab bar, which is over the page. Before iOS 26 it is clear of the window's
@@ -101,7 +142,8 @@ const styles = StyleSheet.create({
   own: { flex: -1 },
   // Grows into the system's accessory, and keeps its own height in our card. `flex: 1` gave it none there (ov-2265).
   strip: { flexGrow: 1, flexDirection: 'row', alignItems: 'center' },
-  line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: space['4'], paddingRight: space['2'] },
+  sways: { flex: 1, minWidth: 0 },
+  line: { flexGrow: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingLeft: space['4'], paddingRight: space['2'] },
   said: { flex: 1, minWidth: 0 },
   card: { marginVertical: space['2'], borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
 })

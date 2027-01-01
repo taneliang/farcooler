@@ -117,6 +117,12 @@ test('a page and a tab come and go as the system has them, and with Reduce Motio
   // A sheet takes the same: it has none of its own to put over it.
   assert.doesNotMatch(read('src/screens/sheet.tsx').match(/SHEET_OPTIONS[^]*?\n\}/)[0], /animation/)
   // And the app moves nothing by itself but the chat over the work, which is where it goes at once with Reduce Motion (slide.tsx).
+  // What a finger moves, and the chat over Workspaces (ov-2246): each is where it goes at once with Reduce Motion.
+  const OWN = { 'wiring/front.tsx': /if \(still\) \{ across\.setValue\(to\)/, 'wiring/strip.tsx': /if \(now\.current\.still\) return x\.setValue\(0\)/, 'screens/workspaces-drawn.tsx': /if \(now\.current\.still\) \{ x\.setValue\(0\)/ }
+  for (const [file, how] of Object.entries(OWN)) {
+    assert.match(read(`src/${file}`), how, file)
+    assert.equal(read(`src/${file}`).match(/Animated\.(timing|spring|decay|loop)/g).length, 1, file)
+  }
   for (const file of readdirSync(join(app, 'src'), { recursive: true }).filter(file => /\.tsx?$/.test(file) && !file.startsWith('dom/'))) {
     // The Board's heads stick, on iOS by where its list is: they follow the finger (sticky.ios.tsx).
     // The message box grows and its Send comes, and neither moves with Reduce Motion (ov-2236).
@@ -130,7 +136,7 @@ test('a page and a tab come and go as the system has them, and with Reduce Motio
       const source = read(`src/${file}`)
       assert.equal(source.match(/LayoutAnimation|Animated\.timing/g).length, 1)
       assert.match(source, /if \(still\) top\.setValue\(covers\)\s+else Animated\.timing/)
-    } else if (file !== 'screens/sticky.ios.tsx' && file !== 'wiring/slide.tsx') assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
+    } else if (file !== 'screens/sticky.ios.tsx' && file !== 'wiring/slide.tsx' && !(file in OWN)) assert.doesNotMatch(read(`src/${file}`), /LayoutAnimation|Animated\.(timing|spring|decay|loop)|animated: true|scrollToEnd|reanimated/, file)
   }
 })
 
@@ -230,7 +236,7 @@ test('a column leaves the system\'s edge only at the side of the window it reach
 
 test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/core-module.mjs)' }, async () => {
   const words = await wordsOf()
-  const wired = { loaded: { words }, runner: {}, connection: {}, frame: { layout: {} }, place: {}, boardTab: [] }
+  const wired = { loaded: { words }, runner: {}, connection: {}, frame: { layout: {} }, place: {}, boardTabs: [{}] }
   const titles = {}
   for (const file of readdirSync(join(app, 'src/wiring/screens'))) {
     const made = load(`src/wiring/screens/${file}`, {
@@ -238,6 +244,8 @@ test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/c
       '../../screens/sheet': { SHEET_OPTIONS: { title: '', headerShown: false } }, '../tab-names': { SHEET: 'Sheet' }, // It has no header.
       '../../test-setup': { testSetup: { screens: [{ name: 'Core', title: 'The core' }] } },
     })
+    // Workspaces is no page of the navigator's (front.tsx), and has a title of its own.
+    if (file === 'workspaces.tsx') continue
     const make = Object.entries(made).find(([name]) => /Screens?$/.test(name))[1]
     for (const { props } of [make(wired, {})].flat()) titles[props.name] = props.options.title
   }
@@ -249,7 +257,8 @@ test('every page\'s header has a title', { skip: !core && 'no .fc-web (scripts/c
   assert.match(read('src/App.tsx'), /name="Device" component=\{ThisDevice\} options=\{\{ title: 'This device' \}\}/)
   // And the chat's, which is ours and says it is a header.
   assert.equal(words.orchestrator.length > 0, true)
-  assert.match(read('src/wiring/chat.tsx'), /accessibilityRole="header">\{title\}/)
+  assert.match(read('src/wiring/chat.tsx'), /accessibilityRole="header"[^>]*>\{name\}/)
+  assert.match(read('src/screens/workspaces-drawn.tsx'), /accessibilityRole="header"[^>]*>\{title\}/)
 })
 
 test('our own rail says each tab\'s name, how many wait, and which is chosen', () => {

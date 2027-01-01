@@ -611,7 +611,7 @@ const beside = async colorScheme => {
     assert.deepEqual([now.list, now.open, chat], [{ left: nav, width: list }, { left: nav + list, width: item }, { x: nav + list + item, y: 0, width: own, height }])
     assert.deepEqual([await on('strip').count(), await on('to-work').count(), await on('chat-grabber').count(), await on('hide-beside').count()], [0, 0, 0, 1])
     // Nothing of the head is cut off or over its neighbour.
-    const head = await Promise.all(['chat-whom', 'chat-ask', 'chat-beside'].map(id => boxOf(on(id))))
+    const head = await Promise.all(['chat-whom', 'chat-ask', 'hide-beside'].map(id => boxOf(on(id))))
     for (const [i, box] of head.entries()) assert.ok(box.x >= (i ? head[i - 1].x + head[i - 1].width : nav + list + item) && box.x + box.width <= width, `the head: ${JSON.stringify(head)}`)
     // Ask puts the ticket in its box, before the words there.
     await pane(page).fill('why is it stopped?')

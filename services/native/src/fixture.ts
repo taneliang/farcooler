@@ -148,3 +148,45 @@ export function orchestratorThread(): object[] {
     return i % 2 ? { ...row, kind: 'prose', text: SAID[(i >> 1) % SAID.length] } : { ...row, kind: 'turn', text: ASKED[(i >> 1) % ASKED.length] }
   })
 }
+
+/// The stand-in's other workspaces (ov-2246): each with a chat, a Board and questions of its own, so that what is one's can be
+/// told from another's on every screen. `says` is its orchestrator's last words.
+export interface OtherSpace { id: string; name: string; repository: string; ago: number; unread?: boolean; working?: boolean; key: string; says: string; tickets: string[]; asks: string[] }
+export const OTHERS: readonly OtherSpace[] = [
+  { id: 'kitchen', name: 'Main', repository: 'kitchen-robot', ago: 9, unread: true, key: 'kr', says: 'The gripper holds a wet plate now. Two choices for you before I order the second arm.',
+    tickets: ['Hold a wet plate', 'Find the sink in the dark', 'Stop when a hand is near', 'Order the second arm', 'Stack bowls by size', 'Wipe the counter after'], asks: ['Order the arm with the longer reach?', 'Let it run while nobody is home?'] },
+  { id: 'notes', name: 'Main', repository: 'notes-app', ago: 1, working: true, key: 'na', says: 'Working on the import from paper notebooks',
+    tickets: ['Read a photo of a page', 'Search by what was drawn', 'Share one note by a link', 'Keep a note offline'], asks: [] },
+  { id: 'shop', name: 'Main', repository: 'flower-shop', ago: 27 * 60, key: 'fs', says: 'The spring prices are on the site, and the old ones are gone.',
+    tickets: ['Show what is in season', 'Take orders by phone', 'Print the cards'], asks: ['Deliver on Sundays too?'] },
+]
+export const orchestratorOf = (workspace: string): string => workspace === WORKSPACE ? ORCHESTRATOR : `${ORCHESTRATOR}-${workspace}`
+
+/// What the others ask, as `needsList` has them.
+export const otherNeeds = (now: number): object[] => OTHERS.flatMap(({ id, key, asks }, nth) => asks.map((question, i) => ({
+  id: `n-${id}-${i}`, kind: 'decision', since: now - (i + 2) * 11 * MINUTE, rank: 100 + nth * 10 + i, concern: { yours: true }, workspace_id: id, question,
+  task: { id: `${key}-${i + 1}`, key: `${key}-${i + 1}`, title: question.replace('?', '') }, actions: [{ id: 'yes', title: 'Yes', primary: true }, { id: 'no', title: 'Not yet' }],
+})))
+
+/// One's Board, in `boardRead`'s shape.
+export function otherBoard(now: number, { id, key, tickets }: OtherSpace): object {
+  const day = new Date(now)
+  return { today: day.setHours(0, 0, 0, 0), workspace: id, summaries: tickets.map((title, i) => ({ id: `${key}-${i + 10}`, key: `${key}-${i + 10}`, title, status: i < 2 ? 'in_progress' : 'todo', since: now - (i + 1) * 31 * MINUTE, rank: i, agent: AGENTS[i % AGENTS.length] })) }
+}
+export const otherAgent = ({ id, working }: OtherSpace): object => ({ ...orchestratorAgent(), id: `a-orch-${id}`, terminal: orchestratorOf(id), workspace: id, ...(working && { doing: 'Working' }) })
+export function otherThread(now: number, { id, ago, says, tickets }: OtherSpace): object[] {
+  const row = (i: number, back: number) => ({ id: `${id}-r${i}`, v: 1, thread: orchestratorOf(id), ord: i + 1, at: now - back * MINUTE })
+  return [...tickets.flatMap((title, i) => [
+    { ...row(i * 2, ago + 200 - i * 9), kind: 'turn', text: `How far is “${title}”?` },
+    { ...row(i * 2 + 1, ago + 198 - i * 9), kind: 'prose', text: `“${title}” has a plan and a place to work.\n\nI will say when it asks for something, and what it costs before anything is bought.` },
+  ]), { ...row(tickets.length * 2, ago), kind: 'prose', text: says }]
+}
+
+/// Every workspace's row (glacier_chats.rs's `Chat`), with what waits in each by `waiting`.
+export const chatRow = (now: number, id: string, waiting: number): object => {
+  const at = OTHERS.findIndex(each => each.id === id), { ago, unread, working, ...other } = OTHERS[at] ?? { name: 'Main', repository: 'farcooler', ago: 4, says: 'Nothing new since the last landing.' }
+  return {
+    id, v: now, rank: at + 1, name: other.name, repository: other.repository, line: working ? 'Working…' : other.says, says: working ? 'working' : 'words', at: now - ago * MINUTE, unread,
+    needs: waiting, ...(waiting && { waiting: waiting === 1 ? '1 needs you' : `${waiting} need you` }),
+  }
+}

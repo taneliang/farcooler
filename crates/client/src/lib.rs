@@ -20,6 +20,7 @@ pub mod conversation_words;
 pub mod event_json;
 pub mod files_json;
 pub mod glacier_board;
+pub mod glacier_chats;
 pub mod glacier_landings;
 pub mod glacier_plan;
 pub mod glacier_shell;

@@ -498,3 +498,31 @@ describe('runnerLink.reread', () => {
     expect(calls.terminals).toBe(2)
   })
 })
+
+describe('the workspaces as chats (ov-2246)', () => {
+  const TOPIC = { kind: 'chats' } as const
+  const row = { id: 'w', v: 1, name: 'w', repository: 'w', line: 'Done.', says: 'words', at: 5, needs: 0, rank: 0 }
+
+  it('reads them whole, follows them by the runner\'s own cursor, and marks one read up to what was seen', async () => {
+    const { runner, project } = fake()
+    const asked: unknown[][] = []
+    runner.glacierChats = async (after, wait) => { asked.push([after, wait > 0]); return JSON.stringify({ changes: { chat: { put: [row] } }, after: 'e:7', more: null }) }
+    runner.chatRead = async (...read) => { asked.push(read) }
+    const link = runnerLink(runner, project)
+    expect((await link.read(TOPIC)).changes.chat?.put).toEqual([row])
+    expect((await link.follow!(TOPIC, 'e:7'))?.after).toBe('e:7')
+    await link.write({ action: 'chatRead', workspace: 'w', at: 5 })
+    expect(asked).toEqual([['', false], ['e:7', true], ['w', 5]])
+  })
+
+  it('has none of a runner from before them, and says any other failure', async () => {
+    const { runner, project } = fake()
+    const link = runnerLink(runner, project)
+    expect((await link.read(TOPIC)).changes).toEqual({})
+    expect(await link.follow!(TOPIC, '')).toBeNull()
+    runner.glacierChats = async () => { throw new Error('runner_too_old') }
+    expect((await link.read(TOPIC)).changes).toEqual({})
+    runner.glacierChats = async () => { throw new Error('gone') }
+    await expect(link.read(TOPIC)).rejects.toThrow('gone')
+  })
+})

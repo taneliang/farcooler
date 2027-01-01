@@ -1,4 +1,5 @@
-/// The app (ov-1945, ov-1963): the chat with a workspace's orchestrator, and that workspace's work under it (ov-2243).
+/// The app (ov-1945, ov-1963): Workspaces, which lists the chats (ov-2246), the chat with one workspace's orchestrator, and
+/// that workspace's work under it (ov-2243).
 /// docs/app-navigation.md has what every action does; wiring/place.ts is where the app is, and does them.
 ///
 /// The work is the system's own tabs (ov-2091, wiring/tabs.tsx) over Needs you, the Board, Landings and Home, each a
@@ -38,7 +39,7 @@
 /// (screens/attaching.tsx, runner/uploads.ts).
 
 import { StatusBar } from 'expo-status-bar'
-import { useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
@@ -49,6 +50,8 @@ import type { KeptLists } from './kept/lists'
 import { MAC } from './mac/is'
 import { asking, lasting, sampling, welcomes, type Sample } from './mac/welcome'
 import { Watch } from './notices/Watch'
+import { NO_PLACES } from './places/keep'
+import { STAND_IN } from './places/native'
 import { AskRunner } from './screens/AskRunner'
 import { Connection } from './screens/Connection'
 import { Folds } from './screens/fold'
@@ -62,16 +65,18 @@ import { testSetup } from './test-setup'
 import { useConnection } from './wiring/connection'
 import { useFaults, wayBack } from './wiring/faults'
 import { Keys } from './wiring/keys'
-import { conversationOf, spaceOf } from './wiring/chat'
+import { conversationOf } from './wiring/chat'
 import { useKeeper, useKept } from './wiring/kept'
 import { useFrame, useNavigatorTheme } from './wiring/frame'
 import { useLoaded } from './wiring/loaded'
 import { useTapped, useWanted } from './wiring/notices'
 import { usePages } from './wiring/pages'
 import { usePlace } from './wiring/place'
+import { placesOf, useKeepPlaces } from './wiring/places'
+import { useChatRead, useSpaces } from './wiring/spaces'
 import { useRunnerInUse } from './wiring/runner-in-use'
 import { accountScreen } from './wiring/screens/account'
-import { boardScreen, useBoardTab } from './wiring/screens/board'
+import { boardScreen, useBoardTabs } from './wiring/screens/board'
 import { checkScreens } from './wiring/screens/checks'
 import { homeScreen } from './wiring/screens/home'
 import { landingScreen, landingsScreen } from './wiring/screens/landings'
@@ -140,18 +145,25 @@ function Main({ loaded, runner, tap, address, kept, sample }: Started & { addres
   useFaults(core, at, source)
   const pages = usePages(core, source, rules)
   const clock = useNeedsClock(glacier)
-  const workspace = useWorkspace(source)
-  useRunnerLog(source, glacier, workspace)
-  const t = useTheme()
+  // Where each workspace was left, which is the runner's in use, and the web export's stand-in's (places/).
+  const keeps = at ?? STAND_IN
+  const [had] = useState(() => keeps === null ? NO_PLACES : placesOf(keeps))
+  const [pins, setPins] = useState(had.pins)
+  const spaces = useSpaces(source, glacier, pins, setPins)
+  const listed = useMemo(() => spaces.rows.map(({ id }) => id), [spaces.rows])
   const theme = useNavigatorTheme()
   const frame = useFrame(Window === Shell)
   const { columns } = frame
   useColumnsLog(source, frame)
-  const boardTab = useBoardTab()
-  const place = usePlace({ source, glacier, workspace, columns, beside: frame.beside !== null, first: address !== null || runner.remote?.ask || sample ? 'chat' : runner.remote ? 'link' : 'account' })
+  const boardTabs = useBoardTabs(had.tabs), [tabs, setTabs] = boardTabs
+  const place = usePlace({ source, glacier, workspace: useWorkspace(source), listed, kept: had, columns, beside: frame.beside !== null, first: address !== null || runner.remote?.ask || sample ? 'chat' : runner.remote ? 'link' : 'account' })
+  const { workspace, read, talks } = place
   usePlaceLog(place.nav)
-  const { newKey, onKeySeen } = useWanted(tap, place, boardTab[1])
-  const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, frame, place, boardTab }
+  useRunnerLog(source, glacier, workspace)
+  useKeepPlaces(keeps, read, place.nav, pins, tabs)
+  useChatRead(glacier, workspace, talks)
+  const { newKey, onKeySeen } = useWanted(tap, place, useCallback((to: string | null) => setTabs(was => ({ ...was, [to ?? read().at ?? workspace]: null })), [setTabs, read, workspace]))
+  const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, spaces, frame, place, boardTabs }
   /// What is round each page: its place under the system's header and beside its bars, and what is drawn if it fails.
   const pageLayout: PageLayout = ({ children, route }) => (
     <InSides><UnderHeader scrolls={SCROLLS.has(route.name)}>
@@ -172,14 +184,14 @@ function Main({ loaded, runner, tap, address, kept, sample }: Started & { addres
       {sheetScreen(app)}
     </>,
     NeedsTab: <>{needsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{needScreen(app)}</>,
-    BoardTab: <>{boardScreen(app, t)}{ticketScreen(app)}{sheetScreen(app)}</>,
+    BoardTab: <>{boardScreen(app)}{ticketScreen(app)}{sheetScreen(app)}</>,
     LandingsTab: <>{landingsScreen(app)}{ticketScreen(app)}{sheetScreen(app)}{landingScreen(app)}</>,
   }
   return (
     <GlacierContext.Provider value={glacier}>
-      {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={place.chat || frame.beside !== null} />}
+      {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={talks} />}
       <Connection source={source}>
-        <Window app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat', space['3'])}
+        <Window app={app} colors={theme} pages={tabPages} pageLayout={pageLayout}
           after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}{MAC && source === null && <SampleData />}</>}>
           {conversationOf(app)}
         </Window>

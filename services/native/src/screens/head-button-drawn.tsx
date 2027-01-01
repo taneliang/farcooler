@@ -3,7 +3,7 @@
 /// where the system's can't be drawn.
 
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 
 import type { Place } from '@farcooler/glacier-core/select/navigation'
 import { Icon } from '../icons/Icon'
@@ -32,6 +32,21 @@ export const saysOf = ({ needing, place, words }: HeadButtonProps): { icon: Icon
   label: chatButtonWords(needing, words, place),
 })
 
+/// A round button before the chat's name (ov-2246): back to Workspaces, with how much waits there, and the full screen. On
+/// the same plate as the rest of the head, which is the system's glass from iOS 26.
+export function HeadMark({ id, icon, count = 0, label, onPress }: { id: string; icon: IconName; count?: number; label: string; onPress(): void }): ReactNode {
+  const t = useTheme()
+  return (
+    <Plate testID={`${id}-plate`} style={styles.round}>
+      <Pressable testID={id} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} android_ripple={t.ripple ? { color: t.ripple, borderless: true, radius: t.touch / 2 } : undefined}
+        style={({ pressed }) => [styles.button, styles.near, { height: t.touch, minWidth: t.touch }, pressed && !t.ripple && { opacity: 0.6 }]}>
+        <Icon of={icon} like={{ ...t.type.button, color: t.text }} maxFontSizeMultiplier={GROWS} />
+        {count > 0 && <View style={[styles.badge, { backgroundColor: t.warn }]}><Text testID={`${id}-count`} style={[t.type.small, styles.count, { color: t.onWarn }]} maxFontSizeMultiplier={GROWS}>{count > 99 ? '99+' : count}</Text></View>}
+      </Pressable>
+    </Plate>
+  )
+}
+
 export function DrawnHeadButton(props: HeadButtonProps): ReactNode {
   const t = useTheme()
   const { icon, count, label } = saysOf(props)
@@ -50,5 +65,7 @@ const styles = StyleSheet.create({
   // A circle with a symbol alone, and a capsule with a count.
   round: { borderRadius: 999 },
   button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space['1'], paddingHorizontal: space['3'] },
+  near: { paddingHorizontal: space['2'] },
+  badge: { minWidth: 20, borderRadius: 10, paddingHorizontal: space['1'], alignItems: 'center' },
   count: { fontVariant: ['tabular-nums'] },
 })

@@ -939,6 +939,20 @@ impl WebRunner {
         Ok(self.0.workspaces().await.map_err(web_failure)?.to_string())
     }
 
+    /// The workspaces as chats (`workspace.chats`, ov-2246): `{changes, after}` of the rows that differ from those `after`
+    /// names, held up to `wait_ms` while none does. Rejects with `runner_too_old` on a runner from before it.
+    #[wasm_bindgen(js_name = glacierChats)]
+    pub async fn glacier_chats(&self, after: String, wait_ms: u32) -> Result<String, JsValue> {
+        Ok(self.0.session.glacier_chats(&after, wait_ms).await.map_err(|e| web_failure(e.into()))?.to_string())
+    }
+
+    /// The person has read a workspace's words up to `at_ms`, its row's own (`workspace.chat_read`).
+    #[wasm_bindgen(js_name = chatRead)]
+    pub async fn chat_read(&self, workspace: String, at_ms: f64) -> Result<(), JsValue> {
+        let id = Uuid::parse_str(&workspace).map_err(|e| failure("protocol", &e.to_string()))?;
+        self.0.session.chat_read(id, at_ms as i64).await.map_err(|e| web_failure(e.into()))
+    }
+
     /// Write a theme's Next line (`board_theme.update`). Rejects with
     /// `refused` and the runner's `code` and `what` when its gate says no.
     #[wasm_bindgen(js_name = setThemeNext)]

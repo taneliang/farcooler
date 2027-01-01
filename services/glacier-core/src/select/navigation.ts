@@ -51,7 +51,7 @@ export type Page =
   | { readonly kind: 'need' | 'landing' | 'check'; readonly id: string }
   | { readonly kind: HomePage }
 
-/// Where something is scrolled to: a row, and how far into it. Null is its start.
+/// Where something is scrolled to: a row, and how much of it is past, from 0 to 1. Null is its start.
 export interface Spot { readonly line: string; readonly into: number }
 
 export interface Open {
@@ -452,12 +452,26 @@ export function type(s: Nav, box: Box, text: string): Nav {
   if (box === 'chat') return inChat(next)
   return box !== 'search' && openOn(s) ? withOpen(next, { chosen: true }) : next
 }
+/// What is searched on `workspace`'s Board, as its field says so itself.
+export const searches = (s: Nav, workspace: string, query: string): Nav => s.spaces[workspace] ? withSpace(s, workspace, { typed: { ...s.spaces[workspace].typed, search: query } }) : s
 /// The runner has what was typed there, whichever workspace is on show by now.
 export function sent(s: Nav, workspace: string, box: Box): Nav {
   const space = s.spaces[workspace]
   if (!space || (space.typed[box] === undefined && !(box === 'chat' && space.about))) return s
   const { [box]: _, ...typed } = space.typed
   return withSpace(s, workspace, { typed, ...(box === 'chat' && { about: null }) })
+}
+
+/// Where a list, a page or the chat of `workspace` is scrolled to, as it says so itself: it may by then be on its way out, as
+/// another workspace is on show. It moves nothing the person sees, unless they use the chat beside Workspaces.
+export function scrolledIn(s: Nav, workspace: string, what: 'chat' | Place | Item, spot: Spot | null): Nav {
+  const space = s.spaces[workspace]
+  if (!space) return s
+  const same = (was: Spot | null): boolean => was === spot || (!!was && !!spot && was.line === spot.line && was.into === spot.into)
+  if (what === 'chat') return s.at === workspace && s.listing && spot ? scrolled(s, 'chat', spot) : same(space.chat) ? s : withSpace(s, workspace, { chat: spot })
+  if (typeof what === 'string') return same(space.lists[what].spot) ? s : withSpace(s, workspace, withList(space, what, { spot }))
+  const place = placeOf(what), { open } = space.lists[place]
+  return open && sameItem(open.item, what) && !same(open.spot) ? withSpace(s, workspace, withList(space, place, { open: { ...open, spot } })) : s
 }
 
 /// Where the person has scrolled Workspaces, the chat, the list or the page on show.

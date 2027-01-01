@@ -59,14 +59,14 @@ function hooks() {
   }
 }
 
+const LISTED = ['main'], KEPT = { full: true, spaces: {} }
 const turn = () => new Promise(done => setImmediate(done))
 
-let upByKey
 /// The window's `usePlace`, with what was written down.
 function place({ had, first = 'link', written = [], container = { isReady: () => false }, columns = false } = {}) {
   const react = hooks()
   const source = { workspaces: [{ id: 'main' }], status: { state: 'live' }, onStatus: () => () => {}, show() {}, name: async () => true }
-  const { usePlace, upByKey: byKey } = load('src/wiring/place.ts', {
+  const { usePlace } = load('src/wiring/place.ts', {
     react: react.react,
     '@react-navigation/native': { useNavigationContainerRef: () => react.react.useState(() => container)[0], CommonActions: { reset: state => state } },
     'react-native': { Platform: { OS: 'ios' }, BackHandler: {}, Keyboard: { dismiss() {} }, Linking: { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) } },
@@ -77,10 +77,9 @@ function place({ had, first = 'link', written = [], container = { isReady: () =>
     '../runner/source': { addressOf: () => null }, '../test-setup': { testSetup: null },
     './asking': asking, './known': known, './routes': routes, './tab-names': tabNames,
   })
-  upByKey = byKey
   const glacier = { store: new Store(initialState()), onAnswer: () => () => {}, actions: {} }
   let held
-  const draw = () => (held = react.draw(() => usePlace({ source, glacier, workspace: 'main', columns, first })))
+  const draw = () => (held = react.draw(() => usePlace({ source, glacier, workspace: 'main', listed: LISTED, kept: KEPT, columns, first })))
   draw()
   return {
     get now() { return held },
@@ -200,7 +199,7 @@ test('with a ticket beside the list, ⌘[ and Escape close it and leave the list
     main.draw()
     const at = () => [main.now.chat, main.now.place, main.now.open?.item.id ?? null]
     const here = { list: null, box: null, top: null, searching: false }, { nav } = main.now
-    const offered = appKeys({ palette: false, workspaces: [], workspace: 'main', onMac: true, ...keyState({ here, chat: main.now.chat, over: false, columns, sheet: false, open: navigation.closeOpen(nav) !== null, up: upByKey(nav) !== null }) }, {}).filter(key => key.enabled).map(key => key.id)
+    const offered = appKeys({ palette: false, workspaces: [], workspace: 'main', onMac: true, ...keyState({ here, chat: main.now.chat, over: false, columns, sheet: false, open: navigation.closeOpen(nav) !== null, up: navigation.backByKey(nav) !== null }) }, {}).filter(key => key.enabled).map(key => key.id)
     assert.ok(offered.includes(id), `${id} is offered`)
     const { backByKey: back, close } = main.now
     act(id, { here, palette: { open: false }, chat: false, over: false, sheet: false, columns, back, close })

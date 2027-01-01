@@ -27,14 +27,14 @@ export function useTapped(current: string | null, pick: (id: string) => void) {
 
 /// A notification tapped: what it names, once the app is there. A new key is kept here and not in the route, which a link
 /// from another app could fill in.
-export function useWanted({ tapped, arrived }: ReturnType<typeof useTapped>, { ready, go }: Pick<ReturnType<typeof usePlace>, 'ready' | 'go'>, setBoardTab: (tab: string | null) => void) {
+export function useWanted({ tapped, arrived }: ReturnType<typeof useTapped>, { ready, go }: Pick<ReturnType<typeof usePlace>, 'ready' | 'go'>, firstTab: (workspace: string | null) => void) {
   const [newKey, setNewKey] = useState<NewKey | null>(null)
   const onKeySeen = useCallback(() => setNewKey(null), [])
   useEffect(() => {
     if (!tapped || !ready) return
     arrived()
     const { link, key } = tapped
-    if (link.thing.kind === 'list' && link.thing.place === 'board') setBoardTab(null)
+    if (link.thing.kind === 'list' && link.thing.place === 'board') firstTab(link.workspace)
     if (key) setNewKey(key)
     go(link)
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -157,6 +157,6 @@ The web keeps its own frame for now. It has the same things and pages. It differ
 
 The code is `services/glacier-core/src/select/navigation.ts` and `workspace-names.ts`.
 `services/native/test/navigation.test.mjs` has a test for each row above. The app moves by
-it (ov-2243), and `services/native/scripts/nav-walk.mjs` walks the rows about one workspace in the
-app itself, at each size, and compares what shows with the model. Workspaces and the full screen
-aren't in the app yet: [the report](../reports/ov-2243/README.md) lists what is still to come.
+it (ov-2243, ov-2246), and `services/native/scripts/nav-walk.mjs` walks the rows in the app itself, at
+each size, and compares what shows with the model. [The report](../reports/ov-2246/README.md) has
+Workspaces, and what no device has shown yet.

@@ -54,6 +54,7 @@ export interface Glacier {
     stop(terminal: string): Promise<string | null>
     note(ticket: string, runner: string, text: string, unheard?: () => void): Promise<string | null>
     seen(workspace: string, ticket: string, through: number): void
+    chatRead(workspace: string, at: number): void
     terminal(write: { action: 'rename'; terminal: string; name: string } | { action: 'close'; terminal: string }): Promise<string | null>
     restart(terminal: string): Promise<void>
     startOrchestrator(workspace: string, agent: string): Promise<void>

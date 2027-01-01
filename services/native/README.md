@@ -17,6 +17,14 @@ the navigator yourself: call `place` (`src/wiring/place.ts`), which holds the mo
 `routes.ts` makes the navigator show what the model says, and tells the model what the
 system's own bar and Back did.
 
+Workspaces, a list of chats, is up from the chat (ov-2246; [the report](../../reports/ov-2246/README.md)).
+`wiring/front.tsx` has both, side by side where there are two columns. The rows are `chatRows`
+(glacier-core's `select/chats.ts`), drawn by `screens/Workspaces.ios.tsx` in SwiftUI and by
+`workspaces-drawn.tsx` elsewhere. A workspace left stays in the store `aside`: a copy that nothing keeps
+current, shown at once when it is opened again. Lists are never combined, so a selector takes the
+workspace it is for. A screen with a list goes in `SpotAt`, which keeps its place per workspace;
+`src/places/` writes the places down, and never what is typed.
+
 `src/wiring/shell.tsx` puts it together: the work, and the chat with the orchestrator over all of
 it (`chat.tsx`), as wide as is comfortable to read. `strip.tsx` joins them, in the system's own
 accessory over the tab bar from iOS 26 and drawn at the list's foot elsewhere. The system's tab bar is over the page on
@@ -500,20 +508,18 @@ header has the command. `reports/ov-2022/README.md` has the owner's steps.
 
 ## Which workspace (ov-2113)
 
-Each list and the chat show the workspace's name. With more than one, it
-opens a list (`src/screens/Spaces.tsx`), and a pick moves every list and
-the chat.
+Each list and the chat show the workspace's name. Workspaces, the strip's swipe and its
+long press go to another, at the place it was left.
 
 - **Which one is on show** is the connection's to say (`src/runner/link.ts`): the one
   asked for, else the one remembered for this runner (`src/account/phone.ts`), else
   the runner's first. Signing out forgets them all.
-- **The names are the core's** (`workspace_labels` in crates/client), the same as the
-  web's switcher: "Main · farcooler". Two repositories with one name get their ticket
-  prefix as well.
-- **The list is read at each connection.** A workspace made since is in it after the next.
+- **The names** are `workspaceNames` (glacier-core): a repository's own name for its "Main", and a second
+  line only where two would read the same.
+- **The list is live**, and a workspace made since is in it. A runner from before the rows gives names alone, at each connection.
 - **A tapped notification** opens the workspace it is about (`workspaceOf` in
-  `src/notices/shown.ts`). One naming things in several opens Needs you, and the app
-  stays on its own.
+  `src/notices/shown.ts`). One naming things in several opens Workspaces,
+  since no list has them all.
 
 ## Notifications on an iPhone (ov-2075)
 

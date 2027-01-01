@@ -64,13 +64,16 @@ export interface Goes { link: Link; key?: NewKey }
 export interface NewKey { key: string | null }
 const KEY = /^[0-9a-f]{32}$/
 
-/// The workspace a notice is about. What needs you may be from several, and then it names none; news opens a workspace's
+/// The workspace a notice is about. What needs you may be from several, and then there is none; news opens a workspace's
 /// own screen, so it is the first's.
 function workspaceOf({ kind, count, items }: Notice): string | null {
   const workspace = items[0]?.workspace
   const one = kind !== 'needs' || (count === items.length && items.every(item => item.workspace === workspace))
   return (one && workspace) || null
 }
+/// What needs you, of several workspaces or of some it doesn't name: no list has them all, so Workspaces does. A notice from
+/// a runner that names none is the list on show's, as it was.
+const spread = (notice: Notice): boolean => workspaceOf(notice) === null && notice.items.some(({ workspace }) => workspace)
 const list = (place: Place): Thing => ({ kind: 'list', place })
 const CHAT: Thing = { kind: 'chat' }, ACCOUNT: Thing = { kind: 'account' }
 
@@ -81,7 +84,7 @@ export function goes(notice: Notice | null, thread: string | null): Goes | null 
     : thread === 'device_added' || thread === 'session_key_added' ? { ...to(ACCOUNT), key: { key: null } } : null
   const about = workspaceOf(notice), [first] = notice.items, alone = notice.count === 1
   switch (notice.kind) {
-    case 'needs': return to(alone ? { kind: 'need', id: first!.id, ticket: first!.ticket ?? null } : list('needs'), about)
+    case 'needs': return spread(notice) ? to({ kind: 'workspaces' }) : to(alone ? { kind: 'need', id: first!.id, ticket: first!.ticket ?? null } : list('needs'), about)
     case 'landed': return to(alone && first!.ticket ? { kind: 'ticket', id: first!.ticket } : list('board'), about)
     case 'main_red': return to(list('board'), about)
     case 'finished': return to(CHAT, about)

@@ -195,13 +195,13 @@ test('what the app puts over a ticket is inside the box that keeps clear of the 
     '../../screens/above-keyboard': { AboveKeyboard: 'AboveKeyboard' }, '../../screens/Connection': { Connected: 'Connected' }, '../../screens/TicketScreen': { TicketScreen: 'TicketScreen' },
     '../stack': { Stack: { Screen: 'Screen' } }, 
     '@farcooler/glacier-core/select/needs': { notTakenIn: () => () => '', needOf: () => () => undefined }, '@farcooler/glacier-core/select/hooks': { useGlacier: () => ({ store: {}, actions: {} }), useSelector: () => null },
-    '@farcooler/glacier-core/select/landings': {}, './landings': {}, './needs': {}, react: { useState: first => [first, () => {}] },
+    '@farcooler/glacier-core/select/landings': {}, './landings': {}, './needs': {}, '../spot-at': { SpotAt: 'SpotAt' }, react: { useState: first => [first, () => {}] },
   })
   const { props } = ticketScreen({ loaded: { words: { needs: {} } }, connection: {}, frame: {}, place: {} })
   let at = props.children({ navigation: {}, route: { key: 'k', params: { id: 't' } } })
   const nest = []
   while (at?.type) { if (typeof at.type === 'function') at = at.type(at.props); nest.push(at.type); at = at.props.children }
-  assert.deepEqual(nest, ['AboveKeyboard', 'Connected', 'TicketScreen'])
+  assert.deepEqual(nest, ['AboveKeyboard', 'Connected', 'SpotAt', 'TicketScreen'])
   assert.doesNotMatch(read('src/App.tsx').match(/OFFERS = new Set<string>\(\[([^\]]*)\]/)[1], /Ticket/)
 })
 

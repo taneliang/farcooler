@@ -96,7 +96,7 @@ const faults = page => page.evaluate(() => {
     return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size > 1 || n.scrollWidth > n.clientWidth
   }).map(word => `a name that doesn't fit: ${word[0]}`))
   // Each row's title is its first words, and what is at its end is on the title's first line, past it.
-  const rows = shown.filter(n => /^(home-|plan-row-)/.test(n.dataset.testid ?? '') && n.dataset.testid !== 'home-list')
+  const rows = shown.filter(n => /^(home-|plan-row-)/.test(n.dataset.testid ?? '') && !['home-list', 'home-workspace'].includes(n.dataset.testid))
     .map(row => ({ row, words: [...row.querySelectorAll('[dir="auto"]:not([aria-hidden="true"])')].filter(n => !n.parentElement.closest('[dir="auto"]')) }))
   // By the column they are in: Home's list may have Plan beside it.
   const uneven = ['column-list', 'column-open'].flatMap(id => {

@@ -25,6 +25,7 @@ use crate::ssh;
 
 mod board_reads;
 mod changes;
+mod chats;
 mod web_board;
 pub mod glacier_board;
 mod glacier_ticket;

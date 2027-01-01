@@ -1,6 +1,6 @@
 /// The app's window (ov-2243, docs/app-navigation.md): a workspace's work, in the tabs with the system's own bars
-/// (tabs.tsx), and over all of it the chat with its orchestrator (chat.tsx), which is up, down, or on its way with a finger
-/// (slide.tsx). Both are made once and kept: neither a tab, a turn nor the way between them makes one again.
+/// (tabs.tsx), and over all of it the chat with its orchestrator (chat.tsx) and Workspaces (front.tsx), which are up, down, or on
+/// their way with a finger (slide.tsx). All are made once and kept: neither a tab, a turn nor the way between them makes one again.
 ///
 /// Where the window has two columns each tab has its list and what was opened from it side by side (columns.tsx). Where it
 /// has room for the chat too, that has a column of its own after them (ov-2273): the same layer, no longer over the work but
@@ -21,29 +21,29 @@ import { SPLIT } from '../screens/split'
 import { Hands } from '../shared/hand'
 import { PaneShows } from '../shared/shows'
 import { useTheme } from '../shared/theme'
-import { useNamed } from '../screens/Spaces'
 import { showBeside } from './beside'
 import { Chat } from './chat'
 import { ColumnsHere, Foot } from './columns'
+import { Front } from './front'
 import { CHAT_BOX } from './key-actions'
 import { Nav } from './nav'
 import { SETTLE } from './settled'
 import { Lift, useSlide } from './slide'
+import { SpacesMenu } from './spaces-menu'
 import { Still, StillWork, useStillWords, useStillWork } from './still-words'
 import type { Wired } from './stack'
 import { ACCESSORY, DrawnStrip, ListStrip } from './strip'
 import { SYSTEM_BAR } from './tab-navigator'
 import { AppTabs, type TabPages } from './tabs'
+import { WorkspacesPage } from './screens/workspaces'
 
 export type PageLayout = Parameters<typeof AppTabs>[0]['pageLayout']
 
-export function Shell({ app, colors, pages, pageLayout, whose, children, onReady, after }: {
+export function Shell({ app, colors, pages, pageLayout, children, onReady, after }: {
   app: Wired
   colors: Colors
   pages: TabPages
   pageLayout?: PageLayout
-  /// The workspace's name, for the chat's head.
-  whose: ReactNode
   /// The conversation.
   children: ReactNode
   onReady?(): void
@@ -55,10 +55,10 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   /// The work's own width and edges: the chat's column, where it has one, has the window's right side.
   const width = frame.width - (beside ?? 0)
   const insets = useMemo(() => beside === null ? frame.insets : { ...frame.insets, right: 0 }, [frame.insets, beside === null])
+  const { chat, over, aside, toChat, down, front, ask, used } = place
   const t = useTheme()
-  const windowName = place.chat ? words.orchestrator : words.screens[place.place]
+  const windowName = front === 'list' && chat ? words.chats.title : chat ? words.orchestrator : words.screens[place.place]
   useEffect(() => { FcDevice.nameWindow?.(windowName) }, [windowName])
-  const named = useNamed(app.connection.source)
   /// What the bars leave of a tab for two columns, as it last said and the time before, and the window it said it of: until
   /// a turned one has, it is reckoned. iOS lays out what measures before it has given it any insets, which each tab coming
   /// on show says again (bars.tsx, ov-2256): what reaches past the window's own is never used.
@@ -97,16 +97,12 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const nav = ours && <Nav nav={layout.nav} words={words} workspace={workspace} place={place.place} onGo={place.tab} />
   const foot = layout.nav === 'tabs'
 
-  // Partly folded, nothing is on the fold: the chat is after one that parts the columns, and over one that runs across.
-  const chatIn = useMemo(() => beside !== null ? { ...frame.insets, left: 0 } : !fold?.active || !columns ? insets
-    : columns.stack ? { ...insets, bottom: height - columns.stack.top } : columns.gap ? { ...insets, left: fold.x + fold.width } : insets, [fold, columns, insets, height, beside === null, frame.insets])
-  const { chat, over, work, toChat, down, ask, used } = place
-  const shows = chat || beside !== null
+  const shows = chat || aside
   const askBeside = useCallback(() => { ask(); keysHere.boxes.get(CHAT_BOX)?.focus() }, [ask])
   /// Which of the two a finger or the pointer was last on. It takes no touch.
-  const [onChat, onWork] = useMemo(() => [true, false].map(chat => beside === null ? undefined : () => { used(chat); return false }), [used, beside === null])
+  const [onChat, onWork] = useMemo(() => [true, false].map(on => aside ? () => { used(on); return false } : undefined), [used, aside])
   const held = useStillWords(workspace, shows), working = useStillWork()
-  const slide = useSlide({ shows, over, beside: beside !== null, height, still: useStill(), words: held, work: working, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
+  const slide = useSlide({ shows, over, beside: aside, height, still: useStill(), words: held, work: working, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
   return (
     <Window back={place.backByKey} style={[styles.fill, { backgroundColor: t.bgPanel }]}>
       <Hands.Provider value={MacHand ? RowHand : null}><Doors.Provider value={place.link}>
@@ -123,8 +119,11 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
           {foot && nav}
         </View>
       </Lift.Provider></StillWork>
-      <Chat width={beside ?? width} height={height} insets={chatIn} slide={slide} shows={shows} over={over} beside={beside !== null} onTouch={onChat}
-        onBeside={fits ? () => showBeside(app, beside === null) : undefined} onAsk={beside !== null && askable(place.nav) !== null ? askBeside : undefined} title={words.orchestrator} name={words.pane} whose={whose} named={named} words={words} workspace={workspace} place={place.place} onWork={work} onAway={down}><Still words={held} workspace={workspace}>{children}</Still></Chat>
+      <Front app={app} slide={slide} onTouch={onChat} list={part => <WorkspacesPage app={app} part={part} />}>
+        {part => <Chat app={app} slide={slide} part={part} onAsk={aside && askable(place.nav) !== null ? askBeside : undefined}
+          onBeside={fits && !place.nav.listing ? () => showBeside(app, !aside) : undefined}><Still words={held} workspace={workspace}>{children}</Still></Chat>}
+      </Front>
+      <SpacesMenu app={app} />
       {after}
       </Doors.Provider></Hands.Provider>
     </Window>

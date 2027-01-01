@@ -389,6 +389,16 @@ const chat = (name, scheme) => test(`${name}, ${scheme}: the chat`, async () => 
   await page.screenshot({ path: join(out, `${name}-chat-${scheme}.png`) })
   if (before) return void await context.close()
   await clear(page, name, false)
+  // Where there is room it opens beside Workspaces (ov-2246), and is read here on the full screen.
+  const full = page.getByTestId('chat-full').filter({ visible: true })
+  if (await full.count()) {
+    assert.ok(await page.getByTestId('workspaces-list').isVisible(), 'Workspaces is beside the chat')
+    await behind(page)
+    await full.tap()
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: join(out, `${name}-chat-full-${scheme}.png`) })
+    await clear(page, name, false)
+  }
   await read(page, name)
   await behind(page)
   await page.getByTestId('to-work').tap()

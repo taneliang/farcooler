@@ -5,7 +5,7 @@
 import type { NewKey } from '../notices/shown'
 import { createColumnsNavigator } from './columns'
 import type { Loaded } from './loaded'
-import type { useBoardTab } from './screens/board'
+import type { useBoardTabs } from './screens/board'
 import type { useNeedsClock } from './screens/needs'
 import type { useConnection } from './connection'
 import type { useFrame } from './frame'
@@ -13,6 +13,7 @@ import type { usePages } from './pages'
 import type { usePlace } from './place'
 import type { useRunnerInUse } from './runner-in-use'
 import type { useTapped } from './notices'
+import type { Spaces } from './spaces'
 
 export type Screens = {
   Home: undefined
@@ -56,8 +57,11 @@ export interface Wired extends Started {
   onKeySeen: () => void
   pages: ReturnType<typeof usePages>
   clock: ReturnType<typeof useNeedsClock>
+  /// The one on show, or under Workspaces the last that was.
   workspace: string
+  /// Every workspace, as Workspaces lists them (ov-2246).
+  spaces: Spaces
   frame: ReturnType<typeof useFrame>
   place: ReturnType<typeof usePlace>
-  boardTab: ReturnType<typeof useBoardTab>
+  boardTabs: ReturnType<typeof useBoardTabs>
 }

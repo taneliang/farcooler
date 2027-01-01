@@ -317,6 +317,12 @@ export class Actions {
     void this.plain({ action: 'seen', workspace, ticket, through })
   }
 
+  /// The person has read `workspace`'s chat up to `at`, its row's own time. Its row says so once the runner does, on every
+  /// device. Nothing here waits for it, so a failure is nobody's to say.
+  chatRead(workspace: string, at: number): void {
+    void this.plain({ action: 'chatRead', workspace, at })
+  }
+
   /// Rename or close a terminal. Null once the runner did, else why not, as a sentence.
   async terminal(write: Extract<Write, { action: 'rename' | 'close' }>): Promise<string | null> {
     try {

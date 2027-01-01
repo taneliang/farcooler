@@ -11,13 +11,15 @@ import { back, layout as sizes, os, runs } from './platform'
 
 import { HeaderHeightContext } from '@react-navigation/elements'
 import { DefaultTheme } from '@react-navigation/native'
-import { Component, useContext, useEffect, useState, type ReactNode } from 'react'
+import { Component, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ScrollView, Text, TextInput, View } from 'react-native'
 import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 
 import type { Changes } from '@farcooler/glacier-core/protocol/messages'
+import { initialState } from '@farcooler/glacier-core/store/store'
+import { chatRows } from '@farcooler/glacier-core/select/chats'
 import { GlacierContext, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { appLayoutOf, edgesOf, type Insets } from '@farcooler/glacier-core/select/layout'
 import { ORCHESTRATOR, orchestratorThread, WORKSPACE } from '../../src/fixture'
@@ -30,13 +32,12 @@ import type { RunnerSource } from '../../src/runner/source'
 import { conversationOf } from '../../src/wiring/chat'
 import { usePlace } from '../../src/wiring/place'
 import { useWorkspace } from '../../src/wiring/workspace'
-import { boardScreen, useBoardTab } from '../../src/wiring/screens/board'
+import { boardScreen, useBoardTabs } from '../../src/wiring/screens/board'
 import { homeScreen } from '../../src/wiring/screens/home'
 import { landingScreen, landingsScreen } from '../../src/wiring/screens/landings'
 import { needScreen, needsScreen, useNeedsClock } from '../../src/wiring/screens/needs'
 import { sheetScreen } from '../../src/wiring/screens/sheet'
 import { ticketScreen } from '../../src/wiring/screens/ticket'
-import { useTheme } from '../../src/shared/theme'
 import { Shell, type PageLayout } from '../../src/wiring/shell'
 import { Stack, type Screens, type Wired } from '../../src/wiring/stack'
 import type { TabPages } from '../../src/wiring/tabs'
@@ -137,7 +138,7 @@ const ticketWords = {
   terminal: { none: '', unread: '', unsent: '', bar: '', typing: '' }, copied: '', menu: { worktree: '', files: 'Files', rename: 'Rename', close: 'Close', copy: '' }, dialog: { cancel: 'Cancel', dismiss: 'Close' }, rename: { title: 'Rename Terminal', save: 'Rename', label: 'Name' }, close: { title: 'Close Terminal', save: 'Close' }, done: 'Done', open: 'Open',
 }
 const rules = readRules({ inputChange: () => '{"changed":false,"flush":false,"discard":false}', keyAction: () => 'send' } as never, name => name)
-const loaded = { words: { ...words, thread, homePage: { label: 'Home', atWork: 'At work', idle: '', reading: '' }, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } }, boardWords: { label: 'Tickets', tabs: 'Board', loading: '', empty: {} }, landingsWords: { label: 'Landings' }, ticketWords, rules } as unknown as Wired['loaded']
+const loaded = { words: { ...words, thread, chats: { title: 'Workspaces', label: 'Your workspaces', opening: '', empty: '', none: '', pin: '', unpin: '', pinned: '', read: '', markRead: '', unread: '', back: 'Workspaces', full: 'Full screen', nothing: '', yesterday: '', elsewhere: { one: '', many: '' } }, homePage: { label: 'Home', atWork: 'At work', idle: '', reading: '' }, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } }, boardWords: { label: 'Tickets', tabs: 'Board', loading: '', empty: {} }, landingsWords: { label: 'Landings' }, ticketWords, rules } as unknown as Wired['loaded']
 
 /// Two of the stand-in runner's tickets, each with a question that has a marked answer.
 const ASKS = ['t-1949', 't-1940']
@@ -203,6 +204,13 @@ const dialed = (): RunnerSource => connectRunner({
 }) as unknown as RunnerSource
 const MADE = 'made-since'
 
+/// The workspaces that the connection names.
+const useListed = (source: RunnerSource | null): readonly string[] => {
+  const named = useSyncExternalStore(source?.onStatus ?? (() => nothing), () => source?.workspaces.map(({ id }) => id).join(' ') ?? WORKSPACE)
+  return useMemo(() => named.split(' ').filter(Boolean), [named])
+}
+/// One workspace, whose chat has the whole display: Workspaces beside it is the walk's (scripts/nav-walk.mjs).
+const KEPT = { full: true, spaces: {} }, SPACES = { rows: chatRows(initialState(), [{ id: WORKSPACE, label: 'farcooler' }], []), pin: nothing, read: nothing }
 function Window({ first, asks, places, questions, dials, chosen }: { first: Size; asks: boolean; places: boolean; questions: boolean; dials: boolean; chosen: boolean }): ReactNode {
   // One for each run: what is typed is in its store.
   const [glacier] = useState(() => (embedded = terminalRunner(), nativeGlacier(runner = numbered(fixtureRunner(chosen ? CHOSEN : questions ? ASKING : places ? PLACES : { needs: asks ? asking : '{}', board: '{}', landings: '{}' })))))
@@ -213,22 +221,21 @@ function Window({ first, asks, places, questions, dials, chosen }: { first: Size
   const layout = appLayoutOf(width, height, insets)
   const columns = layout.list !== undefined
   const [source] = useState(() => dials ? dialed() : null)
-  const place = usePlace({ source, glacier, workspace: useWorkspace(source), columns, first: 'chat' })
+  const place = usePlace({ source, glacier, workspace: useWorkspace(source), listed: useListed(source), kept: KEPT, columns, first: 'chat' })
   at = place
   // What useFrame says, for a window that isn't the browser's.
   const frame = { width, height, insets, fold: null, beside: null, fits: false, onBeside() {}, onNav() {}, layout, columns, edges: os === 'ios' ? { left: 0, right: 0, bottom: 0 } : edgesOf(layout, insets), narrow: true }
-  const boardTab = useBoardTab()
+  const boardTabs = useBoardTabs({})
   const clock = useNeedsClock(glacier)
-  const theme = useTheme()
-  const app = { loaded, address: null, runner: { phone: null }, connection: { at: null, source: null }, pages: embedded.pages, workspace: WORKSPACE, frame, place, clock, boardTab } as unknown as Wired
+  const app = { loaded, address: null, runner: { phone: null }, connection: { at: null, source: null }, pages: embedded.pages, workspace: place.workspace, spaces: SPACES, frame, place, clock, boardTabs } as unknown as Wired
   // Each tab's ticket page, and the sheet over it, as App.tsx has them.
   const asked = <>{ticketScreen(app)}{sheetScreen(app)}</>
   return (
     <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width, height }}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}>
       {asks && <Asked />}
       <View testID="window" style={{ position: 'absolute', top: 0, left: 0, width, height }}>
-        <Shell app={app} colors={DefaultTheme} whose={null} pageLayout={headed} pages={places ? {
-          HomeTab: homeScreen(app), NeedsTab: <>{needsScreen(app)}{needScreen(app)}{asked}</>, BoardTab: <>{boardScreen(app, theme)}{asked}</>, LandingsTab: <>{landingsScreen(app)}{landingScreen(app)}{asked}</>,
+        <Shell app={app} colors={DefaultTheme} pageLayout={headed} pages={places ? {
+          HomeTab: homeScreen(app), NeedsTab: <>{needsScreen(app)}{needScreen(app)}{asked}</>, BoardTab: <>{boardScreen(app)}{asked}</>, LandingsTab: <>{landingsScreen(app)}{landingScreen(app)}{asked}</>,
         } : pagesWith(asks ? asked : page('Ticket'))}>
           <Once>{conversationOf(app)}</Once>
         </Shell>
@@ -461,7 +468,7 @@ async function run({ first, steps, asks = false, places = false, questions = fal
       if (step.link) flushSync(() => at.link({ kind: 'ticket', id: step.link! }))
       turned = true
     } else if ('pop' in step) at.container.goBack()
-    else if ('chat' in step) find('strip-chat')?.click()
+    else if ('chat' in step) find(shows('workspaces-list') ? `workspace-${WORKSPACE}` : 'strip-chat')?.click()
     else if ('work' in step) toLists()
     else if ('tap' in step) {
       // A tab is reached from the chat by the work, and one that is there then needs no tap.

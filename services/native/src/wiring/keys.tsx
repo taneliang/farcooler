@@ -7,17 +7,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { agentIds } from '@farcooler/glacier-core/select/agents'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { appKeys, keyLabel, paletteMatch, type AppState } from '@farcooler/glacier-core/select/keys'
-import { closeOpen, openIn, type Place } from '@farcooler/glacier-core/select/navigation'
+import { backByKey, closeOpen, openIn, type Place } from '@farcooler/glacier-core/select/navigation'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
-import { labelOf } from '../runner/link'
 import { keysHere } from '../screens/keys-here'
 import { Palette, type PaletteEntry } from '../screens/palette'
 import { PaletteHere } from '../screens/palette-slot'
 import { testSetup } from '../test-setup'
 import { showBeside } from './beside'
 import { act, CHAT_BOX, keyState, leave, type KeyApp } from './key-actions'
-import { upByKey } from './place'
 import type { Wired } from './stack'
 import { SHEET, tabOf } from './tab-names'
 
@@ -36,8 +34,8 @@ function Commands({ app }: { app: Wired }): ReactNode {
   const here = useSyncExternalStore(keysHere.subscribe, keysHere.read, keysHere.read)
   const [palette, setPalette] = useState<{ mode: 'all' | 'workspaces'; query: string; chosen: number } | null>(null)
   // The stand-in has no workspaces, so the Mac's test run names some (ov-2306). Null in every other build.
-  const spaces = useSyncExternalStore(source?.onStatus ?? none, () => source?.workspaces ?? testSetup?.spaces ?? null)
-  const workspaces = useMemo(() => (spaces ?? []).map(each => ({ id: each.id, label: labelOf(each) })), [spaces])
+  const { rows } = app.spaces
+  const workspaces = useMemo(() => source === null && testSetup?.spaces ? testSetup.spaces : rows.map(({ id, name, detail }) => ({ id, label: detail ? `${name} · ${detail}` : name })), [source, rows])
   // A sheet is a route of the navigator's, which the app's model knows nothing of.
   const sheet = useSyncExternalStore(
     useCallback((changed: () => void) => place.container.addListener('state', changed), [place.container]),
@@ -49,7 +47,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
   )
   const state: AppState = {
     palette: palette !== null, workspaces, workspace, onMac: !!FcDevice.onMac, beside: fits ? beside !== null : null,
-    ...keyState({ here, chat: place.chat, over: place.over, sheet, open: closeOpen(place.nav) !== null, up: ![null, place.nav].includes(upByKey(place.nav)) }),
+    ...keyState({ here, chat: place.chat, over: place.over, sheet, open: closeOpen(place.nav) !== null, up: ![null, place.nav].includes(backByKey(place.nav)) }),
   }
   const screens = words.screens
   const keys = JSON.stringify(appKeys(state, screens))
@@ -88,7 +86,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
     page: kind => place.link({ kind }),
     closeSheet: () => place.container.goBack(),
     closeTops: () => keysHere.closeTops(),
-    show: id => { testSetup?.shown(id); source?.show(id) },
+    show: id => { testSetup?.shown(id); place.pick(id) },
     focusChat: () => { setTimeout(() => keysHere.boxes.get(CHAT_BOX)?.focus(), SHOWN_MS) },
     focusSearch: () => { setTimeout(() => keysHere.search?.focus(), SHOWN_MS) },
   })
@@ -111,8 +109,6 @@ function Commands({ app }: { app: Wired }): ReactNode {
     : palette.mode === 'workspaces' ? shown(paletteMatch(others, palette.query))
     : <Everything workspace={workspace} commands={[...commands, ...others]} query={palette.query} shown={shown} />} />
 }
-
-const none = (): (() => void) => () => {}
 
 /// The commands, and what the runner has: its agents, and once something is typed the workspace's tickets.
 function Everything({ workspace, commands, query, shown }: {

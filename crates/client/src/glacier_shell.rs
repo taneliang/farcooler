@@ -306,6 +306,7 @@ pub fn words() -> Value {
         "thread": crate::glacier_thread::words(),
         "needs": needs_words(),
         "homePage": home_words(),
+        "chats": crate::glacier_chats::words(),
     })
 }
 

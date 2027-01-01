@@ -17,6 +17,11 @@ const whole = { x: 0, y: 0, width: 951, height: 669 }
 const right = { x: 0, y: 0, width: 867, height: 600 }
 const turned = { ...right, x: 84 }
 
+const { partsOf } = load('src/wiring/front.tsx', {
+  react: {}, 'react-native': { Platform: { OS: 'ios' }, StyleSheet: { create: styles => styles } }, '@farcooler/glacier-core/select/layout': { columnsOf },
+  '../screens/motion': {}, '../shared/text': {}, '../shared/theme': { space: {} }, './slide': {},
+})
+
 /// The shell drawn on `OS`, with React's three hooks that it has. `feed` is a tab saying its room.
 function shell(OS, window) {
   const kept = []
@@ -39,7 +44,7 @@ function shell(OS, window) {
     '@react-navigation/native': { NavigationContainer: 'NavigationContainer' },
     '@farcooler/glacier-core/select/layout': { columnsOf, NAV_WIDTH }, '@farcooler/glacier-core/select/navigation': { askable: () => null }, '../screens/keys-here': { keysHere: { boxes: new Map() } }, './beside': { showBeside() {} }, './key-actions': { CHAT_BOX: 'pane' }, './settled': { SETTLE: 0 }, '../../modules/fc-device': { FcDevice: {} }, '../../modules/fc-device/mac-hand': { MacHand: null }, '../mac/hands': { Doors: { Provider: 'Doors' } }, '../shared/hand': { Hands: { Provider: 'Hands' } },
     '../screens/motion': { useStill: () => false }, '../shared/shows': { PaneShows: { Provider: 'PaneShows' } }, '../shared/theme': { useTheme: () => ({}) },
-    '../screens/Spaces': { useNamed: () => false }, './chat': { Chat: 'Chat' }, './columns': { ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
+    './front': { Front: 'Front' }, './spaces-menu': { SpacesMenu: 'SpacesMenu' }, './screens/workspaces': {}, './columns': { ColumnsHere: { Provider: 'ColumnsHere' }, Foot: { Provider: 'Foot' } }, './nav': { Nav: 'Nav' },
     './slide': { Lift: { Provider: 'Lift' }, useSlide: () => ({}) }, './still-words': { Still: 'Still', StillWork: 'StillWork', useStillWords: () => ({}), useStillWork: () => ({}) }, '../screens/split': { SPLIT: false }, './strip': { ACCESSORY: true, DrawnStrip: 'DrawnStrip' }, './tab-navigator': { SYSTEM_BAR: true }, './tabs': { AppTabs: 'AppTabs' },
   })
   const find = (node, type) => Array.isArray(node) ? node.map(each => find(each, type)).find(Boolean) : node?.props && (node.type === type ? node : find(node.props.children, type))
@@ -48,14 +53,13 @@ function shell(OS, window) {
     do {
       at = 0; changed = false
       const frame = { fold: null, layout: { list: 320, nav: 'tabs' }, edges: { left: 0, right: 0, bottom: 0 }, beside: null, fits: false, onNav() {}, ...now }
-      drawn = Shell({ app: { connection: {}, frame, loaded: { words: { screens: {} } }, workspace: 'w', place: {} }, colors: {}, pages: {} })
+      drawn = Shell({ app: { connection: {}, frame, loaded: { words: { screens: {} } }, workspace: 'w', place: { nav: { listing: false }, chat: now.beside === null, aside: now.beside !== null } }, colors: {}, pages: {} })
     } while (changed)
   }
   draw()
   return {
     columns: () => find(drawn, 'ColumnsHere').props.value,
-    chat: () => find(drawn, 'Chat').props.insets,
-    drawn: () => ({ chat: find(drawn, 'Chat').props, foot: find(drawn, 'Foot').props.value, work: find(drawn, 'StillWork').props.children.props.children.props.style }),
+    drawn: () => ({ front: find(drawn, 'Front').props, chat: find(drawn, 'Front').props.children({}).props, foot: find(drawn, 'Foot').props.value, work: find(drawn, 'StillWork').props.children.props.children.props.style }),
     feed: room => { find(drawn, 'AppTabs').props.onFree(room); draw() },
     turn: next => { now = next; draw() },
   }
@@ -65,11 +69,10 @@ test('a tab coming on show says the whole window first, and the columns are laid
   for (const [window, left] of [[SIDE, right], [OVER, turned]]) {
     const app = shell('ios', window)
     app.feed(left)
-    const rest = app.columns(), chat = app.chat()
+    const rest = app.columns()
     for (const room of [whole, left, whole, left]) {
       app.feed(room)
       assert.deepEqual(app.columns(), rest, `after a tab said ${JSON.stringify(room)}`)
-      assert.equal(app.chat(), chat)
     }
   }
 })
@@ -104,7 +107,11 @@ test('with a column of its own the chat ends the window, and the list and the it
   const insets = { top: 24, right: 0, bottom: 20, left: 0 }, { layout, chat } = besideOf(appLayoutOf(1376, 1032, insets), 1376, insets)
   const window = { width: 1376, height: 1032, insets, layout, fits: true }
   const beside = shell('android', { ...window, beside: chat }), hidden = shell('android', { ...window, beside: null })
-  assert.deepEqual([beside.drawn().chat.width, beside.drawn().chat.beside, beside.drawn().chat.shows], [chat, true, true])
+  const at = (front, aside) => partsOf({ ...window, fold: null, beside: chat }, front, aside)
+  assert.deepEqual([at('chat', true).chat.width, at('chat', true).chat.insets], [chat, { ...insets, left: 0 }])
+  // Under Workspaces there is no work for it to be beside, so the two have the window.
+  assert.equal(at('both', false).list.width + at('both', false).chat.width, 1376)
+  assert.ok(beside.drawn().front.onTouch && !hidden.drawn().front.onTouch)
   // The same list, and what was opened ends where the chat starts.
   assert.equal(beside.columns().list, hidden.columns().list)
   assert.equal(beside.drawn().work.at(-1).marginRight, chat)

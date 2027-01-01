@@ -120,6 +120,25 @@ export interface Changed {
 	files: number;
 }
 
+/** One workspace in Workspaces, by its id. */
+export interface Chat {
+	id: string;
+	/** Its own name and its repository's, which the client makes one of (`workspaceNames`). */
+	name: string;
+	repository: string;
+	/** What its orchestrator last said or does, in one line, and which of these that is. Empty before its first word. */
+	line: string;
+	says: 'words' | 'working' | 'asks' | 'problem';
+	/** When it last said something, by the runner's clock in ms: what it is ordered by, and what reading it names. 0 for never. */
+	at: number;
+	unread?: boolean;
+	/** How many things need the person there, and that in words ("2 need you"). */
+	needs: number;
+	waiting?: string;
+	/** Its place on the runner, for those that never said anything. */
+	rank: number;
+}
+
 /**
  * One of the Board's groups (ov-1751: Needs you, In progress, Up next,
  * Landed today; Backlog and Done as tabs), as the core names and orders

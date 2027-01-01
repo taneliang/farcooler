@@ -52,8 +52,13 @@ const to = (thing, workspace = null) => ({ link: { workspace, thing } })
 
 test('a tap opens the one item it names, the list for several, and what it can for one that wasn\'t opened', () => {
   assert.deepEqual(goes(notice('needs', [DECISION]), 'needs_you'), to({ kind: 'need', id: DECISION.id, ticket: 't1' }, 'w1'))
-  assert.deepEqual(goes(notice('needs', [DECISION, ASK]), 'needs_you'), to({ kind: 'list', place: 'needs' }))
-  assert.deepEqual(goes(notice('needs', [DECISION], { count: 9 }), 'needs_you'), to({ kind: 'list', place: 'needs' }))
+  // Of several workspaces, or of more than it names: no list has them all, so it is the list of workspaces (ov-2246).
+  assert.deepEqual(goes(notice('needs', [DECISION, ASK]), 'needs_you'), to({ kind: 'workspaces' }))
+  assert.deepEqual(goes(notice('needs', [DECISION, item('n9', { workspace: 'w2' })]), 'needs_you'), to({ kind: 'workspaces' }))
+  assert.deepEqual(goes(notice('needs', [DECISION, item('n9', { workspace: 'w1' })]), 'needs_you'), to({ kind: 'list', place: 'needs' }, 'w1'))
+  // An older runner names none: it is the list on show, as it was.
+  assert.deepEqual(goes(notice('needs', [ASK, item('n9')]), 'needs_you'), to({ kind: 'list', place: 'needs' }))
+  assert.deepEqual(goes(notice('needs', [DECISION], { count: 9 }), 'needs_you'), to({ kind: 'workspaces' }))
   assert.deepEqual(goes(notice('landed', [DECISION]), 'landed'), to({ kind: 'ticket', id: 't1' }, 'w1'))
   assert.deepEqual(goes(notice('landed', [DECISION, item('landing:2', { ticket: 't2', workspace: 'w1' })]), 'landed'), to({ kind: 'list', place: 'board' }, 'w1'))
   assert.deepEqual(goes(notice('needs', [ASK]), 'needs_you'), to({ kind: 'need', id: ASK.id, ticket: null }))

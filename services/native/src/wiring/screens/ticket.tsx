@@ -7,15 +7,16 @@ import { originOf } from '../../runner/choice'
 import { AboveKeyboard } from '../../screens/above-keyboard'
 import { Connected } from '../../screens/Connection'
 import { TicketScreen } from '../../screens/TicketScreen'
+import { SpotAt } from '../spot-at'
 import { Stack, type Screens, type Wired } from '../stack'
 import { Landing } from './landings'
 import { Question } from './needs'
 
 export const ticketScreen = (app: Wired): ReactElement => (
   <Stack.Screen name="Ticket" options={{ title: 'Ticket' }}>
-    {({ navigation, route: { params } }) => <AboveKeyboard><Connected topic={`ticket:${params.id}`}>
+    {({ navigation, route: { params } }) => <AboveKeyboard><Connected topic={`ticket:${params.id}`}><SpotAt app={app} ticket={params.id}>
       <Page key={params.id} app={app} {...params} onTitle={(title, large) => navigation.setOptions({ ...(title !== undefined && { title }), headerLargeTitleEnabled: large })} />
-    </Connected></AboveKeyboard>}
+    </SpotAt></Connected></AboveKeyboard>}
   </Stack.Screen>
 )
 

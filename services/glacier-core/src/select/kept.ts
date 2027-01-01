@@ -14,6 +14,7 @@ export const keptAt = (cursor: string | null | undefined): number | null =>
   cursor?.startsWith(KEPT) ? Number(cursor.slice(KEPT.length)) : null
 
 /// Whether a kept Needs you or agents list is still on show. Its needs and terminals may be gone, so the app writes
-/// nothing meanwhile, and its buttons say so: one condition for both.
+/// nothing meanwhile, and its buttons say so: one condition for both. A copy that is only put aside is another
+/// workspace's, and holds nothing of this one's.
 export const writesHeld = (state: State): boolean =>
-  Object.entries(state.topics).some(([key, topic]) => (key === 'needs' || key.startsWith('agents:')) && keptAt(topic.cursor) !== null)
+  Object.entries(state.topics).some(([key, topic]) => (key === 'needs' || key.startsWith('agents:')) && topic.status !== 'aside' && keptAt(topic.cursor) !== null)

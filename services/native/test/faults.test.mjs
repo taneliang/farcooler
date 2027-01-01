@@ -376,7 +376,7 @@ const STANDS = {
   }`,
 }
 registerHooks({
-  resolve: (specifier, context, next) => Object.hasOwn(STANDS, specifier) && /\/src\/(faults|account|drafts)\/native\.ts$/.test(context.parentURL ?? '')
+  resolve: (specifier, context, next) => Object.hasOwn(STANDS, specifier) && /\/src\/(faults|account|drafts|places)\/native\.ts$/.test(context.parentURL ?? '')
     ? { url: `data:text/javascript,${encodeURIComponent(`const phone = globalThis.__fcPhone\n${STANDS[specifier]}`)}`, format: 'module', shortCircuit: true }
     : next(specifier, context),
 })

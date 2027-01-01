@@ -5,7 +5,7 @@
 ///
 /// Pure data, with no imports but fixture.ts's: the Node tests read it as it is.
 
-import { boardRead, needsList, WORKSPACE } from './fixture'
+import { boardRead, needsList, otherBoard, otherNeeds, OTHERS, WORKSPACE } from './fixture'
 
 const MINUTE = 60_000
 export const BUILDER = 'builder-1'
@@ -18,15 +18,16 @@ const many = (of: string): string[] => Array.from({ length: 60 }, (_, i) => `${o
 
 /// Each ticket the Board or Needs you names, as its page. `long` gives each more notes, and a longer Brief, than any window shows.
 export function ticketPages(now: number, long = false): { id: string; page: object; notes: object[] }[] {
-  const tickets = new Map<string, { id: string; key: string; title: string }>()
-  for (const { task } of needsList(now).items as { task: { id: string; key: string; title: string } }[]) tickets.set(task.id, task)
-  for (const { id, key, title } of boardRead(now).summaries as { id: string; key: string; title: string }[]) if (!tickets.has(id)) tickets.set(id, { id, key, title })
-  return [...tickets.values()].map(({ id, key, title }) => {
+  type Named = { id: string; key: string; title: string }
+  const tickets = new Map<string, Named & { workspace: string }>()
+  for (const { task, workspace_id: workspace } of [...needsList(now).items, ...otherNeeds(now)] as { task: Named; workspace_id: string }[]) tickets.set(task.id, { ...task, workspace })
+  for (const { workspace, summaries } of [boardRead(now), ...OTHERS.map(other => otherBoard(now, other))] as { workspace: string; summaries: Named[] }[]) for (const { id, key, title } of summaries) if (!tickets.has(id)) tickets.set(id, { id, key, title, workspace })
+  return [...tickets.values()].map(({ id, key, title, workspace }) => {
     const worked = id === WORKED
     return {
       id,
       page: {
-        id, v: 1, key, title, workspace: WORKSPACE, control: true, seen: now, glyph: worked ? 'run' : 'todo', state: worked ? 'In progress' : 'To do',
+        id, v: 1, key, title, workspace, control: true, seen: now, glyph: worked ? 'run' : 'todo', state: worked ? 'In progress' : 'To do',
         since: { at: now - 38 * MINUTE, ago: worked ? 'started {age} ago' : 'filed {age} ago', now: 'just now' },
         ...(worked ? { live: true, branch: `${key}-keep-tab`, worktree: `wt-${id}`, review: LINKS } : {
           start: { label: 'Start agent', agent: 'Agent', agents: [{ id: 'claude', label: 'Claude Code' }, { id: 'codex', label: 'Codex' }, { id: 'cursor', label: 'Cursor · Not Installed', unavailable: true }] },

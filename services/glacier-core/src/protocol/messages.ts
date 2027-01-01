@@ -69,6 +69,8 @@ export interface Entities {
   /// A thing waiting on a person: one row of Needs you (glacier_shell.rs).
   /// `pending` is set only by an optimistic layer.
   need: Held<Wire.Need> & { pending?: string }
+  /// A workspace as a row of Workspaces, by the workspace's id (glacier_chats.rs, ov-2246).
+  chat: Held<Wire.Chat>
 }
 
 /// The presses that send something to a runner.
@@ -83,7 +85,7 @@ export type Press = Wire.NeedAnswer['press']
 export type Kind = keyof Entities
 
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'landingRow', 'planSection', 'planRow', 'seat', 'page', 'note', 'changed'] as const)
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'landingRow', 'planSection', 'planRow', 'seat', 'page', 'note', 'changed', 'chat'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
@@ -120,6 +122,8 @@ export type Topic =
   /// Every ticket of a board, read while the palette is open (ov-1897) or the app's Board is searched (ov-2208).
   | { kind: 'search'; workspace: string }
   | { kind: 'needs' }
+  /// Every workspace as a chat (ov-2246): followed, as a thread is. None from a runner before it.
+  | { kind: 'chats' }
   | { kind: 'agents'; workspace: string }
   /// The agents on one ticket, whatever workspace each one's terminal is in (ov-2114).
   | { kind: 'ticketAgents'; ticket: string }
@@ -138,6 +142,7 @@ export const topicKey = (topic: Topic): string => {
     case 'board': return topic.tab ? `board:${topic.workspace}:${topic.tab}` : `board:${topic.workspace}`
     case 'search': return `search:${topic.workspace}`
     case 'needs': return 'needs'
+    case 'chats': return 'chats'
     case 'agents': return `agents:${topic.workspace}`
     case 'ticketAgents': return `ticketAgents:${topic.ticket}`
     case 'thread': return `thread:${topic.terminal}`

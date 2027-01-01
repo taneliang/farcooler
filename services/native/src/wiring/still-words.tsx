@@ -87,7 +87,7 @@ export function useStillWords(workspace: string, shows: boolean): StillWords {
 /// What the work is told of as the chat moves too: what the person did there, and what a list or a page still waits to read, as
 /// a ticket opened from the chat does. Held, that page would stand empty until the chat was away.
 export const letsWork = (was: State, now: State): boolean =>
-  was.ui !== now.ui || [was, now].some(({ topics }) => Object.values(topics).some(({ status }) => status !== 'live'))
+  was.ui !== now.ui || [was, now].some(({ topics }) => Object.values(topics).some(({ status }) => status !== 'live' && status !== 'aside'))
 
 /// The work's own, which slide.tsx stops as the chat starts to move and lets go on once it is there.
 export function useStillWork(): StillWords {

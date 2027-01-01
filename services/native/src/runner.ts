@@ -3,10 +3,10 @@
 /// the fixture (fixture.ts) on its topics. An answer is taken: the item leaves
 /// the `needs` topic as a delta, as a real runner's `needs_you_changed` would.
 
-import type { Changes, Outcome, Repair } from '@farcooler/glacier-core/protocol/messages'
+import type { Changes, Entity, Outcome, Repair } from '@farcooler/glacier-core/protocol/messages'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import { BUILDER, builderAgent, builderThread, reviewerAgent, ticketPages } from './fixture-ticket'
-import { LANDING_REPAIRS, ORCHESTRATOR, orchestratorAgent, orchestratorThread, WORKSPACE } from './fixture'
+import { chatRow, LANDING_REPAIRS, ORCHESTRATOR, orchestratorAgent, orchestratorOf, orchestratorThread, otherAgent, OTHERS, otherThread, WORKSPACE } from './fixture'
 import { testSetup } from './test-setup'
 
 /// The core's answers for the fixture, as JSON text: `glacierNeeds` of
@@ -18,6 +18,8 @@ export interface Projected {
   landings: string
   /// `glacierPlan` of `planRead`.
   plan?: string
+  /// The other workspaces' Boards, by workspace. Without them the stand-in has one workspace.
+  boards?: Record<string, string>
 }
 
 /// How little the stand-in has, which only the screenshot scripts say (`localStorage['fc.quiet']`, as fold.web.tsx's fold,
@@ -51,9 +53,35 @@ export function fixtureRunner(made: Projected): MemoryRunner {
   const now = Date.now()
   runner.push({ kind: 'thread', terminal: BUILDER }, { row: { put: builderThread(now) } } as Changes)
   for (const { id, page, notes } of ticketPages(now, long)) runner.push({ kind: 'ticket', id }, { page: { put: [page] }, note: { put: notes } } as Changes)
+  // The other workspaces, all at work at once (ov-2246).
+  const others = quiet === 'all' || !projected.boards ? [] : OTHERS
+  for (const other of others) {
+    runner.push({ kind: 'board', workspace: other.id }, changes(projected.boards![other.id]))
+    runner.push({ kind: 'landings', workspace: other.id }, {})
+    runner.push({ kind: 'agents', workspace: other.id }, { agent: { put: [otherAgent(other)] } } as Changes)
+    runner.push({ kind: 'thread', terminal: orchestratorOf(other.id) }, { row: { put: otherThread(now, other) } } as Changes)
+  }
+  const waits = new Map((changes(projected.needs).need?.put ?? []).map(need => [need.id, need]))
+  const chats = new Map([WORKSPACE, ...others.map(({ id }) => id)].map(id => {
+    const waiting = [...waits.values()].filter(need => need.workspace === id && need.counted !== false).length
+    return [id, { ...chatRow(now, id, waiting), ...(quiet === 'all' && { line: '', at: 0 }) } as Entity<'chat'>]
+  }))
+  runner.push({ kind: 'chats' }, { chat: { put: [...chats.values()] } })
+  const says = (id: string, change: Partial<Entity<'chat'>>): void => {
+    const was = chats.get(id)
+    if (!was) return
+    chats.set(id, { ...was, ...change, v: was.v + 1 })
+    runner.push({ kind: 'chats' }, { chat: { put: [chats.get(id)!] } })
+  }
   runner.push({ kind: 'changed', ticket: 't-1951', worktree: 'wt-t-1951' }, { changed: { put: [{ id: 't-1951', v: 1, files: 2 }] } } as Changes)
   runner.onWrite = async write => {
-    if (write.action === 'answer') runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
+    if (write.action === 'answer') {
+      const need = waits.get(write.need), chat = chats.get(need?.workspace ?? '')
+      waits.delete(write.need)
+      runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
+      if (chat && need?.counted !== false) says(chat.id, { needs: chat.needs - 1, waiting: chat.needs === 2 ? '1 needs you' : chat.needs === 1 ? undefined : `${chat.needs - 1} need you` })
+    }
+    if (write.action === 'chatRead') says(write.workspace, { unread: undefined })
     return null
   }
   // A landing's ⋯ menu and Retry, which change nothing here.

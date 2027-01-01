@@ -15,8 +15,9 @@ const THE_LIST = 'src/screens/kept-list.tsx'
 /// What scrolls and is no list of rows: a page of settings, one question or landing (over its ticket too), a sheet or dialog, the palette (from its top), a row of attached files, the Mac's first open.
 const SCROLLS = [
   'src/screens/Account.tsx', 'src/screens/Runner.tsx', 'src/screens/Updates.tsx',
-  'src/screens/attaching.tsx', 'src/screens/item-page.tsx', 'src/screens/palette.tsx', 'src/screens/reply.tsx', 'src/screens/sheet-box.tsx', 'src/screens/sheet-page.tsx', 'src/screens/ticket-kit.tsx', 'src/screens/TicketScreen.tsx', 'src/screens/Welcome.tsx',
+  'src/screens/attaching.tsx', 'src/screens/item-page.tsx', 'src/screens/palette.tsx', 'src/screens/reply.tsx', 'src/screens/sheet-box.tsx', 'src/screens/sheet-page.tsx', 'src/screens/ticket-kit.tsx', 'src/screens/TicketScreen.tsx', 'src/screens/Welcome.tsx', 'src/wiring/spaces-menu.tsx',
 ]
+const SYSTEMS = 'src/screens/Workspaces.ios.tsx'
 /// The test build's own, which no one else has: a list timed beside ours, and its checks.
 const ours = file => !file.startsWith('src/test-setup/')
 const LISTS = /^(FlatList|SectionList|VirtualizedList|VirtualizedSectionList|FlashList|LegendList|LazyColumn|List)$/
@@ -52,9 +53,11 @@ test('every list in the app is the one that keeps its place', () => {
   const files = readdirSync(join(app, 'src'), { recursive: true }).map(file => `src/${file}`).filter(file => /\.tsx?$/.test(file) && ours(file))
   const read = file => readFileSync(join(app, file), 'utf8')
   assert.ok(files.includes(THE_LIST) && strays(THE_LIST, read(THE_LIST)).includes('FlatList'))
-  for (const file of files) if (file !== THE_LIST) assert.deepEqual(strays(file, read(file)), [], `${file}: draw a list of rows with KeptList (${THE_LIST}). What isn't one goes in SCROLLS here`)
-  // The five it was made for, and the app's own two since.
-  for (const [file, count] of [['needs-kit', 1], ['board-kit', 1], ['landings-kit', 1], ['ticket-kit', 1], ['NativeOrchestrator', 1], ['Home', 1], ['plan-kit', 1]]) {
+  // SwiftUI's own keeps its place itself, and is the only one (ov-2246).
+  assert.deepEqual(strays(SYSTEMS, read(SYSTEMS)), ['List'])
+  for (const file of files) if (file !== THE_LIST && file !== SYSTEMS) assert.deepEqual(strays(file, read(file)), [], `${file}: draw a list of rows with KeptList (${THE_LIST}). What isn't one goes in SCROLLS here`)
+  // The five it was made for, and the app's own three since.
+  for (const [file, count] of [['needs-kit', 1], ['board-kit', 1], ['landings-kit', 1], ['ticket-kit', 1], ['NativeOrchestrator', 1], ['Home', 1], ['plan-kit', 1], ['workspaces-drawn', 1]]) {
     assert.equal(read(`src/screens/${file}.tsx`).match(/<KeptList\b/g)?.length, count, file)
   }
 })

@@ -33,6 +33,7 @@ import { DrawnStrip, useCount } from '../wiring/strip'
 import { PLACE_OF, TAB_IDS, tabTitle } from '../wiring/tab-names'
 import { createTabNavigator } from '../wiring/tab-navigator.web'
 import { AppTabs } from '../wiring/tabs'
+import { spaceOf } from '../wiring/whose'
 import { note } from './note'
 
 export type Bars = 'both' | 'one'
@@ -82,10 +83,11 @@ function openedStore() {
   }
 }
 
-export function SplitShell({ bars, app, colors, pages, pageLayout, whose, children, onReady, after }: Parameters<typeof Shell>[0] & { bars: Bars }): ReactNode {
+export function SplitShell({ bars, app, colors, pages, pageLayout, children, onReady, after }: Parameters<typeof Shell>[0] & { bars: Bars }): ReactNode {
   const { frame: { width, height, columns, fold }, place, workspace, loaded: { words } } = app
   const t = useTheme()
   const host = useRef<SplitHostCommands>(null)
+  const whose = spaceOf(app, 'split')
   const [folded, setFolded] = useState(false)
   // The chat has a column of its own, which the model knows nothing of, or is over the work, which is the model's. An open
   // one stays open from one to the other: it is drawn as it was until the model has it, so that no turn puts it away.

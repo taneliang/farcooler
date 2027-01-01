@@ -46,7 +46,7 @@ const HELD = ['needs', 'landings'].map(name => ({ first: IPHONE, places: true, q
 ] }))
 const ANDROID = [
   { first: PHONE, steps: [{ type: 'half a thought' }, { tap: 'bar-BoardTab' }, { chat: true }, { turn: PHONE_TURNED }, { turn: PHONE }] },
-  { first: PHONE, steps: [{ type: 'half a thought' }, { turn: PHONE_TURNED }, { tap: 'nav-Board' }, { back: true }, { back: true }, { tap: 'nav-Board' }, { turn: PHONE }] },
+  { first: PHONE, steps: [{ type: 'half a thought' }, { turn: PHONE_TURNED }, { tap: 'nav-Board' }, { back: true }, { back: true }, { back: true }, { chat: true }, { tap: 'nav-Board' }, { turn: PHONE }] },
   { first: TABLET, steps: [{ type: 'half a thought' }, { tap: 'nav-Board' }, { turn: TABLET_TURNED }, { turn: TABLET }] },
   { first: FOLD, steps: [{ type: 'half a thought' }, { tap: 'bar-BoardTab' }, { turn: PHONE }, { turn: FOLD }] },
   { first: PHONE, steps: [{ type: 'half a thought' }, { turn: PHONE_TURNED, link: 't-1' }, { turn: PHONE }] },
@@ -163,7 +163,7 @@ const strayed = (first, other, under, third) => ({ first, places: true, question
 const STRAYED = { ios: strayed(IPHONE, IPHONE_TURNED, HEADER.ios, DUO), android: strayed(PHONE, PHONE_TURNED, HEADER.android, FOLD) }
 
 /// A workspace made since the runner was dialed: a notification of its question is tapped, or its question comes. Then
-/// a notification of a workspace that is gone, which moves nothing.
+/// a notification of a workspace that is gone, which leads to Workspaces, with nothing beside it (ov-2246).
 const NEWER = [[{ follows: 'made-since' }], [{ asks: 'made-since' }], [{ follows: 'gone' }]].flatMap(steps => [PHONE, FOLD].map(first => ({ first, places: true, dials: true, steps })))
 
 /// With two columns, each question and landing chosen beside one that was read part-way (ov-2285): on a page of its own, of a
@@ -245,11 +245,11 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
     const [{ died, tab, at, spaces, open }, { steps }] = [run.at(-1), NEWER[i]], both = ['w', 'made-since'], opened = 'follows' in steps[0] && i < 2
     t.diagnostic(`${JSON.stringify(steps)}: ${JSON.stringify({ died, tab, at, spaces, open })}`)
     assert.deepEqual(run[0].spaces, ['w'], 'as it was dialed')
-    assert.deepEqual([died, spaces, tab, at, open?.id ?? null], opened ? [null, both, 'NeedsTab', 'made-since', 'n-made'] : [null, both, 'Orchestrator', 'w', null])
+    assert.deepEqual([died, spaces, tab, at, open?.id ?? null], opened ? [null, both, 'NeedsTab', 'made-since', 'n-made'] : 'follows' in steps[0] ? [null, both, run.at(-1).tab, null, null] : [null, both, 'Orchestrator', 'w', null])
   }
   check(t, 'android', ANDROID, android, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'Orchestrator', 'Orchestrator'],
-    ['Orchestrator', 'Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'Orchestrator', 'BoardTab', 'BoardTab'],
+    ['Orchestrator', 'Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', '', '', 'Orchestrator', 'BoardTab', 'BoardTab'],
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'BoardTab', 'BoardTab'],
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'BoardTab', 'BoardTab'],
     // A ticket's link as the window turns stays on show: the turn doesn't move the app after it.
@@ -258,8 +258,8 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
   ], runs => {
     assert.deepEqual(runs.slice(5, 8).map(run => run.map(({ tab, page }) => [tab, page])), ASKED_FOR)
     assert.deepEqual(runs[4].map(seen => seen.page), ['', '', 'Ticket', 'Ticket'])
-    // Android's Back: from the list to the chat, and from that out of the app.
-    assert.deepEqual(runs[1].map(seen => seen.left), [0, 0, 0, 0, 0, 1, 1, 1])
+    // Android's Back: from the list to the chat, from that to Workspaces (ov-2246), and from there out of the app.
+    assert.deepEqual(runs[1].map(seen => seen.left), [0, 0, 0, 0, 0, 0, 1, 1, 1, 1])
   })
   check(t, 'ios', IOS, ios, [
     ['Orchestrator', 'Orchestrator', 'BoardTab', 'Orchestrator', 'Orchestrator', 'Orchestrator'],
@@ -332,6 +332,8 @@ function check(t, os, all, runs, tabs, then) {
       assert.equal(seen.tab, tabs[i][n], said)
       if (chat) assert.equal(seen.typed, n > steps.findIndex(each => each.type && !each.into) ? 'half a thought' : '', said)
       assert.equal(seen.made, 1, said)
+      // Workspaces is over all of it, with its own title.
+      if (!seen.tab) return assert.deepEqual([seen.header, seen.strip, seen.bar, seen.rail, seen.box], [['Workspaces'], null, null, null, null], said)
       if (!chat) {
         // Android's bar is ours where it is at the side. iOS keeps the system's. The chat is over it, and never on it.
         const ours = os === 'android' && size !== PHONE && size !== FOLD
@@ -339,14 +341,15 @@ function check(t, os, all, runs, tabs, then) {
         assert.deepEqual(seen.tabs.map(name => name.replace(/, \d+$/, '')), ['Needs you', 'Board', 'Landings', 'Home'], said)
         // One header for each column that has a page, and none says it is the chat's.
         assert.equal(seen.header.length, open ? 2 : 1, said)
-        assert.ok(!seen.header.includes('Orchestrator'), said)
+        assert.ok(!seen.header.includes('farcooler'), said)
         assert.deepEqual([seen.box, seen.pane], [null, null], said)
         // The strip is whole, over the bar and inside the system's edges.
         const [left, top, right, bottom] = seen.strip
         assert.ok(left >= size.insets.left && right <= size.width - size.insets.right && bottom - top >= 44 && bottom <= (ours ? size.height - size.insets.bottom : seen.bar[1]), said)
         return
       }
-      assert.deepEqual([seen.header, seen.strip, seen.bar, seen.rail], [['Orchestrator'], null, null, null], said)
+      // The chat is called what its workspace is (ov-2246).
+      assert.deepEqual([seen.header, seen.strip, seen.bar, seen.rail], [['farcooler'], null, null, null], said)
       // All of the box is inside the system's edges. The thread runs from the window's top, behind the header, to behind the box (ov-2255).
       const [left, , right, bottom] = seen.box, foot = size.height - size.insets.bottom
       assert.ok(left >= size.insets.left && right <= size.width - size.insets.right && right - left <= 672, said)

@@ -63,7 +63,7 @@ Object.assign(KeyboardAvoidingView.prototype, {
 const words = { screens: { home: 'Home', needs: 'Needs you', board: 'Board', landings: 'Landings' }, switchWorkspace: '', tabBar: 'Tabs', page: 'Page', pane: 'Orchestrator', orchestrator: 'Orchestrator' }
 const nothing = (): void => {}
 const thread = { quiet: { one: '{what}, {time}', many: '{n} {what}, {time}', mixed: 'updates' }, openOnNeeds: 'Open on Needs you', openOnTicket: 'On the ticket', reply: 'Reply', thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', attach: 'Attach files', attachFrom: { photos: 'Choose photos', files: 'Choose files' }, refused: {}, firstRun: { asks: [] } } as never
-const loaded = { words: { ...words, thread, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } } } as unknown as Wired['loaded']
+const loaded = { words: { ...words, thread, chats: { title: 'Workspaces', label: 'Your workspaces', opening: '', empty: '', none: '', pin: '', unpin: '', pinned: '', read: '', markRead: '', unread: '', back: 'Workspaces', full: 'Full screen', nothing: '', yesterday: '', elsewhere: { one: '', many: '' } }, needs: { refused: '', title: 'Needs you', label: 'Items', ages: { now: '', m: '', h: '', d: '' } } } } as unknown as Wired['loaded']
 const NEEDS = JSON.stringify({ changes: { need: { put: Array.from({ length: 28 }, (_, i) => ({
   id: `n${i}`, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: i, key: `ov-${i}`, title: `Need ${i}`, about: 'Decision', body: `Need ${i}`, since: 1, workspace: WORKSPACE, text: `Need ${i}`, counted: true, glyph: 'ask', answers: [],
 })) } } } as { changes: Changes })
@@ -77,20 +77,23 @@ function Asked(): null {
 }
 
 let turn: (size: Size) => void = nothing
+/// One workspace, whose chat has the whole display: Workspaces beside it is the walk's (scripts/nav-walk.mjs).
+const CLOCK = { read: () => 0, subscribe: () => nothing }
+const LISTED = [WORKSPACE], KEPT = { full: true, spaces: {} }, SPACES = { rows: [], pin: nothing, read: nothing }
 function Window({ first }: { first: Size }): ReactNode {
   const [glacier] = useState(() => nativeGlacier(fixtureRunner({ needs: NEEDS, board: '{}', landings: '{}' })))
   const [{ width, height, insets }, setSize] = useState(first)
   turn = size => { sizeTo(size); setSize(size) }
   const layout = appLayoutOf(width, height, insets)
   const columns = layout.list !== undefined
-  const place = usePlace({ source: null, glacier, workspace: WORKSPACE, columns, first: 'chat' })
+  const place = usePlace({ source: null, glacier, workspace: WORKSPACE, listed: LISTED, kept: KEPT, columns, first: 'chat' })
   const frame = { width, height, insets, fold: null, beside: null, fits: false, onBeside() {}, onNav() {}, layout, columns, edges: { left: 0, right: 0, bottom: 0 }, narrow: true }
-  const app = { loaded, address: null, runner: { phone: null }, connection: { at: null, source: null }, workspace: WORKSPACE, frame, place } as unknown as Wired
+  const app = { loaded, address: null, runner: { phone: null }, connection: { at: null, source: null }, workspace: WORKSPACE, spaces: SPACES, clock: CLOCK, frame, place } as unknown as Wired
   return (
     <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width, height }}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}>
       <Asked />
       <View testID="window" style={{ position: 'absolute', top: 0, left: 0, width, height, overflow: 'hidden' }}>
-        <Shell app={app} colors={DefaultTheme} pages={PAGES} whose={null}>{conversationOf(app)}</Shell>
+        <Shell app={app} colors={DefaultTheme} pages={PAGES}>{conversationOf(app)}</Shell>
       </View>
     </GlacierContext.Provider></SafeAreaInsetsContext.Provider></SafeAreaFrameContext.Provider>
   )

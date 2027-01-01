@@ -56,7 +56,7 @@ test('the system\'s own tab, and its Back, move the model', () => {
 
 const need = (id, more = {}) => ({ id, v: 1, workspace: 'w', task: `t-${id}`, rank: Number(id.slice(1)), counted: true, ...more })
 const store = (needs, { ui = {}, cursor = 'c' } = {}) => ({
-  server: { need: { byId: new Map(needs.map(each => [each.id, each])) }, agent: { byId: new Map() }, landingRow: { byId: new Map() }, page: { byId: new Map() }, row: { byId: new Map() }, seat: { byId: new Map() } },
+  server: { need: { byId: new Map(needs.map(each => [each.id, each])) }, agent: { byId: new Map() }, landingRow: { byId: new Map() }, page: { byId: new Map() }, row: { byId: new Map() }, seat: { byId: new Map() }, chat: { byId: new Map() } },
   topics: { needs: { status: 'live', cursor, more: null } }, ui: { drafts: {}, replies: {}, ...ui },
 })
 
@@ -185,8 +185,9 @@ test('what was done before the runner named a workspace is its first\'s, and one
     const named = namedNow(early, ['w1'], 'w1', 'w')
     assert.deepEqual([named.at, named.order, openIn(named, 'board').item.id], ['w1', ['w1'], 't1'])
     // Removed, and another made, before the app dialed again.
+    // The one on show is gone: Workspaces says which there are, and none of them opens by itself (ov-2246).
     const next = namedNow(named, ['w2'], 'w2', 'w')
-    assert.deepEqual([next.at, next.order, Object.keys(next.spaces), openIn(next, 'board')], ['w2', ['w2'], ['w2'], null])
+    assert.deepEqual([next.at, levelOf(next), next.order, Object.keys(next.spaces)], [null, 'workspaces', ['w2'], ['w2']])
     assert.ok(!JSON.stringify(next).includes('t1'))
   }
 })
@@ -195,6 +196,9 @@ test('a question of a workspace the runner hasn\'t named names it', () => {
   const state = store([need('n1'), need('n2', { workspace: 'new' }), need('n3', { workspace: 'new' }), need('n4', { workspace: undefined }), need('n5', { workspace: 'far', runner: 'other' })])
   assert.deepEqual(unnamedIn(state, [{ id: 'w' }]), ['new'])
   assert.deepEqual(unnamedIn(state, [{ id: 'w' }, { id: 'new' }]), [])
+  // And so does one that Workspaces has a row of.
+  state.server.chat.byId.set('made', { id: 'made' })
+  assert.deepEqual(unnamedIn(state, [{ id: 'w' }]), ['new', 'made'])
 })
 
 test('Ask starts the message with its ticket once, in place of the one it put there, and keeps every other word', () => {

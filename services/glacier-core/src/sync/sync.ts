@@ -13,6 +13,9 @@ import type { Transport } from '../protocol/transport'
 import type { Store } from '../store/store'
 import { Files } from './files'
 
+/// The cursor of a topic put aside while the app ran: read a moment ago, so what it says can be acted on as it was then.
+const asideCursor = (at: number): string => `aside:${at}`
+
 interface Open {
   readonly topic: Topic
   readers: number
@@ -36,6 +39,10 @@ export interface SyncOptions {
   linger?: number
   /// What keeps the threads' files, where that isn't a browser's Blobs (ov-2205).
   files?: Files
+  /// Whether a topic's newest part stays in the store, as a copy, once nobody has read it for `linger` (ov-2246): what the
+  /// app shows at once as the person comes back to it, until it is read again.
+  keeps?: (topic: Topic) => ((held: Changes) => Changes) | null
+  now?: () => number
 }
 
 export class Sync {
@@ -47,12 +54,16 @@ export class Sync {
   /// Another board's say nothing of it: a ticket that left there may be here.
   private readonly reads = new Map<Set<string>, string>()
   private readonly linger: number
+  private readonly keeps: NonNullable<SyncOptions['keeps']>
+  private readonly now: () => number
   private online = true
   /// The files the threads draw, over the same transport (ov-1895).
   readonly files: Files
 
   constructor(private readonly store: Store, private readonly transport: Transport, options: SyncOptions = {}) {
     this.linger = options.linger ?? 30_000
+    this.keeps = options.keeps ?? (() => null)
+    this.now = options.now ?? Date.now
     this.files = options.files ?? new Files(transport)
   }
 
@@ -163,8 +174,20 @@ export class Sync {
       open.close?.()
       this.opened(open)
       this.open.delete(key)
-      this.store.release(key)
+      this.putAway(key, open)
     }, this.linger)
+  }
+
+  /// Nobody reads `open` any more: it goes from the store, or stays there as a copy.
+  private putAway(key: string, { topic }: Open): void {
+    const { status, cursor } = this.store.read().topics[key] ?? {}
+    const keep = typeof cursor === 'string' ? this.keeps(topic) : null, held = keep && this.store.held(key)
+    if (!keep || !held) return this.store.release(key)
+    this.store.batch(() => {
+      this.store.replace(key, keep(held))
+      // Already a copy: it is as old as it was.
+      this.store.topic(key, { status: 'aside', cursor: status === 'live' ? asideCursor(this.now()) : cursor, more: null, partial: undefined })
+    })
   }
 
   /// `open`'s first page is in, or no longer coming.

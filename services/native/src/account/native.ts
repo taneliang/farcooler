@@ -12,6 +12,7 @@ import { FcDevice } from '../../modules/fc-device'
 import { drafts } from '../drafts/native'
 import { faultsOf, forgetFaults } from '../faults/native'
 import { vault } from '../kept/native'
+import { places } from '../places/native'
 import { installPinCrypto } from '../signin/web-crypto'
 import { CANARY } from './channel'
 import { Phone } from './phone'
@@ -49,7 +50,7 @@ export const relay = new Relay({
 
 /// What this phone kept of its crashes (ov-2103) and unfinished messages (ov-2209) is the account's that is signed in:
 /// before any screen or runner hears of it.
-const own = (): void => { if (relay.account) { faultsOf(relay.account.id); drafts.claim(relay.account.id) } }
+const own = (): void => { if (relay.account) { faultsOf(relay.account.id); drafts.claim(relay.account.id); places.claim(relay.account.id) } }
 own()
 relay.onAccount(own)
 
@@ -81,6 +82,7 @@ export async function signOut(pushToken: string | null): Promise<void> {
   forgetFaults()
   // Never keeps the sign-out from finishing.
   try { drafts.forget() } catch {}
+  try { places.forget() } catch {}
   await relay.signOut(pushToken)
 }
 

@@ -178,7 +178,8 @@ export interface Refusal {
 }
 
 export interface TopicState {
-  readonly status: 'opening' | 'live' | 'resyncing'
+  /// `aside`: a copy that nobody reads now, for when someone does (ov-2246).
+  readonly status: 'opening' | 'live' | 'resyncing' | 'aside'
   readonly cursor: string | null
   /// Where older history starts, or null when it is all here.
   readonly more: string | null

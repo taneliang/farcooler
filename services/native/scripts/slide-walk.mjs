@@ -71,7 +71,7 @@ async function walk(writing) {
     const before = (await last()).n
     // From its first frame that shows, to where it was going.
     await page.evaluate(() => {
-      const chat = document.querySelector('[data-testid="chat"]'), { fc } = window
+      const chat = document.querySelector('[data-testid="front"]'), { fc } = window
       Object.assign(fc, { changed: [], sized: [], strip: [], from: 0, to: 0, rests: null })
       const top = () => { const { display, visibility } = getComputedStyle(chat); return display === 'none' || visibility === 'hidden' ? null : chat.getBoundingClientRect().top }
       let was = top(), before = 0
