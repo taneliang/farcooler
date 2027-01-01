@@ -775,13 +775,17 @@ fn a_pull_request_wait_a_restart_interrupted_looks_again_and_keeps_its_patience(
     log.now = 9000;
     let second = log.outcome("a", Outcome::Interrupted);
     assert_eq!(second.effects.iter().find(|e| e.item == "a").unwrap().created_ms, again[0].created_ms, "patience survives a restart");
-    // The steps before it are not waits.
+    // A branch push may be cut short as it waits for the remote, which it reads before it sends again (ov-2329). An
+    // action is no wait.
     let mut early = Log::new();
     let mut d = ticket(); d.groups.clear();
     d.stages = vec![action("build"), verb("branch", StageKind::PushBranch)]; d.schema = 2;
     early.enqueue("a", d);
-    while early.stage("a") != "branch" { early.pass("a"); }
     assert_eq!(early.try_outcome("a", Outcome::Interrupted).unwrap_err(), Refusal::Phase);
+    while early.stage("a") != "branch" { early.pass("a"); }
+    early.outcome("a", Outcome::Interrupted);
+    let item = &early.state.items["a"];
+    assert_eq!((item.phase.clone(), early.stage("a"), item.attempt), (Phase::Running, "branch".to_string(), 1));
 }
 
 fn flaky_definition() -> Definition {

@@ -14,6 +14,7 @@ use farcooler_workflow::{digest, Outcome, Phase, StageKind};
 use serde::{Deserialize, Serialize};
 use super::{durable, Binding, CodingConfigExt, CodingLanding, Error, Exec, Result};
 use super::coding::sha;
+use super::coding_landing::{how_ended, Unread};
 
 /// One branch this runner put on the landing remote, kept until the branch is gone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,27 +68,51 @@ impl Exec {
         let log = |tag: &str| self.root.join("receipts").join(format!("{}.candidate-{tag}.output", digest(&binding.effect)));
         // A forced update: the branch is this group's, and a refold after a moved base replaces its last candidate.
         let refspec = format!("+{candidate}:{reference}");
-        match url.as_deref() {
-            Some(url) => {
-                self.stage_candidate(binding, &candidate).await?;
-                self.remote_git(url, &["push".into(), "--porcelain".into(), "--no-follow-tags".into(), "--recurse-submodules=no".into(),
-                    "--signed=false".into(), url.into(), refspec], &log("push"), Duration::from_secs(120), cancel.clone()).await?;
-            }
-            None => {
-                let (program, environment) = self.git_environment().await?;
-                let argv = vec![program, "push".into(), "--porcelain".into(), "--no-follow-tags".into(), "--recurse-submodules=no".into(),
-                    "--signed=false".into(), identity.repository.to_string_lossy().into_owned(), refspec];
-                let _ = std::fs::remove_file(log("push"));
-                durable(&log("push"), b"")?;
-                self.local_push(&identity.repository, &argv, &environment, &log("push"), cancel.clone()).await?;
-            }
+        if url.is_some() { self.stage_candidate(binding, &candidate).await?; }
+        let mut wait = self.remote_wait(binding);
+        loop {
+            // Read before every push: one whose answer was lost, here or in an earlier attempt, may have arrived (ov-2329).
+            let unread = match self.branch_said(&identity, &reference, &log("before"), &cancel).await {
+                Ok(OnRemote::At(head)) if head == candidate => break,
+                Err(unread) => unread,
+                Ok(_) => {
+                    let ended = match url.as_deref() {
+                        Some(url) => {
+                            let args = ["push".into(), "--porcelain".into(), "--no-follow-tags".into(), "--recurse-submodules=no".into(),
+                                "--signed=false".into(), url.into(), refspec.clone()];
+                            let (_, _, exit) = self.remote_git(url, &args, &log("push"), Duration::from_secs(120), cancel.clone()).await?;
+                            how_ended(&args, Duration::from_secs(120), &Ok(exit), &self.bytes(&log("push")).unwrap_or_default())
+                        }
+                        None => {
+                            let (program, environment) = self.git_environment().await?;
+                            let argv = vec![program, "push".into(), "--porcelain".into(), "--no-follow-tags".into(), "--recurse-submodules=no".into(),
+                                "--signed=false".into(), identity.repository.to_string_lossy().into_owned(), refspec.clone()];
+                            let _ = std::fs::remove_file(log("push"));
+                            durable(&log("push"), b"")?;
+                            self.local_push(&identity.repository, &argv, &environment, &log("push"), cancel.clone()).await?;
+                            String::new()
+                        }
+                    };
+                    if *cancel.borrow() { return Ok(Outcome::Interrupted); }
+                    // The remote is the record: only a branch that holds the candidate passes.
+                    match self.branch_said(&identity, &reference, &log("after"), &cancel).await {
+                        Ok(OnRemote::At(head)) if head == candidate => break,
+                        Err(unread) => unread,
+                        Ok(_) => {
+                            let said = self.bytes(&log("push")).unwrap_or_default();
+                            // A push that said a word on the ref got through, and was refused there.
+                            if url.is_none() || String::from_utf8_lossy(&said).lines().any(|l| l.split('\t').nth(1).is_some_and(|r| r.ends_with(&format!(":{reference}")))) {
+                                tracing::warn!(effect = %binding.effect.id, "the candidate branch doesn't hold the candidate yet; it will be pushed again");
+                                return Ok(Outcome::SafeFailure);
+                            }
+                            Unread::remote(ended, &said, Error::Refused("the candidate branch's push didn't reach the remote"))
+                        }
+                    }
+                }
+            };
+            if let Some(stopped) = wait.after(unread, &cancel).await { return Ok(stopped.outcome()); }
         }
-        if *cancel.borrow() { return Ok(Outcome::Interrupted); }
-        // The remote is the record: only a branch that holds the candidate passes.
-        if self.branch_on_remote(&identity, &reference, &log("after")).await? != OnRemote::At(candidate.clone()) {
-            tracing::warn!(effect = %binding.effect.id, "the candidate branch doesn't hold the candidate yet; it will be pushed again");
-            return Ok(Outcome::SafeFailure);
-        }
+        drop(wait);
         self.write_fact(binding, "passed", &candidate, serde_json::json!({ "branch": reference }))?;
         self.reconcile_verb(binding, &StageKind::PushCandidate).await
     }
@@ -102,13 +127,20 @@ impl Exec {
             return Ok(if head.is_empty() { OnRemote::Absent } else if sha(head) { OnRemote::At(head.into()) } else { OnRemote::Unknown });
         };
         let (_hold, cancel) = tokio::sync::watch::channel(false);
-        let (_, _, exit) = self.remote_git(url, &["ls-remote".into(), "--refs".into(), url.into(), reference.into()],
-            log, Duration::from_secs(60), cancel).await?;
-        if exit != Some(0) { return Ok(OnRemote::Unknown); }
-        // Notices on stderr share the log: only a line that is exactly `<sha> TAB <ref>` is an answer.
-        Ok(String::from_utf8_lossy(&self.bytes(log)?).lines().find_map(|l| l.split_once('\t')
-            .filter(|(head, name)| *name == reference && sha(head)).map(|(head, _)| OnRemote::At(head.to_string())))
-            .unwrap_or(OnRemote::Absent))
+        Ok(match self.head_said(url, reference, log, Duration::from_secs(60), cancel).await {
+            Ok(head) => head.map_or(OnRemote::Absent, OnRemote::At),
+            Err(_) => OnRemote::Unknown,
+        })
+    }
+    /// `branch_on_remote`, keeping why the remote didn't say.
+    async fn branch_said(&self, identity: &CodingLanding, reference: &str, log: &Path, cancel: &tokio::sync::watch::Receiver<bool>)
+        -> std::result::Result<OnRemote, Unread>
+    {
+        match super::coding::landing_url(identity) {
+            Some(url) => Ok(self.head_said(url, reference, log, Duration::from_secs(60), cancel.clone()).await?
+                .map_or(OnRemote::Absent, OnRemote::At)),
+            None => Ok(self.branch_on_remote(identity, reference, log).await?),
+        }
     }
 
     fn remember_candidate_branch(&self, branch: &CandidateBranch) -> Result<()> {

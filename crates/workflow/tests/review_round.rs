@@ -245,6 +245,40 @@ fn a_review_that_gives_no_verdict_never_loses_the_others_findings() {
         ("build", 1, Some("Carry on.\n\nBound the loop."), 0));
 }
 
+/// A step the landing remote stopped has waited already, or met a refusal: it takes no second attempt, its reason names
+/// the remote and a retry is free (ov-2329). With a rejection kept the ticket goes back with it, as for any failed step.
+#[test]
+fn a_step_the_landing_remote_stopped_takes_no_second_attempt() {
+    for why in [format!("{REMOTE_AWAY} since Dec 31, 11:49 PM, after 20 tries."), format!("{REMOTE_REFUSED}, and waiting can’t mend that.")] {
+        let mut two = definition();
+        for stage in &mut two.stages { stage.max_attempts = 2; }
+        let mut run = Run::new(two.clone());
+        run.build();
+        run.pass();
+        run.answer(Outcome::SafeFailureBecause(why.clone()));
+        assert_eq!((run.at(), &run.item().phase, run.item().attempt), ("ui", &Phase::Failed, 1));
+        let reason = run.item().reason.clone().unwrap();
+        assert!(reason.starts_with(&format!("ui: {why} (receipt ")), "{reason}");
+        assert!(run.item().retry_is_free());
+
+        let mut run = Run::new(two);
+        run.build();
+        run.reject("Bound the loop.", Some(false));
+        run.answer(Outcome::SafeFailureBecause(why));
+        assert_eq!((run.at(), &run.item().phase), ("build", &Phase::Running));
+    }
+}
+
+/// A route cut short, by a runner restart while it waits for the remote, starts again on the same attempt (ov-2329).
+#[test]
+fn an_interrupted_route_keeps_its_attempt() {
+    let mut run = Run::new(definition());
+    run.build();
+    run.pass();
+    let started = run.answer(Outcome::Interrupted);
+    assert_eq!((run.at(), &run.item().phase, run.item().attempt, started.len()), ("ui", &Phase::Running, 1, 1));
+}
+
 /// The round is only agent reviews that send a rejection to the same place. A review with another way out, or one a
 /// person must approve first, isn't in it, so the ticket goes back before it.
 #[test]

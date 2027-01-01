@@ -213,9 +213,8 @@ impl Exec {
         }
         let log = log("fetch");
         let _ = std::fs::remove_file(&log);
-        let unfetched = |why| Unread { why, error: Error::Refused("landing head could not be fetched"), again: true };
         if let Some(url) = coding::landing_url(landing) {
-            return self.fetch_target_said(landing, url, &log, wait, cancel).await?.map_err(unfetched);
+            return self.fetch_target_said(landing, url, &log, wait, cancel).await?;
         }
         let config = git_said(&repository, &["config", "--list"], "the repository's config could not be read").await?;
         if super::coding_landing::redirects_transport(&config) {
@@ -223,7 +222,8 @@ impl Exec {
         }
         let fetch = named(&["fetch", &landing.repository.to_string_lossy(), &landing.target]);
         self.fetch_local_target(landing, &log, wait, &cancel).await
-            .map_err(|error| Unread { why: format!("{fetch} didn’t finish ({error})"), error, again: true })?.map_err(unfetched)
+            .map_err(|error| Unread { why: format!("{fetch} didn’t finish ({error})"), error, again: true, remote: false })?
+            .map_err(|why| Unread { why, error: Error::Refused("landing head could not be fetched"), again: true, remote: true })
     }
 
     /// Run the same picks as a landing fold in a detached worktree with its own index and HEAD.

@@ -2,6 +2,7 @@
 //! user's own git and ssh setup (ov-1026).
 use super::*;
 use crate::git_writes::Writes;
+use super::remote_wait::Stopped;
 
 /// Said when a ticket can't start because the landing remote didn't answer (ov-1059).
 pub(crate) const UNREAD_TARGET: &str = "The landing remote couldn’t be read, so the ticket wasn’t started: it would have started from this repository’s own main, which may be far behind. Check that this runner can reach the remote, then start it again.";
@@ -65,9 +66,17 @@ pub(in crate::workflow_runtime) struct Unread {
     pub error: Error,
     /// Another try may answer. False for a refusal that stays until a person changes something.
     pub again: bool,
+    /// The landing remote is what didn't answer, or refused; otherwise it is something on this machine.
+    pub remote: bool,
 }
 impl From<Error> for Unread {
-    fn from(error: Error) -> Self { Self { why: error.to_string(), again: !matches!(error, Error::Domain(_)), error } }
+    fn from(error: Error) -> Self { Self { why: error.to_string(), again: !matches!(error, Error::Domain(_)), remote: false, error } }
+}
+impl Unread {
+    /// The remote gave no answer: `why`, with all git said in `log`, which tells an outage from a refusal.
+    pub(in crate::workflow_runtime) fn remote(why: String, log: &[u8], error: Error) -> Self {
+        Self { why, error, again: super::coding_verbs::sign_in_refusal(&String::from_utf8_lossy(log)).is_none(), remote: true }
+    }
 }
 /// `git` with `args`, as a ticket names it.
 pub(in crate::workflow_runtime) fn named(args: &[impl AsRef<str>]) -> String {
@@ -94,9 +103,9 @@ pub(in crate::workflow_runtime) async fn git_said(dir: &Path, args: &[&str], ref
         Ok(output) if output.ok => Ok(output.stdout.trim().into()),
         Ok(output) => {
             tracing::debug!(operation = args[0], stderr = %output.stderr, "a read of the landing target was refused by Git");
-            Err(Unread { why: refusal(args, &output), error: Error::Refused(refused), again: true })
+            Err(Unread { why: refusal(args, &output), error: Error::Refused(refused), again: false, remote: false })
         }
-        Err(_) => Err(Unread { why: unanswered(args), error: Error::Refused("Git invocation failed or timed out"), again: true }),
+        Err(_) => Err(Unread { why: unanswered(args), error: Error::Refused("Git invocation failed or timed out"), again: true, remote: false }),
     }
 }
 /// How a local git that ran and failed ended, and the end of its stderr.
@@ -556,12 +565,24 @@ impl Exec {
             return Ok(Some(adapters::git(&identity.repository, &["rev-parse", &identity.target]).await?));
         };
         let (_hold, cancel) = tokio::sync::watch::channel(false);
-        let (_, _, exit) = self.remote_git(url, &["ls-remote".into(), "--refs".into(), url.into(), identity.target.clone()],
-            log, Duration::from_secs(60), cancel).await?;
-        if exit != Some(0) { return Ok(None); }
-        // Notices on stderr share the log: only a line that is exactly `<sha> TAB <ref>` is an answer.
-        Ok(String::from_utf8_lossy(&self.bytes(log)?).lines().find_map(|l| l.split_once('\t')
-            .filter(|(sha, name)| *name == identity.target && super::coding::sha(sha)).map(|(sha, _)| sha.to_string())))
+        Ok(self.head_said(url, &identity.target, log, Duration::from_secs(60), cancel).await.ok().flatten())
+    }
+    /// `target_head`, waiting out a remote that doesn't answer. It only reads, so a push may be settled by it.
+    pub(in crate::workflow_runtime) async fn target_head_waited(&self, binding: &Binding, identity: &CodingLanding, log: &Path,
+        cancel: &tokio::sync::watch::Receiver<bool>) -> Result<std::result::Result<String, Stopped>>
+    {
+        let Some(url) = super::coding::landing_url(identity) else {
+            return Ok(Ok(adapters::git(&identity.repository, &["rev-parse", &identity.target]).await?));
+        };
+        let mut wait = self.remote_wait(binding);
+        loop {
+            let unread = match self.head_said(url, &identity.target, log, Duration::from_secs(60), cancel.clone()).await {
+                Ok(Some(head)) => return Ok(Ok(head)),
+                Ok(None) => Unread { why: format!("The remote has no {}.", identity.target), error: unread_target(), again: false, remote: true },
+                Err(unread) => unread,
+            };
+            if let Some(stopped) = wait.after(unread, cancel).await { return Ok(Err(stopped)); }
+        }
     }
     /// Whether `candidate` is on the landing target. A network remote's head is fetched and read here. A remote
     /// that cannot be read is an error, never an answer of "no".
@@ -601,11 +622,20 @@ impl Exec {
         -> std::result::Result<Option<String>, Unread>
     {
         let Some((identity, url)) = self.start_landing().await? else { return Ok(None) };
-        let args = ["ls-remote".to_string(), "--refs".into(), url.into(), identity.target.clone()];
+        self.head_said(url, &identity.target, log, wait, cancel).await?.map(Some)
+            .ok_or_else(|| Unread { why: format!("The remote has no {}.", identity.target), error: unread_target(), again: false, remote: true })
+    }
+    /// Ask the network remote `url` for the commit at `reference`. `None` when it answered that there is none.
+    pub(in crate::workflow_runtime) async fn head_said(&self, url: &str, reference: &str, log: &Path, wait: Duration,
+        cancel: tokio::sync::watch::Receiver<bool>) -> std::result::Result<Option<String>, Unread>
+    {
+        let args = ["ls-remote".to_string(), "--refs".into(), url.into(), reference.into()];
         let (_, _, ran) = self.remote_git_ran(url, &args, log, wait, cancel).await.map_err(|error| {
                 tracing::warn!(%error, "the landing remote couldn't be asked for its head");
-                Unread { why: format!("{} couldn’t be started ({error})", named(&args)), error: unread_target(), again: true }
+                Unread { why: format!("{} couldn’t be started ({error})", named(&args)), error: unread_target(),
+                    again: matches!(error, Error::Io(_)), remote: false }
             })?;
+        let unstarted = matches!(&ran, Err(failure) if !failure.started);
         let why = how_ended(&args, wait, &ran, &self.bytes(log).unwrap_or_default());
         // A read git finished with 0 is the remote's answer even when what it left behind wasn't proved gone within
         // the supervisor's second: an ls-remote writes nothing, so there is nothing of it to settle. Throwing the head
@@ -622,12 +652,14 @@ impl Exec {
                 failure.code.filter(|_| !failure.timed_out)
             }
         };
-        let head = (exit == Some(0)).then(|| String::from_utf8_lossy(&self.bytes(log).unwrap_or_default()).lines().find_map(|l| l.split_once('\t')
-            .filter(|(sha, name)| *name == identity.target && super::coding::sha(sha)).map(|(sha, _)| sha.to_string()))).flatten();
-        head.map(Some).ok_or_else(|| {
-            tracing::warn!(?exit, output = %said(&self.bytes(log).unwrap_or_default()), "the landing remote didn't give its head");
-            Unread { why, error: unread_target(), again: true }
-        })
+        let output = self.bytes(log).unwrap_or_default();
+        if exit != Some(0) {
+            tracing::warn!(?exit, output = %said(&output), "the landing remote didn't give its head");
+            return Err(Unread { remote: !unstarted, ..Unread::remote(why, &output, unread_target()) });
+        }
+        // Notices on stderr share the log: only a line that is exactly `<sha> TAB <ref>` is an answer.
+        Ok(String::from_utf8_lossy(&output).lines().find_map(|l| l.split_once('\t')
+            .filter(|(sha, name)| *name == reference && super::coding::sha(sha)).map(|(sha, _)| sha.to_string())))
     }
     /// Make sure the shared repository holds `base`, a Start's pinned base, for the worktree to be made at. A
     /// landing on this machine always does. Otherwise the target is fetched with the long limit, after the local
@@ -714,22 +746,25 @@ impl Exec {
         let (_hold, cancel) = tokio::sync::watch::channel(false);
         self.fetch_target_said(identity, url, log, wait, cancel).await.map(std::result::Result::ok)
     }
-    /// `fetch_target_within`, ended by `cancel`, saying what stopped the commit arriving.
+    /// `fetch_target_within`, ended by `cancel`, saying what stopped the commit arriving, and whether waiting may mend it.
     pub(in crate::workflow_runtime) async fn fetch_target_said(&self, identity: &CodingLanding, url: &str, log: &Path, wait: Duration,
-        cancel: tokio::sync::watch::Receiver<bool>) -> Result<std::result::Result<String, String>>
+        cancel: tokio::sync::watch::Receiver<bool>) -> Result<std::result::Result<String, Unread>>
     {
         let fetch = named(&["fetch", url, &identity.target]);
+        let failed = || Error::Refused("landing head could not be fetched");
+        let here = |why: String| Unread { why, error: failed(), again: true, remote: false };
+        let away = |why: String| Unread::remote(why, &self.bytes(log).unwrap_or_default(), failed());
         let head = match self.fetch_private(identity, url, log, wait, cancel).await? {
             Ok(head) => head,
-            Err(Unfetched::Unstarted(why)) => return Ok(Err(format!("{fetch} couldn’t be started ({why})"))),
-            Err(Unfetched::TimedOut) => return Ok(Err(format!("{fetch} didn’t finish within {} seconds: {}",
-                wait.as_secs(), said(&self.bytes(log).unwrap_or_default())))),
-            Err(Unfetched::Failed(why) | Unfetched::Unimported(why)) => return Ok(Err(format!("{fetch} failed. {why}"))),
+            Err(Unfetched::Unstarted(why)) => return Ok(Err(here(format!("{fetch} couldn’t be started ({why})")))),
+            Err(Unfetched::TimedOut) => return Ok(Err(away(format!("{fetch} didn’t finish within {} seconds: {}",
+                wait.as_secs(), said(&self.bytes(log).unwrap_or_default()))))),
+            Err(Unfetched::Failed(why) | Unfetched::Unimported(why)) => return Ok(Err(away(format!("{fetch} failed. {why}")))),
         };
         // The shared repository gets the commit for the fold to build on, by its hash, and no ref.
         let (program, environment) = self.transfer_environment().await?;
         Ok(self.import_said(&head, &environment, &program).await?.map(|()| head)
-            .map_err(|why| format!("The landing target’s head was downloaded but couldn’t be copied into this repository: {why}")))
+            .map_err(|why| here(format!("The landing target’s head was downloaded but couldn’t be copied into this repository: {why}"))))
     }
     /// Fetch the target's head into the private landing repository only, and read it there. Each fetch has a ref of
     /// its own, named for its log and dropped once read: a Provision and a poll fetching together would otherwise
@@ -783,7 +818,7 @@ impl Exec {
         let log = self.remote_log(binding);
         let (argv, environment, exit) = if let Some(url) = url {
             self.stage_candidate(binding, candidate).await?;
-            self.push_remote(url, identity, candidate, &log, cancelled).await?
+            self.push_remote(url, identity, candidate, &log, cancelled.clone()).await?
         } else {
             let (program, environment) = self.git_environment().await?;
             let target = push_target(candidate, &identity.target);
@@ -793,14 +828,14 @@ impl Exec {
                 "--no-follow-tags".into(), "--recurse-submodules=no".into(), "--signed=false".into(),
                 identity.repository.to_string_lossy().into_owned(), target];
             durable(&log, b"")?;
-            let exit = self.local_push(&identity.repository, &argv, &environment, &log, cancelled).await?;
+            let exit = self.local_push(&identity.repository, &argv, &environment, &log, cancelled.clone()).await?;
             (argv, environment, exit)
         };
         durable(&self.root.join("receipts").join(format!("{}.push-process.json", digest(&binding.effect))),
             &serde_json::to_vec(&serde_json::json!({"binding": binding, "identity": identity, "argv": argv,
                 "environment": environment, "exit": exit, "log_digest": digest(&self.bytes(&log)?)}))?)?;
         if exit != Some(0) { return Err(Error::Refused("local landing push failed; inspect receipt")); }
-        if self.target_head(identity, &read_log("after")).await?.as_deref() != Some(candidate) {
+        if self.target_head_waited(binding, identity, &read_log("after"), &cancelled).await?.ok().as_deref() != Some(candidate) {
             return Err(Error::Refused("remote accepted SHA unknown"));
         }
         durable(&self.remote_fact(binding), &serde_json::to_vec(&LandingFact { binding: binding.clone(),

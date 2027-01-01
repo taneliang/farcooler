@@ -33,10 +33,11 @@ assert '--repo' in args and opt('--repo') == 'private/fixture', args
 if args[:2] == ['pr', 'list']:
     head = opt('--head')
     state['looks'] += 1
+    if mode == 'remote-drops' and state['looks'] == 1: open(remote + '/packed-refs', 'w').write('away\n')
     for pr in state['prs']:
         if pr['headRefName'] == head and pr['state'] == 'OPEN':
             pr['headRefOid'] = head_oid(head)
-            if mode == 'merge' and state['looks'] >= int(os.environ.get('GH_MERGE_AT', '5')):
+            if mode in ('merge', 'remote-drops') and state['looks'] >= int(os.environ.get('GH_MERGE_AT', '5')):
                 pr['state'] = 'MERGED'; pr['mergeCommit'] = dict(oid='c' * 40)
             if mode == 'wrong-head' and state['looks'] >= 3:
                 pr['state'] = 'MERGED'; pr['mergeCommit'] = dict(oid='c' * 40); pr['headRefOid'] = 'd' * 40
@@ -200,6 +201,30 @@ async fn a_ticket_gets_one_pull_request_that_is_made_ready_and_waited_on() {
 }
 
 /// The owner's remote may be a path through a link, to another disk say (ov-2188).
+/// The pull request's remote can't be read as its branch is about to be pushed, nor as it is about to be opened, and comes
+/// back once each has met that (ov-2329). Neither step spends an attempt, and the pull request is opened once.
+#[tokio::test]
+async fn a_branch_push_and_a_pull_request_wait_out_a_remote_that_comes_back() {
+    let (_dir, mut runtime, f) = hub("pass", "remote-drops").await;
+    let definition = per_ticket_pull_request(&runtime, false, 60_000);
+    let (away, receipts) = (f.remote.join("packed-refs"), runtime.root.join("receipts"));
+    std::fs::write(&away, "away\n").unwrap();
+    let back = tokio::spawn(async move {
+        for read in [".remote-before.output", ".remote-open.output"] {
+            let missed = || std::fs::read_dir(&receipts).is_ok_and(|all| all.flatten().any(|f| f.file_name().to_string_lossy().ends_with(read)
+                && std::fs::read_to_string(f.path()).is_ok_and(|said| said.contains("packed-refs"))));
+            while !missed() { tokio::time::sleep(Duration::from_millis(5)).await; }
+            std::fs::remove_file(&away).unwrap();
+        }
+    });
+    enqueue_item(&mut runtime, "w", "one", definition);
+    until(&mut runtime, |s| matches!(phase_of(s, "one"), Some(Phase::Done | Phase::Failed))).await;
+    assert_eq!(phase_of(&runtime.state("w").unwrap().unwrap(), "one"), Some(Phase::Done));
+    back.await.unwrap();
+    assert_eq!((outbox(&runtime, StageKind::PushBranch), outbox(&runtime, StageKind::OpenPr)), (1, 1), "no attempt is spent");
+    assert_eq!(count(&f, "create"), 1);
+}
+
 #[tokio::test]
 async fn a_pull_request_goes_to_a_remote_whose_path_leads_through_a_link() {
     let (dir, runtime, f) = hub("pass", "merge").await;

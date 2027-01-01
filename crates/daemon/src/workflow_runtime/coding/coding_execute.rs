@@ -926,6 +926,11 @@ impl Exec {
                 if local && adapters::git(&self.repository(), &["rev-parse", self.landing_ref()]).await? != binding.base {
                     return Err(Error::Refused("the local landing branch isn't at the ticket's base"));
                 }
+                // Nothing has been sent, so a remote that doesn't answer is waited for first (ov-2329).
+                if let Some(identity) = self.coding.as_ref().and_then(|c| c.landing.as_ref()).filter(|l| super::coding::landing_url(l).is_some()) {
+                    let log = self.root.join("receipts").join(format!("{}.target-wait.output", digest(&binding.effect)));
+                    if let Err(stopped) = self.target_head_waited(binding, identity, &log, &cancel).await? { return Ok(stopped.outcome()); }
+                }
                 self.land_remote(binding, cancel).await?;
                 if local {
                     self.git_recorded(binding, &self.repository(), &["update-ref", "-m", &format!("workflow:{}", digest(binding)),

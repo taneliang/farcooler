@@ -15,6 +15,8 @@ pub(crate) struct Activity {
     pub(crate) startup_stall: Mutex<Option<String>>,
     /// What the live agent's screen asks, while it asks (ov-1580). Outranks a stall: it says why it is quiet.
     pub(crate) question: Mutex<Option<String>>,
+    /// Since when the step has waited for a landing remote that doesn't answer, while it does (ov-2329).
+    remote_away: Mutex<Option<i64>>,
     /// Whether a landing gate holds the live agent stopped (ov-1829).
     pub(crate) paused: AtomicBool,
     landing_logs: OnceLock<PathBuf>,
@@ -70,6 +72,26 @@ impl Drop for Process {
     fn drop(&mut self) {
         if let Some(activity) = &self.0 { activity.process.store(0, Ordering::SeqCst); }
     }
+}
+
+/// What a landing's row says while its step waits for the remote.
+const REMOTE_WAIT: &str = "Waiting for the landing remote";
+/// The running step's line says it waits for the landing remote, until this is dropped (ov-2329).
+pub(in crate::workflow_runtime) struct RemoteLine { activity: Arc<Activity>, board: Option<Uuid> }
+impl RemoteLine {
+    /// `None` outside a running step, which has no line.
+    pub(in crate::workflow_runtime) fn show(since_ms: i64, board: Option<Uuid>) -> Option<Self> {
+        let line = Self { activity: ACTIVITY.try_with(Arc::clone).ok()?, board };
+        line.say(Some(since_ms));
+        Some(line)
+    }
+    fn say(&self, since_ms: Option<i64>) {
+        *self.activity.remote_away.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = since_ms;
+        if let Some(board) = self.board { crate::engine_stuck::announce_landing_progress(board); }
+    }
+}
+impl Drop for RemoteLine {
+    fn drop(&mut self) { self.say(None); }
 }
 
 pub(in crate::workflow_runtime) fn show_gate_notes(notes: crate::yielding::GateNotes) {
@@ -315,6 +337,15 @@ impl Exec {
             }
             if view.phase == Phase::Running && activity.is_some_and(|a| a.paused.load(Ordering::SeqCst)) {
                 view.text = crate::yielding::PAUSED_FOR_LANDING.into();
+            }
+            let away = activity.and_then(|a| *a.remote_away.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+            if view.phase == Phase::Running && let Some(since_ms) = away {
+                view.text = format!("{REMOTE_WAIT}, which hasn’t answered since {}. This step goes on by itself once it does.",
+                    farcooler_core::local_time::moment(since_ms));
+                // A landing's row reads its step's own line here.
+                if item.group_of.is_some() {
+                    view.landing_check = Some(farcooler_workflow::LandingCheck { label: REMOTE_WAIT.into(), since_ms });
+                }
             }
             if view.phase == Phase::Running && item.group_of.is_some()
                 && matches!(stored.map(|s| &s.effect.kind), Some(EffectKind::Execute(StageKind::Run)))

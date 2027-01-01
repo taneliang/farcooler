@@ -286,6 +286,12 @@ pub fn provider_outage(reason: &str) -> Option<&str> {
     let said = reason.strip_prefix(TURN_FAILED)?;
     (said.starts_with(PROVIDER_DOWN) || said.starts_with(PROVIDER_UNREACHED)).then_some(said)
 }
+/// How the reason of a step that waited out its time for the landing remote starts, and of one the remote turned down,
+/// which no wait mends (ov-2329). `remote_stop` reads them back.
+pub const REMOTE_AWAY: &str = "The landing remote hasn’t answered";
+pub const REMOTE_REFUSED: &str = "The landing remote turned this runner down";
+/// Whether a step's reason says the landing remote stopped it. Another attempt at once would meet the same.
+pub fn remote_stop(reason: &str) -> bool { reason.starts_with(REMOTE_AWAY) || reason.starts_with(REMOTE_REFUSED) }
 /// One review's rejection, kept until its round ends: the step that gave it, for what evidence, its finding, and the
 /// receipt that finding was read from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -535,11 +541,12 @@ impl Item {
     }
 
     /// Whether a Retry spends none of the run's retries: the runner or the provider refused the launch, or the run
-    /// failed on a provider outage under an earlier engine, which counted one as an attempt (ov-1686).
+    /// failed on a provider outage under an earlier engine, which counted one as an attempt (ov-1686), or the landing
+    /// remote stopped it (ov-2329).
     pub fn retry_is_free(&self) -> bool {
         self.refused_launch == Some(self.fence)
             || self.self_test_wait().is_some()
-            || self.phase == Phase::Failed && self.failure.as_deref().and_then(provider_outage).is_some()
+            || self.phase == Phase::Failed && self.failure.as_deref().is_some_and(|why| provider_outage(why).is_some() || remote_stop(why))
     }
 
     /// The build a rescope sends this review's run back to: the one its rejections go to, else, as for a send-back, the

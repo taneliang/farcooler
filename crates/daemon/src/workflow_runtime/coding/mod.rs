@@ -26,6 +26,7 @@ pub(super) mod coding_settle;
 pub(super) mod test_support;
 pub(super) mod coding_pr;
 pub(super) mod review_agent;
+pub(super) mod remote_wait;
 pub(super) mod spotlight;
 pub(super) mod agent_github;
 pub(super) mod agent_view;

@@ -575,7 +575,10 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             item.pending = None;
                             // Landing infrastructure gets two retries, independent of code-rejection routes.
                             let stage = &item.definition.stages[item.stage];
-                            let attempts = if item.group_of.is_some() && matches!(stage.kind,
+                            // One the landing remote stopped has done its waiting, or can't be mended by any (ov-2329).
+                            let by_remote = matches!(outcome, Outcome::SafeFailureBecause(why)
+                                | Outcome::SafeFailureWithReceipt { reason: Some(why), .. } if remote_stop(why));
+                            let attempts = if by_remote { item.attempt } else if item.group_of.is_some() && matches!(stage.kind,
                                 StageKind::AwaitBase | StageKind::Fold | StageKind::Run | StageKind::AwaitCi | StageKind::PushCandidate) {
                                 3
                             } else { stage.max_attempts };
@@ -656,7 +659,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             let resumes = stage.kind.resumes_after_runner_restart();
                             if resumes {
                                 item.reason = Some(format!("The {} step was interrupted by an app update or runner restart and resumed.", stage.id));
-                            } else if !is_wait(&stage.kind) && stage.kind != StageKind::Push {
+                            } else if !is_wait(&stage.kind) && !matches!(stage.kind, StageKind::Route | StageKind::Land | StageKind::Push
+                                | StageKind::PushCandidate | StageKind::PushBranch | StageKind::OpenPr) {
+                                // Those may be cut short before they change anything, as they wait for the remote (ov-2329).
                                 return Err(Refusal::Phase);
                             }
                             item.pending = None;
@@ -679,7 +684,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                     // Pre-launch refusals and old observations have only the store receipt.
                                     _ => input.id.as_str(),
                                 };
-                                item.reason = Some(format_reason(step, &format!("{cause} Attempts exhausted."), Some(receipt)));
+                                let said = if remote_stop(&cause) { cause } else { format!("{cause} Attempts exhausted.") };
+                                item.reason = Some(format_reason(step, &said, Some(receipt)));
                             }
                             Outcome::GateRejected { evidence, failure, .. }
                             | Outcome::RejectedWithDetails(evidence, failure)

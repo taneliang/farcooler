@@ -9,6 +9,7 @@
 use super::*;
 use crate::git_writes::Writes;
 use super::coding::{sha, wait_times};
+use super::remote_wait;
 use farcooler_workflow::{FailedStep, LandingCi};
 
 #[path = "coding_main_recheck.rs"]
@@ -225,23 +226,35 @@ impl Exec {
                 tracing::warn!(%error, "candidate branch push failed"); Outcome::SafeFailure })),
             StageKind::AwaitCi => Ok(self.await_ci(binding, cancel).await.unwrap_or_else(|error| {
                 tracing::warn!(%error, "await-ci failed"); Outcome::SafeFailure })),
-            // An unreadable diff has failed for a reason: it spends an attempt, then ends where a person can see it.
-            StageKind::Route => Ok(self.route_paths(binding).await.unwrap_or_else(|error| {
-                tracing::warn!(%error, "route failed"); Outcome::SafeFailure })),
+            StageKind::Route => self.route(binding, cancel).await,
             _ => Err(Error::Refused("not a landing verb")),
         }
+    }
+
+    /// The landing target's head first, waited for while the remote doesn't answer (ov-2329), then the route.
+    async fn route(&self, binding: &Binding, cancel: tokio::sync::watch::Receiver<bool>) -> Result<Outcome> {
+        let mut wait = self.remote_wait(binding);
+        let head = loop {
+            match self.landing_head_said(&binding.effect.id, remote_wait::READ, cancel.clone()).await {
+                Ok(head) => break head,
+                Err(unread) => if let Some(stopped) = wait.after(unread, &cancel).await { return Ok(stopped.outcome()); }
+            }
+        };
+        drop(wait);
+        // An unreadable diff has failed for a reason: it spends an attempt, then ends where a person can see it.
+        Ok(self.route_paths(binding, &head).await.unwrap_or_else(|error| {
+            tracing::warn!(%error, "route failed"); Outcome::SafeFailure }))
     }
 
     /// Where the ticket's own change starts: the common ancestor of the candidate and the landing target as it is now,
     /// not the run's base, so what the target gained during the run and the ticket merged or rebased onto isn't
     /// counted as the ticket's (ov-1704). With a landing identity it is read in the private landing repository,
     /// where the shared one's replace refs and grafts can't move it and hide paths from the rules.
-    async fn route_base(&self, binding: &Binding, candidate: &str) -> Result<String> {
-        let head = self.landing_head_in_repository(&binding.effect.id).await?;
+    async fn route_base(&self, binding: &Binding, head: &str, candidate: &str) -> Result<String> {
         let base = if self.coding.as_ref().is_some_and(|c| c.landing.is_some()) {
-            self.common_ancestor(&head, candidate).await?
+            self.common_ancestor(head, candidate).await?
         } else {
-            Some(self.git_recorded(binding, &self.repository(), &["--no-replace-objects", "merge-base", "--all", &head, candidate]).await?)
+            Some(self.git_recorded(binding, &self.repository(), &["--no-replace-objects", "merge-base", "--all", head, candidate]).await?)
         };
         // None, or more than one, is no single place to read the change from.
         base.filter(|b| sha(b)).ok_or(Error::Refused("route needs a single common ancestor"))
@@ -250,13 +263,13 @@ impl Exec {
     /// Read the paths the ticket's own change touches and answer the label its pinned rules give them.
     /// It only reads, so a crash before its fact is written reads again as a fresh attempt. A route no definition can take
     /// yet (`pull_request`) answers `rejected`, which ends the run; rules with labels of their own answer one of those.
-    async fn route_paths(&self, binding: &Binding) -> Result<Outcome> {
+    async fn route_paths(&self, binding: &Binding, head: &str) -> Result<Outcome> {
         let text = binding.effect.operation.arguments.get(1).ok_or(Error::Refused("missing route rules"))?;
         if let Some(rules) = crate::review_agent::ReviewRoute::read(text) {
             let tree = self.tree(binding);
             self.ready_for_review(binding, &tree).await?;
             let candidate = binding.effect.candidate.as_deref().filter(|c| sha(c)).ok_or(Error::Refused("missing candidate"))?;
-            let base = self.route_base(binding, candidate).await?;
+            let base = self.route_base(binding, head, candidate).await?;
             let stat = self.git_recorded(binding, &tree, &["--no-replace-objects", "diff", "--numstat", "--no-renames", "--no-color",
                 "--ignore-submodules=none", "--no-ext-diff", "--no-textconv", "-z", &base, candidate]).await?;
             let label = rules.route(&stat).ok_or(Error::Refused("unreadable review diff"))?;
@@ -267,7 +280,7 @@ impl Exec {
         let tree = self.tree(binding);
         self.ready_for_review(binding, &tree).await?;
         let candidate = binding.effect.candidate.clone().filter(|c| sha(c)).ok_or(Error::Refused("missing candidate"))?;
-        let base = self.route_base(binding, &candidate).await?;
+        let base = self.route_base(binding, head, &candidate).await?;
         let changed = self.git_recorded(binding, &tree, &["--no-replace-objects", "-c", "core.quotepath=off", "diff", "--name-only",
             "--no-renames", "--ignore-submodules=none", "-z", &base, &candidate]).await?;
         let paths: Vec<String> = changed.split('\0').filter(|p| !p.is_empty()).map(String::from).collect();
@@ -285,8 +298,9 @@ impl Exec {
                 return match kind {
                     StageKind::RerunCi => self.reconcile_ci_rerun(binding).await,
                     StageKind::Push => self.reconcile_unsent_push(binding),
-                    // A wait cut short only looks again; a fold or a route cut short is made anew and spends an attempt.
-                    StageKind::AwaitBase | StageKind::AwaitCi | StageKind::AwaitPr => Ok(Outcome::Interrupted),
+                    // A wait cut short only looks again, and a route may have been waiting for the remote (ov-2329); a
+                    // fold cut short is made anew and spends an attempt.
+                    StageKind::AwaitBase | StageKind::AwaitCi | StageKind::AwaitPr | StageKind::Route => Ok(Outcome::Interrupted),
                     _ => Ok(Outcome::SafeFailure),
                 };
             }
@@ -369,13 +383,19 @@ impl Exec {
         let mut last = pinned.clone().unwrap_or_else(|| binding.base.clone());
         // When this look first found no CI run on the head. A resumed wait starts the grace over, which only waits longer.
         let mut unrun_since: Option<i64> = None;
+        // The remote's silence, from the first look it didn't answer to the next it does. A base keeps its own patience,
+        // which is hours by default: an outage that long is still over before anyone could do more.
+        let mut away: Option<remote_wait::RemoteWait> = None;
         for poll in 0u32.. {
             if *cancel.borrow() { return Ok(Outcome::Interrupted); }
+            let mut next_look = every;
+            let mut silence = None;
             let head = match &pinned {
                 Some(head) => Some(head.clone()),
                 None => self.fetch_base(binding, poll, &cancel).await?,
             };
             if let Some(head) = head {
+                away = None;
                 if pinned.is_none() {
                     durable(&head_path, &serde_json::to_vec(&head)?)?;
                     pinned = Some(head.clone());
@@ -415,12 +435,18 @@ impl Exec {
                     self.write_fact(binding, "rejected", &last, serde_json::json!({ "polls": poll + 1, "why": why }))?;
                     return self.reconcile_verb(binding, &StageKind::AwaitBase).await;
                 }
+                let wait = away.get_or_insert_with(|| self.remote_wait(binding).from(Duration::from_millis(every)));
+                let left = u64::try_from(deadline.saturating_sub(self.clock_ms())).unwrap_or(0).max(1);
+                next_look = (wait.missed().as_millis() as u64).min(left);
+                silence = Some(wait.away(&format!("Git said: {}", super::coding_landing::said(&log))));
             }
             if self.clock_ms() >= deadline {
-                self.write_fact(binding, "timeout", &last, serde_json::json!({ "polls": poll + 1 }))?;
+                let mut detail = serde_json::json!({ "polls": poll + 1 });
+                if let Some(why) = silence { detail["why"] = why.into(); }
+                self.write_fact(binding, "timeout", &last, detail)?;
                 return self.reconcile_verb(binding, &StageKind::AwaitBase).await;
             }
-            if pause(every, &cancel).await { return Ok(Outcome::Interrupted); }
+            if pause(next_look, &cancel).await { return Ok(Outcome::Interrupted); }
         }
         unreachable!("the poll count is unbounded")
     }
@@ -994,30 +1020,31 @@ impl Exec {
             self.refuse_redirected_transport(binding).await?;
             if url.is_some() { self.stage_candidate(binding, &candidate).await?; }
             let builds = self.builds_on(&base, &candidate).await?;
-            let before = self.target_head(&identity, &read_log("before")).await?;
-            Ok((candidate, base, builds, before))
+            Ok((candidate, base, builds))
         }.await;
-        let (candidate, base, builds, before) = match checked {
-            Ok(checked) => checked,
-            Err(error) => {
-                tracing::warn!(effect = %binding.effect.id, %error, "push refused before anything was sent; it will be tried again");
-                return Ok(Outcome::SafeFailure);
-            }
+        let held_back = |error: Error| {
+            tracing::warn!(effect = %binding.effect.id, %error, "push refused before anything was sent; it will be tried again");
+            Ok(Outcome::SafeFailure)
         };
+        let (candidate, base, builds) = match checked { Ok(checked) => checked, Err(error) => return held_back(error) };
         if !builds {
             // Its history, read where no agent can rewrite it, doesn't hold the base: sending it would drop commits.
             self.write_fact(binding, "rejected", &candidate, serde_json::json!({ "base": base, "sent": false,
                 "why": "The landing candidate doesn't build on the target's head, so nothing was sent." }))?;
             return self.reconcile_verb(binding, &StageKind::Push).await;
         }
-        let Some(before) = before else {
-            // A remote that turned this runner's sign-in down won't let it in on a later attempt either.
-            if let Some(why) = url.and(sign_in_refusal(&String::from_utf8_lossy(&self.bytes(&read_log("before"))?))) {
-                self.write_fact(binding, "rejected", &candidate, serde_json::json!({ "base": base, "sent": false, "why": why }))?;
-                return self.reconcile_verb(binding, &StageKind::Push).await;
+        let before = match self.target_head_waited(binding, &identity, &read_log("before"), &cancel).await {
+            Ok(Ok(before)) => before,
+            Ok(Err(stopped)) => {
+                // A remote that turned this runner's sign-in down won't let it in on a later attempt either.
+                let log = self.bytes(&read_log("before")).unwrap_or_default();
+                if let Some(why) = url.and(sign_in_refusal(&String::from_utf8_lossy(&log))) {
+                    self.write_fact(binding, "rejected", &candidate, serde_json::json!({ "base": base, "sent": false, "why": why }))?;
+                    return self.reconcile_verb(binding, &StageKind::Push).await;
+                }
+                return Ok(stopped.outcome());
             }
-            tracing::warn!(effect = %binding.effect.id, "the landing remote did not answer before the push; it will be tried again");
-            return Ok(Outcome::SafeFailure);
+            Err(error) => return held_back(error),
         };
         if before != base {
             // Another lander got there after the gate; nothing was sent.
@@ -1036,7 +1063,7 @@ impl Exec {
         durable(&self.push_phase_path(binding, "send"), &serde_json::to_vec(binding)?)?;
         let log = self.remote_log(binding);
         let (argv, environment, exit) = if let Some(url) = url {
-            self.push_remote(url, &identity, &candidate, &log, cancel).await?
+            self.push_remote(url, &identity, &candidate, &log, cancel.clone()).await?
         } else {
             let (program, environment) = self.git_environment().await?;
             let argv = vec![program, "push".into(), "--porcelain".into(),
@@ -1045,14 +1072,15 @@ impl Exec {
             durable(&log, b"")?;
             let writes = Writes::push(Writes::of(&self.repository(), &["push"]), &identity.repository);
             let exit = crate::effect_runner::configured_with_git_lock(&self.repository(), &argv, &environment, &log,
-                Duration::from_secs(60), cancel, &writer, writes.as_ref()).await?;
+                Duration::from_secs(60), cancel.clone(), &writer, writes.as_ref()).await?;
             (argv, environment, exit)
         };
         let output = self.bytes(&log)?;
         durable(&self.push_process_path(binding),
             &serde_json::to_vec(&serde_json::json!({ "binding": binding, "identity": identity, "argv": argv,
                 "environment": environment, "exit": exit, "log_digest": digest(&output) }))?)?;
-        let after = self.target_head(&identity, &read_log("after")).await.ok().flatten();
+        // The push is never sent again: a remote that went away under it is waited for, and only read.
+        let after = self.target_head_waited(binding, &identity, &read_log("after"), &cancel).await.ok().and_then(std::result::Result::ok);
         let porcelain = String::from_utf8_lossy(&output).into_owned();
         // A remote that refused the push while the target still sits at the base did not refuse it for a moved
         // base: a protected branch, a hook, or no right to push. Starting over would be refused the same way.
@@ -1115,14 +1143,16 @@ fn unsent(log: &str) -> &'static str {
 }
 /// The sentence for a call the landing remote turned away for good: this runner's sign-in, an unknown host key,
 /// or no such repository. `None` for anything that may pass on a later look, such as an unreachable host.
-fn sign_in_refusal(log: &str) -> Option<&'static str> {
+pub(in crate::workflow_runtime) fn sign_in_refusal(log: &str) -> Option<&'static str> {
     let said = log.to_ascii_lowercase();
     Some(if said.contains("permission denied") || said.contains("authentication failed") || said.contains("could not read username")
-        || said.contains("returned error: 401") || said.contains("returned error: 403") {
+        || said.contains("returned error: 401") || said.contains("returned error: 403")
+        || said.lines().any(|l| l.contains("permission to ") && l.contains(" denied to ")) {
         "The landing remote turned down this runner's sign-in, so nothing was sent. Check its git and ssh credentials."
     } else if said.contains("host key verification failed") {
         "This runner doesn't know the landing remote's host key, so nothing was sent. Connect once with ssh to trust it."
-    } else if said.contains("repository not found") || said.contains("does not appear to be a git repository") {
+    } else if said.contains("repository not found") || said.contains("does not appear to be a git repository")
+        || said.lines().any(|l| l.starts_with("fatal: repository '") && l.ends_with("' not found")) {
         "The landing remote has no such repository, or this runner can't see it. Nothing was sent."
     } else { return None })
 }

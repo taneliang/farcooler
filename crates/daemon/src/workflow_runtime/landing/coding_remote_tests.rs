@@ -6,6 +6,9 @@ use super::*;
 use super::coding_verbs_tests::{at_join, batched_push, candidate_of, command, lander, outbox, phase_of, until};
 use super::coding_tests::admitted;
 
+#[path = "remote_wait_tests.rs"]
+mod remote_wait;
+
 struct Remote { _dir: tempfile::TempDir, runtime: Runtime, bare: PathBuf, calls: PathBuf }
 
 /// The stand-in ssh: it logs what it was asked to run, refuses a push when `REFUSE` exists and every call when
@@ -1012,37 +1015,37 @@ async fn a_review_gate_passes_when_the_remote_fails_twice_then_answers() {
 }
 
 #[tokio::test]
-async fn a_review_gate_tries_for_two_minutes_then_names_the_git_command_its_exit_and_stderr() {
+async fn a_review_gate_tries_for_fifteen_minutes_then_names_the_git_command_its_exit_and_stderr() {
     let (mut r, definition, clock) = at_review().await;
     until_review(&mut r.runtime, &definition).await;
     let binding = admitted(&r.runtime).await;
-    std::fs::write(r._dir.path().join("refuse-all"), "").unwrap();
+    drop_next(&r, 1_000_000);
     let (_hold, cancel) = tokio::sync::watch::channel(false);
     let asked = calls(&r).lines().count();
     let started = crate::clock::Clock::now(&clock);
     let run = super::execution::WAIT_CLOCK.scope(std::sync::Arc::new(clock.clone()), r.runtime.execute_coding("w", &binding, cancel));
     let outcome = tokio::select! { biased; done = run => done.unwrap(), never = clock.drive(Duration::from_secs(2)) => match never {},
-        _ = async { loop { clock.asleep(Duration::from_secs(30)).await; clock.advance(Duration::from_secs(1)); tokio::task::yield_now().await; } } => unreachable!() };
+        _ = async { loop { clock.asleep(Duration::from_secs(60)).await; clock.advance(Duration::from_secs(1)); tokio::task::yield_now().await; } } => unreachable!() };
     let Outcome::SafeFailureBecause(why) = outcome else { panic!("{outcome:?}") };
     let waited = crate::clock::Clock::now(&clock).duration_since(started);
-    assert!(waited >= Duration::from_secs(120), "it gave up after {waited:?}");
-    // Waits of 2, 4, 8, 16, 30, 30 and 30 seconds pass the two minutes at the eighth read.
-    assert_eq!(calls(&r).lines().count() - asked, 8, "{why}");
+    assert!(waited >= Duration::from_secs(900), "it gave up after {waited:?}");
+    // Waits of 2, 4, 8, 16, 32 and then 60 seconds, the last cut short at the fifteen minutes.
+    assert_eq!(calls(&r).lines().count() - asked, 20, "{why}");
     let url = r.runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.display().to_string();
     assert!(why.contains(&format!("`git ls-remote --refs {url} refs/heads/main` exited with 128: ")), "{why}");
-    assert!(why.contains("Permission denied (publickey)"), "{why}");
-    assert!(why.contains("after 8 tries"), "{why}");
+    assert!(why.starts_with("The landing remote hasn’t answered since ") && why.contains("Connection reset by peer"), "{why}");
+    assert!(why.contains("after 20 tries"), "{why}");
     assert!(farcooler_workflow::valid_rework_reason(&why), "it can go on the ticket: {why}");
     assert_eq!(r.runtime.reconcile_coding(&binding).await.unwrap(), Outcome::SafeFailureBecause(why), "a restart reads the same");
 }
 
-/// The wait can be two minutes long, so a runner that stops during it, cleanly or not, resumes the step.
+/// The wait can be fifteen minutes long, so a runner that stops during it, cleanly or not, resumes the step.
 #[tokio::test]
 async fn a_review_stopped_while_its_base_is_unread_is_interrupted_not_uncertain() {
     let (mut r, definition, clock) = at_review().await;
     until_review(&mut r.runtime, &definition).await;
     let binding = admitted(&r.runtime).await;
-    std::fs::write(r._dir.path().join("refuse-all"), "").unwrap();
+    drop_next(&r, 1_000_000);
     let (stop, cancel) = tokio::sync::watch::channel(false);
     let run = super::execution::WAIT_CLOCK.scope(std::sync::Arc::new(clock.clone()), r.runtime.execute_coding("w", &binding, cancel));
     let (outcome, ()) = tokio::join!(run, async { clock.asleep(Duration::from_secs(2)).await; stop.send_replace(true); });

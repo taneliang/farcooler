@@ -156,7 +156,7 @@ impl Exec {
         let reference = format!("refs/heads/{}", self.head_branch(binding));
         let argv = vec![program, "ls-remote".into(), "--refs".into(), self.remote()?, reference.clone()];
         let log = self.root.join("receipts").join(format!("{}.remote-{tag}.output", digest(&binding.effect)));
-        if tag == "poll" { let _ = std::fs::remove_file(&log); }
+        let _ = std::fs::remove_file(&log);
         durable(&log, b"")?;
         let exit = match self.branch_git(&private, &self.remote()?, false, &argv, &environment, &log, Duration::from_secs(60), cancel.clone()).await {
             Ok(exit) => exit,
@@ -169,6 +169,20 @@ impl Exec {
         let found = String::from_utf8_lossy(&out).lines().find_map(|l| l.split_once('\t')
             .filter(|(sha_, name)| *name == reference && sha(sha_)).map(|(sha_, _)| sha_.to_string()));
         Ok(found.map_or(Seen::Absent, Seen::At))
+    }
+    /// `head_on_remote`, waiting out a remote that doesn't answer (ov-2329): never `Unknown`.
+    async fn head_waited(&self, binding: &Binding, tag: &str, cancel: &tokio::sync::watch::Receiver<bool>)
+        -> Result<std::result::Result<Seen, super::remote_wait::Stopped>>
+    {
+        let mut wait = self.remote_wait(binding);
+        loop {
+            let seen = self.head_on_remote(binding, tag, cancel).await?;
+            if seen != Seen::Unknown { return Ok(Ok(seen)); }
+            let said = self.bytes(&self.root.join("receipts").join(format!("{}.remote-{tag}.output", digest(&binding.effect)))).unwrap_or_default();
+            let unread = super::coding_landing::Unread::remote(format!("Git said: {}", super::coding_landing::said(&said)), &said,
+                Error::Refused("the head branch couldn't be read"));
+            if let Some(stopped) = wait.after(unread, cancel).await { return Ok(Err(stopped)); }
+        }
     }
     fn finish(&self, binding: &Binding, label: &str, candidate: &str, detail: serde_json::Value) -> Result<()> {
         self.write_fact(binding, label, candidate, detail)
@@ -196,10 +210,10 @@ impl Exec {
             return Err(Error::Refused("branch transport is not bare"));
         }
         let reference = format!("refs/heads/{}", self.head_branch(binding));
-        let before = match self.head_on_remote(binding, "before", &cancel).await? {
-            Seen::Unknown => return Ok(Outcome::SafeFailure),
-            Seen::Absent => None,
-            Seen::At(sha) => Some(sha),
+        let before = match self.head_waited(binding, "before", &cancel).await? {
+            Err(stopped) => return Ok(stopped.outcome()),
+            Ok(Seen::At(sha)) => Some(sha),
+            Ok(_) => None,
         };
         // Only a commit this engine pushed (or began to push) may be replaced. Anyone else's push to the
         // head branch, a reviewer's fix for one, is theirs, and the lease is held on exactly what was seen.
@@ -224,7 +238,11 @@ impl Exec {
             self.send_branch(&remote, &reference, &candidate, before.as_deref(), &log, cancel.clone()).await?;
         }
         // Pushing a branch is safe to do again, so a push that did not land is a failure to try again.
-        if self.head_on_remote(binding, "after", &cancel).await? != Seen::At(candidate.clone()) { return Ok(Outcome::SafeFailure); }
+        match self.head_waited(binding, "after", &cancel).await? {
+            Ok(seen) if seen == Seen::At(candidate.clone()) => {}
+            Ok(_) => return Ok(Outcome::SafeFailure),
+            Err(stopped) => return Ok(stopped.outcome()),
+        }
         self.finish(binding, "passed", &candidate, serde_json::json!({ "branch": reference, "pushed": before.as_deref() != Some(candidate.as_str()) }))?;
         self.settle(binding, &StageKind::PushBranch).await
     }
@@ -242,10 +260,10 @@ impl Exec {
         let existing = match found.into_iter().next() {
             Some(existing) => existing,
             None => {
-                match self.head_on_remote(binding, "open", &cancel).await? {
-                    Seen::At(on_remote) if on_remote == candidate => {}
-                    Seen::Unknown => return Ok(Outcome::SafeFailure),
-                    _ => return Err(Error::Refused("the head branch does not hold the candidate")),
+                match self.head_waited(binding, "open", &cancel).await? {
+                    Ok(Seen::At(on_remote)) if on_remote == candidate => {}
+                    Err(stopped) => return Ok(stopped.outcome()),
+                    Ok(_) => return Err(Error::Refused("the head branch does not hold the candidate")),
                 }
                 let title = self.git_recorded(binding, &self.tree(binding), &["log", "-1", "--format=%s", &candidate]).await?;
                 let body = self.git_recorded(binding, &self.tree(binding), &["log", "-1", "--format=%b", &candidate]).await?;
