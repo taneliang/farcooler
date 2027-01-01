@@ -176,6 +176,7 @@ impl Exec {
     pub(in crate::workflow_runtime) async fn auto_settle(&self, binding: &Binding) -> Result<Outcome> {
         match binding.effect.kind {
             EffectKind::Execute(StageKind::Push) => self.check_push(binding, None).await,
+            EffectKind::Execute(StageKind::Land) => self.settle_land(binding).await,
             EffectKind::Execute(StageKind::Provision) => self.check_provision(binding, true).await,
             EffectKind::Execute(StageKind::Build) => {
                 // A usable process receipt still governs the result. A failed Git read is

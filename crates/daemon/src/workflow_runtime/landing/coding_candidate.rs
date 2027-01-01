@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::{durable, Binding, CodingConfigExt, CodingLanding, Error, Exec, Result};
 use super::coding::sha;
 use super::coding_landing::{how_ended, Unread};
+use super::coding_verbs::{connection_lost, sign_in_refusal};
 
 /// One branch this runner put on the landing remote, kept until the branch is gone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,12 +77,14 @@ impl Exec {
                 Ok(OnRemote::At(head)) if head == candidate => break,
                 Err(unread) => unread,
                 Ok(_) => {
-                    let ended = match url.as_deref() {
+                    let (ended, timed_out) = match url.as_deref() {
                         Some(url) => {
                             let args = ["push".into(), "--porcelain".into(), "--no-follow-tags".into(), "--recurse-submodules=no".into(),
                                 "--signed=false".into(), url.into(), refspec.clone()];
-                            let (_, _, exit) = self.remote_git(url, &args, &log("push"), Duration::from_secs(120), cancel.clone()).await?;
-                            how_ended(&args, Duration::from_secs(120), &Ok(exit), &self.bytes(&log("push")).unwrap_or_default())
+                            let limit = Duration::from_secs(120);
+                            let (_, _, ran) = self.remote_git_ran(url, &args, &log("push"), limit, cancel.clone()).await?;
+                            (how_ended(&args, limit, &ran, &self.bytes(&log("push")).unwrap_or_default()),
+                                matches!(&ran, Err(failure) if failure.timed_out))
                         }
                         None => {
                             let (program, environment) = self.git_environment().await?;
@@ -90,7 +93,7 @@ impl Exec {
                             let _ = std::fs::remove_file(log("push"));
                             durable(&log("push"), b"")?;
                             self.local_push(&identity.repository, &argv, &environment, &log("push"), cancel.clone()).await?;
-                            String::new()
+                            (String::new(), false)
                         }
                     };
                     if *cancel.borrow() { return Ok(Outcome::Interrupted); }
@@ -104,6 +107,11 @@ impl Exec {
                             if url.is_none() || String::from_utf8_lossy(&said).lines().any(|l| l.split('\t').nth(1).is_some_and(|r| r.ends_with(&format!(":{reference}")))) {
                                 tracing::warn!(effect = %binding.effect.id, "the candidate branch doesn't hold the candidate yet; it will be pushed again");
                                 return Ok(Outcome::SafeFailure);
+                            }
+                            let text = String::from_utf8_lossy(&said);
+                            // Only a connection that was lost is waited for: git's other refusals meet the next push too (ov-2329).
+                            if !timed_out && !connection_lost(&text) && sign_in_refusal(&text).is_none() {
+                                return Ok(Outcome::SafeFailureBecause(format!("The candidate branch couldn’t be pushed to the landing remote. {ended}")));
                             }
                             Unread::remote(ended, &said, Error::Refused("the candidate branch's push didn't reach the remote"))
                         }

@@ -14,6 +14,10 @@ impl Runtime {
         let tickets: String = tickets.chars().take(250).collect();
         let reason = format!("The runner checked the uncertain step for {tickets}. {finding}");
         if item.failure.as_deref() == Some(&reason) { return Ok(false); }
+        // Another look at a remote that's still away finds nothing new: the line that says since when stays (ov-2329).
+        if finding.contains(super::coding_landing::CANNOT_BE_READ) && item.failure.as_deref().is_some_and(|said| said.contains(REMOTE_AWAY)) {
+            return Ok(false);
+        }
         let written = self.observe(workspace, effect, Outcome::UncertainBecause(reason), true, now_ms)?;
         if written { crate::engine_stuck::announce(); }
         Ok(written)

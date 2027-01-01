@@ -4,7 +4,7 @@ use std::time::Duration;
 use farcooler_core::local_time::moment;
 use farcooler_workflow::{Outcome, REMOTE_AWAY, REMOTE_REFUSED};
 use tokio::time::Instant;
-use super::{coding_landing::Unread, coding_verbs::pause, execution, Binding, Exec};
+use super::{coding_landing::Unread, coding_verbs::pause, execution, Binding, Error, Exec};
 
 /// How long a step keeps trying to read the remote before it stops.
 pub(in crate::workflow_runtime) const PATIENCE: Duration = Duration::from_secs(15 * 60);
@@ -45,6 +45,15 @@ impl Stopped {
             Self::Cancelled => Outcome::Interrupted,
             Self::Unread(why) => Outcome::SafeFailureBecause(why),
         }
+    }
+    /// For a step whose push was sent: `known` is what is known of it. The step is left uncertain with this line, and
+    /// the runner settles it by reading the remote, never by pushing again.
+    pub(in crate::workflow_runtime) fn after_send(self, known: &str) -> Error {
+        let why = match self {
+            Self::Cancelled => "The runner stopped before the landing remote answered.".into(),
+            Self::Unread(why) => why,
+        };
+        Error::Domain(farcooler_core::DomainError::refused(format!("{known} {why}")))
     }
 }
 

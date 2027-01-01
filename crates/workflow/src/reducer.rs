@@ -659,7 +659,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             let resumes = stage.kind.resumes_after_runner_restart();
                             if resumes {
                                 item.reason = Some(format!("The {} step was interrupted by an app update or runner restart and resumed.", stage.id));
-                            } else if !is_wait(&stage.kind) && !matches!(stage.kind, StageKind::Route | StageKind::Land | StageKind::Push
+                            } else if !is_wait(&stage.kind) && !matches!(stage.kind, StageKind::Route | StageKind::Land | StageKind::Ci | StageKind::Push
                                 | StageKind::PushCandidate | StageKind::PushBranch | StageKind::OpenPr) {
                                 // Those may be cut short before they change anything, as they wait for the remote (ov-2329).
                                 return Err(Refusal::Phase);

@@ -164,6 +164,9 @@ impl Runtime {
                         continue;
                     }
                 };
+                // A Land whose push the remote took is settled by reading it again, off this loop too (ov-2329).
+                let auto = auto || resolving && item.phase == Phase::Uncertain && matches!(effect.kind, EffectKind::Execute(StageKind::Land))
+                    && self.recovery.automatic_due(workspace, &effect.id, now_ms) && self.land_reported(&binding);
                 if auto && self.coding.is_some() {
                     let exec = self.exec.clone();
                     let (cancel, _) = tokio::sync::watch::channel(false);

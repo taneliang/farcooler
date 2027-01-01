@@ -110,11 +110,22 @@ impl Exec {
     /// A receiver can keep processing after the local client disconnects. A successful
     /// client exit or an explicit ref refusal is evidence that the receive has finished.
     pub(in crate::workflow_runtime) fn push_receive_finished(&self, binding: &Binding, identity: &CodingLanding) -> Result<bool> {
+        let Some((exit, output)) = self.push_receipt(binding, identity)? else { return Ok(false) };
+        let refused = String::from_utf8_lossy(&output).lines().any(|line| {
+            let mut fields = line.split('\t');
+            fields.next() == Some("!")
+                && fields.next().and_then(|refs| refs.split_once(':')).is_some_and(|(_, target)| target == identity.target)
+                && fields.next().is_some_and(|reason| reason.starts_with("[rejected]") || reason.starts_with("[remote rejected]"))
+        });
+        Ok(exit == Some(0) || (exit.is_some() && refused))
+    }
+    /// How this effect's own push to the target ended, and what git said. `None` when it left no receipt.
+    pub(in crate::workflow_runtime) fn push_receipt(&self, binding: &Binding, identity: &CodingLanding) -> Result<Option<(Option<i32>, Vec<u8>)>> {
         #[derive(Deserialize)]
         struct Receipt { binding: Binding, identity: CodingLanding, exit: Option<i32>, log_digest: String }
         let raw = match self.bytes(&self.push_process_path(binding)) {
             Ok(raw) => raw,
-            Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
         let fact: Receipt = serde_json::from_slice(&raw)?;
@@ -122,13 +133,7 @@ impl Exec {
         if fact.binding != *binding || fact.identity != *identity || fact.log_digest != digest(&output) {
             return Err(Error::Refused("the previous push's process receipt could not be verified"));
         }
-        let refused = String::from_utf8_lossy(&output).lines().any(|line| {
-            let mut fields = line.split('\t');
-            fields.next() == Some("!")
-                && fields.next().and_then(|refs| refs.split_once(':')).is_some_and(|(_, target)| target == identity.target)
-                && fields.next().is_some_and(|reason| reason.starts_with("[rejected]") || reason.starts_with("[remote rejected]"))
-        });
-        Ok(fact.exit == Some(0) || (fact.exit.is_some() && refused))
+        Ok(Some((fact.exit, output)))
     }
     /// Only an authenticated pre-send record without send intent proves that replay is safe.
     /// Missing legacy records, unreadable records and any send intent retain push uncertainty.
@@ -1033,7 +1038,7 @@ impl Exec {
                 "why": "The landing candidate doesn't build on the target's head, so nothing was sent." }))?;
             return self.reconcile_verb(binding, &StageKind::Push).await;
         }
-        let before = match self.target_head_waited(binding, &identity, &read_log("before"), &cancel).await {
+        let before = match self.target_head_waited(binding, &identity, &read_log("before"), false, &cancel).await {
             Ok(Ok(before)) => before,
             Ok(Err(stopped)) => {
                 // A remote that turned this runner's sign-in down won't let it in on a later attempt either.
@@ -1080,7 +1085,11 @@ impl Exec {
             &serde_json::to_vec(&serde_json::json!({ "binding": binding, "identity": identity, "argv": argv,
                 "environment": environment, "exit": exit, "log_digest": digest(&output) }))?)?;
         // The push is never sent again: a remote that went away under it is waited for, and only read.
-        let after = self.target_head_waited(binding, &identity, &read_log("after"), &cancel).await.ok().and_then(std::result::Result::ok);
+        let (after, unread) = match self.target_head_waited(binding, &identity, &read_log("after"), true, &cancel).await {
+            Ok(Ok(head)) => (Some(head), None),
+            Ok(Err(stopped)) => (None, Some(stopped)),
+            Err(_) => (None, None),
+        };
         let porcelain = String::from_utf8_lossy(&output).into_owned();
         // A remote that refused the push while the target still sits at the base did not refuse it for a moved
         // base: a protected branch, a hook, or no right to push. Starting over would be refused the same way.
@@ -1114,7 +1123,8 @@ impl Exec {
             }
             PushVerdict::Refused => self.write_fact(binding, "base_moved", &candidate,
                 serde_json::json!({ "base": base, "target": after, "sent": true, "log": digest(&output) }))?,
-            PushVerdict::Unknown => return Err(Error::Refused("push outcome unknown; inspect receipt")),
+            PushVerdict::Unknown => return Err(unread.map_or(Error::Refused("push outcome unknown; inspect receipt"),
+                |stopped| stopped.after_send(super::coding_landing::SENT))),
         }
         self.reconcile_verb(binding, &StageKind::Push).await
     }
@@ -1147,6 +1157,7 @@ pub(in crate::workflow_runtime) fn sign_in_refusal(log: &str) -> Option<&'static
     let said = log.to_ascii_lowercase();
     Some(if said.contains("permission denied") || said.contains("authentication failed") || said.contains("could not read username")
         || said.contains("returned error: 401") || said.contains("returned error: 403")
+        || said.contains("marked as read only") || said.contains("write access to repository not granted")
         || said.lines().any(|l| l.contains("permission to ") && l.contains(" denied to ")) {
         "The landing remote turned down this runner's sign-in, so nothing was sent. Check its git and ssh credentials."
     } else if said.contains("host key verification failed") {
@@ -1155,6 +1166,17 @@ pub(in crate::workflow_runtime) fn sign_in_refusal(log: &str) -> Option<&'static
         || said.lines().any(|l| l.starts_with("fatal: repository '") && l.ends_with("' not found")) {
         "The landing remote has no such repository, or this runner can't see it. Nothing was sent."
     } else { return None })
+}
+/// Whether git said the connection to the remote was lost, or never made. Waiting may mend that; anything else a push
+/// was refused for, it may not (ov-2329).
+pub(in crate::workflow_runtime) fn connection_lost(log: &str) -> bool {
+    const LOST: [&str; 24] = ["connection reset", "connection was reset", "connection refused", "connection closed", "connection timed out",
+        "closed by remote host", "operation timed out", "timed out after", "broken pipe", "hung up unexpectedly", "early eof",
+        "unexpected disconnect", "empty reply from server", "unexpected eof", "ssl_error_syscall", "network is unreachable",
+        "no route to host", "could not resolve host", "name resolution", "name or service not known", "failed to connect to",
+        "couldn't connect to server", "returned error: 429", "returned error: 5"];
+    let said = log.to_ascii_lowercase();
+    sign_in_refusal(log).is_none() && LOST.iter().any(|lost| said.contains(lost))
 }
 /// Whether `candidate` is on the target of the repository at `repository`. A remote that cannot be read is
 /// an error, never an answer of "no": only an object the remote lacks, or one off the target, is absent.

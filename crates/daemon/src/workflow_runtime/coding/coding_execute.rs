@@ -792,6 +792,7 @@ impl Exec {
         self.validate_item_definition(&self.state(workspace)?.ok_or(Error::Refused("missing workspace"))?.items[&binding.effect.item])?;
         let tree = self.tree(binding);
         let EffectKind::Execute(kind) = &binding.effect.kind else { unreachable!() };
+        let waiting = cancel.clone();
         match kind {
             StageKind::Provision => {
                 // The pinned base is a hash the remote answered at Start; its objects are fetched here, in the effect (ov-1058).
@@ -824,6 +825,10 @@ impl Exec {
                             return self.refuse_unstarted(binding, format!("Could not determine the review base from the landing target: {error}."));
                         }
                     }
+                }
+                // Nothing has launched, so a remote that stays away fails the step, and a stop only interrupts it (ov-2329).
+                if matches!(kind, StageKind::Ci) && let Err(stopped) = self.verify_landing(binding, Some(&cancel)).await? {
+                    return Ok(stopped.outcome());
                 }
                 // A repeated Run may still have a writer. Check before touching its tree:
                 // even a preparation failure cannot authorize a retry of that invocation.
@@ -859,7 +864,6 @@ impl Exec {
                     spotlight::exclude_builds(&tree).await;
                     if matches!(kind, StageKind::Run) && tree.try_exists()? { self.settle_run_tree(binding, &tree).await?; }
                     if !matches!(kind, StageKind::Build) { self.ready_for_review(binding, &tree).await?; }
-                    if matches!(kind, StageKind::Ci) { self.verify_landing(binding).await?; }
                     if matches!(kind, StageKind::Review(Reviewer::Agent)) {
                         self.choose_review_model(binding, &tree).await?;
                         self.new_review_launch(binding)?;
@@ -926,12 +930,7 @@ impl Exec {
                 if local && adapters::git(&self.repository(), &["rev-parse", self.landing_ref()]).await? != binding.base {
                     return Err(Error::Refused("the local landing branch isn't at the ticket's base"));
                 }
-                // Nothing has been sent, so a remote that doesn't answer is waited for first (ov-2329).
-                if let Some(identity) = self.coding.as_ref().and_then(|c| c.landing.as_ref()).filter(|l| super::coding::landing_url(l).is_some()) {
-                    let log = self.root.join("receipts").join(format!("{}.target-wait.output", digest(&binding.effect)));
-                    if let Err(stopped) = self.target_head_waited(binding, identity, &log, &cancel).await? { return Ok(stopped.outcome()); }
-                }
-                self.land_remote(binding, cancel).await?;
+                if let Some(unsent) = self.land_remote(binding, cancel).await? { return Ok(unsent); }
                 if local {
                     self.git_recorded(binding, &self.repository(), &["update-ref", "-m", &format!("workflow:{}", digest(binding)),
                         self.landing_ref(), candidate, &binding.base]).await?;
@@ -942,7 +941,7 @@ impl Exec {
         if matches!(kind, StageKind::Land) {
             self.record_git_settlement(binding)?;
         }
-        self.reconcile_coding(binding).await
+        self.reconcile_waiting(binding, Some(&waiting)).await
     }
     /// A gate's answer. It judges the candidate commit: a nonzero exit, or a tree the gate changed, is
     /// the candidate failing (`rejected`, which the definition routes: retry, split or fail). It is never
@@ -1095,11 +1094,13 @@ impl Exec {
         }
         Ok((!reasons.is_empty()).then(|| reasons.join("\n\n")))
     }
-    async fn verify_landing(&self, binding: &Binding) -> Result<()> {
-        self.verify_remote_landing(binding).await?;
+    async fn verify_landing(&self, binding: &Binding, waiting: Option<&tokio::sync::watch::Receiver<bool>>)
+        -> Result<std::result::Result<(), super::remote_wait::Stopped>>
+    {
+        if let Err(stopped) = self.verify_remote_landing(binding, waiting).await? { return Ok(Err(stopped)); }
         // A network landing is read at the remote, which `verify_remote_landing` just did. The shared repository's
         // own main is its owner's and is not moved by a landing, so it says nothing about this one (ov-1058 review).
-        if self.coding.as_ref().and_then(|c| c.landing.as_ref()).is_some_and(|l| super::coding::landing_url(l).is_some()) { return Ok(()); }
+        if self.coding.as_ref().and_then(|c| c.landing.as_ref()).is_some_and(|l| super::coding::landing_url(l).is_some()) { return Ok(Ok(())); }
         // Another item may have landed on top since; this item's candidate only has to be in
         // the ref's history, not be its tip.
         let candidate = binding.effect.candidate.as_deref().unwrap_or("");
@@ -1107,14 +1108,18 @@ impl Exec {
             &["merge-base", "--is-ancestor", candidate, self.landing_ref()]).await.is_err() {
             return Err(Error::Refused("landed SHA differs from CI candidate"));
         }
-        Ok(())
+        Ok(Ok(()))
     }
     /// Reconcile facts only. This function can never spawn an adapter command.
     pub(in crate::workflow_runtime) async fn reconcile_coding(&self, binding: &Binding) -> Result<Outcome> {
+        self.reconcile_waiting(binding, None).await
+    }
+    /// `reconcile_coding` at the end of a step's own run, which waits out a remote that doesn't answer until `waiting` stops.
+    async fn reconcile_waiting(&self, binding: &Binding, waiting: Option<&tokio::sync::watch::Receiver<bool>>) -> Result<Outcome> {
         self.check_binding(&binding.workspace, binding)?;
         if let Some(check) = self.review_check(binding) {
             let pending = self.effect_pending(binding)?;
-            let (review, gate) = tokio::join!(self.reconcile_coding_single(binding), self.reconcile_run(&check, pending));
+            let (review, gate) = tokio::join!(self.reconcile_coding_single(binding, waiting), self.reconcile_run(&check, pending));
             let (review, gate) = (review?, gate?);
             return Ok(match (review, gate) {
                 (Outcome::Passed(mut evidence), Outcome::Passed(gate)) => {
@@ -1126,9 +1131,9 @@ impl Exec {
                 (other, _) => other,
             });
         }
-        self.reconcile_coding_single(binding).await
+        self.reconcile_coding_single(binding, waiting).await
     }
-    async fn reconcile_coding_single(&self, binding: &Binding) -> Result<Outcome> {
+    async fn reconcile_coding_single(&self, binding: &Binding, waiting: Option<&tokio::sync::watch::Receiver<bool>>) -> Result<Outcome> {
         if let EffectKind::Stop { operation } = &binding.effect.kind { return self.stop_coding(binding, operation).await; }
         let EffectKind::Execute(kind) = &binding.effect.kind else { unreachable!() };
         if super::coding_verbs::is_verb(kind) { return self.reconcile_verb(binding, kind).await; }
@@ -1242,7 +1247,7 @@ impl Exec {
             }
             StageKind::Land => {
                 self.verify_candidate(binding, &tree).await?;
-                self.verify_landing(binding).await?;
+                if let Err(stopped) = self.verify_landing(binding, waiting).await? { return Err(stopped.after_send("The landing couldn’t be confirmed.")); }
                 if self.coding.as_ref().and_then(|c| c.landing.as_ref()).is_some_and(|l| super::coding::landing_url(l).is_some()) {
                     // A network landing's acceptance fact is its settlement file, which `verify_landing` just matched
                     // to this binding. No ref in the shared repository records it (ov-1058 review).
@@ -1320,7 +1325,7 @@ impl Exec {
                                 shown_changes(&leftovers))));
                         }
                     } else {
-                        self.verify_landing(binding).await?;
+                        if let Err(stopped) = self.verify_landing(binding, waiting).await? { return Err(stopped.after_send("The landing couldn’t be confirmed.")); }
                         let receipt: CodingCiReceipt = serde_json::from_slice(&raw)?;
                         if receipt.binding != digest(binding) || receipt.repository != config.ci.repository {
                             return Err(Error::Refused("foreign CI provider identity"));

@@ -15,14 +15,32 @@ async fn on_clock() -> (Remote, crate::clock::TestClock) {
     r.runtime.drive_by(Duration::from_secs(60));
     (r, clock)
 }
-/// Make the stand-in ssh fail the calls `when` (a shell test of `$last`) holds for, while `drops` counts above zero.
+/// Make the stand-in ssh fail the calls `when` (a shell test of `$last`) holds for, while `drops` counts above zero and
+/// once `skips` has counted down to it.
 fn dropping(r: &Remote, when: &str) {
-    let (ssh, left) = (r._dir.path().join("home/.ssh/ssh"), r._dir.path().join("drops"));
-    std::fs::write(&left, "0").unwrap();
-    let script = std::fs::read_to_string(&ssh).unwrap().replace("exec /usr/bin/env", &format!(
-        "left=$(cat '{0}')\nif [ \"$left\" -gt 0 ] && {when}; then echo $((left - 1)) > '{0}'; echo '{RESET}' >&2; exit 255; fi\nexec /usr/bin/env",
-        left.display()));
+    let dir = r._dir.path();
+    std::fs::write(dir.join("drops"), "0").unwrap();
+    std::fs::write(dir.join("skips"), "0").unwrap();
+    scripted(r, &format!("left=$(cat '{0}/drops'); skip=$(cat '{0}/skips')\n\
+        if [ \"$left\" -gt 0 ] && {when}; then\n\
+        if [ \"$skip\" -gt 0 ]; then echo $((skip - 1)) > '{0}/skips'; else echo $((left - 1)) > '{0}/drops'; echo '{RESET}' >&2; exit 255; fi; fi",
+        dir.display()));
+}
+/// Put `lines` in the stand-in ssh, before it runs the remote's command.
+fn scripted(r: &Remote, lines: &str) {
+    let ssh = r._dir.path().join("home/.ssh/ssh");
+    let script = std::fs::read_to_string(&ssh).unwrap().replace("exec /usr/bin/env", &format!("{lines}\nexec /usr/bin/env"));
     std::fs::write(&ssh, script).unwrap();
+}
+/// Run `lines` on the remote's end as soon as a push has landed there.
+fn on_arrival(r: &Remote, lines: &str) {
+    let hook = r.bare.join("hooks/post-receive");
+    std::fs::write(&hook, format!("#!/bin/sh\n{lines}\n")).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+/// On arrival, answer `skips` more calls and then drop `drops`.
+fn drop_on_arrival(r: &Remote, skips: u32, drops: u32) {
+    on_arrival(r, &format!("echo {skips} > '{0}/skips'; echo {drops} > '{0}/drops'", r._dir.path().display()));
 }
 fn drop_calls(r: &Remote, times: u32) { std::fs::write(r._dir.path().join("drops"), times.to_string()).unwrap(); }
 const ANY: &str = "true";
@@ -253,4 +271,182 @@ async fn a_base_wait_that_ends_with_the_remote_away_names_the_remote() {
     names_the_remote(&state.items[&group].failed_reason().unwrap());
     let asked = calls(&r).lines().count() - asked;
     assert!(asked < 60, "its waits grow: {asked} reads in 20 minutes");
+}
+
+/// A push the remote refuses for good isn't an outage, even while its reads answer (ov-2329 review).
+#[tokio::test]
+async fn a_candidate_branch_push_a_read_only_key_is_refused_stops_at_once() {
+    for said in ["ERROR: The key you are authenticating with has been marked as read only.", "ERROR: Write access to repository not granted."] {
+        let (mut r, _clock) = on_clock().await;
+        let definition = with_candidate(&r);
+        let group = until_group(&mut r, &definition, StageKind::PushCandidate).await;
+        scripted(&r, &format!("case \"$last\" in git-receive-pack*) echo '{said}' >&2; exit 1;; esac"));
+        let state = until(&mut r.runtime, |s| s.items[&group].phase == Phase::Failed).await;
+        assert_eq!((sends(&r), outbox(&r.runtime, StageKind::PushCandidate)), (1, 1), "{said}: pushed once");
+        let reason = state.items[&group].failed_reason().unwrap();
+        assert!(reason.contains("The landing remote turned this runner down") && reason.contains(said), "{reason}");
+    }
+}
+
+#[tokio::test]
+async fn a_candidate_branch_push_refused_in_words_unknown_fails_its_attempts_without_a_wait_and_says_what_git_said() {
+    let (mut r, _clock) = on_clock().await;
+    let definition = with_candidate(&r);
+    let group = until_group(&mut r, &definition, StageKind::PushCandidate).await;
+    scripted(&r, "case \"$last\" in git-receive-pack*) echo 'ERROR: This repository takes no pushes today.' >&2; exit 1;; esac");
+    let state = until(&mut r.runtime, |s| s.items[&group].phase == Phase::Failed).await;
+    assert_eq!((sends(&r), outbox(&r.runtime, StageKind::PushCandidate)), (3, 3), "one push an attempt");
+    let reason = state.items[&group].failed_reason().unwrap();
+    assert!(reason.contains("takes no pushes today") && !reason.contains("hasn’t answered"), "{reason}");
+}
+
+#[test]
+fn only_a_lost_connection_is_an_outage() {
+    use super::super::coding_verbs::connection_lost;
+    for lost in [RESET, "ssh: connect to host github.com port 22: Connection refused", "ssh: Could not resolve hostname github.com: Temporary failure in name resolution",
+        "fatal: unable to access 'https://h/r/': Could not resolve host: h", "fatal: the remote end hung up unexpectedly",
+        "fatal: unable to access 'https://h/r/': The requested URL returned error: 503", "client_loop: send disconnect: Broken pipe"] {
+        assert!(connection_lost(lost), "{lost}");
+    }
+    for refused in ["ERROR: The key you are authenticating with has been marked as read only.\nfatal: Could not read from remote repository.",
+        "fatal: unable to access 'https://h/r/': The requested URL returned error: 403", "Permission denied (publickey).\nConnection closed by 1.2.3.4", ""] {
+        assert!(!connection_lost(refused), "{refused}");
+    }
+}
+
+/// A ticket that lands by itself, with no group, pumped until its next step is of `kind`, not yet started.
+async fn until_direct(r: &mut Remote, kind: StageKind) {
+    let definition = r.runtime.coding.as_ref().unwrap().definition().unwrap();
+    super::super::concurrency_tests::enqueue_item(&mut r.runtime, "w", "one", definition);
+    until(&mut r.runtime, |s| at(s, &kind)).await;
+}
+fn at(s: &State, kind: &StageKind) -> bool { s.items["one"].definition.stages.get(s.items["one"].stage).is_some_and(|stage| stage.kind == *kind) }
+/// Sweep as the runner does while an uncertain step is looked at again, `minutes` on from the start.
+async fn sweep(r: &mut Remote, minutes: std::ops::Range<i64>) {
+    for minute in minutes { r.runtime.pump(minute * 60_000).await.unwrap(); }
+}
+
+#[tokio::test]
+async fn a_direct_land_waits_out_a_remote_that_drops_its_reads_at_every_point() {
+    // Before the push; the read after it; and the read that confirms the landing once it was read back.
+    for (before, skips) in [(3, 0), (0, 0), (0, 1)] {
+        let (mut r, _clock) = on_clock().await;
+        dropping(&r, "case \"$last\" in git-upload-pack*) true;; *) false;; esac");
+        until_direct(&mut r, StageKind::Land).await;
+        let first = head(&r.bare).await;
+        drop_calls(&r, before);
+        drop_on_arrival(&r, skips, 2);
+        let state = until(&mut r.runtime, |s| at(s, &StageKind::Ci) || matches!(s.items["one"].phase, Phase::Done | Phase::Failed | Phase::Uncertain)).await;
+        let item = &state.items["one"];
+        assert!(!matches!(item.phase, Phase::Failed | Phase::Uncertain), "{before} {skips}: {:?}", item.failure);
+        assert_ne!(head(&r.bare).await, first);
+        assert_eq!((outbox(&r.runtime, StageKind::Land), sends(&r)), (1, 1));
+        until(&mut r.runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_ci_step_waits_for_the_remote_that_holds_the_landing_and_names_it_when_it_stays_away() {
+    for drops in [2, AWAY] {
+        let (mut r, _clock) = on_clock().await;
+        dropping(&r, ANY);
+        until_direct(&mut r, StageKind::Ci).await;
+        drop_calls(&r, drops);
+        let state = until(&mut r.runtime, |s| matches!(s.items["one"].phase, Phase::Done | Phase::Failed | Phase::Uncertain)).await;
+        let item = &state.items["one"];
+        assert_eq!(outbox(&r.runtime, StageKind::Ci), 1);
+        if drops == AWAY {
+            assert_eq!(item.phase, Phase::Failed);
+            names_the_remote(&item.failed_reason().unwrap());
+        } else { assert_eq!(item.phase, Phase::Done, "{:?}", item.failure); }
+    }
+}
+
+/// What a step whose push was sent says while it's uncertain.
+fn says_sent_and_away(said: &str) {
+    names_the_remote(said);
+    assert!(said.contains("The push was sent, and whether it landed isn’t known yet; it won’t be sent again."), "{said}");
+}
+
+/// The push arrived, and the remote then stayed away past the wait: the line names it and since when, a later look keeps
+/// that line, and the remote's return settles the step with no second push.
+#[tokio::test]
+async fn a_sent_push_whose_remote_stays_away_says_so_and_settles_by_itself_once_it_answers() {
+    for kind in [StageKind::Push, StageKind::Land] {
+        let (mut r, _clock) = on_clock().await;
+        dropping(&r, ANY);
+        let item = if kind == StageKind::Push {
+            let definition = batched_push(&r.runtime, "any", 5000);
+            until_group(&mut r, &definition, StageKind::Push).await
+        } else { until_direct(&mut r, StageKind::Land).await; "one".into() };
+        drop_on_arrival(&r, 0, AWAY);
+        let state = until(&mut r.runtime, |s| matches!(s.items[&item].phase, Phase::Uncertain | Phase::Failed | Phase::Done)).await;
+        assert_eq!(state.items[&item].phase, Phase::Uncertain);
+        let said = state.items[&item].failure.clone().unwrap();
+        says_sent_and_away(&said);
+        sweep(&mut r, 30..40).await;
+        assert_eq!(r.runtime.state("w").unwrap().unwrap().items[&item].failure.as_ref(), Some(&said), "a look that finds it still away changes nothing");
+        drop_calls(&r, 0);
+        sweep(&mut r, 60..90).await;
+        assert_eq!(phase_of(&r.runtime.state("w").unwrap().unwrap(), "one"), Some(Phase::Done), "{kind:?}");
+        assert_eq!((outbox(&r.runtime, kind.clone()), sends(&r)), (1, 1), "{kind:?}: one push");
+    }
+}
+
+/// A runner that stops while the push is read back must still hear the answer: it was killed, and the landed ticket stayed
+/// uncertain for good (ov-2329 review).
+#[tokio::test]
+async fn a_runner_stopped_during_the_read_after_a_push_still_takes_its_answer() {
+    for kind in [StageKind::Push, StageKind::Land] {
+        let (mut r, _clock) = on_clock().await;
+        if kind == StageKind::Push {
+            let definition = batched_push(&r.runtime, "any", 5000);
+            until_group(&mut r, &definition, StageKind::Push).await;
+        } else { until_direct(&mut r, StageKind::Land).await; }
+        let binding = admitted(&r.runtime).await;
+        let first = head(&r.bare).await;
+        let dir = r._dir.path().to_path_buf();
+        // The first read after the arrival says it has begun, and answers once the test lets it.
+        scripted(&r, &format!("case \"$last\" in git-upload-pack*) if [ -e '{0}/arrived' ]; then : > '{0}/reading'; \
+            while [ ! -e '{0}/answer' ]; do sleep 0.02; done; fi;; esac", dir.display()));
+        on_arrival(&r, &format!(": > '{}/arrived'", dir.display()));
+        let (stop, cancel) = tokio::sync::watch::channel(false);
+        let (outcome, ()) = tokio::join!(r.runtime.execute_coding("w", &binding, cancel), async {
+            assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(60), Duration::from_millis(10),
+                || dir.join("reading").exists()).await, "the read after the push never began");
+            stop.send_replace(true);
+            // Long enough for a stop that reaches the read to end it.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            std::fs::write(dir.join("answer"), b"").unwrap();
+        });
+        assert!(matches!(outcome, Ok(Outcome::Passed(_))), "{kind:?}: {outcome:?}");
+        assert_ne!(head(&r.bare).await, first);
+        assert_eq!(sends(&r), 1);
+    }
+}
+
+/// Stopped between two reads instead, the step is uncertain, and the next look settles it.
+#[tokio::test]
+async fn a_land_stopped_between_reads_after_its_push_is_settled_by_a_later_look() {
+    let (mut r, clock) = on_clock().await;
+    dropping(&r, ANY);
+    until_direct(&mut r, StageKind::Land).await;
+    let binding = admitted(&r.runtime).await;
+    drop_on_arrival(&r, 0, AWAY);
+    let (stop, cancel) = tokio::sync::watch::channel(false);
+    let run = super::super::execution::WAIT_CLOCK.scope(std::sync::Arc::new(clock.clone()), r.runtime.execute_coding("w", &binding, cancel));
+    let (outcome, ()) = tokio::join!(run, async { clock.asleep(Duration::from_secs(2)).await; stop.send_replace(true); });
+    let said = outcome.unwrap_err().to_string();
+    assert!(said.contains("The push was sent") && said.contains("The runner stopped before the landing remote answered."), "{said}");
+    drop_calls(&r, 0);
+    sweep(&mut r, 1..30).await;
+    assert_eq!(phase_of(&r.runtime.state("w").unwrap().unwrap(), "one"), Some(Phase::Done));
+    assert_eq!(sends(&r), 1);
+}
+
+#[tokio::test]
+async fn a_local_git_that_refuses_is_asked_again() {
+    let r = remote("pass").await;
+    let unread = super::super::coding_landing::git_said(&r.runtime.repository(), &["rev-parse", "--verify", "refs/heads/none"], "refused").await.err().unwrap();
+    assert!(unread.again && !unread.remote, "{}", unread.why);
 }
