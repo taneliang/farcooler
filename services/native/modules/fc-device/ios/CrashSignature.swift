@@ -17,7 +17,11 @@ import Foundation
 ///   never its message, and only when it reads as a name in code;
 /// - the crashed thread's top `topFrames` frames, each a binary's file name
 ///   and an offset into it, and the first frame in the app's own binary when
-///   none of those is (an abort's top frames are all the system's);
+///   none of those is (an abort's top frames are all the system's). For an
+///   Objective-C exception nothing caught, the frames are where it was thrown
+///   instead, which the app wrote down itself (`Throw`): the crashed thread's
+///   are only the abort's, and the system may have caught the exception and
+///   thrown it on, far from there (ov-2312);
 /// - the app's version and build, and the OS.
 ///
 /// Foundation alone, so the check of it runs with any Swift
@@ -33,6 +37,29 @@ struct CrashSignature: Codable, Equatable {
     var depth: Int
     /// In the app's own binary.
     var own: Bool
+  }
+
+  /// An uncaught Objective-C exception, as the app keeps it while it ends (Crashes.swift): its name and the offsets of
+  /// where it was first thrown. MetricKit tells of the crash on a later launch, and says which process that was.
+  struct Throw: Codable, Equatable {
+    var pid: Int32
+    var appBuild: String
+    var exceptionName: String
+    var frames: [Frame]
+
+    /// `name` and `addresses` are the exception's `name` and `callStackReturnAddresses`, top first. Its message isn't asked for.
+    init(name: String, addresses: [UInt], ownBinary: String, pid: Int32, appBuild: String) {
+      self.pid = pid
+      self.appBuild = appBuild
+      exceptionName = CrashSignature.className(name)
+      let walked = addresses.prefix(deepest).enumerated().compactMap { depth, address -> Frame? in
+        var found = Dl_info()
+        guard dladdr(UnsafeRawPointer(bitPattern: address), &found) != 0, let path = found.dli_fname, let base = found.dli_fbase else { return nil }
+        let binary = String(cString: path).split(separator: "/").last.map(String.init) ?? ""
+        return Frame(binary: clipped(binary, 128), offset: UInt64(address - UInt(bitPattern: base)), depth: depth, own: binary == ownBinary)
+      }
+      frames = CrashSignature.kept(throwFrames, of: walked)
+    }
   }
 
   var kind = "crash"
@@ -56,13 +83,16 @@ struct CrashSignature: Codable, Equatable {
 
   /// How many of the crashed thread's frames are kept, from the top.
   static let topFrames = 10
+  /// How many of a throw's. With the app's own frame, as many as the runner takes.
+  static let throwFrames = 15
   /// How deep the walk looks for the app's own frame.
   static let deepest = 128
 
   /// The signature in one diagnostic's JSON, or nil when it has no call stack
   /// to sign. `exceptionName` is the Objective-C exception's name as MetricKit
-  /// gives it, if one ended the app. `ownBinary` is the app's executable's file name.
-  static func read(diagnostic json: Data, exceptionName: String?, ownBinary: String) -> CrashSignature? {
+  /// gives it, if one ended the app. `ownBinary` is the app's executable's file name. `pid` is the process that crashed,
+  /// and `thrown` what the app wrote down of the exceptions that ended it.
+  static func read(diagnostic json: Data, exceptionName: String?, ownBinary: String, pid: Int32? = nil, thrown: [Throw] = []) -> CrashSignature? {
     guard let root = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any] else { return nil }
     let meta = root["diagnosticMetaData"] as? [String: Any] ?? [:]
     let tree = root["callStackTree"] as? [String: Any] ?? [:]
@@ -80,18 +110,25 @@ struct CrashSignature: Codable, Equatable {
       frame = (f["subFrames"] as? [[String: Any]])?.first
     }
     guard !walked.isEmpty else { return nil }
-    var frames = Array(walked.prefix(topFrames))
-    if !frames.contains(where: \.own), let own = walked.first(where: \.own) { frames.append(own) }
+    let appBuild = clipped(meta["appBuildVersion"] as? String ?? "", 64)
+    // The build too: a process's number comes round again.
+    let one = thrown.last { $0.pid == pid && $0.appBuild == appBuild }
 
     return CrashSignature(
       exceptionType: number(meta["exceptionType"]).map { Int($0) },
       exceptionCode: number(meta["exceptionCode"]),
       signal: number(meta["signal"]).map { Int($0) },
-      exceptionName: className(exceptionName),
-      frames: frames,
+      exceptionName: one.map(\.exceptionName).flatMap { $0.isEmpty ? nil : $0 } ?? className(exceptionName),
+      frames: one.map(\.frames).flatMap { $0.isEmpty ? nil : $0 } ?? kept(topFrames, of: walked),
       appVersion: clipped(meta["appVersion"] as? String ?? "", 64),
-      appBuild: clipped(meta["appBuildVersion"] as? String ?? "", 64),
+      appBuild: appBuild,
       os: clipped(meta["osVersion"] as? String ?? "", 128))
+  }
+
+  /// The first `count`, and the first in the app's own binary when none of those is.
+  private static func kept(_ count: Int, of walked: [Frame]) -> [Frame] {
+    let first = Array(walked.prefix(count))
+    return first.contains(where: \.own) ? first : first + walked.filter(\.own).prefix(1)
   }
 
   /// An integer however JSONSerialization read it.

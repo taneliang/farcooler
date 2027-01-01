@@ -7003,7 +7003,8 @@ message CrashReport {
   // when there is none.
   string exception_name = 5;
   // The faulting thread's top frames, top first, then the first frame in the
-  // app's own binary if none of those is. At most 16.
+  // app's own binary if none of those is. At most 16. For an uncaught
+  // Objective-C exception the app saw, where it was thrown instead (ov-2312).
   repeated CrashFrame frames = 6;
   // The app's version and build that crashed, and the OS it ran on, as
   // MetricKit says them: `1.4`, `1093`, `iPhone OS 26.1 (23B85)`. ASCII

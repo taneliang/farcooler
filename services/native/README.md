@@ -524,6 +524,15 @@ owner's runner files each as a ticket (`crates/daemon/src/crash_reports.rs`).
 - **What a report holds:** the error's class, offsets into the app's own code,
   the screen's name, and the app and system versions. No text of an error's own
   is read into one (`src/faults/report.ts`): a message can hold anything.
+- **Where an Objective-C exception was thrown (ov-2312):** MetricKit gives only the
+  thread that ended, and may not give the exception's name. So as one ends the app,
+  `Crashes.swift` writes its name and its throw's offsets to a file, never its
+  message, and the next launch puts them in that crash's report. Such a report's
+  frames start at the throw, in `CoreFoundation` and `libobjc.A.dylib`. One that starts
+  in `libsystem_kernel.dylib` is where the app ended: no such exception was written
+  down, or the phone has iOS 16, which doesn't say which process crashed. In
+  about the first ten seconds expo-updates throws a new exception in place of
+  a fatal one React Native handed it, so the frames are then expo-updates' own.
 - **Where it goes:** the runner the owner's passkey pinned, over the session the
   app already has, when it connects (`src/faults/send.ts`). The core first asks
   that runner whose this phone is, and sends nothing to a runner that is someone
@@ -547,7 +556,7 @@ To see failed screens without a phone, with the real core in `.fc-web`:
     node scripts/failed-screen-shots.mjs DIR --out SHOTS
 
 `FC_SWIFTC=swiftc` and `test/crash-swift.test.mjs` check the Swift that reads a
-crash down, on a Mac or with Linux's Swift. Offsets are read with the build's
+crash down, on a Mac or with Linux's Swift. `Crashes.swift` itself needs Xcode. Offsets are read with the build's
 source map (JavaScript) or dSYM (native). An Android native crash isn't kept yet.
 
 ## Over-the-air updates are signed (ov-2007)
