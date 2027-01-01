@@ -7,6 +7,7 @@
 
 import { join } from 'node:path'
 
+import { columnFaults, columnToggles } from './mac-chat.mjs'
 import { ROW } from './split-mac.mjs'
 
 const S = 1 // the key's virtual code
@@ -19,7 +20,7 @@ const PARTS = { list: [ROW, 'the list'], column: [COLUMN, 'the list\'s column'],
 /// that is the list's scroll bar, so those are last.
 const PAST = [0, 1, 2, 3, 4, 6, 8, -1, -2]
 
-export async function columns({ launch, ask, call, until, sleep, settle, fail, out }) {
+export async function columns({ launch, ask, call, until, sleep, settle, hand, fail, out }) {
   let pid, shape, notes, count = 0, edge = 0, presses = 0
   const open = async (...more) => {
     const opened = await launch('board', ...more)
@@ -36,7 +37,9 @@ export async function columns({ launch, ask, call, until, sleep, settle, fail, o
       await act()
       await sleep(settle)
       call('screencapture', ['-x', '-o', `-l${shape.id}`, join(out, `columns-${++count}-${name.replaceAll(/[^\w]+/g, '-')}.png`)])
-      for (const [what, want] of Object.entries(wants)) {
+      const { beside, ...parts } = wants
+      if (beside) for (const fault of columnFaults(ask('read', pid))) fail(`columns, ${name}: ${fault}`)
+      for (const [what, want] of Object.entries(parts)) {
         const [ids, called] = PARTS[what], is = [ids].flat().some(id => where(id) !== null)
         if (is !== want) fail(`columns, ${name}: ${called} is ${is ? '' : 'not '}on show`)
       }
@@ -86,7 +89,9 @@ export async function columns({ launch, ask, call, until, sleep, settle, fail, o
     await sleep(settle)
     bare = ends()
     if (bare === null || bare > end - 100) throw new Error(`the list ended at ${end}, and with the sidebar hidden ends at ${bare ?? 'nowhere: it is not on show'}`)
-  }, { column: true, ticket: true, strip: true })
+    // At 1280 with no sidebar there is room for the chat's column (ov-2273), and then no strip.
+    if (!columnFaults(ask('read', pid)).length) for (const fault of await columnToggles({ ask, pid, until, seconds: hand })) fail(`columns, the sidebar hidden: ${fault}`)
+  }, { column: true, ticket: true, beside: true })
   await step('the sidebar again', async () => {
     key()
     await sleep(settle)
@@ -124,7 +129,7 @@ export async function columns({ launch, ask, call, until, sleep, settle, fail, o
     place = note()
     if (place === null || place === newest) { place = null; throw new Error(`its notes did not move from ${newest ?? 'none'}`) }
   }, { ticket: true })
-  await step('the sidebar hidden, over a ticket', key, { column: true, ticket: true })
+  await step('the sidebar hidden, over a ticket', key, { column: true, ticket: true, beside: true })
   reads('the sidebar hidden')
   await step('the sidebar back, over a ticket', key, { column: true, ticket: true })
   reads('the sidebar back')

@@ -17,6 +17,9 @@
 // another idiom, where the window isn't named for what it shows, where a list has no strip under it, where what Needs
 // you opens is not named, and where the slide check's line shows (ov-2288).
 //
+// A window wide enough has the chat in a column of its own instead of the strip (ov-2273, scripts/mac-chat.mjs). There the
+// run fails where the column is not there, holds more than the chat, or doesn't hide and come back by ⇧⌘J (ov-2342).
+//
 // The log server is on 8787, the only port the app knows (src/test-setup/note.ts).
 //
 // For test/mac.test.mjs, whose stand-in app reads the port from its environment: FC_MAC_SECONDS, other limits;
@@ -28,6 +31,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync
 import { homedir, tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
+import { columnFaults, columnToggles, hasColumn } from './mac-chat.mjs'
 import { columns } from './mac-columns.mjs'
 import { hands } from './mac-hands.mjs'
 import { splitView } from './split-mac.mjs'
@@ -104,7 +108,17 @@ async function main([given, folder, mode = 'open']) {
   }
   const tool = join(mkdtempSync(join(tmpdir(), 'fc-mac-')), 'mac-window')
   call('swiftc', ['-swift-version', '5', join(here, 'mac-window.swift'), '-o', tool], 180)
-  const ask = (...args) => call(tool, args.map(String), 60).trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+  const answers = args => call(tool, args.map(String), 60).trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+  // A size is asked for again where it didn't hold. The app opens as it was left, which here is as the launch before was
+  // made, and that can land over the first size asked of it: run 53157145850 had 1920 for 900 (ov-2342).
+  const ask = (...args) => {
+    let said = answers(args)
+    for (let again = 0; args[0] === 'size' && again < 2 && said[0].width !== args[2]; again++) {
+      console.log(`size: asked for ${args[2]} wide, and it is ${said[0].width} (AXError ${said[0].set}); asking again`)
+      said = answers(args)
+    }
+    return said
+  }
 
   const server = spawn(process.execPath, [process.env.FC_MAC_SERVER ?? join(here, '../local/server.mjs'), '--port', String(PORT)], { stdio: ['ignore', 'pipe', 'pipe'] })
   // Both pipes are read to the end, or a full one would stop the server. Its own line gives the port.
@@ -157,6 +171,9 @@ async function main([given, folder, mode = 'open']) {
           const [shape] = ask('size', pid, width, height)
           let held = []
           const drawn = await until(SECONDS.drawn, () => { held = ask('read', pid); return holds(held, what) })
+          // The column comes once the app has heard how wide the system's sidebar is.
+          const beside = hasColumn(width)
+          if (beside) await until(SECONDS.drawn, () => { held = ask('read', pid); return !columnFaults(held).length })
           await sleep(SECONDS.settle) // the window's own animation
           call('screencapture', ['-x', '-o', `-l${shape.id}`, `${file}.png`])
           writeFileSync(`${file}.txt`, held.map(line => `${line.role}\t${line.words.join('\t')}`).join('\n') + '\n')
@@ -166,10 +183,16 @@ async function main([given, folder, mode = 'open']) {
           else if (wide % width) fail(`${screen}: the picture is ${wide} wide, for a window of ${width}`)
           if (!drawn) fail(`${screen} at ${width}: nothing in the window is ${what}`)
           const named = held.find(line => line.role === 'AXWindow')?.words ?? []
-          if (!named.includes(NAMES[screen])) fail(`${screen} at ${width}: the window is named ${named.join(', ') || 'nothing'}, not ${NAMES[screen]}`)
+          // Beside the chat the lists always show, so the chat's own launch is named for one of them.
+          const names = beside && screen === 'orchestrator' ? Object.values(NAMES).filter(name => name !== NAMES.orchestrator) : [NAMES[screen]]
+          if (!names.some(name => named.includes(name))) fail(`${screen} at ${width}: the window is named ${named.join(', ') || 'nothing'}, not ${names.join(' or ')}`)
           if (screen === 'needs' && !holds(held.filter(line => line.role !== 'AXWindow'), OPENED)) fail(`${screen} at ${width}: the opened ticket is not named`)
           if (holds(held, SLIDE)) fail(`${screen} at ${width}: the slide check's line shows`)
-          if (screen !== 'orchestrator' && !holds(held, STRIP)) fail(`${screen} at ${width}: there is no strip under the list`)
+          if (beside) {
+            const faults = columnFaults(held)
+            for (const fault of faults) fail(`${screen} at ${width}: ${fault}`)
+            if (!faults.length) for (const fault of await columnToggles({ ask, pid, until, seconds: SECONDS.hand })) fail(`${screen} at ${width}: ${fault}`)
+          } else if (screen !== 'orchestrator' && !holds(held, STRIP)) fail(`${screen} at ${width}: there is no strip under the list`)
         }
       } catch (error) {
         fail(`${screen}: ${error.message}`)
@@ -177,7 +200,7 @@ async function main([given, folder, mode = 'open']) {
     }
 
     try {
-      await columns({ launch, ask, call, until, sleep, settle: SECONDS.columns, fail, out })
+      await columns({ launch, ask, call, until, sleep, settle: SECONDS.columns, hand: SECONDS.hand, fail, out })
     } catch (error) {
       fail(`columns: ${error.message}`)
     }

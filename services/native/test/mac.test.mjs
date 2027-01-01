@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
+import { appLayoutOf, besideOf } from '../../glacier-core/src/select/layout.ts'
+import { COLUMN, hasColumn } from '../scripts/mac-chat.mjs'
 import { holds, keysIn, NAMES, OPENED, PARTS, SCREENS, sizeOf, table, WINDOWS } from '../scripts/mac-shoot.mjs'
 import { real } from '../scripts/pods.mjs'
 import { slideAsked } from '../src/test-setup/slide-asked.ts'
@@ -186,7 +188,8 @@ const rows = process.env.BLANK === screen ? [screen + '-list', 'pane-thread', 'o
 if (screen === 'needs' && !process.env.UNNAMED) rows.push('Board: keep the tab across a reload')
 if (process.env.STRAY === screen) rows.push('{"n":0}')
 require('fs').rmSync(process.env.SHOWN + '.columns', { force: true })
-writeFileSync(process.env.SHOWN, JSON.stringify({ name: process.env.MISNAMED === screen ? 'Far Cooler Test' : names[screen] ?? 'Home', words: process.env.BARE === screen ? rows : [...rows, 'strip-ask'] }))
+require('fs').rmSync(process.env.SHOWN + '.late', { force: true })
+writeFileSync(process.env.SHOWN, JSON.stringify({ screen, name: process.env.MISNAMED === screen ? 'Far Cooler Test' : names[screen] ?? 'Home', words: process.env.BARE === screen ? rows : [...rows, 'strip-ask'] }))
 note({ what: 'core: start', ok: true }).then(async () => {
   if (process.env.RETAPPED && screen === 'board') await note({ what: 'place: the same tab', place: 'board' })
   if (screen !== 'device') return
@@ -208,7 +211,11 @@ writeFileSync(process.argv.at(-1), png)
 `)
   program(join(dir, 'window'), `#!/usr/bin/env node
 const { existsSync, readFileSync, writeFileSync } = require('fs')
-const [what, , width, height] = process.argv.slice(2), wide = Math.min(Number(width), Number(process.env.WIDEST ?? 9999))
+const [what, , width, height] = process.argv.slice(2)
+let wide = Math.min(Number(width), Number(process.env.WIDEST ?? 9999))
+// LATE: the app puts its window back over the first size asked of it after a launch.
+const late = what === 'size' && !!process.env.LATE && !existsSync(process.env.SHOWN + '.late')
+if (late) { writeFileSync(process.env.SHOWN + '.late', ''); wide = 1920 }
 if (what === 'size') writeFileSync(process.env.SHOWN + '.wide', String(wide))
 const shown = () => JSON.parse(readFileSync(process.env.SHOWN, 'utf8'))
 // The app's columns, as they should be: a sidebar of 220 that the list's column goes under, a list whose scroll bar is just short of its edge, and one that is
@@ -217,8 +224,14 @@ const shown = () => JSON.parse(readFileSync(process.env.SHOWN, 'utf8'))
 const kept = process.env.SHOWN + '.columns', stuck = !!process.env.STUCK
 const is = { wide: 320, two: true, note: 57, ...existsSync(kept) && JSON.parse(readFileSync(kept, 'utf8')) }
 const list = !is.chat && (is.two ? !is.hidden : !is.open), x = is.bare ? 0 : 220
+// The chat's column, by the app's rule. NOCOLUMN: it never comes. STAYS and GONE: ⇧⌘J doesn't hide it, or doesn't bring it
+// back. CROWDED: a row of a list is in it too.
+const across = Number(existsSync(process.env.SHOWN + '.wide') && readFileSync(process.env.SHOWN + '.wide', 'utf8'))
+const put = process.env.SHOWN + '.chat'
+const beside = !process.env.NOCOLUMN && !existsSync(put) && across >= (is.bare ? 1232 : 1380)
 const on = { 'column-list': list, 'ticket:t-1960': list && !is.scrolled, 'ticket-box': is.open && !is.chat, 'pane-box': is.chat, 'Show the list': is.two && is.hidden && !is.chat && !stuck, BackButton: !is.two && is.open && !stuck }
-on['strip-ask'] = !is.chat && !(stuck && is.hidden)
+on['strip-ask'] = !is.chat && !beside && !(stuck && is.hidden)
+if (beside) on['pane-box'] = true
 if (what === 'size') { if (stuck && is.two !== wide >= 760) is.note = 57; is.two = wide >= 760 }
 if (what === 'scroll') is.note -= Math.round(Number(height) / 100)
 if (what === 'drag') {
@@ -228,7 +241,11 @@ if (what === 'drag') {
   else if (to < 130) is.hidden = true
   else if (past === 3 && !stuck) is.wide = Math.min(480, Math.max(260, to - past))
 }
-if (what === 'key') is.bare = stuck || !is.bare
+if (what === 'key' && width !== '38') is.bare = stuck || !is.bare
+if (what === 'key' && width === '38') {
+  if (!existsSync(put)) { if (!process.env.STAYS) writeFileSync(put, '') }
+  else if (!process.env.GONE) require('fs').rmSync(put)
+}
 if (what === 'click') {
   if (!on[width]) { console.error('nothing on show is ' + width); process.exit(1) }
   if (width === 'ticket:t-1960') { is.open = true; is.note = 57 }
@@ -239,7 +256,13 @@ if (what === 'click') {
 writeFileSync(kept, JSON.stringify(is))
 if (what === 'texts') { for (const [i, text] of ['Note ' + (is.note - 1) + ': words', 'Note ' + is.note + ': words', 'Note · progress', 'Note ' + (is.note + 1) + ': words'].entries()) console.log(JSON.stringify({ text, top: -60 + 60 * i, height: 50, of: 300 })); process.exit() }
 if (what === 'where') { console.log(JSON.stringify({ frame: !on[width] ? null : width === 'column-list' ? [0, 0, x + is.wide, 700] : [x + 16, 100, is.wide - 32, 60] })); process.exit() }
-const lines = what === 'blob' ? [{ blob: '0a1b' }] : what === 'read' ? [{ role: 'AXWindow', words: ['SceneWindow', shown().name] }, { role: 'AXGroup', words: shown().words }] : [what === 'size' ? { id: 7, width: wide, height: Number(height) } : { width: 1920 }]
+const read = () => {
+  const { screen, name, words } = shown(), at = (word, x, y = 700) => ({ role: 'AXGroup', words: [word], frame: [x, y, 40, 20] })
+  const chat = beside ? [at('hide-beside', across - 60, 20), at('pane-box', across - 370), ...process.env.CROWDED ? [at('ticket:t-1960', across - 200, 300)] : []] : []
+  return [{ role: 'AXWindow', words: ['SceneWindow', beside && screen === 'orchestrator' ? 'Needs you' : name], frame: [0, 0, across, 900] },
+    { role: 'AXGroup', words: words.filter(word => !beside || word !== 'strip-ask'), frame: [0, 40, 300, 600] }, ...chat]
+}
+const lines = what === 'blob' ? [{ blob: '0a1b' }] : what === 'read' ? read() : [what === 'size' ? { id: 7, width: wide, height: Number(height), set: late ? -25204 : 0 } : { width: 1920 }]
 console.log(lines.map(line => JSON.stringify(line)).join('\\n'))
 `)
   program(join(bin, 'plutil'), '#!/bin/sh\necho dev.farcooler.spike.test\n')
@@ -308,6 +331,31 @@ test('the run takes every picture, and fails a blank list, a narrow window and a
   assert.equal(other.code, 1)
   for (const what of [/FAILED: camera was refused: no camera/, /FAILED: plantedKey was refused: SIGNED/, /FAILED: the session key fc-test-session is in the app's defaults/, /FAILED: alone was refused: .*not associated/, /FAILED: needs at 900: the opened ticket is not named/, /FAILED: home at 900: the slide check's line shows/]) assert.match(other.said, what)
   assert.doesNotMatch(other.said, /FAILED: keychain/)
+})
+
+test('where the chat has its column the run checks it, and ⇧⌘J', async () => {
+  const [late, none, stays, gone] = await Promise.all([open('late', { LATE: '1' }), open('nocolumn', { NOCOLUMN: '1' }), open('stays', { STAYS: '1', CROWDED: '' }), open('gone', { GONE: '1' })])
+  assert.equal(late.code, 0, late.said)
+  assert.match(late.said, /size: asked for 900 wide, and it is 1920 \(AXError -25204\); asking again/)
+  assert.match(none.said, /FAILED: board at 1920: the chat has no column: its button that hides it is not on show/)
+  assert.match(none.said, /FAILED: columns, the sidebar hidden: the chat has no column/)
+  assert.match(stays.said, /FAILED: home at 1920: ⇧⌘J did not hide the chat’s column/)
+  assert.match(stays.said, /FAILED: columns, the sidebar hidden: ⇧⌘J did not hide/)
+  assert.match(gone.said, /FAILED: orchestrator at 1920: ⇧⌘J did not bring the chat’s column back/)
+  const crowded = await open('crowded', { CROWDED: '1' })
+  assert.match(crowded.said, /FAILED: needs at 1920: the chat’s column, from 1540, has more than the chat: ticket:t-1960/)
+})
+
+test('the widths the run expects the column at are the app’s rule', () => {
+  for (const [sidebar, from] of [[220, COLUMN.from], [0, COLUMN.bare]]) {
+    const at = width => besideOf(appLayoutOf(width, 832, { left: 0, right: 0 }, true), width, { left: 0, right: 0 }, { mac: true, nav: sidebar })
+    assert.equal(at(from - 1), null)
+    assert.ok(at(from))
+    for (const [width] of [...WINDOWS, [1280]]) {
+      assert.equal(!!at(width), hasColumn(width, !!sidebar), `${width}`)
+      if (at(width)) assert.equal(at(width).chat, COLUMN.width)
+    }
+  }
 })
 
 test('the columns are dragged, hidden and narrowed, and a person who would be stuck there fails the run', async () => {
