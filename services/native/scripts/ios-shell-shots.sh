@@ -60,19 +60,36 @@ out=$(cd "$out" && pwd) # the test writes there from inside the Simulator
 
 log=$out/parts.log code=0
 : > "$log"
-# How the chat slides runs apart, so that one that fails, or takes the test runner with it, costs the others nothing
-# (ov-2287).
-run() {
-  TEST_RUNNER_FC_OUT=$out xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" "$@" >> "$log" 2>&1
+# The test asks for its app to be ended, with a line in $out/quit: XCTest's own way can give up on a tired Mac (ov-2330).
+# A simctl that hangs holds up no other: the test asks again, and says so when that does no good.
+: > "$out/quit"
+quits() {
+  local had=0 now
+  while :; do
+    now=$(wc -l < "$out/quit")
+    if ((now > had)); then
+      had=$now
+      xcrun simctl terminate "$udid" dev.farcooler.spike.test &
+    fi
+    sleep 0.2
+  done
 }
-run -only-testing:Frame/FrameTests/testTabsKeepThePlace -only-testing:Frame/FrameTests/testTabsKeepWhatIsTyped \
-  -only-testing:Frame/FrameTests/testRowsStayFew -only-testing:Frame/FrameTests/testTheBoxGrows || code=1
-run -only-testing:Frame/FrameTests/testTheChatSlides || code=1
+quits > "$out/quit.log" 2>&1 &
+trap "kill $! 2> /dev/null || true" EXIT
+# The message box's tests run first, so that a Mac that tires loses others before them (ov-2330). How the chat slides
+# runs apart, so that one that fails, or takes the test runner with it, costs the others nothing (ov-2287).
+run() {
+  TEST_RUNNER_FC_QUIT=$out/quit TEST_RUNNER_FC_OUT=$out xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" "$@" >> "$log" 2>&1
+}
+run -only-testing:Frame/FrameTests/testTheBoxGrows || code=1
 # The keyboard on the screen, which a Simulator leaves out while it takes the Mac's own. That setting is the Mac's, so only a
 # CI Mac's is changed: elsewhere it is Simulator's I/O, Keyboard, Connect Hardware Keyboard, and the test says when none came.
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
 [ -z "${CI-}" ] || defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
 run -only-testing:Frame/FrameTests/testTheBoxRises || code=1
+run -only-testing:Frame/FrameTests/testTabsKeepThePlace -only-testing:Frame/FrameTests/testTabsKeepWhatIsTyped \
+  -only-testing:Frame/FrameTests/testRowsStayFew || code=1
+run -only-testing:Frame/FrameTests/testTheChatSlides || code=1
 grep -E '^kept |^the box grows|^not kept|^turned to |^the tabs turned to |^the tabs, |^back from |^rows-|^slides, |^the box, |^main thread, |error: |Test Case .*(passed|failed)' "$log" || true
 [ "$code" = 0 ] || tail -30 "$log"
 exit "$code"

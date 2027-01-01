@@ -35,6 +35,12 @@ func rowOf(_ text: String) -> Int? {
   rowStarts.firstIndex { $0.contains { text.hasPrefix($0) } }
 }
 
+/// Whether words are the conversation's: a row's, or a question's under it. A list's scroll bar and its controls say
+/// things too, and go nowhere with the words (ov-2330).
+func ofThread(_ text: String) -> Bool {
+  rowOf(text) != nil || text.contains(" agent asks: ") || text.contains(" needs your decision: ")
+}
+
 /// Whether the thread is at its newest line: its last question is in view, as the one line that a ticket's question has
 /// in the chat (src/fixture.ts, `n-permission`).
 func atNewest(_ box: CGRect, _ pieces: [Piece]) -> Bool {
@@ -65,7 +71,7 @@ func reading(at line: CGFloat, in pieces: [Piece]) -> Reading? {
 func moved(from was: (box: CGRect, pieces: [Piece]), to now: (box: CGRect, pieces: [Piece]), pixel: CGFloat) -> String? {
   guard was.box == now.box else { return "the thread was at \(was.box) and is at \(now.box)" }
   var moves: [CGFloat] = []
-  for piece in was.pieces where !piece.text.isEmpty && piece.frame != was.box && piece.frame.height > 0 && piece.frame.maxY > was.box.minY && piece.frame.minY < was.box.maxY {
+  for piece in was.pieces where ofThread(piece.text) && piece.frame != was.box && piece.frame.height > 0 && piece.frame.maxY > was.box.minY && piece.frame.minY < was.box.maxY {
     // The same words come again eight rows on.
     let same = now.pieces.filter { $0.text == piece.text && $0.frame.height > 0 }
     if rowOf(piece.text) == nil, same.count != 1 || was.pieces.filter({ $0.text == piece.text }).count != 1 { continue }

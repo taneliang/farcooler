@@ -19,6 +19,17 @@ if [ "$1 $2 ${4##*/}" = 'simctl spawn duo-pose' ]; then
   echo "$hinge $held" > "$FC_POSES/$3.new" && mv "$FC_POSES/$3.new" "$FC_POSES/$3"; exit
 fi
 if [ "$1 $2 ${4-}" = 'simctl ui appearance' ]; then echo "$5" > "$FC_POSES/$3.look"; exit; fi
+# The app that Pane.swift runs while $FC_RUNNING is there (ov-2330). FC_PANE=unkillable never ends it, and stubborn
+# every second time it is asked.
+if [ "$1 $2" = 'simctl terminate' ] && [ -n "${FC_RUNNING-}" ]; then
+  echo "$3 $4" >> "$FC_RUNNING.asked"
+  case ${FC_PANE-} in
+    unkillable) ;;
+    stubborn) [ $(($(wc -l < "$FC_RUNNING.asked") % 2)) = 1 ] || rm -f "$FC_RUNNING" ;;
+    *) rm -f "$FC_RUNNING" ;;
+  esac
+  exit
+fi
 # FC_HANG=boot:<size> never boots, and won't be told to stop (ov-2137).
 if [ "$1 $2 ${FC_HANG-}" = "simctl bootstatus boot:${3-}" ]; then trap '' TERM; echo 'Waiting on Data Migration'; while :; do sleep 1; done; fi
 # FC_BOOT_SECONDS: how long a boot takes that does end.

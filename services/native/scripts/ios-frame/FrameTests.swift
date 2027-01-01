@@ -213,9 +213,9 @@ final class FrameTests: XCTestCase {
     }
   }
 
-  /// The lowest words in the thread's view.
+  /// The lowest words of the conversation in the thread's view.
   private func newest(_ now: (box: CGRect, pieces: [Piece], line: CGFloat)) -> Piece? {
-    now.pieces.filter { !$0.text.isEmpty && $0.frame.height > 0 && $0.frame.minY >= now.line && $0.frame.maxY <= now.box.maxY }.max { $0.frame.maxY < $1.frame.maxY }
+    now.pieces.filter { ofThread($0.text) && $0.frame.height > 0 && $0.frame.minY >= now.line && $0.frame.maxY <= now.box.maxY }.max { $0.frame.maxY < $1.frame.maxY }
   }
   /// Whether it is where `was` was, or that much higher, to a point.
   private func same(_ now: CGRect, _ was: CGRect, higher by: CGFloat = 0) -> Bool {
@@ -577,14 +577,16 @@ final class FrameTests: XCTestCase {
 
   /// Names what is about to be done, in the file that scripts/ios-shoot.mjs follows and times. A call that hangs here
   /// can't be timed here. The first word is the limit's, in LIMITS there. A file, since xcodebuild may hold back what is printed.
-  private func step(_ what: String) {
-    guard let path = env["FC_STEPS"], let file = FileHandle(forWritingAtPath: path) else { return }
+  private func step(_ what: String) { add(what, to: env["FC_STEPS"]) }
+
+  private func add(_ line: String, to path: String?) {
+    guard let path, let file = FileHandle(forWritingAtPath: path) else { return }
     file.seekToEndOfFile()
-    file.write(Data("\(what)\n".utf8))
+    file.write(Data("\(line)\n".utf8))
     file.closeFile()
   }
 
-  /// Asks the script for what no test can do, `fold closed` or `open`, `hold <orientation>`, `look light` or `dark`, and `said <step>`,
+  /// Asks the script for what no test can do, or can't be relied on for, `quit` (ov-2330), `fold closed` or `open`, `hold <orientation>`, `look light` or `dark`, and `said <step>`,
   /// and waits for its answer: a line for each, `ok` or why not. An ask is a step too, whose limit ends the wait.
   private func ask(_ what: String) -> Bool {
     guard let path = env["FC_STEPS"] else { return false }
@@ -676,6 +678,7 @@ final class FrameTests: XCTestCase {
     app.launchArguments = ["-fcRun", screen] + (quiet.map { ["-fcQuiet", $0] } ?? []) + more
     // Launched again when nothing came, as scripts/ios-smoke.sh does.
     for _ in 1...3 {
+      quit()
       step("launch \(screen)")
       app.launch()
       if found(until ?? ["orchestrator": "pane-box", "tabs": "pane-box", "slide": "slide-said", "slide-writing": "slide-said", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "column-list").waitForExistence(timeout: seconds) {
@@ -689,6 +692,20 @@ final class FrameTests: XCTestCase {
       }
     }
     XCTFail("\(screen) never drew")
+  }
+
+  /// Ends the app before it is launched again, from outside (ov-2330). XCTest's `launch` quits one that runs by its own
+  /// means, which gave up on a tired Mac ("Failed to terminate") and failed the test with it. The script is asked, which
+  /// runs `simctl terminate`: ios-shoot.mjs by `ask`, or ios-shell-shots.sh's `parts` by a line in $FC_QUIT. Asked twice.
+  private func quit() {
+    let asks = env["FC_STEPS"] != nil
+    guard asks || env["FC_QUIT"] != nil else { return } // run by hand
+    for _ in 1...2 {
+      if app.state == .notRunning { return }
+      if asks { _ = ask("quit") } else { add("quit", to: env["FC_QUIT"]) }
+      if app.wait(for: .notRunning, timeout: 10) { return }
+    }
+    XCTFail("the Simulator was at fault: it did not end dev.farcooler.spike.test, asked twice")
   }
 
   private var duo: Bool { env["FC_SIZE"] == "duo" }

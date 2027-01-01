@@ -26,7 +26,7 @@ if [ "$1" = build-for-testing ]; then
   exit
 fi
 [ "$1" = test-without-building ]
-for name in FC_OUT FC_SIZE FC_PART FC_SHOTS FC_STEPS FC_SPLIT; do
+for name in FC_OUT FC_SIZE FC_PART FC_SHOTS FC_STEPS FC_SPLIT FC_QUIT; do
   from=TEST_RUNNER_$name
   [ -z "${!from-}" ] || export "$name=${!from}"
 done

@@ -100,7 +100,7 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       // A box slow to shrink is waited for, and how long it took is said (ov-2321). Half a second is the most (ov-2322).
       ['tardy', all.slice(4, 5), /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\n.*error: pane, upright, deleted: the box is 20\.3\d* tall, and wasn't yet after [01]\.\d s/],
       // The keyboard takes the conversation up, past the chat's head, and lets it down again (ov-2314).
-      ['emptied', all.slice(1, 2), /error: .*with the keyboard up, the newest line is gone: .*shows 0 of the 0 texts/],
+      ['emptied', all.slice(1, 2), /error: .*with the keyboard up, the newest line is gone: .*shows 1 of the 2 texts/],
       ['stranded', all.slice(1, 2), /error: .*(with the keyboard gone, the thread isn't in its place|the thread is at .*, not in the chat)/],
       // The message box goes with the keyboard (ov-2314): late, back, up once more at the end, or without the conversation.
       ['lags', all.slice(5), /error: .*the box and the keyboard part: chat, up by a tap: 50\.\d pt off at most, [^;]*, 0\.0 back.*chat, writing, up by a tap: .*ticket, down by a drag: /],
@@ -118,9 +118,15 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['newest', all.slice(0, 1), /turned to 3: the conversation is gone, was row/],
       ['bare', all.slice(0, 2), /no thread in the chat: 1 with that name, the first has 2 elements in it: .*'pane-box' "Message the orchestrator"/],
       ['outside', all.slice(0, 2), /the thread is at .*, not in the chat: /],
+      // An app that XCTest can't quit is ended from outside, and asked twice; one that stays is the Simulator's fault (ov-2330).
+      ['lingers', [], /testTheBoxRises\]' passed/],
+      ['stubborn', [], /testTheBoxRises\]' passed/],
+      ['unkillable', all, /error: the Simulator was at fault: it did not end dev\.farcooler\.spike\.test, asked twice/],
     ]) {
-      const { status, stdout, stderr } = spawnSync(script, ['parts', 'phone', tests, join(scratch, fault)], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
+      const { status, stdout, stderr } = spawnSync(script, ['parts', 'phone', tests, join(scratch, fault)], { env: { ...env, FC_PANE: fault, FC_RUNNING: join(scratch, `${fault}.running`) }, encoding: 'utf8' })
       const log = readFileSync(join(scratch, fault, 'parts.log'), 'utf8')
+      // The message box's two are run before the others, so a Mac that tires loses those (ov-2330).
+      if (fault === 'none') assert.deepEqual([...log.matchAll(/Test Case .*?(\w+)\]' passed/g)].slice(0, 2).map(([, name]) => name), all.slice(-2))
       // All eight moves' times are said, and of those made while a reply is written, what the main thread did (ov-2287).
       // The other parts say what they found whatever the slide did.
       if (fault === 'slow' || fault === 'drawn') {
@@ -478,6 +484,14 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
       const { status, stdout } = spawnSync(script, ['shoot', 'App.app', tests, out, 'phone'], { env: { ...env, FC_PANE: 'late' }, encoding: 'utf8' })
       assert.equal(status, 0, stdout)
       assert.equal(taken(out, 'phone'), shotsOf('phone').length)
+    }
+
+    // Turning is run by scripts/ios-shoot.mjs, which ends the app when the test asks (ov-2330).
+    {
+      const out = join(scratch, 'lingers'), running = join(scratch, 'lingers.running')
+      const { status, stdout } = spawnSync(script, ['turn', 'App.app', tests, out, 'phone'], { env: { ...env, FC_PANE: 'lingers', FC_RUNNING: running }, encoding: 'utf8' })
+      assert.equal(status, 0, stdout)
+      assert.match(readFileSync(`${running}.asked`, 'utf8'), /^phone dev\.farcooler\.spike\.test$/m)
     }
 
     const kept = run('none')

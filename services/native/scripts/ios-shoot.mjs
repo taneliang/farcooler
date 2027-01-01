@@ -10,7 +10,8 @@
 // (stuck-*.txt and .png), and stopped. The pictures that are left, or the next size, still go on.
 //
 // The test asks for what XCTest can't do, and is answered in a file beside that one: iPhone Duo folded, opened and
-// turned, by ios-frame/duo-pose.c inside the Simulator, and the look changed (ov-2230).
+// turned, by ios-frame/duo-pose.c inside the Simulator, and the look changed (ov-2230). And the app ended, which XCTest
+// can fail at on a tired Mac (ov-2330).
 //
 // Each size also has a time to be done by, counted from the set's start, so a slow
 // one takes no time that is kept for another. One done early leaves its rest to those after it.
@@ -41,6 +42,7 @@ export const LIMITS = {
   boot: 540, // a first boot took 157 to 519 s (reports/ov-1972)
   settle: 300, // the Mac, after a boot: less when the size's time is short
   install: 140, // over 60 s at load 364 on 3 cores
+  quit: 30, // the app, by simctl, and until XCTest knows
   look: 15, // light or dark
   fold: 30, // iPhone Duo, or open it
   hold: 20, // it another way up
@@ -321,7 +323,8 @@ class Size {
     const [verb, how] = what.split(' '), began = now(), log = join(this.set.out, `${this.size}-asked.log`)
     const pose = ['simctl', 'spawn', this.udid, this.set.pose]
     const to = how === 'closed' ? 0 : how === 'bent' ? 100 : 180
-    const args = verb === 'look' ? ['simctl', 'ui', this.udid, 'appearance', how]
+    const args = verb === 'quit' ? ['simctl', 'terminate', this.udid, APP]
+      : verb === 'look' ? ['simctl', 'ui', this.udid, 'appearance', how]
       // From where it was left, and at first from the other end: a hinge that doesn't move changes no display.
       : verb === 'fold' ? [...pose, 'fold', String(this.hinge ?? 180 - to), String(to)] : [...pose, 'hold', how]
     const code = await run('xcrun', args, { log, over: () => now() - began >= this.limit(what) * 0.8 && 'no answer' }).catch(error => error.message)
@@ -348,7 +351,7 @@ class Size {
         at = line
         began = now()
         this.begins(at)
-        if (/^(fold|hold|look|said) /.test(line)) void this.asked(line).then(answer => appendFileSync(`${steps}.answers`, `${answer}\n`))
+        if (/^(quit$|(fold|hold|look|said) )/.test(line)) void this.asked(line).then(answer => appendFileSync(`${steps}.answers`, `${answer}\n`))
       }
       seen = lines.length
       if (now() >= end - CLOSING && end < this.end) return new OutOfTime(`in '${at}': this check has ${this.set.turning} s`)

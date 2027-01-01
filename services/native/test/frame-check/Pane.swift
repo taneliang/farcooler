@@ -62,6 +62,8 @@ public enum Fault: String {
   case setin
   /// The trial's split view (Split.swift): a tap on a ticket opens nothing, or the columns say nothing.
   case unopened, mute
+  /// XCTest can't quit the app, as on a tired Mac, and `simctl terminate` can (ov-2330); or does only when asked twice; or can't.
+  case lingers, stubborn, unkillable
 }
 
 @MainActor public final class Pane {
@@ -126,6 +128,12 @@ public enum Fault: String {
   var nothing: Bool { opened == "needs" && answered == said.answers.count }
   /// It was turned late once already.
   var late = false
+
+  /// The app, which is left running by a test for the next: while $FC_RUNNING is there, which bin/xcrun's `simctl
+  /// terminate` takes away. Without that name it runs from its launch, and quits when it is waited for.
+  let runs = ProcessInfo.processInfo.environment["FC_RUNNING"]
+  var launched = false
+  var running: Bool { runs.map { FileManager.default.fileExists(atPath: $0) } ?? launched }
 
   /// Folds and turns iPhone Duo as bin/xcrun was last told to: `<hinge> <orientation>`, in $FC_POSES.
   func sync() {
@@ -326,7 +334,13 @@ public enum Fault: String {
         texts.append(Node(elementType: .staticText, label: piece.text, frame: frame))
       }
     }
-    return Node(elementType: .other, identifier: "pane-thread", frame: box, children: [Node(elementType: .other, frame: box, children: texts)])
+    // The list's scroll bar, and a control over its foot: they say things, and go nowhere with the words (ov-2330).
+    let rest = self.box, bar = head.maxY + 10
+    let others = [
+      Node(elementType: .other, label: "Vertical scroll bar, 7 pages", frame: CGRect(x: rest.maxX - 30, y: bar, width: 30, height: rest.maxY - 10 - up - bar)),
+      Node(elementType: .other, label: "Newest", frame: CGRect(x: rest.midX, y: rest.maxY - 18, width: 60, height: 16)),
+    ]
+    return Node(elementType: .other, identifier: "pane-thread", frame: box, children: [Node(elementType: .other, frame: box, children: texts)] + others)
   }
 
   func snapshot() -> XCUIElementSnapshot {

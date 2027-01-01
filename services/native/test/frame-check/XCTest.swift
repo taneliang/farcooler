@@ -127,6 +127,10 @@ struct Node: XCUIElementSnapshot {
   public init(bundleIdentifier: String) { super.init(id: "") }
   public var launchArguments: [String] = []
   public func launch() {
+    // It ends one that is running first, and fails the test where it can't.
+    if pane.runs != nil, pane.running, [.lingers, .stubborn, .unkillable].contains(pane.fault) { XCTFail("Failed to terminate dev.farcooler.spike.test:79897") }
+    pane.launched = true
+    if let runs = pane.runs { FileManager.default.createFile(atPath: runs, contents: nil) }
     let said = { (name: String) in self.launchArguments.firstIndex(of: name).map { self.launchArguments[$0 + 1] } }
     pane.launch(said("-fcRun") ?? "", quiet: said("-fcQuiet") != nil)
     pane.measured = said("-fcRise") ?? ""
@@ -136,7 +140,14 @@ struct Node: XCUIElementSnapshot {
   public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
   public override func coordinate(withNormalizedOffset by: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: frame.width * by.dx, y: frame.height * by.dy)) }
   public enum State { case notRunning, runningForeground }
-  public var state: State { .runningForeground }
+  public var state: State { pane.running ? .runningForeground : .notRunning }
+  /// Only for one that is to end: a little of the time that is given.
+  public func wait(for wanted: State, timeout: TimeInterval) -> Bool {
+    if pane.runs == nil { pane.launched = false }
+    let end = Date().addingTimeInterval(min(timeout, 2))
+    while state != wanted, Date() < end { usleep(20000) }
+    return state == wanted
+  }
 }
 
 /// Its key for deleting is a letter that a person can't type.
