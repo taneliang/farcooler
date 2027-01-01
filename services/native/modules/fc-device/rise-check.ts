@@ -8,7 +8,7 @@ import { Platform, type ViewProps } from 'react-native'
 export interface Rose { up: boolean; off: number; far: number; back: number; apart: number; rest: number; by: number; frames: number; keyboard: string; parted: string[] }
 
 /// Keys that came one after another: how many, in how many seconds, and how long after the last one the box was still drawn to
-/// another height; then how many characters are left, and how tall it is (ov-2333).
+/// another height (ios/TypedLook.swift). With no characters left that is until it is as tall as it was empty, or 5 s. Then how many characters are left, and how tall it is (ov-2333).
 export interface Typed { keys: number; typing: number; after: number; left: number; tall: number }
 
 /// `of` is the testID of the message box itself, such as `pane-field`. `pane-box` is the text in it, which ends higher.

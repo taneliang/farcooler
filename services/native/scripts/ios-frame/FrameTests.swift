@@ -228,7 +228,7 @@ final class FrameTests: XCTestCase {
   /// The message box grows with its words (ov-2313), in the chat and on a ticket, each way up, and folded and open on
   /// iPhone Duo: a line at a time as they are typed, at once as they are pasted, to a limit of two lines or more, and back
   /// to one line as they are deleted and as they are sent, within half a second (ov-2322). Deleting is timed by the app, from the
-  /// last key it is given (RiseCheck.swift, ov-2333): here the time would be of the keys still to come, and of looking, too. A reply on Needs you is the same box, in test/message-field.test.mjs.
+  /// last key it is given until it is as tall as it was empty (TypedLook.swift, ov-2333): here the time would be of the keys still to come, and of looking, too. A reply on Needs you is the same box, in test/message-field.test.mjs.
   func testTheBoxGrows() throws {
     UIPasteboard.general.string = "one\ntwo\nthree\nfour"
     for (screen, id) in [("orchestrator", "pane"), ("ticket/t-1951", "ticket")] {
@@ -257,8 +257,9 @@ final class FrameTests: XCTestCase {
         XCTAssertTrue(all[8] == all[9], "\(at): the box has no limit: \(all)")
         step("type backwards")
         let (deleted, took) = try empties("\(at), deleted") { box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count)) }
-        XCTAssertEqual(tall(box, becomes: one, "\(at), deleted"), one, accuracy: 1, "\(at): the box with its words deleted")
+        let now = tall(box, becomes: one, "\(at), deleted")
         print("the box, \(at), deleted: \(deleted), and typeText was \(String(format: "%.1f", took)) s")
+        XCTAssertEqual(now, one, accuracy: 1, "\(at): the box with its words deleted")
         XCTAssertTrue(deleted.after <= 0.5, "\(at), deleted: the box wasn't one line yet half a second after the last key: \(deleted)")
         paste(in: box)
         XCTAssertEqual(box.value as? String, "one\ntwo\nthree\nfour", "\(at): what was pasted")

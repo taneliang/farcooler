@@ -101,8 +101,11 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['left', all.slice(4, 5), /error: .*pane, upright: the box with its words sent/],
       // A box slow to shrink is waited for, and how long it took is said (ov-2321). Half a second is the most (ov-2322), by the
       // app's own clock, from the last key it was given: XCTest can have typed them all long before that (ov-2333).
-      ['tardy', all.slice(4, 5), /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\nthe box, pane, upright, deleted: 49 keys in 0\.80 s, and still 1\.00 s after the last, and typeText was \d+\.\d s\n.*error: .*pane, upright, deleted: the box wasn't one line yet half a second after the last key/],
-      ['trickles', [], /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\nthe box, pane, upright, deleted: 49 keys in 0\.80 s, and still 0\.20 s after the last/],
+      ['tardy', all.slice(4, 5), /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\nthe box, pane, upright, deleted: 49 keys in 0\.80 s, and still 1\.0\d s after the last, and typeText was \d+\.\d s\n.*error: .*pane, upright, deleted: the box wasn't one line yet half a second after the last key/],
+      ['trickles', [], /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\nthe box, pane, upright, deleted: 49 keys in 0\.80 s, and still 0\.2\d s after the last/],
+      // One that only begins to shrink long after the last key, when it has been still for a while, or that never does (ov-2333).
+      ['dawdles', all.slice(4, 5), /deleted: 49 keys in 0\.80 s, and still 1\.8\d s after the last.*\n.*error: .*pane, upright, deleted: the box wasn't one line yet half a second after the last key/],
+      ['stays', all.slice(4, 5), /deleted: 49 keys in 0\.80 s, and still 5\.0\d s after the last.*\n.*error: .*pane, upright: the box with its words deleted/],
       // The keyboard takes the conversation up, past the chat's head, and lets it down again (ov-2314).
       ['emptied', all.slice(1, 2), /error: .*with the keyboard up, the newest line is gone: .*shows 1 of the 2 texts/],
       ['stranded', all.slice(1, 2), /error: .*(with the keyboard gone, the thread isn't in its place|the thread is at .*, not in the chat)/],

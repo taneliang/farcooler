@@ -9,7 +9,7 @@ import UIKit
 /// A move begins as either the keyboard or the box does, and is over once both have been still for a while: a box that
 /// starts late, or jumps once the keyboard is there, is in it.
 ///
-/// It also says how long the box took to be as tall as its words after the last key (`onTyped`, ov-2333). A test can't tell:
+/// It also says how long the box took to be as tall as its words after the last key (`onTyped`, TypedLook.swift, ov-2333). A test can't tell:
 /// XCTest's `typeText` can be done before the app has all the keys, and each of its looks at the box takes time of its own.
 public class RiseCheck: ExpoView {
   let onRose = EventDispatcher()
@@ -23,10 +23,9 @@ public class RiseCheck: ExpoView {
   private var still: CFTimeInterval = 0
   /// The animations the keyboard was in as the move began.
   private var kinds = ""
-  /// The keys since the box was last still: how many, when the first and the last came, and how many characters are left.
-  private var keys: (count: Int, first: CFTimeInterval, last: CFTimeInterval, left: Int)?
-  /// How tall the box was last drawn, and when that last changed.
-  private var tall: (now: CGFloat, since: CFTimeInterval) = (0, 0)
+  private var typing = TypedLook()
+  /// The text in the box.
+  private weak var words: UITextView?
 
   public override func didMoveToWindow() {
     super.didMoveToWindow()
@@ -63,16 +62,14 @@ public class RiseCheck: ExpoView {
   /// What came from the keyboard: UIKit doesn't say this of words that the app puts there.
   @objc private func typed(_ said: Notification) {
     guard let text = said.object as? UITextView, let box, text.isDescendant(of: box) else { return }
-    let now = CACurrentMediaTime()
-    keys = ((keys?.count ?? 0) + 1, keys?.first ?? now, now, text.text.utf16.count)
+    typing.key(at: CACurrentMediaTime(), left: text.text.utf16.count)
   }
 
   private func grows(_ box: UIView, _ now: CFTimeInterval) {
+    if words?.isDescendant(of: box) != true { words = Self.text(in: box) }
+    guard let words else { return }
     let height = (box.layer.presentation() ?? box.layer).bounds.height
-    if abs(height - tall.now) > 0.25 { tall = (height, now) }
-    guard let typed = keys, now - max(typed.last, tall.since) > 0.6 else { return }
-    keys = nil
-    onTyped(["keys": typed.count, "typing": typed.last - typed.first, "after": max(0, tall.since - typed.last), "left": typed.left, "tall": Double(height)])
+    if let said = typing.frame(at: now, height: Double(height), words: words.hasText) { onTyped(said) }
   }
 
   /// Each animation on the box and on every view over it, from the box out, and where the page that goes with the keyboard is
@@ -124,6 +121,14 @@ public class RiseCheck: ExpoView {
     var at = box.superview
     while let view = at, !(view is KeyboardFollow) { at = view.superview }
     return at.flatMap(KeyboardFollow.conversation(in:))
+  }
+
+  private static func text(in view: UIView) -> UITextView? {
+    if let text = view as? UITextView { return text }
+    for child in view.subviews {
+      if let found = text(in: child) { return found }
+    }
+    return nil
   }
 
   private static func named(_ id: String, in view: UIView) -> UIView? {

@@ -48,8 +48,20 @@ still be behind by one turn. The run doesn't measure that.
 **Whose time that was can't be told from the code or from that run.** The test's clock started when XCTest's `typeText` was done.
 That can be before the app has all the keys, and each look at the box takes time too. So nothing in the message box was changed.
 
-The app now measures it, from the last key it was given to the last frame in which the box changed its height. The limit is
-still half a second, which is inside the ticket's 0.9. If the box itself is slow, the test still fails.
+The app now measures it, from the last key it was given until the box is back at the height it had when it was last at rest
+and empty (`TypedLook.swift`). The limit is still half a second, which is inside the ticket's 0.9. If the box itself is slow,
+the test fails: the app says nothing while the box is still tall, and after 5 s says that it took all of that.
+
+As first written it didn't. It took a box that had been still for 0.6 s as done, so one that began to shrink later than that was
+said to have taken 0.00 s, and passed. The review found this.
+
+| The box is one line after the last key by | Said at first | Said now | The test |
+|---|---|---|---|
+| 0.2 s | 0.20 | 0.20 | passes |
+| 0.55 s | 0.55 | 0.55 | fails |
+| 0.8 s | 0.00 | 0.80 | fails |
+| 1.8 s | 0.00 | 1.80 | fails |
+| never | 0.00 | over 5 | fails |
 
 ## What to look for in the Simulator's run
 
@@ -64,6 +76,8 @@ still half a second, which is inside the ticket's 0.9. If the box itself is slow
 
 - `test/keyboard-follow.test.mjs` runs the app's own `KeyboardFollow.swift`, with turns of 0 to 60 ms, in the chat and on a ticket.
   It was seen failing on the old code.
+- `test/typed-look.test.mjs` runs the app's own `TypedLook.swift`, the timing of deleting, with the boxes in the table above. It was
+  seen failing on the first logic. The stand-in app in `test/frame-check` is timed by the same file, and no more by numbers put there.
 - `test/ios-frame.test.mjs` has a box that is slow after its last key, which fails, and one whose keys came late, which passes. It also
   checks the lines for frames that part.
 - `RiseCheck.swift` and the view's other new Swift were type-checked against stand-ins. Xcode has still to compile them.

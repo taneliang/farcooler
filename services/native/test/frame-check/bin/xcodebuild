@@ -20,7 +20,7 @@ if [ "$1" = build-for-testing ]; then
   frame=$here/../../scripts/ios-frame
   mkdir -p "$products" && cd "$products"
   "$FC_SWIFTC" -swift-version 5 -parse-as-library -module-name XCTest -emit-module -emit-module-path XCTest.swiftmodule \
-    -wmo -c "$here/XCTest.swift" "$here/Pane.swift" "$here/Split.swift" "$here/../../modules/fc-device/ios/RiseLook.swift" -o stand-in.o
+    -wmo -c "$here/XCTest.swift" "$here/Pane.swift" "$here/Split.swift" "$here/../../modules/fc-device/ios/RiseLook.swift" "$here/../../modules/fc-device/ios/TypedLook.swift" -o stand-in.o
   "$FC_SWIFTC" -swift-version 5 -parse-as-library -module-name Frame -I . "$here/Run.swift" "$frame/FrameTests.swift" "$frame/Reading.swift" stand-in.o -o check
   : > Frame.xctestrun
   exit

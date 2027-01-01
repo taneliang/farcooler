@@ -42,6 +42,8 @@ public enum Fault: String {
   case tardy
   /// The same, and the app had its last key only as it was one line: XCTest had typed faster than the app was told (ov-2333).
   case trickles
+  /// It begins to shrink only 1.8 s after the app's last key, or never does (ov-2333).
+  case dawdles, stays
   /// A list makes a row for every ticket.
   case many
   /// One ticket's change draws every row.
@@ -110,12 +112,29 @@ public enum Fault: String {
     sent = false
     pasted = pasted && !typed.isEmpty
     typings += 1
-    if fault == .tardy || fault == .trickles, text.first == "\u{8}" { stale = (boxTall, Date().addingTimeInterval(1)) }
+    let slow: [Fault: TimeInterval] = [.tardy: 1, .trickles: 1, .dawdles: 1.8, .stays: 60]
+    if let late = slow[fault], text.first == "\u{8}" { stale = (boxTall, Date().addingTimeInterval(late)) }
     for letter in text { if letter == "\u{8}" { _ = typed.popLast() } else { typed.append(letter) } }
   }
   var typings = 0
-  /// What the app says of the last keys.
-  func typedSays() -> String { #"{"n":\#(typings),"keys":49,"typing":0.8,"after":\#(fault == .tardy ? 1.0 : 0.2),"left":\#(typed.utf16.count),"tall":44}"# }
+  /// What the app says of the last keys: by its own sums (modules/fc-device/ios/TypedLook.swift), of 49 keys in 0.8 s and frames
+  /// made up here. A box with no words left is one line again as long after the last key as the fault has it.
+  func typedSays() -> String {
+    guard typings > 0 else { return #"{"n":0}"# }
+    let slow: [Fault: Double] = [.tardy: 1, .dawdles: 1.8, .stays: 60], late = slow[fault] ?? 0.2, left = typed.utf16.count
+    var look = TypedLook(), keys = 0
+    for frame in 0...600 {
+      // A while at rest and empty, and then the keys.
+      let at = Double(frame) / 60, since = at - 1
+      while keys < 49, Double(keys) / 60 <= since { look.key(at: 1 + Double(keys) / 60, left: left + 48 - keys); keys += 1 }
+      let tall = since < 0 || (left == 0 && since > 0.8 + late) ? 44.0 : 200.0
+      if var said = look.frame(at: at, height: tall, words: keys > 0 && (keys < 49 || left > 0)) {
+        said["n"] = typings
+        return String(decoding: try! JSONSerialization.data(withJSONObject: said), as: UTF8.self)
+      }
+    }
+    return #"{"n":\#(typings - 1)}"#
+  }
   func paste() { typed += UIPasteboard.general.string ?? ""; pasted = true; sent = false }
   func send() { typed = ""; pasted = false; sent = true }
   var turned = false
