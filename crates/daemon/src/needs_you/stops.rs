@@ -142,15 +142,17 @@ fn card_item(task: Uuid) -> String {
 }
 
 /// When somebody last acted on a stop that has no card, named `name` and made at `since_ms`: a note by the
-/// orchestrator or a person on one of `cards`, or on a card the orchestrator asked about it. `None` while such a
-/// question is still open, which is then what the owner has of it.
+/// orchestrator or a person on one of `cards`, or on a card the orchestrator asked about it. `None` while such a card
+/// waits on the orchestrator's own question naming it, which is then what the owner has of it. Any other question
+/// there (the engine's stop of the card's run, a later one about something else) says nothing of it.
 pub(crate) fn acted_without_card(svc: &Service, workspace: &str, name: &str, since_ms: i64, cards: &[Uuid]) -> Option<i64> {
     let workspace = Uuid::parse_str(workspace).ok()?;
     let asked = svc.store.orchestrator_asks_naming(workspace, since_ms, name).unwrap_or_default();
     for id in &asked {
         let Ok(task) = svc.store.get_task(*id) else { continue };
         let open = task.status == TaskStatus::NeedsDecision
-            && svc.store.questions_and_answers(*id).is_ok_and(|n| waiting_question(task.status_since, &n).flatten().is_some());
+            && svc.store.questions_and_answers(*id).is_ok_and(|n| waiting_question(task.status_since, &n).flatten()
+                .is_some_and(|q| q.actor == Actor::Manager && q.body.contains(name)));
         if open {
             return None;
         }

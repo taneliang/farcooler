@@ -813,3 +813,65 @@ async fn a_red_main_passed_on_is_not_told_as_unacted() {
         assert_ne!(sent.web, Some("main_red"), "nobody acted isn't so: {sent:?}");
     }
 }
+
+/// The orchestrator's question about a stopped landing or a red main is what the owner has of it only while the card
+/// waits on that question. Once it is answered, or the card waits on something else (its run's stop, another question),
+/// the hour counts from the last act and the owner is told.
+#[tokio::test]
+async fn a_card_waiting_on_something_else_doesnt_hold_a_landing_or_a_red_main() {
+    use crate::needs_you::stops_tests::listed;
+    use farcooler_store::testing::{age_card_for_tests, own_by_engine, seed_landing_groups, seed_landing_uncertain,
+        seed_landing_verdict};
+    use farcooler_workflow::LandingCi;
+    use serde_json::json;
+    let minutes = |m: i64| now_millis() - m * 60 * 1000;
+    let sha = "a".repeat(40);
+    let cases = [("the run's stop", true), ("the run's stop, unanswered", false), ("another question", true)];
+    for (waits_on, answered) in cases {
+        for landing in [true, false] {
+            let case = format!("{waits_on}, landing: {landing}");
+            let (_dir, svc, watcher, workspace, _) = a_runner().await;
+            watcher.web_wakes.started_at(minutes(180));
+            seed_landing_groups(&svc.store, workspace, 1);
+            let name = if landing {
+                seed_landing_uncertain(&svc.store, workspace, "group-000", "The push was lost.", minutes(120));
+                "group-000"
+            } else {
+                let red = LandingCi::Red { observed_ms: minutes(120), origin: None, inherited: vec![] };
+                seed_landing_verdict(&svc.store, workspace, "group-000", &sha, red);
+                &sha[..7]
+            };
+            // A card with a run of its own, which the orchestrator asks its question on.
+            let card = svc.store.create_task(workspace, "The fix", Actor::Manager).unwrap();
+            svc.store.set_task_status(card.id, TaskStatus::NeedsDecision, Actor::Manager).unwrap();
+            own_by_engine(&svc.store, &card);
+            let ask = |actor: Actor, body: &str, extra| {
+                svc.store.add_note(card.id, NoteKind::Question, actor, body, extra).unwrap();
+            };
+            let asks = || json!({ "decider": "owner", "options": ["Revert"] });
+            ask(Actor::Manager, &format!("{name} stopped. Revert?"), asks());
+            if answered {
+                svc.store.add_note(card.id, NoteKind::Answer, Actor::User, "Fix forward", json!({})).unwrap();
+            }
+            if waits_on == "another question" {
+                ask(Actor::Manager, "Which colour?", asks());
+            } else {
+                ask(Actor::Runner, "The run failed at build", json!({ "stop": "build", "options": ["Retry"] }));
+            }
+            age_card_for_tests(&svc.store, card.id, 61 * 60 * 1000);
+
+            if landing {
+                let items = listed(&svc, &watcher, std::time::SystemTime::now()).await;
+                assert!(items.iter().any(|i| i.task.as_ref().is_none_or(|t| t.key != card.key)
+                    && i.question.starts_with(crate::needs_you::stops::NOBODY_ACTED)), "{case}: {items:?}");
+            } else {
+                let mut taps = watcher.tap_notices();
+                watcher.web_main();
+                let sent = next(&mut taps).await.expect(&case);
+                assert_eq!(sent.web, Some("main_red"), "{case}");
+                assert!(sent.subtitle.ends_with("No one has acted on it for an hour."), "{case}: {}", sent.subtitle);
+                settled(&watcher).await;
+            }
+        }
+    }
+}
