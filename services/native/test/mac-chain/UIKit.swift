@@ -1,0 +1,160 @@
+// UIKit as the Mac run 53085987046 showed it, for test/mac-chain.test.mjs: as little as Keys.swift and MacHand.swift use, with
+// the two things the run turned on. A key is asked of what has the keyboard and then of each thing round it, and the
+// first with a command for it has it, the system's own among them. A file let go is for what it is over.
+// It is ours, so it can't show that UIKit does either: native.yml's `mac` job does.
+import Foundation
+
+typealias CGFloat = Foundation.CGFloat
+typealias Selector = String
+struct UIKeyModifierFlags: OptionSet { let rawValue: Int; static let shift = Self(rawValue: 1), control = Self(rawValue: 2), alternate = Self(rawValue: 4), command = Self(rawValue: 8) }
+
+class UIResponder: NSObject {
+  var next: UIResponder? { nil }
+  var theirs: [UIKeyCommand] = []
+  /// As the running class has it once KeysAhead.swift has been there.
+  var keyCommands: [UIKeyCommand]? { KeysAhead.on ? FcKeys.shared.ahead(at: self, of: theirs) : theirs }
+  func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
+  func paste(_ sender: Any?) {}
+}
+enum KeysAhead { static var on = false; static func install() { on = true } }
+enum UIResponderStandardEditActions {}
+
+class UIGestureRecognizer: NSObject {
+  enum State { case began, changed, ended, possible }
+  var state = State.possible, isEnabled = true, allowedTouchTypes: [Int] = []
+  weak var delegate: UIGestureRecognizerDelegate?
+  init(target: Any?, action: Selector) {}
+  func location(in view: UIView) -> CGPoint { .zero }
+}
+class UIHoverGestureRecognizer: UIGestureRecognizer {}
+class UIPanGestureRecognizer: UIGestureRecognizer {
+  enum Mask { case continuous }
+  var allowedScrollTypesMask = Mask.continuous
+  func velocity(in view: UIView) -> CGPoint { .zero }
+  func translation(in view: UIView) -> CGPoint { .zero }
+}
+protocol UIGestureRecognizerDelegate: AnyObject {}
+
+final class UIEvent { enum EventType: Int { case touches, motion, remoteControl, presses, scroll = 10, hover = 11, transform = 14, drag = 9 }; let type: EventType; init(_ type: EventType) { self.type = type } }
+protocol UIInteraction: AnyObject {}
+class CALayer { var backgroundColor: Int? }
+class UIColor { static let label = UIColor(), clear = UIColor(); func withAlphaComponent(_ by: CGFloat) -> UIColor { self }; var cgColor: Int { 0 } }
+
+class UIView: UIResponder {
+  struct AutoresizingMask: OptionSet { let rawValue: Int; static let flexibleWidth = Self(rawValue: 2), flexibleHeight = Self(rawValue: 16) }
+  var frame: CGRect
+  var bounds: CGRect { CGRect(origin: .zero, size: frame.size) }
+  var subviews: [UIView] = [], layer = CALayer(), backgroundColor: UIColor?, autoresizingMask: AutoresizingMask = [], accessibilityElementsHidden = false
+  weak var superview: UIView?
+  var interactions: [UIInteraction] = []
+  init(frame: CGRect) { self.frame = frame }
+  override var next: UIResponder? { superview }
+  func addSubview(_ view: UIView) { view.superview = self; subviews.append(view) }
+  func removeFromSuperview() { superview?.subviews.removeAll { $0 === self }; superview = nil }
+  func addInteraction(_ one: UIInteraction) { interactions.append(one) }
+  func removeInteraction(_ one: UIInteraction) { interactions.removeAll { $0 === one } }
+  func addGestureRecognizer(_ one: UIGestureRecognizer) {}
+  func setNeedsLayout() {}
+  func layoutSubviews() {}
+  func gestureRecognizerShouldBegin(_ one: UIGestureRecognizer) -> Bool { true }
+  func isDescendant(of view: UIView) -> Bool { self === view || superview?.isDescendant(of: view) ?? false }
+  func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(point) }
+  func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard self.point(inside: point, with: event) else { return nil }
+    for view in subviews.reversed() { if let hit = view.hitTest(CGPoint(x: point.x - view.frame.minX, y: point.y - view.frame.minY), with: event) { return hit } }
+    return self
+  }
+}
+class ExpoView: UIView { required init(appContext: AppContext? = nil) { super.init(frame: .zero) } }
+class AppContext {}
+class EventDispatcher { var said: [[String: Any]] = []; func callAsFunction(_ what: [String: Any]) { said.append(what) } }
+class WKWebView: UIView {}
+struct UIEdgeInsets { var left: CGFloat = 0 }
+class UIScrollView: UIView { var contentSize = CGSize.zero, contentOffset = CGPoint.zero, adjustedContentInset = UIEdgeInsets() }
+protocol UITextInput: AnyObject { var markedTextRange: Int? { get } }
+class UITextView: UIScrollView, UITextInput {
+  var isEditable = true, markedTextRange: Int?
+  weak var textDropDelegate: UITextDropDelegate?
+  var isScrollEnabled = true
+  var canBecomeFirstResponder: Bool { true }
+  init(frame: CGRect, textContainer: NSTextContainer?) { super.init(frame: frame) }
+  convenience override init(frame: CGRect) { self.init(frame: frame, textContainer: nil) }
+  required init?(coder: NSCoder) { nil }
+}
+class NSTextContainer {}
+
+// Menus and key commands.
+class UIMenuElement: NSObject { struct Attributes: OptionSet { let rawValue: Int; static let disabled = Self(rawValue: 1) } }
+class UIMenu: UIMenuElement {
+  struct Identifier { let name: String; init(_ name: String) { self.name = name }; static let about = Self("about"), edit = Self("edit"), format = Self("format"), preferences = Self("preferences"), view = Self("view"), find = Self("find") }
+  struct Options: OptionSet { let rawValue: Int; static let displayInline = Self(rawValue: 1) }
+  let children: [UIMenuElement]
+  init(title: String = "", identifier: Identifier? = nil, options: Options = [], children: [UIMenuElement] = []) { self.children = children }
+}
+class UICommand: UIMenuElement {
+  let propertyList: Any?, attributes: Attributes
+  init(title: String, action: Selector, propertyList: Any? = nil, attributes: Attributes = []) { self.propertyList = propertyList; self.attributes = attributes }
+}
+class UIKeyCommand: UICommand {
+  static let inputUpArrow = "UIKeyInputUpArrow", inputDownArrow = "UIKeyInputDownArrow", inputEscape = "UIKeyInputEscape"
+  let input: String?, modifierFlags: UIKeyModifierFlags
+  var wantsPriorityOverSystemBehavior = false
+  init(title: String = "", action: Selector, input: String, modifierFlags: UIKeyModifierFlags = [], propertyList: Any? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = []) {
+    self.input = input; self.modifierFlags = modifierFlags
+    super.init(title: title, action: action, propertyList: propertyList, attributes: attributes)
+  }
+  convenience init(input: String, modifierFlags: UIKeyModifierFlags, action: Selector) { self.init(title: "", action: action, input: input, modifierFlags: modifierFlags) }
+}
+class UIMenuSystem: NSObject { static let main = UIMenuSystem(); func setNeedsRebuild() {} }
+protocol UIMenuBuilder {
+  var system: UIMenuSystem { get }
+  func remove(menu: UIMenu.Identifier)
+  func insertSibling(_ menu: UIMenu, afterMenu: UIMenu.Identifier)
+  func insertChild(_ menu: UIMenu, atEndOfMenu: UIMenu.Identifier)
+}
+class UIAction: UIMenuElement { init(title: String, handler: @escaping (UIAction) -> Void) {} }
+class UIContextMenuConfiguration { init(identifier: Int?, previewProvider: (() -> Void)?, actionProvider: @escaping ([UIMenuElement]) -> UIMenu?) {} }
+protocol UIContextMenuInteractionDelegate: AnyObject {}
+class UIContextMenuInteraction: UIInteraction { init(delegate: UIContextMenuInteractionDelegate) {} }
+enum MacUpdates { static let on = false, command = "updates"; static func check() {} }
+enum MainActor { static func assumeIsolated<T>(_ run: () -> T) -> T { run() } }
+
+class UIApplication: UIResponder {
+  static let shared = UIApplication()
+  var first: UIResponder?
+  @discardableResult func sendAction(_ action: Selector, to: Any?, from: Any?, for: UIEvent?) -> Bool { first?.fcFindFirst(nil); return first != nil }
+}
+
+// Dropping.
+enum UIDropOperation { case cancel, copy }
+class UIDragItem { let itemProvider: NSItemProvider; init(_ provider: NSItemProvider) { itemProvider = provider } }
+class UIDropSession { let items: [UIDragItem]; init(_ items: [UIDragItem]) { self.items = items } }
+class UIDropProposal { let operation: UIDropOperation; init(operation: UIDropOperation) { self.operation = operation } }
+class UITextDropProposal: UIDropProposal { enum Performer { case view, delegate }; var dropPerformer = Performer.view }
+class UITextDropRequest { let dropSession: UIDropSession, suggestedProposal = UITextDropProposal(operation: .copy); init(_ session: UIDropSession) { dropSession = session } }
+protocol UITextDroppable: AnyObject {}
+extension UITextView: UITextDroppable {}
+protocol UITextDropDelegate: AnyObject {
+  func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop request: UITextDropRequest) -> UITextDropProposal
+  func textDroppableView(_ textDroppableView: UIView & UITextDroppable, willPerformDrop request: UITextDropRequest)
+}
+protocol UIDropInteractionDelegate: AnyObject {}
+class UIDropInteraction: UIInteraction { weak var delegate: UIDropInteractionDelegate?; init(delegate: UIDropInteractionDelegate) { self.delegate = delegate } }
+
+// Files.
+struct UTType { let identifier: String; init?(_ name: String) { identifier = name }; init?(filenameExtension: String) { identifier = "public.data" }
+  static let fileURL = UTType("public.file-url")!, image = UTType("public.image")!, data = UTType("public.data")!, png = image, jpeg = image, gif = image, webP = image, svg = image
+  var preferredMIMEType: String? { "text/plain" }
+  func conforms(to other: UTType) -> Bool { identifier == other.identifier } }
+extension UTType: Equatable {}
+class NSItemProvider {
+  let registeredTypeIdentifiers: [String], file: URL?
+  var suggestedName: String? { file?.lastPathComponent }
+  init(file: URL?) { self.file = file; registeredTypeIdentifiers = [file == nil ? "public.utf8-plain-text" : "public.file-url"] }
+  func hasItemConformingToTypeIdentifier(_ name: String) -> Bool { registeredTypeIdentifiers.contains(name) }
+  func loadFileRepresentation(forTypeIdentifier: String, _ done: @escaping (URL?, Error?) -> Void) { done(file, nil) }
+  func loadDataRepresentation(forTypeIdentifier: String, _ done: @escaping (Data?, Error?) -> Void) { done(file?.dataRepresentation, nil) }
+}
+class UIPasteboard { static let general = UIPasteboard(); var itemProviders: [NSItemProvider] = [], hasStrings = false, string: String? }
+class UIImage { init?(contentsOfFile: String) { nil }; func jpegData(compressionQuality: CGFloat) -> Data? { nil } }
+extension URL { func startAccessingSecurityScopedResource() -> Bool { false }; func stopAccessingSecurityScopedResource() {} }

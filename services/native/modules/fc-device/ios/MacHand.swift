@@ -11,7 +11,7 @@ import WebKit
 /// - `hover`: it is shaded while the pointer is over it.
 /// - `drop`: files dropped on it are copied and said by `onFiles`.
 /// - `box`: with `drop`, it holds one message box: so are files pasted while the keyboard is inside it, and ones dropped on
-///   the box's own text view. A whole chat is without it, and takes what no view inside it did (ov-2311).
+///   the box's own text view. A whole chat is without it, and takes what is dropped anywhere on it but its box (ov-2311).
 /// - `back`: a two-finger swipe to the right says `onBack`.
 public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteractionDelegate, UIGestureRecognizerDelegate, UITextDropDelegate {
   let onPick = EventDispatcher()
@@ -20,7 +20,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   var entries: [[String: String]] = [] { didSet { menuInteraction.map(removeInteraction); menuInteraction = nil; if !entries.isEmpty { let added = UIContextMenuInteraction(delegate: self); addInteraction(added); menuInteraction = added } } }
   var hover = false { didSet { hovering.isEnabled = hover } }
-  var drop = false { didSet { dropInteraction.map(removeInteraction); dropInteraction = nil; if drop { let added = UIDropInteraction(delegate: self); addInteraction(added); dropInteraction = added } } }
+  var drop = false { didSet { dropInteraction.map(removeInteraction); dropInteraction = nil; if drop { let added = UIDropInteraction(delegate: self); addInteraction(added); dropInteraction = added } else { catcher?.removeFromSuperview(); catcher = nil } } }
   var box = false { didSet { setNeedsLayout() } }
   var back = false { didSet { swipe.isEnabled = back } }
 
@@ -28,6 +28,7 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   private var dropInteraction: UIDropInteraction?
   /// What answered for the message box's text view before this did: React Native's own.
   private weak var textsOwn: UITextDropDelegate?
+  private var catcher: Catcher?
   private lazy var hovering = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
   private lazy var swipe = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
 
@@ -51,9 +52,49 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
   }
 
   /// And as something is held over it: a text view made since, or a `drop` turned on since, lays nothing out here.
+  ///
+  /// What is held over a whole chat is over the chat and not the row there (ov-2323): in a Mac's run a file let go over a row was taken
+  /// by nothing, though the chat round it takes files. The message box's text view did take one, so what the chat answers
+  /// with is a text view too. The box in the chat keeps its own.
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if drop, box { askFirst(in: self) }
-    return super.hitTest(point, with: event)
+    let hit = super.hitTest(point, with: event)
+    guard drop, !box, let hit, let event, Self.drags(event), !inBox(hit) else { return hit }
+    let catcher = self.catcher ?? Catcher(frame: bounds)
+    if self.catcher == nil {
+      catcher.textDropDelegate = self
+      self.catcher = catcher
+      addSubview(catcher)
+    }
+    catcher.frame = bounds
+    return catcher
+  }
+
+  /// UIKit has no public name for a drag's event. It is the one that is none of those with a name.
+  private static func drags(_ event: UIEvent) -> Bool {
+    ![UIEvent.EventType.touches, .motion, .remoteControl, .presses, .scroll, .hover, .transform].contains(event.type)
+  }
+
+  private func inBox(_ view: UIView) -> Bool {
+    var at: UIView? = view
+    while let here = at, here !== self {
+      if let hand = here as? MacHand, hand.box { return true }
+      at = here.superview
+    }
+    return false
+  }
+
+  /// Over the whole of a chat, and there for a drag alone: no click finds it, no screen reader hears it, and it never has the keyboard.
+  private final class Catcher: UITextView {
+    override init(frame: CGRect, textContainer: NSTextContainer?) {
+      super.init(frame: frame, textContainer: textContainer)
+      backgroundColor = .clear
+      isScrollEnabled = false
+      accessibilityElementsHidden = true
+    }
+    required init?(coder: NSCoder) { nil }
+    override var canBecomeFirstResponder: Bool { false }
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
   }
 
   private func askFirst(in view: UIView) {
@@ -72,6 +113,8 @@ public class MacHand: ExpoView, UIContextMenuInteractionDelegate, UIDropInteract
 
   public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop request: UITextDropRequest) -> UITextDropProposal {
     if files(on: textDroppableView, request).isEmpty {
+      // Words are for the box.
+      if textDroppableView === catcher { return UITextDropProposal(operation: .cancel) }
       return textsOwn?.textDroppableView?(textDroppableView, proposalForDrop: request) ?? request.suggestedProposal
     }
     let proposal = UITextDropProposal(operation: .copy)

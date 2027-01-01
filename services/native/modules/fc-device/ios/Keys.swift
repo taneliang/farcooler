@@ -30,6 +30,9 @@ public final class FcKeys: NSObject {
 
   func set(_ json: String) {
     keys = (try? JSONDecoder().decode([Key].self, from: Data(json.utf8))) ?? []
+    #if targetEnvironment(macCatalyst)
+    KeysAhead.install()
+    #endif
     UIMenuSystem.main.setNeedsRebuild()
   }
 
@@ -57,15 +60,25 @@ public final class FcKeys: NSObject {
     if !edit.isEmpty { builder.insertChild(UIMenu(title: "", options: .displayInline, children: edit), atEndOfMenu: .edit) }
   }
 
-  /// ⌃⌘↓ and ⌃⌘↑, asked for by the last responder too (ov-2311). In the first run on a Mac the menu's ⌃⌘↓ never came,
-  /// while its ⌃⌘1 to ⌃⌘5 did and so did a plain ↓. macOS has ⌃⌘↓ as a key of its text system's (a paragraph's
-  /// writing direction). A press goes one way or the other, so it acts once.
+  /// The commands the system has keys of its own for, asked for outside the menu too. Its tab bar has ⌃⌘↓ and ⌃⌘↑, which go to the
+  /// next list (ov-2323: on a Mac each press went from Board to Landings and back, and the menu's items were dimmed), and its
+  /// stack of pages has ⌘[.
   public var beside: [UIKeyCommand] {
     #if targetEnvironment(macCatalyst)
-    return commands { $0.enabled && $0.mods.contains("cmd") && ["up", "down"].contains($0.input) }
+    return commands { $0.enabled && $0.mods.contains("cmd") && ["up", "down", "["].contains($0.input) }
     #else
     return []
     #endif
+  }
+
+  /// What `responder` is to offer, which had `theirs`: ours first, and none of theirs on the same keys. The first responder from
+  /// the keyboard outwards that has a command for a press gets it, and the AppDelegate is the last (KeysAhead.swift).
+  /// Read-only words keep the keyboard once clicked and have their own Escape and arrows, so there it is the plain keys. Words being
+  /// typed keep all theirs.
+  func ahead(at responder: UIResponder, of theirs: [UIKeyCommand]) -> [UIKeyCommand] {
+    let words = responder as? UITextView
+    let ours = words == nil ? beside : words!.isEditable ? [] : commands { $0.enabled && $0.mods.isEmpty }
+    return ours + theirs.filter { key in !ours.contains { $0.input == key.input && $0.modifierFlags == key.modifierFlags } }
   }
 
   private func commands(in menu: String) -> [UIKeyCommand] { commands { $0.menu == menu } }

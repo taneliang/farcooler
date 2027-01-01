@@ -59,12 +59,12 @@ function hooks() {
 const turn = () => new Promise(done => setImmediate(done))
 
 /// The window's `usePlace`, with what was written down.
-function place({ had, first = 'link', written = [] } = {}) {
+function place({ had, first = 'link', written = [], container = { isReady: () => false } } = {}) {
   const react = hooks()
   const source = { workspaces: [{ id: 'main' }], status: { state: 'live' }, onStatus: () => () => {}, show() {}, name: async () => true }
   const { usePlace } = load('src/wiring/place.ts', {
     react: react.react,
-    '@react-navigation/native': { useNavigationContainerRef: () => react.react.useState(() => ({ isReady: () => false }))[0], CommonActions: {} },
+    '@react-navigation/native': { useNavigationContainerRef: () => react.react.useState(() => container)[0], CommonActions: { reset: state => state } },
     'react-native': { Platform: { OS: 'ios' }, BackHandler: {}, Keyboard: { dismiss() {} }, Linking: { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) } },
     '@farcooler/glacier-core/select/navigation': navigation, '@farcooler/glacier-core/select/ticket': { pageOf: () => () => null },
     '../../modules/fc-device': { FcDevice: {} },
@@ -154,4 +154,28 @@ test('what the person presses before the launch link is heard is not undone', as
   main.draw()
   assert.notEqual(pressed, had)
   assert.equal(main.at(), pressed)
+})
+
+/// A Mac's system closes a page by itself too, and the app hears of it with the next press if not before (ov-2323). That press was
+/// for the page: taken for the list under it, it went on to the chat.
+test('Back pressed as the system closes the page goes to the list, and the next one to the chat', async () => {
+  let state = { index: 0, routes: tabNames.TAB_IDS.map(name => ({ key: name, name })) }
+  const container = { isReady: () => true, getRootState: () => state, dispatch: next => { state = next } }
+  const main = place({ first: 'chat', container })
+  await main.ready()
+  main.now.tab('board')
+  main.now.work()
+  main.draw()
+  main.now.tab('board')
+  main.draw()
+  main.now.row({ kind: 'ticket', id: 't1' })
+  main.draw()
+  const at = () => { main.draw(); return [main.now.chat, main.now.place, main.now.open?.item.id ?? null] }
+  assert.deepEqual(at(), [false, 'board', 't1'])
+  // The page is gone from the navigator, which has said nothing yet.
+  state = { ...state, routes: state.routes.map(tab => tab.name === 'BoardTab' ? { ...tab, state: { index: 0, routes: tab.state.routes.slice(0, 1) } } : tab) }
+  main.now.back()
+  assert.deepEqual(at(), [false, 'board', null])
+  main.now.back()
+  assert.equal(at()[0], true)
 })

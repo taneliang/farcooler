@@ -15,6 +15,7 @@ import { READING } from '@farcooler/glacier-core/select/layout'
 import { notTakenIn } from '@farcooler/glacier-core/select/needs'
 import { age } from '../age'
 import { Held } from '../faults/Held'
+import { FilesOver } from '../mac/hands'
 import { originOf } from '../runner/choice'
 import { Bar, Behind, Plate } from '../screens/behind'
 import { HeadButton } from '../screens/head-button'
@@ -108,10 +109,11 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
     <Slid slide={slide} height={height} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows} pointerEvents={shows ? 'auto' : 'none'}
       accessibilityElementsHidden={!shows} importantForAccessibility={shows ? 'auto' : 'no-hide-descendants'} aria-hidden={!shows} onAccessibilityEscape={over ? onAway : undefined}
       style={{ backgroundColor: t.bgPanel }}>
-      <View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
+      {/* As wide as the window, past the conversation's own column: a file dropped beside it is meant for it too (ov-2323). */}
+      <FilesOver style={styles.takes}><View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
         {/* It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}
         <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={shows}><Behind.Provider value={behind}><Clear of>{children}</Clear></Behind.Provider></PaneShows.Provider></View>
-      </View>
+      </View></FilesOver>
       <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head }]}>
         <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, stacked && styles.low, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
         {over && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
@@ -131,6 +133,7 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
 }
 
 const styles = StyleSheet.create({
+  takes: { flex: 1 },
   words: { flex: 1, alignItems: 'center' },
   column: { flex: 1, width: '100%', maxWidth: READING },
   head: { position: 'absolute', top: 0, left: 0, right: 0 },

@@ -1,0 +1,99 @@
+// Presses keys and lets a file go, in the app's own Swift on the stand-in UIKit. Each line out is `what: what came of it`.
+import Foundation
+
+let keys = CommandLine.arguments[1], file = URL(fileURLWithPath: CommandLine.arguments[2])
+
+// The app's delegate, last in every chain, with keys-plugin.js's lines.
+final class Delegate: UIResponder { override var keyCommands: [UIKeyCommand]? { FcKeys.shared.beside } }
+final class Around: UIResponder { let round: UIResponder; init(_ round: UIResponder) { self.round = round }; override var next: UIResponder? { round } }
+let delegate = Delegate()
+func system(_ input: String, _ flags: UIKeyModifierFlags) -> UIKeyCommand { UIKeyCommand(title: "", action: "theirs", input: input, modifierFlags: flags, propertyList: "the system’s own") }
+/// The tab bar's and a page's, as the run has them: ⌃⌘↓ went from Board to Landings.
+let tabs = Around(delegate)
+tabs.theirs = [system(UIKeyCommand.inputUpArrow, [.control, .command]), system(UIKeyCommand.inputDownArrow, [.control, .command]), system("9", .command)]
+let page = Around(tabs)
+page.theirs = [system("[", .command)]
+final class Words: UITextView { override var next: UIResponder? { page } }
+func words(editable: Bool) -> Words {
+  let view = Words(frame: .zero)
+  view.isEditable = editable
+  view.theirs = [system(UIKeyCommand.inputEscape, []), system(UIKeyCommand.inputDownArrow, []), system("c", .command)]
+  return view
+}
+var said = "nothing"
+FcKeys.shared.heard = { said = $0 }
+func press(_ input: String, _ flags: UIKeyModifierFlags, on first: UIResponder) -> String {
+  said = "nothing"
+  UIApplication.shared.first = first
+  var at: UIResponder? = first
+  while let here = at {
+    for command in here.keyCommands ?? [] where command.input == input && command.modifierFlags == flags {
+      if command.propertyList as? String == "the system’s own" { return "the system’s own" }
+      if FcKeys.shared.can(command) { FcKeys.shared.perform(command); return said }
+    }
+    at = here.next
+  }
+  return said
+}
+FcKeys.shared.set(keys)
+let up = UIKeyCommand.inputUpArrow, down = UIKeyCommand.inputDownArrow, escape = UIKeyCommand.inputEscape, both: UIKeyModifierFlags = [.control, .command]
+let reading = words(editable: false), writing = words(editable: true)
+print("next:", press(down, both, on: page))
+print("previous:", press(up, both, on: page))
+print("next, reading:", press(down, both, on: reading))
+print("back:", press("[", .command, on: page))
+print("escape, reading:", press(escape, [], on: reading))
+print("down, reading:", press(down, [], on: reading))
+print("copy, reading:", press("c", .command, on: reading))
+print("down, writing:", press(down, [], on: writing))
+print("another of the tab bar’s:", press("9", .command, on: page))
+
+// The chat: a conversation with a row in it, and under it the message box.
+func let_go(at point: CGPoint, _ event: UIEvent, of chat: MacHand, _ provider: NSItemProvider) -> String {
+  guard let hit = chat.hitTest(point, with: event) else { return "nothing there" }
+  let session = UIDropSession([UIDragItem(provider)])
+  // What it is over takes it, or nothing does: so the run had it, where a row was over the chat's own.
+  if let text = hit as? UITextView, text.isEditable, let asked = text.textDropDelegate {
+    let request = UITextDropRequest(session), proposal = asked.textDroppableView(text, proposalForDrop: request)
+    if proposal.operation == .cancel { return "refused" }
+    if proposal.dropPerformer == .view { return "the words" }
+    asked.textDroppableView(text, willPerformDrop: request)
+    return "taken"
+  }
+  return hit.interactions.contains { $0 is UIDropInteraction } ? "taken by \(type(of: hit))" : "nothing took it"
+}
+func chat(on: Bool) -> (MacHand, MacHand, UIView, UITextView) {
+  let whole = MacHand(), box = MacHand(), row = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 60)), typed = UITextView(frame: CGRect(x: 10, y: 10, width: 300, height: 30))
+  let wordsThere = UITextView(frame: CGRect(x: 0, y: 100, width: 400, height: 60))
+  wordsThere.isEditable = false
+  whole.frame = CGRect(x: 0, y: 0, width: 400, height: 600)
+  box.frame = CGRect(x: 0, y: 540, width: 400, height: 60)
+  box.addSubview(typed)
+  for view in [row, wordsThere, box] { whole.addSubview(view) }
+  whole.drop = on
+  box.drop = on
+  box.box = true
+  return (whole, box, row, typed)
+}
+func got(_ hand: MacHand) -> String {
+  RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+  return hand.onFiles.said.flatMap { ($0["files"] as? [[String: Any]]) ?? [] }.compactMap { $0["name"] as? String }.joined(separator: ",")
+}
+let drag = UIEvent(.drag), touch = UIEvent(.touches)
+for (name, point) in [("a row", CGPoint(x: 50, y: 30)), ("read-only words", CGPoint(x: 50, y: 130)), ("between rows", CGPoint(x: 50, y: 300))] {
+  let (whole, box, _, _) = chat(on: true)
+  print("file on \(name):", let_go(at: point, drag, of: whole, NSItemProvider(file: file)), got(whole), got(box))
+}
+do {
+  let (whole, box, row, typed) = chat(on: true)
+  print("file on the box:", let_go(at: CGPoint(x: 50, y: 560), drag, of: whole, NSItemProvider(file: file)), got(whole), got(box))
+  print("words on a row:", let_go(at: CGPoint(x: 50, y: 30), drag, of: whole, NSItemProvider(file: nil)), got(whole))
+  print("words on the box:", let_go(at: CGPoint(x: 50, y: 560), drag, of: whole, NSItemProvider(file: nil)))
+  print("a click on a row:", whole.hitTest(CGPoint(x: 50, y: 30), with: touch) === row)
+  print("a click on the box:", whole.hitTest(CGPoint(x: 50, y: 560), with: touch) === typed)
+  print("asked with no event:", whole.hitTest(CGPoint(x: 50, y: 30), with: nil) === row)
+}
+do {
+  let (whole, _, _, _) = chat(on: false)
+  print("file where none is taken:", let_go(at: CGPoint(x: 50, y: 30), drag, of: whole, NSItemProvider(file: file)))
+}

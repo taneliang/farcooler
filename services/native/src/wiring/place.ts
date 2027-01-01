@@ -41,6 +41,12 @@ const linked = (url: string | null): Kept | null =>
 /// Back, which there is none of in the chat while Workspaces has no screen.
 export const up = (s: Nav): Nav | null => levelOf(s) === 'chat' ? null : back(s)
 
+/// What was open in the list on show has been closed, and nothing else has moved.
+const closed = (was: Nav, now: Nav): boolean => {
+  const space = was.at !== null && was.at === now.at ? now.spaces[was.at] : null, before = space && was.spaces[was.at!]
+  return !!space && !!before && levelOf(now) === 'work' && !before.over && before.place === space.place && !!openIn(was, before.place) && !openIn(now, space.place)
+}
+
 /// `first` is how the app opens: on signing in, on the link it was launched with, or on neither, as when the owner has
 /// just picked a runner, whatever link started the app before that.
 export function usePlace({ source, glacier, workspace, columns, first }: {
@@ -63,10 +69,11 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
 
   /// The model, and the navigator after it. Between two of these the navigator only ever moves by itself, which it says a
   /// while after (`moved`): so what it did is heard first, or whatever came between, as a row the runner sent, undid it.
-  const move = useCallback((change: (s: Nav) => Nav): void => {
-    const now = (): Routes => container.getRootState() as unknown as Routes
+  /// `was` is the model before that.
+  const move = useCallback((change: (s: Nav, was: Nav) => Nav): void => {
+    const was = held.read(), now = (): Routes => container.getRootState() as unknown as Routes
     if (container.isReady()) held.set(heard(held.read(), now()))
-    held.set(change(held.read()))
+    held.set(change(held.read(), was))
     if (!container.isReady()) return
     const next = shownBy(held.read(), now())
     if (next) container.dispatch(CommonActions.reset(next as never))
@@ -77,7 +84,7 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
   const later = useRef<Kept | null>(null)
   /// Whether anything has gone anywhere since the app started: a press, a link or a tapped notification.
   const gone = useRef(false)
-  const act = useCallback((change: (s: Nav) => Nav): void => { gone.current = true; later.current = null; move(change) }, [move])
+  const act = useCallback((change: (s: Nav, was: Nav) => Nav): void => { gone.current = true; later.current = null; move(change) }, [move])
   const go = useCallback((link: Kept): void => {
     const to = link.workspace
     if (to === null || held.read().spaces[to]) {
@@ -196,7 +203,8 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     /// A question of the store's, on its ticket's page where it has one.
     need: ({ id, task }: { id: string; task?: string }) => go({ workspace: null, thing: { kind: 'need', id, ticket: task ?? null } }),
     part: (part: string | null, agent?: string) => act(s => showPart(s, part as Part | null, agent)),
-    back: () => act(s => up(s) ?? s),
+    /// One step for one press: where the system had closed the page by itself, that was the step, and not the list after it (ov-2323).
+    back: () => act((s, was) => closed(was, s) ? s : up(s) ?? s),
     /// The chat's button, while something needs the person or not.
     work: (needing = false) => act(s => toWork(s, needing)),
     toChat: () => act(tapStrip),

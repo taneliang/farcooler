@@ -51,7 +51,6 @@ import { draftOf, landingOf, needOf, orchestratorHeld, orchestratorTerminal, row
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { inCard, localLine, paneSays } from '../pane'
-import { FilesOver } from '../mac/hands'
 import { Icon } from '../icons/Icon'
 import { lineUnder, partOf } from '../shared/group'
 import { useLarge } from '../shared/large'
@@ -198,7 +197,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const insets = useMemo(() => ({ contentContainerStyle: { paddingTop: bottom, paddingBottom: top }, scrollIndicatorInsets: { top: bottom, bottom: top }, before: bottom, over: top }), [top, bottom])
 
   return (
-    <FilesOver style={styles.pane}><KeyboardAvoidingView testID="above-keyboard" ref={keyboard.avoiding} style={styles.pane} behavior="padding" keyboardVerticalOffset={0} enabled={!RISES}>
+    <KeyboardAvoidingView testID="above-keyboard" ref={keyboard.avoiding} style={styles.pane} behavior="padding" keyboardVerticalOffset={0} enabled={!RISES}>
       {/* Over the list, which reaches past them to the window's top. */}
       <View style={[over.banners, { backgroundColor: theme.bgPanel }]} onLayout={tall(setBanners)}>
         {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
@@ -252,7 +251,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
         instead={says.stopping ? <RoundButton of="square" stop label={words.stop} testID="pane-stop" busy={halting} onPress={() => void stop()} /> : undefined} />
       </Bar>
       </Follows>
-    </KeyboardAvoidingView></FilesOver>
+    </KeyboardAvoidingView>
   )
 }
 
