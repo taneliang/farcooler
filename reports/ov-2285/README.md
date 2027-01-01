@@ -1,13 +1,16 @@
 # ov-2285: the columns are the system's own
 
-**Not finished. The fix works on a Mac: the columns are the system's, and they are full. iPhone Duo and the iPad have still not been seen with it.**
+**Not finished. The Mac's columns are shown to work, and a place is kept at every width. iPhone Duo and the iPad have still not been
+seen with the fix: that takes a run on each, which agents can't start.**
 
 | Asked | Mac | iPhone Duo | iPad |
 |---|---|---|---|
-| The system's columns, with something in them | **Yes**, run 53034492277 | Fixed in the code. Its run is queued | Off |
+| The system's columns, with something in them | **Yes**, run 53054066605 | Fixed in the code. Its run is waiting | Off |
 | Picture before | [Yes](shots/mac-before.png) | [Yes](shots/duo-before.png) | None |
 | Picture after | [Yes](#the-mac-with-the-fix) | **None** | **None. The run hung** |
-| Place kept on folding, turning and resizing | **Not known:** the run's own mistake stopped it | Not known. Holds in Chrome | Not known. Holds in Chrome |
+| Place kept on folding, turning and resizing | **Yes**, 1280, 760, 700 and 600 wide | Not known. Holds in Chrome | Not known. Holds in Chrome |
+
+**The Mac's run also found a fault: Control-Command-S hid the sidebar for good.** [It is fixed here](#the-sidebar-never-came-back), and no Mac has run that yet.
 
 **Next:** the Duo's run 53053690202, then the Mac's and the iPad's again. See [The runs](#the-runs).
 
@@ -39,38 +42,46 @@ for the split view has the same fault: without `SplitSeat` the walk fails at its
 
 ## The Mac, with the fix
 
-Native run 53034492277, Dec 31, of 9b0987652: the app builds in Xcode and its columns fill, on all four lists and at every width.
+Native runs of Dec 31: 53034492277, and 53054066605 of d2efe9e27, which has the columns as they are now. They fill on all four lists and at every width.
 
 ![Before, main on the Mac, run 52953688957: the strip lies across both columns](shots/mac-before.png)
 
 ![After: Needs you with its first question open, and the Board with a ticket open](shots/mac-after.png)
 
-![After: the list dragged wider with the sidebar hidden, and the same window at 760](shots/mac-after-dragged.png)
+![After: the list's edge dragged wider, and dragged as far shut as it goes](shots/mac-after-dragged.png)
 
-The menu in the second picture is the run's mistake, below.
+![After: the same ticket at 760 and 700 wide, and Back to the list at 600](shots/mac-narrow.png)
 
-| Seen in its pictures | |
+![A long ticket read half-way at 1280, and at 1280 again after 760 and 700: both start at note 35](shots/mac-place.png)
+
+| Seen in the second run's pictures | |
 |---|---|
 | Title bars | One to a column. The Board's search is in the list's |
 | The strip | Over the list's foot alone, and as wide as the list as that is dragged |
 | Selection | The opened row stays marked |
-| Dragging | The edge took the mouse 16 points past a row, where the column ends. The rows went from 288 to 347 points wide, and were so when the app was opened again |
+| Dragging | The list's edge moves with the mouse, and the width is kept when the app is opened again |
+| Hiding the list | The system doesn't, on a Mac: dragged shut, it stops at its least width, 260 |
+| A ticket's place | Kept from 1280 to 760, 700, 1280 and 600 |
+| Under 760 | One column, with the strip across it and the system's Back, which goes to the list |
 | The divider | The system draws no line there. Both columns have the same ground |
-| Control-Command-S | Hides the sidebar, as `docs/mac-app.md` has it, and not the list |
-| Under 760 | One column at 700 and 600, with the strip across it |
 
-**The run is marked failed, and most of that was its own mistakes**, now fixed. No run has tried the fixes yet.
+The run is marked failed, for nine things. One is the sidebar. Eight are the Mac's hands (ov-2306): seven failed in
+main's own run 53039056040 too, and the eighth ran out of time. ov-2311, merged in here, has the causes and changes all of them.
 
-| What went wrong | Why | Now |
-|---|---|---|
-| Later clicks opened a row's menu and no ticket, so **a ticket's place, Back and the ticket under 760 were not tried** | The tool's Control-Command-S left Control down for the clicks after it | Each event says its own modifiers, and the key lets them go |
-| The edge was said not to move | The first tries took the list's scroll bar and scrolled away the row it was measured by | It is tried from the column's end and measured by the column |
-| The hidden list was looked for and wasn't hidden | The walk took the sidebar's key for the list's | The key has to hide the sidebar and bring it back. Then the list is dragged shut. If that hides it, there must be a strip and a way back |
-| The Board narrowed to 600 had its Active, Backlog and Done under the search | A list at rest was moved as the window changed. Main fixed it (ov-2305) | Merged in |
-| Two native parts were refused as "Failure error 1", which fails the run | The Keychain's reason was lost on the way to the app, since ov-2264 | The reason is given, and is the one that an unsigned app must get |
+### The sidebar never came back
 
-The run's own list of failures is only in its log, for someone signed in, so these causes are worked out from its pictures and the code. The next run shows whether they are right.
-That list is now kept with the pictures (`wrong.txt`).
+| | |
+|---|---|
+| What happens | Control-Command-S hides the sidebar. Pressed again, it does nothing. The app then opens without it each time, and has no button for it, so Needs you, Board, Landings and Home are gone from the window |
+| How sure | It is in the pictures of both runs: each pressed the key twice, and the sidebar is gone after the second |
+| Why | Not proven. The system asks whoever answers `toggleSidebar:`, starting from what has the keys, and a tab's split view is on that way. Whether main has the fault too isn't known, as no run of it pressed the key |
+| Now | The app has the key itself, as View, Show Sidebar or Hide Sidebar, and asks the tab bar (`MacSidebar.swift`) |
+| Why the walk missed it | It measured where the list starts. The system lays the list's column under the sidebar, so that is 0 either way. It now measures where the list ends |
+
+![Before the key, and after it was pressed twice](shots/mac-sidebar.png)
+
+**One more thing to look at.** In the run's last picture, 1280 wide after a ticket was opened at 600, the ticket's page is still faint over the list. The
+search field is half drawn there too, so it looks like the system's fade caught under way. The walk now takes one more picture after a wait.
 
 ## The iPad stays off, and has no picture
 
@@ -108,7 +119,7 @@ there. It also holds where the page isn't made again: an iPad turned, or a Mac's
 | Device | Columns | Why |
 |---|---|---|
 | iPhone Duo | The system's | Run 52968823091 showed it: one title bar per column with the search in the list's, one divider, and folding and opening kept the ticket |
-| Mac | The system's | Run 53034492277, [above](#the-mac-with-the-fix) |
+| Mac | The system's | Run 53054066605, [above](#the-mac-with-the-fix) |
 | iPad | Ours | Never seen to work. **There is no picture to give as the reason:** [both runs hung](#the-ipad-stays-off-and-has-no-picture) |
 | Duo half folded like a laptop | Ours | One page is over the other there, and a split view only has columns side by side. The strip is over the list's foot, [as measured in Chrome](#half-folded-like-a-laptop). Not tried on a Duo |
 | Other iPhones | One column | They never have room for two. Not tried |
@@ -126,11 +137,11 @@ Mac's are in [ov-2274's report](../ov-2274/README.md).
 | Asked | How | Seen on an Apple system? |
 |---|---|---|
 | Edges, divider, dragging | UIKit's. A list opens at up to 320 and drags from 260 to 480 | On the Mac, yes. On the Duo it isn't known, as above. If none of the five points moves it, the owner has to say whether that will do |
-| Hiding | UIKit's. The strip moves to the ticket, with a button that brings the list back | No |
+| Hiding | UIKit's. The strip moves to the ticket, with a button that brings the list back | On the Mac the system never hides the list. On the Duo, no |
 | Selection | The app's row | On the Mac, yes |
 | One title bar per column, search in the list's | The bar Split.Host adds is hidden, as in the trial | On the Mac, yes. On the Duo in the trial |
 | The strip belongs to one column | A glass capsule over the list's foot, or the ticket's while the list is hidden. With one column it is the tab bar's accessory | On the Mac, yes, with the list on show |
-| Folding, turning and resizing keep everything | With one column all pages are in the list's own stack. A ticket is made again, with its typed words and its place kept | No. In Chrome only |
+| Folding, turning and resizing keep everything | With one column all pages are in the list's own stack. A ticket is made again, with its typed words and its place kept | On the Mac, yes, as its window is resized. On the Duo, no |
 | Pictures before and after | Above | The Mac's are done |
 
 ## Half folded like a laptop
@@ -154,10 +165,11 @@ had also kept the strip's room free in the ticket. UIKit's safe area reaches onl
 
 | Run | Of | Now |
 |---|---|---|
-| 53034492277, Mac | 9b0987652 | Failed, on the walk's mistakes. Its pictures are above |
+| 53034492277, Mac | 9b0987652 | Failed, on the walk's mistakes |
+| 53054066605, Mac | d2efe9e27 | Failed, on the sidebar, and on eight that main has. Its pictures are above |
 | 53034682917, iPad | 9b0987652 | Hung |
 | 53023001355, Duo | b4cc90583 | Failed to build: a scan of the packages had five seconds. Main fixed it (ov-2307), and that is merged in |
-| **53053690202, Duo** | efb9bee0e | **Queued**, behind two of main's |
+| **53053690202, Duo** | efb9bee0e | **Waiting** behind main's for a Mac, at 01:43 UTC on Jan 1. The Duo's columns have not changed since that commit |
 
 Agents have no GitHub login, so someone has to start the other two:
 
@@ -174,8 +186,8 @@ fails too, and a run's failures now show on its public page.
 | The Duo's columns have something in them, the list 320 wide or less beside the ticket, one title bar each | `split-duo-app`, by eye. The run fails if they are empty |
 | The Duo folded, opened, swiped and dragged, and a ticket's place kept | The same. It fails if the place is lost |
 | The Duo's strip with the list hidden | The same. It says "not taken" if no swipe hid the list |
-| The Mac's ticket, Back and place at 760, 700 and 600 wide | `mac`, `columns-*.png` and `wrong.txt` |
-| Whether a Mac's list can be hidden at all | The same, "dragged shut" in the log. If the system won't hide it, the owner has to say whether that will do |
+| The Mac's sidebar hidden, and back again | `mac`, `columns-*-the-sidebar-*.png` and `wrong.txt`. The run fails if it doesn't come back |
+| The ticket's page gone from the list at the end | `mac`, `columns-*-1280-wide-and-left-alone.png`, by eye |
 | The iPad, on ours and on the system's | `split-ipad-13-app` and `split-ipad-13-system` |
 
 ## Choices I made
@@ -210,10 +222,11 @@ fails on Linux when either app's lock is of another Podfile, and does with the o
 
 ## Checks here
 
-- The native tests on the merged tree: 825 pass, 11 are skipped and 19 fail, in `sign.test.mjs` and `sign-proof.test.mjs`, where this machine refuses `bwrap`.
-- The Mac run's walk is tried on a stand-in for the app. On a good one every step passes. One where a person would be stuck fails by name for each.
-- **Nothing has compiled the Swift changed since the Mac's run:** the mouse tool's modifiers, and the Keychain's reason. I found no Swift compiler on this machine.
+- The native tests on the merged tree: 19 fail, in `sign.test.mjs` and `sign-proof.test.mjs`, where this machine refuses `bwrap`. All the others pass or are skipped.
+- The tests that need a Swift compiler were run, with Swift 6.1 on Linux. They pass, and try the iPhone's and Duo's walk on a stand-in.
+- The Mac run's walk is tried on a stand-in for the app. On a good one every step passes. One where a person would be stuck fails by name for each, and a sidebar that stays hidden is one of them.
+- **No Apple compiler has built `MacSidebar.swift` or the change to `Keys.swift`.** Both typecheck in Swift 6.1 against hand-written stand-ins for UIKit, whose names I checked in Apple's documentation.
 - `nav-walk.mjs` on the merged tree, all 11 sizes: all 1173 actions on our columns, and all 1216 on the stand-in for the system's, are where the model says.
   With five of these walks at once, taps timed out on this machine. The numbers are of two at a time.
 - The guard on memory is tried on a stand-in: a process that says it has 3000 MB is ended and named, and the pictures before it are kept.
-- The types check passes. `duo-shots.mjs`, `slide-walk.mjs` and `split-walk.mjs` were not run again.
+- The types check passes, and so does `duo-shots.mjs`. `slide-walk.mjs` and `split-walk.mjs` were not run again.
