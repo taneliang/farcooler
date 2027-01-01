@@ -199,6 +199,7 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 .ui-empty { display: grid; justify-items: center; align-content: center; gap: var(--sp-1); padding: var(--sp-8) var(--sp-4); border-radius: var(--r-lg); background: var(--bg-card); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); text-align: center; }
 .ui-empty-title { margin: 0; font-weight: var(--w-strong); overflow-wrap: anywhere; }
 .ui-empty-body { margin: 0 0 var(--sp-3); max-width: var(--measure-narrow); color: var(--text-muted); overflow-wrap: anywhere; }
+.ui-empty-body:last-child { margin-bottom: 0; }
 .ui-skeleton { display: grid; }
 .ui-skeleton-row { display: flex; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-4); }
 .ui-skeleton-row i { display: block; height: var(--skeleton-h); border-radius: var(--r-sm); background: var(--bg-selected); }

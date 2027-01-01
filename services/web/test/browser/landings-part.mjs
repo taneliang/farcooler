@@ -242,6 +242,12 @@ await test('a step moving in the gate redraws the card alone, and nothing is rea
 
 await test('with none, it says so', () => withPage({ width: 1280, query: `${LANDINGS}&landings=none` }, async page => {
   assert.equal(await page.locator('.g-landings .ui-empty').innerText(), 'No landings\n\nNothing is landing, and nothing has landed yet.')
+  // With no button the words sit in the middle of the card (ov-2345).
+  const [above, below] = await page.locator('.g-landings .ui-empty').evaluate(card => {
+    const box = card.getBoundingClientRect()
+    return [card.firstElementChild.getBoundingClientRect().top - box.top, box.bottom - card.lastElementChild.getBoundingClientRect().bottom]
+  })
+  assert.equal(below, above)
 }))
 
 await test('a phone: 48 px rows without the id, its buttons a finger wide, no sideways scroll', () => withPage({ width: 390, height: 844 }, async page => {
