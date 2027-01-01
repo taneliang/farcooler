@@ -5,11 +5,12 @@
 //! time makes (a ticket that waits to land, a machine that stays loaded) has no command of its own: it is found on the
 //! watcher's minute tick, which was there already. No model decides any of it.
 //!
-//! Each piece is told once, by the book the store keeps (`Store::news_book`), which outlives a restart. It is told as any
-//! other message of the runner's (`answer_wake::messages`): on a card, in the queue, typed by the same pump, which holds
-//! it behind a person's draft. Until the pump begins, the message waiting is kept to what still stands. A board with its
-//! wake switch off, or with no orchestrator running, is told nothing: its stops are the owner's (ov-2244). A message
-//! that was waiting when its orchestrator ended is kept so for the next one.
+//! A message names a few pieces, and only those are told by it: the rest stay due, and the next message names them, the
+//! longest due first. Each piece is told once, by the book the store keeps (`Store::news_book`), which outlives a
+//! restart. It is told as any other message of the runner's (`answer_wake::messages`): on a card, in the queue, typed
+//! by the same pump, which holds it behind a person's draft. Until the pump begins, the message waiting is kept to what
+//! still stands. A board with its wake switch off, or with no orchestrator running, is told nothing: its stops are the
+//! owner's (ov-2244). A message that was waiting when its orchestrator ended is kept so for the next one.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -30,6 +31,8 @@ const HOUR_MS: i64 = 60 * MINUTE_MS;
 pub(super) const GATHERS: Duration = Duration::from_secs(10);
 /// The most messages of news one orchestrator is sent in an hour. What is over it waits, and is told if it still stands.
 const MOST_PER_HOUR: usize = 6;
+/// The most pieces of news one message names: each has to keep its reason in `messages::LONGEST_TEXT`.
+const MOST_NAMED: usize = 4;
 /// How long news that is over is remembered as told, so the same occurrence coming back is not news.
 const REMEMBERED_MS: i64 = 24 * HOUR_MS;
 /// How long a run told of as stalled has to be seen running before another stall is news. A restart forgets a stall that
@@ -154,9 +157,15 @@ impl Watcher {
 
         let told_by_waiting = |n: &News| book.told.get(&n.key).is_some_and(|t| Some(t.note) == waiting);
         let due_in = |n: &News| book.seen.get(&n.key).map(|since| n.after_ms - now.saturating_sub(*since));
-        let due: Vec<&News> = standing.iter().filter(|n| told_by_waiting(n) || due_in(n).is_some_and(|ms| ms <= 0)).collect();
+        let mut due: Vec<&News> = standing.iter().filter(|n| told_by_waiting(n) || due_in(n).is_some_and(|ms| ms <= 0)).collect();
         let next = standing.iter().filter_map(due_in).filter(|ms| (1..MINUTE_MS).contains(ms)).min()
             .map(|ms| Duration::from_millis(ms.unsigned_abs()));
+
+        // What waits keeps its place, then the longest due, so nothing is passed over for good. What came due together is
+        // in `standing`'s order, most urgent first.
+        due.sort_by_key(|n| if told_by_waiting(n) { i64::MIN } else { due_in(n).unwrap_or_default() });
+        let more = due.len() > MOST_NAMED;
+        due.truncate(MOST_NAMED);
 
         let said: BTreeSet<&String> = due.iter().map(|n| &n.key).collect();
         let settled = if waiting.is_some() { said == in_waiting } else { due.is_empty() || book.sent.len() >= MOST_PER_HOUR };
@@ -187,7 +196,7 @@ impl Watcher {
             return Ok(next);
         };
         let tail = if due.iter().any(|n| n.owners_later) { OWNERS_LATER } else { "" };
-        let body = news::told(&due, super::answer_wake::messages::LONGEST_TEXT, tail);
+        let body = news::told(&due, more, super::answer_wake::messages::LONGEST_TEXT, tail);
         let keys: Vec<String> = due.iter().map(|n| n.key.clone()).collect();
         let sent = store.put_news(workspace, waiting, Some(NewsMessage { task: task.id, body: &body, keys: &keys }), |note| {
             let note = note.expect("a message was queued");

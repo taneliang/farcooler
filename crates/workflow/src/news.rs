@@ -170,9 +170,10 @@ fn uncertain(item: &Item) -> Option<String> {
     Some(item.failure.clone().or_else(|| item.reason.clone()).unwrap_or_else(|| format!("what {} did is unknown.", step(item))))
 }
 
-/// What was observed of a step that went quiet.
+/// What was observed of a step that went quiet: its first line. What its terminal shows comes after, and is an agent's
+/// own text, so it stays out of another agent's prompt.
 fn stalled(item: &Item) -> String {
-    item.execution.as_ref().map(|e| e.text.clone()).or_else(|| item.reason.clone()).unwrap_or_default()
+    item.execution.as_ref().map(|e| &e.text).or(item.reason.as_ref()).and_then(|t| t.lines().next()).unwrap_or_default().into()
 }
 
 fn of_run(state: &State, id: &str, item: &Item) -> Option<News> {
@@ -255,14 +256,12 @@ fn of_machine(state: &State, machine: &Machine, news: &mut Vec<News>) {
     }
 }
 
-/// `news` as one line of at most `longest` characters: each keeps what room the shorter ones leave it, and `tail` goes
-/// last where there is room for it whole.
-pub fn told(news: &[&News], longest: usize, tail: &str) -> String {
-    const MOST: usize = 4;
-    let shown = &news[..news.len().min(if news.len() > MOST { MOST - 1 } else { MOST })];
-    let more = if shown.len() < news.len() { format!("And {} more: run `workflow get`.", news.len() - shown.len()) } else { String::new() };
-    let texts: Vec<String> = shown.iter().map(|n| sentence(&n.text)).collect();
-    let mut room = longest.saturating_sub(shown.len().saturating_sub(1) + if more.is_empty() { 0 } else { more.chars().count() + 1 });
+/// All of `news` as one line of at most `longest` characters: each keeps what room the shorter ones leave it. `more`
+/// says that the next message has others, and `tail` goes last where there is room for it whole.
+pub fn told(news: &[&News], more: bool, longest: usize, tail: &str) -> String {
+    const MORE: &str = "More follows.";
+    let texts: Vec<String> = news.iter().map(|n| sentence(&n.text)).collect();
+    let mut room = longest.saturating_sub(news.len().saturating_sub(1) + if more { MORE.len() + 1 } else { 0 });
     let by_length: BTreeSet<(usize, usize)> = texts.iter().enumerate().map(|(i, t)| (t.chars().count(), i)).collect();
     let mut cut = BTreeMap::new();
     for (done, (length, i)) in by_length.into_iter().enumerate() {
@@ -274,7 +273,7 @@ pub fn told(news: &[&News], longest: usize, tail: &str) -> String {
         });
     }
     let mut line: Vec<String> = cut.into_values().collect();
-    if !more.is_empty() { line.push(more); }
+    if more { line.push(MORE.into()); }
     let line = line.join(" ");
     if !tail.is_empty() && line.chars().count() + 1 + tail.chars().count() <= longest { format!("{line} {tail}") } else { line }
 }

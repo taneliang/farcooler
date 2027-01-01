@@ -164,11 +164,12 @@ impl Pulse {
 /// How many of the terminal's last lines a stall note keeps: enough for a dialog's question, its options and footer.
 const STALL_LINES: usize = 30;
 
-/// What a stalled build is reported as: how long, and the last lines of its terminal.
-fn stalled_report(command: &str, after: Duration, screen: &str) -> String {
+/// What a stalled build is reported as: how long, on a line of its own (all an orchestrator is sent of it, ov-2258),
+/// then the last lines of its terminal.
+pub(crate) fn stalled_report(command: &str, after: Duration, screen: &str) -> String {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
     let last: Vec<String> = lines[lines.len().saturating_sub(STALL_LINES)..].iter().map(|l| l.chars().take(200).collect()).collect();
-    format!("{command} has printed nothing and used no CPU for {} minutes. The last lines of its terminal:\n{}",
+    format!("{command} has printed nothing and used no CPU for {} minutes.\nThe last lines of its terminal:\n{}",
         after.as_secs() / 60, last.join("\n"))
 }
 
