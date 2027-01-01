@@ -292,9 +292,10 @@ test('an iPad that hangs leaves the last picture of its screen, and one that tak
       child.on('close', status => done({ status, said, out }))
     })
     // `launch` is the limit of the wait for the app to draw too.
-    const [opened, hung, spent] = await Promise.all([
-      walk('opened', { FC_LIMITS: 'launch=1' }),
+    const [opened, hung, cut, spent] = await Promise.all([
+      walk('opened', { FC_LIMITS: 'launch=1', FC_KEEP: 'sound' }),
       walk('hung', { FC_LIMITS: 'boot=3', FC_HANG: 'boot:ipad-13', FC_KEEP: '1' }),
+      walk('cut', { FC_LIMITS: 'boot=3', FC_HANG: 'boot:ipad-13', FC_KEEP: 'sound' }),
       shoot(tests, scratch, 'picture:ipad-13:3', ['ipad-13'], { PATH, FC_SEEN: '5', FC_CLOCK: '20', FC_PRESSURE: '4', FC_LIMITS: Object.keys(LIMITS).map(name => `${name}=900`).join() }),
     ])
     assert.equal(opened.status, 0, opened.said)
@@ -307,6 +308,10 @@ test('an iPad that hangs leaves the last picture of its screen, and one that tak
     assert.match(readFileSync(join(hung.out, 'stuck-ipad-13-1.txt'), 'utf8'), /^seen \d+ s before, in 'boot': seen-ipad-13\.png$/m)
     assert.match(readFileSync(join(hung.out, 'seen-ipad-13.tsv'), 'utf8'), /\tboot\t1\.00\t\d+\t1\tApp 3000 MB\n/)
     assert.match(hung.said, /ipad-13: in 'boot', load 1\.00, \d+ MB to be had, memory pressure 1; App 3000 MB/)
+
+    // `sound` leaves the next walk a Simulator that did all it was asked, and none that hung. Shutting it down has this log.
+    const shut = ({ out }) => existsSync(join(out, 'ipad-13-stop.log'))
+    assert.deepEqual([opened, hung, cut].map(shut), [false, false, true])
 
     assert.deepEqual(await signals, ['SIGKILL', 'SIGKILL'], spent.said)
     assert.equal(spent.status, 1)

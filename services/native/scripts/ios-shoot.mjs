@@ -32,7 +32,8 @@
 // said (seen-<size>.tsv), so both are there when a step hangs and nothing answers any more. And a Mac that has had no memory
 // left for a minute, or hasn't answered, has its Simulator ended (ov-2310).
 // FC_SECONDS: the time that it has for each size.
-// FC_KEEP: its Simulator stays up, for the next walk.
+// FC_KEEP: its Simulator stays up, for the next walk. `sound`: only if the app was installed and no step was cut short, so that a
+// walk which merely failed doesn't cost the next a boot (ov-2310).
 // FC_CLOCK (40): seconds that pass here in each real one, so that test can replay a slow Mac.
 
 import { execFile, spawn } from 'node:child_process'
@@ -393,6 +394,7 @@ class Size {
       await this.settle(tries)
       try {
         await this.step('install', ['simctl', 'install', this.udid, this.set.app])
+        this.installed = true
         return
       } catch (error) {
         if (tries === 1 || error instanceof OutOfTime) throw error
@@ -567,6 +569,9 @@ class Size {
     return 'nothing said'
   }
 
+  /// Whether its Simulator is left for the next walk (FC_KEEP).
+  get kept() { return process.env.FC_KEEP === 'sound' ? Boolean(this.installed && !this.stopped) : Boolean(process.env.FC_KEEP) }
+
   async down() {
     if (this.udid && !this.spent && !await this.quietly(['simctl', 'shutdown', this.udid]) && SEEN) await this.kill()
   }
@@ -625,7 +630,7 @@ async function main([mode, app, tests, out, ...sizes]) {
       say(`${size}: ${{ shoot: 'pictures', split: 'the split view' }[mode] ?? 'turning'}, ${Math.round(left)} s left`)
       if (SEEN) work.watch().catch(error => say(`${size}: no more looks at it: ${error.message}`))
       try { await (mode === 'shoot' ? work.pictures() : mode === 'split' ? work.split() : work.turning()) } catch (error) { await work.caught(error) }
-      if (!process.env.FC_KEEP) await work.down()
+      if (!work.kept) await work.down()
       work.done = true
       if (mode === 'shoot') await work.count()
     }

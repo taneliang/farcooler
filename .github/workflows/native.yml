@@ -619,7 +619,7 @@ jobs:
   # before any split view, 52969006831 and 53034682917. So each part ends inside ten minutes and is uploaded before the next:
   # the Simulator and the app with no UI test, then the app on the system's columns, then as it ships, on ours.
   # FC_SEEN keeps the screen and the Mac's memory every 15 seconds, and ends a Simulator that leaves the Mac none.
-  # Only the first leaves its Simulator up, so a walk that went wrong costs the next a boot and no more.
+  # The first leaves its Simulator up. So does the second, unless a step of it was cut short: a boot can take all of the third's time.
   # After split-ios by name alone, which an iPad skips: this workflow never has two Mac jobs at once.
   split-ipad:
     name: The system's split view on an iPad
@@ -682,6 +682,7 @@ jobs:
           FC_BARS: system
           FC_SECONDS: '540'
           FC_SEEN: '15'
+          FC_KEEP: sound
         run: |
           code=0
           scripts/ios-shell-shots.sh split "$RUNNER_TEMP/pack/App.app" "$RUNNER_TEMP/pack/tests" "$RUNNER_TEMP/split-system" "$DEVICE" || code=$?

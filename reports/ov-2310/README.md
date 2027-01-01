@@ -2,7 +2,8 @@
 
 **The iPad still has our own columns, and no picture shows the system's there yet.** The walk is rebuilt so that it stops, says
 where and keeps a picture, but it has run only on stand-ins, on Linux. This ticket's second item waits for one run on GitHub's
-Mac, which I couldn't start from here: this machine's GitHub login is refused.
+Mac. **No agent can start it, however often this ticket is sent back:** the engine keeps the owner's GitHub login from its agents on purpose
+(ov-1943, `agent_github.rs`). `GH_TOKEN` here is its placeholder and not a login that broke. The owner or the coordinator has to start the run.
 
 | Asked | State |
 |---|---|
@@ -33,6 +34,9 @@ It has a job of its own, `split-ipad`. The Duo's and the iPhone's job walks what
 | The Simulator is started and the app opened, with no UI test | 10 min | Whether the Mac bears the iPad at all |
 | The walk on the system's columns | 10 min | This ticket's question |
 | The walk as it ships, on ours | 10 min | What to compare with |
+
+The Simulator stays up from one part to the next, so the walks don't each pay for a boot, which has taken up to 519 seconds. The one exception: if a step of the
+second part is cut short, its Simulator is shut down, and the third part may then run out of time booting.
 
 Each part's files are uploaded before the next begins. The script stops itself at 9 minutes, and GitHub's limit is 10.
 
@@ -76,3 +80,4 @@ On Linux, with Swift 6.2.3 for the UI test:
 - The types check and `ci-macos-capacity.py` pass: the workflow still has one Mac job at a time.
 - The names that only a Mac has are not proven here: `kern.memorystatus_vm_pressure_level`, `launchd_sim` with the device's id in its command, and `renice` by `sudo`. If the
   first or last is wrong the walk goes on without it. If the second is, the log says "ended by its 0 processes".
+- Leaving the Simulator up after the second part came later, and was checked with no Swift compiler: the same three files gave 20 passes and 5 skips, which are the UI test's own.

@@ -183,6 +183,8 @@ test('the iOS half is a build and then one device, each with 45 minutes that its
     }
   }
   // An iPad's Simulator and the app first, with no UI test: three 13-inch ones took the Mac with them, one before there was a split view.
+  // The second leaves its Simulator for the third, which has no time for another boot, unless a step of it was cut short.
+  assert.deepEqual([...workflow.slice(workflow.indexOf('\n  split-ipad:\n')).split(/^  (?=\S)/m)[1].matchAll(/FC_KEEP: (.*)/g)].map(([, how]) => how), ["'1'", 'sound'])
   const walks = name => workflow.slice(workflow.indexOf(`\n  ${name}:\n`)).split(/^  (?=\S)/m)[1].split(/^ {6}- /m).flatMap(step => /FC_BARS: (\w+)/.exec(step)?.[1] ?? [])
   assert.deepEqual([walks('split-ios'), walks('split-ipad')], [['app', 'one'], ['boot', 'system', 'app']])
 })
