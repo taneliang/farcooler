@@ -23,6 +23,19 @@ describe('assetlinks.json', () => {
     expect(assetLinks(HOST, { hosts: { [HOST]: [] } })).toBeNull()
   })
 
+  // ov-2324: the canary app as Google Play signs it, on the canary host alone.
+  it('names the canary app with its Play certificate on the canary host, and nothing on the production host', async () => {
+    relay()
+    const play = '10:F8:66:59:08:06:6C:C4:B8:95:4F:37:E1:A0:33:10:51:AA:3F:61:27:DA:D8:0F:58:AD:3F:D1:FF:E6:C9:70'
+    const res = await get('/.well-known/assetlinks.json', envWith())
+    // The whole file: Play services refuses any other package or certificate.
+    expect(await res.json()).toEqual([
+      { relation: ['delegate_permission/common.get_login_creds'], target: { namespace: 'android_app', package_name: 'com.farcooler.android.canary', sha256_cert_fingerprints: [play] } },
+    ])
+    expect(HOST).toBe('app.canary.farcooler.com')
+    expect(assetLinks('app.farcooler.com')).toBeNull()
+  })
+
   it("hands a listed app this host's passkeys and nothing else", () => {
     expect(assetLinks(HOST, { hosts: { [HOST]: [app] } })).toEqual([
       { relation: ['delegate_permission/common.get_login_creds'], target: { namespace: 'android_app', package_name: 'dev.farcooler.app', sha256_cert_fingerprints: [PRINT] } },

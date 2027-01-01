@@ -137,6 +137,22 @@ mod tests {
         assert!(!APPS_JSON.contains("FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C"));
     }
 
+    /// ov-2324: the canary host lists Play's app signing certificate for the
+    /// canary app and nothing else, and the production host lists nothing.
+    #[test]
+    fn the_shipped_list_names_the_canary_app_alone() {
+        const PLAY: &str = "10:F8:66:59:08:06:6C:C4:B8:95:4F:37:E1:A0:33:10:51:AA:3F:61:27:DA:D8:0F:58:AD:3F:D1:FF:E6:C9:70";
+        let canary = crate::Channel::Canary.app_host();
+        let stable = crate::Channel::Stable.app_host();
+        assert_eq!(
+            apps_in(APPS_JSON, canary).unwrap(),
+            vec![AndroidApp { package: "com.farcooler.android.canary".into(), sha256_cert_fingerprints: vec![PLAY.into()] }]
+        );
+        assert_eq!(apps_in(APPS_JSON, stable).unwrap(), vec![]);
+        assert_eq!(passkey_origins(canary), vec![format!("https://{canary}"), android_origin(PLAY).unwrap()]);
+        assert_eq!(passkey_origins(stable), vec![format!("https://{stable}")]);
+    }
+
     #[test]
     fn an_origin_is_the_certificates_hash_in_base64url() {
         // base64url of 00..1F, as WebAuthn writes it: no padding.

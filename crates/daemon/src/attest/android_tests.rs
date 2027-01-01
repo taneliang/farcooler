@@ -190,6 +190,27 @@ fn anything_else_is_refused_for_its_own_reason() {
     }
 }
 
+/// The shipped list (ov-2324): a canary runner keeps a key of the canary app as
+/// Play signs it, and of no other package or certificate. The production host
+/// lists no app, so there it keeps none.
+#[test]
+fn the_shipped_list_takes_the_canary_app_alone() {
+    use farcooler_protocol::Channel;
+    use farcooler_protocol::android_apps::{APPS_JSON, apps_in};
+    let play = cert_digest("10:F8:66:59:08:06:6C:C4:B8:95:4F:37:E1:A0:33:10:51:AA:3F:61:27:DA:D8:0F:58:AD:3F:D1:FF:E6:C9:70").unwrap();
+    let ours = || Made { packages: vec!["com.farcooler.android.canary"], signer: play, ..made() };
+    let taken = |m: &Made, channel: Channel| {
+        let (root, chain) = issued(vec![named("root", true, &[]), named("signer", true, &[]), named("key", false, &[(&DESCRIPTION, description(m))])]);
+        let apps = apps_in(APPS_JSON, channel.app_host()).unwrap();
+        check_to(&[&root], &chain, &point_of(&chain[0]), &apps, NOW).map(|(phone, _)| phone)
+    };
+    assert_eq!(taken(&ours(), Channel::Canary), Ok([9; 16]));
+    let refused = Err(Unproven("another app"));
+    assert_eq!(taken(&Made { packages: vec!["com.farcooler.android"], ..ours() }, Channel::Canary), refused, "another package");
+    assert_eq!(taken(&Made { signer: [0xab; 32], ..ours() }, Channel::Canary), refused, "another certificate");
+    assert_eq!(taken(&ours(), Channel::Stable), refused, "the production host");
+}
+
 /// A phone's own signing key can sign a certificate for a key made anywhere,
 /// saying whatever it likes of it.
 #[test]

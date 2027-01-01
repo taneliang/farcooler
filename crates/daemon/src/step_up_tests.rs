@@ -791,6 +791,18 @@ fn an_android_apps_assertion_counts_only_for_a_listed_certificate() {
     assert!(check(&assertion(&other, UP_UV), &listed).is_err(), "another certificate");
     // What this build lists: the page, then only what proto/android-apps.json names.
     assert_eq!(app_origins()[0], format!("https://{host}"));
+
+    // The shipped list (ov-2324): a canary runner takes Play's certificate, and
+    // neither another certificate nor anything on the production host.
+    let shipped = |channel: farcooler_protocol::Channel| farcooler_protocol::android_apps::passkey_origins(channel.app_host());
+    let play = farcooler_protocol::android_apps::android_origin(
+        "10:F8:66:59:08:06:6C:C4:B8:95:4F:37:E1:A0:33:10:51:AA:3F:61:27:DA:D8:0F:58:AD:3F:D1:FF:E6:C9:70",
+    )
+    .unwrap();
+    let canary = shipped(farcooler_protocol::Channel::Canary);
+    assert_eq!(check(&assertion(&play, UP_UV), &canary).unwrap(), Some(1), "the canary app");
+    assert!(check(&assertion(&android, UP_UV), &canary).is_err(), "another certificate");
+    assert!(check(&assertion(&play, UP_UV), &shipped(farcooler_protocol::Channel::Stable)).is_err(), "the production host");
 }
 
 /// Decision 2: a browser's passkey takes access away and adds none. It
