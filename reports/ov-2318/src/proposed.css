@@ -1,0 +1,50 @@
+/* The proposal as a drawing (ov-2318): system-values.json's colors and theme-apple.ts's sizes, drawn in a browser. */
+:root { --text:#000; --muted:#3C3C4399; --faint:#3C3C4380; --line:#3C3C4322; --bg:#FFF; --side:#F0F0F4; --bar:#FFF; --card:#F2F2F7; --fill:#7676801E; --hover:#7676801A; --sel:#0E7480; --onsel:#FFF;
+  --accent:#0E7480; --accentText:#0B6A75; --soft:rgba(14,116,128,.16); --orange:#FF8D28; --green:#34C759; --red:#FF383C; --btn:#FFF; --shade:0 0 0 .5px #0002,0 1px 3px #0001; --code:#7676801E }
+.dark { --text:#FFF; --muted:#EBEBF599; --faint:#EBEBF580; --line:#54545866; --bg:#1C1C1E; --side:#2A2A2D; --bar:#1C1C1E; --card:#2C2C2E; --fill:#7676803D; --hover:#76768033; --sel:#14616B; --onsel:#FFF;
+  --accent:#3DB0B9; --accentText:#5AC2CA; --soft:rgba(61,176,185,.24); --orange:#FF9230; --green:#30D158; --red:#FF4245; --btn:#3A3A3D; --shade:0 0 0 .5px #FFF2; --code:#76768033 }
+* { box-sizing:border-box; margin:0 } html,body { height:100% }
+body { font:var(--body)/1.24 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--text); background:var(--bg); overflow:hidden; display:flex }
+.mac { --body:13px; --detail:12px; --meta:11px; --row:24px; --two:24px; --barh:52px; --side-w:220px; --ctl:28px; --pad:12px; --title:15px }
+.pad,.duo { --body:17px; --detail:15px; --meta:13px; --row:44px; --two:60px; --barh:60px; --side-w:264px; --ctl:44px; --pad:16px; --title:20px }
+svg { width:1.25em; height:1.25em; flex:none; stroke:currentColor; fill:none }
+.n { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 } .grow { flex:1; min-width:0 } .muted { color:var(--muted) } .num { font-variant-numeric:tabular-nums }
+code { font:.92em ui-monospace,Menlo,monospace }
+/* The sidebar */
+.side { width:var(--side-w); flex:none; background:var(--side); border-right:.5px solid var(--line); display:flex; flex-direction:column; padding:0 8px }
+.lights { height:var(--barh); display:flex; align-items:center; gap:8px; padding:0 8px } .lights i { width:12px; height:12px; border-radius:6px }
+.space { padding:6px 8px; border-radius:8px; display:flex; gap:8px; align-items:center; min-height:var(--ctl) } .space b { display:block; font-weight:600 } .space small { display:block; font-size:var(--meta); color:var(--muted) }
+.count { font-size:var(--meta); color:var(--muted) } .count.hot { background:var(--orange); color:#000; border-radius:9px; padding:1px 7px; font-weight:600 }
+.nav { display:flex; align-items:center; gap:8px; height:calc(var(--ctl) + 0px); padding:0 8px 0 16px; border-radius:7px } .nav svg { color:var(--accent) } .nav.on { background:var(--sel); color:var(--onsel) } .nav.on svg,.nav.on .count { color:inherit }
+.sep { margin:14px 8px 4px; font-size:var(--meta); font-weight:600; color:var(--muted) }
+/* The toolbar */
+.col { display:flex; flex-direction:column; min-width:0; height:100% } .col + .col { border-left:.5px solid var(--line) }
+.bar { height:var(--barh); flex:none; display:flex; align-items:center; gap:10px; padding:0 var(--pad); background:var(--bar) }
+.bar h1 { font-size:var(--title); line-height:1.2; font-weight:600 } .bar p { font-size:var(--meta); color:var(--muted); margin-top:1px }
+.btn { height:var(--ctl); min-width:var(--ctl); display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:calc(var(--ctl)/2); background:var(--btn); box-shadow:var(--shade); padding:0 10px; white-space:nowrap; flex:none } .btn.on { background:var(--soft); color:var(--accentText) }
+.find { width:200px; justify-content:flex-start; color:var(--faint) }
+.seg { display:flex; height:var(--ctl); background:var(--fill); border-radius:calc(var(--ctl)/2); padding:2px; flex:none; font-size:var(--detail) } .seg > * { display:flex; align-items:center; padding:0 11px; border-radius:calc(var(--ctl)/2) } .seg .on { background:var(--btn); box-shadow:var(--shade); font-weight:600 }
+/* The table, which is the list at every width */
+.list { flex:1; overflow:hidden } .head,.row,.group { display:grid; grid-template-columns:var(--cols); align-items:center; column-gap:12px; padding:0 var(--pad); margin:0 4px }
+.head { height:var(--row); font-size:var(--meta); color:var(--muted); border-bottom:.5px solid var(--line) } .head .by { color:var(--text); font-weight:600 }
+.group { display:flex; height:calc(var(--row) + 4px); align-items:flex-end; padding-bottom:5px; font-size:var(--meta); font-weight:600; color:var(--muted); gap:6px } .group .num { font-weight:400 }
+.row { height:var(--row); position:relative } .row + .row::before { content:""; position:absolute; top:0; left:calc(var(--pad) + 24px); right:var(--pad); border-top:.5px solid var(--line) }
+.row.on { background:var(--sel); color:var(--onsel); border-radius:6px } .row.on .muted,.row.on .key { color:inherit; opacity:.85 } .row.hover { background:var(--hover); border-radius:6px } .row.on::before,.row.on + .row::before { display:none }
+.two .row { height:var(--two) } .two .row .n.wrap { white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
+.key { color:var(--muted); font-variant-numeric:tabular-nums } .pad .row .s,.duo .row .s,.s { font-size:var(--detail) }
+.dot { width:10px; height:10px; border-radius:5px; border:1.5px solid var(--faint); overflow:hidden; display:flex; align-items:flex-end; justify-self:center } .dot i { width:100%; background:var(--muted) } .dot.wait { background:var(--orange); border-color:var(--orange) } .dot.done { background:var(--green); border-color:var(--green) } .dot.fail { background:var(--red); border-color:var(--red) }
+.row.on .dot { box-shadow:0 0 0 1.5px var(--onsel) } .end { justify-self:end; text-align:right }
+.small { height:20px; min-width:0; padding:0 9px; border-radius:10px; font-size:var(--detail) } .pad .small,.duo .small { height:44px; border-radius:22px; padding:0 16px }
+.steps { display:flex; gap:10px } .steps span { display:flex; gap:4px; align-items:center }
+/* What is open */
+.page { flex:1; overflow:hidden; display:flex; flex-direction:column; padding:0 var(--pad); gap:10px } .ask { background:var(--card); border-radius:10px; padding:var(--pad); display:flex; flex-direction:column; gap:6px; flex:none } .ask h2 { font-size:var(--body); font-weight:600 }
+.acts { display:flex; gap:8px; align-items:center; margin-top:4px } .acts .btn { padding:0 14px } .acts .first { background:var(--accent); color:#FFF } .dark .acts .first { color:#04282B } .acts kbd,.small kbd { font:inherit; font-size:var(--meta); opacity:.7 }
+.thread { flex:1; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; gap:0 } .line { display:flex; gap:8px; align-items:center; min-height:var(--row) } .say { padding:5px 0; line-height:1.35 } .out { margin:2px 0 4px 24px; background:var(--code); border-radius:6px; padding:6px 10px; white-space:pre; font:var(--meta)/1.4 ui-monospace,Menlo,monospace; color:var(--muted) }
+.box { display:flex; gap:8px; padding:8px 0 12px; flex:none } .box .btn.grow { flex:1; justify-content:flex-start; color:var(--faint) } .box .focus { box-shadow:0 0 0 2px var(--accent); color:var(--text) }
+.you { align-self:flex-end; background:var(--soft); border-radius:14px; padding:6px 12px; margin:10px 0 } .fold { background:var(--card); border-radius:10px; padding:4px 0; margin:8px 0 } .fold .line { padding:0 12px }
+.chat { padding:0 var(--pad); display:flex; flex-direction:column; flex:1; overflow:hidden; width:100%; margin:0 auto } .chat .say b { font-weight:600 }
+.strip { margin:0 var(--pad) 8px; max-width:520px; flex:none; display:flex; align-items:center; gap:10px } .strip .btn:first-child { flex:1; justify-content:flex-start; min-width:0 } .strip svg { color:var(--accent) }
+.many { margin:auto; text-align:center; display:flex; flex-direction:column; gap:12px; align-items:center; max-width:420px } .many h2 { font-size:20px }
+/* iPhone Duo's own column of bars, on its side. */
+.bars { width:84px; flex:none; display:flex; flex-direction:column; align-items:center; gap:14px; padding-top:150px; font-size:10px } .bars div { width:64px; height:50px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; border-radius:25px; position:relative } .bars svg { width:22px; height:22px } .bars .on { background:var(--fill); color:var(--accentText) } .bars em { position:absolute; top:0; right:8px; background:var(--red); color:#FFF; font-style:normal; border-radius:9px; padding:1px 5px }
+.tip { position:absolute; z-index:5; background:var(--btn); box-shadow:0 0 0 .5px #0003,0 6px 20px #0003; border-radius:8px; padding:8px 10px; font-size:var(--detail); line-height:1.5 }

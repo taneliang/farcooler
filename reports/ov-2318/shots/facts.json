@@ -1,0 +1,272 @@
+{
+ "mac-1280-needs-now": {
+  "facts": 74,
+  "rows": 25,
+  "actions": 16
+ },
+ "mac-1280-needs-proposed": {
+  "facts": 140,
+  "rows": 41,
+  "actions": 22
+ },
+ "mac-1280-board-now": {
+  "facts": 41,
+  "rows": 18,
+  "actions": 10
+ },
+ "mac-1280-board-proposed": {
+  "facts": 153,
+  "rows": 26,
+  "actions": 19
+ },
+ "mac-1280-landings-now": {
+  "facts": 44,
+  "rows": 16,
+  "actions": 6
+ },
+ "mac-1280-landings-proposed": {
+  "facts": 156,
+  "rows": 24,
+  "actions": 17
+ },
+ "mac-1280-ticket-now": {
+  "facts": 69,
+  "rows": 23,
+  "actions": 20
+ },
+ "mac-1280-ticket-proposed": {
+  "facts": 137,
+  "rows": 39,
+  "actions": 24
+ },
+ "mac-1280-chat-now": {
+  "facts": 18,
+  "rows": 17,
+  "actions": 3
+ },
+ "mac-1280-chat-proposed": {
+  "facts": 82,
+  "rows": 28,
+  "actions": 14
+ },
+ "mac-1280-dark-needs-now": {
+  "facts": 74,
+  "rows": 25,
+  "actions": 16
+ },
+ "mac-1280-dark-needs-proposed": {
+  "facts": 140,
+  "rows": 41,
+  "actions": 22
+ },
+ "mac-1280-dark-board-now": {
+  "facts": 41,
+  "rows": 18,
+  "actions": 10
+ },
+ "mac-1280-dark-board-proposed": {
+  "facts": 153,
+  "rows": 26,
+  "actions": 19
+ },
+ "mac-1280-dark-landings-now": {
+  "facts": 44,
+  "rows": 16,
+  "actions": 6
+ },
+ "mac-1280-dark-landings-proposed": {
+  "facts": 156,
+  "rows": 24,
+  "actions": 17
+ },
+ "mac-1280-dark-ticket-now": {
+  "facts": 69,
+  "rows": 23,
+  "actions": 20
+ },
+ "mac-1280-dark-ticket-proposed": {
+  "facts": 137,
+  "rows": 39,
+  "actions": 24
+ },
+ "mac-1280-dark-chat-now": {
+  "facts": 18,
+  "rows": 17,
+  "actions": 3
+ },
+ "mac-1280-dark-chat-proposed": {
+  "facts": 82,
+  "rows": 28,
+  "actions": 14
+ },
+ "mac-1280-needs-proposed-several": {
+  "facts": 101,
+  "rows": 28,
+  "actions": 11
+ },
+ "mac-1280-needs-proposed-closed": {
+  "facts": 129,
+  "rows": 28,
+  "actions": 17
+ },
+ "mac-1280-board-proposed-hover": {
+  "facts": 153,
+  "rows": 26,
+  "actions": 19
+ },
+ "mac-1280-board-proposed-sorted": {
+  "facts": 165,
+  "rows": 30,
+  "actions": 19
+ },
+ "mac-1728-needs-now": {
+  "facts": 103,
+  "rows": 37,
+  "actions": 16
+ },
+ "mac-1728-needs-proposed": {
+  "facts": 179,
+  "rows": 52,
+  "actions": 26
+ },
+ "mac-1728-board-now": {
+  "facts": 57,
+  "rows": 26,
+  "actions": 10
+ },
+ "mac-1728-board-proposed": {
+  "facts": 208,
+  "rows": 38,
+  "actions": 23
+ },
+ "mac-1728-landings-now": {
+  "facts": 60,
+  "rows": 24,
+  "actions": 6
+ },
+ "mac-1728-landings-proposed": {
+  "facts": 202,
+  "rows": 32,
+  "actions": 21
+ },
+ "mac-1728-ticket-now": {
+  "facts": 100,
+  "rows": 36,
+  "actions": 20
+ },
+ "mac-1728-ticket-proposed": {
+  "facts": 199,
+  "rows": 58,
+  "actions": 28
+ },
+ "mac-1728-chat-now": {
+  "facts": 24,
+  "rows": 23,
+  "actions": 3
+ },
+ "mac-1728-chat-proposed": {
+  "facts": 199,
+  "rows": 58,
+  "actions": 28
+ },
+ "ipad-13-needs-now": {
+  "facts": 62,
+  "rows": 19,
+  "actions": 16
+ },
+ "ipad-13-needs-proposed": {
+  "facts": 107,
+  "rows": 25,
+  "actions": 22
+ },
+ "ipad-13-board-now": {
+  "facts": 28,
+  "rows": 12,
+  "actions": 10
+ },
+ "ipad-13-board-proposed": {
+  "facts": 120,
+  "rows": 18,
+  "actions": 19
+ },
+ "ipad-13-landings-now": {
+  "facts": 35,
+  "rows": 12,
+  "actions": 6
+ },
+ "ipad-13-landings-proposed": {
+  "facts": 110,
+  "rows": 16,
+  "actions": 17
+ },
+ "ipad-13-ticket-now": {
+  "facts": 56,
+  "rows": 17,
+  "actions": 20
+ },
+ "ipad-13-ticket-proposed": {
+  "facts": 114,
+  "rows": 24,
+  "actions": 24
+ },
+ "ipad-13-chat-now": {
+  "facts": 17,
+  "rows": 16,
+  "actions": 3
+ },
+ "ipad-13-chat-proposed": {
+  "facts": 84,
+  "rows": 15,
+  "actions": 14
+ },
+ "duo-open-needs-now": {
+  "facts": 33,
+  "rows": 7,
+  "actions": 16
+ },
+ "duo-open-needs-proposed": {
+  "facts": 44,
+  "rows": 13,
+  "actions": 17
+ },
+ "duo-open-board-now": {
+  "facts": 17,
+  "rows": 6,
+  "actions": 10
+ },
+ "duo-open-board-proposed": {
+  "facts": 54,
+  "rows": 10,
+  "actions": 14
+ },
+ "duo-open-landings-now": {
+  "facts": 22,
+  "rows": 5,
+  "actions": 6
+ },
+ "duo-open-landings-proposed": {
+  "facts": 48,
+  "rows": 8,
+  "actions": 12
+ },
+ "duo-open-ticket-now": {
+  "facts": 32,
+  "rows": 6,
+  "actions": 20
+ },
+ "duo-open-ticket-proposed": {
+  "facts": 43,
+  "rows": 13,
+  "actions": 18
+ },
+ "duo-open-chat-now": {
+  "facts": 11,
+  "rows": 10,
+  "actions": 3
+ },
+ "duo-open-chat-proposed": {
+  "facts": 21,
+  "rows": 4,
+  "actions": 5
+ }
+}
