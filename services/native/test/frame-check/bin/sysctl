@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Stands in for a Mac's load in ios-frame.test.mjs (ov-2139). FC_MAC is a file with a line for each look at the Mac,
 # "<load> <MB to be had>", which vm_stat, asked after this, takes off until one is left. Without it, the Mac is idle.
+# FC_PRESSURE: what it says of its memory, 4 when it has none left (ov-2310).
+if [ "${*: -1}" = kern.memorystatus_vm_pressure_level ]; then echo "${FC_PRESSURE-1}"; exit; fi
 read -r load _ < "${FC_MAC:-/dev/null}" || load=1.00
 echo "{ $load 168.40 73.60 }"

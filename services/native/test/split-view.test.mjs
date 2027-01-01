@@ -164,8 +164,8 @@ test('a walk that never opened a ticket, had the chat over it, or missed a step 
 /// The two jobs that a device named by hand has, as native.yml words them: each `name:` with its limit.
 test('the iOS half is a build and then one device, each with 45 minutes that its steps\' own limits stay inside', () => {
   const workflow = readFileSync(join(app, '../../.github/workflows/native.yml'), 'utf8')
-  assert.match(workflow, /split_view:\n(?: {8}.*\n)*? {8}options: \[none, duo, ipad-13, phone, mac\]\n/)
-  for (const name of ['split-app', 'split-ios']) {
+  assert.match(workflow, /split_view:\n(?: {8}.*\n)*? {8}options: \[none, duo, ipad-13, ipad-mini, phone, mac\]\n/)
+  for (const name of ['split-app', 'split-ios', 'split-ipad']) {
     const [, head, body] = new RegExp(`^  ${name}:\\n([^]*?)^    steps:\\n([^]*?)^(?=  \\S)`, 'm').exec(workflow)
     assert.match(head, /^ {4}timeout-minutes: 45$/m)
     const steps = body.split(/^ {6}- /m).slice(1), limits = steps.map(step => Number(/^ {8}timeout-minutes: (\d+)$/m.exec(step)?.[1]))
@@ -178,11 +178,13 @@ test('the iOS half is a build and then one device, each with 45 minutes that its
       assert.ok(Number(/FC_SECONDS: '(\d+)'/.exec(step)[1]) < limits[i] * 60)
       assert.match(steps[i + 1], /^uses: actions\/upload-artifact[^]*if: always\(\)/)
       assert.ok(step.includes(`split-${/FC_BARS: (\w+)/.exec(step)[1]}"`))
+      // An iPad's ends inside ten minutes, with the screen and the Mac's memory kept as it goes (ov-2310).
+      if (name === 'split-ipad') assert.deepEqual([limits[i], /FC_SEEN: '(\d+)'/.exec(step)?.[1]], [10, '15'])
     }
   }
-  // An iPad's own columns first: the system's hung the Mac twice, and took every picture with it.
-  const walks = workflow.slice(workflow.indexOf('  split-ios:')).split(/^ {6}- /m).filter(step => step.includes('FC_SECONDS'))
-  assert.deepEqual(walks.map(step => [/FC_BARS: (\w+)/.exec(step)[1], /= ipad-13 \] \|\| export FC_BARS=(\w+)/.exec(step)?.[1]]), [['app', undefined], ['one', 'system']])
+  // An iPad's Simulator and the app first, with no UI test: three 13-inch ones took the Mac with them, one before there was a split view.
+  const walks = name => workflow.slice(workflow.indexOf(`\n  ${name}:\n`)).split(/^  (?=\S)/m)[1].split(/^ {6}- /m).flatMap(step => /FC_BARS: (\w+)/.exec(step)?.[1] ?? [])
+  assert.deepEqual([walks('split-ios'), walks('split-ipad')], [['app', 'one'], ['boot', 'system', 'app']])
 })
 
 /// The UI test itself, compiled on the stand-ins of test/frame-check, whose split view hides all but the chat under the

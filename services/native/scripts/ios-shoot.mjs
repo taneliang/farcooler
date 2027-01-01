@@ -26,13 +26,17 @@
 // FC_LIMITS ("boot=1,turn=2"): other limits, for test/ios-frame.test.mjs.
 // FC_LOCAL_PORT: another port for the local log that `split` reads, for the same test.
 // FC_BARS ("one"): the walks that `split` takes, of `one` and `both`, `app`: the app as it ships (ov-2285), and
-// `system`: the same, asked to have the system's columns where it has ours, as on an iPad.
+// `system`: the same, asked to have the system's columns where it has ours, as on an iPad. `boot` walks nothing: the
+// Simulator is started and the app opened on it, with no UI test, and a picture taken (ov-2310).
+// FC_SEEN ("15"): that often, in seconds, the Simulator's screen is kept (seen-<size>.png) and the Mac's load and memory are
+// said (seen-<size>.tsv), so both are there when a step hangs and nothing answers any more. And a Mac that has had no memory
+// left for a minute, or hasn't answered, has its Simulator ended (ov-2310).
 // FC_SECONDS: the time that it has for each size.
 // FC_KEEP: its Simulator stays up, for the next walk.
 // FC_CLOCK (40): seconds that pass here in each real one, so that test can replay a slow Mac.
 
 import { execFile, spawn } from 'node:child_process'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { cpus, loadavg } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
@@ -80,6 +84,21 @@ export function biggest(said, app) {
     return who ? [{ who, pid: Number(pid), mb: Math.round(kb / 1024) }] : []
   }).sort((a, b) => b.mb - a.mb)[0]
 }
+/// Seconds that the Mac may say it is out of memory, or not answer, before its Simulator is ended (FC_SEEN). A first boot may be short of it
+/// for a while. One that stays so stops answering, and then neither this script's limits nor the workflow's are kept.
+export const SPENT_SECONDS = 60
+/// What `sysctl kern.memorystatus_vm_pressure_level` says of a Mac that is out of memory. 1 is normal, and 2 a warning.
+const CRITICAL = 4
+/// Of what `ps -Ao pid,ppid,command` says, every process of one Simulator: its launchd_sim, and all that has come of that.
+export function processesOf(said, udid) {
+  const all = said.split('\n').flatMap(line => {
+    const [, pid, parent, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? []
+    return command === undefined ? [] : [{ pid: Number(pid), parent: Number(parent), command }]
+  })
+  const found = all.filter(({ command }) => /(^|\/)launchd_sim /.test(command) && command.includes(`/${udid}/`)).map(({ pid }) => pid)
+  for (const pid of found) found.push(...all.filter(({ parent }) => parent === pid).map(child => child.pid))
+  return found
+}
 /// Seconds that the wait for a usable Mac leaves for the pictures: iPhone Duo's 40, by an estimate of 5 launches, 20
 /// poses, 20 changes of look and 40 pictures.
 export const PICTURES_SECONDS = 420
@@ -118,6 +137,8 @@ export const SPLIT_SEEN = [
 ]
 /// The walks of the app itself, and not of the trial's window.
 const SHIPPED = new Set(['app', 'system'])
+/// Seconds between two looks at the Simulator's screen and at the Mac, or 0 for none.
+const SEEN = Number(process.env.FC_SEEN) || 0
 /// The local test setup, which the app sends its notes to (src/test-setup/note.ts).
 const PORT = Number(process.env.FC_LOCAL_PORT ?? 8787)
 const notes = async () => { try { return await (await fetch(`http://127.0.0.1:${PORT}/log`, { signal: AbortSignal.timeout(5000) })).json() } catch { return null } }
@@ -177,7 +198,7 @@ async function run(command, args, { log, env, over }) {
 /// One size's work: its Simulator, and the time it has.
 class Size {
   constructor(size, set, end) {
-    Object.assign(this, { size, set, end, failed: false, stopped: 0 })
+    Object.assign(this, { size, set, end, failed: false, stopped: 0, at: 'start' })
   }
 
   fail(words) {
@@ -195,12 +216,13 @@ class Size {
   /// Whether a step begun at `began` has had its time, or the size has, and which.
   over(name, began) {
     const took = now() - began
+    if (this.spent) return `'${name}' left the Mac with no memory, or no answer, for ${SPENT_SECONDS} s, and the Simulator was ended`
     if (took >= this.limit(name)) return `'${name}' passed its limit of ${this.limit(name)} s`
     if (this.late) return new OutOfTime(`${Math.round(took)} s into '${name}', whose own limit is ${this.limit(name)} s`)
   }
 
   /// Said as it starts, so that the log of a run that was cut off says where it was (ov-2274).
-  begins(name) { say(`${this.size}: ${name} begins, ${this.limit(name)} s at most`) }
+  begins(name) { this.at = name; say(`${this.size}: ${name} begins, ${this.limit(name)} s at most`) }
 
   took(name, began) {
     const seconds = (now() - began).toFixed(1)
@@ -249,7 +271,7 @@ class Size {
   /// pictures. The app is installed after it either way: a busy Mac may still do it.
   async settle(tries) {
     const began = now(), { settle, install, state } = this.set.limits
-    const most = Math.max(0, Math.min(settle, this.end - CLOSING - PICTURES_SECONDS - tries * install - (tries - 1) * (state + 5) - began))
+    const most = Math.max(0, Math.min(settle, this.end - CLOSING - this.set.after - tries * install - (tries - 1) * (state + 5) - began))
     for (let next = began; ;) {
       const { words, busy } = await this.mac(), took = Math.round(now() - began)
       if (!busy.length) {
@@ -267,6 +289,49 @@ class Size {
       await wait(Math.min(5, most - took) / speed)
     }
     this.took('settle', began)
+  }
+
+  /// Looks at the Simulator's screen and at the Mac until the size is done (FC_SEEN). Nothing waits for a look: one that
+  /// hangs is ended by its own limit, and the picture before it stays.
+  async watch() {
+    const log = join(this.set.out, `${this.size}-seen.log`), file = join(this.set.out, `seen-${this.size}`)
+    const ask = async (command, args) => {
+      const began = now()
+      writeFileSync(log, '')
+      return await run(command, args, { log, over: () => now() - began >= this.set.limits.state && 'no answer' }).catch(() => 'no answer')
+    }
+    appendFileSync(`${file}.tsv`, 'time\tstep\tload\tMB to be had\tmemory pressure\tthe most memory\n')
+    for (let since; !this.done; await wait(SEEN / speed)) {
+      const step = this.at
+      const answered = await ask('sh', ['-c', 'sysctl -n vm.loadavg; echo "pressure $(sysctl -n kern.memorystatus_vm_pressure_level)"; vm_stat; ps -Ao rss,comm'])
+      const said = text(log), pressure = Number(/^pressure (\d+)$/m.exec(said)?.[1]) || undefined
+      const load = /^\{ ([\d.]+) /m.exec(said)?.[1] ?? 'unknown'
+      const most = [...said.matchAll(/^ *(\d+) +(\/.*)$/gm)].map(([, kb, command]) => [Math.round(kb / 1024), basename(command)]).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([mb, name]) => `${name} ${mb} MB`).join(', ')
+      const row = [load, available(said) ?? 'unknown', pressure ?? 'unknown', most]
+      appendFileSync(`${file}.tsv`, `${new Date().toTimeString().slice(0, 8)}\t${step}\t${row.join('\t')}\n`)
+      // In the log too, which GitHub has as it is said: an upload comes after, and a Mac that is lost makes none.
+      say(`${this.size}: in '${step}', load ${row[0]}, ${row[1]} MB to be had, memory pressure ${row[2]}; ${most}`)
+      since = pressure === CRITICAL || answered === 'no answer' ? since ?? now() : undefined
+      if (since !== undefined && now() - since >= SPENT_SECONDS) {
+        // First of all, so that the Mac can answer what comes after.
+        await this.kill()
+        this.spent = true
+        return
+      }
+      if (this.udid && !this.done && await ask('xcrun', ['simctl', 'io', this.udid, 'screenshot', `${file}.part.png`]) === 0 && existsSync(`${file}.part.png`)) {
+        renameSync(`${file}.part.png`, `${file}.png`)
+        this.seen = { at: now(), step, file: `${basename(file)}.png` }
+      }
+    }
+  }
+
+  /// Ends the Simulator by its processes, and asks nothing of simctl, which answers nothing once the Mac is overloaded.
+  async kill() {
+    if (!this.udid) return
+    const said = await new Promise(done => execFile('ps', ['-Ao', 'pid,ppid,command'], { timeout: 10000, maxBuffer: 1 << 24 }, (_, said) => done(said ?? '')))
+    const found = processesOf(said, this.udid)
+    for (const pid of found) try { process.kill(pid, 'SIGKILL') } catch {}
+    say(`${this.size}: the Simulator was ended by its ${found.length} processes`)
   }
 
   async state(why, name) {
@@ -292,6 +357,7 @@ class Size {
       `Simulator: ${device}`,
       `running on it: ${running}`,
       `its screen: ${shot.ended || `${basename(file)}.png`}`,
+      ...this.seen ? [`seen ${Math.round(now() - this.seen.at)} s before, in '${this.seen.step}': ${this.seen.file}`] : SEEN ? ['seen before: nothing'] : [],
       `the Mac: ${mac.words}`,
     ]
     writeFileSync(`${file}.txt`, [`${this.size}: ${why}`, ...lines, 'busiest (% CPU, KB, name):', ...busiest, processes.ended, ''].join('\n'))
@@ -415,12 +481,12 @@ class Size {
     return how
   }
 
-  /// A step of the closing, in the time kept for it: said when it fails, and nothing more.
+  /// A step of the closing, in the time kept for it: said when it gets no answer, and nothing more. Whether it got one.
   async quietly(args, most = this.set.limits.stop) {
     const began = now()
     const limit = Math.min(most, Math.max(5, this.end - began))
-    await run('xcrun', args, { log: join(this.set.out, `${this.size}-stop.log`), over: () => now() - began >= limit && `${args[1]} passed ${Math.round(limit)} s` })
-      .catch(error => say(`${this.size}: ${error.message}`))
+    return await run('xcrun', args, { log: join(this.set.out, `${this.size}-stop.log`), over: () => now() - began >= limit && `${args[1]} passed ${Math.round(limit)} s` })
+      .then(() => true, error => { say(`${this.size}: ${error.message}`); return false })
   }
 
   /// Every picture of the size. A test that fails or hangs loses the picture it was at and the other look of it, or the
@@ -459,6 +525,7 @@ class Size {
       }
       await this.up()
       for (const bars of this.set.bars) {
+        if (bars === 'boot') { await this.opened(); continue }
         if (this.late) return this.fail(`NOT WALKED: its time was up before '${bars}'`)
         const walk = this.walk = { bars, from: (await notes())?.length ?? 0, steps: [] }
         await this.tests(`split-${bars}`, ['testSplitView'], { FC_SPLIT: bars })
@@ -469,6 +536,15 @@ class Size {
     } finally {
       server.kill()
     }
+  }
+
+  /// The app opened by simctl alone, and a picture: whether the Mac bears the Simulator and the app, before XCTest is tried.
+  async opened() {
+    await this.step('launch by simctl', ['simctl', 'launch', this.udid, APP, '-fcRun', 'board'])
+    await wait(Math.min(20, this.set.limits.launch) / speed)
+    const name = `split-${this.size}-boot.png`
+    await this.step('picture of the app', ['simctl', 'io', this.udid, 'screenshot', join(this.set.out, name)])
+    appendFileSync(join(this.set.out, 'split.md'), `## ${this.size}, opened with no UI test\n\n- its picture is ${name}\n\n`)
   }
 
   /// What the columns and UIKit last said, kept as a step of the walk. From the log and not the screen, where the chat's
@@ -492,7 +568,7 @@ class Size {
   }
 
   async down() {
-    if (this.udid) await this.quietly(['simctl', 'shutdown', this.udid])
+    if (this.udid && !this.spent && !await this.quietly(['simctl', 'shutdown', this.udid]) && SEEN) await this.kill()
   }
 
   /// How many pictures there are, each the way up that its name says.
@@ -532,8 +608,10 @@ async function main([mode, app, tests, out, ...sizes]) {
     tests: join(products, readdirSync(products).find(name => name.endsWith('.xctestrun'))),
   }
   const bars = (process.env.FC_BARS || 'one,both').split(',')
-  if (bars.some(each => !['app', 'system', 'one', 'both'].includes(each))) { console.error(`no bars ${bars}`); return 64 }
+  if (bars.some(each => !['boot', 'app', 'system', 'one', 'both'].includes(each))) { console.error(`no bars ${bars}`); return 64 }
   set.bars = bars
+  // What comes after the install: the pictures or a walk, or for `boot` a launch, the wait for it to draw, and one picture.
+  set.after = mode === 'split' && bars.join() === 'boot' ? limits.launch + 20 + limits.picture : PICTURES_SECONDS
   const started = Number(process.env.FC_SET_STARTED) || now()
   if (!sizes.length) sizes = Object.keys(DONE_BY)
   for (const size of sizes) if (!DONE_BY[size]) { console.error(`no size ${size}`); return 64 }
@@ -545,8 +623,10 @@ async function main([mode, app, tests, out, ...sizes]) {
     if (left <= 0) work.fail(mode === 'shoot' ? 'NOT TAKEN: its time was up before it began' : 'NOT CHECKED: no time was left to turn it')
     else {
       say(`${size}: ${{ shoot: 'pictures', split: 'the split view' }[mode] ?? 'turning'}, ${Math.round(left)} s left`)
+      if (SEEN) work.watch().catch(error => say(`${size}: no more looks at it: ${error.message}`))
       try { await (mode === 'shoot' ? work.pictures() : mode === 'split' ? work.split() : work.turning()) } catch (error) { await work.caught(error) }
       if (!process.env.FC_KEEP) await work.down()
+      work.done = true
       if (mode === 'shoot') await work.count()
     }
     failed ||= work.failed

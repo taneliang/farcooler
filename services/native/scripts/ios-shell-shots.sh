@@ -11,9 +11,10 @@
 #   scripts/ios-shell-shots.sh pack <test build's .app> <tests folder> <file .tar.gz>
 #   scripts/ios-shell-shots.sh shoot <test build's .app> <tests folder> <output folder> [duo|phone|ipad-mini|ipad-13 ...]
 #   scripts/ios-shell-shots.sh turn <test build's .app> <tests folder> <output folder> [duo|phone|ipad-mini|ipad-13 ...]
-#   scripts/ios-shell-shots.sh split <the trial's .app> <tests folder> <output folder> [duo|ipad-13|phone ...]
+#   scripts/ios-shell-shots.sh split <the trial's .app> <tests folder> <output folder> [duo|ipad-13|ipad-mini|phone ...]
 #
-# `split` walks the trial of the system's split view (ov-2274), in an app that scripts/split.sh built.
+# `split` walks the trial of the system's split view (ov-2274), in an app that scripts/split.sh built, and the app itself on an
+# iPad (ov-2310): ios-shoot.mjs's FC_BARS says which.
 #
 # Needs a Mac with Xcode, and no one at it: the UI test in scripts/ios-frame
 # opens the screens, and ios-frame/duo-pose.c folds and turns iPhone Duo. native.yml

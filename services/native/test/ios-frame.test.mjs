@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { biggest, CLOSING, DONE_BY, fileOf, LIMITS, PICTURES_SECONDS, SCREENS, SET_SECONDS, shotsOf } from '../scripts/ios-shoot.mjs'
+import { biggest, CLOSING, DONE_BY, fileOf, LIMITS, PICTURES_SECONDS, processesOf, SCREENS, SET_SECONDS, shotsOf } from '../scripts/ios-shoot.mjs'
 import { needsList, orchestratorThread } from '../src/fixture.ts'
 import { blocks } from '../src/prose.ts'
 
@@ -266,6 +266,54 @@ test('an app that takes the Mac\'s memory is ended and named, and the run goes o
     assert.ok(ran.taken('phone') > 0, ran.said)
   } finally {
     big.kill()
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('an iPad that hangs leaves the last picture of its screen, and one that takes the Mac\'s memory is ended by its processes (ov-2310)', async () => {
+  const listed = ' 1 0 /sbin/launchd\n 20 1 launchd_sim /Users/r/Library/Developer/CoreSimulator/Devices/ipad-13/data/var/run/launchd_bootstrap.plist\n 21 20 /x/SpringBoard\n 22 21 /x/its own\n 30 1 launchd_sim /Users/r/Devices/phone/data/x.plist\n 31 30 /x/SpringBoard\n 40 1 grep launchd_sim /Devices/ipad-13/\n'
+  assert.deepEqual(processesOf(listed, 'ipad-13'), [20, 21, 22])
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-seen-'))
+  const [sim, child] = [spawn('sleep', ['100']), spawn('sleep', ['100'])]
+  try {
+    const tests = join(scratch, 'tests'), bin = join(scratch, 'bin')
+    standIn(tests)
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'ps'), `#!/bin/sh\ncase $2 in\npid,ppid,command) echo ' ${sim.pid} 1 launchd_sim /Devices/ipad-13/data/a.plist'; echo ' ${child.pid} ${sim.pid} /x/SpringBoard' ;;\nrss,comm) echo ' 3072000 /x/App.app/App' ;;\nesac\n`, { mode: 0o755 })
+    const PATH = `${bin}:${join(app, 'test/frame-check/bin')}:${process.env.PATH}`
+    const signals = Promise.all([sim, child].map(each => new Promise(done => each.on('exit', (_, signal) => done(signal)))))
+    const walk = (name, env) => new Promise(done => {
+      const out = join(scratch, name)
+      const child = spawn(join(app, 'scripts/ios-shell-shots.sh'), ['split', 'App.app', tests, out, 'ipad-13'], {
+        env: { ...process.env, PATH, FC_SAID: join(scratch, 'said.json'), FC_POSES: scratch, FC_BARS: 'boot', FC_SEEN: '0.2', FC_LOCAL_PORT: String(20000 + Math.floor(Math.random() * 30000)), ...env }, stdio: ['ignore', 'pipe', 'inherit'],
+      })
+      let said = ''
+      child.stdout.on('data', data => { said += data })
+      child.on('close', status => done({ status, said, out }))
+    })
+    // `launch` is the limit of the wait for the app to draw too.
+    const [opened, hung, spent] = await Promise.all([
+      walk('opened', { FC_LIMITS: 'launch=1' }),
+      walk('hung', { FC_LIMITS: 'boot=3', FC_HANG: 'boot:ipad-13', FC_KEEP: '1' }),
+      shoot(tests, scratch, 'picture:ipad-13:3', ['ipad-13'], { PATH, FC_SEEN: '5', FC_CLOCK: '20', FC_PRESSURE: '4', FC_LIMITS: Object.keys(LIMITS).map(name => `${name}=900`).join() }),
+    ])
+    assert.equal(opened.status, 0, opened.said)
+    assert.ok(existsSync(join(opened.out, 'split-ipad-13-boot.png')))
+    assert.match(readFileSync(join(opened.out, 'split.md'), 'utf8'), /its picture is split-ipad-13-boot\.png/)
+
+    assert.equal(hung.status, 1, hung.said)
+    assert.match(hung.said, /ipad-13: STUCK: 'boot' passed its limit of 3 s/)
+    assert.ok(existsSync(join(hung.out, 'seen-ipad-13.png')))
+    assert.match(readFileSync(join(hung.out, 'stuck-ipad-13-1.txt'), 'utf8'), /^seen \d+ s before, in 'boot': seen-ipad-13\.png$/m)
+    assert.match(readFileSync(join(hung.out, 'seen-ipad-13.tsv'), 'utf8'), /\tboot\t1\.00\t\d+\t1\tApp 3000 MB\n/)
+    assert.match(hung.said, /ipad-13: in 'boot', load 1\.00, \d+ MB to be had, memory pressure 1; App 3000 MB/)
+
+    assert.deepEqual(await signals, ['SIGKILL', 'SIGKILL'], spent.said)
+    assert.equal(spent.status, 1)
+    assert.match(spent.said, /ipad-13: the Simulator was ended by its 2 processes\n/)
+    assert.match(spent.said, /ipad-13: STUCK: '.*' left the Mac with no memory, or no answer, for 60 s, and the Simulator was ended/)
+  } finally {
+    for (const each of [sim, child]) each.kill()
     rmSync(scratch, { recursive: true, force: true })
   }
 })
