@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import { keptAt, writesHeld } from '@farcooler/glacier-core/select/kept'
 import { needLines } from '@farcooler/glacier-core/select/needs'
+import { initialState, Store } from '@farcooler/glacier-core/store/store'
 
 import * as words from '../src/account/words.ts'
 import { nativeGlacier } from '../src/glacier.ts'
@@ -264,9 +265,32 @@ test('the line says the time, and the day where it isn\'t today\'s', () => {
 })
 
 test('nothing another build wrote is read', () => {
-  for (const text of ['', '{', '{}', 'null', JSON.stringify({ v: 2, workspace: 'w', workspaces: [], topics: {} }), JSON.stringify({ v: 1, workspace: 'w', workspaces: [], topics: { needs: {} } })]) {
+  for (const text of ['', '{', '{}', 'null', JSON.stringify({ v: 3, workspace: 'w', workspaces: [], topics: {} }), JSON.stringify({ v: 1, workspace: 'w', workspaces: [], topics: { needs: {} } })]) {
     assert.equal(readKept(text), null, text)
   }
+})
+
+test('a build from before the chats takes what this one writes for nothing kept, and what it wrote is read', () => {
+  const store = new Store(initialState())
+  store.replace('chats', { chat: { put: [{ id: 'w', v: 1, name: 'W', repository: 'w', line: '', says: 'none', at: 0, needs: 0, rank: 0 }] } })
+  store.topic('chats', { status: 'live', cursor: 'c' })
+  let text = null
+  const source = { status: { state: 'live' }, workspace: 'w', workspaces: [{ id: 'w' }], onStatus: () => () => {} }
+  const kept = keeper({ store, source, had: null, write: now => { text = now }, forget() {}, now: () => 5, after: () => () => {} })
+  kept.flush()
+  kept.stop()
+  assert.ok(JSON.parse(text).topics.chats)
+  // Those read `v: 1` alone, and failed on a kind they don't know.
+  assert.notEqual(JSON.parse(text).v, 1)
+  assert.ok(readKept(text))
+  assert.ok(readKept(JSON.stringify({ v: 1, workspace: 'w', workspaces: [], topics: { needs: { at: 1, changes: {} } } })))
+})
+
+test('a kind that only a later build has is passed over, and the rest is restored', () => {
+  const store = new Store(initialState())
+  restore(store, { v: 2, workspace: 'w', workspaces: [], topics: { needs: { at: 1, changes: { later: { put: [{ id: 'x', v: 1 }] }, need: { put: [{ id: 'n', v: 1 }] } } } } })
+  assert.ok(store.read().server.need.byId.has('n'))
+  assert.deepEqual(Object.keys(store.held('needs')), ['need'])
 })
 
 test('a launch with kept lists is on their workspace before it dials, and on the runner\'s after', async () => {

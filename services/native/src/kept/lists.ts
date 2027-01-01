@@ -13,7 +13,7 @@
 /// What is kept is vault.ts's to hold. No React Native here: the Node tests run
 /// this as it is.
 
-import type { Changes, Topic } from '@farcooler/glacier-core/protocol/messages'
+import { KINDS, type Changes, type Topic } from '@farcooler/glacier-core/protocol/messages'
 import { keptCursor } from '@farcooler/glacier-core/select/kept'
 import type { Store } from '@farcooler/glacier-core/store/store'
 
@@ -21,7 +21,9 @@ import type { Space } from '../runner/link'
 import type { SourceStatus } from '../runner/source'
 
 export interface KeptLists {
-  v: 1
+  /// 2 since `chats` is kept (ov-2246): a build from before has no such kind, and failed to open on one. It takes 2 for
+  /// nothing kept. What it wrote itself, as 1, is read here.
+  v: 1 | 2
   /// The workspace on show, and every one the runner named: the Board is of the first.
   workspace: string
   workspaces: readonly Space[]
@@ -31,11 +33,11 @@ export interface KeptLists {
 
 export const writeKept = (lists: KeptLists): string => JSON.stringify(lists)
 
-/// Null for anything this build didn't write.
+/// Null for anything but this build's and the version before.
 export function readKept(text: string): KeptLists | null {
   try {
     const lists = JSON.parse(text) as KeptLists
-    const ok = lists?.v === 1 && typeof lists.workspace === 'string' && Array.isArray(lists.workspaces)
+    const ok = (lists?.v === 1 || lists?.v === 2) && typeof lists.workspace === 'string' && Array.isArray(lists.workspaces)
       && Object.values(lists.topics).every(topic => typeof topic.at === 'number' && typeof topic.changes === 'object')
     return ok ? lists : null
   } catch {
@@ -58,12 +60,15 @@ const brief = (held: Changes): Changes => {
   return { ...rest, ...(row && { row: { put: row.put?.map(({ detail, ...each }) => detail ? { ...each, v: -1 } : each) } }) } as Changes
 }
 
+/// Without the kinds that only a later build has.
+const knownOf = (changes: Changes): Changes => Object.fromEntries(Object.entries(changes).filter(([kind]) => (KINDS as readonly string[]).includes(kind)))
+
 /// Puts the kept lists in a store that holds nothing, before any screen reads it.
 export function restore(store: Store, lists: KeptLists): void {
   const shown = new Set(keysOf(lists.workspace, lists.topics))
   store.batch(() => {
     for (const [key, { at, changes }] of Object.entries(lists.topics)) {
-      store.putAside(key, changes, keptCursor(at))
+      store.putAside(key, knownOf(changes), keptCursor(at))
       if (!shown.has(key)) continue
       store.reopen(key)
       store.topic(key, { status: 'resyncing' })
@@ -148,7 +153,7 @@ export function keeper(deps: KeeperDeps): { flush(): void; stop(): void } {
     // The rest goes: another workspace's Board, and all of one that the runner no longer names.
     for (const key of Object.keys(topics)) if (!stays.has(key)) delete topics[key]
     if (!Object.keys(topics).length) return
-    const lists: KeptLists = { v: 1, workspace, workspaces: source.workspaces, topics }
+    const lists: KeptLists = { v: 2, workspace, workspaces: source.workspaces, topics }
     const says = JSON.stringify(lists, (name, value) => name === 'at' ? undefined : value)
     if (says === written && !leaving) return
     written = says
