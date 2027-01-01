@@ -139,7 +139,7 @@ use std::time::Duration;
 use farcooler_core::composer::{self, Composer};
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::AgentActivity;
-use farcooler_store::{PendingWake, WakeKind};
+use farcooler_store::{Delivery, PendingWake, WakeKind};
 use farcooler_store::models::{Actor, NoteKind, PaneMode, Task, TaskNote, TaskStatus, Terminal, TerminalRole};
 use uuid::Uuid;
 
@@ -423,7 +423,7 @@ impl Watcher {
                 && wake.claimed_at.is_none()
                 && pending[n + 1..].iter().any(|later| self.supersedes(later, wake))
             {
-                self.settle(wake, None, Some(SUPERSEDED.into()));
+                self.settle(wake, None, Delivery::NotTold, Some(SUPERSEDED.into()));
                 continue;
             }
             let pass = self.wake(wake).await;
@@ -460,26 +460,26 @@ impl Watcher {
         // stopped short of its Enter by a dialog may have the Enter pressed
         // (`finish_paste`), and is never typed again either.
         if wake.claimed_at.is_some() && wake.pasted_at.is_none() {
-            return self.settle(wake, None, Some(couldnt_confirm(wake.kind)));
+            return self.settle(wake, None, Delivery::Unsure, Some(couldnt_confirm(wake.kind)));
         }
         // Whatever ends a pasted one, its text is in a box: say so.
         let left = |record: Option<String>| if wake.pasted_at.is_some() { Some(PASTE_LEFT.into()) } else { record };
         let store = &self.service.store;
         let task = match store.get_task(wake.task) {
             Ok(task) => task,
-            Err(DomainError::NotFound) => return self.settle(wake, None, None),
+            Err(DomainError::NotFound) => return self.settle(wake, None, Delivery::NotTold, None),
             Err(_) => return Pass::Waiting(Held::Busy),
         };
         // Turned off since it was queued: let it go, saying nothing. The one
         // switch covers a hold that ended: it's what lets this runner type
         // into an agent's pane at all.
         if !store.get_workspace(task.workspace_id).is_ok_and(|w| w.wake_on_answer) {
-            return self.settle(wake, Some(&task), left(None));
+            return self.settle(wake, Some(&task), Delivery::NotTold, left(None));
         }
         // A hold that ended is news only while the task is still waiting to be
         // started: one started or closed since has nothing to be told.
         if wake.kind == WakeKind::HoldEnded && task.status != TaskStatus::Backlog {
-            return self.settle(wake, None, None);
+            return self.settle(wake, None, Delivery::NotTold, None);
         }
         if now_millis() - wake.enqueued_at > give_up_after(wake.kind) {
             let why = self.wake_holds.lock().unwrap_or_else(|e| e.into_inner()).get(&wake.note).copied().unwrap_or(Held::Busy).why();
@@ -488,14 +488,14 @@ impl Watcher {
             if let Some(pasted) = wake.pasted_at {
                 return self.give_up_paste(wake, &task, pasted, given_up).await;
             }
-            return self.settle(wake, Some(&task), Some(given_up));
+            return self.settle(wake, Some(&task), Delivery::NotTold, Some(given_up));
         }
         if let Some(pass) = self.tell_engine(wake, &task).await {
             return pass;
         }
         let (to, text) = match self.addressed(wake, &task).await {
             Ok(Some(addressed)) => addressed,
-            Ok(None) => return self.settle(wake, Some(&task), left(Some(nobody(wake.kind)))),
+            Ok(None) => return self.settle(wake, Some(&task), Delivery::NotTold, left(Some(nobody(wake.kind)))),
             Err(waiting) => return waiting,
         };
         // An agent's or the runner's text may have a way in that doesn't
@@ -682,7 +682,8 @@ impl Watcher {
         // Before the paste, so a leftover is always known for the runner's.
         self.keep_paste(to, &proven, started, 0, &[text.to_string()], Some(leftover::Pasted::Wake(wake)));
         if self.fail_sends_for_tests() || runtime.paste_text(to.id, preset, text).await.is_err() {
-            return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind)));
+            // No Enter went, whatever reached the box.
+            return self.settle(wake, Some(task), Delivery::NotTold, Some(couldnt_confirm(wake.kind)));
         }
         let deadline = tokio::time::Instant::now() + self.timing().paste_settles;
         let mut held_exactly = false;
@@ -716,7 +717,7 @@ impl Watcher {
             // the text really is.
             match foreground_agent(tty).await {
                 Ok(Some(agent)) if agent == preset => {}
-                Ok(_) => return self.settle(wake, Some(task), Some(LEFT_AT_A_SHELL.into())),
+                Ok(_) => return self.settle(wake, Some(task), Delivery::NotTold, Some(LEFT_AT_A_SHELL.into())),
                 Err(_) => return self.refuse_unreadable(wake, task),
             }
             // In claude a key typed by then may be the dialog's answer, which
@@ -725,7 +726,9 @@ impl Watcher {
             if dialog && (!typed || preset == "claude") {
                 return self.paste_waits(wake, task, started);
             }
-            return self.settle(wake, Some(task), Some(PASTE_LEFT.into()));
+            // Whoever typed may have sent it.
+            let delivery = if typed { Delivery::Unsure } else { Delivery::NotTold };
+            return self.settle(wake, Some(task), delivery, Some(PASTE_LEFT.into()));
         }
         // codex's rollout again, just before the Enter: the read-back can
         // take seconds, and a turn begun meanwhile waits for its end
@@ -753,21 +756,21 @@ impl Watcher {
         };
         match entered {
             Ok(()) => {}
-            Err(mid_turn::NoEnter::Failed) => return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind))),
+            Err(mid_turn::NoEnter::Failed) => return self.settle(wake, Some(task), Delivery::Unsure, Some(couldnt_confirm(wake.kind))),
             Err(mid_turn::NoEnter::Dialog) => return self.paste_waits(wake, task, started),
-            Err(mid_turn::NoEnter::Moved) => return self.settle(wake, Some(task), Some(PASTE_LEFT.into())),
+            Err(mid_turn::NoEnter::Moved) => return self.settle(wake, Some(task), Delivery::NotTold, Some(PASTE_LEFT.into())),
         }
         self.mark_told(to.id);
         if is_cursor(preset) && !self.cursor_took(to, preset, started, ring, text).await {
-            return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind)));
+            return self.settle(wake, Some(task), Delivery::Unsure, Some(couldnt_confirm(wake.kind)));
         }
         if let Some(witness) = witness
             && !self.queued(&witness, text).await
         {
-            return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind)));
+            return self.settle(wake, Some(task), Delivery::Unsure, Some(couldnt_confirm(wake.kind)));
         }
         self.paste_over(to.id);
-        self.settle(wake, Some(task), told(wake.kind, to, proven.turn))
+        self.settle(wake, Some(task), Delivery::Told, told(wake.kind, to, proven.turn))
     }
 
     /// Checks 3 to 5 of the gate, for a TUI pane: the agent in front proven
@@ -998,18 +1001,22 @@ impl Watcher {
     /// anything is typed a missed read only waits (`wake`, ov-1540).
     fn refuse_unreadable(&self, wake: &PendingWake, task: &Task) -> Pass {
         let why = Held::ProcessUnreadable.why();
-        self.settle(wake, Some(task), Some(format!("Not delivered: {why}. Check the terminal for text left in the pane.")))
+        self.settle(wake, Some(task), Delivery::NotTold, Some(format!("Not delivered: {why}. Check the terminal for text left in the pane.")))
     }
 
-    /// Mark `wake` done, with the note that says how, and announce the task
-    /// so its feed shows the note.
-    fn settle(&self, wake: &PendingWake, task: Option<&Task>, record: Option<String>) -> Pass {
+    /// Mark `wake` done: whether its agent got it (`delivery`), and the note
+    /// that says how. Announce the task so its feed shows the note.
+    fn settle(&self, wake: &PendingWake, task: Option<&Task>, delivery: Delivery, record: Option<String>) -> Pass {
         // A message dropped in a mailbox is taken back before the wake ends,
         // or a waiter would deliver it after (`deliver::retract_dropped`).
-        self.retract_dropped(wake);
+        // One a waiter had already taken was told, whatever ended the wake.
+        let (delivery, record) = match self.retract_dropped(wake) {
+            true if delivery != Delivery::Told => (Delivery::Told, None),
+            _ => (delivery, record),
+        };
         self.wake_holds.lock().unwrap_or_else(|e| e.into_inner()).remove(&wake.note);
         self.composed_held.lock().unwrap_or_else(|e| e.into_inner()).stop_reads.remove(&wake.note);
-        match self.service.store.finish_wake(wake, record.as_deref()) {
+        match self.service.store.finish_wake(wake, delivery, record.as_deref()) {
             Ok(Some(Some(_))) => {
                 if let Some(task) = task {
                     self.announce_task_changed(task, None, Actor::Runner);

@@ -31,6 +31,9 @@ pub(super) const GATHERS: Duration = Duration::from_secs(10);
 const MOST_PER_HOUR: usize = 6;
 /// How long news that is over is remembered as told, so the same occurrence coming back is not news.
 const REMEMBERED_MS: i64 = 24 * HOUR_MS;
+/// How long a run told of as stalled has to be seen running before another stall is news. A restart forgets a stall that
+/// still stands until its agent has been quiet for `STALLED_AFTER` again, so this is that and a little more.
+const STALL_OVER_MS: i64 = crate::engine_stuck::STALLED_AFTER.as_millis() as i64 + 2 * MINUTE_MS;
 /// A gap in the looks longer than this says nothing of the machine in between.
 const UNWATCHED_MS: i64 = 5 * MINUTE_MS;
 /// What the message ends with when the owner hears of its news later (`needs_you::stops`).
@@ -43,6 +46,9 @@ fn look(mut book: NewsBook, standing: &[News], waiting: Option<Uuid>, measured: 
     if book.looked.is_none_or(|at| now.saturating_sub(at) > UNWATCHED_MS) {
         book.seen.retain(|key, _| !news::is_measured(key));
     }
+    let remembered = |key: &str| if news::is_stall(key) { STALL_OVER_MS } else { REMEMBERED_MS };
+    // Over for long enough by now, though no look came in between to say so.
+    book.told.retain(|key, told| told.gone.is_none_or(|gone| now.saturating_sub(gone) < remembered(key)));
     let stands = |key: &str| standing.iter().any(|n| n.key == key) || !measured && news::is_observed(key);
     book.seen.retain(|key, _| stands(key));
     book.told.retain(|key, told| {
@@ -52,7 +58,7 @@ fn look(mut book: NewsBook, standing: &[News], waiting: Option<Uuid>, measured: 
         }
         // Never told after all, or news again once it has stood its whole time again.
         if Some(told.note) == waiting || news::is_timed(key) { return false; }
-        now.saturating_sub(*told.gone.get_or_insert(now)) < REMEMBERED_MS
+        now.saturating_sub(*told.gone.get_or_insert(now)) < remembered(key)
     });
     for n in standing {
         if !book.told.contains_key(&n.key) { book.seen.entry(n.key.clone()).or_insert(now); }
@@ -123,7 +129,7 @@ impl Watcher {
         let board = workspace.to_string();
         let reds: Vec<Red> = store.workflow_red_mains().map_err(|_| DomainError::Conflict { what: "red_mains" })?.into_iter()
             .filter(|red| red.workspace == board).map(|red| Red { group: red.group, sha: red.sha }).collect();
-        let standing = news::standing(state, &reds, machine);
+        let standing = news::standing(state, &reds, machine, now);
         let before = store.news_book(workspace)?;
         if standing.is_empty() && before == NewsBook::default() { return Ok(None); }
 
@@ -154,12 +160,26 @@ impl Watcher {
             if book != before { store.keep_news_book(workspace, &book)?; }
             return Ok(next);
         }
-        if due.is_empty() {
+        // What waits changes. The pump may have dropped it in a mailbox, so it is taken back first, with no pass running
+        // that could drop it again. One its orchestrator has by now was told, and what is new goes in the next.
+        let again = Ok(Some(Duration::from_secs(1)));
+        let card = if due.is_empty() { None } else {
+            let Some(task) = self.card_of_news(&board, state, &due) else {
+                tracing::warn!(%workspace, "the orchestrator's news has no card to go on");
+                return Ok(next);
+            };
+            Some(task)
+        };
+        let pump = match waiting {
+            Some(note) => {
+                let Ok(pump) = self.wake_pump.try_lock() else { return again };
+                if !self.take_back_message(note)? { return again; }
+                Some(pump)
+            }
+            None => None,
+        };
+        let Some(task) = card else {
             store.put_news(workspace, waiting, None, |_| book)?;
-            return Ok(next);
-        }
-        let Some(task) = self.card_of_news(&board, state, &due) else {
-            tracing::warn!(%workspace, "the orchestrator's news has no card to go on");
             return Ok(next);
         };
         let tail = if due.iter().any(|n| n.owners_later) { OWNERS_LATER } else { "" };
@@ -175,6 +195,7 @@ impl Watcher {
             if waiting.is_none() { book.sent.push(now); }
             book
         });
+        drop(pump);
         match sent {
             Ok(Some(_)) => {
                 self.announce_task_changed(&task, None, Actor::Runner);
@@ -182,7 +203,7 @@ impl Watcher {
                 Ok(next)
             }
             // The waiting one began to be typed since: what is new goes in the next.
-            Ok(None) => Ok(Some(Duration::from_secs(1))),
+            Ok(None) => again,
             Err(DomainError::Conflict { what: "typing_off" }) => Ok(None),
             Err(error) => Err(error),
         }

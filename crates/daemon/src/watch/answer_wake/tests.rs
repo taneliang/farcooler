@@ -1404,6 +1404,8 @@ mod followup_tests;
 
 #[path = "mailbox_tests.rs"]
 mod mailbox_tests;
+#[path = "news_tests.rs"]
+mod news_tests;
 
 #[path = "route_tests.rs"]
 mod route_tests;

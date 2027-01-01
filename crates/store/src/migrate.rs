@@ -122,6 +122,7 @@ pub(crate) const MIGRATIONS: &[(Migration, Older)] = &[
     (crate::crash_signatures::migration_crash_intent, Older::Refused), // ov-2152: one nullable column; refused with the rest of the engine's registry
     (crate::box_pastes::migration, Older::Refused), // ov-2235: three new tables; refused with the rest of the engine's registry
     (crate::chats::migration, Older::Refused), // ov-2245: three new tables; refused with the rest of the engine's registry
+    (crate::messages::migration_told, Older::Refused), // ov-2258: one nullable column; refused with the rest of the engine's registry
 ];
 pub(crate) const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 pub(crate) fn read_schema_version(conn: &Connection) -> farcooler_core::Result<u32> {

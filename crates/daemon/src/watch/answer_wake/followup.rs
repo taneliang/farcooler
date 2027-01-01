@@ -49,7 +49,7 @@ impl Watcher {
             let this = self.me.clone();
             let delivered = Box::new(move || {
                 if let Some(this) = this.upgrade() {
-                    this.settle(&wake, Some(&task), None);
+                    this.settle(&wake, Some(&task), Delivery::Told, None);
                 }
             });
             return Some(Taken { text, delivered });

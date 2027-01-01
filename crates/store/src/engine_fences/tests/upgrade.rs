@@ -145,7 +145,7 @@ fn a_new_install_delivers_through_the_bound_path() {
     assert!(queued, "the answer is queued");
     let pending = store.pending_answer_wakes().unwrap();
     assert_eq!(pending.iter().map(|p| p.note).collect::<Vec<_>>(), vec![answer.id]);
-    assert!(store.claim_wake(&pending[0]).unwrap() && store.finish_wake(&pending[0], None).unwrap().is_some(), "and told");
+    assert!(store.claim_wake(&pending[0]).unwrap() && store.finish_wake(&pending[0], crate::Delivery::Told, None).unwrap().is_some(), "and told");
     assert!(store.conn().execute("INSERT INTO answer_wakes(note_id,task_id,enqueued_at) VALUES(x'0102',?1,1)", [asks.id.as_bytes().as_slice()]).is_err(),
         "an unbound wake is fenced from the start");
 }

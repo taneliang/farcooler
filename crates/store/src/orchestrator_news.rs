@@ -82,25 +82,26 @@ impl Store {
         ).optional().map_err(map_err)
     }
 
-    /// Whether the message `note` ended with nobody told: given up, let go because the workspace's wake switch was
-    /// off, or gone with its card.
+    /// Whether the message `note` ended with nobody told (`Delivery::NotTold`), or is gone with its card. One that may
+    /// have been told was, as no message is typed twice.
     pub fn news_went_untold(&self, note: Uuid) -> Result<bool> {
-        let row: Option<(Option<i64>, Option<i64>)> = self.read()
-            .query_row("SELECT claimed_at, done_at FROM message_wakes WHERE note_id = ?1", [uuid_blob(note)], |r| Ok((r.get(0)?, r.get(1)?)))
+        let row: Option<bool> = self.read()
+            .query_row("SELECT done_at IS NOT NULL AND told IS 0 FROM message_wakes WHERE note_id = ?1", [uuid_blob(note)], |r| r.get(0))
             .optional().map_err(map_err)?;
-        Ok(row.is_none_or(|(claimed, done)| claimed.is_none() && done.is_some()))
+        Ok(row.unwrap_or(true))
     }
 
     /// Queue `message` for `workspace`'s orchestrator and write the book `book` makes of its note, in one transaction.
     /// It takes the place of the waiting message `over`, in line too; with no `message`, `over` is withdrawn. `None`,
-    /// writing nothing, when `over` has begun to be typed since. Refused as `send_message` is.
+    /// writing nothing, when `over` has begun to be typed since. The caller has taken `over` back from wherever the pump
+    /// put it. Refused as `send_message` is.
     pub fn put_news(&self, workspace: Uuid, over: Option<Uuid>, message: Option<NewsMessage<'_>>,
         book: impl FnOnce(Option<Uuid>) -> NewsBook) -> Result<Option<Option<TaskNote>>> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(map_err)?;
         let mut place: Option<i64> = None;
         if let Some(over) = over {
-            place = tx.query_row("UPDATE message_wakes SET done_at = ?2 WHERE note_id = ?1 AND claimed_at IS NULL AND done_at IS NULL
+            place = tx.query_row("UPDATE message_wakes SET done_at = ?2, told = 0 WHERE note_id = ?1 AND claimed_at IS NULL AND done_at IS NULL
                 RETURNING enqueued_at", params![uuid_blob(over), crate::tasks::now_millis()], |r| r.get(0)).optional().map_err(map_err)?;
             if place.is_none() { return Ok(None); }
         }

@@ -69,7 +69,7 @@
 //! from there reads as one mid-typing: "Couldn't confirm", never a second Enter.
 
 use farcooler_core::composer;
-use farcooler_store::PendingWake;
+use farcooler_store::{Delivery, PendingWake};
 use farcooler_store::models::{Task, Terminal};
 
 use super::{Held, PASTE_LEFT, Pass, Turn, couldnt_confirm, mid_turn, told};
@@ -87,7 +87,7 @@ impl Watcher {
     pub(super) fn paste_waits(&self, wake: &PendingWake, task: &Task, pasted: i64) -> Pass {
         match self.service.store.mark_wake_pasted(wake, pasted) {
             Ok(true) => Pass::Waiting(Held::Prompt),
-            _ => self.settle(wake, Some(task), Some(PASTE_LEFT.into())),
+            _ => self.settle(wake, Some(task), Delivery::NotTold, Some(PASTE_LEFT.into())),
         }
     }
 
@@ -108,7 +108,7 @@ impl Watcher {
             Err(held) => return Pass::Waiting(held),
         };
         if !matches!(preset, "claude" | "codex") {
-            return self.settle(wake, Some(task), Some(PASTE_LEFT.into()));
+            return self.settle(wake, Some(task), Delivery::NotTold, Some(PASTE_LEFT.into()));
         }
         // codex's rollout first, so the screen is the newest read. The paste
         // is in the box because an earlier pass proved the agent, so a
@@ -122,7 +122,11 @@ impl Watcher {
             // The person may have sent it themselves, to reach a dialog.
             Ok(Ok(_)) => {
                 let took = if preset == "claude" { self.sent_since(pid, pasted, text).await } else { None };
-                return self.settle(wake, Some(task), took.map_or(Some(PASTE_LEFT.into()), |took| told(wake.kind, to, took)));
+                return match took {
+                    Some(took) => self.settle(wake, Some(task), Delivery::Told, told(wake.kind, to, took)),
+                    // claude's transcript says nobody sent it; codex's was never asked.
+                    None => self.settle(wake, Some(task), if preset == "claude" { Delivery::NotTold } else { Delivery::Unsure }, Some(PASTE_LEFT.into())),
+                };
             }
         };
         // A screen between turns while codex's rollout says one runs: wait.
@@ -139,7 +143,7 @@ impl Watcher {
         // never measured, and no fence reads its keyboard again.
         let typed = last_input(self.service.root_dir(), to.id).filter(|at| *at >= pasted);
         if typed.is_some() && preset != "claude" {
-            return self.settle(wake, Some(task), Some(PASTE_LEFT.into()));
+            return self.settle(wake, Some(task), Delivery::NotTold, Some(PASTE_LEFT.into()));
         }
         let since = typed.map_or(pasted, |at| at + 1);
         let proven = super::Proven { preset, tty: String::new(), pid, turn, held: false, background: farcooler_core::activity::Background::None };
@@ -198,9 +202,9 @@ impl Watcher {
         };
         match entered {
             Ok(()) => {}
-            Err(mid_turn::NoEnter::Failed) => return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind))),
+            Err(mid_turn::NoEnter::Failed) => return self.settle(wake, Some(task), Delivery::Unsure, Some(couldnt_confirm(wake.kind))),
             Err(mid_turn::NoEnter::Dialog) => return self.paste_waits(wake, task, pasted),
-            Err(mid_turn::NoEnter::Moved) => return self.settle(wake, Some(task), Some(PASTE_LEFT.into())),
+            Err(mid_turn::NoEnter::Moved) => return self.settle(wake, Some(task), Delivery::NotTold, Some(PASTE_LEFT.into())),
         }
         self.mark_told(to.id);
         // What claude's transcript says took it, not the screen's turn: a box
@@ -209,11 +213,11 @@ impl Watcher {
             None => turn,
             Some(witness) => match self.queued_how(witness, text).await {
                 Some(took) => took,
-                None => return self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind))),
+                None => return self.settle(wake, Some(task), Delivery::Unsure, Some(couldnt_confirm(wake.kind))),
             },
         };
         self.paste_over(to.id);
-        self.settle(wake, Some(task), told(wake.kind, to, turn))
+        self.settle(wake, Some(task), Delivery::Told, told(wake.kind, to, turn))
     }
 
     /// Press the Enter for `wake`, whose `text` waits in `to`'s box under a
@@ -251,9 +255,9 @@ impl Watcher {
         match self.queued_how(&witness, text).await {
             Some(took) => {
                 self.paste_over(to.id);
-                self.settle(wake, Some(task), told(wake.kind, to, took))
+                self.settle(wake, Some(task), Delivery::Told, told(wake.kind, to, took))
             }
-            None => self.settle(wake, Some(task), Some(couldnt_confirm(wake.kind))),
+            None => self.settle(wake, Some(task), Delivery::Unsure, Some(couldnt_confirm(wake.kind))),
         }
     }
 
@@ -309,7 +313,7 @@ impl Watcher {
     /// `given_up` before saying so, not "Paste left" alone (ov-827, N-e).
     pub(super) async fn give_up_paste_why(&self, wake: &PendingWake, task: &Task, pasted: i64, given_up: String, keep_why: bool) -> Pass {
         let Some((to, text)) = self.addressed(wake, task).await.unwrap_or_default() else {
-            return self.settle(wake, Some(task), Some(PASTE_LEFT.into()));
+            return self.settle(wake, Some(task), Delivery::NotTold, Some(PASTE_LEFT.into()));
         };
         // This pass holds `wake_pump`, so it never waits for the box: the
         // guard taken here is held to the end of the take-back.
@@ -327,7 +331,7 @@ impl Watcher {
             TakenBack::Left if keep_why => format!("{given_up} {PASTE_LEFT}."),
             TakenBack::Left => PASTE_LEFT.into(),
         };
-        self.settle(wake, Some(task), Some(record))
+        self.settle(wake, Some(task), Delivery::NotTold, Some(record))
     }
 
     /// Clear `text`, pasted into `to` at `pasted`, from its box, holding the

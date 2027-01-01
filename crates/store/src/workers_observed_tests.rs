@@ -116,7 +116,7 @@ fn a_hold_that_ended_is_its_own_wake() {
     assert!(store.pending_answer_wakes().unwrap().is_empty());
     assert!(store.claim_wake(&pending[0]).unwrap());
     assert!(!store.claim_wake(&pending[0]).unwrap(), "claimed once");
-    assert!(store.finish_wake(&pending[0], Some("Told the orchestrator the hold ended")).unwrap().is_some());
+    assert!(store.finish_wake(&pending[0], crate::Delivery::Told, Some("Told the orchestrator the hold ended")).unwrap().is_some());
     assert!(store.pending_hold_wakes().unwrap().is_empty());
-    assert!(store.finish_wake(&pending[0], None).unwrap().is_none(), "finished once");
+    assert!(store.finish_wake(&pending[0], crate::Delivery::Told, None).unwrap().is_none(), "finished once");
 }

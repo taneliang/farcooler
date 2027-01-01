@@ -163,7 +163,7 @@ impl Watcher {
         match mailbox.slot(&name) {
             Slot::Taken => {
                 self.mark_told(to.id);
-                Some(self.settle(wake, Some(task), told(wake.kind, to, Turn::Between)))
+                Some(self.settle(wake, Some(task), Delivery::Told, told(wake.kind, to, Turn::Between)))
             }
             Slot::Waiting => {
                 let stale = mailbox.dropped_at(&name).and_then(|at| at.elapsed().ok()).is_none_or(|age| age > MAILBOX_PATIENCE);
@@ -175,7 +175,7 @@ impl Watcher {
                     self.retract_dropped(wake);
                     return None;
                 }
-                Some(self.settle(wake, Some(task), None))
+                Some(self.settle(wake, Some(task), Delivery::Told, None))
             }
             Slot::Absent => {
                 mailbox.waiter(&pid_alive)?;
@@ -247,21 +247,37 @@ impl Watcher {
     /// gone, the switch off, the give-up), or a waiter would deliver it after
     /// the wake is over. A message already taken stays delivered.
     /// Any message may have a route: a person's dropped by a daemon from
-    /// before ov-620 too (review 1, S3).
-    pub(super) fn retract_dropped(&self, wake: &PendingWake) {
+    /// before ov-620 too (review 1, S3). True when a waiter had it first.
+    pub(super) fn retract_dropped(&self, wake: &PendingWake) -> bool {
         // A person's answer is typed, never mailboxed; an agent's from a pane is.
         if wake.kind == WakeKind::Answer && self.route_of(wake) != Kind::AgentMessage {
-            return;
+            return false;
         }
-        let Some((_, session)) = self.read_route(wake.note) else { return };
+        let Some((_, session)) = self.read_route(wake.note) else { return false };
+        let mut taken = false;
         let root = crate::claude_mailbox::root_of(self.service.root_dir());
         if let Some(mailbox) = Mailbox::of_session(&root, &session) {
             let name = Self::mail_name(wake);
             if !mailbox.retract(&name) {
+                taken = mailbox.slot(&name) == Slot::Taken;
                 mailbox.clear(&name);
             }
         }
         self.forget_route(wake.note);
+        taken
+    }
+
+    /// Take the waiting message `note` back from wherever the pump put it,
+    /// so it can be withdrawn. False when its agent has it already: then it
+    /// is settled as told. The caller holds `wake_pump`, or a pass could drop
+    /// it again after this.
+    pub(in crate::watch) fn take_back_message(&self, note: Uuid) -> farcooler_core::Result<bool> {
+        let Some(wake) = self.service.store.pending_message_wakes()?.into_iter().find(|w| w.note == note) else { return Ok(false) };
+        if !self.retract_dropped(&wake) {
+            return Ok(true);
+        }
+        self.settle(&wake, None, Delivery::Told, None);
+        Ok(false)
     }
 
     /// A person's message a daemon from before ov-620 dropped in a mailbox
@@ -283,7 +299,7 @@ impl Watcher {
         }
         if matches!(mailbox.slot(&name), Slot::Taken) {
             self.mark_told(to.id);
-            return Some(self.settle(wake, Some(task), None));
+            return Some(self.settle(wake, Some(task), Delivery::Told, None));
         }
         self.forget_route(wake.note);
         None
@@ -305,7 +321,7 @@ impl Watcher {
         self.mark_told(to.id);
         self.watch_queued(to.id, wake.note, text, queued, Some(task));
         // A message's own note is its record; a hold's end says it was told.
-        Some(self.settle(wake, Some(task), told(wake.kind, to, Turn::Between)))
+        Some(self.settle(wake, Some(task), Delivery::Told, told(wake.kind, to, Turn::Between)))
     }
 
     /// `codex queue` for `text` into the codex `to` runs, past its process

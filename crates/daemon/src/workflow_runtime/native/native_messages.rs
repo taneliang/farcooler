@@ -6,7 +6,7 @@ use farcooler_core::activity::Registry;
 use farcooler_protocol::v1::AgentActivity;
 use crate::engine_steering::{Reach, reached};
 use crate::watch::answer_wake::Held;
-use farcooler_store::{PendingWake, models::Actor};
+use farcooler_store::{Delivery, PendingWake, models::Actor};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// What the reads since the last one that showed Claude working have seen.
@@ -171,14 +171,14 @@ impl Drop for Inbox<'_> {
             for wake in self.store.pending_message_wakes()? {
                 if wake.to != Some(self.id) { continue; }
                 // Claimed is offered, and never confirmed before the turn ended (ov-2134).
-                let (record, why) = if wake.claimed_at.is_some() {
-                    (format!("Couldn't confirm the engine agent got the message: {}. The step ended first. If its work doesn't show it, send this direction again to the current agent.", wake.body),
+                let (delivery, record, why) = if wake.claimed_at.is_some() {
+                    (Delivery::Unsure, format!("Couldn't confirm the engine agent got the message: {}. The step ended first. If its work doesn't show it, send this direction again to the current agent.", wake.body),
                         crate::engine_steering::UNCONFIRMED)
                 } else {
-                    (format!("Not delivered to the engine agent: {}. The step ended; send this direction again to the current agent.", wake.body),
+                    (Delivery::NotTold, format!("Not delivered to the engine agent: {}. The step ended; send this direction again to the current agent.", wake.body),
                         crate::engine_steering::STEP_ENDED)
                 };
-                self.store.finish_wake(&wake, Some(&record))?;
+                self.store.finish_wake(&wake, delivery, Some(&record))?;
                 crate::engine_steering::settled(wake.note, Some(why));
             }
             Ok(())
@@ -253,7 +253,7 @@ impl Exec {
     fn delivered(&self, claimed: Vec<(PendingWake, String)>) -> Result<()> {
         for (wake, _) in claimed {
             let record = wake.claimed_at.map(|_| format!("Delivered to the engine agent, sent again after the first try wasn't confirmed: {}", wake.body));
-            self.store.finish_wake(&wake, record.as_deref()).map_err(Error::Domain)?;
+            self.store.finish_wake(&wake, Delivery::Told, record.as_deref()).map_err(Error::Domain)?;
             crate::engine_steering::settled(wake.note, None);
         }
         Ok(())
@@ -421,7 +421,7 @@ mod tests {
             let pending = svc.store.pending_message_wakes().unwrap();
             assert!(!pending.iter().any(|w| w.note == note.id));
             let other = pending.iter().find(|w| w.note == foreign.id).unwrap();
-            svc.store.finish_wake(other, None).unwrap();
+            svc.store.finish_wake(other, Delivery::Told, None).unwrap();
         }
     }
     #[tokio::test]

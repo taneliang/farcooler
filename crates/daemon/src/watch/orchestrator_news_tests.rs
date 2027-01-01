@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
-use farcooler_store::{PendingWake, models::TerminalRole};
-use farcooler_workflow::{Definition, Item, LandingCi, Phase, Progression, Reviewer, StageKind};
+use farcooler_store::{Delivery, PendingWake, models::TerminalRole};
+use farcooler_workflow::{Definition, GroupOf, Item, LandingCi, Phase, Progression, Reviewer, StageKind};
 
 use super::*;
 use crate::needs_you::run_tests::{run, runner};
@@ -53,11 +53,22 @@ impl Board {
     fn bodies(&self) -> Vec<String> { self.waiting().into_iter().map(|w| w.body).collect() }
 
     /// The pump tells all that waits.
-    fn deliver(&self) {
+    fn deliver(&self) { self.end(Delivery::Told); }
+
+    /// The pump begins on all that waits, and it ends as `delivery`.
+    fn end(&self, delivery: Delivery) {
         for wake in self.waiting() {
             assert!(self.svc.store.claim_wake(&wake).unwrap());
-            self.svc.store.finish_wake(&wake, None).unwrap();
+            self.svc.store.finish_wake(&wake, delivery, None).unwrap();
         }
+    }
+
+    /// Landing `n` failed and handed `ticket` back.
+    fn failed_landing(&mut self, n: u32, ticket: &str) -> &mut Item {
+        let mut group = self.run().clone();
+        group.group_of = Some(GroupOf { name: "landing".into(), pin: "pin".into() });
+        (group.phase, group.failure, group.handed) = (Phase::Failed, Some("cargo test failed".into()), vec![ticket.into()]);
+        self.state.items.entry(format!("group-{n:020}-landing")).or_insert(group)
     }
 }
 
@@ -102,6 +113,29 @@ async fn a_stalled_run_is_told_once() {
     (run.phase, run.reason) = (Phase::Stalled, Some("claude has printed nothing for 10 minutes".into()));
     let key = board.key.clone();
     told_once(&board, Some(&machine()), 0, &[&key, "stalled", "printed nothing for 10 minutes"]);
+}
+
+/// A stall is seen, not written down: the same attempt can go quiet, work on, and go quiet again.
+#[tokio::test]
+async fn a_run_that_stalls_again_after_working_is_told_of_again_and_a_restart_is_no_new_stall() {
+    let mut board = Board::with_a_run().await;
+    let machine = machine();
+    board.run().phase = Phase::Stalled;
+    board.look(Some(&machine), START);
+    board.deliver();
+    // A restart sees it running until it has been quiet for ten minutes again.
+    board.watcher = Watcher::new(board.svc.clone());
+    board.run().phase = Phase::Running;
+    for minute in 1..=11 { board.look(Some(&machine), START + minute * MINUTE_MS); }
+    board.run().phase = Phase::Stalled;
+    for minute in 12..120 { board.look(Some(&machine), START + minute * MINUTE_MS); }
+    assert!(board.waiting().is_empty(), "the same stall: {:?}", board.bodies());
+
+    board.run().phase = Phase::Running;
+    for minute in 120..240 { board.look(Some(&machine), START + minute * MINUTE_MS); }
+    board.run().phase = Phase::Stalled;
+    board.look(Some(&machine), START + 240 * MINUTE_MS);
+    assert_eq!(board.waiting().len(), 1, "another stall");
 }
 
 #[tokio::test]
@@ -155,6 +189,43 @@ async fn a_failed_landing_is_told_once_and_not_again_for_its_tickets() {
     (group.phase, group.failure) = (Phase::Failed, Some("cargo test failed".into()));
     let key = board.key.clone();
     told_once(&board, None, 0, &["Landing", &key, "failed", "cargo test failed"]);
+}
+
+/// A failed landing stays in the state for good. Only one whose tickets still wait on what it did is news.
+#[tokio::test]
+async fn a_failed_landing_whose_tickets_moved_on_is_not_news() {
+    let mut board = Board::with_a_run().await;
+    let second = run(&board.svc, board.workspace, "another", Definition::coding()).key;
+    board.state = board.svc.store.workflow_state(&board.workspace.to_string()).unwrap().unwrap();
+    let first = board.key.clone();
+    // One whose ticket landed since, one whose ticket is in a later landing, and two that failed after their push.
+    board.failed_landing(1, "ov-9001");
+    board.failed_landing(2, &first);
+    let later = board.failed_landing(3, &first);
+    (later.phase, later.failure) = (Phase::Running, None);
+    for (n, since_ms) in [(4, START - 25 * HOUR_MS), (5, START - MINUTE_MS)] {
+        let pushed = board.failed_landing(n, "ov-9001");
+        (pushed.pushed, pushed.since_ms) = (Some("a".repeat(40)), since_ms);
+    }
+    board.failed_landing(6, &second);
+    board.look(None, START);
+    let bodies = board.bodies();
+    assert!(bodies.len() == 1 && bodies[0].starts_with("Landing 5 (ov-9001) failed"), "{bodies:?}");
+    assert!(bodies[0].contains(&format!("Landing 6 ({second}) failed")) && bodies[0].matches("Landing").count() == 2, "{bodies:?}");
+
+    // The fresh one is over too once its ticket lands.
+    board.item(&second).phase = Phase::Done;
+    board.look(None, START + 1);
+    assert!(!board.bodies()[0].contains("Landing 6"), "{:?}", board.bodies());
+}
+
+#[tokio::test]
+async fn a_stalled_landing_is_told_once() {
+    let mut board = Board::with_a_landing().await;
+    let group = board.item("group-000");
+    (group.phase, group.reason) = (Phase::Stalled, Some("claude has printed nothing for 10 minutes".into()));
+    let key = board.key.clone();
+    told_once(&board, Some(&machine()), 0, &["Landing", &key, "stalled", "printed nothing for 10 minutes"]);
 }
 
 #[tokio::test]
@@ -278,6 +349,20 @@ async fn a_message_being_typed_is_left_and_later_news_follows_it() {
     let later = board.waiting().into_iter().filter(|w| w.note != typing.note).collect::<Vec<_>>();
     assert_eq!(later.len(), 1);
     assert!(later[0].body.contains(&format!("{second} failed")) && !later[0].body.contains(&format!("{first} failed")), "{}", later[0].body);
+}
+
+/// How a message ended says whether it was told, not how far the typing got.
+#[tokio::test]
+async fn news_that_never_arrived_is_told_again_and_news_that_may_have_is_not() {
+    let mut board = Board::with_a_run().await;
+    board.run().phase = Phase::Failed;
+    board.look(None, START);
+    board.end(Delivery::NotTold);
+    board.look(None, START + MINUTE_MS);
+    assert_eq!(board.waiting().len(), 1, "claimed, and taken back out of the box");
+    board.end(Delivery::Unsure);
+    board.look(None, START + 2 * MINUTE_MS);
+    assert!(board.waiting().is_empty());
 }
 
 #[tokio::test]

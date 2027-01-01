@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::AgentActivity;
-use farcooler_store::{PendingWake, WakeKind};
+use farcooler_store::{Delivery, PendingWake, WakeKind};
 use farcooler_store::models::{Task, Terminal};
 use uuid::Uuid;
 
@@ -97,7 +97,7 @@ impl Watcher {
         let queued = self.run_codex_queue(to, text).await?;
         self.mark_told(to.id);
         self.watch_queued(to.id, wake.note, text, queued, Some(task));
-        Some(self.settle(wake, Some(task), told(wake.kind, to, Turn::During)))
+        Some(self.settle(wake, Some(task), Delivery::Told, told(wake.kind, to, Turn::During)))
     }
 
     /// Show `text` on `pane`'s rows as Queued, as `id`, until codex's rollout

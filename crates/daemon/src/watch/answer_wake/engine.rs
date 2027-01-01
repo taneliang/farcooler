@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use farcooler_core::{activity::{Background, Registry}, composer};
 use farcooler_protocol::v1::AgentActivity;
-use farcooler_store::{PendingWake, WakeKind, models::{Actor, Task}};
+use farcooler_store::{Delivery, PendingWake, WakeKind, models::{Actor, Task}};
 
 use super::{Held, Pass, Watcher, codex_turn, foreground, now_millis};
 use crate::pane_runner::{Pane, PaneRunner};
@@ -68,7 +68,7 @@ pub(crate) async fn context_reply(
         additional_context: queued.text,
     }).expect("context reply encodes");
     let sent = write.write_all(reply.as_bytes()).await.is_ok();
-    watcher.settle(&queued.wake, Some(&queued.task),
+    watcher.settle(&queued.wake, Some(&queued.task), if sent { Delivery::Told } else { Delivery::Unsure },
         (!sent).then(|| "Couldn't confirm the message reached its engine agent".into()));
     true
 }
@@ -145,7 +145,7 @@ impl Watcher {
                     super::queued::Queued { pid, rollout, from, at }, Some(task));
             }
             let why = (!handed_off).then(|| "Couldn't confirm the message reached its engine agent".to_string());
-            return Some(self.settle(wake, Some(task), why));
+            return Some(self.settle(wake, Some(task), if handed_off { Delivery::Told } else { Delivery::Unsure }, why));
         }
         let runner = runtime.panes();
         let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
@@ -160,8 +160,8 @@ impl Watcher {
             Err(_) => return waiting(),
         }
         match prompt.submit(&text).await {
-            Ok(true) => Some(self.settle(wake, Some(task), None)),
-            Ok(false) => Some(self.settle(wake, Some(task), Some("Paste left in the engine agent's composer; not sent".into()))),
+            Ok(true) => Some(self.settle(wake, Some(task), Delivery::Told, None)),
+            Ok(false) => Some(self.settle(wake, Some(task), Delivery::NotTold, Some("Paste left in the engine agent's composer; not sent".into()))),
             Err(_) => Some(self.refuse_unreadable(wake, task)),
         }
     }

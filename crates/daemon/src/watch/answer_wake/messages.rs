@@ -401,7 +401,7 @@ impl Watcher {
             Some(id) => match store.get_terminal(id) {
                 Ok(t) => Some(t),
                 Err(DomainError::NotFound) => {
-                    return Err(self.settle(wake, Some(task), Some(nobody(WakeKind::Message))));
+                    return Err(self.settle(wake, Some(task), farcooler_store::Delivery::NotTold, Some(nobody(WakeKind::Message))));
                 }
                 Err(_) => None,
             },

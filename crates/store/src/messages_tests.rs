@@ -43,9 +43,9 @@ fn a_message_is_told_at_most_once() {
     let wake = store.pending_message_wakes().unwrap().remove(0);
     assert!(store.claim_wake(&wake).unwrap());
     assert!(!store.claim_wake(&wake).unwrap(), "claimed once");
-    store.finish_wake(&wake, Some("Told the orchestrator")).unwrap().unwrap();
+    store.finish_wake(&wake, crate::Delivery::Told, Some("Told the orchestrator")).unwrap().unwrap();
     assert!(store.pending_message_wakes().unwrap().is_empty());
-    assert_eq!(store.finish_wake(&wake, None).unwrap(), None, "a second finisher writes nothing");
+    assert_eq!(store.finish_wake(&wake, crate::Delivery::Told, None).unwrap(), None, "a second finisher writes nothing");
 }
 
 /// A board that doesn't wake on answers takes no message, and writes nothing.

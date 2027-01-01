@@ -48,8 +48,8 @@ fn an_answer_is_told_exactly_once_and_old_answers_stay_history() {
     assert_eq!(pending[0].note, note.id);
     assert!(store.claim_wake(&pending[0]).unwrap());
     assert!(!store.claim_wake(&pending[0]).unwrap(), "typed at most once");
-    assert!(store.finish_wake(&pending[0], None).unwrap().is_some());
-    assert!(store.finish_wake(&pending[0], None).unwrap().is_none(), "finished once");
+    assert!(store.finish_wake(&pending[0], crate::Delivery::Told, None).unwrap().is_some());
+    assert!(store.finish_wake(&pending[0], crate::Delivery::Told, None).unwrap().is_none(), "finished once");
     assert!(store.pending_answer_wakes().unwrap().is_empty());
     assert!(!store.any_pending_answer_wake().unwrap(), "and the cheap probe agrees; the old row is not pending");
     let rows: i64 = store.conn().query_row("SELECT count(*) FROM answer_wakes", [], |r| r.get(0)).unwrap();
@@ -70,7 +70,7 @@ fn a_hold_that_ends_wakes_the_orchestrator_once() {
     assert!(store.release_due_holds(crate::tasks::now_millis()).unwrap().is_empty(), "a hold lets go once");
     assert_eq!(store.pending_hold_wakes().unwrap().len(), 1, "so there is still one wake");
     assert!(store.claim_wake(&pending[0]).unwrap() && !store.claim_wake(&pending[0]).unwrap());
-    assert!(store.finish_wake(&pending[0], Some("Told the orchestrator.")).unwrap().is_some());
+    assert!(store.finish_wake(&pending[0], crate::Delivery::Told, Some("Told the orchestrator.")).unwrap().is_some());
     assert!(store.pending_hold_wakes().unwrap().is_empty());
 }
 

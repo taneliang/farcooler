@@ -75,7 +75,7 @@ fn folder_to_trust(folder: Option<&str>) -> String {
 
 /// How long a build may print nothing and use no CPU before it is reported stalled (ov-1515): long enough for
 /// any quiet wait an agent is likely to be in, short enough that its slot isn't lost for the turn's three hours.
-const STALLED_AFTER: Duration = Duration::from_secs(10 * 60);
+pub(crate) const STALLED_AFTER: Duration = Duration::from_secs(10 * 60);
 /// How often the process table is read for it.
 const PULSE_EVERY: Duration = Duration::from_secs(30);
 

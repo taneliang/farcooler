@@ -417,9 +417,11 @@ async fn a_notice_given_up_on_is_taken_back_out_of_the_box() {
     b.pump().await;
     assert!(si.submitted().is_empty() && !si.log().contains("QUEUED"), "{}", si.log());
 
+    let note = b.messages()[0].note;
     farcooler_store::testing::backdate_message_wakes(&b.svc.store, super::super::messages::GIVE_UP_AFTER_MS + 1);
     b.pump().await;
     assert!(b.messages().is_empty(), "{:?}", b.messages());
+    assert!(b.svc.store.news_went_untold(note).unwrap(), "claimed, and never told");
     assert!(si.log().contains("CLEARROW") && !si.log().contains("PUTBACK"), "{}", si.log());
     let (screen, _, _) = b.svc.screen(orchestrator.id).await.unwrap();
     assert_eq!(farcooler_core::composer::read("claude", &screen), farcooler_core::composer::Composer::Empty, "{screen}");

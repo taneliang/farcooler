@@ -45,6 +45,12 @@ pub(crate) fn migration_0043_message_wakes(tx: &rusqlite::Transaction) -> rusqli
     )
 }
 
+/// Whether a message that is done reached its agent (ov-2258, `Delivery`): 1 it did, 0 it didn't. NULL for one not
+/// done, one nobody can tell of, and one done before this.
+pub(crate) fn migration_told(tx: &rusqlite::Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch("ALTER TABLE message_wakes ADD COLUMN told INTEGER;")
+}
+
 /// The engine's news waits on a card of its own choosing (`orchestrator_news.rs`): it is no notice about that card, so
 /// it neither merges with one nor stands for one.
 const NOT_NEWS: &str = "json_type(n.extra, '$.message.news') IS NULL";

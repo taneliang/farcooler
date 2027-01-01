@@ -4,6 +4,7 @@
 //! A person's gate is never news here: it is on Needs you, and a message grants no approval.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Excluded, Unbounded};
 
 use crate::{Item, LandingCi, Phase, Progression, Reviewer, StageKind, State, landing_group_number};
 
@@ -14,6 +15,8 @@ const IDLE_MS: i64 = 15 * MINUTE_MS;
 const STRAINED_MS: i64 = 30 * MINUTE_MS;
 /// An uncertain step is often settled by the runner's own next look, so only one that outlasts it is news.
 const UNCERTAIN_MS: i64 = 30_000;
+/// How long a landing that failed after its push is news. Its tickets landed, so nothing of theirs says it is over.
+const PUSHED_MS: i64 = 24 * 60 * MINUTE_MS;
 
 /// The principal an orchestrator acts as. A gate that names anyone else is a person's.
 const ORCHESTRATOR: &str = "orchestrator";
@@ -64,12 +67,17 @@ pub fn is_measured(key: &str) -> bool { [ROOM, LOAD, DISK].contains(&key) }
 pub fn is_timed(key: &str) -> bool { key.starts_with(JOIN) || is_measured(key) }
 
 /// Whether only the live runner can say that the news `key` is over.
-pub fn is_observed(key: &str) -> bool { key.starts_with(STALLED) || is_measured(key) }
+pub fn is_observed(key: &str) -> bool { is_stall(key) || is_measured(key) }
 
-/// Everything in `state` that needs the orchestrator now, most urgent first. `reds` are this workspace's red targets.
-pub fn standing(state: &State, reds: &[Red], machine: Option<&Machine>) -> Vec<News> {
+/// Whether the news `key` is a stall: an observation that can end and come again within one attempt, as other news.
+pub fn is_stall(key: &str) -> bool { key.starts_with(STALLED) }
+
+/// Everything in `state` that needs the orchestrator at `now`, most urgent first. `reds` are this workspace's red
+/// targets.
+pub fn standing(state: &State, reds: &[Red], machine: Option<&Machine>, now: i64) -> Vec<News> {
     let mut news: Vec<News> = reds.iter().map(|red| of_red(state, red)).collect();
-    news.extend(state.items.iter().filter(|(_, item)| item.group_of.is_some()).filter_map(|(id, group)| of_landing(id, group)));
+    news.extend(state.items.iter().filter(|(id, item)| item.group_of.is_some() && !is_over(state, id, item, now))
+        .filter_map(|(id, group)| of_landing(id, group)));
     news.extend(state.items.iter().filter(|(_, item)| item.group_of.is_none()).filter_map(|(id, item)| of_run(state, id, item)));
     if let Some(machine) = machine { of_machine(state, machine, &mut news); }
     news
@@ -109,12 +117,31 @@ fn of_red(state: &State, red: &Red) -> News {
         items: tickets }
 }
 
+/// Whether the landing `id` failed and is done with. Nothing retries one and it stays in the state for good, so its own
+/// phase never says so: once it has handed its tickets back, it is over when each has landed, stopped or joined a later
+/// landing.
+fn is_over(state: &State, id: &str, group: &Item, now: i64) -> bool {
+    if group.phase != Phase::Failed || !group.members.is_empty() { return false; }
+    if group.pushed.is_some() { return now.saturating_sub(group.since_ms) >= PUSHED_MS; }
+    // Ids carry the revision they were made at, in twenty digits, so a later landing's sorts after.
+    let joined_later = |ticket: &String| state.items.range::<str, _>((Excluded(id), Unbounded))
+        .any(|(_, later)| later.group_of.is_some() && (later.handed.contains(ticket) || later.members.iter().any(|m| m.item == *ticket)))
+        || state.archive.range::<str, _>((Excluded(id), Unbounded))
+            .any(|(_, later)| later.group.as_ref().is_some_and(|g| g.tickets.contains(ticket)));
+    group.handed.iter().all(|ticket| match state.items.get(ticket) {
+        Some(run) => run.landed_red_ci().is_some() || run.follows.is_some() || run.definition.is_ticket()
+            || matches!(run.phase, Phase::Done | Phase::Cancelled) || joined_later(ticket),
+        None => true,
+    })
+}
+
 fn of_landing(id: &str, group: &Item) -> Option<News> {
     let (word, why) = match group.phase {
         // Red CI on the target is told as that.
         Phase::Failed if group.pushed.is_some() && matches!(group.landing_ci, Some(LandingCi::Red { .. })) => return None,
         Phase::Failed => ("failed", group.failed_reason()),
         Phase::Uncertain => ("is uncertain", uncertain(group)),
+        Phase::Stalled => ("stalled", Some(stalled(group))),
         // Blocked with no such reason is a landing in line. Behind a red main, the red is the news.
         Phase::Blocked => ("is blocked", Some(group.failed_reason()?)),
         _ => return of_gate(id, group),
@@ -130,6 +157,11 @@ fn uncertain(item: &Item) -> Option<String> {
     Some(item.failure.clone().or_else(|| item.reason.clone()).unwrap_or_else(|| format!("what {} did is unknown.", step(item))))
 }
 
+/// What was observed of a step that went quiet.
+fn stalled(item: &Item) -> String {
+    item.execution.as_ref().map(|e| e.text.clone()).or_else(|| item.reason.clone()).unwrap_or_default()
+}
+
 fn of_run(state: &State, id: &str, item: &Item) -> Option<News> {
     // A ticket another run carries stops with that run, and one at rest has no run.
     if item.follows.is_some() || item.definition.is_ticket() { return None; }
@@ -141,10 +173,7 @@ fn of_run(state: &State, id: &str, item: &Item) -> Option<News> {
         Phase::Failed if item.landed_red_ci().is_some() || fell_with_its_landing(state, item) => None,
         Phase::Failed => news(key("failed"), format!("{id} failed at {}", item.failed_reason()?), 0, true),
         Phase::Uncertain => news(key("uncertain"), format!("{id} is uncertain at {}: {}", step(item), uncertain(item)?), UNCERTAIN_MS, true),
-        Phase::Stalled => {
-            let why = item.execution.as_ref().map(|e| e.text.clone()).or_else(|| item.reason.clone()).unwrap_or_default();
-            news(key(STALLED.trim_end_matches(':')), format!("{id} stalled at {}: {why}", step(item)), 0, false)
-        }
+        Phase::Stalled => news(key("stalled"), format!("{id} stalled at {}: {}", step(item), stalled(item)), 0, false),
         Phase::WaitingJoin if !item.never_lands => {
             let why = match &item.queue_hold {
                 Some(hold) if hold.reason.starts_with("Main CI is red") => return None,

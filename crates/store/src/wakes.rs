@@ -64,6 +64,16 @@ impl WakeKind {
     }
 }
 
+/// Whether the agent got a wake that is done. Said by whoever ends it: how far the typing got doesn't say, as some
+/// ways in claim nothing (a mailbox, `codex queue`) and a claimed one may be taken back out unsent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Told,
+    NotTold,
+    /// It may have been, so it's never sent again.
+    Unsure,
+}
+
 /// An answer, or a hold that ended, not yet told, with what it said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingWake {
@@ -287,15 +297,16 @@ impl Store {
     /// task as a PROGRESS note from the runner, in one transaction. `None`
     /// when it was already done, so a second finisher writes nothing.
     pub fn finish_answer_wake(&self, note: Uuid, record: Option<&str>) -> Result<Option<Option<TaskNote>>> {
-        self.finish(WakeKind::Answer, note, record)
+        self.finish(WakeKind::Answer, note, Delivery::Unsure, record)
     }
 
-    /// `finish_answer_wake` for whichever queue `wake` came from.
-    pub fn finish_wake(&self, wake: &PendingWake, record: Option<&str>) -> Result<Option<Option<TaskNote>>> {
-        self.finish(wake.kind, wake.note, record)
+    /// `finish_answer_wake` for whichever queue `wake` came from. A message
+    /// keeps `delivery`, for `news_went_untold`.
+    pub fn finish_wake(&self, wake: &PendingWake, delivery: Delivery, record: Option<&str>) -> Result<Option<Option<TaskNote>>> {
+        self.finish(wake.kind, wake.note, delivery, record)
     }
 
-    fn finish(&self, kind: WakeKind, note: Uuid, record: Option<&str>) -> Result<Option<Option<TaskNote>>> {
+    fn finish(&self, kind: WakeKind, note: Uuid, delivery: Delivery, record: Option<&str>) -> Result<Option<Option<TaskNote>>> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(map_err)?;
         let task: Option<Vec<u8>> = {
@@ -312,6 +323,10 @@ impl Store {
             .map_err(map_err)?
         };
         let Some(task) = task else { return Ok(None) };
+        let told = match delivery { Delivery::Told => Some(true), Delivery::NotTold => Some(false), Delivery::Unsure => None };
+        if kind == WakeKind::Message && told.is_some() {
+            tx.execute("UPDATE message_wakes SET told = ?2 WHERE note_id = ?1", params![uuid_blob(note), told]).map_err(map_err)?;
+        }
         let task = Uuid::from_slice(&task).map_err(|_| farcooler_core::DomainError::NotFound)?;
         let written = match record {
             Some(body) => {
@@ -427,7 +442,7 @@ mod tests {
         let after = &store.pending_answer_wakes().unwrap()[0];
         assert_eq!((after.pasted_at, after.claimed_at.is_some()), (None, true), "still claimed: never typed again");
         store.mark_wake_pasted(&wake, 43).unwrap();
-        store.finish_wake(&wake, None).unwrap();
+        store.finish_wake(&wake, Delivery::Told, None).unwrap();
         assert!(!store.take_wake_paste(&wake).unwrap(), "taken once done");
     }
 
