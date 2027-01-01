@@ -74,6 +74,18 @@ A row swiped:
   the finger's place is used if the measured one doesn't hold it. **Not seen on iOS.**
 - **From 1.5 times the usual text, a name has lines of its own,** with the time under it, and the menu's names wrap.
 
+## After the rebase onto the chat's own column (ov-2273)
+
+- **Beside the lists the chat's head has a button that lists the workspaces.** That column has no strip and no way back to
+  Workspaces, so a finger had no other way to another workspace. It is the strip's menu, and it opens under the button.
+
+![The menu in the chat's own column](shots/menu-column.png)
+
+- **The app opens again after two lists were left with something open.** It had not, at any size: the navigator forgets the pages
+  it is given for a tab it hasn't made, and it was given them again without end. A tab now gets its page as it comes on show.
+- **Beside the chat, the list last open is kept over a launch.** The navigator's own first tab had been taken for a press.
+- The walk of a ticket read half-way looked for its words left of where Android's wider margin starts them, and now looks further in.
+
 ## What isn't instant
 
 - **A workspace never opened on this device** needs one read.
@@ -83,7 +95,7 @@ A row swiped:
 
 ## What was run
 
-- `nav-walk.mjs`: every walk passes, in both looks.
+- `nav-walk.mjs`: every walk passes, in both looks, the chat's own column among them. So do `shell-shots.mjs`'s tests of that column.
 - `every-screen.mjs`'s `workspaces` and `strip-menu` screens, and all of it at the largest text on iOS's look: names whole, and the menu on the strip.
 - `duo-shots.mjs`'s chat, `every-screen.mjs`'s Home and Plan, `slide-walk.mjs`, `split-walk.mjs` and `failed-screen-shots.mjs` pass.
 - `shell-shots.mjs` fails in "a failed Stop", "the conversation" and one iPhone Duo case. It fails in the same three on main.

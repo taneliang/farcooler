@@ -81,14 +81,18 @@ export function usePlace({ source, glacier, workspace, listed, columns, beside =
   /// The model, and the navigator after it. Between two of these the navigator only ever moves by itself, which it says a
   /// while after (`moved`): so what it did is heard first, or whatever came between, as a row the runner sent, undid it.
   /// `was` is the model before that.
+  /// Until it is first made to show where the app is, its own first tab is no one's press: the lists beside the chat are on show
+  /// from the start, and that took them from the one they were left on.
+  const follows = useRef(false)
   const move = useCallback((change: (s: Nav, was: Nav) => Nav): void => {
     const was = held.read(), now = (): Routes => container.getRootState() as unknown as Routes
-    if (container.isReady()) held.set(heard(held.read(), now()))
+    if (container.isReady() && follows.current) held.set(heard(held.read(), now()))
     held.set(change(held.read(), was))
     // In the same turn, so the workspace is first drawn with what was kept of it.
     const { at } = held.read()
     if (at !== null && at !== was.at) glacier.comesBack(at)
     if (!container.isReady()) return
+    follows.current = true
     const next = shownBy(held.read(), now())
     if (next) container.dispatch(CommonActions.reset(next as never))
   }, [held, container, glacier])

@@ -101,14 +101,14 @@ export function Front({ app: { frame, loaded: { words: { chats, pane } }, place 
   const chat = place.nav.at === null ? null : children(parts.chat)
   const hidden = (on: boolean): object => ({ accessibilityElementsHidden: !on, importantForAccessibility: on ? 'auto' : 'no-hide-descendants', 'aria-hidden': !on })
   return (
-    <Slid slide={slide} height={height} beside={aside ? frame.beside : null} testID="front" onStartShouldSetResponderCapture={onTouch} pointerEvents={shows ? 'auto' : 'none'} accessibilityViewIsModal={covers} {...hidden(shows)} onAccessibilityEscape={over ? down : undefined} style={[{ backgroundColor: t.bgPanel }, aside && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }]}>
+    <Slid slide={slide} height={height} beside={aside ? frame.beside : null} testID="front" onStartShouldSetResponderCapture={onTouch} pointerEvents={shows ? 'auto' : 'none'} accessibilityViewIsModal={covers} {...hidden(shows)} onAccessibilityEscape={over ? down : undefined} style={{ backgroundColor: t.bgPanel }}>
       <View {...drag} style={styles.fill}>
         <Animated.View testID="workspaces" accessibilityLabel={chats.title} {...hidden(listed)} pointerEvents={listed ? 'auto' : 'none'} collapsable={false}
           style={[styles.part, parts.list.box, parts.apart === 'side' && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }, one && { transform: [{ translateX: across.interpolate({ inputRange: [0, 1], outputRange: [-width * UNDER, 0] }) }] }, !listed && !(one && moving) && GONE]}>
           {list(parts.list)}
         </Animated.View>
         <Animated.View testID="chat" accessibilityLabel={pane} {...hidden(talks)} pointerEvents={talks ? 'auto' : 'none'} collapsable={false}
-          style={[styles.part, parts.chat.box, { backgroundColor: t.bgPanel }, one && { transform: [{ translateX: across.interpolate({ inputRange: [0, 1], outputRange: [0, width] }) }] }, !talks && !(one && moving) && GONE]}>
+          style={[styles.part, parts.chat.box, { backgroundColor: t.bgPanel }, aside && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }, one && { transform: [{ translateX: across.interpolate({ inputRange: [0, 1], outputRange: [0, width] }) }] }, !talks && !(one && moving) && GONE]}>
           {chat ?? <View testID="nothing-opened" style={styles.nothing}><Text style={[t.type.body, { color: t.textMuted }]}>Nothing opened</Text><Text style={[t.type.detail, styles.hint, { color: t.textMuted }]}>{chats.nothing}</Text></View>}
         </Animated.View>
       </View>

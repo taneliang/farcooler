@@ -48,11 +48,14 @@ let made = 0
 
 /// The navigator's state that shows `nav`, or null where `state` does. What stays keeps its key, so it isn't made again,
 /// and what takes the place of a page of its own kind has that one's: nothing slides in for a row chosen beside its list.
+/// A tab that was never on show has no stack yet, and the navigator forgets pages it is given. It gets its own as it comes on
+/// show: asked for before, they were asked for again each time it said that it had none, and the app never opened (ov-2246).
 export function follow<S extends Routes>(nav: Nav, state: S): S | null {
   if (nav.at === null) return null
   let moved = false
+  const on = tabOf(nav.spaces[nav.at].place)
   const routes = state.routes.map((tab): Route => {
-    if (!isTab(tab.name)) return tab
+    if (!isTab(tab.name) || (!tab.state && tab.name !== on)) return tab
     const want = wanted(nav, PLACE_OF[tab.name])
     // One not shown yet has no pages.
     const stack: Routes = tab.state ?? { routes: [{ name: ROOTS[tab.name] }] }
@@ -64,7 +67,7 @@ export function follow<S extends Routes>(nav: Nav, state: S): S | null {
     const pages = [...list, ...open]
     return { ...tab, state: { ...stack, routes: pages, index: pages.length - 1 } }
   })
-  const index = state.routes.findIndex(({ name }) => name === tabOf(nav.spaces[nav.at!].place))
+  const index = state.routes.findIndex(({ name }) => name === on)
   return moved || index !== (state.index ?? 0) ? { ...state, routes, index } : null
 }
 

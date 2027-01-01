@@ -61,7 +61,8 @@ a chat of at least 360 all have to fit. The chat grows to 380, and the item has 
 - **⇧⌘J, or the button in the chat's head,** hides the column and shows it. Each device keeps its own choice. Hidden,
   the strip is back and the chat opens over everything.
 - **While it shows** there is no strip, and no button to the lists. Ask is in the chat's head while a ticket
-  is open. It puts the ticket in the message box and moves nothing.
+  is open. It puts the ticket in the message box and moves nothing. Before the workspace's name is a button that
+  lists the workspaces, as the strip's long press does elsewhere. One chosen shows its lists, with its chat beside them.
 - **Nothing takes the other's column.** A link in the chat opens in the list and the item beside it.
 - **Back stops at the list,** as the chat is on show already.
 - **Resizing, turning and hiding** keep the typed words, the line being read and the opened item: it is the same

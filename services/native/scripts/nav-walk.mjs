@@ -100,7 +100,7 @@ const seen = page => page.evaluate(() => {
   }
   const [chat] = all('chat'), [spaces] = all('workspaces')
   return {
-    chat: !!chat, whose: chat ? heading(chat) : null, aside: chat ? [chat.getBoundingClientRect().left, innerWidth - chat.getBoundingClientRect().right].map(Math.round) : null, goes: all('to-workspaces').length ? 'back' : all('chat-full').length ? 'full' : null,
+    chat: !!chat, whose: chat ? heading(chat) : null, aside: chat ? [chat.getBoundingClientRect().left, innerWidth - chat.getBoundingClientRect().right].map(Math.round) : null, goes: all('chat-spaces').length ? 'menu' : all('to-workspaces').length ? 'back' : all('chat-full').length ? 'full' : null,
     rows: spaces ? [...spaces.querySelectorAll('[data-testid^="name-"]')].map(node => node.textContent) : null, chosen: spaces?.querySelector('[data-testid^="workspace-"][aria-current]')?.dataset.testid.slice(10) ?? null,
     menu: all('strip-menu').length > 0, picks: [[...document.querySelectorAll('[data-testid^="pick-"]')].map(node => node.getAttribute('aria-label').split(',')[0]), document.querySelector('[data-testid^="pick-"][aria-current]')?.getAttribute('aria-label').split(',')[0]], names: [...document.querySelectorAll('[data-testid$="-workspace"]')].filter(on).map(node => node.textContent),
     /// All that is read on it but the rows of Workspaces and the strip's menu, which are about every one.
@@ -216,7 +216,7 @@ class App {
     if (want.columns[0].kind === 'list') same(is.names, [whose], all)
     same(is.tab, want.tab, all)
     same(is.strips, want.strip ? 1 : 0, `one strip: ${all}`)
-    if (beside) same([is.whose, is.goes, is.button], [whose, null, null], `whose it is, and no way to the lists: ${all}`)
+    if (beside) same([want.menu ? whose : is.whose, is.goes, is.button], [whose, 'menu', null], `whose it is, the menu of the others, and no way to the lists: ${all}`)
     // Under the strip's menu they are as they were, and out of reach.
     if (want.menu) return same(is.picks, [Object.values(NAMES), whose], all)
     const [first, second] = want.columns
@@ -302,7 +302,7 @@ class App {
   /// anew, so where they are is by the line and not in points.
   reads = id => this.page.locator(`[data-testid="${id}"]:visible`).last().evaluate(node => {
     const box = node.getBoundingClientRect()
-    for (let y = box.top + 6; y < box.bottom; y += 6) for (const each of document.elementsFromPoint(box.left + 60, y)) {
+    for (let y = box.top + 6; y < box.bottom; y += 6) for (const each of document.elementsFromPoint(box.left + 80, y)) {
       const line = node.contains(each) && !each.childElementCount && /^(?:Note|Line) (\d+):/.exec(each.textContent.trim())
       if (line) return Number(line[1])
     }
@@ -642,6 +642,16 @@ const beside = async app => {
   await app.does('a touch on the ticket', () => app.on('ticket-box').tap(), s => model.used(s, false))
   await app.turn(other)
   await app.turn(name)
+  // Another workspace, and back: each has its own list, item, chat and typed words.
+  const spaces = () => app.does('the workspaces in the chat\'s head', () => app.on('chat-spaces').tap(), model.holdStrip)
+  await spaces()
+  await app.does('a press beside the menu', () => app.page.touchscreen.tap(200, 500), s => model.back(s))
+  await spaces()
+  await app.pick('kitchen')
+  assert.equal((await seen(app.page)).typed, '')
+  await spaces()
+  await app.pick('w')
+  assert.deepEqual([await app.on('ticket-box').inputValue(), (await seen(app.page)).typed], ['Keep these words', 'ov-1952 why?'])
   // Hidden, it is gone from the window, though it was used last.
   await app.does('a touch on the chat', () => app.on('pane-box').tap(), s => model.used(s, true))
   await app.does('the column hidden', () => app.on('hide-beside').tap(), s => model.besides(model.used(s, false), false))
@@ -717,6 +727,9 @@ Object.assign(WALKS, {
     await app.rest()
     const was = await from()
     await app.button()
+    // Two lists are left with something open.
+    await app.tab('home')
+    await app.row('Plan', { kind: 'plan' }, list => list.getByText('Plan', { exact: true }))
     await app.tab('board')
     await app.scroll('board-list', 300)
     await app.ticketRow('Pane: remember docked or folded', 't-1952')

@@ -8,8 +8,8 @@
 /// and a drag down puts the chat away (slide.tsx). On a wide window it is as wide as is comfortable to read, in the middle.
 ///
 /// In a large window it has a column of its own at the right (`aside`, ov-2273, front.tsx): the same conversation, with no
-/// grabber and no button to the lists, as both are on show. Its head has Ask there while a ticket is open, as there is no
-/// strip, and the button that hides the column; over the lists in such a window the same button brings it back.
+/// grabber and no button to the lists, as both are on show. Its head has what the strip has elsewhere, as there is none: the
+/// menu of the workspaces, and Ask while a ticket is open. It has the button that hides the column too; over the lists in such a window the same button brings it back.
 
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
@@ -99,7 +99,8 @@ export function Chat({ app, slide, part: { insets, width }, onBeside, onAsk, chi
         {over && <View testID="chat-grabber" pointerEvents="none" style={[styles.grabber, { top: insets.top + space['1'], left: insets.left, right: insets.right }]}><View style={[styles.bar, { backgroundColor: t.controlEdge }]} /></View>}
         {/* Over the words, however wide the window is. */}
         <View testID="chat-title" style={[styles.titled, { maxWidth: Math.min(width, READING) - 2 * t.edge }]}>
-          {over || aside ? null : front === 'both' ? <HeadMark id="chat-full" icon="maximize" label={words.chats.full} onPress={place.full} />
+          {over ? null : aside ? rows.length > 1 && <HeadMark id="chat-spaces" icon="chevrons-up-down" count={elsewhere(rows, workspace)} label={said(words.switchWorkspace, rows, workspace, words.chats)} onPress={place.hold} />
+            : front === 'both' ? <HeadMark id="chat-full" icon="maximize" label={words.chats.full} onPress={place.full} />
             : <ToWorkspaces rows={rows} here={workspace} words={words.chats} onPress={place.back} />}
           {/* On a fill of its own, as the conversation's words pass behind. */}
           <View style={styles.whom}><Plate testID="chat-whom" style={[styles.plate, { minHeight: t.touch }]}>
@@ -118,8 +119,12 @@ export function Chat({ app, slide, part: { insets, width }, onBeside, onAsk, chi
 
 /// Back to Workspaces, with how many things need the person in the others: a count, and no list, crosses them.
 function ToWorkspaces({ rows, here, words, onPress }: { rows: Wired['spaces']['rows']; here: string; words: Wired['loaded']['words']['chats']; onPress(): void }): ReactNode {
+  return <HeadMark id="to-workspaces" icon="arrow-left" count={elsewhere(rows, here)} label={said(words.back, rows, here, words)} onPress={onPress} />
+}
+/// What a button to the others says: what it does, and how many things need the person there.
+const said = (does: string, rows: Wired['spaces']['rows'], here: string, { elsewhere: { one, many } }: Wired['loaded']['words']['chats']): string => {
   const count = elsewhere(rows, here)
-  return <HeadMark id="to-workspaces" icon="arrow-left" count={count} label={[words.back, count && (count === 1 ? words.elsewhere.one : words.elsewhere.many.replace('{n}', String(count)))].filter(Boolean).join(', ')} onPress={onPress} />
+  return [does, count && (count === 1 ? one : many.replace('{n}', String(count)))].filter(Boolean).join(', ')
 }
 
 const styles = StyleSheet.create({

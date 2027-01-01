@@ -102,7 +102,7 @@ export interface Nav {
   /// The person went back to Workspaces from `at`'s chat. With two columns the chat is beside it, even where `full` is
   /// chosen, and this lasts until the person uses that chat (`inChat`) or goes anywhere: folded before then, Workspaces shows.
   readonly listing: boolean
-  /// The strip's list of workspaces is open, over the work.
+  /// The strip's list of workspaces is open, over the work. Beside the chat it is opened from the chat's head.
   readonly menu: boolean
   /// How many times something has been opened since the launch. Whoever reads what waits notes it first, for `needsNow`.
   readonly opens: number
@@ -225,8 +225,9 @@ function left(s: Nav, to: Nav): Nav {
 /// `workspace` on show, with `part` of it changed.
 const enter = (s: Nav, workspace: string, part: Partial<Space>): Nav => settled(left(s, withSpace({ ...s, at: workspace, listing: false, menu: false }, workspace, part)))
 /// The person uses the chat that shows beside Workspaces, so it is what they are on, and what a fold keeps. If they had come
-/// back to Workspaces from a full screen, that ends here: else the column would go from beside them at the first letter.
-const inChat = (s: Nav): Nav => s.listing && s.columns === 2 ? { ...s, listing: false, full: false } : s
+/// back to Workspaces from a full screen, that ends here: else the column would go from beside them at the first letter. So it
+/// would where the window has since grown to have the chat's own column, so there they stay until the person goes anywhere.
+const inChat = (s: Nav): Nav => s.listing && s.columns === 2 && !s.beside ? { ...s, listing: false, full: false } : s
 /// No workspace on show: Workspaces, with nothing beside it.
 const leave = (s: Nav): Nav => left(s, { ...s, at: null, listing: false, menu: false })
 
@@ -316,8 +317,8 @@ export function swipeStrip(s: Nav, step: 1 | -1): Nav {
   if (!onStrip(s) || s.beside || s.order.length < 2) return s
   return pickWorkspace(s, s.order[(s.order.indexOf(s.at!) + step + s.order.length) % s.order.length])
 }
-/// Its long press: the workspaces, listed over the work.
-export const holdStrip = (s: Nav): Nav => onStrip(s) && !s.beside && !s.menu ? { ...s, menu: true } : s
+/// Its long press: the workspaces, listed over the work. Beside the chat there is no strip, and a button in the chat's head does it.
+export const holdStrip = (s: Nav): Nav => onStrip(s) && !s.menu ? { ...s, menu: true } : s
 /// One of those: its work, as a swipe has it.
 export const pickWorkspace = (s: Nav, workspace: string): Nav => s.spaces[workspace] ? enter(s, workspace, { level: 'work', over: false }) : s
 

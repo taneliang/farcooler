@@ -3,12 +3,15 @@
 ///
 /// Where the app is says that it is open (navigation.ts's `menu`), and neither system's own menu can be told to open, or says
 /// that it did. So this one is drawn, as Material's menu and iOS's are: a card by what was held (strip-held.ts).
+///
+/// Where the chat has its own column there is no strip, and the button in the chat's head opens it, under that head (ov-2273).
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { Icon } from '../icons/Icon'
 import { Avatar } from '../screens/avatar'
+import { HEAD } from '../screens/header'
 import { Text } from '../shared/text'
 import { space, useTheme } from '../shared/theme'
 import { LARGE } from '../screens/workspaces-drawn'
@@ -38,20 +41,21 @@ function useStripBox(open: boolean, width: number, height: number): Box | null |
   return box
 }
 
-export function SpacesMenu({ app: { place, spaces: { rows }, loaded: { words }, frame: { insets, width, height } } }: { app: Wired }): ReactNode {
+export function SpacesMenu({ app: { place, spaces: { rows }, loaded: { words }, frame: { insets, width, height, beside } } }: { app: Wired }): ReactNode {
   const t = useTheme()
   /// A browser makes a click, wherever it is lifted, of the finger that held the strip. The systems' touches stay with what they began on.
   const began = useRef(Platform.OS !== 'web')
-  const open = place.nav.menu, strip = useStripBox(open, width, height), large = useWindowDimensions().fontScale >= LARGE
+  const open = place.nav.menu, aside = place.aside && beside !== null, strip = useStripBox(open && !aside, width, height), large = useWindowDimensions().fontScale >= LARGE
   // Where the finger was is no matter once the window has turned.
   const size = useRef('')
   if (!open) size.current = `${width} ${height}`
   if (!open) return null
-  const at = strip === undefined ? null : menuAt({ strip, card: stripHeld.card, finger: size.current === `${width} ${height}` ? stripHeld.finger : null, width, height, insets, edge: t.edge, gap: space['2'], touch: t.touch, most: large ? width : WIDE })
+  const head = aside ? { right: insets.right + t.edge, top: insets.top + HEAD, bottom: insets.bottom + space['4'], width: Math.min(large ? beside : WIDE, beside - insets.right - 2 * t.edge), justifyContent: 'flex-start' as const } : null
+  const at = head ?? (strip === undefined ? null : menuAt({ strip, card: stripHeld.card, finger: size.current === `${width} ${height}` ? stripHeld.finger : null, width, height, insets, edge: t.edge, gap: space['2'], touch: t.touch, most: large ? width : WIDE }))
   return (
     <View testID="strip-menu" accessibilityViewIsModal onAccessibilityEscape={place.back} style={StyleSheet.absoluteFill}>
       <Pressable testID="strip-menu-away" onPressIn={() => { began.current = true }} onPress={() => { if (!began.current) return; began.current = Platform.OS !== 'web'; place.back() }} accessibilityRole="button" accessibilityLabel="Close" style={[StyleSheet.absoluteFill, { backgroundColor: t.scrim }]} />
-      {at && <View testID="strip-menu-card" accessibilityRole="menu" accessibilityLabel={words.switchWorkspace} style={[styles.card, at, { top: insets.top + space['4'] }]} pointerEvents="box-none">
+      {at && <View testID="strip-menu-card" accessibilityRole="menu" accessibilityLabel={words.switchWorkspace} style={[styles.card, { top: insets.top + space['4'] }, at]} pointerEvents="box-none">
         <ScrollView style={[styles.list, { backgroundColor: t.bgRaised, borderRadius: t.radius.group, borderColor: t.border }]} contentContainerStyle={styles.rows}>
           {rows.map(row => {
             const on = row.id === place.nav.at

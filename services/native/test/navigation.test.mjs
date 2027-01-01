@@ -569,7 +569,7 @@ test('beside the lists the chat has the last column to itself, and every action 
   shows(s, 'needs fc | ticket t5 ask n1 | chat fc')
   assert.deepEqual([shown(s).strip, shown(s).over, shown(s).back], [false, null, false])
   s = tapRow(tapTab(s, 'board'), ticket('t9'))
-  for (const change of [tapStrip, ask, swipeDown, toWork, s => back(s) ?? s, holdStrip, s => swipeStrip(s, 1), s => follow(s, { workspace: null, thing: { kind: 'chat' } })]) shows(change(s), 'board fc | ticket t9 | chat fc')
+  for (const change of [tapStrip, ask, swipeDown, toWork, s => back(s) ?? s, s => swipeStrip(s, 1), s => follow(s, { workspace: null, thing: { kind: 'chat' } })]) shows(change(s), 'board fc | ticket t9 | chat fc')
   shows(tapTab(s, 'landings'), 'landings fc | nothing | chat fc')
   // Back has nowhere up to go. By a key it closes the ticket, and leaves the list.
   assert.equal(back(s), null)
@@ -654,4 +654,21 @@ test("a workspace's name", () => {
   assert.deepEqual(called(of('a', 'Main', 'farcooler', 'mini', 'ov'), of('b', 'Main', 'farcooler', 'mini', 'fc')), ['farcooler (ov)', 'farcooler (fc)'])
   assert.deepEqual(called(of('a', 'Main', 'x', 'mini', 'ov'), of('b', 'Main', 'x', 'mini', 'fc'), of('c', 'Main', 'x', 'studio', 'ov')), ['x (mini · ov)', 'x (mini · fc)', 'x (studio · ov)'])
   assert.deepEqual(called(of('a', 'Main', '')), ['Main'])
+})
+
+test('beside the chat its head lists the workspaces, and one chosen shows its lists with its own chat beside them', () => {
+  const s = tapTab(besides(opens(2, { kept: { full: true, spaces: {} } }), true), 'board'), menu = holdStrip(s)
+  assert.deepEqual([shown(menu).menu, shown(menu).strip], [true, false])
+  assert.deepEqual(back(menu), s)
+  const other = menu.order.find(id => id !== s.at), there = pickWorkspace(menu, other), { columns, menu: still } = shown(there)
+  assert.deepEqual([columns.at(-1), still], [{ kind: 'chat', workspace: other }, false])
+  assert.ok(columns.every(column => !column.workspace || column.workspace === other))
+  assert.deepEqual(shown(pickWorkspace(there, s.at)), shown(s))
+})
+
+test('Workspaces, in a window that grew to have the chat\'s own column, stays as the chat beside it is used', () => {
+  const s = besides(turn(back(opens(1)), 2), true), kinds = s => shown(s).columns.map(({ kind }) => kind)
+  assert.deepEqual(kinds(s), ['workspaces', 'chat'])
+  assert.deepEqual(kinds(type(s, 'chat', 'x')), ['workspaces', 'chat'])
+  assert.deepEqual(kinds(tapWorkspace(s, s.at)), ['list', 'page', 'chat'])
 })

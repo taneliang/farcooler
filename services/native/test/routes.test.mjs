@@ -43,6 +43,16 @@ test('nothing is asked of a navigator that shows it already', () => {
   assert.equal(follow(tapStrip(s), state), null, 'the chat over the work moves no page')
 })
 
+test('a tab that was never on show is given its page as it comes on show, and not before', () => {
+  // Two lists were left with something open, and the app opens again.
+  const s = tapRow(tapTab(tapRow(tapTab(work(2), 'landings'), { kind: 'landing', id: 'l1', ticket: null }), 'board'), ticket('t1'))
+  const state = follow(s, tabs(0))
+  assert.deepEqual([state.index, board(state).routes[1].name, state.routes[2].state], [1, 'Ticket', undefined])
+  assert.equal(follow(s, state), null, 'and nothing more is asked')
+  const next = follow(tapTab(s, 'landings'), state)
+  assert.equal(next.routes[2].state.routes[1].name, 'Landing')
+})
+
 test('the system\'s own tab, and its Back, move the model', () => {
   const s = tapRow(tapTab(work(1), 'board'), ticket('t1')), state = follow(s, tabs(0))
   assert.equal(heard(s, state), s)
