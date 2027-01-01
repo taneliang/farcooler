@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -270,6 +271,8 @@ test('an app that takes the Mac\'s memory is ended and named, and the run goes o
   }
 })
 
+const freePort = () => new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
+
 test('an iPad that hangs leaves the last picture of its screen, and one that takes the Mac\'s memory is ended by its processes (ov-2310)', async () => {
   const listed = ' 1 0 /sbin/launchd\n 20 1 launchd_sim /Users/r/Library/Developer/CoreSimulator/Devices/ipad-13/data/var/run/launchd_bootstrap.plist\n 21 20 /x/SpringBoard\n 22 21 /x/its own\n 30 1 launchd_sim /Users/r/Devices/phone/data/x.plist\n 31 30 /x/SpringBoard\n 40 1 grep launchd_sim /Devices/ipad-13/\n'
   assert.deepEqual(processesOf(listed, 'ipad-13'), [20, 21, 22])
@@ -282,10 +285,10 @@ test('an iPad that hangs leaves the last picture of its screen, and one that tak
     writeFileSync(join(bin, 'ps'), `#!/bin/sh\ncase $2 in\npid,ppid,command) echo ' ${sim.pid} 1 launchd_sim /Devices/ipad-13/data/a.plist'; echo ' ${child.pid} ${sim.pid} /x/SpringBoard' ;;\nrss,comm) echo ' 3072000 /x/App.app/App' ;;\nesac\n`, { mode: 0o755 })
     const PATH = `${bin}:${join(app, 'test/frame-check/bin')}:${process.env.PATH}`
     const signals = Promise.all([sim, child].map(each => new Promise(done => each.on('exit', (_, signal) => done(signal)))))
-    const walk = (name, env) => new Promise(done => {
+    const walk = (name, port, env) => new Promise(done => {
       const out = join(scratch, name)
       const child = spawn(join(app, 'scripts/ios-shell-shots.sh'), ['split', 'App.app', tests, out, 'ipad-13'], {
-        env: { ...process.env, PATH, FC_SAID: join(scratch, 'said.json'), FC_POSES: scratch, FC_BARS: 'boot', FC_SEEN: '0.2', FC_LOCAL_PORT: String(20000 + Math.floor(Math.random() * 30000)), ...env }, stdio: ['ignore', 'pipe', 'inherit'],
+        env: { ...process.env, PATH, FC_SAID: join(scratch, 'said.json'), FC_POSES: scratch, FC_BARS: 'boot', FC_SEEN: '0.2', FC_LOCAL_PORT: String(port), ...env }, stdio: ['ignore', 'pipe', 'inherit'],
       })
       let said = ''
       child.stdout.on('data', data => { said += data })
@@ -293,9 +296,9 @@ test('an iPad that hangs leaves the last picture of its screen, and one that tak
     })
     // `launch` is the limit of the wait for the app to draw too.
     const [opened, hung, cut, spent] = await Promise.all([
-      walk('opened', { FC_LIMITS: 'launch=1', FC_KEEP: 'sound' }),
-      walk('hung', { FC_LIMITS: 'boot=3', FC_HANG: 'boot:ipad-13', FC_KEEP: '1' }),
-      walk('cut', { FC_LIMITS: 'boot=3', FC_HANG: 'boot:ipad-13', FC_KEEP: 'sound' }),
+      walk('opened', await freePort(), { FC_LIMITS: 'launch=1', FC_KEEP: 'sound' }),
+      walk('hung', await freePort(), { FC_LIMITS: 'boot=3', FC_HANG: 'boot:ipad-13', FC_KEEP: '1' }),
+      walk('cut', await freePort(), { FC_LIMITS: 'boot=3', FC_HANG: 'boot:ipad-13', FC_KEEP: 'sound' }),
       shoot(tests, scratch, 'picture:ipad-13:3', ['ipad-13'], { PATH, FC_SEEN: '5', FC_CLOCK: '20', FC_PRESSURE: '4', FC_LIMITS: Object.keys(LIMITS).map(name => `${name}=900`).join() }),
     ])
     assert.equal(opened.status, 0, opened.said)

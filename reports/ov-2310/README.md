@@ -1,14 +1,15 @@
 # ov-2310: an iPad's walk that can't take the Mac with it
 
-**The iPad still has our own columns, and no picture shows the system's there yet.** The walk is rebuilt so that it stops, says
-where and keeps a picture, but it has run only on stand-ins, on Linux. This ticket's second item waits for one run on GitHub's
-Mac. **No agent can start it, however often this ticket is sent back:** the engine keeps the owner's GitHub login from its agents on purpose
-(ov-1943, `agent_github.rs`). `GH_TOKEN` here is its placeholder and not a login that broke. The owner or the coordinator has to start the run.
+**This has not run on a Mac yet.** The iPad's walk is rebuilt so that it stops inside ten minutes, says which step hung and keeps a picture.
+That is shown on stand-ins, on Linux, since agents can't run GitHub's Macs: the engine keeps the owner's GitHub login from them on purpose
+(ov-1943, `agent_github.rs`).
+
+**The iPad still has our own columns.** Its split view itself is ov-2340's, which starts from [the run](#the-run) below.
 
 | Asked | State |
 |---|---|
-| The walk says which step hangs and stops within ten minutes, with a picture of what was on screen | Built. Each way of stopping is tried on stand-ins. Not yet on a Mac |
-| The iPad gets the system's split view, or a picture shows why not | **Open.** [The run](#the-run) gives the picture |
+| The walk says which step hangs and stops within ten minutes, with a picture of what was on screen | Done, and shown on stand-ins. Not yet on a Mac |
+| The report says so, and that the iPad's split view is ov-2340's | Above |
 
 ## What is known of the hangs
 
@@ -32,7 +33,7 @@ It has a job of its own, `split-ipad`. The Duo's and the iPhone's job walks what
 | Part | Limit | Says |
 |---|---|---|
 | The Simulator is started and the app opened, with no UI test | 10 min | Whether the Mac bears the iPad at all |
-| The walk on the system's columns | 10 min | This ticket's question |
+| The walk on the system's columns | 10 min | ov-2340's question |
 | The walk as it ships, on ours | 10 min | What to compare with |
 
 The Simulator stays up from one part to the next, so the walks don't each pay for a boot, which has taken up to 519 seconds. The one exception: if a step of the
@@ -52,7 +53,7 @@ GitHub's runner is also given priority over the Simulator, so that it keeps its 
 
 ## The run
 
-After the Duo's and the Mac's, from this branch:
+For ov-2340, and for the owner or the coordinator to start, after the Duo's and the Mac's. It is the first of this walk on a Mac. From this branch, pushed:
 
 ```
 gh workflow run native.yml --ref ov-2310-ipad-split-view -f split_view=ipad-13
@@ -69,6 +70,10 @@ gh workflow run native.yml --ref ov-2310-ipad-split-view -f split_view=ipad-13
 - **The iPad isn't switched on unseen.** The code is the Mac's and the Duo's and will probably work. But when it was first seen on those two, every
   column was empty.
 - **The system's columns are walked before ours.** It was the other way round, for fear that the system's were what hung. Ours hung too.
+- **A Simulator whose boot was cut short in the first part is left up for the second** (`FC_KEEP: '1'`). Stopping `simctl bootstatus` should end the wait and
+  not the boot, so a slow one gets the second part's nine minutes too. Shut down, it would begin again, and a boot of 519 seconds leaves that walk about 20.
+  The cost: one that is truly hung stops the second part as well, and only the third starts afresh. Its picture and its step are kept both times.
+  One that took the Mac's memory is ended whatever this says.
 - **A minute without memory, and not less.** A first boot is heavy and may come back. The number is a guess until a run has measured one.
 
 ## Checks
@@ -80,4 +85,5 @@ On Linux, with Swift 6.2.3 for the UI test:
 - The types check and `ci-macos-capacity.py` pass: the workflow still has one Mac job at a time.
 - The names that only a Mac has are not proven here: `kern.memorystatus_vm_pressure_level`, `launchd_sim` with the device's id in its command, and `renice` by `sudo`. If the
   first or last is wrong the walk goes on without it. If the second is, the log says "ended by its 0 processes".
-- Leaving the Simulator up after the second part came later, and was checked with no Swift compiler: the same three files gave 20 passes and 5 skips, which are the UI test's own.
+- Last run on Jan 1 with no Swift compiler: the same three files gave 20 passes and 5 skips, which are the UI test's own. The new test had failed once before that, because it
+  picked its port at random and got one in use. It now asks the system for a free one.

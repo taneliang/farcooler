@@ -619,7 +619,8 @@ jobs:
   # before any split view, 52969006831 and 53034682917. So each part ends inside ten minutes and is uploaded before the next:
   # the Simulator and the app with no UI test, then the app on the system's columns, then as it ships, on ours.
   # FC_SEEN keeps the screen and the Mac's memory every 15 seconds, and ends a Simulator that leaves the Mac none.
-  # The first leaves its Simulator up. So does the second, unless a step of it was cut short: a boot can take all of the third's time.
+  # The first leaves its Simulator up even when its boot was cut short: that ends the wait and not the boot, which the second
+  # then waits for, where one begun again can take all of its time. So does the second leave it, unless a step of it was cut short.
   # After split-ios by name alone, which an iPad skips: this workflow never has two Mac jobs at once.
   split-ipad:
     name: The system's split view on an iPad
