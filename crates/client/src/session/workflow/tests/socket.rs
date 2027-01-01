@@ -5,31 +5,47 @@ use farcooler_daemon::{rpc::RpcFactory, service::Service, watch::Watcher,
     workflow_runtime::{Runtime, coding_definition}};
 use farcooler_protocol::v1::Scope;
 use farcooler_transport::{Peer, HandshakeConfig, UnixListenerServer};
+/// One daemon with an engine at a time in this process, as on a runner. What an engine has to say is told to every
+/// watcher in the process, on the engine's own runtime: another harness's engine would start a read of this one's
+/// store there, and dropping this one's runtime would not wait for it (ov-2334). So a test holds one harness at a
+/// time. nextest gives each test a process of its own, where this never waits.
+static ONE_DAEMON: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 struct Harness {
-    _dir: farcooler_core::scratch::Scratch, socket: std::path::PathBuf, workspace: Uuid, service: Arc<Service>,
-    scope: Arc<AtomicI32>, server: tokio::task::JoinHandle<()>, worker: tokio::task::JoinHandle<()>,
+    socket: std::path::PathBuf, workspace: Uuid, scope: Arc<AtomicI32>, worker: tokio::task::JoinHandle<()>,
     stop: tokio::sync::watch::Sender<bool>,
+    /// Everything on the daemon's side runs on this: the server, its connections and their reads, and the engine.
+    daemon: Option<tokio::runtime::Runtime>,
+    service: Arc<Service>,
+    /// After everything that could write in it, so it is removed when all of that has gone.
+    _dir: farcooler_core::scratch::Scratch,
+    /// Last: the next harness starts once this folder is gone.
+    _alone: tokio::sync::MutexGuard<'static, ()>,
 }
 impl Harness {
-    /// Stops the server and the runtime and waits for both to end, then removes the folder. Every test that
-    /// starts a harness ends with this: `abort` alone waits for nothing, so the runtime's git could still be
-    /// writing while the folder was removed, which left it behind (ov-1831).
+    /// Stops the engine and waits for the effects it has running, then ends the rest (`Drop`), which removes the
+    /// folder. Every test that starts a harness ends with this: dropping the daemon's runtime alone would cut the
+    /// engine's git off while it ran, and that writes on after the folder is removed (ov-1831).
     async fn shutdown(mut self) {
-        self.server.abort();
-        let _ = (&mut self.server).await;
         let _ = self.stop.send(true);
         // The runtime returns once the effects it has running have ended.
         (&mut self.worker).await.expect("the workflow runtime ends cleanly");
+        let store = Arc::downgrade(&self.service.store);
+        drop(self);
+        assert!(store.upgrade().is_none(), "something still held the service's store open as its folder was removed");
     }
 }
 impl Drop for Harness {
+    /// Ending the server's accept loop leaves each connection running, and a read it started on a blocking thread
+    /// runs whether or not anybody waits. A read of the store can open its log again, in a folder being removed
+    /// (ov-2334). Dropping the daemon's runtime drops every task on it and waits for every blocking one.
     fn drop(&mut self) {
         let finished = self.worker.is_finished();
         let _ = self.stop.send(true);
-        self.server.abort();
-        self.worker.abort();
+        // On a thread of its own: a runtime can't be dropped from inside another, which the test's body is.
+        let daemon = self.daemon.take();
+        let ended = std::thread::spawn(move || drop(daemon)).join();
         // A test that already failed keeps its own message.
-        assert!(finished || std::thread::panicking(), "end the test with Harness::shutdown");
+        assert!((finished && ended.is_ok()) || std::thread::panicking(), "end the test with Harness::shutdown");
     }
 }
 async fn start() -> Harness { start_seeded(|_, _| {}).await }
@@ -43,26 +59,29 @@ async fn start_with_service(seed: impl FnOnce(&std::path::Path, Uuid, &Service))
 /// `own`: the service runs its own engine over its own store, tracking the board's open cards, as the daemon does
 /// at start. Otherwise the engine is a fixture beside it. End an `own` test with `stop_workflows`, then `shutdown`.
 async fn start_with_engine(own: bool, seed: impl FnOnce(&std::path::Path, Uuid, &Service)) -> Harness {
+    let alone=ONE_DAEMON.lock().await;
     let dir=farcooler_core::scratch::short("wf927");
     let mut runtime=Runtime::create(&dir.path().join("runtime")).await.unwrap();
     let handle=runtime.command_handle(&runtime.controller()).unwrap();
     let (stop,rx)=tokio::sync::watch::channel(false);
-    let service=Arc::new(Service::open_in(dir.path().join("home")).await.unwrap());
+    // Threads of its own, because nothing drives it but them: the test's runtime runs the clients.
+    let daemon=tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let service=Arc::new(daemon.spawn(Service::open_in(dir.path().join("home"))).await.unwrap().unwrap());
     let root=service.store.create_repository_root(service.host_id,"/fixture",0).unwrap();
     let repo=service.store.create_repository(service.host_id,root.id,"fixture","/fixture/.git","").unwrap();
     let workspace=service.store.ensure_main_workspace(repo.id).unwrap().id;
     seed(&dir.path().join("runtime/workflow.sqlite"), workspace, &service);
-    let worker=tokio::spawn(async move {runtime.run(rx).await.unwrap()});
-    if own { service.start_workflows().unwrap(); service.track_tickets(None).await; }
+    let worker=daemon.spawn(async move {runtime.run(rx).await.unwrap()});
+    if own { { let _on=daemon.enter(); service.start_workflows().unwrap(); } service.track_tickets(None).await; }
     service.store.bind_owner_device("phone",None).unwrap();
-    let socket=dir.path().join("d.sock"); let listener=UnixListenerServer::bind(&socket).unwrap();
+    let socket=dir.path().join("d.sock"); let listener={ let _on=daemon.enter(); UnixListenerServer::bind(&socket).unwrap() };
     let svc=service.clone(); let scope=Arc::new(AtomicI32::new(Scope::Control as i32)); let scope2=scope.clone();
-    let server=tokio::spawn(async move {listener.serve(move |_| {
+    daemon.spawn(async move {listener.serve(move |_| {
         let rpc=RpcFactory::new(svc.clone(),Watcher::new(svc.clone()),
             Arc::new(tokio::sync::Notify::new()),Peer {client_id:Some("phone".into()),scope:Scope::try_from(scope2.load(Ordering::SeqCst)).unwrap()});
         Some((HandshakeConfig {daemon_version:"fixture".into()},if own {rpc} else {rpc.with_workflow_fixture(handle.clone())}))
     }).await.unwrap()});
-    Harness {_dir:dir,socket,workspace,service,scope,server,worker,stop}
+    Harness {socket,workspace,scope,worker,stop,daemon:Some(daemon),service,_dir:dir,_alone:alone}
 }
 async fn seed(session: &Session, h: &Harness, item: &str, revision: u64, sequence: u64) {
     if sequence == 1 {
