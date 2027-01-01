@@ -230,13 +230,13 @@ final class FrameTests: XCTestCase {
         XCTAssertTrue(all[8] == all[9], "\(at): the box has no limit: \(all)")
         step("type backwards")
         box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count))
-        XCTAssertEqual(tall(box), one, accuracy: 1, "\(at): the box with its words deleted")
+        XCTAssertEqual(tall(box, becomes: one, "\(at), deleted"), one, accuracy: 1, "\(at): the box with its words deleted")
         paste(in: box)
         XCTAssertEqual(box.value as? String, "one\ntwo\nthree\nfour", "\(at): what was pasted")
-        XCTAssertEqual(tall(box), all[3], accuracy: 1, "\(at): the box with four lines pasted, and one line is \(one)")
+        XCTAssertEqual(tall(box, becomes: all[3], "\(at), pasted"), all[3], accuracy: 1, "\(at): the box with four lines pasted, and one line is \(one)")
         step("type Send")
         found("\(id)-send").tap()
-        XCTAssertEqual(tall(box), one, accuracy: 1, "\(at): the box with its words sent")
+        XCTAssertEqual(tall(box, becomes: one, "\(at), sent"), one, accuracy: 1, "\(at): the box with its words sent")
       }
     }
   }
@@ -248,6 +248,19 @@ final class FrameTests: XCTestCase {
       Thread.sleep(forTimeInterval: 0.4)
       (was, now) = (now, box.frame.height)
     }
+    return now
+  }
+
+  /// How tall the box is once it is `height`, give or take a point, or else after five seconds (ov-2321): it can stay as it
+  /// was for longer than it takes to be read as the same twice. The time it took is printed, so that a slow one is seen.
+  private func tall(_ box: XCUIElement, becomes height: CGFloat, _ what: String) -> CGFloat {
+    let start = Date()
+    var now = box.frame.height
+    while abs(now - height) > 1, Date().timeIntervalSince(start) < 5 {
+      Thread.sleep(forTimeInterval: 0.1)
+      now = box.frame.height
+    }
+    print("the box, \(what): \(now) tall after \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
     return now
   }
 

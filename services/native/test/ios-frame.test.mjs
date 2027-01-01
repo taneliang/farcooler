@@ -97,6 +97,8 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['unpasted', all.slice(4, 5), /error: .*pane, upright: the box with four lines pasted, and one line is 20\.3/],
       ['endless', all.slice(4, 5), /error: .*pane, upright: the box has no limit/],
       ['left', all.slice(4, 5), /error: .*pane, upright: the box with its words sent/],
+      // A box slow to shrink is waited for, and how long it took is said (ov-2321).
+      ['tardy', [], /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s/],
       // The message box goes with the keyboard (ov-2314): late, back, up once more at the end, or without the conversation.
       ['lags', all.slice(5), /error: .*the box and the keyboard part: chat, up by a tap: 50\.\d pt off at most, [^;]*, 0\.0 back.*chat, writing, up by a tap: .*ticket, down by a drag: /],
       ['wavers', all.slice(5), /part: chat, up by a tap: 25\.0 pt off at most, [^;]*, 8\.\d back/],
