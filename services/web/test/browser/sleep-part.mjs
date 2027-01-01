@@ -165,6 +165,11 @@ async function open(engine) {
 /// context also makes the passkey and enrolls it.
 async function connected(s, first) {
   const { page } = s
+  // The page puts a pane back where the last case left it scrolled, 150 ms after
+  // the replay (terminal.ts). That can land while `arrange` is typing and move
+  // the view under it (ov-2320: 81 lines up, not 40). Forgotten here, on the
+  // page that saved it: the next one reads it as soon as it loads.
+  if (!first) await page.evaluate(() => Object.keys(localStorage).filter(k => k.endsWith(':raw-scroll')).forEach(k => localStorage.removeItem(k)))
   await page.goto(origin)
   if (first) await enroll(page, { sshd, rtc, me })
   // A case after the first may join the login the last one left (ov-1898).
@@ -205,6 +210,9 @@ const screenOf = page =>
 /// above the bottom. Answers what the terminal then holds.
 async function arrange(page, n) {
   await page.locator(`${LIVE} .xterm`).click({ timeout: 5000 })
+  // The pane is live before its replay is on screen, and the replay says
+  // whether the history still has to be pasted.
+  await page.waitForFunction(LIVE => document.querySelector(LIVE)?.__term.buffer.active.getLine(0)?.translateToString(true).startsWith('replay$'), LIVE, { timeout: 10_000 })
   if (!(await screenOf(page)).lines.includes('history 119'))
     await page.evaluate(LIVE => document.querySelector(LIVE).__term.paste(Array.from({ length: 120 }, (_, i) => `history ${i}\n`).join('')), LIVE)
   await page.keyboard.press('Enter')
