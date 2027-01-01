@@ -83,7 +83,7 @@ import { Shell, type PageLayout } from './wiring/shell'
 import { Stack, type Screens, type Started, type Wired } from './wiring/stack'
 import { tabOf } from './wiring/tab-names'
 import type { TabPages } from './wiring/tabs'
-import { useColumnsLog, useRunnerLog } from './wiring/test-log'
+import { useColumnsLog, usePlaceLog, useRunnerLog } from './wiring/test-log'
 import { useWorkspace } from './wiring/workspace'
 
 /// The screens that offer to renew a key about to end (screens/KeyOffer.tsx): where the app opens, what waits on the owner, and the runners'.
@@ -148,6 +148,7 @@ function Main({ loaded, runner, tap, address, kept, sample }: Started & { addres
   useColumnsLog(source, frame)
   const boardTab = useBoardTab()
   const place = usePlace({ source, glacier, workspace, columns, first: address !== null || runner.remote?.ask || sample ? 'chat' : runner.remote ? 'link' : 'account' })
+  usePlaceLog(place.nav)
   const { newKey, onKeySeen } = useWanted(tap, place, boardTab[1])
   const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, frame, place, boardTab }
   /// What is round each page: its place under the system's header and beside its bars, and what is drawn if it fails.

@@ -25,6 +25,8 @@ export interface KeyApp {
   down(): void
   toChat(): void
   back(): void
+  /// Closes what is open in the list on show, and goes nowhere else.
+  close(): void
   tab(place: 'needs' | 'board' | 'landings' | 'home'): void
   page(kind: 'plan' | 'account'): void
   closeSheet(): void
@@ -40,15 +42,16 @@ export const CHAT_BOX = 'pane'
 
 /// What of the app's state the key commands are listed by. Behind a sheet or a Modal the page is still drawn and its list
 /// still says it is there, but the keys are not that list's.
-export function keyState({ here, chat, over, open, columns, sheet, up }: Pick<KeyApp, 'here' | 'chat' | 'over' | 'columns' | 'sheet'> & {
-  /// A ticket or the like is open in the tab on show, and there is a page to go back from.
+export function keyState({ here, chat, over, open, sheet, up }: Pick<KeyApp, 'here' | 'chat' | 'over' | 'sheet'> & {
+  /// A ticket or the like is open in the tab on show, over its list or beside it, and can be closed. And there is a page to go back from.
   open: boolean
   up: boolean
 }): { canBack: boolean; canClose: boolean; list: boolean; box: boolean } {
   const covered = sheet || !!here.top
   return {
     canBack: covered || up,
-    canClose: covered || !!here.box || over || (!columns && !chat && open),
+    // The search field has an Escape of its own, while the list beside what is open is searched.
+    canClose: covered || !!here.box || over || (!chat && open && !here.searching),
     list: !!here.list && !chat && !covered,
     box: !!here.box && !here.top,
   }
@@ -99,7 +102,7 @@ export function act(id: string, app: KeyApp): void {
       if (app.sheet) return app.closeSheet()
       if (here.box) return here.box.blur()
       if (app.over) return app.down()
-      return app.back()
+      return app.close()
     case 'settings': return app.page('account')
     case 'go:plan': return app.page('plan')
     case 'go:needs': case 'go:board': case 'go:landings': case 'go:home': return list(id.slice('go:'.length) as 'needs' | 'board' | 'landings' | 'home')

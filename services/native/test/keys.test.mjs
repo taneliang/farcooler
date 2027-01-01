@@ -29,8 +29,11 @@ test('the keys of docs/mac-app.md, by what is on show', () => {
   for (const [chord, id] of [
     ['⌘K', 'palette'], ['⌘J', 'chat'], ['⌘O', 'workspaces'], ['⌘[', 'back'], ['⌘F', 'find'], ['⌘,', 'settings'], ['⌘2', 'workspace:b'],
     ['⌃⌘1', 'go:needs'], ['⌃⌘2', 'go:board'], ['⌃⌘3', 'go:landings'], ['⌃⌘4', 'go:home'], ['⌃⌘5', 'go:plan'],
+    ['⌃⌘]', 'workspace:next'], ['⌃⌘[', 'workspace:previous'],
     ['↑', 'up'], ['↓', 'down'], ['↩', 'open'], ['esc', 'close'],
   ]) assert.equal(keys[chord], id, chord)
+  // The system's tab bar has these two, and gets them first (run 53101244585).
+  for (const chord of ['⌃⌘↓', '⌃⌘↑']) assert.equal(keys[chord], undefined, chord)
 })
 
 test('no two commands have the same keys, in any state', () => {
@@ -69,7 +72,7 @@ test('the palette finds by every word, and arrows step over what cannot be chose
 function asked(id, over = {}) {
   const said = []
   const note = name => (...args) => { said.push([name, ...args].join(' ')) }
-  const names = ['work', 'down', 'toChat', 'back', 'tab', 'page', 'closeSheet', 'closeTops', 'show', 'focusChat', 'focusSearch']
+  const names = ['work', 'down', 'toChat', 'back', 'close', 'tab', 'page', 'closeSheet', 'closeTops', 'show', 'focusChat', 'focusSearch']
   act(id, {
     here: { list: null, box: null, top: null }, chat: false, over: false, place: 'needs', columns: true, opened: null, openIn: () => false, sheet: false, workspaces: ['a', 'b'], workspace: 'a',
     palette: { open: false, show: note('palette.show'), close: note('palette.close'), step: note('palette.step'), run: note('palette.run') },
@@ -90,7 +93,8 @@ test('⌘J goes to the chat\'s box, and pressed there goes back', () => {
 test('Escape closes what is on top, one thing at a time', () => {
   assert.deepEqual(asked('close', { sheet: true, over: true }), ['closeSheet'])
   assert.deepEqual(asked('close', { over: true }), ['down'])
-  assert.deepEqual(asked('close'), ['back'])
+  // What is open in the list, and never the list itself.
+  assert.deepEqual(asked('close'), ['close'])
 })
 
 test('a picture or a sheet in a Modal is closed first, and nothing under it is', () => {
@@ -129,11 +133,17 @@ test('over a sheet or a picture the palette still opens, and is drawn in the new
 })
 
 test('behind a sheet or a Modal the list has no keys, and Escape still closes', () => {
-  const state = { here: { list: {}, box: null, top: null }, chat: false, over: false, columns: true, sheet: false, open: false, up: false }
+  const state = { here: { list: {}, box: null, top: null, searching: false }, chat: false, over: false, columns: true, sheet: false, open: false, up: false }
   assert.deepEqual(keyState(state), { canBack: false, canClose: false, list: true, box: false })
   for (const covered of [{ sheet: true }, { here: { ...state.here, top: () => {} } }]) {
     assert.deepEqual(keyState({ ...state, ...covered }), { canBack: true, canClose: true, list: false, box: false })
   }
+})
+
+test('Escape closes a ticket beside its list, but in the search field it is the field\'s own', () => {
+  const state = { here: { list: {}, box: null, top: null, searching: false }, chat: false, over: false, columns: true, sheet: false, open: true, up: true }
+  assert.equal(keyState(state).canClose, true)
+  assert.equal(keyState({ ...state, here: { ...state.here, searching: true } }).canClose, false)
 })
 
 test('the lists, the workspaces and the search', () => {
@@ -180,7 +190,9 @@ test('the prebuild adds the menu\'s questions to Expo\'s AppDelegate, once', () 
   const template = execFileSync('tar', ['-xOzf', resolve(app, 'node_modules/expo/template.tgz'), 'package/ios/HelloWorld/AppDelegate.swift'], { encoding: 'utf8' })
   const { keys } = require('../keys-plugin.js')
   const made = keys(template)
-  for (const line of ['internal import FcDevice', 'override func buildMenu', 'override func canPerformAction', 'override var keyCommands', '@objc func fcKeyCommand']) assert.ok(made.includes(line), line)
+  for (const line of ['internal import FcDevice', 'override func buildMenu', 'override func canPerformAction', '@objc func fcKeyCommand']) assert.ok(made.includes(line), line)
+  // Nothing of ours is asked for ahead of the system's own keys (ov-2328).
+  assert.ok(!made.includes('keyCommands'))
   assert.equal(keys(made), made)
   assert.throws(() => keys('class Other {\n}\n'), /keys-plugin/)
 })

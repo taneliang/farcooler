@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 
 import {
-  answer, ask, askable, back, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow as needsRead, pickWorkspace, placeOf, PLACES, scrolled, sent,
+  answer, ask, askable, back, backByKey, closeOpen, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow as needsRead, pickWorkspace, placeOf, PLACES, scrolled, sent,
   showPart, shown, signOut, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, type, unask, unfold, workspacesNow,
 } from '@farcooler/glacier-core/select/navigation'
 import { workspaceNames } from '@farcooler/glacier-core/select/workspace-names'
@@ -208,6 +208,24 @@ row('Back', columns => {
   }
   assert.equal(shown(tapRow(board(columns), ticket('t5'))).back, columns === 1)
   assert.equal(shown(tapStrip(tapRow(board(columns), ticket('t5')))).back, false)
+})
+
+/// On a Mac ⌘[ from a ticket beside the Board went to the chat, and Escape was not offered (ov-2328, run 53101244585).
+for (const columns of [1, 2]) test(`Back and Escape by a key close what is open and leave the list, ${columns === 1 ? 'one column' : 'two columns'}`, () => {
+  for (const close of [backByKey, closeOpen]) {
+    shows(close(tapRow(board(columns), ticket('t5'))), either(columns, 'board fc', 'board fc | nothing'))
+    shows(close(tapStrip(tapRow(board(columns), ticket('t5')))) ?? board(columns), either(columns, close === backByKey ? 'ticket t5' : 'board fc', close === backByKey ? 'board fc | ticket t5' : 'board fc | nothing'))
+  }
+  // With nothing open, Back goes up and Escape has nothing to do.
+  assert.equal(levelOf(backByKey(board(columns))), 'chat')
+  assert.equal(closeOpen(board(columns)), null)
+  // Needs you's first question opens by itself beside its list: a later one closes to it, and it stays, as it would only open again.
+  const needs = tapTab(toWork(opens(columns)), 'needs')
+  shows(backByKey(tapRow(needs, need(key))), either(columns, 'needs fc', 'needs fc | ticket t5 ask n1'))
+  assert.equal(closeOpen(needs), null)
+  if (columns === 2) assert.equal(backByKey(needs), needs)
+  // Android's own Back is as it was.
+  shows(back(tapRow(board(2), ticket('t5'))), 'workspaces | chat fc')
 })
 
 row('An answer', columns => {

@@ -3,21 +3,26 @@ import Foundation
 
 let keys = CommandLine.arguments[1], file = URL(fileURLWithPath: CommandLine.arguments[2])
 
-// The app's delegate, last in every chain, with keys-plugin.js's lines.
-final class Delegate: UIResponder { override var keyCommands: [UIKeyCommand]? { FcKeys.shared.beside } }
+/// The menu bar, as the app's delegate has Keys.swift fill it.
+final class Bar: UIMenuBuilder {
+  var system: UIMenuSystem { .main }
+  var commands: [UIKeyCommand] = []
+  func remove(menu: UIMenu.Identifier) {}
+  func insertSibling(_ menu: UIMenu, afterMenu: UIMenu.Identifier) { add(menu) }
+  func insertChild(_ menu: UIMenu, atEndOfMenu: UIMenu.Identifier) { add(menu) }
+  private func add(_ menu: UIMenu) { commands += menu.children.compactMap { $0 as? UIKeyCommand } }
+}
 final class Around: UIResponder { let round: UIResponder; init(_ round: UIResponder) { self.round = round }; override var next: UIResponder? { round } }
-let delegate = Delegate()
 func system(_ input: String, _ flags: UIKeyModifierFlags) -> UIKeyCommand { UIKeyCommand(title: "", action: "theirs", input: input, modifierFlags: flags, propertyList: "the system’s own") }
-/// The tab bar's and a page's, as the run has them: ⌃⌘↓ went from Board to Landings.
-let tabs = Around(delegate)
-tabs.theirs = [system(UIKeyCommand.inputUpArrow, [.control, .command]), system(UIKeyCommand.inputDownArrow, [.control, .command]), system("9", .command)]
+/// The tab bar's, as the runs have it: ⌃⌘↓ went from Board to Landings.
+let tabs = Around(UIResponder())
+tabs.theirs = [system(UIKeyCommand.inputUpArrow, [.control, .command]), system(UIKeyCommand.inputDownArrow, [.control, .command])]
 let page = Around(tabs)
-page.theirs = [system("[", .command)]
 final class Words: UITextView { override var next: UIResponder? { page } }
 func words(editable: Bool) -> Words {
   let view = Words(frame: .zero)
   view.isEditable = editable
-  view.theirs = [system(UIKeyCommand.inputEscape, []), system(UIKeyCommand.inputDownArrow, []), system("c", .command)]
+  view.theirs = [system("c", .command)]
   return view
 }
 var said = "nothing"
@@ -27,26 +32,27 @@ func press(_ input: String, _ flags: UIKeyModifierFlags, on first: UIResponder) 
   UIApplication.shared.first = first
   var at: UIResponder? = first
   while let here = at {
-    for command in here.keyCommands ?? [] where command.input == input && command.modifierFlags == flags {
-      if command.propertyList as? String == "the system’s own" { return "the system’s own" }
-      if FcKeys.shared.can(command) { FcKeys.shared.perform(command); return said }
-    }
+    if (here.keyCommands ?? []).contains(where: { $0.input == input && $0.modifierFlags == flags }) { return "the system’s own" }
     at = here.next
   }
+  let bar = Bar()
+  FcKeys.shared.build(bar)
+  for command in bar.commands where command.input == input && command.modifierFlags == flags && FcKeys.shared.can(command) { FcKeys.shared.perform(command) }
   return said
 }
 FcKeys.shared.set(keys)
 let up = UIKeyCommand.inputUpArrow, down = UIKeyCommand.inputDownArrow, escape = UIKeyCommand.inputEscape, both: UIKeyModifierFlags = [.control, .command]
 let reading = words(editable: false), writing = words(editable: true)
-print("next:", press(down, both, on: page))
-print("previous:", press(up, both, on: page))
-print("next, reading:", press(down, both, on: reading))
+print("next:", press("]", both, on: page))
+print("previous:", press("[", both, on: page))
+print("next, reading:", press("]", both, on: reading))
+print("next, writing:", press("]", both, on: writing))
+print("down and up of the tab bar:", press(down, both, on: page), press(up, both, on: page))
 print("back:", press("[", .command, on: page))
 print("escape, reading:", press(escape, [], on: reading))
 print("down, reading:", press(down, [], on: reading))
 print("copy, reading:", press("c", .command, on: reading))
 print("down, writing:", press(down, [], on: writing))
-print("another of the tab bar’s:", press("9", .command, on: page))
 
 // The chat: a conversation with a row in it, and under it the message box.
 func let_go(at point: CGPoint, _ event: UIEvent, of chat: MacHand, _ provider: NSItemProvider) -> String {

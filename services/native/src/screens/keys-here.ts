@@ -23,9 +23,11 @@ export interface Here {
   box: BoxKeys | null
   /// Closes what is in a Modal over everything: a picture, or a sheet of the chat's.
   top: (() => void) | null
+  /// The Board's search field has the keys.
+  searching: boolean
 }
 
-let now: Here = { list: null, box: null, top: null }
+let now: Here = { list: null, box: null, top: null, searching: false }
 /// The Modals up, the newest last, each as what closes it.
 const tops: (() => void)[] = []
 const hearers = new Set<() => void>()
@@ -53,6 +55,7 @@ export const keysHere = {
   closeTops(): void { for (const close of [...tops].reverse()) close() },
   /// The Board's search field, in the system's header.
   search: null as { focus(): void } | null,
+  searching(searching: boolean): void { if (now.searching !== searching) set({ searching }) },
 }
 
 /// The id a row's key ends in, or is: `ticket:t1`, `way:Plan` and a question's own id.

@@ -80,7 +80,7 @@ export function Shell({ app, colors, pages, pageLayout, whose, children, onReady
   const held = useStillWords(workspace, shows), working = useStillWork()
   const slide = useSlide({ shows, over, height, still: useStill(), words: held, work: working, turn: useCallback((up: boolean) => up ? toChat() : down(), [toChat, down]) })
   return (
-    <Window back={place.back} style={[styles.fill, { backgroundColor: t.bgPanel }]}>
+    <Window back={place.backByKey} style={[styles.fill, { backgroundColor: t.bgPanel }]}>
       <Hands.Provider value={MacHand ? RowHand : null}><Doors.Provider value={place.link}>
       <StillWork work={working}><Lift.Provider value={slide.lift}>
         <View testID="work" collapsable={false} style={[styles.fill, !foot && styles.row]} accessibilityElementsHidden={shows} importantForAccessibility={shows ? 'no-hide-descendants' : 'auto'} aria-hidden={shows}>

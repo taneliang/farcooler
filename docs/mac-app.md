@@ -2,10 +2,10 @@
 
 The iPhone and iPad app with more on show at once, and a key for everything. It has
 [the app's navigation](app-navigation.md), by the same names. This page says what a Mac adds. Built so far: the
-⌘K palette, ⌘J, ⌘O, ⌘[, ⌘F for the Board's search, ⌘1 to ⌘9, ⌃⌘1 to ⌃⌘5, the arrows, Return and Esc in
+⌘K palette, ⌘J, ⌘O, ⌘[, ⌘F for the Board's search, ⌘1 to ⌘9, ⌃⌘] and ⌃⌘[, ⌃⌘1 to ⌃⌘5, the arrows, Return and Esc in
 lists and on a Mac's message box (ov-2262); and the window's least size and place, rows' hover and right-click menus,
 the two-finger swipe back, dropping and pasting files, and selecting text
-([ov-2263](../reports/ov-2263/README.md)). What a Mac has shown of these is in [ov-2311's report](../reports/ov-2311/README.md) and [ov-2323's](../reports/ov-2323/README.md). Windows of their own, more than one main window and dragging a column are
+([ov-2263](../reports/ov-2263/README.md)). What a Mac has shown of these is in [ov-2311's report](../reports/ov-2311/README.md), [ov-2323's](../reports/ov-2323/README.md) and [ov-2328's](../reports/ov-2328/README.md). Windows of their own, more than one main window and dragging a column are
 not built.
 [Every action](#every-action), with its key, is the table at the end, for looking things up.
 
@@ -140,12 +140,12 @@ Every command is in it with its key, so Help's search finds it. What can't be do
 | Tab | Next column, or next link and button? | Next link or button, as on the web. Columns are ⌥⌘→ and ⌥⌘←, or the web's F6 |
 | ⌘W | In the old app, closed a terminal | Closes the window, as on every Mac. ⌃⌘W closes a terminal, and asks first |
 | ⌥⌘S | In Finder, Show Sidebar | Start Agent. The sidebar is ⌃⌘S |
-| ⌘[ | On a Mac and the web, back in time. In the app, up | Up. There is no Forward |
+| ⌘[ | On a Mac and the web, back in time. In the app, up | Up. There is no Forward. A ticket open beside its list is closed first, and the list stays. Esc does that too, but goes no further ([ov-2328](../reports/ov-2328/README.md)) |
 | ⌘O | On a Mac, open a file | Open a workspace, as on the web |
 | ⌘\ | The web's sidebar key, and often a password manager's | Works where it is free. The menu shows ⌃⌘S |
 | ⌘K | In Terminal, clear | The palette, everywhere. ⌃L still clears |
 | ⌘N | In the old app, a new worktree | A new window |
-| ⌃⌘↓, ⌃⌘↑ | The system's tab bar, which goes to the next list | The next and the previous workspace, as in the old app. A Mac's tab bar had them first on December 31, so the app now puts its own before it, not yet seen on a Mac ([ov-2323](../reports/ov-2323/README.md)). ⌘1 to ⌘9 and ⌘O do the same |
+| ⌃⌘↓, ⌃⌘↑ | In the old app, the next and the previous workspace. The system's tab bar has them, and goes to the next list | The system's. It had them first in every run on a Mac, whatever the app did, so the workspaces are ⌃⌘] and ⌃⌘[ ([ov-2328](../reports/ov-2328/README.md)). ⌘1 to ⌘9 and ⌘O do the same |
 | ⌘1 to ⌘9 | In a browser, tabs | Workspaces, as in the old app |
 | ⇧⌘], ⇧⌘[ | In the old app, layouts | Tabs, as in Safari |
 | Letters | On a Mac, typing in a list finds a row | Commands, as on the web. ⌘F finds |
@@ -235,13 +235,13 @@ today: it is built with the Mac's. Account actions are in Settings.
 | | **Getting about** | | | | |
 | 1 | Open a workspace | ⌘1 to ⌘9 | Workspace, its name | Click | Tap it in Workspaces ° |
 | 2 | Find one by name | ⌘O | Workspace › Open Workspace… | Workspace menu | Long press the strip ° |
-| 3 | Next or previous workspace | ⌃⌘↓, ⌃⌘↑ | Workspace › Next, Previous | Swipe the strip | Swipe the strip ° |
+| 3 | Next or previous workspace | ⌃⌘], ⌃⌘[ | Workspace › Next, Previous | Swipe the strip | Swipe the strip ° |
 | 4 | The chat, and back to where you were | ⌘J | Go › Chat | Click it | Tap the strip; swipe down |
 | 5 | Keep the chat beside, or hide it | ⇧⌘J | View › Show Chat Beside | Button over the chat | No room: 4 |
 | 6 | Needs you, Board, Landings, Home | G then I, B, L, H; or ⌃⌘1 to ⌃⌘4 | Go, its name | Click | Its tab |
 | 7 | The Plan | G then P; or ⌃⌘5 | Go › Plan | Its row in Home | The same |
 | 8 | Go to anything, run anything | ⌘K | Go › Go to Anything… | Search in the toolbar | Search button ° |
-| 9 | Back (up, as in the app) | ⌘[ | Go › Back | Swipe, or the button | The same |
+| 9 | Back (up, as in the app; from a ticket beside its list, to the list) | ⌘[ | Go › Back | Swipe, or the button | The same |
 | 10 | Next or previous column | ⌥⌘→, ⌥⌘← | View › Next, Previous Column | Click in it | Tap in it |
 | 11 | Next or previous link or button; use it | Tab, ⇧Tab; Return | None | Click | Tap |
 | 12 | Scroll a page or chat | Page Up, Page Down, Home, End. In a terminal, with ⌘ | None | Scroll | Swipe |

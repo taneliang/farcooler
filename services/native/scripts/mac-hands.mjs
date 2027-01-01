@@ -2,12 +2,15 @@
 // stand-in data. ov-2263's right-click menus, paste, drop and selectable words, and the keys of docs/mac-app.md that
 // the app has, by real presses (mac-window.swift).
 //
-// Each check has a name, and one that doesn't work fails the run by it. One that fails doesn't stop the rest. All of
-// it has `hands` seconds, after which what is left fails as not tried, so it can't add more than four minutes.
+// Each check has a name, and one that doesn't work fails the run by it. One that fails doesn't stop the rest. The chat's come
+// first and have `chat` seconds, and the lists' have `hands` of their own, after which what is left fails as not tried. In run
+// 53101244585 they shared 240, and the lists left the chat none (ov-2328). 22 checks took those. Each part has room for
+// every one of its checks to fail, which costs the wait for what didn't happen, a picture and a new launch.
 // Each starts from a screen that is known (ov-2323): the Board's list, or the chat, as the check before left it, or else the
 // app opened anew. So one that fails leaves nothing for the next to fail over. One that needs what another has just shown not to
 // work isn't tried, and isn't counted.
-// One that fails says what was on show, what had the keyboard and which commands the app was given since it began.
+// One that fails says what was on show, what had the keyboard, and of each key since it began which command the app was given, and
+// the page, what was opened and the columns before and after it, as the app has them (src/wiring/test-log.ts). Every key's line is in the log.
 //
 // In the output folder: hands-<what>.png, of each menu, paste, the dropped files and the copied word, and
 // hands-failed-<n>.png of each check that failed.
@@ -18,7 +21,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /// Virtual key codes, of a US keyboard.
-export const CODES = { a: 0, z: 6, x: 7, c: 8, f: 3, v: 9, w: 13, o: 31, k: 40, j: 38, ',': 43, '[': 33, 1: 18, 2: 19, 3: 20, 4: 21, 5: 23,
+export const CODES = { a: 0, z: 6, x: 7, c: 8, f: 3, v: 9, w: 13, o: 31, k: 40, j: 38, ',': 43, '[': 33, ']': 30, 1: 18, 2: 19, 3: 20, 4: 21, 5: 23,
   return: 36, escape: 53, delete: 51, down: 125, up: 126 }
 const MODS = { '⌘': 'command', '⌃': 'control', '⌥': 'option', '⇧': 'shift' }
 /// One black point.
@@ -26,16 +29,24 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwA
 const FILE = 'hands-dropped.txt', OVER = 'hands-dropped-on-the-chat.txt'
 /// How much of the window's top its bars may have.
 const HEAD = 60
-/// Narrower than this has one column (docs/mac-app.md).
+/// Narrower than this has one column (docs/mac-app.md). Until ov-2285 one of 620 to 743 has two, where it is as tall as these, so the walk's
+/// own is under both: at 700 it was in two columns without knowing (ov-2328).
 const TWO = 760
+const ONE = 600
 const TEXT = 'Pasted by the Mac run'
+/// How many of a failed check's last keys it says: GitHub shows a failure to anyone, but not a long one whole.
+const KEYS = 5
 /// The window's words that change by the minute.
 const AGES = /\b\d+\s?[smhd]\b/g
 
 export const WORDS = 'the message box'
 
 export async function hands({ launch, ask, call, until, sleep, fail, out, seconds }) {
-  const deadline = Date.now() + seconds.hands * 1000
+  let deadline = 0, given = 0
+  /// A part of the checks, with a time of its own.
+  const part = time => { given = time; deadline = Date.now() + time * 1000; broken = true; lost = false }
+  /// What came of each key of the check being tried.
+  let pressed = []
   let pid = 0, notes = async () => [], failures = 0
   /// The width the window was given, whether the last check failed, why there is no going on, and what failed.
   let wide = 0, broken = true, lost = false
@@ -47,11 +58,19 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
   const named = () => read().find(line => line.role === 'AXWindow')?.words ?? []
   const middle = ({ frame: [x, y, w, h] }) => [Math.round(x + w / 2), Math.round(y + h / 2)]
   const press = (kind, at) => ask('mouse', pid, kind, ...(Array.isArray(at) ? at : middle(at)))
+  /// Where the app says it is: the page, what is opened in it, and the columns.
+  const where = all => { const last = all.findLast(note => note.what === 'place: shown'); return last ? `${last.page}, ${last.opened} opened, ${last.columns === 1 ? '1 column' : `${last.columns} columns`}` : 'nowhere it has said' }
+  const commands = all => all.filter(note => note.what === 'key: pressed').map(note => note.id).join(', ') || 'no command'
   /// `chord` as docs/mac-app.md writes it: ⌃⌘1, ⇧return.
-  const key = (chord, times = 1) => {
+  const key = async (chord, times = 1) => {
     const mods = [...chord].filter(mark => MODS[mark])
     const name = chord.slice(mods.length)
+    const was = await notes()
     for (let i = 0; i < times; i++) ask('key', pid, CODES[name], ...mods.map(mark => MODS[mark]))
+    await sleep(seconds.note)
+    const now = await notes(), from = where(was), to = where(now)
+    pressed.push(`${chord}${times === 1 ? '' : ` ×${times}`} gave ${commands(now.slice(was.length))}: ${from}${to === from ? ', and the same after' : ` → ${to}`}`)
+    console.log(`hands:   ${pressed.at(-1)}`)
   }
   const clipboard = () => ask('pasteboard', 'read')[0].text
   const picture = async what => {
@@ -66,24 +85,23 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     if (!found) throw new Error(typeof what === 'function' ? what() : what)
     return found
   }
-  /// The commands the app was given, after its first `from` notes.
-  const heard = async from => (await notes()).slice(from).filter(note => note.what === 'key: pressed').map(note => note.id)
   /// What a person would see and could tell, for a check that failed.
-  const saw = async from => {
+  const saw = async () => {
     const said = []
     const add = async (what, look) => { try { said.push(`${what} ${await look()}`) } catch (error) { said.push(`${what} unknown (${error.message})`) } }
     await add('the window is', () => named().filter(name => name !== 'SceneWindow').join(', ') || 'unnamed')
     await add('the keyboard is on', () => ask('focus', pid)[0].text)
-    await add('the app was given', async () => (await heard(from)).join(', ') || 'no command')
+    await add('the app says it is on', async () => where(await notes()))
+    said.push(`the keys: ${pressed.slice(-KEYS).join('; ') || 'none'}`)
     await add('on show are', () => read().flatMap(line => line.words.filter(word => /^(board-list|palette-field|pane-box|ticket-box|nothing-opened)$/.test(word))).join(', ') || 'none of the parts looked for')
     return said.join('; ')
   }
   /// `ready` brings the app to where the check starts. `after` is the check whose failure leaves nothing to try here.
   const stepFrom = ready => async (name, run, after) => {
-    if (Date.now() >= deadline) return fail(`hands: ${name}: not tried, as the ${seconds.hands} s for these were over`)
+    if (Date.now() >= deadline) return fail(`hands: ${name}: not tried, as the ${given} s for these were over`)
     const why = lost ? 'the app could not be brought back' : failed.has(after) ? `“${after}” does not work` : null
     if (why) return console.log(`hands: ${name}: not tried, as ${why}`)
-    let from = 0
+    pressed = []
     try {
       try {
         await ready()
@@ -91,13 +109,13 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
         lost = true
         throw new Error(`${error.message}, where this starts. The checks after it were not tried`)
       }
-      from = (await notes()).length
+      pressed = []
       await run()
       console.log(`hands: ${name}: works`)
     } catch (error) {
       broken = true
       failed.add(name)
-      fail(`hands: ${name}: ${error.message} [${await saw(from)}]`)
+      fail(`hands: ${name}: ${error.message} [${await saw()}]`)
       try { await picture(`failed-${++failures}`) } catch {}
     }
   }
@@ -110,6 +128,15 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     await sleep(seconds.settle)
     broken = false
   }
+  /// Opens the app anew and waits for `there`, twice if need be: one launch that goes wrong is not the end of the checks after it.
+  const bring = async (screen, width, there, what) => {
+    for (let again = true; ; again = false) {
+      try {
+        await start(screen, width)
+        return await expect(what, there)
+      } catch (error) { if (!again) throw error }
+    }
+  }
   /// The Board's list with nothing over it.
   const onBoard = width => async () => {
     const there = () => { const held = read(); return named().includes('Board') && !!id('board-list', held) && !id('palette-field', held) && (width >= TWO || !id('ticket-box', held)) }
@@ -121,17 +148,15 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
       }
       if (there()) return
       // Where a check that works ended, as in Settings.
-      key('⌃⌘2')
+      await key('⌃⌘2')
       if (await until(seconds.hand, there)) return
     }
-    await start('board', width)
-    await expect('the Board did not come up', there)
+    await bring('board', width, there, 'the Board did not come up')
   }
   const onChat = async () => {
     const there = () => { const held = read(); return named().includes('Orchestrator') && !!id('pane-box', held) && !id('palette-field', held) }
     if (!broken && there()) return
-    await start('orchestrator', 1280)
-    await expect('the chat did not come up', there)
+    await bring('orchestrator', 1280, there, 'the chat did not come up')
   }
 
   // Lists, menus and the keys that go about.
@@ -203,16 +228,16 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     })
     await step(`a control-click opens a row’s menu${where}`, async () => {
       await openMenu('control', `control-click-menu${where && '-narrow'}`)
-      key('escape')
+      await key('escape')
       await expect('Escape did not close the menu', () => !menuItems().length)
     })
   }
   /// An arrow, and what is beside the list once it has come.
-  const arrow = async chord => { key(chord); await sleep(seconds.settle); return beside() }
+  const arrow = async chord => { await key(chord); await sleep(seconds.settle); return beside() }
   const windowIs = name => expect(`the window is named ${named().join(', ')}, not ${name}`, () => named().includes(name))
   const shown = async (chord, workspace) => {
     const from = (await notes()).length, was = named()
-    key(chord)
+    await key(chord)
     const moved = () => { const now = named(); return now.join() === was.join() ? '' : `, and the window went from ${was.at(-1)} to ${now.at(-1)}` }
     // ⌘O's is there to tell by: it works, so if it is dimmed too, that says nothing.
     const menu = () => {
@@ -222,141 +247,6 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
       } catch (error) { return `what could not be read (${error.message})` }
     }
     await expect(() => `${chord} did not ask for the workspace ${workspace}${moved()}: the menu bar has ${menu()}`, async () => (await notes()).slice(from).some(note => note.what === 'workspace: shown' && note.id === workspace))
-  }
-
-  try {
-    // One column first: there Return opens a page over the list.
-    let step = stepFrom(onBoard(700))
-    await rowMenus(step, ', in one column')
-    const opens = '↓ and Return open a row'
-    const openRow = async () => {
-      await expect(noRow, () => rows().length)
-      // There and back, so that it is the same row each time, and never the last.
-      key('down')
-      key('up')
-      key('return')
-      await expect('no ticket opened over the list', pageUp)
-      // The page comes in from the side, and what is clicked has to be still.
-      await sleep(seconds.settle)
-    }
-    await step(opens, openRow)
-    for (const chord of ['escape', '⌘[']) for (const reading of [false, true]) {
-      const name = chord === 'escape' ? 'Escape' : chord
-      await step(`${name} goes back to the list${reading ? ', after clicking read-only text' : ''}`, async () => {
-        await openRow()
-        let clicked = ''
-        if (reading) {
-          const text = await expect('the page has no read-only text on show', readOnly)
-          press('left', text)
-          await sleep(seconds.settle)
-          clicked = `, after a click on “${text.words.at(-1).slice(0, 60)}” at ${middle(text).join(', ')}`
-        }
-        key(chord)
-        await expect(() => `the list did not come back${clicked}`, () => listUp() && named().includes('Board'))
-      }, opens)
-    }
-
-    step = stepFrom(onBoard(1280))
-    await rowMenus(step, '')
-    await step('↓ and ↑ show each row beside the list', async () => {
-      await arrow('down')
-      const first = await expect('↓ showed nothing beside the list', beside)
-      await arrow('down')
-      await expect('a second ↓ showed the same', () => beside() && beside() !== first)
-      key('up')
-      await expect('↑ did not go back to the row before', () => beside() === first)
-    })
-    await step('arrows and Return after clicking read-only text', async () => {
-      const before = await arrow('down')
-      await arrow('down')
-      const here = await expect('↓ showed nothing beside the list', () => beside() !== before && beside())
-      // Another row, by the pointer: Return then goes back to the one the arrows are on.
-      const near = await expect(noRow, () => rows().length && rows().slice(0, 2))
-      for (const row of near) {
-        press('left', row)
-        await sleep(seconds.settle)
-        if (beside() !== here) break
-      }
-      await expect(() => `a click did not show another row: ${near.map(row => `${row.words.join(' ')} at ${middle(row).join(', ')}`).join('; ')} left “${beside().slice(0, 120)}” beside the list`, () => beside() && beside() !== here)
-      press('left', await expect('what is beside the list has no read-only text', readOnly))
-      key('return')
-      await expect('Return did not open the row the arrows are on', () => beside() === here)
-      press('left', await expect('what is beside the list has no read-only text', readOnly))
-      key('up')
-      await expect('↑ did nothing', () => beside() && beside() !== here)
-    })
-    await step('⌘K opens the palette and Escape closes it', async () => {
-      const text = readOnly()
-      if (text) press('left', text)
-      key('⌘k')
-      await expect('⌘K opened no palette', paletteUp)
-      key('escape')
-      await expect('Escape did not close the palette', () => !paletteUp())
-    })
-    await step('⌃⌘1 to ⌃⌘4 go to the lists', async () => {
-      for (const [chord, name] of [['⌃⌘1', 'Needs you'], ['⌃⌘3', 'Landings'], ['⌃⌘4', 'Home'], ['⌃⌘2', 'Board']]) {
-        key(chord)
-        await windowIs(name)
-      }
-    })
-    await step('↓, ↑ and Return in the palette', async () => {
-      key('⌘k')
-      const field = await expect('⌘K opened no palette', () => id('palette-field'))
-      const [x, y, w] = field.frame
-      const entries = read().filter(line => line.role === 'AXButton' && line.frame[1] > y && line.frame[0] >= x - 2 && line.frame[0] < x + w)
-        .sort((a, b) => a.frame[1] - b.frame[1])
-      const at = entries.findIndex(line => line.words.some(word => /^Home\b/.test(word)))
-      if (at < 1) throw new Error(`the palette has no Home below its first entry: ${entries.map(line => line.words.at(-1)).join(', ')}`)
-      key('down', at)
-      key('up')
-      key('down')
-      key('return')
-      await windowIs('Home')
-    })
-    await step('⌘, opens Settings and ⌘[ goes back', async () => {
-      const account = () => read().some(line => line.words.some(word => /^account-|^Sign In$|^Use Your Passkey$/.test(word)))
-      key('⌘,')
-      await expect('⌘, showed no account', account)
-      key('⌘[')
-      await expect('⌘[ did not leave the account', () => !account())
-    })
-    await step('⌃⌘5 opens the Plan', async () => {
-      // The row in Home's list says Plan too, so it is counted.
-      const plans = () => read().filter(line => line.words.some(word => /^Plan$|^plan-row-/.test(word))).length
-      const before = plans()
-      key('⌃⌘5')
-      await expect('⌃⌘5 showed no Plan', () => plans() > before)
-    })
-    await step('⌘F searches the Board', async () => {
-      key('⌘f')
-      await windowIs('Board')
-      await sleep(seconds.settle)
-      ask('pasteboard', 'text', 'zzfind')
-      key('⌘v')
-      await expect('what was pasted after ⌘F is in no search field', () => read().some(line => line.words.includes('zzfind')))
-      key('⌘a')
-      key('delete')
-      key('escape')
-    })
-    await step('⌘O lists the workspaces', async () => {
-      key('⌘o')
-      await expect('⌘O opened no list of workspaces', () => paletteUp() && read().some(line => line.words.some(word => /^Second\b/.test(word))))
-      key('escape')
-      await expect('Escape did not close it', () => !paletteUp())
-    })
-    await step('⌘1 to ⌘9 open a workspace', async () => {
-      await shown('⌘1', 'w2')
-      await shown('⌘3', 'w3')
-    })
-    // The system's tab bar has these two as well, and had them first (ov-2323).
-    await step('⌃⌘↓ goes to the next workspace', () => shown('⌃⌘down', 'w3'))
-    await step('⌃⌘↑ goes to the previous workspace', () => shown('⌃⌘up', 'w2'))
-    await step('⌘W closes the window', async () => {
-      key('⌘w')
-      await expect('the window is still there', () => ask('windows', pid)[0].count === 0)
-    })
-  } catch (error) {
-    fail(`hands: the Board: ${error.message}`)
   }
 
   // The message box, and the words over it.
@@ -370,7 +260,7 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
   /// The box has the keys where a letter typed goes into it.
   const types = async () => {
     const before = written().split('x').length
-    key('x')
+    await key('x')
     return until(seconds.hand, () => written().split('x').length > before)
   }
   /// A paragraph of the conversation, on show over the box.
@@ -380,41 +270,40 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
   }
 
   try {
-    broken = true
-    lost = false
+    part(seconds.chat)
     const step = stepFrom(onChat), pastes = 'text pastes into a message'
     /// The words that were pasted, which a check before may have sent, or the app opened anew may have left out.
     const withText = async () => {
       await focus()
       if (written().includes(TEXT)) return
       ask('pasteboard', 'text', TEXT)
-      key('⌘v')
+      await key('⌘v')
       await expect(`the box holds “${written()}”`, () => written().includes(TEXT))
     }
     await step(pastes, async () => {
       await focus()
       ask('pasteboard', 'text', TEXT)
-      key('⌘v')
+      await key('⌘v')
       await picture('pasted-text')
       await expect(`the box holds “${written()}”`, () => written().includes(TEXT))
     })
     await step('⌘A, ⌘X, ⌘V and ⌘Z edit a message', async () => {
       await withText()
-      key('⌘a')
-      key('⌘x')
+      await key('⌘a')
+      await key('⌘x')
       await expect('⌘A and ⌘X left the words in the box', () => !written().includes(TEXT) && clipboard().includes(TEXT))
-      key('⌘v')
+      await key('⌘v')
       await expect('⌘V did not put them back', () => written().includes(TEXT))
-      key('⌘z')
+      await key('⌘z')
       await expect('⌘Z did not take the paste back', () => !written().includes(TEXT))
-      key('⌘v')
+      await key('⌘v')
       await expect('⌘V did not paste a second time', () => written().includes(TEXT))
     }, pastes)
     await step('⇧Return and ⌥Return make a new line', async () => {
       await withText()
       for (const chord of ['⇧return', '⌥return']) {
         const before = lines()
-        key(chord)
+        await key(chord)
         await expect(`${chord} made no new line`, () => lines() > before && written().includes(TEXT))
       }
     }, pastes)
@@ -424,7 +313,7 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
       await focus()
       const before = waiting().length
       ask('pasteboard', 'picture', file)
-      key('⌘v')
+      await key('⌘v')
       await sleep(seconds.settle)
       await picture('pasted-picture')
       await expect('nothing waits beside the message', () => waiting().length === before + 1)
@@ -446,20 +335,20 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
     await step('a file dropped on the chat is attached', () => dropped(OVER, 'dropped-on-chat', target => [middle(target)[0], middle(target)[1] - 300]))
     await step('Return sends a message', async () => {
       await withText()
-      key('return')
+      await key('return')
       await expect(`the box still holds “${written()}”`, () => !written().includes(TEXT))
     }, pastes)
     await step('Escape leaves the message box', async () => {
       await focus()
-      key('escape')
+      await key('escape')
       await sleep(seconds.settle)
       if (await types()) throw new Error('what is typed still goes into the box')
     })
     await step('⌘J leaves the chat and comes back to its box', async () => {
       await focus()
-      key('⌘j')
+      await key('⌘j')
       await expect('⌘J did not leave the chat', () => !named().includes('Orchestrator'))
-      key('⌘j')
+      await key('⌘j')
       await windowIs('Orchestrator')
       await sleep(seconds.settle)
       if (!await types()) throw new Error('the box does not have the keys')
@@ -469,22 +358,168 @@ export async function hands({ launch, ask, call, until, sleep, fail, out, second
       ask('pasteboard', 'text', 'nothing copied')
       const [x, y] = paragraph.frame
       press('double', [x + 12, y + 8])
-      key('⌘c')
+      await key('⌘c')
       await picture('copied-word')
       await expect(`⌘C copied “${clipboard()}”`, () => /^\S+$/.test(clipboard()) && paragraph.words.some(word => word.includes(clipboard())))
     })
     await step('Escape and ⌘ keys after clicking read-only text', async () => {
       press('left', await expect('the conversation has no read-only text', said))
-      key('⌘k')
+      await key('⌘k')
       await expect('⌘K opened no palette', paletteUp)
-      key('escape')
+      await key('escape')
       await expect('Escape did not close the palette', () => !paletteUp())
       press('left', await expect('the conversation has no read-only text', said))
-      key('⌘j')
+      await key('⌘j')
       await sleep(seconds.settle)
       if (!await types()) throw new Error('⌘J did not put the keys in the message box')
     })
   } catch (error) {
     fail(`hands: the chat: ${error.message}`)
+  }
+
+  try {
+    part(seconds.hands)
+    // One column first: there Return opens a page over the list.
+    let step = stepFrom(onBoard(ONE))
+    await rowMenus(step, ', in one column')
+    const opens = '↓ and Return open a row'
+    const openRow = async () => {
+      await expect(noRow, () => rows().length)
+      // There and back, so that it is the same row each time, and never the last.
+      await key('down')
+      await key('up')
+      await key('return')
+      await expect('no ticket opened over the list', pageUp)
+      // The page comes in from the side, and what is clicked has to be still.
+      await sleep(seconds.settle)
+    }
+    await step(opens, openRow)
+    /// ⌘[ and Escape, from what `open` opens, with a click on its words first and without one.
+    const closes = async (how, open, after) => {
+      for (const chord of ['escape', '⌘[']) for (const reading of [false, true]) {
+        await step(`${chord === 'escape' ? 'Escape' : chord} ${how}${reading ? ', after clicking read-only text' : ''}`, async () => {
+          await open()
+          let clicked = ''
+          if (reading) {
+            const text = await expect('the page has no read-only text on show', readOnly)
+            press('left', text)
+            await sleep(seconds.settle)
+            clicked = `, after a click on “${text.words.at(-1).slice(0, 60)}” at ${middle(text).join(', ')}`
+          }
+          await key(chord)
+          await expect(() => `${named().includes('Board') ? 'the ticket is still open' : 'the list did not stay'}${clicked}`, () => listUp() && (wide < TWO || !beside()) && named().includes('Board'))
+        }, after)
+      }
+    }
+    await closes('goes back to the list', openRow, opens)
+
+    step = stepFrom(onBoard(1280))
+    await rowMenus(step, '')
+    const besides = '↓ and ↑ show each row beside the list'
+    await step(besides, async () => {
+      await arrow('down')
+      const first = await expect('↓ showed nothing beside the list', beside)
+      await arrow('down')
+      await expect('a second ↓ showed the same', () => beside() && beside() !== first)
+      await key('up')
+      await expect('↑ did not go back to the row before', () => beside() === first)
+    })
+    // The list stays, and the chat doesn't come (ov-2328).
+    await closes('closes the ticket beside its list', async () => {
+      // There and back, as in one column, so that four of these don't come to the list's end.
+      await arrow('down')
+      await arrow('up')
+      await expect('↓ and ↑ showed nothing beside the list', () => pageUp() && beside())
+    }, besides)
+    await step('arrows and Return after clicking read-only text', async () => {
+      const before = await arrow('down')
+      await arrow('down')
+      const here = await expect('↓ showed nothing beside the list', () => beside() !== before && beside())
+      // Another row, by the pointer: Return then goes back to the one the arrows are on.
+      const near = await expect(noRow, () => rows().length && rows().slice(0, 2))
+      for (const row of near) {
+        press('left', row)
+        await sleep(seconds.settle)
+        if (beside() !== here) break
+      }
+      await expect(() => `a click did not show another row: ${near.map(row => `${row.words.join(' ')} at ${middle(row).join(', ')}`).join('; ')} left “${beside().slice(0, 120)}” beside the list`, () => beside() && beside() !== here)
+      press('left', await expect('what is beside the list has no read-only text', readOnly))
+      await key('return')
+      await expect('Return did not open the row the arrows are on', () => beside() === here)
+      press('left', await expect('what is beside the list has no read-only text', readOnly))
+      await key('up')
+      await expect('↑ did nothing', () => beside() && beside() !== here)
+    })
+    await step('⌘K opens the palette and Escape closes it', async () => {
+      const text = readOnly()
+      if (text) press('left', text)
+      await key('⌘k')
+      await expect('⌘K opened no palette', paletteUp)
+      await key('escape')
+      await expect('Escape did not close the palette', () => !paletteUp())
+    })
+    await step('⌃⌘1 to ⌃⌘4 go to the lists', async () => {
+      for (const [chord, name] of [['⌃⌘1', 'Needs you'], ['⌃⌘3', 'Landings'], ['⌃⌘4', 'Home'], ['⌃⌘2', 'Board']]) {
+        await key(chord)
+        await windowIs(name)
+      }
+    })
+    await step('↓, ↑ and Return in the palette', async () => {
+      await key('⌘k')
+      const field = await expect('⌘K opened no palette', () => id('palette-field'))
+      const [x, y, w] = field.frame
+      const entries = read().filter(line => line.role === 'AXButton' && line.frame[1] > y && line.frame[0] >= x - 2 && line.frame[0] < x + w)
+        .sort((a, b) => a.frame[1] - b.frame[1])
+      const at = entries.findIndex(line => line.words.some(word => /^Home\b/.test(word)))
+      if (at < 1) throw new Error(`the palette has no Home below its first entry: ${entries.map(line => line.words.at(-1)).join(', ')}`)
+      await key('down', at)
+      await key('up')
+      await key('down')
+      await key('return')
+      await windowIs('Home')
+    })
+    await step('⌘, opens Settings and ⌘[ goes back', async () => {
+      const account = () => read().some(line => line.words.some(word => /^account-|^Sign In$|^Use Your Passkey$/.test(word)))
+      await key('⌘,')
+      await expect('⌘, showed no account', account)
+      await key('⌘[')
+      await expect('⌘[ did not leave the account', () => !account())
+    })
+    await step('⌃⌘5 opens the Plan', async () => {
+      // The row in Home's list says Plan too, so it is counted.
+      const plans = () => read().filter(line => line.words.some(word => /^Plan$|^plan-row-/.test(word))).length
+      const before = plans()
+      await key('⌃⌘5')
+      await expect('⌃⌘5 showed no Plan', () => plans() > before)
+    })
+    await step('⌘F searches the Board', async () => {
+      await key('⌘f')
+      await windowIs('Board')
+      await sleep(seconds.settle)
+      ask('pasteboard', 'text', 'zzfind')
+      await key('⌘v')
+      await expect('what was pasted after ⌘F is in no search field', () => read().some(line => line.words.includes('zzfind')))
+      await key('⌘a')
+      await key('delete')
+      await key('escape')
+    })
+    await step('⌘O lists the workspaces', async () => {
+      await key('⌘o')
+      await expect('⌘O opened no list of workspaces', () => paletteUp() && read().some(line => line.words.some(word => /^Second\b/.test(word))))
+      await key('escape')
+      await expect('Escape did not close it', () => !paletteUp())
+    })
+    await step('⌘1 to ⌘9 open a workspace', async () => {
+      await shown('⌘1', 'w2')
+      await shown('⌘3', 'w3')
+    })
+    await step('⌃⌘] goes to the next workspace', () => shown('⌃⌘]', 'w3'))
+    await step('⌃⌘[ goes to the previous workspace', () => shown('⌃⌘[', 'w2'))
+    await step('⌘W closes the window', async () => {
+      await key('⌘w')
+      await expect('the window is still there', () => ask('windows', pid)[0].count === 0)
+    })
+  } catch (error) {
+    fail(`hands: the Board: ${error.message}`)
   }
 }

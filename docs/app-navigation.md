@@ -34,6 +34,7 @@ ticket opens that ticket's page.
 7. Back goes up: item, list, chat, Workspaces. A back arrow, and the edge swipe, only undo a
    step: from an item to its list, or from a page to the one before. A list has neither, folded or
    open, as the strip is the way to the chat. Android's own Back still goes from a list to the chat.
+   A keyboard's ⌘[ and a Mac's swipe close what is open beside a list before they go up from the list, and Esc only closes it.
 8. Folding, opening and turning change how many columns show, and nothing else.
 
 The first column, a list or Workspaces, has a list's own width, and the second has

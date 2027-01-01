@@ -6,9 +6,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after, test } from 'node:test'
+import { after, mock, test } from 'node:test'
 
 import { CODES, hands } from '../scripts/mac-hands.mjs'
+import { SECONDS } from '../scripts/mac-shoot.mjs'
 
 const out = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-hands-'))
 after(() => rmSync(out, { recursive: true, force: true }))
@@ -18,10 +19,11 @@ const MODS = { command: '⌘', control: '⌃', option: '⌥', shift: '⇧' }
 const idOf = key => key.replace('ov-', 'ticket:t-')
 const LISTS = ['Needs you', 'Board', 'Landings', 'Home']
 const KEYS = ['ov-1960', 'ov-1959', 'ov-1958', 'ov-1957', 'ov-1956', 'ov-1955']
-const WORKSPACES = { '⌘1': 'w2', '⌘3': 'w3', '⌃⌘down': 'w3', '⌃⌘up': 'w2' }
+const WORKSPACES = { '⌘1': 'w2', '⌘3': 'w3', '⌃⌘]': 'w3', '⌃⌘[': 'w2' }
 
 /// `dead`: what does nothing, by a chord, or `right`, `control`, `drop`, `drop-on-chat` or `double`; `rows`: a Board with none;
-/// `too-far`: ⌘[ goes to the chat; `eaten`: read-only words keep Escape; `tabs`: ⌃⌘↓ is the tab bar's.
+/// `too-far`: ⌘[ goes to the chat; `too-far-beside`: from two columns alone, where Escape is no command, as in run 53101244585;
+/// `eaten`: read-only words keep Escape; `tabs`: ⌃⌘] is the tab bar's.
 function mac(dead = []) {
   let s
   const notes = [], taken = []
@@ -73,9 +75,24 @@ function mac(dead = []) {
     const list = LISTS.find(name => entry.startsWith(name))
     if (list) { s.list = list; s.chat = false }
   }
+  /// As src/wiring/test-log.ts says it.
+  function tell() {
+    // Words that are closed have the keyboard no more.
+    if (s.focus === 'text' && !s.chat && s.opened !== s.told) s.focus = null
+    s.told = s.opened
+    const opened = s.page ?? (s.opened === null ? 'nothing' : `ticket ${KEYS[s.opened]}`)
+    const now = { what: 'place: shown', page: s.chat ? 'chat' : s.list.toLowerCase(), opened: s.chat ? 'nothing' : opened, columns: s.width < 760 ? 1 : 2 }
+    const last = notes.findLast(note => note.what === now.what)
+    if (['page', 'opened', 'columns'].some(part => last?.[part] !== now[part])) notes.push(now)
+  }
   function key(chord) {
     if (dead.includes(chord)) return
-    if (chord === '⌃⌘down' && dead.includes('tabs')) { s.list = LISTS[LISTS.indexOf(s.list) + 1]; return }
+    if (dead.includes('too-far-beside') && s.width >= 760 && !s.chat && !s.palette && s.menu === null && !s.page && s.opened !== null) {
+      if (chord === 'escape') return
+      if (chord === '⌘[') notes.push({ what: 'key: pressed', id: 'back' })
+      if (chord === '⌘[') { s.chat = true; return }
+    }
+    if (chord === '⌃⌘]' && dead.includes('tabs')) { s.list = LISTS[LISTS.indexOf(s.list) + 1]; return }
     if (chord === 'escape' && s.focus === 'text' && !s.palette && s.menu === null && dead.includes('eaten')) { s.focus = null; return }
     if (WORKSPACES[chord]) notes.push({ what: 'key: pressed', id: `key ${chord}` })
     if (s.menu !== null) { if (chord === 'escape') s.menu = null; return }
@@ -95,7 +112,7 @@ function mac(dead = []) {
     else if (chord === '⌘,') Object.assign(s, { list: 'Home', page: 'account' })
     else if (chord === '⌘f') Object.assign(s, { list: 'Board', page: null, focus: 'search' })
     else if (chord === '⌘[' && dead.includes('too-far')) Object.assign(s, { chat: true, opened: null, page: null })
-    else if (chord === '⌘[') { if (s.page) s.page = null; else if (s.width < 760) s.opened = null }
+    else if (chord === '⌘[') { if (s.page) s.page = null; else if (s.opened !== null) s.opened = null; else s.chat = true }
     else if (chord === '⌘w') s.open = false
     else if (chord === '⌘j') {
       if (s.chat && box) Object.assign(s, { chat: false, focus: null })
@@ -113,7 +130,7 @@ function mac(dead = []) {
     else if (chord === 'return' && box) Object.assign(s, { text: '', files: [] })
     else if (chord === 'escape') {
       if (s.focus === 'box' || s.focus === 'search') s.focus = null
-      else if (s.width < 760) s.opened = null
+      else s.opened = null
     } else if (!s.chat && s.list === 'Board' && (chord === 'down' || chord === 'up')) {
       const from = s.opened !== s.seen && s.opened !== null ? s.opened : s.cursor ?? -1
       s.seen = s.opened
@@ -122,14 +139,14 @@ function mac(dead = []) {
     } else if (!s.chat && s.list === 'Board' && chord === 'return' && s.cursor !== null) s.opened = s.cursor
   }
   const answers = {
-    size: (_, width) => { s.width = width; return [{ id: 1, width, height: 832 }] },
+    size: (_, width) => { s.width = width; tell(); return [{ id: 1, width, height: 832 }] },
     read: () => held(),
-    mouse: (_, kind, x, y) => { click(kind, x, y); return [{}] },
-    key: (_, code, ...mods) => { key(['⌃', '⌥', '⇧', '⌘'].filter(mark => mods.some(mod => MODS[mod] === mark)).join('') + NAMES[code]); return [{}] },
+    mouse: (_, kind, x, y) => { click(kind, x, y); tell(); return [{}] },
+    key: (_, code, ...mods) => { key(['⌃', '⌥', '⇧', '⌘'].filter(mark => mods.some(mod => MODS[mod] === mark)).join('') + NAMES[code]); tell(); return [{}] },
     menu: () => s.menu === null ? [] : [{ title: 'Open', frame: [200, 400, 100, 20] }, { title: 'Copy Key', frame: [200, 440, 100, 20] }, { title: 'Copy Title', frame: [200, 470, 100, 20] }],
     windows: () => [{ count: s.open ? 1 : 0 }],
     focus: () => [{ text: s.focus ?? 'nothing' }],
-    commands: () => [{ title: 'Open Workspace…', key: '⌘o', enabled: true }, { title: 'Next Workspace', key: '⌃⌘↓', enabled: true }, { title: 'Previous Workspace', key: '⌃⌘↑', enabled: false }],
+    commands: () => [{ title: 'Open Workspace…', key: '⌘o', enabled: true }, { title: 'Next Workspace', key: '⌃⌘]', enabled: true }, { title: 'Previous Workspace', key: '⌃⌘[', enabled: false }],
     drop: (_, file, x, y) => { if (dead.includes(y < 690 ? 'drop-on-chat' : 'drop')) throw new Error('nothing took the dropped file'); s.files.push(file.split('/').at(-1)); return [{}] },
     pasteboard: (what, value) => {
       if (what !== 'read') { s.clipboard = what === 'text' ? value : ''; s.image = what === 'picture' }
@@ -138,7 +155,7 @@ function mac(dead = []) {
   }
   return {
     taken,
-    launch: async screen => { s = fresh(screen); return { pid: 1, notes: async () => notes } },
+    launch: async screen => { s = fresh(screen); notes.length = 0; tell(); return { pid: 1, notes: async () => [...notes] } },
     ask: (what, ...args) => answers[what](...args),
     call: (command, args) => { taken.push(args.at(-1).split('/').at(-1)) },
   }
@@ -148,7 +165,7 @@ async function tried(app, budget = 150) {
   const failed = [], said = console.log
   console.log = () => {}
   try {
-    await hands({ ...app, until: async (_, look) => look(), sleep: async () => {}, fail: text => failed.push(text), out, seconds: { hands: budget, hand: 0, settle: 0 } })
+    await hands({ ...app, until: async (_, look) => look(), sleep: async () => {}, fail: text => failed.push(text), out, seconds: { chat: budget, hands: budget, hand: 0, settle: 0, note: 0 } })
   } finally {
     console.log = said
   }
@@ -158,12 +175,12 @@ async function tried(app, budget = 150) {
 test('an app that does each thing passes, with a picture of each', async () => {
   const app = mac()
   assert.deepEqual(await tried(app), [])
-  assert.deepEqual(app.taken, ['right-click-menu-narrow', 'control-click-menu-narrow', 'right-click-menu', 'control-click-menu', 'pasted-text', 'pasted-picture', 'dropped-file', 'dropped-on-chat', 'copied-word'].map(name => `hands-${name}.png`))
+  assert.deepEqual(app.taken, ['pasted-text', 'pasted-picture', 'dropped-file', 'dropped-on-chat', 'copied-word', 'right-click-menu-narrow', 'control-click-menu-narrow', 'right-click-menu', 'control-click-menu'].map(name => `hands-${name}.png`))
 })
 
 test('each thing that does not work fails by its name, and the rest are still tried', async () => {
   const failed = await tried(mac(['right', 'drop', 'double', '⌃⌘3', '⌘,']))
-  assert.deepEqual(failed.map(text => text.split(': ')[1]), ['a right-click opens a row’s menu, in one column', 'a right-click opens a row’s menu', '⌃⌘1 to ⌃⌘4 go to the lists', '⌘, opens Settings and ⌘[ goes back', 'a dropped file is attached to a message', 'a selected word is copied'])
+  assert.deepEqual(failed.map(text => text.split(': ')[1]), ['a dropped file is attached to a message', 'a selected word is copied', 'a right-click opens a row’s menu, in one column', 'a right-click opens a row’s menu', '⌃⌘1 to ⌃⌘4 go to the lists', '⌘, opens Settings and ⌘[ goes back'])
 })
 
 test('a new-line key that does nothing fails, though the box has a label', async () => {
@@ -175,10 +192,10 @@ test('a new-line key that does nothing fails, though the box has a label', async
 })
 
 test('one that fails says what was there, and has a picture', async () => {
-  const app = mac(['⌃⌘down', 'drop-on-chat'])
-  const [next, drop, ...more] = await tried(app)
+  const app = mac(['⌃⌘]', 'drop-on-chat'])
+  const [drop, next, ...more] = await tried(app)
   assert.deepEqual(more, [])
-  assert.equal(next, 'hands: ⌃⌘↓ goes to the next workspace: ⌃⌘down did not ask for the workspace w3: the menu bar has Open Workspace… ⌘o; Next Workspace ⌃⌘↓; Previous Workspace ⌃⌘↑, dimmed [the window is Board; the keyboard is on nothing; the app was given no command; on show are board-list, ticket-box]')
+  assert.equal(next, 'hands: ⌃⌘] goes to the next workspace: ⌃⌘] did not ask for the workspace w3: the menu bar has Open Workspace… ⌘o; Next Workspace ⌃⌘]; Previous Workspace ⌃⌘[, dimmed [the window is Board; the keyboard is on nothing; the app says it is on board, ticket ov-1958 opened, 2 columns; the keys: ⌃⌘] gave no command: board, ticket ov-1958 opened, 2 columns, and the same after; on show are board-list, ticket-box]')
   assert.match(drop, /^hands: a file dropped on the chat is attached: nothing took the dropped file \[the window is Orchestrator; .*pane-box\]$/)
   assert.deepEqual(app.taken.filter(name => name.includes('failed')), ['hands-failed-1.png', 'hands-failed-2.png'])
 })
@@ -187,22 +204,30 @@ const names = failed => failed.map(text => text.split(': ')[1])
 
 test('a check that fails leaves nothing for the next one to fail over', async () => {
   // In the run 53085987046 ⌘[ went to the chat, and the five checks after it found no list.
-  assert.deepEqual(names(await tried(mac(['too-far']))), ['⌘[ goes back to the list', '⌘[ goes back to the list, after clicking read-only text'])
-  assert.deepEqual(names(await tried(mac(['eaten']))), ['Escape goes back to the list, after clicking read-only text'])
+  assert.deepEqual(names(await tried(mac(['too-far']))), ['⌘[ goes back to the list', '⌘[ goes back to the list, after clicking read-only text', '⌘[ closes the ticket beside its list', '⌘[ closes the ticket beside its list, after clicking read-only text'])
+  assert.deepEqual(names(await tried(mac(['eaten']))), ['Escape goes back to the list, after clicking read-only text', 'Escape closes the ticket beside its list, after clicking read-only text'])
   const [next, ...more] = await tried(mac(['tabs']))
   assert.deepEqual(more, [])
-  assert.match(next, /^hands: ⌃⌘↓ goes to the next workspace: ⌃⌘down did not ask for the workspace w3, and the window went from Board to Landings: /)
+  assert.match(next, /^hands: ⌃⌘\] goes to the next workspace: ⌃⌘\] did not ask for the workspace w3, and the window went from Board to Landings: /)
+})
+
+/// What the app did in run 53101244585, whose own lines could not say that it was in two columns.
+test('⌘[ and Escape that leave the ticket beside its list fail, with the page, what is opened and the columns before and after', async () => {
+  const failed = await tried(mac(['too-far-beside']))
+  assert.deepEqual(names(failed), ['Escape', 'Escape', '⌘[', '⌘['].map((chord, i) => `${chord} closes the ticket beside its list${i % 2 ? ', after clicking read-only text' : ''}`))
+  assert.ok(failed[0].includes('escape gave no command: board, ticket ov-1959 opened, 2 columns, and the same after'), failed[0])
+  assert.ok(failed[2].includes('⌘[ gave back: board, ticket ov-1960 opened, 2 columns → chat, nothing opened, 2 columns'), failed[2])
 })
 
 test('one that needs what has just failed is not tried, and not counted', async () => {
-  assert.deepEqual(names(await tried(mac(['return']))).slice(0, 2), ['↓ and Return open a row', 'arrows and Return after clicking read-only text'])
+  assert.deepEqual(names(await tried(mac(['return']))).slice(0, 3), ['Return sends a message', '↓ and Return open a row', 'arrows and Return after clicking read-only text'])
 })
 
 test('an app that never comes up is said once for its lists and once for its chat', async () => {
   const app = mac(), { launch } = app
   const failed = await tried({ ...app, launch: async screen => ({ ...await launch(screen), pid: 1 }), ask: (what, ...args) => what === 'read' ? [] : app.ask(what, ...args) })
-  assert.deepEqual(names(failed), ['a right-click opens a row’s menu, in one column', 'text pastes into a message'])
-  assert.match(failed[0], /: the Board did not come up, where this starts\. The checks after it were not tried \[/)
+  assert.deepEqual(names(failed), ['text pastes into a message', 'a right-click opens a row’s menu, in one column'])
+  assert.match(failed[1], /: the Board did not come up, where this starts\. The checks after it were not tried \[/)
 })
 
 test('a Board with no rows is told by what it has instead', async () => {
@@ -214,4 +239,44 @@ test('what there is no time for fails as not tried', async () => {
   const failed = await tried(mac(), 0)
   assert.ok(failed.length > 20)
   for (const text of failed) assert.match(text, /: not tried, as the 0 s for these were over$/)
+})
+
+/// `app` with a clock that only what the walk does moves. The costs are a guess from run 53101244585, where 22 checks, with five that failed,
+/// took 240 seconds: `slow` is how much worse a Mac may be.
+async function timed(app, slow = 1) {
+  const begun = Date.now()
+  mock.timers.enable({ apis: ['Date'], now: begun })
+  const pass = seconds => mock.timers.setTime(Date.now() + seconds * 1000)
+  const failed = [], said = console.log
+  console.log = () => {}
+  try {
+    await hands({
+      launch: async (...args) => { pass(8 * slow); return app.launch(...args) },
+      ask: (...args) => { pass(0.35 * slow); return app.ask(...args) },
+      call: (...args) => { pass(0.5 * slow); return app.call(...args) },
+      until: async (seconds, look) => { for (const end = Date.now() + seconds * 1000; ;) { const found = await look(); if (found || Date.now() >= end) return found; pass(0.5) } },
+      sleep: async seconds => pass(seconds), fail: text => failed.push(text), out, seconds: SECONDS,
+    })
+    return { failed, took: (Date.now() - begun) / 1000 }
+  } finally {
+    console.log = said
+    mock.timers.reset()
+  }
+}
+
+test('every check is tried, whatever fails, in the time there is', async () => {
+  // What failed in run 53101244585; the whole chat; and every key and every click of the lists.
+  const all = ['right', 'control', 'double', 'drop', 'drop-on-chat', ...Object.values(NAMES), ...['⌘v', '⌘x', '⌘z', '⌘c', '⌘k', '⌘o', '⌘f', '⌘[', '⌘,', '⌘w', '⌘j', '⌘1', '⌃⌘1', '⌃⌘2', '⌃⌘5', '⌃⌘]', '⌃⌘[', '⇧return']]
+  for (const [dead, slow] of [[[], 1.8], [['too-far-beside', '⌃⌘]', '⌃⌘['], 1.5], [all, 1]]) {
+    const { failed, took } = await timed(mac(dead), slow)
+    assert.deepEqual(failed.filter(text => / s for these were over|could not be brought back/.test(text)), [], `${dead}: ${took} s`)
+    // The step has 25 minutes, and the pictures and the native parts took under two of them.
+    assert.ok(took < 15 * 60, `${took} s`)
+  }
+})
+
+test('a launch that goes wrong once is tried again, and costs no check', async () => {
+  const app = mac()
+  let launches = 0
+  assert.deepEqual(await tried({ ...app, launch: async screen => { if (!launches++) throw new Error('the app is not running'); return app.launch(screen) } }), [])
 })

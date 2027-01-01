@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { agentIds } from '@farcooler/glacier-core/select/agents'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { appKeys, keyLabel, paletteMatch, type AppState } from '@farcooler/glacier-core/select/keys'
-import { openIn, type Place } from '@farcooler/glacier-core/select/navigation'
+import { closeOpen, openIn, type Place } from '@farcooler/glacier-core/select/navigation'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
 import { labelOf } from '../runner/link'
@@ -16,7 +16,7 @@ import { Palette, type PaletteEntry } from '../screens/palette'
 import { PaletteHere } from '../screens/palette-slot'
 import { testSetup } from '../test-setup'
 import { act, CHAT_BOX, keyState, leave, type KeyApp } from './key-actions'
-import { up } from './place'
+import { upByKey } from './place'
 import type { Wired } from './stack'
 import { SHEET, tabOf } from './tab-names'
 
@@ -48,7 +48,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
   )
   const state: AppState = {
     palette: palette !== null, workspaces, workspace, onMac: !!FcDevice.onMac,
-    ...keyState({ here, chat: place.chat, over: place.over, columns, sheet, open: !!place.open, up: up(place.nav) !== null }),
+    ...keyState({ here, chat: place.chat, over: place.over, sheet, open: closeOpen(place.nav) !== null, up: ![null, place.nav].includes(upByKey(place.nav)) }),
   }
   const screens = words.screens
   const keys = JSON.stringify(appKeys(state, screens))
@@ -83,7 +83,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
       step: by => setPalette(was => was && { ...was, chosen: Math.max(0, Math.min(entries.current.length - 1, was.chosen + by)) }),
       run: () => { const entry = entries.current[palette?.chosen ?? 0]; if (entry) run(entry.id) },
     },
-    work: () => place.work(), down: place.down, toChat: place.toChat, back: place.back, tab: place.tab,
+    work: () => place.work(), down: place.down, toChat: place.toChat, back: place.backByKey, close: place.close, tab: place.tab,
     page: kind => place.link({ kind }),
     closeSheet: () => place.container.goBack(),
     closeTops: () => keysHere.closeTops(),

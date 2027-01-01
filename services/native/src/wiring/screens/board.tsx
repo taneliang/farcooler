@@ -27,12 +27,14 @@ function Searched(props: Omit<ComponentProps<typeof Board>, 'query'>): ReactElem
   useEffect(() => {
     if (!shown) return
     const search = keysHere.search = { focus: () => field.current?.focus() }
-    return () => { if (keysHere.search === search) keysHere.search = null }
+    return () => { if (keysHere.search === search) { keysHere.search = null; keysHere.searching(false) } }
   }, [shown])
   useHeader(useMemo(() => ({
     headerSearchBarOptions: {
       ref: field,
       placeholder,
+      onFocus: () => keysHere.searching(true),
+      onBlur: () => keysHere.searching(false),
       onChangeText: event => setQuery(event.nativeEvent.text),
       // Cancel on iOS, and the field closed on Android: neither is sure to say the words went.
       onCancelButtonPress: () => setQuery(''),

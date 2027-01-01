@@ -340,6 +340,19 @@ export function back(s: Nav): Nav | null {
   return left(s, withSpace(s, s.at!, { level: 'chat' }))
 }
 
+/// What is open in the list on show, closed, and the list left as it is, with one column or two (ov-2328): Escape on a keyboard.
+/// Null with nothing to close. So it is for Needs you's first question beside its list, which would only open again by itself.
+export function closeOpen(s: Nav): Nav | null {
+  const open = openOn(s)
+  if (!open || !onStrip(s) || s.menu) return null
+  const space = here(s)!, next = settled(withSpace(s, s.at!, withList(space, space.place, { open: null }))), now = openOn(next)
+  return now && sameItem(now.item, open.item) ? null : next
+}
+
+/// Back by a key or a trackpad. Beside its list, what is open is a step of its own, as the list is still there to go back to. So from
+/// there it never goes to the chat, and where nothing would close it stays (`s` itself). Android's own Back is `back`.
+export const backByKey = (s: Nav): Nav | null => closeOpen(s) ?? (openOn(s) && onStrip(s) && !s.menu ? s : back(s))
+
 // Answers, and what goes.
 
 /// A question answered here. It is gone from every list it was in, and where it was open the next one opens, or after the

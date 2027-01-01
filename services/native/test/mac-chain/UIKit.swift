@@ -1,6 +1,6 @@
 // UIKit as the Mac run 53085987046 showed it, for test/mac-chain.test.mjs: as little as Keys.swift and MacHand.swift use, with
-// the two things the run turned on. A key is asked of what has the keyboard and then of each thing round it, and the
-// first with a command for it has it, the system's own among them. A file let go is for what it is over.
+// the two things the run turned on. A key is asked of what has the keyboard, then of each thing round it, and then of the menu bar, and the
+// first with a command for it has it, the system's own among them: so run 53101244585 had it too. A file let go is for what it is over.
 // It is ours, so it can't show that UIKit does either: native.yml's `mac` job does.
 import Foundation
 
@@ -11,12 +11,10 @@ struct UIKeyModifierFlags: OptionSet { let rawValue: Int; static let shift = Sel
 class UIResponder: NSObject {
   var next: UIResponder? { nil }
   var theirs: [UIKeyCommand] = []
-  /// As the running class has it once KeysAhead.swift has been there.
-  var keyCommands: [UIKeyCommand]? { KeysAhead.on ? FcKeys.shared.ahead(at: self, of: theirs) : theirs }
+  var keyCommands: [UIKeyCommand]? { theirs }
   func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
   func paste(_ sender: Any?) {}
 }
-enum KeysAhead { static var on = false; static func install() { on = true } }
 enum UIResponderStandardEditActions {}
 
 class UIGestureRecognizer: NSObject {

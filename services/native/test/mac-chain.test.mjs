@@ -1,8 +1,6 @@
 // Who gets a key and a dropped file on a Mac (ov-2323): the app's own Keys.swift and MacHand.swift, run on a stand-in for
-// UIKit that does what the Mac run 53085987046 showed (mac-chain/UIKit.swift). There the system's own tab bar took ⌃⌘↓, Escape
-// on read-only words never came to the app, and a file let go over a row of the chat was taken by nothing.
-//
-// What puts the commands on UIKit's classes (KeysAhead.swift) needs Apple's runtime, so the stand-in has them there by itself.
+// UIKit that does what the Mac runs 53085987046 and 53101244585 showed (mac-chain/UIKit.swift). There the system's own tab bar had ⌃⌘↓
+// and ⌃⌘↑ before the app, whatever it did, so the app's are others (ov-2328); and a file let go over a row of the chat was taken by nothing.
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -34,31 +32,24 @@ function plain(name) {
 const WORDS = { needs: 'Needs you', board: 'Board', landings: 'Landings', home: 'Home', plan: 'Plan' }
 const STATE = { palette: false, workspaces: [{ id: 'a', label: 'alpha' }, { id: 'b', label: 'beta' }], workspace: 'a', canBack: true, canClose: true, list: true, box: false, onMac: true }
 
-test('the app\'s keys come before the system\'s, and a file is taken anywhere on the chat', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler on Linux', timeout: 120_000 }, () => {
+test('the app\'s keys are none that the system has, and a file is taken anywhere on the chat', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler on Linux', timeout: 120_000 }, () => {
   for (const name of ['Keys.swift', 'MacHand.swift']) writeFileSync(join(scratch, name), 'import Foundation\n' + plain(name))
   const program = join(scratch, 'chain'), file = join(scratch, 'dropped.txt')
   writeFileSync(file, 'words')
   execFileSync(swiftc, ['-swift-version', '5', '-suppress-warnings', '-module-name', 'chain', '-o', program, join(scratch, 'Keys.swift'), join(scratch, 'MacHand.swift'), join(import.meta.dirname, 'mac-chain/UIKit.swift'), join(import.meta.dirname, 'mac-chain/main.swift')], { stdio: 'inherit' })
   const run = state => Object.fromEntries(execFileSync(program, [JSON.stringify(appKeys({ ...STATE, ...state }, WORDS)), file], { encoding: 'utf8' }).trim().split('\n').map(line => { const at = line.indexOf(': '); return [line.slice(0, at), line.slice(at + 2).trim()] }))
   assert.deepEqual(run({}), {
-    next: 'workspace:next', previous: 'workspace:previous', 'next, reading': 'workspace:next',
+    next: 'workspace:next', previous: 'workspace:previous', 'next, reading': 'workspace:next', 'next, writing': 'workspace:next',
+    'down and up of the tab bar': 'the system’s own the system’s own',
     back: 'back', 'escape, reading': 'close', 'down, reading': 'down',
-    'copy, reading': 'the system’s own', 'down, writing': 'the system’s own', 'another of the tab bar’s': 'the system’s own',
+    'copy, reading': 'the system’s own', 'down, writing': 'nothing',
     'file on a row': 'taken dropped.txt', 'file on read-only words': 'taken dropped.txt', 'file on between rows': 'taken dropped.txt',
     'file on the box': 'taken  dropped.txt', 'words on a row': 'refused', 'words on the box': 'the words',
     'a click on a row': 'true', 'a click on the box': 'true', 'asked with no event': 'true', 'file where none is taken': 'nothing took it',
   })
-  // With one workspace there is none to go to, and what can't be done is left to whoever has it.
+  // With one workspace there is none to go to, and what can't be done does nothing.
   const one = run({ workspaces: [{ id: 'a', label: 'alpha' }], canBack: false })
-  assert.deepEqual([one.next, one.back], ['the system’s own', 'the system’s own'])
-})
-
-/// KeysAhead.swift finds them by name as the app runs, and one renamed would be passed over with nothing said.
-test('the libraries still have the classes the keys are put on', () => {
-  const named = /static let classes = \[(.*)\]/.exec(readFileSync(join(app, 'modules/fc-device/ios/KeysAhead.swift'), 'utf8'))[1].split(', ').map(name => name.slice(1, -1))
-  const files = { RNSTabBarController: 'react-native-screens/ios/tabs/host/RNSTabBarController.mm', RNSNavigationController: 'react-native-screens/ios/RNSScreenStack.mm', RCTUITextView: 'react-native/Libraries/Text/TextInput/Multiline/RCTUITextView.mm' }
-  assert.deepEqual(named, Object.keys(files))
-  for (const [name, file] of Object.entries(files)) assert.match(readFileSync(join(app, 'node_modules', file), 'utf8'), new RegExp(`^@implementation ${name}\\b`, 'm'))
+  assert.deepEqual([one.next, one.back], ['nothing', 'nothing'])
 })
 
 test('the next and the previous workspace can be asked for whenever there is more than one, whatever is on show', () => {

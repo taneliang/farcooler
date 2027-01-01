@@ -16,8 +16,6 @@ const ADDED = `  // The app's key commands (keys-plugin.js).
     return super.canPerformAction(action, withSender: sender)
   }
 
-  override var keyCommands: [UIKeyCommand]? { (super.keyCommands ?? []) + FcKeys.shared.beside }
-
   @objc func fcKeyCommand(_ sender: UICommand) { FcKeys.shared.perform(sender) }
 
 `

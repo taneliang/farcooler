@@ -4,11 +4,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { appKeys } from '../../glacier-core/src/select/keys.ts'
+import { appLayoutOf } from '../../glacier-core/src/select/layout.ts'
 import * as navigation from '../../glacier-core/src/select/navigation.ts'
 import { initialState, Store } from '../../glacier-core/src/store/store.ts'
 import { linkTo } from '../src/links.ts'
 import * as address from '../src/mac/address.ts'
 import * as asking from '../src/wiring/asking.ts'
+import { act, keyState } from '../src/wiring/key-actions.ts'
 import * as known from '../src/wiring/known.ts'
 import * as routes from '../src/wiring/routes.ts'
 import * as tabNames from '../src/wiring/tab-names.ts'
@@ -58,11 +61,12 @@ function hooks() {
 
 const turn = () => new Promise(done => setImmediate(done))
 
+let upByKey
 /// The window's `usePlace`, with what was written down.
-function place({ had, first = 'link', written = [], container = { isReady: () => false } } = {}) {
+function place({ had, first = 'link', written = [], container = { isReady: () => false }, columns = false } = {}) {
   const react = hooks()
   const source = { workspaces: [{ id: 'main' }], status: { state: 'live' }, onStatus: () => () => {}, show() {}, name: async () => true }
-  const { usePlace } = load('src/wiring/place.ts', {
+  const { usePlace, upByKey: byKey } = load('src/wiring/place.ts', {
     react: react.react,
     '@react-navigation/native': { useNavigationContainerRef: () => react.react.useState(() => container)[0], CommonActions: { reset: state => state } },
     'react-native': { Platform: { OS: 'ios' }, BackHandler: {}, Keyboard: { dismiss() {} }, Linking: { getInitialURL: async () => null, addEventListener: () => ({ remove() {} }) } },
@@ -73,9 +77,10 @@ function place({ had, first = 'link', written = [], container = { isReady: () =>
     '../runner/source': { addressOf: () => null }, '../test-setup': { testSetup: null },
     './asking': asking, './known': known, './routes': routes, './tab-names': tabNames,
   })
+  upByKey = byKey
   const glacier = { store: new Store(initialState()), onAnswer: () => () => {}, actions: {} }
   let held
-  const draw = () => (held = react.draw(() => usePlace({ source, glacier, workspace: 'main', columns: false, first })))
+  const draw = () => (held = react.draw(() => usePlace({ source, glacier, workspace: 'main', columns, first })))
   draw()
   return {
     get now() { return held },
@@ -178,4 +183,44 @@ test('Back pressed as the system closes the page goes to the list, and the next 
   assert.deepEqual(at(), [false, 'board', null])
   main.now.back()
   assert.equal(at()[0], true)
+})
+
+/// The walk's window was 700 wide and 832 tall, which has two columns (glacier-core's appLayoutOf). There ⌘[ went from the ticket
+/// to the chat in one step, and Escape was no command (ov-2328, run 53101244585).
+test('with a ticket beside the list, ⌘[ and Escape close it and leave the list, by the key and by what it does', async () => {
+  assert.notEqual(appLayoutOf(700, 832, { left: 0, right: 0 }).list, undefined)
+  for (const columns of [true, false]) for (const id of ['back', 'close']) {
+    const main = place({ first: 'chat', columns })
+    await main.ready()
+    main.now.work()
+    main.draw()
+    main.now.tab('board')
+    main.draw()
+    main.now.row({ kind: 'ticket', id: 't1' })
+    main.draw()
+    const at = () => [main.now.chat, main.now.place, main.now.open?.item.id ?? null]
+    const here = { list: null, box: null, top: null, searching: false }, { nav } = main.now
+    const offered = appKeys({ palette: false, workspaces: [], workspace: 'main', onMac: true, ...keyState({ here, chat: main.now.chat, over: false, columns, sheet: false, open: navigation.closeOpen(nav) !== null, up: upByKey(nav) !== null }) }, {}).filter(key => key.enabled).map(key => key.id)
+    assert.ok(offered.includes(id), `${id} is offered`)
+    const { backByKey: back, close } = main.now
+    act(id, { here, palette: { open: false }, chat: false, over: false, sheet: false, columns, back, close })
+    main.draw()
+    assert.deepEqual(at(), [false, 'board', null], `${id}, ${columns ? 2 : 1} columns`)
+    // A second Escape, of an app that hasn't yet said there is nothing left to close, goes nowhere.
+    if (id === 'close') { close(); main.draw(); assert.deepEqual(at(), [false, 'board', null]) }
+  }
+})
+
+test('the test build says the page, what is opened and the columns, each time one changes', () => {
+  const said = [], react = hooks()
+  const { usePlaceLog } = load('src/wiring/test-log.ts', { react: react.react, '@farcooler/glacier-core/select/navigation': navigation, '../test-setup': { testSetup: { note: (what, detail) => said.push([what, ...Object.values(detail)].join(' ')) } } })
+  let nav = navigation.launch({ workspaces: ['a'], last: 'a', columns: 2 })
+  const step = next => { nav = next; react.draw(() => usePlaceLog(nav)) }
+  step(nav)
+  step(navigation.tapTab(navigation.toWork(nav), 'board'))
+  step(navigation.tapRow(nav, { kind: 'ticket', id: 't1' }))
+  step({ ...nav })
+  step(navigation.tapStrip(nav))
+  step(navigation.fold(navigation.swipeDown(nav)))
+  assert.deepEqual(said, ['place: shown chat nothing 2', 'place: shown board nothing 2', 'place: shown board ticket t1 2', 'place: shown chat over board ticket t1 2', 'place: shown board ticket t1 1'])
 })

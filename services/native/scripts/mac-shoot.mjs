@@ -71,7 +71,7 @@ export const UNSIGNED = {
 /// What a part said, with what came with it.
 const words = note => `${note.text ?? ''} ${note.detail ?? ''}`.replaceAll(/\s+/g, ' ')
 export const expected = (name, note) => !note.ok && (UNSIGNED[name]?.test(words(note)) ?? false)
-const SECONDS = { start: 90, drawn: 20, settle: 1, server: 15, answer: 5, parts: 150, hand: 5, hands: 240, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
+export const SECONDS = { start: 90, drawn: 20, settle: 1, server: 15, answer: 5, parts: 150, hand: 5, note: 0.3, chat: 300, hands: 480, ...JSON.parse(process.env.FC_MAC_SECONDS ?? '{}') }
 
 const sleep = seconds => new Promise(done => setTimeout(done, seconds * 1000))
 async function until(seconds, look) {

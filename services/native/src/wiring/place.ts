@@ -12,7 +12,7 @@ import { CommonActions, useNavigationContainerRef, type NavigatorScreenParams } 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BackHandler, Keyboard, Linking, Platform } from 'react-native'
 
-import { answer, ask, askable, back, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
+import { answer, ask, askable, back, backByKey, closeOpen, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
@@ -40,6 +40,8 @@ const linked = (url: string | null): Kept | null =>
 
 /// Back, which there is none of in the chat while Workspaces has no screen.
 export const up = (s: Nav): Nav | null => levelOf(s) === 'chat' ? null : back(s)
+/// The same by a key or a trackpad, which what is open beside its list goes before (ov-2328).
+export const upByKey = (s: Nav): Nav | null => levelOf(s) === 'chat' ? null : backByKey(s)
 
 /// What was open in the list on show has been closed, and nothing else has moved.
 const closed = (was: Nav, now: Nav): boolean => {
@@ -205,6 +207,9 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     part: (part: string | null, agent?: string) => act(s => showPart(s, part as Part | null, agent)),
     /// One step for one press: where the system had closed the page by itself, that was the step, and not the list after it (ov-2323).
     back: () => act((s, was) => closed(was, s) ? s : up(s) ?? s),
+    backByKey: () => act((s, was) => closed(was, s) ? s : upByKey(s) ?? s),
+    /// Only what is open goes. A second Escape, pressed before the first had closed it, goes nowhere.
+    close: () => act(s => closeOpen(s) ?? s),
     /// The chat's button, while something needs the person or not.
     work: (needing = false) => act(s => toWork(s, needing)),
     toChat: () => act(tapStrip),

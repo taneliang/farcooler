@@ -128,7 +128,7 @@ export function chord(mac: boolean, key: string, shift = false): string {
 }
 
 // The app's (ov-2262). docs/mac-app.md says which keys, and where they differ from a browser's: ⌘1 to ⌘9 are
-// workspaces, the lists are ⌃⌘1 to ⌃⌘5, and Return sends on a Mac alone.
+// workspaces, ⌃⌘] and ⌃⌘[ the next and the one before (⌃⌘↓ and ⌃⌘↑ are the system's tab bar's, ov-2328), the lists are ⌃⌘1 to ⌃⌘5, and Return sends on a Mac alone.
 
 export type Modifier = 'cmd' | 'ctrl' | 'alt' | 'shift'
 /// The menu a command is in. `edit` is the system's own, which the command joins.
@@ -194,8 +194,8 @@ export function appKeys(state: AppState, words: AppWords): AppKey[] {
   NUMBERED.forEach((screen, i) => add(`go:${screen}`, 'go', words[screen], String(i + 1), ['ctrl', 'cmd'], open))
   add('settings', 'go', 'Settings…', webKey('settings'), ['cmd'], open)
   add('workspaces', 'workspace', 'Open Workspace…', webKey('workspace'), ['cmd'], open && workspaces.length > 1)
-  add('workspace:next', 'workspace', 'Next Workspace', 'down', ['ctrl', 'cmd'], open && workspaces.length > 1)
-  add('workspace:previous', 'workspace', 'Previous Workspace', 'up', ['ctrl', 'cmd'], open && workspaces.length > 1)
+  add('workspace:next', 'workspace', 'Next Workspace', ']', ['ctrl', 'cmd'], open && workspaces.length > 1)
+  add('workspace:previous', 'workspace', 'Previous Workspace', '[', ['ctrl', 'cmd'], open && workspaces.length > 1)
   workspaces.slice(0, 9).forEach((each, i) => add(`workspace:${each.id}`, 'workspace', each.label, String(i + 1), ['cmd'], open && each.id !== workspace))
   add('find', 'edit', 'Search Tickets', 'f', ['cmd'], open)
   if (open) {
