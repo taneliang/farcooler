@@ -19,7 +19,7 @@ import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { extname, join, resolve } from 'node:path'
 
-import { appLayoutOf, READING } from '@farcooler/glacier-core/select/layout'
+import { appLayoutOf, besideOf, READING } from '@farcooler/glacier-core/select/layout'
 import * as model from '@farcooler/glacier-core/select/navigation'
 import { needsList } from '../src/fixture.ts'
 import { ticketPages, WORKED } from '../src/fixture-ticket.ts'
@@ -54,6 +54,14 @@ const SIZES = {
   'ipad-turned': { width: 1180, height: 820, insets: { top: 24, bottom: 20 }, other: 'split' },
   split: { width: 507, height: 820, insets: { top: 24, bottom: 20 }, other: 'ipad-turned' },
 }
+/// Those with room for the chat's own column (ov-2273), which have a walk of their own: there is no strip there.
+const WIDE = ['ipad-13-turned', 'large']
+Object.assign(SIZES, {
+  'ipad-13-turned': { width: 1376, height: 1032, insets: { top: 24, bottom: 20 }, other: 'ipad-13' },
+  'ipad-13': { width: 1032, height: 1376, insets: { top: 24, bottom: 20 }, other: 'ipad-13-turned' },
+  large: { width: 1440, height: 900, insets: {}, other: 'ipad-turned' },
+})
+const besideAt = ({ width, height, insets }) => { const sides = { left: 0, right: 0, ...insets }; return besideOf(appLayoutOf(width, height, sides), width, sides) !== null }
 const columnsAt = ({ width, height, insets }) => appLayoutOf(width, height, { left: 0, right: 0, ...insets }).list === undefined ? 1 : 2
 
 // The stand-in's things, by what their rows say.
@@ -87,7 +95,7 @@ const seen = page => page.evaluate(() => {
   const [chat] = all('chat')
   return {
     chat: !!chat, over: all('chat-grabber').length > 0, button: all('to-work')[0]?.getAttribute('aria-label') ?? all('to-work')[0]?.textContent ?? null, words: all('chat-column')[0]?.getBoundingClientRect().width ?? null,
-    typed: all('pane-box')[0]?.value ?? null, strips: all('strip').length, tab: [...document.querySelectorAll('[role="tab"][data-testid^="nav-"][aria-selected="true"]')].filter(on).map(node => node.dataset.testid.slice(4).toLowerCase())[0] ?? null,
+    beside: all('hide-beside').length, typed: all('pane-box')[0]?.value ?? null, strips: all('strip').length, tab: [...document.querySelectorAll('[role="tab"][data-testid^="nav-"][aria-selected="true"]')].filter(on).map(node => node.dataset.testid.slice(4).toLowerCase())[0] ?? null,
     list: column('column-list'), open: column('column-open'),
   }
 })
@@ -127,6 +135,7 @@ class App {
   constructor(page, cdp, name, note, waiting) {
     Object.assign(this, { page, cdp, name, note, waiting })
     this.nav = this.read(model.launch({ workspaces: ['w'], last: 'w', columns: columnsAt(SIZES[name]), kept: { full: true, spaces: {} } }))
+    this.nav = this.read(model.besides(this.nav, besideAt(SIZES[name])))
   }
   get two() { return this.nav.columns === 2 }
   read(nav) { return model.needsNow(nav, 'w', this.waiting.map(({ id, ticket }) => ({ id, ticket })), nav.opens) }
@@ -167,8 +176,10 @@ class App {
   async check(what) {
     const want = model.shown(this.nav), is = await seen(this.page), { level, over } = want
     const all = `${what}: the model shows ${JSON.stringify(want)}, and the app ${JSON.stringify(is)}`
-    same([is.chat, is.over], [level === 'chat' || over !== null, over !== null], all)
-    if (is.chat) {
+    const beside = want.columns.at(-1).kind === 'chat' && level === 'work'
+    same([is.chat, is.over, !!is.beside], [level === 'chat' || over !== null || beside, over !== null, beside], all)
+    if (beside) same([is.button, is.strips], [null, 0], `no way to the lists, and no strip: ${all}`)
+    else if (is.chat) {
       // It is never beside anything, has the way to the work, and is no wider than is comfortable to read.
       holds(!is.list && !is.open && !is.strips && !is.tab, all)
       same(is.button, chatButtonWords(this.waiting.length, { screens: TITLES }, this.nav.spaces.w.place), all)
@@ -177,7 +188,7 @@ class App {
       return
     }
     same(is.tab, want.tab, all)
-    same(is.strips, 1, `one strip: ${all}`)
+    same(is.strips, want.strip ? 1 : 0, `one strip: ${all}`)
     const [first, second] = want.columns
     same(!!is.open, !!second, all)
     this.list(first, is.list, all)
@@ -223,7 +234,7 @@ class App {
   ticketRow = (title, id) => this.row(title, { kind: 'ticket', id }, list => list.getByTestId('board-list').getByText(title))
   answers = (label, id) => this.does(`answering ${id}`, () => this.on('need-page').getByRole('button', { name: label, exact: true }).tap(), s => { this.waiting = this.waiting.filter(each => each.id !== id); return model.answer(s, id) })
   back = () => this.does('Back', () => this.on('column-list').locator('[data-testid="to-chat"]:visible, [aria-label$="back" i]:visible').last().tap(), s => model.back(s))
-  turn = to => this.does(`${this.name} to ${to}`, () => this.size(to), s => model.turn(s, columnsAt(SIZES[to])))
+  turn = to => this.does(`${this.name} to ${to}`, () => this.size(to), s => model.besides(model.turn(s, columnsAt(SIZES[to])), besideAt(SIZES[to])))
   /// A finger that goes `by` points from the middle of `id`, and is lifted there. `midway` is asked while it is down.
   async drag(id, by, midway, slowly = Math.ceil(Math.abs(by) / 10)) {
     const { x, y, width, height } = await this.on(id).boundingBox(), at = { x: x + width / 3, y: y + height / 2 }
@@ -545,12 +556,42 @@ const WALKS = {
   },
 }
 
-const jobs = Object.keys(SIZES).flatMap(name => [
+/// The chat in the last column, whatever is done beside it, and hidden and shown by its button.
+const beside = async app => {
+  await app.check('opening the app')
+  await app.does('a question in the chat', () => app.page.getByTestId('chat').getByText(/^ov-1949 asks/).tap(), s => model.follow(model.used(s, true), { workspace: null, thing: need(DECISION) }))
+  for (const place of ['board', 'landings', 'home']) await app.tab(place)
+  await app.row('Plan', { kind: 'plan' }, list => list.getByText('Plan', { exact: true }))
+  await app.tab('board')
+  await app.ticketRow('Pane: remember docked or folded', 't-1952')
+  await app.on('ticket-box').fill('Keep these words')
+  app.nav = model.type(app.nav, 'ticket:t-1952', 'Keep these words')
+  await app.on('pane-box').fill('why?')
+  await app.does('Ask', () => app.on('beside-ask').tap(), model.ask)
+  assert.equal((await seen(app.page)).typed, 'ov-1952 why?')
+  const { name } = app, { other } = SIZES[name]
+  // Used last, the chat is what is over the lists where there is no room for both.
+  await app.turn(other)
+  await app.turn(name)
+  await app.does('a touch on the ticket', () => app.on('ticket-box').tap(), s => model.used(s, false))
+  await app.turn(other)
+  await app.turn(name)
+  // Hidden, it is gone from the window, though it was used last.
+  await app.does('a touch on the chat', () => app.on('pane-box').tap(), s => model.used(s, true))
+  await app.does('the column hidden', () => app.on('hide-beside').tap(), s => model.besides(model.used(s, false), false))
+  await app.strip()
+  await app.down()
+  await app.ask()
+  await app.does('the column shown', () => app.on('show-beside').tap(), s => model.besides(s, true))
+  assert.deepEqual([await app.on('ticket-box').inputValue(), (await seen(app.page)).typed], ['Keep these words', 'ov-1952 why?'])
+}
+
+const jobs = [...WIDE.map(name => () => walk(name, 'The chat in a column of its own', beside)), ...Object.keys(SIZES).filter(name => !WIDE.includes(name) && name !== 'ipad-13').flatMap(name => [
   ...Object.entries(WALKS).map(([title, run]) => () => walk(name, title, run, { 'The last answer': { quiet: 'one' }, 'A ticket read half-way, folded and opened': { quiet: 'long' } }[title])),
   // A link, or a notification, that opened the app.
   () => walk(name, 'Opened by a link to a ticket', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'ticket', id: 't-1951' } })); await app.check('the link'); if (!app.two) await app.back(); await app.strip() }, { at: 'ticket/t-1951' }),
   () => walk(name, 'Opened by a link to a list, and to a page of Home', async app => { app.nav = app.read(model.follow(app.nav, { workspace: null, thing: { kind: 'plan' } })); await app.check('the link'); await app.tab('needs') }, { at: 'plan' }),
-])
+])]
 await Promise.all([1, 2, 3, 4, 5, 6].map(async () => { while (jobs.length) await jobs.shift()() }))
 await browser.close()
 server.close()

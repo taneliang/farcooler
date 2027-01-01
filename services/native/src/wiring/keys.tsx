@@ -15,6 +15,7 @@ import { keysHere } from '../screens/keys-here'
 import { Palette, type PaletteEntry } from '../screens/palette'
 import { PaletteHere } from '../screens/palette-slot'
 import { testSetup } from '../test-setup'
+import { showBeside } from './beside'
 import { act, CHAT_BOX, keyState, leave, type KeyApp } from './key-actions'
 import { upByKey } from './place'
 import type { Wired } from './stack'
@@ -31,7 +32,7 @@ export function Keys({ app }: { app: Wired }): ReactNode {
 }
 
 function Commands({ app }: { app: Wired }): ReactNode {
-  const { loaded: { words }, connection: { source }, workspace, frame: { columns }, place } = app
+  const { loaded: { words }, connection: { source }, workspace, frame: { columns, beside, fits }, place } = app
   const here = useSyncExternalStore(keysHere.subscribe, keysHere.read, keysHere.read)
   const [palette, setPalette] = useState<{ mode: 'all' | 'workspaces'; query: string; chosen: number } | null>(null)
   // The stand-in has no workspaces, so the Mac's test run names some (ov-2306). Null in every other build.
@@ -47,7 +48,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
     },
   )
   const state: AppState = {
-    palette: palette !== null, workspaces, workspace, onMac: !!FcDevice.onMac,
+    palette: palette !== null, workspaces, workspace, onMac: !!FcDevice.onMac, beside: fits ? beside !== null : null,
     ...keyState({ here, chat: place.chat, over: place.over, sheet, open: closeOpen(place.nav) !== null, up: ![null, place.nav].includes(upByKey(place.nav)) }),
   }
   const screens = words.screens
@@ -72,7 +73,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
     act(id, keyApp(false))
   }
   const keyApp = (open: boolean): KeyApp => ({
-    here: keysHere.read(), chat: place.chat, over: place.over, place: place.place, columns, sheet,
+    here: keysHere.read(), chat: place.chat, over: place.over, beside: fits ? beside !== null : null, place: place.place, columns, sheet,
     opened: place.open && 'id' in place.open.item ? place.open.item.id : null,
     openIn: to => !!openIn(place.nav, to as Place),
     workspaces: workspaces.map(each => each.id), workspace,
@@ -83,7 +84,7 @@ function Commands({ app }: { app: Wired }): ReactNode {
       step: by => setPalette(was => was && { ...was, chosen: Math.max(0, Math.min(entries.current.length - 1, was.chosen + by)) }),
       run: () => { const entry = entries.current[palette?.chosen ?? 0]; if (entry) run(entry.id) },
     },
-    work: () => place.work(), down: place.down, toChat: place.toChat, back: place.backByKey, close: place.close, tab: place.tab,
+    work: () => place.work(), down: place.down, toChat: place.toChat, showBeside: on => showBeside(app, on), back: place.backByKey, close: place.close, tab: place.tab,
     page: kind => place.link({ kind }),
     closeSheet: () => place.container.goBack(),
     closeTops: () => keysHere.closeTops(),

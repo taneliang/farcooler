@@ -72,7 +72,7 @@ test('the palette finds by every word, and arrows step over what cannot be chose
 function asked(id, over = {}) {
   const said = []
   const note = name => (...args) => { said.push([name, ...args].join(' ')) }
-  const names = ['work', 'down', 'toChat', 'back', 'close', 'tab', 'page', 'closeSheet', 'closeTops', 'show', 'focusChat', 'focusSearch']
+  const names = ['work', 'down', 'toChat', 'back', 'close', 'tab', 'page', 'closeSheet', 'closeTops', 'show', 'showBeside', 'focusChat', 'focusSearch']
   act(id, {
     here: { list: null, box: null, top: null }, chat: false, over: false, place: 'needs', columns: true, opened: null, openIn: () => false, sheet: false, workspaces: ['a', 'b'], workspace: 'a',
     palette: { open: false, show: note('palette.show'), close: note('palette.close'), step: note('palette.step'), run: note('palette.run') },
@@ -88,6 +88,31 @@ test('⌘J goes to the chat\'s box, and pressed there goes back', () => {
   const box = { testID: CHAT_BOX, blur: () => { blurred = true } }
   assert.deepEqual(asked('chat', { chat: true, over: true, here: { list: null, box, top: null } }), ['down'])
   assert.ok(blurred)
+})
+
+test('⌘J goes between the chat beside the lists and the page, and ⇧⌘J hides it or shows it, where there is room', () => {
+  const box = { testID: CHAT_BOX, blur() {} }
+  assert.deepEqual(asked('chat', { beside: true }), ['toChat', 'focusChat'])
+  // Both are on show: the keys leave the box, and nothing moves.
+  assert.deepEqual(asked('chat', { beside: true, here: { list: null, box, top: null } }), [])
+  assert.deepEqual(asked('beside', { beside: true }), ['showBeside false'])
+  assert.deepEqual(asked('beside', { beside: false }), ['showBeside true'])
+  assert.deepEqual(asked('beside', { beside: null }), [])
+  for (const [beside, title, enabled] of [[true, 'Hide Chat Beside', true], [false, 'Show Chat Beside', true], [null, 'Show Chat Beside', false]]) {
+    const key = keysIn({ beside }).find(({ id }) => id === 'beside')
+    assert.deepEqual([press(key), key.title, key.enabled], ['⇧⌘J', title, enabled])
+  }
+  assert.equal(new Keymap(true).handle({ key: 'J', metaKey: true, ctrlKey: false, shiftKey: true, altKey: false, timeStamp: 0 }, 'page').do, 'pane')
+})
+
+test('hidden by its button or its key, the chat is off the window though it was used last, and its box has no keys', () => {
+  const said = [], box = { blur: () => said.push('blur') }
+  const { showBeside } = load('src/wiring/beside.ts', { '../screens/keys-here': { keysHere: { boxes: new Map([[CHAT_BOX, box]]) } }, './key-actions': { CHAT_BOX } })
+  const app = { frame: { onBeside: on => said.push(`beside ${on}`) }, place: { used: chat => said.push(`used ${chat}`) } }
+  showBeside(app, false)
+  assert.deepEqual(said.splice(0), ['used false', 'blur', 'beside false'])
+  showBeside(app, true)
+  assert.deepEqual(said, ['beside true'])
 })
 
 test('Escape closes what is on top, one thing at a time', () => {

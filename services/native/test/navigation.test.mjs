@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 
 import {
-  answer, ask, askable, back, backByKey, closeOpen, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow as needsRead, pickWorkspace, placeOf, PLACES, scrolled, sent,
-  showPart, shown, signOut, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, type, unask, unfold, workspacesNow,
+  answer, ask, askable, back, backByKey, besides, closeOpen, countOf, fold, follow, fullScreen, gone, holdStrip, launch, levelOf, needRows, needsNow as needsRead, pickWorkspace, placeOf, PLACES, scrolled, sent,
+  showPart, shown, signOut, swipeDown, swipeStrip, tapRow, tapStrip, tapTab, tapWorkspace, toWork, turn, type, unask, unfold, used, workspacesNow,
 } from '@farcooler/glacier-core/select/navigation'
 import { workspaceNames } from '@farcooler/glacier-core/select/workspace-names'
 import { chatButtonWords } from '../src/wiring/tab-names.ts'
@@ -480,6 +480,7 @@ function moves(r, read = {}) {
   const w = pick(ALL)
   return {
     tapWorkspace: s => tapWorkspace(s, w), fullScreen, toWork, tapStrip, swipeDown, holdStrip, ask, unask, fold, unfold,
+    besides: s => besides(s, s.columns === 2 && r() < 0.6), used: s => used(s, r() < 0.5),
     tapRow: s => {
       const { level, tab, columns } = shown(s)
       // Only a row that is there.
@@ -507,14 +508,16 @@ function moves(r, read = {}) {
 
 function holds(s, read) {
   const now = shown(s), { columns, over, level, tab } = now
-  assert.ok(columns.length === 1 || (columns.length === 2 && s.columns === 2))
+  assert.ok(columns.length === 1 || (columns.length === 2 && s.columns === 2) || (columns.length === 3 && s.beside))
+  assert.ok(!s.beside || s.columns === 2)
   assert.equal(level, levelOf(s))
   // One workspace's things alone.
   const whose = new Set(columns.flatMap(c => c.kind === 'workspaces' ? [] : c.workspace ?? []).concat(over ?? []))
   assert.ok(whose.size <= 1 && [...whose].every(w => w === s.at))
   const kinds = columns.map(c => c.kind)
   if (level === 'work') {
-    assert.ok(!kinds.includes('chat') && !kinds.includes('workspaces'), 'the orchestrator is no column in Work')
+    assert.ok(!kinds.includes('workspaces') && kinds.indexOf('chat') === (s.beside ? 2 : -1), 'the orchestrator is a column in Work only as the last, by itself')
+    assert.equal(now.strip, !s.beside && over === null, 'a strip, but not beside the chat')
     assert.equal(over === null, tab !== null)
     const page = columns.find(c => c.kind === 'page'), list = columns.find(c => c.kind === 'list')
     if (page) {
@@ -524,7 +527,7 @@ function holds(s, read) {
       if (page.page.ask) assert.ok(needRows(s.spaces[s.at]).some(({ id }) => id === page.page.ask) || s.spaces[s.at].lists.needs.open.nth > (read[s.at] ?? -1))
     }
     if (s.columns === 2) {
-      assert.deepEqual(kinds, ['list', page ? 'page' : 'nothing'])
+      assert.deepEqual(kinds.slice(0, 2), ['list', page ? 'page' : 'nothing'])
       assert.deepEqual(list.chosen, page?.item ?? null)
       if (page) assert.equal(page.place, list.place)
       else if (list.place === 'needs') assert.equal(needRows(s.spaces[s.at]).length, 0, 'Needs you has the first one open')
@@ -537,7 +540,7 @@ function holds(s, read) {
     if (space.lists[place].open?.gone) assert.ok(id === s.at && level === 'work' && place === space.place, `${place} of ${id} keeps what has gone`)
   }
   // Using the chat that shows moves no column, and a fold then keeps it.
-  if (kinds.includes('chat')) for (const used of [type(s, 'chat', 'y'), scrolled(s, 'chat', { line: 'y', into: 2 })]) {
+  if (kinds.includes('chat') && !s.beside) for (const used of [type(s, 'chat', 'y'), scrolled(s, 'chat', { line: 'y', into: 2 })]) {
     assert.deepEqual(shown(used).columns, columns)
     assert.equal(levelOf(fold(used)), 'chat')
   }
@@ -552,13 +555,50 @@ function holds(s, read) {
     assert.ok(path.length <= 6)
   }
   assert.equal(shown(path.at(-1) ?? s).back, false)
-  assert.notEqual(levelOf(path.at(-1) ?? s), 'work')
+  if (!s.beside) assert.notEqual(levelOf(path.at(-1) ?? s), 'work')
   // A fold and back changes nothing but the columns.
+  if (s.beside) return
   const other = turn(s, 3 - s.columns)
   assert.deepEqual([other.at, levelOf(other), other.spaces[s.at]?.place], [s.at, levelOf(s), s.spaces[s.at]?.place])
   if (s.columns === 2) assert.deepEqual(unfold(other), s)
   else assert.deepEqual(shown(fold(other)), now)
 }
+
+test('beside the lists the chat has the last column to itself, and every action keeps it there', () => {
+  let s = besides(opens(2, { kept: { full: true, spaces: {} } }), true)
+  shows(s, 'needs fc | ticket t5 ask n1 | chat fc')
+  assert.deepEqual([shown(s).strip, shown(s).over, shown(s).back], [false, null, false])
+  s = tapRow(tapTab(s, 'board'), ticket('t9'))
+  for (const change of [tapStrip, ask, swipeDown, toWork, s => back(s) ?? s, holdStrip, s => swipeStrip(s, 1), s => follow(s, { workspace: null, thing: { kind: 'chat' } })]) shows(change(s), 'board fc | ticket t9 | chat fc')
+  shows(tapTab(s, 'landings'), 'landings fc | nothing | chat fc')
+  // Back has nowhere up to go. By a key it closes the ticket, and leaves the list.
+  assert.equal(back(s), null)
+  shows(backByKey(s), 'board fc | nothing | chat fc')
+  assert.equal(backByKey(backByKey(s)), null)
+})
+
+test('Ask beside the lists puts the ticket on the message, and moves nothing', () => {
+  const s = tapRow(tapTab(besides(opens(2), true), 'board'), ticket('t9'))
+  assert.equal(askable(s), 't9')
+  assert.equal(ask(s).spaces.fc.about, 't9')
+  assert.deepEqual(shown(ask(s)), shown(s))
+})
+
+test('crossing the size and back keeps what is opened and typed, and shows what was used last', () => {
+  const s = type(tapRow(tapTab(besides(opens(2), true), 'board'), ticket('t9')), 'chat', 'half a')
+  const { lists, typed } = s.spaces.fc
+  for (const [change, two, one] of [[s => used(s, false), 'board fc | ticket t9', 'ticket t9'], [s => used(s, true), 'board fc | ticket t9 | over: chat fc', 'ticket t9 | over: chat fc']]) {
+    const now = change(s), less = besides(now, false), least = fold(now)
+    shows(less, two)
+    shows(least, one)
+    for (const again of [besides(less, true), besides(unfold(least), true)]) {
+      shows(again, 'board fc | ticket t9 | chat fc')
+      assert.deepEqual([again.spaces.fc.lists, again.spaces.fc.typed], [lists, typed])
+    }
+  }
+  // Just opened, or used and then nothing else: the chat it opened on.
+  shows(besides(besides(opens(2, { kept: { full: true, spaces: {} } }), true), false), 'chat fc')
+})
 
 test('no sequence of actions breaks a rule', () => {
   const seen = new Set()

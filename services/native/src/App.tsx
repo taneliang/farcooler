@@ -5,7 +5,8 @@
 /// native stack, with a test build's checks (test-setup/) under Home. The first three are screens the web draws too
 /// (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071; shared/Landings.tsx, ov-2073). On iPhone Duo's inner display,
 /// and a tablet as wide, a tab's list keeps a column and what is opened from it has the other (ov-2216,
-/// wiring/columns.tsx). The chat is one layer over all of it (wiring/chat.tsx), so turning the window, or putting it
+/// wiring/columns.tsx). The chat is one layer over all of it (wiring/chat.tsx), or at
+/// its side where a large window has room (ov-2273), so turning the window, or putting it
 /// away, keeps the conversation, what is typed and the line being read.
 ///
 /// The core comes first: a hidden DOM component runs fc-web (core/), and the
@@ -143,11 +144,11 @@ function Main({ loaded, runner, tap, address, kept, sample }: Started & { addres
   useRunnerLog(source, glacier, workspace)
   const t = useTheme()
   const theme = useNavigatorTheme()
-  const frame = useFrame()
+  const frame = useFrame(Window === Shell)
   const { columns } = frame
   useColumnsLog(source, frame)
   const boardTab = useBoardTab()
-  const place = usePlace({ source, glacier, workspace, columns, first: address !== null || runner.remote?.ask || sample ? 'chat' : runner.remote ? 'link' : 'account' })
+  const place = usePlace({ source, glacier, workspace, columns, beside: frame.beside !== null, first: address !== null || runner.remote?.ask || sample ? 'chat' : runner.remote ? 'link' : 'account' })
   usePlaceLog(place.nav)
   const { newKey, onKeySeen } = useWanted(tap, place, boardTab[1])
   const app: Wired = { loaded, runner, tap, address, connection, newKey, onKeySeen, pages, clock, workspace, frame, place, boardTab }
@@ -176,7 +177,7 @@ function Main({ loaded, runner, tap, address, kept, sample }: Started & { addres
   }
   return (
     <GlacierContext.Provider value={glacier}>
-      {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={place.chat} />}
+      {at !== null && <Watch runner={at} workspace={workspace} board={!place.chat && place.place === 'board' && (columns || !place.open)} chat={place.chat || frame.beside !== null} />}
       <Connection source={source}>
         <Window app={app} colors={theme} pages={tabPages} pageLayout={pageLayout} whose={spaceOf(app, 'chat', space['3'])}
           after={<>{TabsCheck && <TabsCheck tab={tabOf(place.place)} chat={place.chat} words={words} />}{SlideCheck && <SlideCheck />}{MAC && source === null && <SampleData />}</>}>

@@ -5,7 +5,8 @@
 /// nothing of one can be beside another's. A list has at most one thing open and nothing is stacked, so Back always goes
 /// up: from the thing to its list, to the chat, to Workspaces.
 ///
-/// How many columns there are is `columns` alone. What they hold is `shown`'s to work out, so a fold changes nothing else.
+/// How many columns there are is `columns` alone, and whether the chat has one more of its own `beside` (ov-2273). What they
+/// hold is `shown`'s to work out, so a fold changes nothing else.
 ///
 /// Every function takes a state and gives the next. One that has nothing to do where the app is gives the same object.
 
@@ -74,7 +75,8 @@ export type Box = 'chat' | 'search' | `ticket:${string}` | `need:${string}` | `l
 /// All that is one workspace's.
 export interface Space {
   readonly level: 'chat' | 'work'
-  /// The chat is open over the work, by the strip. The level is still Work.
+  /// The chat is open over the work, by the strip. The level is still Work. While the chat is beside the work this and the
+  /// level only say which of the two was used last, which is what shows once there is no room for both.
   readonly over: boolean
   readonly place: Place
   readonly lists: { readonly [P in Place]: List }
@@ -88,6 +90,8 @@ export interface Space {
 
 export interface Nav {
   readonly columns: 1 | 2
+  /// The chat has a column of its own, the last, beside the list and the item: there is room, and the person hasn't hidden it.
+  readonly beside: boolean
   /// The chat has the whole display where there is room for two columns: the person's choice, kept.
   readonly full: boolean
   /// Every workspace, in the order Workspaces lists them.
@@ -115,7 +119,9 @@ const EMPTY: Space = Object.freeze({
 // Reading it.
 
 const here = (s: Nav): Space | null => s.at === null ? null : s.spaces[s.at]
-export const levelOf = (s: Nav): 'workspaces' | 'chat' | 'work' => s.listing ? 'workspaces' : here(s)?.level ?? 'workspaces'
+export const levelOf = (s: Nav): 'workspaces' | 'chat' | 'work' => s.listing ? 'workspaces' : s.beside && here(s) ? 'work' : here(s)?.level ?? 'workspaces'
+/// The chat is over the work. One with a column of its own never is.
+export const isOver = (s: Nav): boolean => !s.beside && levelOf(s) === 'work' && here(s)!.over
 /// How many things need the person in a workspace: all of it that Workspaces says.
 export const countOf = (s: Nav, workspace: string): number => s.spaces[workspace]?.waiting?.length ?? 0
 /// Needs you's rows, in order.
@@ -143,12 +149,14 @@ export type Column =
 
 export interface Shown {
   readonly level: 'workspaces' | 'chat' | 'work'
-  /// One or two, the left one first.
+  /// One or two, the left one first, and after them the chat where it has a column of its own.
   readonly columns: readonly Column[]
   /// The workspace whose chat is over them, from the strip.
   readonly over: string | null
-  /// The tab lit, and with it the strip; null where there are neither.
+  /// The tab lit; null where there is none.
   readonly tab: Place | null
+  /// The strip is there: on every list, but not while the chat is beside it.
+  readonly strip: boolean
   readonly menu: boolean
   /// Whether there is a back button. Where there is none, Android's own Back may still go somewhere (`back`).
   readonly back: boolean
@@ -166,8 +174,8 @@ export function shown(s: Nav): Shown {
   const level = levelOf(s), space = here(s)
   // In a list's level an arrow only undoes a step: from what one column has over its list. At a list the strip is the way
   // to the chat, though the system's own Back goes there too.
-  const arrow = level === 'work' ? s.columns === 1 && !space!.over && !!openOn(s) : back(s) !== null
-  const rest = { level, over: level === 'work' && space!.over ? s.at : null, tab: level === 'work' && !space!.over ? space!.place : null, menu: s.menu, back: arrow }
+  const arrow = level === 'work' ? s.columns === 1 && !isOver(s) && !!openOn(s) : back(s) !== null
+  const rest = { level, over: isOver(s) ? s.at : null, tab: level === 'work' && !isOver(s) ? space!.place : null, strip: onStrip(s) && !s.beside, menu: s.menu, back: arrow }
   if (level !== 'work') {
     const list: Column = { kind: 'workspaces', chosen: s.columns === 2 ? s.at : null }
     const chat: Column = s.at === null ? { kind: 'nothing' } : { kind: 'chat', workspace: s.at }
@@ -177,7 +185,7 @@ export function shown(s: Nav): Shown {
   const workspace = s.at!, { place } = space!, open = openOn(s), its = open && pageOf(open)
   const page: Column = open && its ? { kind: 'page', workspace, place, item: open.item, page: its, gone: open.gone && its.kind === open.item.kind } : { kind: 'nothing' }
   if (s.columns === 1) return { ...rest, columns: [open ? page : { kind: 'list', workspace, place, chosen: null }] }
-  return { ...rest, columns: [{ kind: 'list', workspace, place, chosen: open?.item ?? null }, page] }
+  return { ...rest, columns: [{ kind: 'list', workspace, place, chosen: open?.item ?? null }, page, ...(s.beside ? [{ kind: 'chat', workspace } as const] : [])] }
 }
 
 // Changing it.
@@ -241,7 +249,7 @@ export function launch({ workspaces, last, columns, kept }: { workspaces: readon
     const space = kept?.spaces[id] ?? EMPTY, { needs, board, landings, home } = space.lists
     return [id, { ...space, level: 'chat', over: false, lists: { needs: still(needs), board: still(board), landings: still(landings), home: still(home) } } as Space]
   }))
-  return { columns, full: kept?.full ?? false, order: workspaces, spaces, at: last !== null && workspaces.includes(last) ? last : null, listing: false, menu: false, opens: 0, spot: null }
+  return { columns, beside: false, full: kept?.full ?? false, order: workspaces, spaces, at: last !== null && workspaces.includes(last) ? last : null, listing: false, menu: false, opens: 0, spot: null }
 }
 /// Signed out: Workspaces, with none in it, which offers to sign in. Nothing of the account is left. Signing in is `launch`.
 export const signOut = (s: Nav): Nav => launch({ workspaces: [], last: null, columns: s.columns })
@@ -296,18 +304,19 @@ export function follow(s: Nav, { workspace, thing, look }: Link): Nav {
 
 // The strip.
 
-const onStrip = (s: Nav): boolean => levelOf(s) === 'work' && !here(s)!.over
-/// Its tap: the chat, over the work.
-export const tapStrip = (s: Nav): Nav => onStrip(s) ? enter(s, s.at!, { over: true }) : s
+/// A list is on show with nothing over it, which is where the strip is.
+const onStrip = (s: Nav): boolean => levelOf(s) === 'work' && !isOver(s)
+/// Its tap: the chat, over the work. Beside the work the chat is there already, and is now what the person is on.
+export const tapStrip = (s: Nav): Nav => onStrip(s) ? enter(s, s.at!, { level: 'work', over: true }) : s
 /// The chat that is over the work, swiped down.
-export const swipeDown = (s: Nav): Nav => levelOf(s) === 'work' && here(s)!.over ? toWork(s) : s
+export const swipeDown = (s: Nav): Nav => isOver(s) ? toWork(s) : s
 /// Its swipe sideways: the next workspace's work, or the one before's, in Workspaces' order and round from its end.
 export function swipeStrip(s: Nav, step: 1 | -1): Nav {
-  if (!onStrip(s) || s.order.length < 2) return s
+  if (!onStrip(s) || s.beside || s.order.length < 2) return s
   return pickWorkspace(s, s.order[(s.order.indexOf(s.at!) + step + s.order.length) % s.order.length])
 }
 /// Its long press: the workspaces, listed over the work.
-export const holdStrip = (s: Nav): Nav => onStrip(s) && !s.menu ? { ...s, menu: true } : s
+export const holdStrip = (s: Nav): Nav => onStrip(s) && !s.beside && !s.menu ? { ...s, menu: true } : s
 /// One of those: its work, as a swipe has it.
 export const pickWorkspace = (s: Nav, workspace: string): Nav => s.spaces[workspace] ? enter(s, workspace, { level: 'work', over: false }) : s
 
@@ -320,7 +329,7 @@ export function askable(s: Nav): string | null {
 /// on show it is the tap alone, and the message stays as it was, whatever ticket it starts with.
 export function ask(s: Nav): Nav {
   const about = askable(s)
-  return about === null ? tapStrip(s) : enter(s, s.at!, { over: true, about })
+  return about === null ? tapStrip(s) : enter(s, s.at!, { level: 'work', over: true, about })
 }
 /// The ticket taken off the message.
 export const unask = (s: Nav): Nav => here(s)?.about ? withSpace(inChat(s), s.at!, { about: null }) : s
@@ -334,10 +343,11 @@ export function back(s: Nav): Nav | null {
   const level = levelOf(s), space = here(s)
   if (level === 'workspaces') return null
   if (level === 'chat') return s.columns === 1 ? { ...s, listing: true } : s.full ? { ...s, full: false } : null
-  if (space!.over) return swipeDown(s)
+  if (isOver(s)) return swipeDown(s)
   // With two columns the list and what is open are one step.
   if (s.columns === 1 && openOn(s)) return withSpace(s, s.at!, withList(space!, space!.place, { open: null }))
-  return left(s, withSpace(s, s.at!, { level: 'chat' }))
+  // The chat is up from the list, and beside it is on show already.
+  return s.beside ? null : left(s, withSpace(s, s.at!, { level: 'chat' }))
 }
 
 /// What is open in the list on show, closed, and the list left as it is, with one column or two (ov-2328): Escape on a keyboard.
@@ -413,13 +423,23 @@ export function workspacesNow(s: Nav, workspaces: readonly string[]): Nav {
 
 // The display.
 
-const sized = (s: Nav, columns: 1 | 2): Nav => s.columns === columns ? s : settled({ ...s, columns })
+const sized = (s: Nav, columns: 1 | 2): Nav => s.columns === columns ? s : settled({ ...(columns === 1 ? besides(s, false) : s), columns })
 /// Folded, or a window made too narrow for two columns.
 export const fold = (s: Nav): Nav => sized(s, 1)
 /// Opened, or a window made wide enough.
 export const unfold = (s: Nav): Nav => sized(s, 2)
 /// Turned: a display may have room for two columns one way up and not the other.
 export const turn = sized
+
+/// The chat has a column of its own, or no longer: the window has grown or shrunk, or the person has hidden it or shown it.
+/// It is the same conversation, and nothing opened, typed or read moves (ov-2273).
+export const besides = (s: Nav, beside: boolean): Nav => s.beside === beside ? s : settled(left(s, { ...s, beside, menu: false }))
+/// The person used the chat beside the work, or the work: what is left on show where there is no longer room for both.
+export const used = (s: Nav, chat: boolean): Nav => {
+  const space = here(s)
+  if (!s.beside || !space || s.listing || (chat ? space.level === 'chat' || space.over : space.level === 'work' && !space.over)) return s
+  return withSpace(s, s.at!, { level: 'work', over: chat })
+}
 
 // Words and places.
 

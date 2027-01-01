@@ -54,7 +54,8 @@ the columns of the system's split view (`src/wiring/split.tsx`, [ov-2285](../../
 `split-plugin.js` has react-native-screens compiled with. The list has the layout's own width
 (300 upright, 320 on its side on iPhone Duo). Only half folded do the columns part at the fold,
 which iOS says (`src/screens/fold.tsx`), by `columnsOf` (ov-2272). The chat crosses a flat
-fold, and half folded has the part that what was opened has.
+fold, and half folded has the part that what was opened has. With room for it too, it has a
+column of its own at the right (`besideOf`, ov-2273, [the report](../../reports/ov-2273/README.md)).
 
 The look is each system's own (ov-2089; [the report](../../reports/ov-2089/README.md)).
 `src/shared/theme.ios.ts` names UIKit's colors and `theme.android.ts` Material's

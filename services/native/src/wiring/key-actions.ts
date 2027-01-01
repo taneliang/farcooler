@@ -9,6 +9,8 @@ export interface KeyApp {
   /// The chat is what shows, and whether it is over the work.
   chat: boolean
   over: boolean
+  /// The chat has a column of its own, or the person has hidden that; null where there is no room for it.
+  beside: boolean | null
   place: Screen
   /// Two columns: what is chosen shows beside its list.
   columns: boolean
@@ -24,6 +26,8 @@ export interface KeyApp {
   work(): void
   down(): void
   toChat(): void
+  /// Shows the chat's own column, or hides it.
+  showBeside(on: boolean): void
   back(): void
   /// Closes what is open in the list on show, and goes nowhere else.
   close(): void
@@ -91,9 +95,10 @@ export function act(id: string, app: KeyApp): void {
   switch (id) {
     case 'chat':
       // Already writing there: back to where the person was. Else to the chat's box.
-      if (app.chat && here.box?.testID === CHAT_BOX) { here.box.blur(); return uncover() }
+      if ((app.chat || app.beside) && here.box?.testID === CHAT_BOX) { here.box.blur(); return uncover() }
       if (!app.chat) app.toChat()
       return app.focusChat()
+    case 'beside': return app.beside === null ? undefined : app.showBeside(!app.beside)
     case 'back':
       if (here.top) return here.top()
       return app.sheet ? app.closeSheet() : app.back()

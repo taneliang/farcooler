@@ -162,6 +162,8 @@ export interface AppState {
   /// A message box has the keys.
   box: boolean
   onMac: boolean
+  /// The chat is in a column of its own, or the person has hidden that; null where there is no room for it (ov-2273).
+  beside?: boolean | null
 }
 
 export interface AppWords { needs: string; board: string; landings: string; home: string; plan: string }
@@ -190,6 +192,7 @@ export function appKeys(state: AppState, words: AppWords): AppKey[] {
     add('close', 'go', 'Close', 'escape', [], true, true)
   }
   add('chat', 'go', 'Chat', webKey('composer'), ['cmd'], open)
+  add('beside', 'go', state.beside ? 'Hide Chat Beside' : 'Show Chat Beside', PANE_KEY, ['shift', 'cmd'], open && state.beside != null)
   add('back', 'go', 'Back', webKey('back'), ['cmd'], open && state.canBack)
   NUMBERED.forEach((screen, i) => add(`go:${screen}`, 'go', words[screen], String(i + 1), ['ctrl', 'cmd'], open))
   add('settings', 'go', 'Settings…', webKey('settings'), ['cmd'], open)

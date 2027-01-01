@@ -84,7 +84,7 @@ function Window({ first }: { first: Size }): ReactNode {
   const layout = appLayoutOf(width, height, insets)
   const columns = layout.list !== undefined
   const place = usePlace({ source: null, glacier, workspace: WORKSPACE, columns, first: 'chat' })
-  const frame = { width, height, insets, fold: null, layout, columns, edges: { left: 0, right: 0, bottom: 0 }, narrow: true }
+  const frame = { width, height, insets, fold: null, beside: null, fits: false, onBeside() {}, onNav() {}, layout, columns, edges: { left: 0, right: 0, bottom: 0 }, narrow: true }
   const app = { loaded, address: null, runner: { phone: null }, connection: { at: null, source: null }, workspace: WORKSPACE, frame, place } as unknown as Wired
   return (
     <SafeAreaFrameContext.Provider value={{ x: 0, y: 0, width, height }}><SafeAreaInsetsContext.Provider value={insets}><GlacierContext.Provider value={glacier}>

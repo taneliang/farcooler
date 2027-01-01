@@ -24,9 +24,10 @@ ticket opens that ticket's page.
 2. With room for two columns, Workspaces is beside the chat, and a list is
    beside what was opened from it. With one column, one of them shows.
 3. The second column holds an item of the list at its left: in Needs you the first
-   one, if you opened none. Otherwise it says "Nothing opened", and what to choose in the list. The orchestrator is
-   never a column or a tab beside the lists.
+   one, if you opened none. Otherwise it says "Nothing opened", and what to choose in the list. The orchestrator never
+   takes that column, and is no tab. With room for three, [it has the last column](#the-chats-own-column) to itself.
 4. On every list, at every size, a strip has one line of what the orchestrator does or last said.
+   Only beside the chat there is none.
 5. A workspace keeps its level, place, item, scroll and typed words. A list has at
    most one item open.
 6. A ticket's question is asked on its page. The chat has only a line that opens it.
@@ -42,7 +43,34 @@ the rest. Only a display that is partly folded moves that edge: the columns then
 part at the fold, or stack one over the other as a laptop does. An iPad and an
 Android foldable always have the list's own width.
 
+## The chat's own column
+
+In a large window the chat is beside the list and the item, always last and with nothing else in its column. The
+rule is the room, not the device: what the navigation takes, a list of 320, an item of at least 480 and
+a chat of at least 360 all have to fit. The chat grows to 380, and the item has the rest.
+
+| Window | Navigation | The chat |
+| --- | --- | --- |
+| Mac, 1440 and up, with its sidebar | 232 | Its own column |
+| 13-inch iPad on its side (1376, or 1366) | Folded to icons, 72 | Its own column |
+| 13-inch iPad upright, or sharing its screen | | Over the lists |
+| 11-inch iPad, either way up | | Over the lists |
+| iPhone Duo, open or folded | | Over the lists |
+
+- **⇧⌘J, or the button in the chat's head,** hides the column and shows it. Each device keeps its own choice. Hidden,
+  the strip is back and the chat opens over everything.
+- **While it shows** there is no strip, and no button to the lists. Ask is in the chat's head while a ticket
+  is open. It puts the ticket in the message box and moves nothing.
+- **Nothing takes the other's column.** A link in the chat opens in the list and the item beside it.
+- **Back stops at the list,** as the chat is on show already.
+- **Resizing, turning and hiding** keep the typed words, the line being read and the opened item: it is the same
+  conversation, not made again. With room for only one, the one you touched last shows. Hiding always
+  shows the lists.
+- **Partly folded,** a display keeps the chat over the lists, as the fold parts the columns.
+
 ## Every action
+
+Where the chat has its own column, the two-column side holds, but for what is said above.
 
 | Action | One column | Two columns |
 | --- | --- | --- |
@@ -122,7 +150,7 @@ The web keeps its own frame for now. It has the same things and pages. It differ
 
 - Browser Back goes back in time, by address.
 - A picker changes the workspace. There is no Workspaces, strip, swipe or menu.
-- The orchestrator is docked beside the page in a wide window, and is the Home tab in a narrow one.
+- The orchestrator is docked beside the page in a wide window, by rules and widths of its own, and is the Home tab in a narrow one.
 - Needs you is one list for every workspace and runner.
 - Plan is a screen of its own, and agents are in the sidebar. The app has both in Home.
 

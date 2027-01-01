@@ -5,6 +5,7 @@
 /// - The app opens on the chat, whose workspace is the connection's (runner/link.ts), and with no runner on signing in.
 /// - Workspaces, the level over the chat, has no screen yet. So the chat is alone on the window, Back in it leaves the
 ///   app, and its workspace's name opens the menu that shows another.
+/// - Where the chat has a column of its own (`beside`, ov-2273) the lists always show, and the chat is never what shows alone.
 /// - Android's Back is ours on every page: up, and out of the app from the chat, which Android then shows under the finger
 ///   (predictive back). A sheet's is the navigator's.
 
@@ -12,7 +13,7 @@ import { CommonActions, useNavigationContainerRef, type NavigatorScreenParams } 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { BackHandler, Keyboard, Linking, Platform } from 'react-native'
 
-import { answer, ask, askable, back, backByKey, closeOpen, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
+import { answer, ask, askable, back, backByKey, besides, closeOpen, isOver, launch, levelOf, openIn, showPart, swipeDown, tapRow, tapStrip, tapTab, toWork, turn, used, type Item, type Link, type Look, type Nav, type Part, type Place } from '@farcooler/glacier-core/select/navigation'
 import { pageOf } from '@farcooler/glacier-core/select/ticket'
 import type { State } from '@farcooler/glacier-core/store/store'
 import { FcDevice } from '../../modules/fc-device'
@@ -47,13 +48,13 @@ export const upByKey = (s: Nav): Nav | null => levelOf(s) === 'chat' ? null : ba
 /// What was open in the list on show has been closed, and nothing else has moved.
 const closed = (was: Nav, now: Nav): boolean => {
   const space = was.at !== null && was.at === now.at ? now.spaces[was.at] : null, before = space && was.spaces[was.at!]
-  return !!space && !!before && levelOf(now) === 'work' && !before.over && before.place === space.place && !!openIn(was, before.place) && !openIn(now, space.place)
+  return !!space && !!before && levelOf(now) === 'work' && !isOver(was) && before.place === space.place && !!openIn(was, before.place) && !openIn(now, space.place)
 }
 
 /// `first` is how the app opens: on signing in, on the link it was launched with, or on neither, as when the owner has
 /// just picked a runner, whatever link started the app before that.
-export function usePlace({ source, glacier, workspace, columns, first }: {
-  source: RunnerSource | null; glacier: ReturnType<typeof nativeGlacier>; workspace: string; columns: boolean; first: 'account' | 'link' | 'chat'
+export function usePlace({ source, glacier, workspace, columns, beside = false, first }: {
+  source: RunnerSource | null; glacier: ReturnType<typeof nativeGlacier>; workspace: string; columns: boolean; beside?: boolean; first: 'account' | 'link' | 'chat'
 }) {
   const container = useNavigationContainerRef<Tabs>()
   /// Where the Mac's window was when it was last closed, or the app quit.
@@ -68,7 +69,9 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
       subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     }
   })
-  const nav = useSyncExternalStore(held.subscribe, held.read, held.read)
+  const now = useSyncExternalStore(held.subscribe, held.read, held.read)
+  /// As this window has it, from the first draw at its size: the chat that gains or loses its column doesn't slide.
+  const nav = useMemo(() => besides(now, beside), [now, beside])
 
   /// The model, and the navigator after it. Between two of these the navigator only ever moves by itself, which it says a
   /// while after (`moved`): so what it did is heard first, or whatever came between, as a row the runner sent, undid it.
@@ -105,7 +108,7 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
   }, [held, act, source])
 
   // How many columns there are, before it is drawn.
-  useLayoutEffect(() => move(s => turn(s, columns ? 2 : 1)), [columns, move])
+  useLayoutEffect(() => move(s => besides(turn(s, columns ? 2 : 1), beside)), [columns, beside, move])
 
   // The workspaces the runner names, and the one on show, which the menu of them or the runner itself changed.
   const named = useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.workspaces.map(({ id }) => id).join(' ') ?? '')
@@ -217,13 +220,17 @@ export function usePlace({ source, glacier, workspace, columns, first }: {
     toChat: () => act(tapStrip),
     down: () => act(swipeDown),
     ask: askOf,
-  }), [act, go, askOf])
+    /// A touch on the chat beside the work, or on the work. It goes nowhere.
+    used: (chat: boolean) => move(s => used(s, chat)),
+  }), [act, go, move, askOf])
 
   const level = levelOf(nav), space = nav.at === null ? null : nav.spaces[nav.at]
-  const over = level === 'work' && !!space?.over, chat = level !== 'work' || over, place = space?.place ?? 'needs'
+  const over = isOver(nav), chat = level !== 'work' || over, place = space?.place ?? 'needs'
   // A page or a chat left with the keyboard up would keep it over the next one.
-  const was = useRef(true)
-  useEffect(() => { if (was.current) was.current = false; else Keyboard.dismiss() }, [chat, place, nav.at])
+  // One whose column came or went is the same page or chat, and keeps it.
+  const was = useRef<boolean | null>(null)
+  useEffect(() => { const first = was.current === null, same = was.current === beside; was.current = beside; if (!first && same) Keyboard.dismiss() }, [chat, place, nav.at])
+  useEffect(() => { was.current = beside }, [beside])
 
   const leaves = up(nav) === null
   useEffect(() => { FcDevice.backLeaves?.(leaves) }, [leaves])

@@ -2,6 +2,10 @@
 /// their bars included. It is one conversation, made once and in one place in the tree, whichever way it is reached: a
 /// fold, a turn, a tab and the work leave its words, the line being read and what is typed as they were.
 ///
+/// In a large window it has a column of its own at the right (`beside`, ov-2273, shell.tsx): the same layer, with no
+/// grabber and no button to the lists, as both are on show. Its head has Ask there while a ticket is open, as there is no
+/// strip, and the button that hides the column; over the lists in such a window the same button brings it back.
+///
 /// It has a head of its own, since no page of the navigator's is over the system's tab bar: whose chat it is, and the
 /// button to its lists (ov-2269). Over them there is a grabber too, and a drag down puts it away (slide.tsx). On a wide
 /// window it is as wide as is comfortable to read, in the middle. Partly folded, it has the part of the display that what
@@ -9,12 +13,13 @@
 /// so that both fit beside the button.
 
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 
 import { READING } from '@farcooler/glacier-core/select/layout'
 import { notTakenIn } from '@farcooler/glacier-core/select/needs'
 import { age } from '../age'
 import { Held } from '../faults/Held'
+import { Icon } from '../icons/Icon'
 import { FilesOver } from '../mac/hands'
 import { originOf } from '../runner/choice'
 import { Bar, Behind, Plate } from '../screens/behind'
@@ -23,6 +28,7 @@ import { GROWS } from '../screens/head-button-drawn'
 import { useKeyboard } from '../screens/keyboard'
 import { Clear, HEAD } from '../screens/header'
 import { KeyOffer } from '../screens/KeyOffer'
+import { KitButton } from '../screens/kit-button'
 import { NativeOrchestrator } from '../screens/NativeOrchestrator'
 import { SpaceSwitch } from '../screens/Spaces'
 import { PaneShows } from '../shared/shows'
@@ -37,6 +43,8 @@ import { note } from './test-log'
 /// Under this width, shared out by the text size, the title and the name don't fit beside the button. The head is then
 /// tall enough for the title and, under it, a name of two lines.
 const ONE_LINE = 380
+/// Ask and the button that hides the column take more than the button to the lists.
+const ONE_LINE_BESIDE = 460
 const STACKED = 92
 /// How far under the title's baseline a smaller name's is, both centered in the row, by the letters' size: the system
 /// font's baseline is this much of its size under its line's middle.
@@ -67,7 +75,9 @@ export const spaceOf = ({ loaded: { words }, connection: { source } }: Pick<Wire
   <SpaceSwitch source={source} label={words.switchWorkspace} id={id} style={{ marginHorizontal: edge - space['3'] }} />
 )
 
-export function Chat({ height, insets, slide, shows, over, title, name, whose, named, words, workspace, place, onWork, onAway, children }: {
+export function Chat({ width, height, insets, slide, shows, over, beside, onTouch, onBeside, onAsk, title, name, whose, named, words, workspace, place, onWork, onAway, children }: {
+  /// Its own: the window's, or its column's.
+  width: number
   height: number
   /// What the system, and a fold, leave at each side.
   insets: Wired['frame']['insets']
@@ -75,6 +85,14 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
   shows: boolean
   /// It is over the work, and can be put away.
   over: boolean
+  /// It has a column of its own, at the window's right.
+  beside: boolean
+  /// Told of each touch that starts on it, where the work is beside it.
+  onTouch?(): boolean
+  /// Hides that column, or shows it. Undefined where there is no room for it.
+  onBeside?(): void
+  /// Ask about the ticket open beside it. Undefined with none.
+  onAsk?(): void
   title: string
   /// The layer's own name, to a screen reader.
   name: string
@@ -90,11 +108,11 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
   children: ReactNode
 }): ReactNode {
   const t = useTheme()
-  const { width, height: windowHeight, fontScale } = useWindowDimensions()
+  const { height: windowHeight, fontScale } = useWindowDimensions()
   const keyboard = useKeyboard()
   const compact = keyboard > 0 && windowHeight - keyboard < SHORT
   const room = (width - insets.left - insets.right) / Math.min(fontScale, GROWS)
-  const stacked = room < ONE_LINE && !compact
+  const stacked = (beside ? named && room < ONE_LINE_BESIDE : room < ONE_LINE) && !compact
   const titled = !(compact && named && room < BOTH)
   const head = insets.top + (stacked ? Math.max(HEAD, STACKED) : compact ? Math.min(HEAD, t.touch) : HEAD)
   const [thread, setThread] = useState(0)
@@ -106,9 +124,9 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
   const lowered = { top: (t.type.bar.fontSize - t.type.detail.fontSize) * BASELINE * by }
   const raised = { paddingTop: Math.max(0, (t.touch - t.type.bar.lineHeight * by) / 2) }
   return (
-    <Slid slide={slide} height={height} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows} pointerEvents={shows ? 'auto' : 'none'}
+    <Slid slide={slide} height={height} testID="chat" accessibilityLabel={name} accessibilityViewIsModal={shows && !beside} onStartShouldSetResponderCapture={onTouch} pointerEvents={shows ? 'auto' : 'none'}
       accessibilityElementsHidden={!shows} importantForAccessibility={shows ? 'auto' : 'no-hide-descendants'} aria-hidden={!shows} onAccessibilityEscape={over ? onAway : undefined}
-      style={{ backgroundColor: t.bgPanel }}>
+      style={[{ backgroundColor: t.bgPanel }, beside && { left: 'auto', width, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }]}>
       {/* As wide as the window, past the conversation's own column: a file dropped beside it is meant for it too (ov-2323). */}
       <FilesOver style={styles.takes}><View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
         {/* It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}
@@ -124,7 +142,12 @@ export function Chat({ height, insets, slide, shows, over, title, name, whose, n
             {titled && <Text style={[t.type.bar, styles.title, !stacked && named && styles.beside, { color: t.text }]} numberOfLines={1} maxFontSizeMultiplier={GROWS} accessibilityRole="header">{title}</Text>}
             <View style={!stacked && [styles.whose, titled && lowered]}>{whose}</View>
           </Plate></View>
-          <HeadButton needing={needing} place={place} words={words} onPress={() => onWork(needing > 0)} />
+          {onAsk && <Plate testID="chat-ask"><KitButton id="beside-ask" variant="ghost" grows={GROWS} label="Ask" name={`Ask ${title} about this ticket`} onPress={onAsk} /></Plate>}
+          {onBeside && <Plate testID="chat-beside" style={styles.round}>
+            <Pressable testID={beside ? 'hide-beside' : 'show-beside'} onPress={onBeside} accessibilityRole="button" accessibilityLabel={beside ? 'Hide the chat\'s column' : 'Keep the chat beside the lists'} android_ripple={t.ripple ? { color: t.ripple, borderless: true } : undefined}
+              style={({ pressed }) => [styles.side, { height: t.touch, width: t.touch }, pressed && !t.ripple && { opacity: 0.6 }]}><Icon of="panel-right" like={{ ...t.type.button, color: t.text }} maxFontSizeMultiplier={GROWS} /></Pressable>
+          </Plate>}
+          {!beside && <HeadButton needing={needing} place={place} words={words} onPress={() => onWork(needing > 0)} />}
         </View>
         </Bar></Behind.Provider>
       </Gripped>
@@ -149,6 +172,8 @@ const styles = StyleSheet.create({
   title: { flexShrink: 0, maxWidth: '100%', paddingHorizontal: space['3'] },
   beside: { paddingRight: 0 },
   whose: { flexShrink: 1, minWidth: 0 },
+  round: { borderRadius: 999 },
+  side: { alignItems: 'center', justifyContent: 'center' },
   grabber: { position: 'absolute', alignItems: 'center' },
   bar: { width: 36, height: 5, borderRadius: 3 },
 })

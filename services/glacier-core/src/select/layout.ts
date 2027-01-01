@@ -11,10 +11,11 @@
 /// | d | 1024–1279 | the rail | docked, 360 wide, 400 from 1100 |
 /// | e | 1280 and up | the full sidebar | docked, 456 wide |
 ///
-/// The app docks nothing (ov-2243): its orchestrator is a chat over everything (docs/app-navigation.md). Wherever the web
+/// The app docks nothing this way (ov-2243): its orchestrator is a chat over everything (docs/app-navigation.md). Wherever the web
 /// docks, it has two columns instead (`appLayoutOf`): a tab's list, and beside it what was opened from it (`list`,
 /// `columnsOf`). It has them on iPhone Duo's inner display upright too (ov-2098), from 620 wide and 744 tall, with the
-/// tabs at the foot. A window too short for tabs at its foot is a phone on its side, and has one.
+/// tabs at the foot. A window too short for tabs at its foot is a phone on its side, and has one. Where there is room for the
+/// chat too, it has a column of its own after them (`besideOf`, ov-2273).
 
 import type { PaneMode, UiState } from '../store/store'
 
@@ -94,6 +95,24 @@ export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 
     return COLUMNS.find(({ of }) => of === layout)?.[height > SHORT_MAX ? 'tall' : 'short'] ?? layout
   }
   return room < UPRIGHT_DOCK.width ? UPRIGHT_SLIM : UPRIGHT
+}
+
+/// The chat's own column (ov-2273, docs/app-navigation.md): always the last, with nothing else in it. It is there wherever
+/// the navigation, a list, an item and a chat all have at least this, whatever the device. `most` is what the chat grows to.
+export const BESIDE = Object.freeze({ list: 320, item: 480, chat: 360, most: 380 } as const)
+const BESIDE_RAIL: Layout = Object.freeze({ band: 'e', nav: 'rail', dock: null, tight: false, list: BESIDE.list })
+const BESIDE_FULL: Layout = Object.freeze({ ...BESIDE_RAIL, nav: 'full' })
+
+/// The layout with the chat beside the lists, and how wide the chat is; null where there is no room. `own` is the window's
+/// layout without it. The navigation folds to icons where that makes the room, but not a Mac's sidebar, which the person
+/// hides. `nav` is what the system's own navigation takes, once it has said: never reckoned as less than the icons, so a bar
+/// at the top makes no room that a rail wouldn't.
+export function besideOf(own: Layout, width: number, insets: Pick<Insets, 'left' | 'right'>, { mac = false, nav = null }: { mac?: boolean; nav?: number | null } = {}): { readonly layout: Layout; readonly chat: number } | null {
+  if (own.list === undefined) return null
+  const room = width - insets.left - insets.right - BESIDE.list - BESIDE.item - BESIDE.chat
+  const full = nav !== null ? nav > NAV_WIDTH.rail : mac || room >= NAV_WIDTH.full
+  const left = room - (nav !== null ? Math.max(NAV_WIDTH.rail, nav) : NAV_WIDTH[full ? 'full' : 'rail'])
+  return left < 0 ? null : { layout: full ? BESIDE_FULL : BESIDE_RAIL, chat: Math.min(BESIDE.most, BESIDE.chat + Math.floor(left)) }
 }
 
 /// The fold of a display that folds, in the window: the system's own reserved region (screens/fold.ts), with the margin

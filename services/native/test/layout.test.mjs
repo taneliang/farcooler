@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { appLayoutOf, columnsOf, edgesOf, layoutOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
+import { appLayoutOf, BESIDE, besideOf, columnsOf, edgesOf, layoutOf, NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
 
 const DUO = { folded: [466, 678], foldedSide: [678, 466], open: [669, 951], openSide: [951, 669], half: [475, 669] }
 const COLUMN = 84
@@ -59,6 +59,56 @@ test('every window with room for two columns has them, and the orchestrator in n
     assert.equal(layout.list !== undefined, Math.min(width, height) >= 620, `${width} x ${height}`)
     // The navigation is where the web has it.
     if (layout.list === undefined || short >= 744) assert.equal(layout.nav, was.nav)
+  }
+})
+
+/// The chat's own column (ov-2273) in a window: what the navigation is, the list, the item and the chat; null without one.
+const beside = (width, height, more = {}, insets = even) => {
+  const found = besideOf(appLayoutOf(width, height, insets, more.mac), width, insets, more)
+  if (!found) return null
+  const { layout: { nav, list }, chat } = found, taken = more.nav == null ? NAV_WIDTH[nav] : Math.max(NAV_WIDTH.rail, more.nav)
+  return [nav, list, width - insets.left - insets.right - taken - list - chat, chat]
+}
+
+test('the chat has a column of its own in a large Mac window with its sidebar', () => {
+  assert.deepEqual(beside(1440, 900, { mac: true }), ['full', 320, 508, 380])
+  assert.deepEqual(beside(1920, 1000, { mac: true }), ['full', 320, 988, 380])
+  // The first that has room, and the one under it. A Mac's sidebar isn't folded to make some.
+  assert.deepEqual(beside(1392, 900, { mac: true }), ['full', 320, 480, 360])
+  for (const width of [480, 760, 1099, 1280, 1391]) assert.equal(beside(width, 900, { mac: true }), null, `${width}`)
+  // By what the sidebar takes, once it has said: a wider one needs more, and hidden it leaves room in a smaller window.
+  assert.equal(beside(1440, 900, { mac: true, nav: 300 }), null)
+  assert.deepEqual(beside(1460, 900, { mac: true, nav: 300 }), ['full', 320, 480, 360])
+  assert.deepEqual(beside(1280, 800, { mac: true, nav: 0 }), ['rail', 320, 508, 380])
+})
+
+test('the chat has a column of its own on a 13-inch iPad on its side, with its navigation folded to icons', () => {
+  for (const width of [1376, 1366]) {
+    const [nav, list, item, chat] = beside(width, 1032)
+    assert.deepEqual([nav, list, chat], ['rail', 320, 380])
+    assert.ok(item >= BESIDE.item)
+    // The system's bar at the top takes nothing at the side, and its sidebar, opened, too much.
+    assert.deepEqual(beside(width, 1032, { nav: 0 }), [nav, list, item, chat])
+    assert.equal(beside(width, 1032, { nav: 260 }), null)
+  }
+})
+
+test('an 11-inch iPad, an iPad upright or sharing its screen, and the Duo have the chat over the lists', () => {
+  const sizes = {
+    '11-inch': [[834, 1210], [1210, 834], [834, 1194], [1194, 834], [820, 1180], [1180, 820]], upright: [[1032, 1376], [1024, 1366]],
+    sharing: [[683, 1032], [917, 1032], [981, 1032], [507, 820], [375, 1032]], Duo: Object.values(DUO),
+  }
+  for (const [name, all] of Object.entries(sizes)) for (const [width, height] of all) for (const nav of [null, 0]) assert.equal(beside(width, height, { nav }), null, `${name}, ${width} x ${height}`)
+  // Nor a window as wide as you like that is too short for two columns.
+  assert.equal(beside(1400, 460), null)
+})
+
+test('wherever the chat has its column, every other has its least', () => {
+  for (let width = 600; width <= 2600; width += 7) for (const mac of [false, true]) for (const nav of [null, 0, 72, 220, 320]) {
+    const found = beside(width, 900, { mac, nav })
+    if (!found) { assert.ok(width < NAV_WIDTH.rail + 1160 || (nav ?? 0) + 1160 > width || (mac && nav === null && width < 1392), `${width}, ${mac}, ${nav}`); continue }
+    const [, list, item, chat] = found
+    assert.ok(list === BESIDE.list && item >= BESIDE.item && chat >= BESIDE.chat && chat <= BESIDE.most, `${width}: ${found}`)
   }
 })
 

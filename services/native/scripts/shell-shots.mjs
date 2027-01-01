@@ -24,6 +24,9 @@
 //   heads stick; turning the window keeps its tab and its list;
 // - the orchestrator's conversation (ov-2094): its bubbles and cards, a message box that grows and then scrolls, Stop,
 //   a message in the thread as Sending, Delivered or Not Delivered, and a question that opens its ticket;
+// - the chat in a column of its own (ov-2273), at every size that has room for it and at those that don't: what is where, its
+//   button, Ask, and the typed words, the line being read and the opened ticket over every way between them. The other
+//   checks here have it hidden, as a person can.
 // - Landings says each landing's state, reason and tickets, asks before a
 //   repair, and is where the thread's landing line leads.
 //
@@ -62,14 +65,15 @@ const failures = []
 
 // An emulated scale doesn't reach `devicePixelContentBox`, which xterm sizes its canvas by, so a terminal's text is
 // drawn at twice its size in these pictures. At a real scale of 2 (--force-device-scale-factor) it isn't.
-async function open(width, height, colorScheme = 'light', at = 'needs', before) {
+async function open(width, height, colorScheme = 'light', at = 'needs', before, beside = false) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
   const page = await context.newPage()
-  await page.addInitScript(look => {
+  await page.addInitScript(([look, beside]) => {
     localStorage.setItem('fc.look', look)
+    if (!beside) localStorage.setItem('fc.beside', '0')
     /// What was opened, beside its list or over it, or the list.
     window.__at = () => { const shown = id => [...document.querySelectorAll(`[data-testid="${id}"]`)].find(n => n.checkVisibility({ visibilityProperty: true })); return shown('column-open') ?? shown('column-list') }
-  }, look)
+  }, [look, beside])
   await before?.(page)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -537,6 +541,106 @@ const turning = () => test('turning the window keeps the conversation, what is t
   await context.close()
 })
 
+/// Which line of the conversation is the first under the chat's head, by its words, and whether the list is the one first read.
+const reading = page => page.evaluate(() => {
+  const list = [...document.querySelectorAll('[data-testid="chat"] *')].find(n => n.scrollHeight > n.clientHeight + 50 && getComputedStyle(n).overflowY !== 'visible' && n.tagName !== 'TEXTAREA')
+  const lines = node => { while (node.children.length === 1) node = node.firstElementChild; return [...node.children] }
+  const top = document.querySelector('[data-testid="chat-head"]').getBoundingClientRect().bottom
+  const row = lines(list).map(n => ({ r: n.getBoundingClientRect(), n })).filter(({ r }) => r.height && r.bottom > top + 1).sort((a, b) => a.r.top - b.r.top)[0]
+  return { text: row.n.textContent.slice(0, 40), toHalf: Math.round((0.5 - (top - row.r.top) / row.r.height) * row.r.height), same: list === (window.__read ??= list) }
+})
+/// The chat's own column (ov-2273): the navigation's width, the list's, the item's and the chat's, or null where it is over the lists.
+const BESIDE = [
+  ['a large window with its sidebar', 1440, 900, [232, 320, 508, 380]], ['a 13-inch iPad on its side', 1376, 1032, [72, 320, 604, 380]], ['the older 13-inch on its side', 1366, 1024, [72, 320, 594, 380]],
+  ['a 13-inch iPad upright', 1032, 1376, null], ['an 11-inch iPad on its side', 1210, 834, null], ['an 11-inch iPad upright', 834, 1210, null], ['a 13-inch iPad sharing its screen', 683, 1032, null], ['iPhone Duo on its side', 951, 669, null], ['iPhone Duo upright', 669, 951, null],
+]
+const beside = async colorScheme => {
+  for (const [name, width, height, want] of BESIDE) await test(`the chat's own column: ${name}, ${width} x ${height}, ${colorScheme}`, async () => {
+    const { context, page, errors } = await open(width, height, colorScheme, 'ticket/t-1951', undefined, true)
+    const on = id => page.getByTestId(id).filter({ visible: true }), picture = what => page.screenshot({ path: join(out, `beside-${width}-${what}-${colorScheme}.png`) })
+    await page.waitForTimeout(500)
+    await picture('ticket')
+    const now = await frame(page), chat = await pane(page).isVisible() ? await boxOf(page.getByTestId('chat')) : null
+    assert.equal(now.sideways, false)
+    if (!want) {
+      assert.deepEqual([chat, await on('strip').count(), await on('hide-beside').count(), await on('show-beside').count()], [null, 1, 0, 0])
+      if (!now.open) await page.goto(`${origin}/board`).then(() => on('strip-chat').waitFor())
+      await toChat(page)
+      assert.deepEqual([(await boxOf(page.getByTestId('chat'))).width, await on('show-beside').count(), await on('to-work').count()], [width, 0, 1])
+      await picture('chat')
+      assert.deepEqual(errors, [])
+      return void await context.close()
+    }
+    const [nav, list, item, own] = want
+    assert.deepEqual([now.list, now.open, chat], [{ left: nav, width: list }, { left: nav + list, width: item }, { x: nav + list + item, y: 0, width: own, height }])
+    assert.deepEqual([await on('strip').count(), await on('to-work').count(), await on('chat-grabber').count(), await on('hide-beside').count()], [0, 0, 0, 1])
+    // Nothing of the head is cut off or over its neighbour.
+    const head = await Promise.all(['chat-whom', 'chat-ask', 'chat-beside'].map(id => boxOf(on(id))))
+    for (const [i, box] of head.entries()) assert.ok(box.x >= (i ? head[i - 1].x + head[i - 1].width : nav + list + item) && box.x + box.width <= width, `the head: ${JSON.stringify(head)}`)
+    // Ask puts the ticket in its box, before the words there.
+    await pane(page).fill('why is it stopped?')
+    await on('beside-ask').tap()
+    await page.waitForTimeout(200)
+    assert.equal(await pane(page).inputValue(), 'ov-1951 why is it stopped?')
+    await on('ticket-box').fill('and a note for the agent')
+    // A line in the middle is read, and stays the one read, in the same list.
+    for (const to of [-700, -1100]) { await page.evaluate(to => { const list = [...document.querySelectorAll('[data-testid="chat"] *')].find(n => n.scrollHeight > n.clientHeight + 50 && getComputedStyle(n).overflowY !== 'visible' && n.tagName !== 'TEXTAREA'); list.scrollTop = Math.abs(to) }, to); await page.waitForTimeout(400) }
+    // Halfway down it, so a pixel can't make the next one the first. An inverted list scrolls the other way.
+    const { toHalf } = await reading(page)
+    await page.evaluate(by => { window.__read.scrollTop -= by }, toHalf)
+    await page.waitForTimeout(400)
+    await on('ticket-box').tap()
+    const { toHalf: _, ...was } = await reading(page)
+    const same = async what => {
+      const { toHalf: _, ...now } = await reading(page)
+      assert.deepEqual([now, await pane(page).inputValue()], [{ ...was, same: true }, 'ov-1951 why is it stopped?'], what)
+      assert.equal(await page.getByTestId('pane-box').count(), 1, 'one conversation')
+    }
+    const ticketHeld = async what => assert.equal(await on('ticket-box').inputValue(), 'and a note for the agent', what)
+    await same('read')
+    await picture('read')
+    const size = async (width, height) => { await page.setViewportSize({ width, height }); await page.waitForTimeout(900) }
+    // Smaller, the ticket was used last, so the chat is down, and the strip is there. Opened, it is the same.
+    await size(height < width ? 1032 : height, height < width ? 1376 : width)
+    assert.deepEqual([await pane(page).isVisible(), await on('strip').count()], [false, 1])
+    await ticketHeld('turned')
+    await toChat(page)
+    await same('turned, and the chat opened over the lists')
+    await size(width, height)
+    assert.deepEqual([(await frame(page)).open, (await boxOf(page.getByTestId('chat'))).width], [now.open, own])
+    await same('turned back')
+    await ticketHeld('turned back')
+    // Used last, the chat is what shows where there is room for one of the two.
+    await pane(page).tap()
+    await size(1032, 1376)
+    assert.deepEqual([await pane(page).isVisible(), await on('chat-grabber').count()], [true, 1])
+    await same('turned from the chat')
+    await size(width, height)
+    // Hidden by its button, the lists have the room, and the strip and the chat over everything are back. So it is at the next start.
+    await on('hide-beside').tap()
+    await page.waitForTimeout(600)
+    const wide = await frame(page)
+    assert.deepEqual([await pane(page).isVisible(), await on('strip').count(), wide.open.left + wide.open.width], [false, 1, width])
+    await picture('hidden')
+    await ticketHeld('hidden')
+    await toChat(page)
+    await same('hidden, and opened over the lists')
+    assert.equal((await boxOf(page.getByTestId('chat'))).width, width)
+    await picture('over')
+    await page.reload()
+    await page.getByTestId('nav-Needs').waitFor({ state: 'attached' })
+    await on('strip-chat').waitFor()
+    await toChat(page)
+    await on('show-beside').tap()
+    await page.waitForTimeout(600)
+    assert.deepEqual([(await boxOf(page.getByTestId('chat'))).width, await on('strip').count(), (await frame(page)).open], [own, 0, now.open])
+    await page.reload()
+    await on('hide-beside').waitFor()
+    assert.deepEqual(errors, [])
+    await context.close()
+  })
+}
+
 /// The system's edges, as the phone gives them to the app.
 const duo = () => test('iPhone Duo: nothing is under the system\'s column, and folding keeps the page and what is typed', async () => {
   const { context, page, errors } = await open(951, 669, 'light', 'orchestrator')
@@ -886,7 +990,7 @@ const conversation = async colorScheme => {
 }
 
 // Side by side: each has its own browser context.
-await Promise.all([conversation('light'), conversation('dark'), sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), duo(), board(), repairs(), noAgent(), menus()])
+await Promise.all([conversation('light'), conversation('dark'), sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), duo(), board(), repairs(), noAgent(), menus(), beside('light'), beside('dark')])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

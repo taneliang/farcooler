@@ -13,12 +13,10 @@ not built.
   sidebar, menu bar, keys, right-click menus and windows.
 - **Building it never slows a landing.** Mac builds have their own queue.
 
-## Two choices that are yours
+## Your choices
 
-1. **Does the chat stand beside the list and detail in a large window?** You found the
-   orchestrator confusing where it took turns with details in one column. *Recommended: yes, from
-   1440 points wide, in a column that holds nothing else. ⇧⌘J hides it.*
-   The other way is as on iPad: it only opens over them.
+1. **Does the chat stand beside the list and detail in a large window?** *You said yes on December 30, and on larger
+   iPads too.* It has a column that holds nothing else, and ⇧⌘J hides it (ov-2273).
 2. **May the app be offered to Macs in App Store Connect?** That is a setting on your account, and
    January 6 needs it. The native build later needs a Mac added to the app's signing. *Recommended: yes to both.*
 
@@ -29,7 +27,9 @@ Everything else is decided as recommended, and is yours to change.
 It opens at 1280 × 800, or as you left it. The sidebar has every workspace, with what its orchestrator
 is doing and how much needs you there. The one you are in is unfolded.
 
-**Large, from 1440 points wide.** Four columns: sidebar 220, list 320, detail, chat 380.
+**Large, such as 1440 points wide.** Four columns: sidebar, list 320, detail, chat 380. The rule is the room and not the
+window's width: the chat is there when the sidebar, the list, a detail of 480 and a chat of 360 fit. With the sidebar at 232 that is
+from 1392. With a wider sidebar it takes a wider window, and with the sidebar hidden a narrower one will do. [The navigation's page](app-navigation.md#the-chats-own-column) has the whole rule.
 
 ```text
 ┌───────────────────┬───────────────────────┬──────────────────────────────┬──────────────────────┐
@@ -47,7 +47,7 @@ is doing and how much needs you there. The one you are in is unfolded.
 └───────────────────┴───────────────────────┴──────────────────────────────┴──────────────────────┘
 ```
 
-**Medium, 1100 to 1439.** Three columns. The chat opens over the list and detail, and closes to them as they were.
+**Medium, from 1100 until the chat fits.** Three columns. The chat opens over the list and detail, and closes to them as they were.
 
 ```text
 ┌───────────────────┬───────────────────────┬──────────────────────────────┐
@@ -80,8 +80,8 @@ strip at the list's foot says what the orchestrator does. Narrower still it has 
 
 **On the chat itself** the list and detail are gone, and the chat has the room beside the sidebar.
 
-The chat beside the lists is an exception to [the navigation's rule 3](app-navigation.md#rules), and the first choice above.
-It is the same chat the strip opens *over* them.
+The chat beside the lists is [the navigation's own rule](app-navigation.md#the-chats-own-column), and a 13-inch iPad on its side has it
+too. It is the same chat the strip opens *over* them.
 
 ## Several windows
 
@@ -103,8 +103,8 @@ Every command is in it with its key, so Help's search finds it. What can't be do
 | **Far Cooler** | About, Check for Updates…, Settings… (devices, notifications, account), Sign In…, Use Your Passkey…, Sign Out…, End Every Session…, Quit |
 | **File** | New Window, New Terminal…, Open in New Window, Save As…, Close Window |
 | **Edit** | Undo, Cut, Copy, Paste, Select All, Copy Link, Find… |
-| **View** | Show Sidebar, Show Chat Beside, Next and Previous Tab and Column, text size, Full Screen |
-| **Go** | Go to Anything…, Back, Chat, Needs You, Board, Landings, Home, Plan, Next Question |
+| **View** | Show Sidebar, Next and Previous Tab and Column, text size, Full Screen |
+| **Go** | Go to Anything…, Back, Chat, Show Chat Beside, Needs You, Board, Landings, Home, Plan, Next Question |
 | **Workspace** | Open Workspace…, Next and Previous, each by name, Start Orchestrator…, Restart Orchestrator…, the plan's order and decisions, Runner (each one, with Rename… and Invitations…; Connect, Renew This Device's Key…, Add a Runner…) |
 | **Ticket** | Answer (each answer by its words), Reply…, Start Agent…, Retry, Approve, Request Changes…, Landing (its repairs), Changes (files, hunks, comment, reviewed), Browse Files |
 | **Message** | Send, Attach Files…, Ask About This Ticket, Stop, Send Again, Take Back, Remove |
@@ -205,7 +205,7 @@ react-native-macos was five versions behind the app's React Native [on December 
 1. **Does Catalyst build?** On GitHub's Mac, by hand, with pictures of each screen, before more is spent.
 2. **The Catalyst app, signed,** from its own queue: as a download first ([ov-2264](../reports/ov-2264/README.md)), or in TestFlight. It replaces the iPad build on your Mac, keeping your sign-in or saying that it can't.
 3. **The Mac's look:** toolbar, sidebar, hover, and a Mac's sizes (58).
-4. **The chat beside** (5).
+4. **The chat beside** (5). Built (ov-2273).
 5. **Right-click menus and trackpad swipes,** from the list of commands, and the same menus by long press.
 6. **A place for each window,** kept after a quit (16).
 7. **A ticket, terminal or chat in its own window** (15).
@@ -237,7 +237,7 @@ today: it is built with the Mac's. Account actions are in Settings.
 | 2 | Find one by name | ⌘O | Workspace › Open Workspace… | Workspace menu | Long press the strip ° |
 | 3 | Next or previous workspace | ⌃⌘], ⌃⌘[ | Workspace › Next, Previous | Swipe the strip | Swipe the strip ° |
 | 4 | The chat, and back to where you were | ⌘J | Go › Chat | Click it | Tap the strip; swipe down |
-| 5 | Keep the chat beside, or hide it | ⇧⌘J | View › Show Chat Beside | Button over the chat | No room: 4 |
+| 5 | Keep the chat beside, or hide it | ⇧⌘J | Go › Show Chat Beside | Button over the chat | The same button, on a 13-inch iPad on its side. Else no room: 4 |
 | 6 | Needs you, Board, Landings, Home | G then I, B, L, H; or ⌃⌘1 to ⌃⌘4 | Go, its name | Click | Its tab |
 | 7 | The Plan | G then P; or ⌃⌘5 | Go › Plan | Its row in Home | The same |
 | 8 | Go to anything, run anything | ⌘K | Go › Go to Anything… | Search in the toolbar | Search button ° |

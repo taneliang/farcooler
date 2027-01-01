@@ -210,7 +210,7 @@ function Window({ first, asks, places, questions, dials, chosen }: { first: Size
   const place = usePlace({ source, glacier, workspace: useWorkspace(source), columns, first: 'chat' })
   at = place
   // What useFrame says, for a window that isn't the browser's.
-  const frame = { width, height, insets, fold: null, layout, columns, edges: os === 'ios' ? { left: 0, right: 0, bottom: 0 } : edgesOf(layout, insets), narrow: true }
+  const frame = { width, height, insets, fold: null, beside: null, fits: false, onBeside() {}, onNav() {}, layout, columns, edges: os === 'ios' ? { left: 0, right: 0, bottom: 0 } : edgesOf(layout, insets), narrow: true }
   const boardTab = useBoardTab()
   const clock = useNeedsClock(glacier)
   const theme = useTheme()

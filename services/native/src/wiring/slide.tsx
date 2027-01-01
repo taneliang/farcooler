@@ -7,6 +7,8 @@
 /// JavaScript is busy just then, with the words that come and with what the turn itself redraws, and a move made there waited
 /// for it. A browser, and a build from before them, has the same from here.
 ///
+/// With a column of its own (`beside`, ov-2273) it is up, and nothing moves it. It comes there and goes from there at once.
+///
 /// The conversation is as it will be before the chat moves: it catches up in the same step that starts it, stays laid out
 /// while it is down, and holds still until it is there (still-words.tsx). The work under it holds still as it moves.
 
@@ -52,10 +54,14 @@ export const goesOn = (far: number, fast: number): boolean => fast > FAST || (fa
 
 /// `shows` is whether the chat is up, `over` whether it is so over the work, and `turn` changes that. `words` is what the
 /// conversation reads, and `work` what the work does.
-export function useSlide({ shows, over, height, still, words, work, turn }: { shows: boolean; over: boolean; height: number; still: boolean; words: StillWords; work: StillWords; turn(up: boolean): void }): Slide {
+export function useSlide({ shows, over, beside, height, still: calm, words, work, turn }: { shows: boolean; over: boolean; beside: boolean; height: number; still: boolean; words: StillWords; work: StillWords; turn(up: boolean): void }): Slide {
   const [down] = useState(() => new Animated.Value(shows ? 0 : 1))
   const [seen, setSeen] = useState(shows)
   const [up, setUp] = useState(shows)
+  /// The last move was to its own column or from it.
+  const [placed, setPlaced] = useState(beside)
+  const was = useRef(beside)
+  const still = calm || beside || placed
   /// Where it is or is going, which a finger that let go says before the app does, and whether it is there.
   const at = useRef({ to: shows, moving: false })
   const now = useRef({ shows, over, height, turn })
@@ -99,6 +105,7 @@ export function useSlide({ shows, over, height, still, words, work, turn }: { sh
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return }
     setUp(shows)
+    setPlaced(was.current)
     const { to, moving } = at.current
     // Let go by a finger, it was on its way already, or is there.
     if (to === shows) return moving ? undefined : words.follow(shows)
@@ -109,8 +116,10 @@ export function useSlide({ shows, over, height, still, words, work, turn }: { sh
     goesByItself.current = true
     if (shows) setSeen(true)
   }, [shows, words, work])
+  useLayoutEffect(() => { was.current = beside }, [beside])
   useLayoutEffect(() => {
-    if (!goesByItself.current) return
+    // `settle` is new with `still` too, as the chat leaves its own column: `up` isn't told yet then.
+    if (!goesByItself.current || up !== at.current.to) return
     goesByItself.current = false
     testSetup?.slides.began('tap')
     if (!ChatSlide) settle(up)
