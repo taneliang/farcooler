@@ -650,7 +650,7 @@ try {
   for (const width of [390, 768, 1024, 1280]) await test(`an agent’s Activity says it is loading, then that it is empty, at ${width}px`, async page => {
     await open(page, 'billing-agent')
     const loading = page.getByRole('status', { name: 'Loading the conversation', exact: true })
-    const empty = page.locator('.g-activity-list > .ui-empty').filter({ hasText: /^No messages yet\. Send one below\.$/ })
+    const empty = page.locator('.g-activity-list > .ui-empty').filter({ hasText: /^No messages yet\s*Send one below\.$/ })
     /// `box` is at the top of the space between the tabs and the message box, inside the page.
     const placed = async box => {
       const [at, list, panel] = await Promise.all([box, page.locator('.g-activity-list'), page.locator('.g-ticket-page')].map(part => part.boundingBox()))

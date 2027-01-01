@@ -250,6 +250,8 @@ function outside(source, name) {
     if (tag === 'kit.List') return lists.push(tag)
     if (['BelowHeader', 'kit.Notes', 'kit.Loading', 'kit.Question'].includes(tag)) return
     if (tag === 'View' && /look\(s\.center\b|styles\.center\b/.test(open.getText(file))) return
+    // An empty place's words, in the middle over the list (shared/Nothing.tsx).
+    if (tag === 'Nothing' && /<Nothing over\b/.test(open.getText(file))) return
     if (functions.has(tag)) component(functions.get(tag))
     else if (!['View', 'Minutes'].includes(tag)) return stray()
     if (ts.isJsxElement(node)) node.children.forEach(child => draws(child, fn))
@@ -275,14 +277,13 @@ test('a screen under iOS\'s header draws nothing outside its scroll view, which 
 
 // On iOS a symbol is a view of its own, which `textAlign` doesn't move: the owner's Duo had it at the words' left (ov-2228).
 test('an empty place centers its symbol as it does its words', () => {
-  let places = 0
-  for (const file of ['Board', 'Landings', 'Needs', 'Plan', 'Ticket'].map(name => read(`src/shared/${name}.tsx`))) for (const [, style] of file.matchAll(/look\(([^,]*), \{ c: 'ui-empty' \}/g)) {
-    places++
-    const name = /^s\.(\w+)$/.exec(style)?.[1]
-    assert.ok(name, `an empty place has a style of its own, not ${style}`)
-    assert.match(file.match(new RegExp(`^ +${name}: \\{([^\\n]*)`, 'm'))[1], /alignItems: 'center'/, name)
+  const part = read('src/shared/Nothing.tsx')
+  assert.match(part.match(/^  box: \{([^\n]*)/m)[1], /alignItems: 'center'/)
+  // Every empty, unopened and failed place is that one part, and none draws its own.
+  for (const name of ['shared/Board', 'shared/Landings', 'shared/Needs', 'shared/Plan', 'shared/Ticket', 'wiring/columns', 'faults/Held']) {
+    assert.match(read(`src/${name}.tsx`), /<Nothing\b/, name)
+    assert.doesNotMatch(read(`src/${name}.tsx`), /ui-empty/, name)
   }
-  assert.equal(places, 5)
 })
 
 test('the offer to renew a key is below iOS\'s header, and what is under it leaves the header\'s height once', () => {
@@ -357,7 +358,7 @@ test('the connection\'s line is below iOS\'s header on every screen, and what is
     })
     const { Connected } = load('src/screens/Connection.tsx', {
       'react-native': native(OS, '26.2'), './header': header, '../shared/theme': { space: {} }, '../connection': { CONNECTED: {}, lateLine: () => ({ say() {}, due: () => true }) },
-      react: { createContext: () => ({}), useContext: () => said, useRef: current => ({ current }), useState: make => [make(), () => {}], useReducer: () => [0, () => {}], useEffect() {} }, '@farcooler/glacier-core/select/hooks': { useSelector: () => false },
+      react: { createContext: value => ({ value }), useContext: of => of.value === false ? false : said, useRef: current => ({ current }), useState: make => [make(), () => {}], useReducer: () => [0, () => {}], useEffect() {} }, '@farcooler/glacier-core/select/hooks': { useSelector: () => false },
       '@react-navigation/native': { useIsFocused: () => true }, '../account/words': {}, '@farcooler/glacier-core/select/kept': { keptAt: () => null },
     })
     // Needs you or Landings; the same under the offer to renew a key; and the Board or a ticket, which UnderHeader has placed.

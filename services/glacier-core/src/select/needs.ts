@@ -105,6 +105,7 @@ export interface NeedsWords {
   title: string
   /// The list's accessible name.
   label: string
+  emptyTitle: string
   empty: string
   opening: string
   reply: string
@@ -120,6 +121,7 @@ export interface NeedsWords {
   /// Said instead when the runner named why, by its word: a run that waits on a person did nothing with the answer.
   refusedFor?: Readonly<Record<string, string>>
   /// Said when the open item left the list without an answer from here, and nothing is open.
+  goneTitle: string
   gone: string
   /// The list's keys, as its tooltip.
   keys: string

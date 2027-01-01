@@ -41,6 +41,7 @@ import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import { findTickets, searchable } from '@farcooler/glacier-core/select/search'
 import { headOf, MARK, ring } from './group'
+import { Nothing } from './Nothing'
 import { look } from './look'
 import { isLarge } from './large'
 import { box, title as titled, words as say } from './plain'
@@ -57,9 +58,11 @@ export interface BoardWords {
   tabs: string
   loading: string
   /// What an empty tab says, by tab id.
+  emptyTitle: Readonly<Record<string, string>>
   empty: Readonly<Record<string, string>>
   /// The search field's placeholder, and what a search with no result says.
   search: string
+  noMatchTitle: string
   noMatch: string
 }
 
@@ -227,7 +230,7 @@ export function Board(props: BoardProps): ReactNode {
   return (
     <View {...look(s.screen, { c: 'g-screen g-board g-rn', role: 'region', 'aria-labelledby': 'g-board-title', data: { phone: narrow || undefined } })}>
       {!kit.headScrolls && head}
-      <BoardBody topicKey={topicKey} empty={!lines.length} more={!searching && next !== null} emptyTitle={searching ? words.noMatch : words.empty[tab] ?? ''} loading={words.loading} kit={kit} s={s}>
+      <BoardBody topicKey={topicKey} empty={!lines.length} more={!searching && next !== null} title={(searching ? words.noMatchTitle : words.emptyTitle[tab]) ?? ''} line={(searching ? words.noMatch : words.empty[tab]) ?? ''} loading={words.loading} kit={kit} s={s}>
         <Minutes>{rows}</Minutes>
       </BoardBody>
     </View>
@@ -256,14 +259,14 @@ const useHeights = WEB ? useWebHeights : useNativeHeights
 /// looks for what a large title shrinks over. A component of its own, so that the topic going live
 /// draws this box and not the list: the list is the same element as before,
 /// and React leaves it be (ov-1834).
-function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; emptyTitle: string; loading: string; kit: BoardKit; s: Styles; children: ReactNode }): ReactNode {
+function BoardBody(props: { topicKey: string; empty: boolean; more: boolean; title: string; line: string; loading: string; kit: BoardKit; s: Styles; children: ReactNode }): ReactNode {
   const { s } = props
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
   // A kept board is drawn, empty or not, before the runner's (ov-2207).
   const kept = useSelector(state => keptAt(state.topics[props.topicKey]?.cursor) !== null)
   // Empty only once there is no more to read.
   const note = !props.empty ? null : (live || kept) && !props.more
-    ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{props.emptyTitle}</Text></View>
+    ? <Nothing over mark={props.kit.EmptyMark && <props.kit.EmptyMark />} title={props.title} line={props.line} />
     : <props.kit.Loading label={props.loading} />
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
 }
@@ -327,7 +330,6 @@ const make = (t: Theme) => ({ ...headOf(t), ring: ring(t), ripple: t.ripple ? { 
   top: { paddingHorizontal: t.edge, paddingVertical: space['2'] },
   said: { ...t.type.detail, paddingHorizontal: t.edge, paddingBottom: space['2'], color: t.textMuted },
   body: { flex: 1 },
-  center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
   // Opaque: the rows pass under the head at the top.
   head: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: space['2'], paddingHorizontal: t.edge + space['4'], paddingBottom: space['2'], backgroundColor: t.bgPanel },
   // In its part of the group's card: all of its height, or on a Mac as tall as its words (ov-2305).

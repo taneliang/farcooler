@@ -27,7 +27,7 @@ const rowOf = (terminal: string, row: any) => ({
 })
 
 /// The Board's words, as the core's `glacierBoardWords` says them (ov-1756).
-const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', emptyTitle: {}, empty: {} }
 
 /// What the runner's reads were, and what its events said, for the check.
 const log = { reads: [] as string[], events: [] as string[] }

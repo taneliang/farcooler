@@ -35,6 +35,7 @@ import { idOfLine, mayReorder, planLines, planNote, planRowOf, sectionOf, type P
 import { fill } from '@farcooler/glacier-core/select/ticket'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { headOf, lineUnder, MARK, partOf, wordsAt } from './group'
+import { Nothing } from './Nothing'
 import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
@@ -48,6 +49,8 @@ import { WEB } from './web'
 export interface PlanWords {
   label: string
   loading: string
+  /// Over the note of a runner too old to have a plan.
+  oldTitle: string
   /// The button that shows the rows' move buttons, what it does, and the one that puts them away.
   reorder: string
   reorderHint: string
@@ -235,7 +238,7 @@ export function Plan(props: PlanProps): ReactNode {
           {reorder}
         </View>
       )}
-      <Body topicKey={topicKey} note={note} empty={!held.length} loading={words.loading} kit={kit} s={s}>
+      <Body topicKey={topicKey} title={words.oldTitle} note={note} empty={!held.length} loading={words.loading} kit={kit} s={s}>
         <Minutes>
           <kit.List
             label={words.label}
@@ -261,11 +264,11 @@ const opens = (row: Row): boolean => row.edit !== undefined || !!row.more || !!r
 /// The list's box, busy until the topic is live, with the loading rows or the
 /// note over the list while it has no rows. Its own component so that the
 /// topic going live doesn't draw the list (as the Board's, ov-1834).
-function Body(props: { topicKey: string; note: string | null; empty: boolean; loading: string; kit: PlanKit; s: Styles; children: ReactNode }): ReactNode {
+function Body(props: { topicKey: string; title: string; note: string | null; empty: boolean; loading: string; kit: PlanKit; s: Styles; children: ReactNode }): ReactNode {
   const { s, kit } = props
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
   const over = props.note
-    ? <View {...look(s.center, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{props.note}</Text></View>
+    ? <Nothing over mark={kit.EmptyMark && <kit.EmptyMark />} title={props.title} line={props.note} />
     : props.empty ? <kit.Loading label={props.loading} /> : null
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && over}{props.children}{!WEB && over}</View>
 }
@@ -433,7 +436,6 @@ const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme
 const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple } : undefined, ...StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
-  center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
   muted: { ...t.type.body, color: t.textMuted, textAlign: 'center' },
   bar: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: t.edge },
   quiet: { justifyContent: 'center', minHeight: t.list.row, paddingHorizontal: space['4'], paddingVertical: space['2'] },

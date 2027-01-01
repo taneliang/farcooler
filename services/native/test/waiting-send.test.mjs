@@ -121,12 +121,13 @@ test('a loss that mends within three seconds is never said, and a longer one is'
 
 /// screens/Connection.tsx's line on one screen, over the real `lateLine`: `draw` is given the source's status, and
 /// the screen's topic once its list was read, and answers what the line says after that draw and its effects, or null.
-function lineOn() {
+function lineOn({ beside = false } = {}) {
   let status, topics = {}, at = 0
   const slots = [], effects = []
   const react = {
-    createContext: () => ({ Provider: 'Provider' }),
-    useContext: () => ({ ...connection.saidOf(status) }),
+    createContext: value => ({ Provider: 'Provider', value }),
+    // `SaidBeside` starts false; the other is the connection's.
+    useContext: of => of.value === false ? beside : { ...connection.saidOf(status) },
     useRef: current => slots[at++] ??= { current },
     useState: make => slots[at++] ??= [make(), () => {}],
     useReducer: () => slots[at++] ??= [0, () => {}],
@@ -157,6 +158,12 @@ function lineOn() {
 }
 
 const locked = { state: 'lost', why: 'key_locked', retryMs: 1000 }
+
+// Two columns would each have the line (ov-2345): what was opened beside a list leaves it to the list.
+test('a loss is not said again beside a list that says it', () => {
+  assert.ok(lineOn()(locked))
+  assert.equal(lineOn({ beside: true })(locked), null)
+})
 
 test('a line on screen stays through a redial, until the connection is back', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

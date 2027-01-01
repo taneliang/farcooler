@@ -17,7 +17,7 @@ const ticket = (n: number, title: string): object => ({ id: `t${n}`, v: 1, key: 
 const runner = new MemoryRunner()
 runner.push({ kind: 'board', workspace: 'w' }, { group: { put: [{ id: 'todo', v: 1, title: 'Up next', tab: 'active', tabTitle: 'Active', order: 0 }] }, ticket: { put: [ticket(1, 'Relay regions'), ticket(2, LONG), ticket(3, 'Passkey refusals'), ticket(4, 'Plan the board')] } } as Changes)
 const glacier = nativeGlacier(runner)
-const words: BoardWords = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {}, search: 'Search tickets', noMatch: 'No ticket has that.' }
+const words: BoardWords = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', emptyTitle: {}, empty: {}, noMatchTitle: 'No matches', search: 'Search tickets', noMatch: 'No ticket has that.' }
 const nothing = (): void => {}
 
 const host = document.body.appendChild(document.createElement('div'))

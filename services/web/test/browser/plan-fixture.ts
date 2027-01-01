@@ -10,7 +10,7 @@ type Row = Entity<'planRow'>
 type Section = Entity<'planSection'>
 
 export const PLAN_WORDS: PlanWords = {
-  label: 'Plan', loading: 'Loading the plan', reorder: 'Reorder', reorderHint: 'Reorder the line', done: 'Done', inStep: '{age} in this step',
+  label: 'Plan', loading: 'Loading the plan', oldTitle: 'Update needed', reorder: 'Reorder', reorderHint: 'Reorder the line', done: 'Done', inStep: '{age} in this step',
   moveUp: 'Move {what} up', moveDown: 'Move {what} down', moveKeys: 'Alt+Up and Alt+Down', moveWhat: 'The order',
   keep: 'Keep', keepHint: 'Keep this decision', keepAll: 'Keep all', more: 'Show more',
   next: 'Next', nextHint: 'What happens next', save: 'Save', cancel: 'Cancel', edit: 'Edit what’s next',

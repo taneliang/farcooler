@@ -26,6 +26,8 @@ ticket opens that ticket's page.
 3. The second column holds an item of the list at its left: in Needs you the first
    one, if you opened none. Otherwise it says "Nothing opened", and what to choose in the list. The orchestrator never
    takes that column, and is no tab. With room for three, [it has the last column](#the-chats-own-column) to itself.
+   Empty, nothing opened and failed are one part (`shared/Nothing.tsx`). A lost connection is one card, said once in a
+   window: by the list, where one is beside what was opened or the chat (ov-2345).
 4. On every list, at every size, a strip has one line of what the orchestrator does or last said.
    Only beside the chat there is none.
 5. A workspace keeps its level, place, item, scroll and typed words. A list has at

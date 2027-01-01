@@ -32,7 +32,6 @@ const make = (t: Theme) => {
     headText: { ...t.type.group, flexGrow: 1, flexShrink: 1, color: t.textMuted },
     // At the group's far side, over its rows' times.
     headCount: { ...t.type.meta, flexShrink: 0, lineHeight: t.type.group.lineHeight, color: t.textFaint, fontVariant: ['tabular-nums'] },
-    emptyText: { ...t.type.title, color: t.text, textAlign: 'center' },
   })
 }
 type Group = ReturnType<typeof make>
@@ -43,9 +42,8 @@ const groupFor = (theme: Theme): Group => cache.get(theme) ?? (cache.set(theme, 
 export const partOf = (t: Theme, first: boolean, last: boolean): object => groupFor(t)[first ? last ? 'only' : 'first' : last ? 'last' : 'middle']
 /// The line under a row, or null where it has none. It starts where the row's words do: past its mark, or a `mark` of another width.
 export const lineUnder = (t: Theme, last: boolean, mark = MARK): object | null => !t.list.line || last ? null : mark === MARK ? groupFor(t).line : { ...groupFor(t).line, left: wordsAt(mark) }
-/// The words over a group, level with those in it: their box, the name, and how many it has. With them, what a page says
-/// in place of its rows while it has none.
-export const headOf = (t: Theme): Pick<Group, 'head' | 'headText' | 'headCount' | 'emptyText'> => groupFor(t)
+/// The words over a group, level with those in it: their box, the name, and how many it has.
+export const headOf = (t: Theme): Pick<Group, 'head' | 'headText' | 'headCount'> => groupFor(t)
 
 /// The longest answer that has half the card's width, in characters: all of it is on one line there.
 const SHORT = 12

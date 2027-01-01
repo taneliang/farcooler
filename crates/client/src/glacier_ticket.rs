@@ -168,7 +168,9 @@ pub fn words() -> Value {
         "stop": "Stop", "stopTip": "Stop the agent",
         "more": "More",
         "loading": "Loading the ticket",
+        "goneTitle": "Ticket can’t be shown",
         "gone": "This ticket can’t be read right now. It shows here as soon as it can.",
+        "emptyTitle": "No activity yet",
         "empty": "Nothing has happened on this ticket yet.",
         "message": "Message {key}’s agent", "note": "Add a note to {key}",
         "send": "Send",
@@ -177,14 +179,16 @@ pub fn words() -> Value {
         "notAdded": "The note wasn’t added. The words are still in the box.",
         "output": "Output",
         "terminal": {
+            "noneTitle": "No terminal",
             "none": "No agent is working on this ticket, so it has no terminal.",
             // Before the Agents list its agent would be in has been read.
+            "unreadTitle": "Agents not read yet",
             "unread": "The agents haven’t been read yet. If one is on this ticket, its terminal shows here.",
             // A start or restart made with no connection, which the runner can't refuse in words.
             "unsent": work_view::failure("not_connected", "", ""),
             "bar": "tmux · {key} · {columns} × {rows}", "typing": "Typing goes to the agent",
         },
-        "terminalPage": { "activity": "Activity", "terminal": "Terminal", "loading": "Loading the conversation", "empty": "No messages yet. Send one below.", "message": "Message this agent", "tabs": "Views", "log": "What this agent did", "typingShell": "Typing goes to the shell", "bar": "tmux · {columns} × {rows}" },
+        "terminalPage": { "activity": "Activity", "terminal": "Terminal", "loading": "Loading the conversation", "emptyTitle": "No messages yet", "empty": "Send one below.", "message": "Message this agent", "tabs": "Views", "log": "What this agent did", "typingShell": "Typing goes to the shell", "bar": "tmux · {columns} × {rows}" },
         "copied": "Link copied",
         "menu": {
             "worktree": "Open worktree", "files": "Browse files",

@@ -19,12 +19,15 @@ import { SafeAreaView } from 'react-native-screens/experimental'
 
 import type { Columns } from '@farcooler/glacier-core/select/layout'
 import { BesideList, ColumnSides } from '../screens/column'
+import { SaidBeside } from '../screens/Connection'
 import { showsList } from '../screens/header'
 import { ListTop } from '../screens/kept-list'
 import { KitButton } from '../screens/kit-button'
+import { EmptyMark } from '../screens/needs-kit'
 import { SPLIT } from '../screens/split'
-import { Text } from '../shared/text'
-import { space, useTheme } from '../shared/theme'
+import { SCREEN_ICONS, TAB_ICONS, type IconName } from '../shared/icons'
+import { Nothing } from '../shared/Nothing'
+import { useTheme } from '../shared/theme'
 import { SplitColumns, type Shown } from './split'
 import { STRIP_ROOM } from './strip-room'
 import { openedAt } from './tab-names'
@@ -90,16 +93,14 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   // So has each of the split view's, which lays one under the other and says so by its safe area.
   const [listSides, openSides] = !here || away ? [null, null] : here.columns.stack || apart ? [BOTH, BOTH] : [LEFT, RIGHT]
   const nothing = (
-    <View testID="nothing-opened" style={styles.nothing}>
-      <Text style={[t.type.body, { color: t.textMuted }]}>Nothing opened</Text>
-      {HINTS[state.routes[0].name] && <Text style={[t.type.detail, styles.hint, { color: t.textMuted }]}>{HINTS[state.routes[0].name]}</Text>}
+    <Nothing testID="nothing-opened" mark={<EmptyMark of={MARKS[state.routes[0].name] ?? SCREEN_ICONS.needs} />} title="Nothing opened" line={HINTS[state.routes[0].name]}>
       {show && <KitButton id="show-list" variant="ghost" label={SHOW_LIST} onPress={bring} />}
-    </View>
+    </Nothing>
   )
   // Another press of the tab takes the list to its top, and what is beside it stays as it is read (docs/app-navigation.md).
   const opened = open ? <ListTop.Provider value={0}><NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} /></ListTop.Provider>
     : apart ? <SafeAreaView edges={BOTH} style={styles.fill}>{nothing}</SafeAreaView> : nothing
-  const beneath = <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}><ColumnSides.Provider value={openSides}>{opened}{alone && foot}</ColumnSides.Provider></View>
+  const beneath = <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}><ColumnSides.Provider value={openSides}><SaidBeside.Provider value={here !== null && !alone}>{opened}</SaidBeside.Provider>{alone && foot}</ColumnSides.Provider></View>
   const box = (
     <View style={[styles.fill, here?.columns.stack ? styles.stacked : styles.beside]} collapsable={false}>
       <View testID="column-list" style={[first, here && !away && !apart && !here.columns.stack && !here.columns.gap && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }]} collapsable={false}>
@@ -117,6 +118,8 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
 const HINTS: Readonly<Record<string, string>> = { Board: 'Choose a ticket in the list.', Landings: 'Choose a landing in the list.', Home: 'Choose a page or an agent in the list.' }
 
 const SHOW_LIST = 'Show the list'
+/// The symbol of the list it was to be opened from.
+const MARKS: Readonly<Record<string, IconName>> = { Board: SCREEN_ICONS.board, Landings: SCREEN_ICONS.landings, Home: TAB_ICONS.home }
 
 /// What is opened, given to a column that is elsewhere in the tree, with what the navigator has round its pages.
 function Handed({ id, to, children }: { id: string; to: Away['to']; children: ReactNode }): ReactNode {
@@ -142,6 +145,4 @@ const styles = StyleSheet.create({
   beside: { flexDirection: 'row' },
   // What was opened is over the fold, and the list under it.
   stacked: { flexDirection: 'column-reverse' },
-  nothing: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space['6'], gap: space['2'] },
-  hint: { textAlign: 'center' },
 })

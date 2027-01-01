@@ -182,7 +182,7 @@ function TerminalActivity(props: TerminalPageProps & { onWorking(working: { stop
       void actions.attach(compose.draftKey, [...event.dataTransfer.files])
     }}>
       <div className="g-activity-list">
-        {empty && !doing && (live ? <EmptyState title={words.terminalPage.empty} /> : <Skeleton rows={6} label={words.terminalPage.loading} />)}
+        {empty && !doing && (live ? <EmptyState title={words.terminalPage.emptyTitle}>{words.terminalPage.empty}</EmptyState> : <Skeleton rows={6} label={words.terminalPage.loading} />)}
         <Thread terminal={term.id} view={view} label={words.terminalPage.log} words={thread} age={props.age} />
       </div>
       {doing && <p className="g-doing" role="status">{doing}…</p>}

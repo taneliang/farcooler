@@ -212,7 +212,7 @@ function screenLine(store, topic) {
   let at = 0
   const connected = { line: null, spins: false, waits: false }
   const react = {
-    createContext: () => ({ Provider: 'Provider' }), useContext: () => connected, useMemo: run => run(),
+    createContext: value => ({ Provider: 'Provider', value }), useContext: of => of.value === false ? false : connected, useMemo: run => run(),
     useRef: current => refs[at++] ??= { current }, useSyncExternalStore: (_, get) => get(),
     // The line's quiet time (ov-2239) is waiting-send.test.mjs's: here every line is due.
     useState: make => [make(), () => {}], useReducer: () => [0, () => {}], useEffect() {},

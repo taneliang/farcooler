@@ -91,7 +91,7 @@ function silent(): ShellWords {
       firstRun: { intro: '', prompt: '', asks: [] },
     } satisfies ThreadWords,
     needs: {
-      title: '', label: '', empty: '', opening: '', reply: '', replyLabel: '', send: '', cancel: '', openTicket: '', onGitHub: '',
+      title: '', label: '', emptyTitle: '', empty: '', goneTitle: '', opening: '', reply: '', replyLabel: '', send: '', cancel: '', openTicket: '', onGitHub: '',
       answering: '', refused: '', gone: '', keys: '', ages: { now: '', m: '', h: '', d: '' }, tab: '', tabCount: '',
     },
   }

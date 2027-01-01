@@ -23,6 +23,7 @@ import { Held } from '../faults/Held'
 import { FilesOver } from '../mac/hands'
 import { originOf } from '../runner/choice'
 import { Bar, Behind, Plate } from '../screens/behind'
+import { SaidBeside } from '../screens/Connection'
 import { HeadButton } from '../screens/head-button'
 import { GROWS, HeadMark } from '../screens/head-button-drawn'
 import { useKeyboard } from '../screens/keyboard'
@@ -106,7 +107,7 @@ export function Chat({ app, slide, part: { insets, width }, onBeside, onAsk, chi
       {/* As wide as the window, past the conversation's own column: a file dropped beside it is meant for it too (ov-2323). */}
       <FilesOver style={styles.takes}><View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
         {/* It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}
-        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={place.talks}><Behind.Provider value={behind}><Clear of>{children}</Clear></Behind.Provider></PaneShows.Provider></View>
+        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={place.talks}><Behind.Provider value={behind}><Clear of><SaidBeside.Provider value={aside}>{children}</SaidBeside.Provider></Clear></Behind.Provider></PaneShows.Provider></View>
       </View></FilesOver>
       <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head }]}>
         <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>

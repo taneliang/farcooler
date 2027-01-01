@@ -15,7 +15,7 @@ import { THREAD_WORDS } from './thread-words'
 import type { TicketHarness } from './ticket-frame'
 
 /// The Board's words, as the core's `glacierBoardWords` says them.
-const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: { active: 'Nothing is waiting, running or queued.', backlog: 'The backlog is empty.', done: 'Nothing has landed yet.' } }
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', noMatchTitle: 'No matches', emptyTitle: { active: 'No tickets in play', backlog: 'No backlog', done: 'Nothing done yet' }, empty: { active: 'Nothing is waiting, running or queued.', backlog: 'The backlog is empty.', done: 'Nothing has landed yet.' } }
 
 const words: ShellWords = {
   sidebar: 'Workspace', page: 'Page', pane: 'Orchestrator', skip: 'Skip to the page',
@@ -36,7 +36,7 @@ const words: ShellWords = {
   count: n => `${n} waiting`,
   thread: THREAD_WORDS,
   needs: {
-    title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
+    title: 'Needs you', label: 'Waiting on you', emptyTitle: 'All caught up', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
     reply: 'Reply…', replyLabel: 'Your reply', send: 'Send', cancel: 'Cancel', openTicket: 'Open the ticket (Enter)', onGitHub: 'View on GitHub',
     answering: 'Sending…', refused: 'That answer didn’t reach the runner. The item is back.',
     gone: 'The item you had open is no longer waiting. Choose another to open it.',

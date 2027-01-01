@@ -24,7 +24,7 @@ export const FRAME_WORDS = JSON.stringify({
   count: '{n} waiting',
   thread: THREAD_WORDS,
   needs: {
-    title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
+    title: 'Needs you', label: 'Waiting on you', emptyTitle: 'All caught up', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
     reply: 'Reply…', replyLabel: 'Your reply', send: 'Send', cancel: 'Cancel', openTicket: 'Open the ticket (Enter)', onGitHub: 'View on GitHub',
     answering: 'Sending…', refused: 'That answer didn’t reach the runner. The item is back.',
     gone: 'The item you had open is no longer waiting. Choose another to open it.',
@@ -38,7 +38,7 @@ import { mountFrame } from '../../src/client/glacier-host'
 import { shell, type ShellState } from '../../src/client/shell/store'
 
 const TICKET_WORDS: TicketDeps['words'] = {
-  tabs: 'Tabs', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: 'Nothing yet', message: 'Message', note: 'Note', send: 'Send',
+  tabs: 'Tabs', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', emptyTitle: 'No activity yet', empty: 'Nothing yet', message: 'Message', note: 'Note', send: 'Send',
   notSent: 'Not sent', retry: 'Retry', notAdded: 'Not added', refused: {}, output: 'Output', terminal: { none: 'None', unread: 'Unread', unsent: 'Unsent', bar: '{key}', typing: 'Typing' }, copied: 'Copied',
   menu: { worktree: 'Worktree', files: 'Files', rename: 'Rename', close: 'Close', copy: 'Copy link' },
   rename: { title: 'Rename', field: 'Name', save: 'Save' }, close: { title: 'Close', save: 'Close', body: '' }, done: 'Done', open: 'Open',
@@ -78,7 +78,7 @@ export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents:
   const frame = mountFrame(document.getElementById('shell')!, {
     projections: { agents: agents.length ? listed : none, needs: needs ? waiting : none, board: none, reads: () => '{"first":[],"tabs":{}}', landings: none, ...(rows ? { rows: (page: string) => page } : {}) }, words: () => FRAME_WORDS,
     ...(news ? {
-      board: { words: () => JSON.stringify({ label: 'Board', tabs: 'Tabs', loading: 'Loading', empty: {} }), age: () => '' },
+      board: { words: () => JSON.stringify({ label: 'Board', tabs: 'Tabs', loading: 'Loading', emptyTitle: {}, empty: {} }), age: () => '' },
       landings: { words: () => JSON.stringify(LANDINGS_WORDS) }, ticket: { words: () => JSON.stringify(TICKET_WORDS) },
     } : {}),
     ...(ticket ? { ticket: { words: ticket }, board: { words: () => '{}', age: () => '' } } : {}),

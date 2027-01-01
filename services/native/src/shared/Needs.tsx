@@ -49,6 +49,7 @@ import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { Action, lastAlone, tip, useAnswerSize, type AnswerSize } from './Action'
 import { coded } from './coded'
 import { headOf, lineUnder, MARK, partOf, wordsAt, ring } from './group'
+import { Nothing } from './Nothing'
 import { look, type Web } from './look'
 import { useLarge } from './large'
 import { Selectable } from './selectable'
@@ -341,7 +342,7 @@ export function Needs(props: NeedsProps): ReactNode {
           : !lines.length ? (<>
             {beside && <kit.Notes>{beside.above}</kit.Notes>}
             <View {...look(s.center, { c: 'g-needs-empty' })}>
-              <View {...look(s.empty, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+              <Nothing mark={kit.EmptyMark && <kit.EmptyMark />} title={words.emptyTitle} line={words.empty} />
             </View>
           </>          ) : (
             <kit.List
@@ -498,7 +499,7 @@ export function NeedItem(props: NeedItemProps): ReactNode {
     setReplying(false)
     void actions.answer(id, press)
   }
-  if (!there) return <View {...look([s.screen, s.center])}>{reading ? <kit.Loading label={words.opening} /> : <Text {...look(s.emptyText)} accessibilityLiveRegion="polite">{words.gone}</Text>}</View>
+  if (!there) return <View {...look([s.screen, s.center])}>{reading ? <kit.Loading label={words.opening} /> : <View accessibilityLiveRegion="polite"><Nothing mark={kit.EmptyMark && <kit.EmptyMark />} title={words.goneTitle} line={words.gone} /></View>}</View>
   return (
     <View testID="need-page">
       {why && (
@@ -654,7 +655,6 @@ const make = (t: Theme) => ({
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
-  empty: { alignItems: 'center', gap: space['3'] },
   note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space['2'], backgroundColor: t.bgCard, marginHorizontal: t.edge, marginTop: space['2'], borderRadius: t.radius.group, overflow: 'hidden', paddingHorizontal: space['4'], paddingVertical: space['2'] },
   whyNot: { marginTop: 0, marginBottom: space['3'] },
   noteText: { ...t.type.detail, flexShrink: 1, color: t.text },

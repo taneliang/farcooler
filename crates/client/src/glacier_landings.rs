@@ -132,6 +132,7 @@ pub fn words() -> Value {
     json!({
         "label": "Landings",
         "loading": "Loading landings",
+        "emptyTitle": "No landings",
         "empty": "Nothing is landing, and nothing has landed yet.",
         "steps": "Steps",
         "retry": "Retry",

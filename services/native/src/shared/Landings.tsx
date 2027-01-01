@@ -33,6 +33,7 @@ import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type L
 import { boardRowHeight } from '@farcooler/glacier-core/select/layout'
 import type { BoardListProps } from './Board'
 import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt, ring } from './group'
+import { Nothing } from './Nothing'
 import { look } from './look'
 import { useLarge } from './large'
 import { box, lines as allOf, title as titled, words as say } from './plain'
@@ -47,6 +48,7 @@ import { WEB } from './web'
 export interface LandingsWords {
   label: string
   loading: string
+  emptyTitle: string
   empty: string
   steps: string
   retry: string
@@ -219,7 +221,7 @@ export function LandingItem(props: Omit<LandingsProps, 'title' | 'beside'> & { i
   useTopic({ kind: 'landings', workspace })
   const there = useSelector(useCallback(state => landingRowOf(id)(state) !== undefined, [id]))
   const live = useSelector(state => state.topics[`landings:${workspace}`]?.status === 'live')
-  if (!there) return <View {...look([s.screen, s.middle])}>{live ? <Text {...look(s.emptyText)}>{words.empty}</Text> : <kit.Loading label={words.loading} />}</View>
+  if (!there) return <View {...look([s.screen, s.middle])}>{live ? <Nothing mark={kit.EmptyMark && <kit.EmptyMark />} title={words.emptyTitle} line={words.empty} /> : <kit.Loading label={words.loading} />}</View>
   return (
     <View testID="landing-page">
       <Minutes><LandingRow id={id} active={false} first last shared={shared} /></Minutes>
@@ -247,7 +249,7 @@ function Body(props: { topicKey: string; empty: boolean; more: boolean; words: L
   const { s, words } = props
   const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
   const note = !props.empty ? null : live && !props.more
-    ? <View {...look(s.center, { c: 'ui-empty' })}>{props.kit.EmptyMark && <props.kit.EmptyMark />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+    ? <Nothing over mark={props.kit.EmptyMark && <props.kit.EmptyMark />} title={words.emptyTitle} line={words.empty} />
     : <props.kit.Loading label={words.loading} />
   return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{WEB && note}{props.children}{!WEB && note}</View>
 }
@@ -421,7 +423,6 @@ const make = (t: Theme) => ({ ...headOf(t), ripple: t.ripple ? { color: t.ripple
   screen: { flex: 1, backgroundColor: t.bgPanel },
   body: { flex: 1 },
   middle: { alignItems: 'center', justifyContent: 'center', gap: space['3'] },
-  center: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
   // Over its card's own fill: the system's for a chosen row is a tint.
   opened: { backgroundColor: t.bgSelected },
   openedFoot: { paddingBottom: space['2'] },

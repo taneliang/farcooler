@@ -101,9 +101,11 @@ pub fn words() -> Value {
         "label": "Tickets",
         "tabs": "Show",
         "loading": "Loading tickets",
+        "emptyTitle": { "active": "No tickets in play", "backlog": "No backlog", "done": "Nothing done yet" },
         "empty": { "active": "Nothing is waiting, running or queued.", "backlog": "The backlog is empty.", "done": "Nothing has landed yet." },
         "more": "Loading more",
         "search": "Search tickets",
+        "noMatchTitle": "No matches",
         "noMatch": "No ticket has that key or those words.",
     })
 }

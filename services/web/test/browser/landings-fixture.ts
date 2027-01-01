@@ -5,7 +5,7 @@ import type { LandingsWords } from '../../src/client/glacier/app'
 import type { Entity, Outcome, Repair } from '@farcooler/glacier-core/protocol/messages'
 
 export const LANDINGS_WORDS: LandingsWords = {
-  label: 'Landings', loading: 'Loading landings', empty: 'Nothing is landing, and nothing has landed yet.', steps: 'Steps',
+  label: 'Landings', loading: 'Loading landings', emptyTitle: 'No landings', empty: 'Nothing is landing, and nothing has landed yet.', steps: 'Steps',
   retry: 'Retry', retryHint: 'Retry the landing’s failed tickets', menu: 'More actions', looking: 'Checking what can be done',
   nothing: 'Nothing to repair', unread: 'Couldn’t check. Try again', openChanges: 'Open changes', keep: 'Don’t do it', cancel: 'Cancel',
   unconfirmed: 'The action wasn’t confirmed. Check the landing before trying again.',

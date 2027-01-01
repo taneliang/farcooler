@@ -8,8 +8,9 @@ import { StyleSheet, View } from 'react-native'
 
 import { Button } from '../screens/Button'
 import { UnderHeader } from '../screens/header'
-import { Text } from '../shared/text'
-import { space, useTheme } from '../shared/theme'
+import { EmptyMark } from '../screens/needs-kit'
+import { Nothing } from '../shared/Nothing'
+import { useTheme } from '../shared/theme'
 import { saw } from './native'
 
 /// `under`: the page is under iOS's header and its scroll view keeps clear of it, so what takes its place has to.
@@ -28,17 +29,14 @@ export class Held extends Component<{ screen: string; back?: Back; under?: boole
 function Failed({ app, back, under = false, beside = false, onAgain }: { app: boolean; back?: Back; under?: boolean; beside?: boolean; onAgain(): void }): ReactNode {
   const t = useTheme()
   return (
-    <UnderHeader scrolls={!under}><View testID="screen-failed" style={[styles.failed, { paddingHorizontal: t.edge, backgroundColor: t.bgPanel }]}>
-      <Text accessibilityRole="alert" style={[t.type.body, styles.text, { color: t.text }]}>
-        {app ? 'Far Cooler couldn’t be shown. If trying again doesn’t help, close it and open it again.' : 'Something went wrong, so this can’t be shown.'}
-      </Text>
-      <Button id="screen-again" title="Try Again" onPress={onAgain} filled={!beside} />
-      {back && <Button id="screen-back" title={back.title} onPress={back.press} />}
+    <UnderHeader scrolls={!under}><View style={[styles.failed, { backgroundColor: t.bgPanel }]}>
+      <Nothing testID="screen-failed" alert mark={<EmptyMark of="circle-alert" />} title={app ? 'Far Cooler couldn’t be shown' : 'This can’t be shown'}
+        line={app ? 'If trying again doesn’t help, close it and open it again.' : 'Something went wrong.'}>
+        <Button id="screen-again" title="Try Again" onPress={onAgain} filled={!beside} />
+        {back && <Button id="screen-back" title={back.title} onPress={back.press} />}
+      </Nothing>
     </View></UnderHeader>
   )
 }
 
-const styles = StyleSheet.create({
-  failed: { flex: 1, justifyContent: 'center', paddingVertical: space['6'], gap: space['3'] },
-  text: { textAlign: 'center' },
-})
+const styles = StyleSheet.create({ failed: { flex: 1 } })

@@ -54,7 +54,7 @@ const words: ShellWords = {
   thread,
 }
 
-const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', emptyTitle: {}, empty: {} }
 
 const query = new URL(location.href).searchParams
 const state = query.get('state') ?? 'all'

@@ -341,7 +341,7 @@ await test('an empty board says so and offers no Reorder; an old runner says wha
     assert.equal(await page.getByRole('button', { name: 'Reorder', exact: true }).count(), 0)
   })
   await withPage({ width: 1280, query: `${PLAN}&plan=old` }, async page => {
-    assert.equal(await page.locator('.g-plan .ui-empty').innerText(), 'This runner is too old to show the plan here. Update Far Cooler on it.')
+    assert.equal(await page.locator('.g-plan .ui-empty').innerText(), 'Update needed\n\nThis runner is too old to show the plan here. Update Far Cooler on it.')
   })
 })
 

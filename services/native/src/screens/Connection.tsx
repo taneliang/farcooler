@@ -20,6 +20,8 @@ import { Button } from './Button'
 import { BelowHeader, Clear, useClearOfHeader } from './header'
 
 const Context = createContext<Said & { again?(): void }>(CONNECTED)
+/// A list beside this part of the window says the connection's line, so this part doesn't: it is said once (ov-2345).
+export const SaidBeside = createContext(false)
 
 const noStatus = (): (() => void) => () => {}
 export function useStatus(source: RunnerSource | null): RunnerSource['status'] | null {
@@ -53,6 +55,7 @@ export function useSendHeld(): string | null {
 /// What the line says on a screen that reads the topic `topic` (its key); null while there is nothing to say.
 function useLine(topic: string): Line | null {
   const { line, waits, again } = useContext(Context)
+  const beside = useContext(SaidBeside)
   // A cursor comes with the first read, and stays through a loss.
   const read = useSelector(state => typeof state.topics[topic]?.cursor === 'string')
   // When the list on show was read, while it is the copy the app kept.
@@ -65,7 +68,7 @@ function useLine(topic: string): Line | null {
   // What waits for the person, and a kept list's age, are said at once; a loss only once it has lasted (ov-2239).
   const now = waits || !!kept
   const due = useLate(pending, now)
-  if (!due) return null
+  if (!due || beside) return null
   return { says: line ?? UPDATING, then: kept ? saysRead(kept, Date.now()) : read && line !== null ? STALE : null, again: waits ? again : undefined }
 }
 function useLate(pending: Pending, now: boolean): boolean {
@@ -77,20 +80,17 @@ function useLate(pending: Pending, now: boolean): boolean {
 }
 interface Line { says: string; then: string | null; again?(): void }
 
-/// The line itself, where nothing is drawn over it: the orchestrator's pane.
+/// The line itself, where no screen is under it: the orchestrator's pane.
 export function ConnectionLine({ topic }: { topic: string }): ReactNode {
   const line = useLine(topic)
   return line && <Drawn {...line} />
 }
 
-/// `card`: over a list, it is a card as the rows are, on their edges (ov-2284). Over the conversation it is a band.
-function Drawn({ says, then, again, card = false }: Line & { card?: boolean }): ReactNode {
+/// A card as the rows are, on their edges (ov-2284), wherever it is said.
+function Drawn({ says, then, again }: Line): ReactNode {
   const t = useTheme()
-  const shape = card
-    ? [styles.card, { marginHorizontal: t.edge, borderRadius: t.radius.group }]
-    : [styles.band, { paddingHorizontal: t.edge, borderBottomColor: t.border }]
   return (
-    <View testID="connection" style={[styles.line, shape, { backgroundColor: t.bgCard }]}>
+    <View testID="connection" style={[styles.card, { marginHorizontal: t.edge, borderRadius: t.radius.group, backgroundColor: t.bgCard }]}>
       <View style={styles.words} accessibilityLiveRegion="polite">
         <Text style={[t.type.detail, { color: t.text }]}>{says}</Text>
         {then !== null && <Text testID="connection-stale" style={[t.type.meta, { color: t.textMuted }]}>{then}</Text>}
@@ -108,6 +108,7 @@ function Drawn({ says, then, again, card = false }: Line & { card?: boolean }): 
 /// sentence until then: the lists come in one at a time, and this screen's may be first, with another still to come.
 export function Connected({ topic, children }: { topic: string; children: ReactNode }): ReactNode {
   const now = useLine(topic)
+  const beside = useContext(SaidBeside)
   const focused = useIsFocused()
   const kept = useSelector(state => keptAt(state.topics[topic]?.cursor) !== null)
   const stays = useRef(false)
@@ -116,11 +117,11 @@ export function Connected({ topic, children }: { topic: string; children: ReactN
   const said = useRef<string | null>(null)
   if (now === null) said.current = null
   else if (now.then !== null) said.current = now.then
-  const line: Line | null = !stays.current ? now : now ? { ...now, then: now.then ?? said.current ?? STALE } : CURRENT
+  const line: Line | null = beside ? null : !stays.current ? now : now ? { ...now, then: now.then ?? said.current ?? STALE } : CURRENT
   const clear = useClearOfHeader()
   return (
     <View style={styles.screen}>
-      {line && <BelowHeader><Drawn {...line} card /></BelowHeader>}
+      {line && <BelowHeader><Drawn {...line} /></BelowHeader>}
       <Clear of={clear || line !== null}>{children}</Clear>
     </View>
   )
@@ -128,8 +129,6 @@ export function Connected({ topic, children }: { topic: string; children: ReactN
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingVertical: space['2'] },
-  band: { borderBottomWidth: StyleSheet.hairlineWidth },
-  card: { marginVertical: space['2'], paddingHorizontal: space['4'], overflow: 'hidden' },
+  card: { flexDirection: 'row', alignItems: 'center', gap: space['3'], paddingVertical: space['2'], marginVertical: space['2'], paddingHorizontal: space['4'], overflow: 'hidden' },
   words: { flex: 1, gap: space['1'] },
 })

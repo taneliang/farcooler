@@ -117,6 +117,7 @@ pub fn words() -> Value {
     json!({
         "label": "Plan",
         "loading": "Loading the plan",
+        "oldTitle": "Update needed",
         "reorder": "Reorder",
         "reorderHint": "Change the order of what’s next and of the initiatives",
         "done": "Done",

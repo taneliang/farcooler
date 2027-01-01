@@ -51,6 +51,7 @@ import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type Ac
 import type { Launch, Refusal, State } from '@farcooler/glacier-core/store/store'
 import { DOT_IN, headOf, lineUnder, MARK, partOf, wordsAt } from './group'
 import type { Beside, IconName } from './icons'
+import { Nothing } from './Nothing'
 import { look } from './look'
 import { useLarge } from './large'
 import { Selectable } from './selectable'
@@ -297,7 +298,7 @@ export function Ticket(props: TicketProps): ReactNode {
     return (
       <View {...look(s.screen, { c: 'g-screen g-ticket-page g-rn', role: 'region', data: { phone: phone || undefined } })}>
         {WEB && <Head {...props} title="" />}
-        <View {...look(s.body, { c: 'g-ticket-body' })}><Empty title={page.missing} of="file-text" kit={kit} s={s} /></View>
+        <View {...look(s.body, { c: 'g-ticket-body' })}><Empty title={words.goneTitle} line={page.missing} of="file-text" kit={kit} /></View>
       </View>
     )
   }
@@ -357,8 +358,8 @@ export function Ticket(props: TicketProps): ReactNode {
           {tab === 'brief' && <Brief page={page} words={words} kit={kit} s={s} />}
           {tab === 'terminal' && (running ? props.terminal(agent, page)
             : agent ? <Stopped agent={agent} words={words} kit={kit} s={s} />
-              : !read ? <Empty title={words.terminal.unread} of="square-terminal" kit={kit} s={s} />
-              : page.start ? <StartAgent ticket={ticket} start={page.start} picked={picked} pick={pick} words={words} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.none} of="square-terminal" kit={kit} s={s} />)}
+              : !read ? <Empty title={words.terminal.unreadTitle} line={words.terminal.unread} of="square-terminal" kit={kit} />
+              : page.start ? <StartAgent ticket={ticket} start={page.start} picked={picked} pick={pick} words={words} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.noneTitle} line={words.terminal.none} of="square-terminal" kit={kit} />)}
           {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
         </View>
         {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} typed={typed} words={words} kit={kit} onClose={() => setDialog(null)} />}
@@ -393,8 +394,8 @@ function Head(props: Pick<TicketProps, 'crumb' | 'back' | 'phone' | 'kit'> & { t
 }
 
 /// What an empty place says.
-function Empty({ title, of, kit, s }: { title: string; of: IconName; kit: TicketKit; s: Styles }): ReactNode {
-  return <View {...look(s.empty, { c: 'ui-empty' })}>{kit.EmptyMark && <kit.EmptyMark of={of} />}<Text {...look(s.emptyText, { c: 'ui-empty-title', role: 'paragraph' })}>{title}</Text></View>
+function Empty({ title, line, of, kit }: { title: string; line: string; of: IconName; kit: TicketKit }): ReactNode {
+  return <Nothing over mark={kit.EmptyMark && <kit.EmptyMark of={of} />} title={title} line={line} />
 }
 
 /// Where the ticket is: the agent's own line while one builds it, else the
@@ -712,7 +713,7 @@ function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPr
 
   return <>
     <View {...look(s.body, { c: 'g-activity-list' })}>
-      {live && !lines.length && !view.doing && <Clear><Empty title={words.empty} of="message-square" kit={kit} s={s} /></Clear>}
+      {live && !lines.length && !view.doing && <Clear><Empty title={words.emptyTitle} line={words.empty} of="message-square" kit={kit} /></Clear>}
       <Minutes>
         <kit.List label={words.activity} lines={lines} row={row} activeKey={activeKey} onActive={line => actions.activate(list, line)} onNearStart={page} onOpen={i => toggle(lines[i])} />
       </Minutes>
@@ -858,8 +859,6 @@ const make = (t: Theme) => {
     tabs: { paddingHorizontal: t.edge, paddingVertical: space['3'] },
     body: { flex: 1, minHeight: 0 },
     fill: { flex: 1, minWidth: 0 },
-    // In the middle, over what is empty.
-    empty: { position: 'absolute', pointerEvents: 'none', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', gap: space['3'], padding: space['6'] },
     text: { ...t.type.body, color: t.text },
     /// Over `text`, for a line said quietly at the size of those beside it.
     quiet: { color: t.textMuted },

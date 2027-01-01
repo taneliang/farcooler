@@ -241,7 +241,7 @@ await test('a step moving in the gate redraws the card alone, and nothing is rea
 }))
 
 await test('with none, it says so', () => withPage({ width: 1280, query: `${LANDINGS}&landings=none` }, async page => {
-  assert.equal(await page.locator('.g-landings .ui-empty').innerText(), 'Nothing is landing, and nothing has landed yet.')
+  assert.equal(await page.locator('.g-landings .ui-empty').innerText(), 'No landings\n\nNothing is landing, and nothing has landed yet.')
 }))
 
 await test('a phone: 48 px rows without the id, its buttons a finger wide, no sideways scroll', () => withPage({ width: 390, height: 844 }, async page => {

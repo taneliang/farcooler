@@ -14,7 +14,7 @@ import { budgetPage, type Fixture } from './budget-page'
 import { THREAD_WORDS } from './thread-words'
 
 /// The Board's words, as the core's `glacierBoardWords` says them.
-const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
+const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', emptyTitle: {}, empty: {} }
 
 /// The state model under test: Glacier's selectors (the default), or
 /// `?variant=context`, the alternative of one subscription at the screen's
