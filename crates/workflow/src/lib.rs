@@ -3,6 +3,7 @@
 pub mod scheduling;
 pub mod machine;
 pub mod cleanup;
+pub mod news;
 mod definition;
 mod reducer;
 mod state;

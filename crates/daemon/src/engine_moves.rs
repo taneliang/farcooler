@@ -25,7 +25,7 @@ impl Watcher {
             }
             if m.asked || (before != m.to && (is_an_item(before) || is_an_item(m.to))) { self.announce_needs_you(); }
             if before != m.to { self.task_event(&task, TaskEvent::Moved { to: m.to }, Actor::Runner); }
-            if m.asked { self.tell_orchestrator_of_stop(&task); }
+            if m.asked { self.owe_stop(&task); }
         }
     }
 }

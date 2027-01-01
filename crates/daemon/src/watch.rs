@@ -43,6 +43,7 @@ mod plan_layer;
 pub(crate) mod plan_revision;
 mod holds;
 mod run_moves;
+mod orchestrator_news;
 mod workers;
 mod subagents_wire;
 pub(crate) mod task_notice;
@@ -785,6 +786,10 @@ pub struct Watcher {
     count_pending: std::sync::atomic::AtomicBool,
     /// The engine stops that were the owner's at the last look (`release_held_stops`, ov-2244).
     pub(crate) owners_stops: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// The boards about to be looked at for their orchestrator's news (`orchestrator_news`, ov-2258).
+    news_coming: std::sync::Mutex<std::collections::HashSet<Uuid>>,
+    /// Held over a look.
+    news_look: tokio::sync::Mutex<()>,
     /// The key inventory the relay last took in full (ov-510). See `beat`.
     inventory_ack: crate::push::InventoryAck,
     /// The needs-you count the relay was last told, by any notice. A count
@@ -2825,6 +2830,8 @@ impl Watcher {
             host_walk: crate::hostwalk::HostWalk::default(),
             count_pending: std::sync::atomic::AtomicBool::new(false),
             owners_stops: Default::default(),
+            news_coming: Default::default(),
+            news_look: Default::default(),
             inventory_ack: crate::push::InventoryAck::default(),
             last_count: std::sync::Mutex::new(None),
             web_wakes: Default::default(),
@@ -4563,7 +4570,10 @@ impl Watcher {
                     // `RECONCILE_BACKSTOP_MS`, measured per repository inside.
                     self.reconcile_worktrees().await;
                 }
-                _ = releases.tick() => self.release_held_stops(now_millis()),
+                _ = releases.tick() => {
+                    self.release_held_stops(now_millis());
+                    self.look_for_all_news();
+                }
                 _ = backstop.tick() => {
                     self.service.backstop_reconcile().await;
                 }

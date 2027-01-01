@@ -1,5 +1,5 @@
-//! Stops held for an orchestrator (ov-2244), in `meta`, so a restart neither loses one nor tells it twice: the
-//! Needs You items the owner has yet to be told of, and what the orchestrator has been told.
+//! Stops held for an orchestrator (ov-2244), in `meta`, so a restart doesn't lose one: the Needs You items the owner
+//! has yet to be told of. What the orchestrator itself is told is `orchestrator_news.rs`'s.
 
 use std::collections::BTreeSet;
 
@@ -10,7 +10,6 @@ use crate::error::map_err;
 use crate::store::Store;
 
 const OWED: &str = "owed_stops";
-const TOLD: &str = "orchestrator_told_stops";
 
 impl Store {
     /// The items held back from the owner and not told since, by Needs You id.
@@ -23,21 +22,15 @@ impl Store {
 
     /// Record `items` as owed.
     pub fn owe_stops(&self, items: &[String]) -> Result<()> {
-        self.change_stops(OWED, |owed| owed.extend(items.iter().cloned())).map(drop)
+        self.change_stops(OWED, |owed| owed.extend(items.iter().cloned()))
     }
 
     /// `items` were told, or are over.
     pub fn paid_stops(&self, items: &[String]) -> Result<()> {
-        self.change_stops(OWED, |owed| owed.retain(|i| !items.contains(i))).map(drop)
+        self.change_stops(OWED, |owed| owed.retain(|i| !items.contains(i)))
     }
 
-    /// Record that the orchestrator is told of `what`, and answer whether it had not been.
-    pub fn tell_orchestrator_once(&self, what: &str) -> Result<bool> {
-        self.change_stops(TOLD, |told| { told.insert(what.to_owned()); })
-    }
-
-    /// Whether `change` changed the set under `key`.
-    fn change_stops(&self, key: &str, change: impl FnOnce(&mut BTreeSet<String>)) -> Result<bool> {
+    fn change_stops(&self, key: &str, change: impl FnOnce(&mut BTreeSet<String>)) -> Result<()> {
         // Read and written under the writer's lock, so two changes can't lose one.
         let conn = self.conn();
         let said: Option<String> =
@@ -46,11 +39,11 @@ impl Store {
         let mut after = before.clone();
         change(&mut after);
         if after == before {
-            return Ok(false);
+            return Ok(());
         }
         let said = serde_json::to_string(&after).expect("a set of strings");
         conn.execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, said])
-            .map_err(map_err)?;
-        Ok(true)
+            .map(drop)
+            .map_err(map_err)
     }
 }

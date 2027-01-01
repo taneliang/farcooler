@@ -45,6 +45,39 @@ pub(crate) fn migration_0043_message_wakes(tx: &rusqlite::Transaction) -> rusqli
     )
 }
 
+/// The engine's news waits on a card of its own choosing (`orchestrator_news.rs`): it is no notice about that card, so
+/// it neither merges with one nor stands for one.
+const NOT_NEWS: &str = "json_type(n.extra, '$.message.news') IS NULL";
+
+/// File a message and queue it inside the caller's transaction (`Store::send_message`).
+pub(crate) fn queue_in(tx: &rusqlite::Connection, task: Uuid, actor: Actor, body: &str, to: Option<Uuid>,
+    extra: &serde_json::Value, require_wake: bool) -> Result<TaskNote> {
+    let wakes: Option<bool> = {
+        use rusqlite::OptionalExtension;
+        tx.query_row(
+            "SELECT w.wake_on_answer FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.id = ?1",
+            params![uuid_blob(task)],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(map_err)?
+    };
+    match wakes {
+        None => return Err(DomainError::NotFound),
+        Some(false) if require_wake => return Err(DomainError::Conflict { what: "typing_off" }),
+        Some(_) => {}
+    }
+    let kind = if actor == Actor::Runner { NoteKind::Progress } else { NoteKind::Comment };
+    let note = insert_note(tx, task, kind, actor, body, extra, None)?;
+    crate::engine_manual::bind(tx, note.id, task)?;
+    tx.execute(
+        "INSERT INTO message_wakes (note_id, task_id, to_terminal, enqueued_at) VALUES (?1, ?2, ?3, ?4)",
+        params![uuid_blob(note.id), uuid_blob(task), to.map(uuid_blob), now_millis()],
+    )
+    .map_err(map_err)?;
+    Ok(note)
+}
+
 impl Store {
     /// File `body` on `task` from `actor` and queue it for `to` (a terminal,
     /// or `None` for the workspace's orchestrator), in one transaction. A
@@ -75,29 +108,7 @@ impl Store {
         extra: serde_json::Value, require_wake: bool) -> Result<TaskNote> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(map_err)?;
-        let wakes: Option<bool> = {
-            use rusqlite::OptionalExtension;
-            tx.query_row(
-                "SELECT w.wake_on_answer FROM tasks t JOIN workspaces w ON w.id = t.workspace_id WHERE t.id = ?1",
-                params![uuid_blob(task)],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(map_err)?
-        };
-        match wakes {
-            None => return Err(DomainError::NotFound),
-            Some(false) if require_wake => return Err(DomainError::Conflict { what: "typing_off" }),
-            Some(_) => {}
-        }
-        let kind = if actor == Actor::Runner { NoteKind::Progress } else { NoteKind::Comment };
-        let note = insert_note(&tx, task, kind, actor, body, &extra, None)?;
-        crate::engine_manual::bind(&tx, note.id, task)?;
-        tx.execute(
-            "INSERT INTO message_wakes (note_id, task_id, to_terminal, enqueued_at) VALUES (?1, ?2, ?3, ?4)",
-            params![uuid_blob(note.id), uuid_blob(task), to.map(uuid_blob), now_millis()],
-        )
-        .map_err(map_err)?;
+        let note = queue_in(&tx, task, actor, body, to, &extra, require_wake)?;
         tx.commit().map_err(map_err)?;
         Ok(note)
     }
@@ -114,7 +125,7 @@ impl Store {
                 .query_row(
                     &format!("SELECT m.note_id, n.body, m.enqueued_at FROM message_wakes m JOIN task_notes n ON n.id = m.note_id
                       WHERE m.task_id = ?1 AND m.done_at IS NULL AND m.claimed_at IS NULL
-                        AND m.to_terminal IS NULL AND n.actor = 'runner' AND {}
+                        AND m.to_terminal IS NULL AND n.actor = 'runner' AND {NOT_NEWS} AND {}
                       ORDER BY m.enqueued_at LIMIT 1", crate::engine_manual::visible("m")),
                     params![uuid_blob(task)],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -221,7 +232,7 @@ impl Store {
             .query_row(
                 &format!("SELECT EXISTS (SELECT 1 FROM task_notes WHERE task_id = ?1 AND actor = ?2 AND at >= ?3)
                      OR EXISTS (SELECT 1 FROM message_wakes m JOIN task_notes n ON n.id = m.note_id
-                                 WHERE m.task_id = ?1 AND m.done_at IS NULL AND n.actor = 'runner' AND {})", crate::engine_manual::visible("m")),
+                                 WHERE m.task_id = ?1 AND m.done_at IS NULL AND n.actor = 'runner' AND {NOT_NEWS} AND {})", crate::engine_manual::visible("m")),
                 params![uuid_blob(task), actor.to_string(), since],
                 |r| r.get(0),
             )

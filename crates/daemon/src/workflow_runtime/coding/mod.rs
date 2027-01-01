@@ -8,6 +8,7 @@ pub(crate) mod execution;
 pub(super) mod background_task;
 pub(super) mod dispatch;
 pub(super) mod scheduling;
+pub(super) mod news_facts;
 pub(super) mod waiting_join;
 pub(super) mod adapters;
 pub(super) mod process_logs;

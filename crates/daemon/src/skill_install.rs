@@ -140,6 +140,7 @@ pub const CHARTER_SECTIONS: &[&str] = &[
 ///
 /// The runner wakes a manager that has ended its turn (ov-455): it types the
 /// agents' messages, its own notice that an agent stopped without reporting,
+/// what the engine needs it for (`watch::orchestrator_news`, ov-2258),
 /// and the owner's answers (ov-90) into this pane, or, where the agent takes
 /// one, hands them over as its next turn (`watch::answer_wake::deliver`), so
 /// the manager ends its turn rather than polling or sleeping. What wakes it is
@@ -154,7 +155,10 @@ pub const CHARTER_SECTIONS: &[&str] = &[
 pub const WAIT_STEP: &str = "Stop and end your turn: Far Cooler delivers messages to you when there's \
 something for you, as your next turn or typed into this pane. An agent reports when it finishes, \
 gets stuck or needs a decision, the runner says when one stops without reporting, and the owner's \
-answers on the board come in the same way. When something comes in, re-read $FARCOOLER_CHARTER first, then the board. Tell the owner in \
+answers on the board come in the same way. So does the engine's news, as `[Far Cooler] …`: a run that failed, stalled, is \
+uncertain or waits for your review; a ticket 15 minutes ready and in no landing; a landing that failed or is blocked; red CI \
+after one; slots free with work to start; a machine short of room. It names the ticket and the reason, and approves nothing. \
+So never schedule a loop to look for these: a check-in is only a backstop. When something comes in, re-read $FARCOOLER_CHARTER first, then the board. Tell the owner in \
 one line what you're waiting on. Don't poll the board in a loop and don't sleep, and don't promise \
 the owner a ping: nothing you do reaches their phone.";
 
@@ -910,6 +914,8 @@ mod tests {
             assert!(body.contains("as your next turn or typed into this pane"), "{h:?}");
             assert!(body.contains("don't promise the owner a ping"), "{h:?}");
             assert!(body.contains(&WAIT_STEP.to_lowercase()), "{h:?}");
+            // The engine's own news too, so nothing is polled for it (ov-2258).
+            assert!(body.contains("never schedule a loop to look for these: a check-in is only a backstop"), "{h:?}");
         }
     }
 

@@ -23,7 +23,7 @@ struct Board {
     state: Option<State>,
 }
 
-fn active(item: &Item) -> bool {
+pub(super) fn active(item: &Item) -> bool {
     !item.definition.is_ticket() && item.group_of.is_none() && !item.stopped_before_landing()
         && !matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Failed | Phase::WaitingJoin | Phase::Joined | Phase::Held)
 }
@@ -150,7 +150,7 @@ impl Runtime {
                         now_ms < last || (now_ms.saturating_sub(last) as u64) < gap))
                         || !budgets.iter().all(|b| (marked && matches!(b, Budget::Fixed(1..))) || b.permits(busy, load))
                         || file_conflict(&scan.boards, &configs, workspace, &key, policy)
-                        || !self.dependencies_ready(workspace, &key, policy, state)? { continue; }
+                        || !self.dependencies_ready(workspace, &key, &policy.dependencies, state)? { continue; }
                     let ordinal = state.items.values().filter(|i| !i.definition.is_ticket() && i.group_of.is_none()).count() + state.archive.len();
                     Command::Start { never_land: false, start_load: Some(farcooler_workflow::StartLoad { sample_milli: load,
                         below_milli: budgets.iter().filter_map(|b| match b { Budget::Load { below_milli, .. } => Some(*below_milli), _ => None }).min() }), item: key.clone(), definition: config.definition.clone(), policy_pin: config.pin.clone(),
@@ -191,8 +191,11 @@ impl Runtime {
         }
         Ok(())
     }
-    fn dependencies_ready(&self, workspace: &str, key: &str, policy: &StartPolicy, state: &State) -> Result<bool> {
-        if policy.dependencies.get(key).is_some_and(|deps| deps.iter().any(|d| !finished(state, d))) { return Ok(false); }
+}
+impl Exec {
+    /// Whether nothing `key` waits for is unfinished: what the policy's `dependencies` name, and its card's blockers.
+    pub(super) fn dependencies_ready(&self, workspace: &str, key: &str, dependencies: &BTreeMap<String, BTreeSet<String>>, state: &State) -> Result<bool> {
+        if dependencies.get(key).is_some_and(|deps| deps.iter().any(|d| !finished(state, d))) { return Ok(false); }
         if !self.service_mode { return Ok(true); }
         let Some(task) = self.store.workflow_item_task(workspace, key)? else { return Ok(false) };
         for block in self.store.blocks_for(task).map_err(|_| Error::Refused("task blockers unreadable"))? {

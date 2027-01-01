@@ -234,7 +234,7 @@ impl Exec {
     }
 
     /// The machine's 5-minute load average, or a test's stand-in for it.
-    fn seed_load_average(&self) -> Option<f64> {
+    pub(in crate::workflow_runtime) fn seed_load_average(&self) -> Option<f64> {
         #[cfg(test)]
         return self.seams.seed_load.as_ref().and_then(|load| load());
         #[cfg(not(test))]

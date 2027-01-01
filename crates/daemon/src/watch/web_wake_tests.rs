@@ -635,6 +635,7 @@ async fn main_red_is_the_orchestrators_for_two_hours() {
     verdict(0, minutes(119));
     settled(&watcher).await;
     assert!(taps.try_recv().is_err(), "the orchestrator's first");
+    watcher.tell_news(workspace).await;
     let told = svc.store.notes_for(tasks[0].id, None).unwrap().into_iter()
         .filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
     assert_eq!(told, 1);
@@ -674,7 +675,8 @@ async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
         settled(&before).await;
         assert!(taps.try_recv().is_err(), "the orchestrator's first");
         let told = || svc.store.notes_for(tasks[0].id, None).unwrap().iter().filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
-        start(minutes(180)).web_main();
+        before.tell_news(workspace).await;
+        start(minutes(180)).tell_news(workspace).await;
         assert_eq!(told(), 1, "a restart before the two hours tells the orchestrator once");
 
         if gone {
@@ -721,11 +723,11 @@ async fn a_stop_held_for_the_orchestrator_is_still_owed_after_a_restart() {
         };
         let card = if landing {
             stop(now_millis());
-            before.tell_orchestrator_of_landings();
+            before.owe_landings();
             None
         } else {
             let card = crate::needs_you::stops_tests::stopped(&svc, workspace);
-            before.tell_orchestrator_of_stop(&card);
+            before.owe_stop(&card);
             Some(card)
         };
         assert_eq!(news(&before).await, NONE, "the orchestrator's first, {case}");
@@ -769,6 +771,7 @@ async fn the_orchestrators_question_about_a_red_main_is_its_own_item_at_once() {
     seed_landing_verdict(&svc.store, workspace, "group-000", &"a".repeat(40), red);
     let mut taps = watcher.tap_notices();
     watcher.web_main();
+    watcher.tell_news(workspace).await;
     let told = svc.store.notes_for(tasks[0].id, None).unwrap().into_iter()
         .find(|n| n.extra["message"]["to"] == "the orchestrator").expect("told").body;
     for part in ["two hours", "task create", "task ask", "--body", "--decider", "--option", "aaaaaaa"] {

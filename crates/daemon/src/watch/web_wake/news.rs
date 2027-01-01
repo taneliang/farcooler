@@ -222,8 +222,8 @@ impl Watcher {
 
     /// The landings moved: main may have turned red, or green again.
     pub(crate) fn web_main(&self) {
-        // A landing that stopped is told on the same moves (ov-2244).
-        self.tell_orchestrator_of_landings();
+        // A landing that stopped is owed on the same moves (ov-2244).
+        self.owe_landings();
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
         {
             // Held over the read, so of two boards' passes the later look is the one kept.
@@ -239,9 +239,6 @@ impl Watcher {
                 due.insert(red.resource.clone(), at);
                 if now < at {
                     main.waiting.insert(red.resource.clone());
-                    if self.first_telling(&format!("{}:main_red:{}", red.workspace, red.sha)) {
-                        self.tell_orchestrator_of_red(red);
-                    }
                 }
             }
             if main.red.is_none() {
@@ -318,26 +315,6 @@ impl Watcher {
                 (None, None) => Vec::new(),
             })
             .unwrap_or_default()
-    }
-
-    /// Main went red where an orchestrator takes it first: told on one of the landing's cards (ov-2244).
-    fn tell_orchestrator_of_red(&self, red: &RedMain) {
-        let store = &self.service.store;
-        let card = self.red_tickets(red).iter().find_map(|t| store.workflow_item_task(&red.workspace, t).ok().flatten());
-        let Some(task) = card.and_then(|id| store.get_task(id).ok()) else { return };
-        let body = format!("Main is red at {}, and it is yours to settle. The owner isn't told until it has been red \
-            for two hours, when it goes to them. Mark the fix with `workflow red-main-fix`. If only they can decide, ask \
-            them now: `task create` a card for it, then `task ask <its key> --body \"…\" --decider owner --option \
-            \"…\"`.", short(&red.sha));
-        let extra = serde_json::json!({ "message": { "to": "the orchestrator" } });
-        match store.send_runner_notice(task.id, &body, extra) {
-            Ok(_) => {
-                self.announce_task_changed(&task, None, Actor::Runner);
-                self.message_queued();
-            }
-            Err(farcooler_core::DomainError::Conflict { what: "typing_off" }) => {}
-            Err(error) => tracing::warn!(%error, "couldn't tell the orchestrator main is red"),
-        }
     }
 
     /// "Main is red", and which commit and tickets it went red at.

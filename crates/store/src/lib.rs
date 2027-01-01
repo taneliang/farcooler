@@ -67,6 +67,7 @@ mod device_enrollers;
 mod revoked_marks;
 pub mod device_added_by;
 mod held_stops;
+pub mod orchestrator_news;
 mod red_main_told;
 pub mod access;
 pub mod access_ops;

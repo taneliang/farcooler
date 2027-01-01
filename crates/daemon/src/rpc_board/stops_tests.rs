@@ -34,6 +34,12 @@ async fn ask(svc: &Arc<Service>, watcher: &Arc<Watcher>, task: Uuid, body: &str)
     call(svc, watcher, "task.set_status", pb::request::Payload::TaskSetStatus(to)).await;
 }
 
+/// Look for the orchestrator's news now, and a minute on, when what may have passed by itself is news too.
+fn look_for_news(svc: &Service, watcher: &Watcher, workspace: Uuid) {
+    let state = svc.store.workflow_state(&workspace.to_string()).unwrap().unwrap();
+    for later in [0, 60_000] { watcher.tell_standing(workspace, &state, None, crate::watch::now_millis() + later).unwrap(); }
+}
+
 /// `task ask` on a run's stopped card, which the engine owns and nobody may move.
 #[tokio::test]
 async fn task_ask_passes_a_runs_stop_on() {
@@ -60,14 +66,14 @@ async fn a_stopped_landing_is_the_orchestrators_first() {
     let members = seed_landing_groups(&svc.store, workspace, 1);
     seed_landing_uncertain(&svc.store, workspace, "group-000", LOST, crate::watch::now_millis());
     watcher.tell_landings_changed(workspace);
-    watcher.tell_landings_changed(workspace);
+    look_for_news(&svc, &watcher, workspace);
 
     assert_eq!(listed(&svc, &watcher, SystemTime::now()).await, []);
     assert_eq!(watcher.needs_you_count().await, Some(0));
     let told: Vec<String> = svc.store.notes_for(members[0].id, None).unwrap().into_iter()
         .filter(|n| n.extra["message"]["to"] == "the orchestrator").map(|n| n.body).collect();
     assert_eq!(told.len(), 1);
-    assert!(told[0].contains("group-000") && told[0].contains(LOST), "{told:?}");
+    assert!(told[0].contains(&members[0].key) && told[0].contains(LOST), "{told:?}");
 
     let items = listed(&svc, &watcher, later(OWNERS_AFTER_MS + 60_000)).await;
     assert_eq!(items.len(), 1);
@@ -75,7 +81,7 @@ async fn a_stopped_landing_is_the_orchestrators_first() {
 
     // A runner that restarts doesn't tell the orchestrator again.
     let restarted = Watcher::new(svc.clone());
-    restarted.tell_landings_changed(workspace);
+    look_for_news(&svc, &restarted, workspace);
     assert_eq!(svc.store.notes_for(members[0].id, None).unwrap().iter().filter(|n| n.extra["message"]["to"] == "the orchestrator").count(), 1);
     let card = svc.store.create_task(workspace, "A landing stopped", Actor::Manager).unwrap();
     ask(&svc, &watcher, card.id, "The landing group-000 may or may not have pushed. Push again?").await;
@@ -104,7 +110,7 @@ async fn a_landing_held_for_the_checks_self_test_is_the_orchestrators_first() {
     let members = seed_landing_groups(&svc.store, workspace, 1);
     seed_landing_self_test_hold(&svc.store, workspace, "group-000", crate::watch::now_millis());
     watcher.tell_landings_changed(workspace);
-    watcher.tell_landings_changed(workspace);
+    look_for_news(&svc, &watcher, workspace);
 
     assert_eq!(listed(&svc, &watcher, SystemTime::now()).await, []);
     assert_eq!(watcher.needs_you_count().await, Some(0));

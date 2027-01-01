@@ -107,7 +107,7 @@ Pass `--revision` (`state.revision`), `--epoch` (`state.epoch`), `--sequence` (o
 Use a new `--command-id` for each write (`ov-7-start-1`); send one again only to retry a reply that was lost.
 A `Stale` refusal means read again and send with a new id. Rebuild with fresh revision, epoch, sequence,
 run, pin and any start pin or review evidence. Try at most five times total. If still stale, report it
-and wait for the next check-in. Inspect other refusals before retrying.
+and end your turn. Inspect other refusals before retrying.
 
 1. **Track.** A card made on a published board is tracked by itself, at rest;
    `workflow track <ws> <key> --column todo` brings one that isn't, and `workflow
@@ -139,8 +139,8 @@ and wait for the next check-in. Inspect other refusals before retrying.
 
 An agent reports to you in this pane as "Message from @<key>" (ctrl+o reads it
 all; never answer it with SendMessage), `[from the builder on <key>] …` or
-`[Far Cooler] …`. So end your turn rather than poll, and tell the owner the agents
-report to you. A report is the agent's claim: check `workflow get` and the board,
+`[Far Cooler] …`. So end your turn rather than poll: the engine wakes you when
+something needs you (section 6). Tell the owner the agents report to you. A report is the agent's claim: check `workflow get` and the board,
 then act. Steer an engine run by sending it back; `message <key>` reaches a pane.
 When the user asks to stop an agent, use `agent stop <agent|key> --reason "<why>"`
 and tell them what it said; a run, `workflow cancel`; a subagent it can't reach,
@@ -229,7 +229,7 @@ output, and `worktree remove` its worktree once nothing works in it.
 
 ## 5. Check in
 
-At each check-in, and when the owner returns, re-evaluate rather than replay:
+The engine's news wakes you, so a check-in is only a backstop: don't look for stops. At one, and when the owner returns, re-evaluate rather than replay:
 - the plan: read the plan overview (`{{cli}} plan --repo <repo>`) and its count of open cards with no theme; file those cards under their themes. Rewrite each theme's story (`plan theme set <name> --story …
   --next …`), correct ticket stages, and reset Next Up (`plan set <key>…` moves those cards to the front of the board);
 - the structure: do the themes still fit the work? Should a ticket split, or a

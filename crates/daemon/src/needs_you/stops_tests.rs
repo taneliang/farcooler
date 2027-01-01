@@ -78,6 +78,7 @@ async fn an_engine_stop_is_the_orchestrators_and_neither_listed_counted_nor_noti
         assert!(sent.event.is_none() && sent.web.is_none() && sent.needs_you.unwrap_or(0) == 0, "{sent:?}");
     }
     // It went to the orchestrator.
+    watcher.tell_news(workspace).await;
     let told = svc.store.notes_for(task.id, None).unwrap().into_iter()
         .filter(|n| n.actor == Actor::Runner && n.extra["message"]["to"] == "the orchestrator").count();
     assert_eq!(told, 1);
@@ -289,6 +290,7 @@ async fn a_runs_stop_is_one_item_over_its_lead_and_followers() {
         let (lead, follower) = stopped_together(&svc, workspace);
         let at = later(OWNERS_AFTER_MS + 60_000);
         assert_eq!(about(&listed(&svc, &watcher, at).await), std::slice::from_ref(&lead.key), "orchestrated: {orchestrate}");
+        watcher.tell_news(workspace).await;
         let told = [lead.id, follower.id].iter().flat_map(|id| svc.store.notes_for(*id, None).unwrap())
             .filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
         assert_eq!(told, usize::from(orchestrate));

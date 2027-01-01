@@ -16,7 +16,6 @@
 
 use std::collections::HashSet;
 
-use farcooler_core::DomainError;
 use farcooler_store::TaskScope;
 use farcooler_store::models::{Actor, Task, TaskNote, TaskStatus};
 use farcooler_store::wait_line::{self, waiting_question};
@@ -139,28 +138,10 @@ pub(super) fn landing_signal(mut signal: Signal, stuck: &Stuck, inputs: &Inputs,
 }
 
 impl Watcher {
-    /// A stop that is the orchestrator's goes to it, since the owner isn't told (ov-2244).
-    pub(crate) fn tell_orchestrator_of_stop(&self, task: &Task) {
-        if of_task(&self.service, task, crate::watch::now_millis()) != Some(Hold::Held) { return; }
-        self.owe(&[card_item(task.id)]);
-        let key = &task.key;
-        let body = format!("{key}'s run stopped, and it is yours to settle: the card says why and what it offers. The owner \
-            isn't told until it has waited two hours, when it goes to them. If only they can decide, ask them now, in plain \
-            words, with `task ask {key} --body \"…\" --decider owner --option \"…\"`.");
-        self.notify_orchestrator(task, &body);
-    }
-
-    /// Put `body` to `task`'s orchestrator as the runner.
-    pub(crate) fn notify_orchestrator(&self, task: &Task, body: &str) {
-        let extra = serde_json::json!({ "message": { "to": "the orchestrator" } });
-        match self.service.store.send_runner_notice(task.id, body, extra) {
-            Ok(_) => {
-                self.announce_task_changed(task, None, Actor::Runner);
-                self.message_queued();
-            }
-            Err(DomainError::Conflict { what: "typing_off" }) => {}
-            Err(error) => tracing::warn!(%error, "couldn't tell the orchestrator about a stop"),
-        }
+    /// Record `task`'s stop as owed to the owner while it is the orchestrator's, which hears of it as news
+    /// (`watch::orchestrator_news`).
+    pub(crate) fn owe_stop(&self, task: &Task) {
+        if of_task(&self.service, task, crate::watch::now_millis()) == Some(Hold::Held) { self.owe(&[card_item(task.id)]); }
     }
 
     fn owe(&self, items: &[String]) {
@@ -169,30 +150,14 @@ impl Watcher {
         }
     }
 
-    /// Whether `what` is yet to be told to an orchestrator, and record that it now has been.
-    pub(crate) fn first_telling(&self, what: &str) -> bool {
-        self.service.store.tell_orchestrator_once(what).unwrap_or_else(|error| {
-            tracing::warn!(%error, "couldn't record what the orchestrator was told");
-            false
-        })
-    }
-
-    /// Tell the orchestrator of each stopped landing it takes, on one of the landing's cards, once.
-    pub(crate) fn tell_orchestrator_of_landings(&self) {
+    /// `owe_stop`, for each stopped landing.
+    pub(crate) fn owe_landings(&self) {
         let now = crate::watch::now_millis();
-        for (stuck, cards) in crate::engine_stuck::stopped_landings(&self.service.store) {
-            let Ok(workspace) = Uuid::parse_str(&stuck.workspace) else { continue };
-            if !orchestrated(&self.service, workspace) || hold(Some(stuck.since_ms), true, now) != Some(Hold::Held) {
-                continue;
+        for (stuck, _) in crate::engine_stuck::stopped_landings(&self.service.store) {
+            let orchestrated = Uuid::parse_str(&stuck.workspace).is_ok_and(|w| orchestrated(&self.service, w));
+            if hold(Some(stuck.since_ms), orchestrated, now) == Some(Hold::Held) {
+                self.owe(&[format!("engine-stuck-{}-{}", stuck.workspace, stuck.item)]);
             }
-            self.owe(&[format!("engine-stuck-{}-{}", stuck.workspace, stuck.item)]);
-            let Some(task) = cards.first().and_then(|id| self.service.store.get_task(*id).ok()) else { continue };
-            let item = &stuck.item;
-            if !self.first_telling(&format!("{workspace}:{item}:{}", stuck.since_ms)) { continue; }
-            let body = format!("The landing {item} stopped, and it is yours to settle: {} The owner isn't told until it \
-                has waited two hours, when it goes to them. If only they can decide, ask them now: `task create` a card \
-                for it, then `task ask <its key> --body \"…\" --decider owner --option \"…\"`.", stuck.question);
-            self.notify_orchestrator(&task, &body);
         }
     }
 
