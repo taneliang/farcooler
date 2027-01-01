@@ -1,7 +1,7 @@
 # ov-2318: a denser Mac app, and what the iPad and the open Duo take from it
 
 **Recommended: the list is a table. With nothing opened it fills the window. Opening a row covers the table's right-hand columns with
-the ticket, and the row stays where it was.** The same rule works on the Mac, the iPad and the open Duo. The narrow iPhone doesn't change.
+the ticket, and no row moves up or down.** The same rule works on the Mac, the iPad and the open Duo. The narrow iPhone doesn't change.
 
 On the Mac at 1280 wide, with the same sample data:
 
@@ -39,6 +39,19 @@ One row is one line on the Mac. The width of the list decides its columns, whate
 - The **branch** isn't a column. It is long and mostly repeats the key and title. It is under the ticket's title, and in the tooltip on the Mac.
 - A draft's row says the ticket it is for, "Draft: Board: a menu on each row". Now 24 rows say "Approve the draft for ticket 1900?" with only the number changing.
 - On the Mac rows are 24 high, not 28, on one plain surface. The cards go. Group heads stay, with their counts.
+
+### What keeps the rows in place
+
+The row you press is still under the pointer or finger when its ticket opens, and the next one is where you saw it. That takes this:
+
+- **The names of the columns stay** over the list, for the columns still in view. They cost one row beside a ticket: 24 on the Mac, 44 on the iPad and Duo.
+- **A row has one height, open or not:** 24 on the Mac, 44 on the iPad and Duo. There the second line fits in the same 44. By [Apple's line
+  heights](https://developer.apple.com/design/human-interface-guidelines/typography) at the usual text size, the iPad's title and small line are 22 and 18, and the Duo's two lines of title are 20 each, at 15 points instead of 17.
+- **With larger text** two lines need more than 44. The table's rows then take that height too, and have room to spare.
+
+What does change is across the row: the right-hand columns are covered, and on the iPad and Duo the title moves left, to where the key was.
+`src/shots.mjs` compares the drawn table with the drawn list beside a ticket, at all four sizes, and fails if a row is higher, lower or taller in one.
+None is, of the Board's 34 rows and the 28 of Needs you. Landings uses the same list, but no opened landing is drawn.
 
 ### What fills the detail before anything is opened
 
@@ -92,7 +105,7 @@ Only counts cross workspaces, as `docs/app-navigation.md` says. Lists never comb
 | | Mac | iPad | Duo open | Narrow iPhone |
 |---|---|---|---|---|
 | Table with nothing opened | Yes | Yes | Yes, with fewer columns | No |
-| Row height | 24 | 44, or 60 with two lines | 44, or 60 with two lines | As now |
+| Row height, with a ticket open or not | 24 | 44 | 44 | As now |
 | Smallest touch target | Pointer | 44 | 44 | 44 |
 | Sidebar with workspaces | Yes | Yes | No. Its bar stays the system's | No |
 | Several rows at once | ⇧, ⌘ and keys | Select | Select | No |
@@ -112,28 +125,30 @@ One script counts both sides by the same rule ([`src/shots.mjs`](src/shots.mjs))
 - A **fact** is one thing said of a ticket, question, landing, agent or workspace. Names of controls, groups and columns don't count.
 - A **row** is a line of a list or of a ticket's activity.
 - An **action** is anything else you can press. A column's name is one, as it sorts.
+- **At 1728 the chat's own column isn't counted.** It is in every proposed picture of that width, but it is ov-2273's, planned before this. The
+  density is still over the whole window, so it comes out a little low. The Chat row there is that column alone.
 
 | Screen | | Facts | Rows | Actions | Facts per 100,000 square points |
 |---|---|---|---|---|---|
-| Mac, 1280 × 800 | Needs you | 74 → **140** | 25 → **41** | 16 → **22** | 7.2 → **13.7** |
+| Mac, 1280 × 800 | Needs you | 74 → **140** | 25 → **41** | 16 → **25** | 7.2 → **13.7** |
 | Mac, 1280 × 800 | Board | 41 → **153** | 18 → **26** | 10 → **19** | 4.0 → **14.9** |
 | Mac, 1280 × 800 | Landings | 44 → **156** | 16 → **24** | 6 → **17** | 4.3 → **15.2** |
-| Mac, 1280 × 800 | A ticket | 69 → **137** | 23 → **39** | 20 → **24** | 6.7 → **13.4** |
+| Mac, 1280 × 800 | A ticket | 69 → **136** | 23 → **39** | 20 → **27** | 6.7 → **13.3** |
 | Mac, 1280 × 800 | Chat | 18 → **82** | 17 → **28** | 3 → **14** | 1.8 → **8.0** |
-| Mac, 1728 × 1050 | Needs you | 103 → **179** | 37 → **52** | 16 → **26** | 5.7 → **9.9** |
-| Mac, 1728 × 1050 | Board | 57 → **208** | 26 → **38** | 10 → **23** | 3.1 → **11.5** |
-| Mac, 1728 × 1050 | Landings | 60 → **202** | 24 → **32** | 6 → **21** | 3.3 → **11.1** |
-| Mac, 1728 × 1050 | A ticket | 100 → **199** | 36 → **58** | 20 → **28** | 5.5 → **11.0** |
-| Mac, 1728 × 1050 | Chat | 24 → **199** | 23 → **58** | 3 → **28** | 1.3 → **11.0** |
-| iPad 13-inch on its side | Needs you | 62 → **107** | 19 → **25** | 16 → **22** | 4.4 → **7.5** |
+| Mac, 1728 × 1050 | Needs you | 103 → **156** | 37 → **48** | 16 → **24** | 5.7 → **8.6** |
+| Mac, 1728 × 1050 | Board | 57 → **185** | 26 → **34** | 10 → **18** | 3.1 → **10.2** |
+| Mac, 1728 × 1050 | Landings | 60 → **179** | 24 → **28** | 6 → **16** | 3.3 → **9.9** |
+| Mac, 1728 × 1050 | A ticket | 100 → **176** | 36 → **54** | 20 → **26** | 5.5 → **9.7** |
+| Mac, 1728 × 1050 | Chat, its column alone | 24 → **23** | 23 → **4** | 3 → **5** | 1.3 → **1.3** |
+| iPad 13-inch on its side | Needs you | 62 → **125** | 19 → **29** | 16 → **24** | 4.4 → **8.8** |
 | iPad 13-inch on its side | Board | 28 → **120** | 12 → **18** | 10 → **19** | 2.0 → **8.5** |
 | iPad 13-inch on its side | Landings | 35 → **110** | 12 → **16** | 6 → **17** | 2.5 → **7.7** |
-| iPad 13-inch on its side | A ticket | 56 → **114** | 17 → **24** | 20 → **24** | 3.9 → **8.0** |
-| iPad 13-inch on its side | Chat | 17 → **84** | 16 → **15** | 3 → **14** | 1.2 → **5.9** |
-| Duo open, on its side | Needs you | 33 → **44** | 7 → **13** | 16 → **17** | 5.2 → **6.9** |
+| iPad 13-inch on its side | A ticket | 56 → **130** | 17 → **28** | 20 → **26** | 3.9 → **9.2** |
+| iPad 13-inch on its side | Chat | 17 → **106** | 16 → **20** | 3 → **14** | 1.2 → **7.5** |
+| Duo open, on its side | Needs you | 33 → **48** | 7 → **15** | 16 → **19** | 5.2 → **7.5** |
 | Duo open, on its side | Board | 17 → **54** | 6 → **10** | 10 → **14** | 2.7 → **8.5** |
 | Duo open, on its side | Landings | 22 → **48** | 5 → **8** | 6 → **12** | 3.5 → **7.5** |
-| Duo open, on its side | A ticket | 32 → **43** | 6 → **13** | 20 → **18** | 5.0 → **6.8** |
+| Duo open, on its side | A ticket | 32 → **47** | 6 → **15** | 20 → **20** | 5.0 → **7.4** |
 | Duo open, on its side | Chat | 11 → **21** | 10 → **4** | 3 → **5** | 1.7 → **3.3** |
 
 Beside two real Mac apps, which I counted by hand from Apple's own pictures, by the same rule:
@@ -143,11 +158,12 @@ Beside two real Mac apps, which I counted by hand from Apple's own pictures, by 
 | Mail, a message open ([picture](https://support.apple.com/guide/mail/welcome/mac)) | 814 × 529 | 50 | 8 | 20 | 11.6 |
 | Xcode, a file open ([picture](https://developer.apple.com/xcode/)) | About 1436 × 827 | 69 | 26 | 46 | 5.8 |
 | This app now, a ticket open | 1280 × 800 | 69 | 23 | 20 | 6.7 |
-| **Proposed, a ticket open** | 1280 × 800 | 137 | 39 | 24 | 13.4 |
+| **Proposed, a ticket open** | 1280 × 800 | 136 | 39 | 27 | 13.3 |
 | **Proposed, the Board's table** | 1280 × 800 | 153 | 26 | 19 | 14.9 |
 
 - **We end a little denser than Mail, so this is the limit.** I left out a branch column and a second line on the Mac for that reason. Titles are black, everything else is gray, and each kind of fact has its own column.
 - We still show fewer controls than Xcode, on purpose.
+- **The chat gains nothing at 1728 by these numbers**, 23 facts for 24. What changes is what they are: the conversation and one card, where now it is 23 questions. Its column adds 23 facts, 4 rows and 5 actions to every other screen of that width, and that gain is ov-2273's.
 - The Duo's chat shows fewer rows than now, 4 for 10, as those rows were the questions.
 - Xcode's window size is worked out from its picture, taking the screen for a 14-inch MacBook Pro's 1512 points. Its count leaves out the iPhone in its preview. Read it as rough.
 
@@ -185,13 +201,13 @@ In order of use to the owner, each one review. The order and the date are my jud
 
 | | Ticket | Fits | By Jan 5 |
 |---|---|---|---|
-| 1 | **The Board is a table when nothing is opened**, with key and "now", on Mac, iPad and Duo. Opening a ticket keeps the rows where they are | `docs/mac-app.md`'s three columns. Replaces "Nothing opened" | Yes |
+| 1 | **The Board is a table when nothing is opened**, with key and "now", on Mac, iPad and Duo. Opening a ticket moves no row: the column names stay and a row has one height, with a test that compares the two | `docs/mac-app.md`'s three columns. Replaces "Nothing opened" | Yes |
 | 2 | **The same table for Needs you and Landings**, and a draft's row says its title | After 1 | Yes |
 | 3 | **The chat folds its waiting questions into one card** in wide windows | Goes into ov-2273's column as it is | Yes |
 | 4 | **The Mac's sidebar has every workspace**, with counts and what its orchestrator does. The strip goes while it shows | `docs/mac-app.md`, "After", item 3 | Yes, if the Swift part works first time. It is the riskiest of the four |
 | 5 | **Select several questions and answer them together** | After 2 | If there is time |
 | 6 | **ov-2273**, the chat's own column from 1440 | Unchanged by this. After 3 | Its own plan |
-| 7 | **Mac rows 24 high, without cards** | ov-2283 should take this, as it is its kind of polish | After |
+| 7 | **Mac rows 24 high, without cards**, in the table and beside a ticket alike | ov-2283 should take this, as it is its kind of polish | After |
 | 8 | **The Mac's own toolbar**: title and counts, Active/Backlog/Done, search, Stop, Chat | After ov-2285, which decides which bars there are | After |
 | 9 | **Hover button and tooltip** | After 1 | After |
 | 10 | **Sort by a column's name** | After 1 | After |
@@ -199,7 +215,7 @@ In order of use to the owner, each one review. The order and the date are my jud
 | 12 | **The chat's questions in a column of their own**, and the sidebar stays by the chat | After 3 | After |
 
 **ov-2285** should get one more thing to show before it merges on the Mac: the list full width with nothing opened, then beside the ticket, with the same
-row still under the pointer and the place kept. UIKit can show [only the second column](https://developer.apple.com/documentation/uikit/uisplitviewcontroller/displaymode-swift.enum/secondaryonly),
+row still under the pointer and the place kept. So both need the same bar height, column names and row height, and the same scroll position. UIKit can show [only the second column](https://developer.apple.com/documentation/uikit/uisplitviewcontroller/displaymode-swift.enum/secondaryonly),
 but that puts the table and the list in different columns. If it can't be done well, the Mac keeps the app's own columns with an edge that
 drags, as ov-2274's report recommended.
 
@@ -246,6 +262,8 @@ What the left side isn't:
 ![Chat, Mac, 1280 wide: now on the left, proposed on the right](shots/mac-1280-chat.jpg)
 
 ### Mac, 1728 wide
+
+The chat column at the right of each proposed picture is ov-2273's.
 
 **Needs you**
 
@@ -338,6 +356,6 @@ What the left side isn't:
 ```
 cd services/native && npm ci && npm run core && cd ../..
 node reports/ov-2318/src/now-build.mjs BUILD      # edits two files of the app, exports, and puts them back
-node reports/ov-2318/src/shots.mjs BUILD SHOTS    # every picture and facts.json, in about 20 seconds
+node reports/ov-2318/src/shots.mjs BUILD SHOTS    # every picture, facts.json, and that no row moves, in about a minute
 node reports/ov-2318/src/pairs.mjs SHOTS reports/ov-2318/shots
 ```

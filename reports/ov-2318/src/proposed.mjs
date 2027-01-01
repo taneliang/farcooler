@@ -28,13 +28,15 @@ const table = (cols, width) => {
   const these = cols.filter(c => shown.has(c.id))
   return { these, css: ['12px', ...these.map(c => c.id === 'title' ? 'minmax(0,1.5fr)' : c.id === 'now' || c.id === 'note' ? 'minmax(0,1fr)' : `${least[c.id] ?? c.width}px`)].join(' ') }
 }
-const list = ({ cols, groups, width, chosen = () => false, hovered, foot = '', beside, sorted }) => {
+/// Opening a row moves no row: the names of the columns stay over the list, and a row is as high beside a ticket as in the table.
+/// `plain` is the chat's own list of questions, which never was a table.
+const list = ({ cols, groups, width, chosen = () => false, hovered, foot = '', beside, plain, sorted }) => {
   const two = beside && !mac
-  const { these, css } = two ? { these: [], css: `12px minmax(0,1fr) 40px` } : table(cols, width)
-  const head = beside ? '' : `<div class="head"><span></span>${these.map(c => `<span role="button" class="n ${c.end ? 'end' : ''} ${sorted === c.id ? 'by' : ''}">${c.name}${sorted === c.id ? ' ↓' : ''}</span>`).join('')}</div>`
-  const row = item => `<div role="row" class="row ${chosen(item) ? 'on' : ''} ${hovered === item.key ? 'hover' : ''}">${dot(item.glyph, item.far)}${two
-    ? duo ? `<span class="n wrap">${esc(item.title)}</span><span class="end muted num" style="font-size:var(--meta)">${item.when}</span>`
-      : `<span style="min-width:0"><span class="n" style="display:block">${esc(item.title)}</span><span class="n s muted" style="display:block">${[item.key, item.now || item.note].filter(Boolean).map(esc).join(' · ')}</span></span><span class="end muted num" style="font-size:var(--meta)">${item.when}</span>`
+  const { these, css } = two ? { these: cols.filter(c => c.id === 'title' || c.id === 'when'), css: `12px minmax(0,1fr) 44px` } : table(cols, width)
+  const head = plain ? '' : `<div class="head"><span></span>${these.map(c => `<span role="button" class="n ${c.end ? 'end' : ''} ${sorted === c.id ? 'by' : ''}">${c.name}${sorted === c.id ? ' ↓' : ''}</span>`).join('')}</div>`
+  const row = item => `<div role="row" data-id="${item.id}" class="row ${chosen(item) ? 'on' : ''} ${hovered === item.key ? 'hover' : ''}">${dot(item.glyph, item.far)}${two
+    ? duo ? `<span class="wrap">${esc(item.title)}</span><span class="end muted num" style="font-size:var(--meta)">${item.when}</span>`
+      : `<span style="min-width:0"><span class="n" style="display:block">${esc(item.title)}</span><span class="n sub muted">${[item.key, item.now || item.note].filter(Boolean).map(esc).join(' · ')}</span></span><span class="end muted num" style="font-size:var(--meta)">${item.when}</span>`
     : these.map(c => c.id === 'key' ? cell(item.key, 'key s') : c.id === 'title' ? cell(esc(item.title)) : c.id === 'when' && item.acts && hovered === item.key ? `<span class="end" style="white-space:nowrap">${item.acts}</span>` : cell(item.html?.[c.id] ?? esc(item[c.id] ?? ''), `muted s ${c.end ? 'end num' : ''}`)).join('')}</div>`
   return `<div class="list ${two ? 'two' : ''}" style="--cols:${css}">${head}${groups.map(([name, rows]) => `${name ? `<div class="group"><span>${name}</span><span class="num">${rows.length}</span></div>` : ''}${rows.map(row).join('')}`).join('')}</div>${foot}`
 }
@@ -49,7 +51,7 @@ const boardRows = () => {
   return [['Needs you', of('needs_decision', 'in_review')], ['In progress', of('in_progress')], ['Up next', of('todo')], ['Landed today', of('done')]]
 }
 const needRows = () => {
-  const rows = needs.map(n => ({ id: n.id, key: n.task.key, title: n.id.startsWith('n-bulk') ? `Draft: ${n.task.title}` : n.kind === 'review' ? 'Ready for review, +212 −40' : n.question.split('\n')[0], about: n.id.startsWith('n-bulk') ? 'From the plan' : n.task.title, agent: n.kind === 'ask' ? 'Claude · Opus' : n.kind === 'review' ? 'Codex · GPT-5' : 'Orchestrator', when: age(n.since), glyph: 'wait', yours: n.concern.yours, now: n.task.title,
+  const rows = needs.map(n => ({ id: n.id, key: n.task.key, title: n.id.startsWith('n-bulk') ? `Draft: ${n.task.title}` : n.kind === 'review' ? duo ? `Ready for review: ${n.task.title}` : 'Ready for review, +212 −40' : n.question.split('\n')[0], about: n.id.startsWith('n-bulk') ? 'From the plan' : n.task.title, agent: n.kind === 'ask' ? 'Claude · Opus' : n.kind === 'review' ? 'Codex · GPT-5' : 'Orchestrator', when: age(n.since), glyph: 'wait', yours: n.concern.yours, now: n.id.startsWith('n-bulk') ? 'From the plan' : n.task.title,
     acts: n.id.startsWith('n-bulk') ? act('Approve', { cls: 'small' }) : '' }))
   return [['Yours', rows.filter(r => r.yours)], ['Everyone else', rows.filter(r => !r.yours)]]
 }
@@ -93,7 +95,7 @@ const ticket = flex => `<div class="col" style="${flex}">${bar('Board: keep the 
 const SAID = [['What landed overnight?', 'Two landings overnight, both green.\n**ov-1930** keeps the message box to one line until you type.\n**ov-1927** wraps long lines in Changes.\nThe push notifications ticket failed: it conflicts with main.'], ['What is waiting on me?', 'The Passkey ticket waits on your review. Its gate is green, and four files change.'], ['Start the next two tickets.', 'Started **ov-1959** and **ov-1960**. Each has a worktree of its own, and I will say when either asks for something.'], ['Anything else?', 'Nothing new since the last landing. The backlog has twenty tickets, and the next four in To Do are small.']]
 const asks = needRows().flatMap(([, rows]) => rows)
 const fold = `<div class="fold"><div class="line" style="font-weight:600"><span class="grow">28 things need you</span>${act('Open Needs you', { cls: 'small' })}</div>${asks.slice(0, 3).map(r => `<div role="row" class="line">${dot('wait')}<span class="key s">${r.key}</span><span class="n grow">${esc(r.title)}</span><span class="muted num" style="font-size:var(--meta)">${r.when}</span></div>`).join('')}<div role="row" class="line muted"><span style="width:10px"></span>24 drafts to approve, and 1 more</div></div>`
-const chat = ({ flex, alone, typed }) => `<div class="col" style="${flex}">${bar(alone ? 'farcooler' : 'Chat', alone ? 'Chat · Building 7 tickets, one in the gate' : 'farcooler', `${duo && alone ? act('28', { of: 'inbox', label: 'Needs you, 28' }) : ''}${act('', { of: 'ellipsis', label: 'More' })}${alone && !duo ? search(true) : ''}${!alone ? act('', { of: 'panel-right', label: 'Hide the chat' }) : ''}`)}
+const chat = ({ flex, alone, typed }) => `<div class="col" ${alone ? '' : 'data-chat-column'} style="${flex}">${bar(alone ? 'farcooler' : 'Chat', alone ? 'Chat · Building 7 tickets, one in the gate' : 'farcooler', `${duo && alone ? act('28', { of: 'inbox', label: 'Needs you, 28' }) : ''}${act('', { of: 'ellipsis', label: 'More' })}${alone && !duo ? search(true) : ''}${!alone ? act('', { of: 'panel-right', label: 'Hide the chat' }) : ''}`)}
   <div class="chat" style="max-width:${alone ? 720 : 9999}px"><div class="thread">${SAID.map(([you, said]) => `<div class="you">${you}</div>${said.split('\n').map(l => `<div class="say">${esc(l)}</div>`).join('')}`).join('')}${alone && !duo ? '' : fold}</div>
   <div class="box">${act('', { of: 'plus', label: 'Attach' })}${act(typed ? 'Start the two that are ready.' : 'Message the orchestrator', { cls: `grow ${typed || alone ? 'focus' : ''}` })}</div></div></div>`
 
@@ -112,7 +114,7 @@ const views = {
       : `<div class="col" style="width:${narrow}px;flex:none">${bar('Needs you', '24 selected')}${list({ cols: COLS.needs, groups: needRows(), width: narrow, beside: true, chosen: r => r.id.startsWith('n-bulk') })}</div><div class="col" style="${rest}">${bar('24 drafts', 'ov-1877 to ov-1900', chatButton)}<div class="page"><div class="many"><h2>24 drafts from the plan</h2><p class="muted">Each is approved by itself, and goes to To Do. One that the runner doesn't take stays in the list and says why.</p><div class="acts">${act('Approve 24', { cls: 'first' })}</div></div></div></div>`
     : `<div class="col" style="width:${narrow}px;flex:none">${bar('Needs you', '3 yours · 25 for everyone', duo ? '' : search())}${list({ cols: COLS.needs, groups: needRows(), width: narrow, beside: true, chosen: r => r.id === 'n-permission' })}${strip}</div>${ticket(rest)}`,
   landings: () => `<div class="col" style="${rest}">${bar('Landings', '1 in the gate · 2 waiting · 1 failed', `${chatButton}${search(!duo)}`)}${list({ cols: COLS.landings, groups: landingRows(), width: room })}${strip}</div>`,
-  chat: () => large ? views.ticket() : `${chat({ flex: rest, alone: true })}${duo ? '' : `<div class="col" style="width:${mac ? 340 : 380}px;flex:none">${bar('Waiting on you', '28 in this chat', act('Open Needs you'))}${list({ cols: COLS.needs, groups: needRows(), width: mac ? 340 : 380, beside: true })}</div>`}`,
+  chat: () => large ? views.ticket() : `${chat({ flex: rest, alone: true })}${duo ? '' : `<div class="col" style="width:${mac ? 340 : 380}px;flex:none">${bar('Waiting on you', '28 in this chat', act('Open Needs you'))}${list({ cols: COLS.needs, groups: needRows(), width: mac ? 340 : 380, beside: true, plain: true })}</div>`}`,
 }
 const bars = duo ? `<div class="bars">${[['needs', 'inbox', 'Needs you'], ['board', 'kanban', 'Board'], ['landings', 'git-merge', 'Landings'], ['home', 'house', 'Home']].map(([id, of, name]) => `<div role="tab" class="${place === id ? 'on' : ''}">${icon(of)}<span>${name}</span>${id === 'needs' ? '<em>28</em>' : ''}</div>`).join('')}</div>` : ''
 body.insertAdjacentHTML('beforeend', `${duo ? '' : side()}${views[at]()}${large ? chat({ flex: `width:${chatW}px;flex:none`, typed: at === 'chat' }) : ''}${at === 'chat' && duo ? '<div style="width:84px"></div>' : bars}`)

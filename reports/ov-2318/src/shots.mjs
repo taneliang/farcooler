@@ -8,6 +8,10 @@
 //   names of controls, groups and columns are not facts (WORDS), nor is a status dot, which both have.
 // - a row is a line of a list, and opens something.
 // - an action is anything else that can be pressed.
+// The chat's own column from 1440 is ov-2273's, planned before this report, so it is counted by itself: `chatColumn` is what
+// it holds, and the other numbers of that picture leave it out.
+//
+// It also opens a row at every size and fails if any row is then in another place.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
@@ -35,7 +39,7 @@ const shots = [
   ...MORE.map(([at, state]) => ({ size: 'mac-1280', at, which: 'proposed', state })),
 ].map(shot => ({ ...shot, name: [shot.size, shot.at, shot.which, shot.state].filter(Boolean).join('-') })).filter(({ name }) => only.test(name))
 
-const count = () => {
+const count = column => {
   const WORDS = new Set(['Active', 'Backlog', 'Done', 'Ask', 'Search', 'Needs you', 'Board', 'Landings', 'Home', 'Chat', 'In progress', 'Up next', 'Landed today', 'Yours', 'Everyone else', 'Waiting to land', 'Failed', 'Today', 'Yesterday', 'Earlier', 'In the gate', 'Ticket', 'Title',
     'Now', 'Agent', 'Since', 'Question', 'About', 'Asked by', 'State', 'Reviews', 'Commit', 'When', 'Activity', 'Terminal', 'Brief', 'Other workspaces', 'Orchestrator', 'Nothing opened', 'Choose a ticket in the list.', 'Choose a landing in the list.', 'On the ticket', 'Waiting on you', 'Read', 'Edited', 'Ran'])
   const rows = new Set(), actions = new Set()
@@ -47,7 +51,7 @@ const count = () => {
     return !!top && (top === node || node.contains(top) || top.contains(node))
   }
   for (const node of document.querySelectorAll('[role=button],[role=tab],[role=link],[role=row],button,input,textarea,a')) {
-    if (!seen(node, node.getBoundingClientRect())) continue
+    if (!!node.closest('[data-chat-column]') !== column || !seen(node, node.getBoundingClientRect())) continue
     const id = node.dataset.testid ?? ''
     const inList = node.closest('[data-testid=column-list],[data-testid=pane-thread]') && !/^(tab|strip|pane)-/.test(id) && !node.closest('[data-testid=strip]') && node.getBoundingClientRect().width > 250 && !/INPUT|TEXTAREA/.test(node.tagName)
     const step = node.getAttribute('aria-expanded') !== null
@@ -58,7 +62,7 @@ const count = () => {
   const blocks = new Map(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
   while (walk.nextNode()) {
     const node = walk.currentNode
-    if (!node.textContent.trim() || node.parentElement.closest('style,script,[hidden],.tip')) continue
+    if (!node.textContent.trim() || node.parentElement.closest('style,script,[hidden],.tip') || !!node.parentElement.closest('[data-chat-column]') !== column) continue
     const range = document.createRange(); range.selectNodeContents(node)
     if (!seen(node.parentElement, range.getBoundingClientRect())) continue
     let block = node.parentElement
@@ -93,14 +97,31 @@ async function take({ name, size, at, which, state }) {
       if (at === 'ticket') await page.getByTestId('ticket:t-1951').click()
       await page.waitForTimeout(1800)
     }
-    all[name] = await page.evaluate(count)
+    all[name] = await page.evaluate(count, false)
+    if (await page.locator('[data-chat-column]').count()) all[name].chatColumn = await page.evaluate(count, true)
     await page.screenshot({ path: join(out, `${name}.png`) })
   } catch (error) { wrong.push(`${name}: ${error.message.split('\n')[0]}`) } finally { await context.close() }
 }
 const queue = [...shots]
 await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await take(queue.shift()) }))
+/// Where each row is, in the table and then beside what was opened from it.
+const placed = async (size, at, state) => {
+  const { on, width, height } = SIZES[size], page = await browser.newPage({ viewport: { width, height } })
+  await page.clock.install({ time: clock })
+  await page.goto(`${drawn}/proposed.html?on=${on}&at=${at}${state ? `&state=${state}` : ''}`)
+  await page.waitForFunction(() => document.title === 'ready', null, { timeout: 20_000 })
+  const rows = await page.evaluate(() => [...document.querySelectorAll('.list .row')].map(row => { const { top, height } = row.getBoundingClientRect(); return `${row.dataset.id} ${top} ${height}` }))
+  await page.close()
+  return rows
+}
+const opened = [[['board'], ['ticket']], [['needs', 'closed'], ['needs']]], light = Object.keys(SIZES).filter(size => !SIZES[size].dark)
+await Promise.all(light.map(async size => { for (const [table, beside] of opened) {
+  const before = await placed(size, ...table), after = await placed(size, ...beside), moved = before.filter((row, i) => row !== after[i])
+  console.log(`${size} ${table[0]}: ${before.length} rows, ${moved.length} moved when one is opened`)
+  if (!before.length || before.length !== after.length || moved.length) wrong.push(`${size} ${table[0]}: ${moved.length} rows moved: ${moved[0]}`)
+} }))
 await browser.close()
 for (const server of servers) server.close()
 writeFileSync(join(out, 'facts.json'), JSON.stringify(Object.fromEntries(shots.map(({ name }) => [name, all[name]])), null, 1))
-for (const { name } of shots) console.log(name.padEnd(34), all[name] && [all[name].facts, all[name].rows, all[name].actions].map(n => String(n).padStart(4)).join(''))
+for (const { name } of shots) console.log(name.padEnd(34), all[name] && [all[name].facts, all[name].rows, all[name].actions].map(n => String(n).padStart(4)).join(''), all[name]?.chatColumn ? `chat column ${[all[name].chatColumn.facts, all[name].chatColumn.rows, all[name].chatColumn.actions].join(' ')}` : '')
 if (wrong.length) { console.error(wrong.join('\n')); process.exitCode = 1 }

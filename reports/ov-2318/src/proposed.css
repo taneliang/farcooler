@@ -5,8 +5,8 @@
   --accent:#3DB0B9; --accentText:#5AC2CA; --soft:rgba(61,176,185,.24); --orange:#FF9230; --green:#30D158; --red:#FF4245; --btn:#3A3A3D; --shade:0 0 0 .5px #FFF2; --code:#76768033 }
 * { box-sizing:border-box; margin:0 } html,body { height:100% }
 body { font:var(--body)/1.24 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--text); background:var(--bg); overflow:hidden; display:flex }
-.mac { --body:13px; --detail:12px; --meta:11px; --row:24px; --two:24px; --barh:52px; --side-w:220px; --ctl:28px; --pad:12px; --title:15px }
-.pad,.duo { --body:17px; --detail:15px; --meta:13px; --row:44px; --two:60px; --barh:60px; --side-w:264px; --ctl:44px; --pad:16px; --title:20px }
+.mac { --body:13px; --detail:12px; --meta:11px; --row:24px; --barh:52px; --side-w:220px; --ctl:28px; --pad:12px; --title:15px }
+.pad,.duo { --body:17px; --detail:15px; --meta:13px; --row:44px; --barh:60px; --side-w:264px; --ctl:44px; --pad:16px; --title:20px }
 svg { width:1.25em; height:1.25em; flex:none; stroke:currentColor; fill:none }
 .n { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 } .grow { flex:1; min-width:0 } .muted { color:var(--muted) } .num { font-variant-numeric:tabular-nums }
 code { font:.92em ui-monospace,Menlo,monospace }
@@ -30,7 +30,8 @@ code { font:.92em ui-monospace,Menlo,monospace }
 .group { display:flex; height:calc(var(--row) + 4px); align-items:flex-end; padding-bottom:5px; font-size:var(--meta); font-weight:600; color:var(--muted); gap:6px } .group .num { font-weight:400 }
 .row { height:var(--row); position:relative } .row + .row::before { content:""; position:absolute; top:0; left:calc(var(--pad) + 24px); right:var(--pad); border-top:.5px solid var(--line) }
 .row.on { background:var(--sel); color:var(--onsel); border-radius:6px } .row.on .muted,.row.on .key { color:inherit; opacity:.85 } .row.hover { background:var(--hover); border-radius:6px } .row.on::before,.row.on + .row::before { display:none }
-.two .row { height:var(--two) } .two .row .n.wrap { white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
+/* A touch list beside a ticket: two lines in the table's own 44. Body and footnote are 22 and 18 high on iOS; two of subheadline are 20 each. */
+.two .row { line-height:1.18 } .sub { display:block; font-size:var(--meta) } .wrap { font-size:var(--detail); line-height:1.3; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
 .key { color:var(--muted); font-variant-numeric:tabular-nums } .pad .row .s,.duo .row .s,.s { font-size:var(--detail) }
 .dot { width:10px; height:10px; border-radius:5px; border:1.5px solid var(--faint); overflow:hidden; display:flex; align-items:flex-end; justify-self:center } .dot i { width:100%; background:var(--muted) } .dot.wait { background:var(--orange); border-color:var(--orange) } .dot.done { background:var(--green); border-color:var(--green) } .dot.fail { background:var(--red); border-color:var(--red) }
 .row.on .dot { box-shadow:0 0 0 1.5px var(--onsel) } .end { justify-self:end; text-align:right }

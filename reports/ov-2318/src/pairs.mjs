@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Puts shots.mjs's pictures beside each other, now on the left and proposed on the right, as the JPEGs the report shows.
+// Puts shots.mjs's pictures beside each other, now on the left and proposed on the right, as the JPEGs the report shows, and keeps
+// facts.json's numbers without the words that were counted.
 //
 //   node reports/ov-2318/src/pairs.mjs SHOTS OUT
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 const { chromium } = createRequire(resolve(import.meta.dirname, '../../../services/web/package.json'))('playwright-core')
@@ -21,3 +22,4 @@ for (const [name, shots] of sets) {
   await page.screenshot({ path: join(out, `${name}.jpg`), type: 'jpeg', quality: 80, fullPage: true })
 }
 await browser.close()
+writeFileSync(join(out, 'facts.json'), JSON.stringify(JSON.parse(readFileSync(join(from, 'facts.json'), 'utf8')), (key, value) => key === 'said' || key === 'pressed' ? undefined : value, 1) + '\n')

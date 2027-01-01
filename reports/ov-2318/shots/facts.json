@@ -7,7 +7,7 @@
  "mac-1280-needs-proposed": {
   "facts": 140,
   "rows": 41,
-  "actions": 22
+  "actions": 25
  },
  "mac-1280-board-now": {
   "facts": 41,
@@ -35,9 +35,9 @@
   "actions": 20
  },
  "mac-1280-ticket-proposed": {
-  "facts": 137,
+  "facts": 136,
   "rows": 39,
-  "actions": 24
+  "actions": 27
  },
  "mac-1280-chat-now": {
   "facts": 18,
@@ -57,7 +57,7 @@
  "mac-1280-dark-needs-proposed": {
   "facts": 140,
   "rows": 41,
-  "actions": 22
+  "actions": 25
  },
  "mac-1280-dark-board-now": {
   "facts": 41,
@@ -85,9 +85,9 @@
   "actions": 20
  },
  "mac-1280-dark-ticket-proposed": {
-  "facts": 137,
+  "facts": 136,
   "rows": 39,
-  "actions": 24
+  "actions": 27
  },
  "mac-1280-dark-chat-now": {
   "facts": 18,
@@ -99,35 +99,20 @@
   "rows": 28,
   "actions": 14
  },
- "mac-1280-needs-proposed-several": {
-  "facts": 101,
-  "rows": 28,
-  "actions": 11
- },
- "mac-1280-needs-proposed-closed": {
-  "facts": 129,
-  "rows": 28,
-  "actions": 17
- },
- "mac-1280-board-proposed-hover": {
-  "facts": 153,
-  "rows": 26,
-  "actions": 19
- },
- "mac-1280-board-proposed-sorted": {
-  "facts": 165,
-  "rows": 30,
-  "actions": 19
- },
  "mac-1728-needs-now": {
   "facts": 103,
   "rows": 37,
   "actions": 16
  },
  "mac-1728-needs-proposed": {
-  "facts": 179,
-  "rows": 52,
-  "actions": 26
+  "facts": 156,
+  "rows": 48,
+  "actions": 24,
+  "chatColumn": {
+   "facts": 23,
+   "rows": 4,
+   "actions": 5
+  }
  },
  "mac-1728-board-now": {
   "facts": 57,
@@ -135,9 +120,14 @@
   "actions": 10
  },
  "mac-1728-board-proposed": {
-  "facts": 208,
-  "rows": 38,
-  "actions": 23
+  "facts": 185,
+  "rows": 34,
+  "actions": 18,
+  "chatColumn": {
+   "facts": 23,
+   "rows": 4,
+   "actions": 5
+  }
  },
  "mac-1728-landings-now": {
   "facts": 60,
@@ -145,9 +135,14 @@
   "actions": 6
  },
  "mac-1728-landings-proposed": {
-  "facts": 202,
-  "rows": 32,
-  "actions": 21
+  "facts": 179,
+  "rows": 28,
+  "actions": 16,
+  "chatColumn": {
+   "facts": 23,
+   "rows": 4,
+   "actions": 5
+  }
  },
  "mac-1728-ticket-now": {
   "facts": 100,
@@ -155,9 +150,14 @@
   "actions": 20
  },
  "mac-1728-ticket-proposed": {
-  "facts": 199,
-  "rows": 58,
-  "actions": 28
+  "facts": 176,
+  "rows": 54,
+  "actions": 26,
+  "chatColumn": {
+   "facts": 23,
+   "rows": 4,
+   "actions": 5
+  }
  },
  "mac-1728-chat-now": {
   "facts": 24,
@@ -165,9 +165,14 @@
   "actions": 3
  },
  "mac-1728-chat-proposed": {
-  "facts": 199,
-  "rows": 58,
-  "actions": 28
+  "facts": 176,
+  "rows": 54,
+  "actions": 26,
+  "chatColumn": {
+   "facts": 23,
+   "rows": 4,
+   "actions": 5
+  }
  },
  "ipad-13-needs-now": {
   "facts": 62,
@@ -175,9 +180,9 @@
   "actions": 16
  },
  "ipad-13-needs-proposed": {
-  "facts": 107,
-  "rows": 25,
-  "actions": 22
+  "facts": 125,
+  "rows": 29,
+  "actions": 24
  },
  "ipad-13-board-now": {
   "facts": 28,
@@ -205,9 +210,9 @@
   "actions": 20
  },
  "ipad-13-ticket-proposed": {
-  "facts": 114,
-  "rows": 24,
-  "actions": 24
+  "facts": 130,
+  "rows": 28,
+  "actions": 26
  },
  "ipad-13-chat-now": {
   "facts": 17,
@@ -215,8 +220,8 @@
   "actions": 3
  },
  "ipad-13-chat-proposed": {
-  "facts": 84,
-  "rows": 15,
+  "facts": 106,
+  "rows": 20,
   "actions": 14
  },
  "duo-open-needs-now": {
@@ -225,9 +230,9 @@
   "actions": 16
  },
  "duo-open-needs-proposed": {
-  "facts": 44,
-  "rows": 13,
-  "actions": 17
+  "facts": 48,
+  "rows": 15,
+  "actions": 19
  },
  "duo-open-board-now": {
   "facts": 17,
@@ -255,9 +260,9 @@
   "actions": 20
  },
  "duo-open-ticket-proposed": {
-  "facts": 43,
-  "rows": 13,
-  "actions": 18
+  "facts": 47,
+  "rows": 15,
+  "actions": 20
  },
  "duo-open-chat-now": {
   "facts": 11,
@@ -268,5 +273,25 @@
   "facts": 21,
   "rows": 4,
   "actions": 5
+ },
+ "mac-1280-needs-proposed-several": {
+  "facts": 101,
+  "rows": 28,
+  "actions": 14
+ },
+ "mac-1280-needs-proposed-closed": {
+  "facts": 129,
+  "rows": 28,
+  "actions": 17
+ },
+ "mac-1280-board-proposed-hover": {
+  "facts": 153,
+  "rows": 26,
+  "actions": 19
+ },
+ "mac-1280-board-proposed-sorted": {
+  "facts": 165,
+  "rows": 30,
+  "actions": 19
  }
 }
