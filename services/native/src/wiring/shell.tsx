@@ -23,7 +23,7 @@ import { PaneShows } from '../shared/shows'
 import { useTheme } from '../shared/theme'
 import { showBeside } from './beside'
 import { Chat } from './chat'
-import { ColumnsHere, Foot } from './columns'
+import { ChatBeside, ColumnsHere, Foot } from './columns'
 import { Front } from './front'
 import { CHAT_BOX } from './key-actions'
 import { Nav } from './nav'
@@ -98,6 +98,9 @@ export function Shell({ app, colors, pages, pageLayout, children, onReady, after
   const foot = layout.nav === 'tabs'
 
   const shows = chat || aside
+  /// The list of the tab in front is hidden, as its columns last said (columns.tsx).
+  const [listAway, setListAway] = useState(false)
+  const chatBeside = useMemo(() => ({ on: aside, listAway: setListAway }), [aside])
   const askBeside = useCallback(() => { ask(); keysHere.boxes.get(CHAT_BOX)?.focus() }, [ask])
   /// Which of the two a finger or the pointer was last on. It takes no touch.
   const [onChat, onWork] = useMemo(() => [true, false].map(on => aside ? () => { used(on); return false } : undefined), [used, aside])
@@ -111,16 +114,16 @@ export function Shell({ app, colors, pages, pageLayout, children, onReady, after
           {!foot && nav}
           <View accessibilityLabel={words.page} style={[styles.fill, { paddingLeft: edges.left, paddingRight: edges.right, paddingBottom: edges.bottom }]}>
             <NavigationContainer ref={place.container} theme={colors} onReady={() => { place.onReady(); onReady?.() }} onStateChange={place.moved}>
-              <PaneShows.Provider value={!chat}><Foot.Provider value={foots}><ColumnsHere.Provider value={here}>
+              <PaneShows.Provider value={!chat}><Foot.Provider value={foots}><ColumnsHere.Provider value={here}><ChatBeside.Provider value={chatBeside}>
                 <AppTabs app={app} ours={ours} pages={pages} pageLayout={pageLayout} columns={columns !== null} size={size} onFree={onFree} />
-              </ColumnsHere.Provider></Foot.Provider></PaneShows.Provider>
+              </ChatBeside.Provider></ColumnsHere.Provider></Foot.Provider></PaneShows.Provider>
             </NavigationContainer>
           </View>
           {foot && nav}
         </View>
       </Lift.Provider></StillWork>
       <Front app={app} slide={slide} onTouch={onChat} list={part => <WorkspacesPage app={app} part={part} />}>
-        {part => <Chat app={app} slide={slide} part={part} onAsk={aside && askable(place.nav) !== null ? askBeside : undefined}
+        {part => <Chat app={app} slide={slide} part={part} listed={!listAway} onAsk={aside && askable(place.nav) !== null ? askBeside : undefined}
           onBeside={fits && !place.nav.listing ? () => showBeside(app, !aside) : undefined}><Still words={held} workspace={workspace}>{children}</Still></Chat>}
       </Front>
       <SpacesMenu app={app} />

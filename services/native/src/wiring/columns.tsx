@@ -19,7 +19,7 @@ import { SafeAreaView } from 'react-native-screens/experimental'
 
 import type { Columns } from '@farcooler/glacier-core/select/layout'
 import { BesideList, ColumnSides } from '../screens/column'
-import { SaidBeside } from '../screens/Connection'
+import { Connected, SaidBeside } from '../screens/Connection'
 import { showsList } from '../screens/header'
 import { ListTop } from '../screens/kept-list'
 import { KitButton } from '../screens/kit-button'
@@ -37,6 +37,9 @@ export const ColumnsHere = createContext<{ readonly columns: Columns; readonly l
 /// What is under the list, and with one column under what is open over it too: the strip, where it is ours (strip.tsx).
 /// While the person has the list hidden it is under what is opened, the one column on show, and is still the way to the chat.
 export const Foot = createContext<ReactNode>(null)
+/// The chat's own column, and the window's told whether the list of the tab in front is hidden: with the list on show it
+/// says a lost connection, else the chat beside does, else what is beside the list's place (ov-2345).
+export const ChatBeside = createContext<{ readonly on: boolean; listAway(away: boolean): void }>({ on: false, listAway: () => {} })
 /// Set only by the trial of the system's own split view (ov-2274, test-setup/Split.tsx): what is opened is handed `to` its
 /// column there, and not drawn beside the list. `back` is the button at the start of its header, where it needs one.
 export interface Away { to(id: string, opened: { on: boolean; page: ReactNode } | null): void; readonly back: NativeStackNavigationOptions | null }
@@ -66,6 +69,9 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   const alone = apart && hidden
   const bring = useCallback((): void => { shown.current?.show(); setHidden(false) }, [])
   const show = useMemo(() => alone ? showsList(SHOW_LIST, bring) : null, [alone, bring])
+  const { on: chatBeside, listAway } = useContext(ChatBeside)
+  const focused = useIsFocused()
+  useLayoutEffect(() => { if (focused) listAway(alone) }, [focused, alone, listAway])
 
   const list = useMemo(() => here ? part(state, at < 0 ? state.routes : state.routes.slice(0, at)) : state, [state, at, !here])
   const open = useMemo(() => at < 0 ? null : part(state, state.routes.slice(at)), [state, at])
@@ -92,15 +98,18 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
   // One over the other, each has both of the window's sides.
   // So has each of the split view's, which lays one under the other and says so by its safe area.
   const [listSides, openSides] = !here || away ? [null, null] : here.columns.stack || apart ? [BOTH, BOTH] : [LEFT, RIGHT]
+  // It has the connection's line for when neither a list nor the chat is there to say it.
   const nothing = (
-    <Nothing testID="nothing-opened" mark={<EmptyMark of={MARKS[state.routes[0].name] ?? SCREEN_ICONS.needs} />} title="Nothing opened" line={HINTS[state.routes[0].name]}>
-      {show && <KitButton id="show-list" variant="ghost" label={SHOW_LIST} onPress={bring} />}
-    </Nothing>
+    <Connected topic="needs">
+      <Nothing testID="nothing-opened" mark={<EmptyMark of={MARKS[state.routes[0].name] ?? SCREEN_ICONS.needs} />} title="Nothing opened" line={HINTS[state.routes[0].name]}>
+        {show && <KitButton id="show-list" variant="ghost" label={SHOW_LIST} onPress={bring} />}
+      </Nothing>
+    </Connected>
   )
   // Another press of the tab takes the list to its top, and what is beside it stays as it is read (docs/app-navigation.md).
   const opened = open ? <ListTop.Provider value={0}><NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} /></ListTop.Provider>
     : apart ? <SafeAreaView edges={BOTH} style={styles.fill}>{nothing}</SafeAreaView> : nothing
-  const beneath = <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}><ColumnSides.Provider value={openSides}><SaidBeside.Provider value={here !== null && !alone}>{opened}</SaidBeside.Provider>{alone && foot}</ColumnSides.Provider></View>
+  const beneath = <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}><ColumnSides.Provider value={openSides}><SaidBeside.Provider value={here !== null && (!alone || chatBeside)}>{opened}</SaidBeside.Provider>{alone && foot}</ColumnSides.Provider></View>
   const box = (
     <View style={[styles.fill, here?.columns.stack ? styles.stacked : styles.beside]} collapsable={false}>
       <View testID="column-list" style={[first, here && !away && !apart && !here.columns.stack && !here.columns.gap && { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border }]} collapsable={false}>

@@ -68,10 +68,12 @@ function Kept({ spot, workspace, children }: { spot: Wired['place']['spot']; wor
 }
 
 /// `insets` and `width` are its part of the window's (front.tsx).
-export function Chat({ app, slide, part: { insets, width }, onBeside, onAsk, children }: {
+export function Chat({ app, slide, part: { insets, width }, listed, onBeside, onAsk, children }: {
   app: Wired
   slide: Slide
   part: Part
+  /// The list of the tab in front is on show, so it says a lost connection and this column doesn't (columns.tsx).
+  listed: boolean
   /// Hides its own column, or shows it. Undefined where there is no room for it.
   onBeside?(): void
   /// Ask about the ticket open beside it. Undefined with none.
@@ -107,7 +109,7 @@ export function Chat({ app, slide, part: { insets, width }, onBeside, onAsk, chi
       {/* As wide as the window, past the conversation's own column: a file dropped beside it is meant for it too (ov-2323). */}
       <FilesOver style={styles.takes}><View style={[styles.words, { paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: insets.bottom }]}>
         {/* It starts at the window's top, over its own padding: the conversation measures in it how much of itself a keyboard covers (NativeOrchestrator.tsx). */}
-        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={place.talks}><Behind.Provider value={behind}><Clear of><SaidBeside.Provider value={aside}>{children}</SaidBeside.Provider></Clear></Behind.Provider></PaneShows.Provider></View>
+        <View testID="chat-column" style={[styles.column, { paddingTop: head }]}><PaneShows.Provider value={place.talks}><Behind.Provider value={behind}><Clear of><SaidBeside.Provider value={aside && listed}>{children}</SaidBeside.Provider></Clear></Behind.Provider></PaneShows.Provider></View>
       </View></FilesOver>
       <Gripped grip={slide.away} testID="chat-head" style={[styles.head, { height: head }]}>
         <Behind.Provider value={behind}><Bar end="top" style={[styles.bared, { paddingTop: insets.top, paddingLeft: insets.left + t.edge, paddingRight: insets.right + t.edge }]}>
