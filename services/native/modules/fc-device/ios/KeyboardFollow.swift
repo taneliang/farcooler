@@ -3,8 +3,8 @@ import ExpoModulesCore
 import UIKit
 
 /// Keeps its foot on the keyboard (ov-2314): a conversation and its message box go up, down and after a finger with it, as
-/// Messages' do, in UIKit's own animation (KeyboardLine.swift). React Native lays out nothing for that, so nothing it is
-/// busy with can hold the move up.
+/// Messages' do, at the keyboard's own pace (KeyboardLine.swift). React Native lays out nothing for that, and the system draws
+/// every frame of it, so nothing the app is busy with can hold the move up.
 ///
 /// It is moved and not made shorter. What the page can't know by itself it is told (src/screens/follows.tsx): `covers`, how
 /// much of this the keyboard takes, as a move begins; and once it `rests`, so that the page is laid out that much higher.
@@ -34,18 +34,34 @@ public class KeyboardFollow: ExpoView {
 
   /// With the keyboard, in the animation it has, if any.
   private func follow() {
-    guard look() else { return }
+    guard look(), !ride() else { return }
     transform = CGAffineTransform(translationX: 0, y: lifted - covers)
   }
 
   /// After the page was laid out: at once, where it showed.
   private func place() {
-    guard look() else { return }
+    guard look(), !ride() else { return }
     let to = lifted - covers, by = to - transform.ty
     guard by != 0 else { return }
     UIView.performWithoutAnimation { transform = CGAffineTransform(translationX: 0, y: to) }
     shift(by)
   }
+
+  /// Goes the keyboard's way from where that reaches this, and not a shorter one in as long (KeyboardCurve.swift, ov-2322).
+  /// Asked again in the middle of a move, it goes on from there. False where the keyboard is in no animation, or in one that
+  /// isn't known: then this is moved as UIKit does.
+  private func ride() -> Bool {
+    layer.removeAnimation(forKey: Self.riding)
+    guard let line, let moves = line.moves, let page = pageMoves(foot: Double(laidOutFoot + lifted), lifted: Double(lifted), top: Double(line.top), moves) else { return false }
+    layer.removeAnimation(forKey: "transform")
+    UIView.performWithoutAnimation { transform = CGAffineTransform(translationX: 0, y: lifted - covers) }
+    let ride = CAKeyframeAnimation(keyPath: "transform.translation.y")
+    ride.values = page.by
+    ride.duration = page.seconds
+    layer.add(ride, forKey: Self.riding)
+    return true
+  }
+  private static let riding = "keyboard"
 
   /// How much the keyboard takes of this, as it was laid out with none. False out of a window.
   private func look() -> Bool {

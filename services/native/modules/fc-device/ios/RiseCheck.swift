@@ -17,6 +17,8 @@ public class RiseCheck: ExpoView {
   private weak var box: UIView?
   private var looks: [RiseLook] = []
   private var still: CFTimeInterval = 0
+  /// The animations the keyboard was in as the move began.
+  private var kinds = ""
 
   public override func didMoveToWindow() {
     super.didMoveToWindow()
@@ -39,9 +41,10 @@ public class RiseCheck: ExpoView {
     let moved = abs(look.top - last.top) > 0.25 || abs(look.foot - last.foot) > 0.25
     if moved { still = look.at }
     else if looks.count == 1 { looks = [look]; return }
+    if looks.count == 1 { kinds = line.kinds }
     looks.append(look)
     guard look.at - still > 0.6 else { return }
-    onRose(riseOf(looks))
+    onRose(riseOf(looks).merging(["keyboard": kinds]) { own, _ in own })
     looks = [look]
   }
 

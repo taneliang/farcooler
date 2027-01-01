@@ -10,7 +10,7 @@ import XCTest
     case "testTurningKeepsThePlace": try tests.testTurningKeepsThePlace()
     case "testTurningKeepsWhatIsTyped": tests.testTurningKeepsWhatIsTyped()
     case "testTabsKeepThePlace": try tests.testTabsKeepThePlace()
-    case "testTabsKeepWhatIsTyped": tests.testTabsKeepWhatIsTyped()
+    case "testTabsKeepWhatIsTyped": try tests.testTabsKeepWhatIsTyped()
     case "testRowsStayFew": try tests.testRowsStayFew()
     case "testTheChatSlides": try tests.testTheChatSlides()
     case "testTheBoxGrows": tests.testTheBoxGrows()

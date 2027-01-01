@@ -41,6 +41,39 @@ final class KeyboardLine: UIView {
     if #available(iOS 17.0, *) { return top }
     return top < bounds.maxY - safeAreaInsets.bottom - 1 ? top : bounds.maxY
   }
+  /// The animations it is in, which go on from here to `top`: none at rest or under a finger, and nil for one that isn't
+  /// known. Before iOS 17 the guide rests over the system's edge and not at the window's foot, so its way isn't the keyboard's.
+  var moves: [KeyboardMove]? {
+    guard #available(iOS 17.0, *) else { return nil }
+    let layer = edge.layer, now = layer.convertTime(CACurrentMediaTime(), from: nil)
+    var moves: [KeyboardMove] = []
+    for key in layer.animationKeys() ?? [] {
+      guard let any = layer.animation(forKey: key) else { continue }
+      guard let of = any as? CAPropertyAnimation else { return nil }
+      guard let path = of.keyPath, path.hasPrefix("position") else { continue }
+      if path == "position.x" { continue }
+      guard let move = of as? CABasicAnimation, move.speed == 1, move.timeOffset == 0, move.repeatCount == 0, !move.autoreverses else { return nil }
+      func y(_ value: Any?) -> Double? { path == "position" ? (value as? NSValue).map { Double($0.cgPointValue.y) } : (value as? NSNumber)?.doubleValue }
+      guard let from = y(move.fromValue) else { return nil }
+      let spring = (move as? CASpringAnimation).map { KeyboardMove.Spring(mass: Double($0.mass), stiffness: Double($0.stiffness), damping: Double($0.damping), velocity: Double($0.initialVelocity)) }
+      let bend = move.timingFunction.map { timing in
+        var first: [Float] = [0, 0], second: [Float] = [0, 0]
+        timing.getControlPoint(at: 1, values: &first)
+        timing.getControlPoint(at: 2, values: &second)
+        return (x1: Double(first[0]), y1: Double(first[1]), x2: Double(second[0]), y2: Double(second[1]))
+      }
+      // One that was added just now begins as this turn of the main thread ends.
+      moves.append(KeyboardMove(from: from, to: y(move.toValue) ?? (move.isAdditive ? 0 : Double(top)), additive: move.isAdditive,
+        elapsed: move.beginTime > 0 ? now - move.beginTime : 0, duration: move.duration, spring: spring, bend: bend))
+    }
+    return moves
+  }
+  /// The same in words, for RiseCheck.swift: what a Simulator's run is to say if the box doesn't keep to its place.
+  var kinds: String {
+    let layer = edge.layer
+    let all = (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) }.map { "\(type(of: $0)) of \(($0 as? CAPropertyAnimation)?.keyPath ?? "?"), \($0.duration) s" }
+    return all.isEmpty ? "no animation" : all.joined(separator: " + ") + (moves == nil ? ", not known" : "")
+  }
   /// Where it is drawn this moment.
   var shown: CGFloat { edge.layer.presentation()?.position.y ?? top }
 

@@ -73,6 +73,6 @@ run -only-testing:Frame/FrameTests/testTheChatSlides || code=1
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
 [ -z "${CI-}" ] || defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
 run -only-testing:Frame/FrameTests/testTheBoxRises || code=1
-grep -E '^kept |^the box grows|^not kept|^turned to |^the tabs turned to |^back from |^rows-|^slides, |^the box, |^main thread, |error: |Test Case .*(passed|failed)' "$log" || true
+grep -E '^kept |^the box grows|^not kept|^turned to |^the tabs turned to |^the tabs, |^back from |^rows-|^slides, |^the box, |^main thread, |error: |Test Case .*(passed|failed)' "$log" || true
 [ "$code" = 0 ] || tail -30 "$log"
 exit "$code"

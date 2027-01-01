@@ -4,29 +4,43 @@
 // FrameTests.swift's testTheBoxGrows.
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
 import { boxPad, tallestBox } from '../src/pane.ts'
 import { load } from './load.mjs'
 import { yogaLayout } from './yoga/layout.mjs'
 
+const app = resolve(import.meta.dirname, '..')
+
 const layout = yogaLayout()
+/// The box's keys, as a Mac's Return has them.
+const BOXES = new Map()
 
 /// iOS's own line of the body's 17 pt, and Android's of 16: shorter than the design's line.
 const SYSTEMS = { ios: { touch: 44, line: 22, font: 17, own: 61 / 3 }, android: { touch: 48, line: 24, font: 16, own: 19 } }
 
 /// The box as a person has it: `says` is what is in it in lines, and gives the heights once all that was laid out is told.
+/// `is` draws it with words, as its page has them, in a text view that `measure` gives a height in lines by its props.
 function field(os, { height, keyboard, room }, own = SYSTEMS[os].own) {
   const { touch, line, font } = SYSTEMS[os]
   const t = { touch, radius: { box: touch / 2 }, type: { body: { fontSize: font, lineHeight: line } }, message: { sendInside: os === 'ios', send: 32 } }
   // React's state, by where a component is in the tree and the order it asks in.
   const kept = new Map()
-  let at = '', asks = 0, moved = 0
+  let at = '', asks = 0, moved = 0, stale = false
+  const laidOut = []
   const slot = make => { const key = `${at}#${asks++}`; if (!kept.has(key)) kept.set(key, make()); return kept.get(key) }
   const { MessageField } = load('src/screens/message-field.tsx', {
     react: {
-      useContext: () => room, useEffect() {}, useMemo: make => make(), useRef: was => slot(() => ({ current: was })),
-      useState: was => { const own = slot(() => ({ is: typeof was === 'function' ? was() : was })); return [own.is, next => { own.is = next }] },
+      useContext: () => room, useEffect(run, on) { if (on?.includes('pane')) run() }, useMemo: make => make(), useRef: was => slot(() => ({ current: was })),
+      useState: was => { const own = slot(() => ({ is: typeof was === 'function' ? was() : was })); return [own.is, next => { own.is = typeof next === 'function' ? next(own.is) : next; stale = true }] },
+      useLayoutEffect: (run, on) => {
+        const own = slot(() => ({}))
+        if (own.on?.every((each, i) => Object.is(each, on[i]))) return
+        own.on = on
+        laidOut.push(() => { own.ends?.(); own.ends = run() })
+      },
     },
     'react-native': {
       Animated: { View: 'Sent', Value: class { interpolate() {} } }, Easing: { bezier() {} }, LayoutAnimation: { configureNext() { moved++ } }, PixelRatio: { roundToNearestPixel: n => Math.round(n * 3) / 3 }, Platform: { OS: os },
@@ -38,12 +52,12 @@ function field(os, { height, keyboard, room }, own = SYSTEMS[os].own) {
     './follows': { PageRoom: {} },
     './glass': { GLASS: false, Glass: 'View', GlassGroup: 'View' },
     './keyboard': { useKeyboard: () => keyboard },
-    './keys-here': { keysHere: { boxes: new Map() } },
+    './keys-here': { keysHere: { boxes: BOXES, blurred() {} } },
     './motion': { useStill: () => false },
   })
   /// Those that change no height.
   const ASIDE = /^(margin|background|border|color$|gap$|minWidth$|padding(Left|Right)$|textAlignVertical$|fontSize$|outline)/
-  const draw = lines => {
+  const draw = (measure, more) => {
     const said = [], boxes = []
     const walk = (element, depth, path) => {
       if (Array.isArray(element)) return element.forEach((child, i) => walk(child, depth, `${path}.${i}`))
@@ -59,13 +73,13 @@ function field(os, { height, keyboard, room }, own = SYSTEMS[os].own) {
       const styles = Object.entries(style).filter(([name, value]) => value !== undefined && !ASIDE.test(name)).map(([name, value]) => `${name}=${value}`)
       // Send is in a place of its own on iOS, and beside the field on Android.
       if (type === 'Sent') return said.push(`${depth} width=${touch} height=${touch}`), boxes.push({})
-      said.push([depth, ...styles, ...type === 'TextInput' ? [`text=${lines * own}`] : []].join(' '))
+      said.push([depth, ...styles, ...type === 'TextInput' ? [`text=${measure(props) * own}`] : []].join(' '))
       boxes.push({ type, props })
       if (type !== 'TextInput') walk(props.children, depth + 1, path)
     }
     // As its page has it: as wide as the page, and as tall as it likes.
     said.push('0 width=390'); boxes.push({})
-    walk({ type: MessageField, props: { value: 'x'.repeat(lines), onChange() {}, label: 'Message', onSend() {}, ready: lines > 0, box: {}, testID: 'pane' } }, 1, '')
+    walk({ type: MessageField, props: { onChange() {}, label: 'Message', onSend() {}, box: { current: null }, testID: 'pane', ...more } }, 1, '')
     const laid = layout(said, 3).map((box, i) => ({ ...box, ...boxes[i] }))
     const input = laid.findIndex(box => box.type === 'TextInput')
     return { text: laid[input], window: laid[input - 1], field: laid.find(box => box.props?.testID === 'pane-field') }
@@ -76,13 +90,54 @@ function field(os, { height, keyboard, room }, own = SYSTEMS[os].own) {
     says(lines) {
       // An empty box is measured by its label.
       for (let tries = 0; tries < 4; tries++) {
-        const now = draw(Math.max(1, lines))
+        const now = draw(() => Math.max(1, lines), { value: 'x'.repeat(lines), ready: lines > 0 })
         if (now.text.height === told) return { text: now.text, window: now.window.height, field: now.field.height }
         told = now.text.height
         now.text.props.onLayout({ nativeEvent: { layout: { height: told } } })
       }
       assert.fail('it never settles')
     },
+    is(more, measure) {
+      for (let tries = 0; tries < 20; tries++) {
+        stale = false
+        const now = draw(measure, more)
+        for (const run of laidOut.splice(0)) run()
+        if (now.text.height !== told) now.text.props.onLayout({ nativeEvent: { layout: { height: told = now.text.height } } })
+        if (!stale) return { text: now.text, window: now.window.height, field: now.field.height }
+      }
+      assert.fail('it never settles')
+    },
+  }
+}
+
+/// The box on an iPhone, with React Native's text view (ov-2322). That is measured anew only as one of its props changes or a
+/// key is typed, and by the words in its state (BaseTextInputShadowNode.h): a key's are there first, and the ones the app
+/// gives it only once it was measured.
+function iPhone(sizes) {
+  const box = field('ios', sizes), lines = words => words.split('\n').length
+  let value = '', given, drawn, high = 1, state = '', now
+  const told = []
+  const measure = ({ value: words, onChangeText: _, onLayout: _l, onFocus: _f, onBlur: _b, style, ...props }) => {
+    const all = JSON.stringify([words, props, style])
+    if (all !== drawn) high = lines(state)
+    if (words !== given) state = given = words
+    drawn = all
+    return high
+  }
+  const draw = () => now = box.is({ value, ready: !!value.trim(), onChange: text => { told.push(text); value = text; draw() }, onSend: () => { told.push(`sent ${value}`); value = '' } }, measure)
+  draw()
+  return {
+    own: box.own, told,
+    /// Each in turn. Those that come faster than they are drawn are all in the text view before the first is.
+    types(...texts) {
+      state = texts.at(-1)
+      high = lines(state)
+      for (const text of texts) { now.text.props.onChangeText(text); draw() }
+    },
+    sends: press => { press(); draw() },
+    gives(text) { value = text; draw() },
+    draws: draw,
+    tall: () => now.text.height / box.own, window: () => now.window,
   }
 }
 
@@ -133,4 +188,60 @@ test('a line nearly as tall as the design\'s settles', () => {
     const box = field(os, PLACES['the chat, iPhone Duo open'], SYSTEMS[os].line - pixels / 3)
     for (const lines of [0, 2, 1]) box.says(lines)
   }
+})
+
+for (const place of ['the chat, iPhone Duo folded', 'a ticket, a small iPhone']) test(`${place}: once sent, emptied or filled by the app, the box is as tall as its words`, t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const box = iPhone(PLACES[place]), is = lines => assert.ok(Math.abs(box.tall() - lines) < 0.1, `${box.tall()} lines tall, and not ${lines}`)
+  const two = 'one\ntwo'
+  // Pasted, then sent.
+  box.types(two)
+  is(2)
+  t.mock.timers.tick(0)
+  box.sends(() => BOXES.get('pane').send())
+  is(1)
+  assert.deepEqual(box.told, [two, `sent ${two}`])
+  // One that failed, back in the box, and another workspace's in place of it.
+  box.gives(two)
+  is(2)
+  box.gives('one')
+  is(1)
+  // Deleted at once, and a key at a time.
+  box.types(two)
+  box.types('')
+  is(1)
+  box.types(two)
+  for (let text = two; text;) box.types(text = text.slice(0, -1))
+  is(1)
+})
+
+test('keys that come faster than they are drawn: the page hears of the last, and the box is soon as tall as that', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const box = iPhone(PLACES['the chat, iPhone Duo open']), six = 'line\nline\nline\nline\nline\nline'
+  box.types(six)
+  t.mock.timers.tick(0)
+  assert.deepEqual(box.told.splice(0), [six])
+  // All deleted, with one key drawn before the last: that one is in the text view's state again when the last is measured.
+  box.types('line\nline\nline\nline', '')
+  t.mock.timers.tick(0)
+  assert.deepEqual(box.told.splice(0), [''])
+  t.mock.timers.tick(100)
+  box.draws()
+  assert.ok(Math.abs(box.tall() - 1) < 0.1, `${box.tall()} lines tall`)
+  // Return sends the last key too, with none of them told yet.
+  box.types('a', 'ab')
+  box.sends(() => BOXES.get('pane').send())
+  assert.deepEqual(box.told, ['ab'])
+  t.mock.timers.tick(0)
+  assert.deepEqual(box.told, ['ab', 'sent ab'])
+  t.mock.timers.tick(100)
+  assert.equal(box.told.length, 2)
+})
+
+// The model above is React Native's own order: a release that measures the words it is given may need none of this.
+test('React Native measures a text view before it takes the words it is given', () => {
+  const source = readFileSync(join(app, 'node_modules/react-native/ReactCommon/react/renderer/components/textinput/BaseTextInputShadowNode.h'), 'utf8')
+  assert.match(source, /Size measureContent\((?:(?!\n  \}).)*attributedStringBoxToMeasure\(layoutContext\)/s)
+  assert.match(source, /void layout\(LayoutContext layoutContext\) override\s*\{\s*updateStateIfNeeded\(layoutContext\);/)
+  assert.match(source, /if \(meaningfulState\) \{\s*const auto &stateData = BaseShadowNode::getStateData\(\);\s*auto attributedStringBox = stateData\.attributedStringBox;/)
 })

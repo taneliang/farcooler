@@ -20,7 +20,7 @@ export function RiseCheck({ of, writing }: { of: string; writing: boolean }): Re
   }
   return (
     <>
-      {RiseMeter && <RiseMeter of={of} onRose={({ nativeEvent: { up, off, far, back, apart, rest, by, frames } }) => heard({ up, off, far, back, apart, rest, by, frames })} pointerEvents="none" style={styles.meter} />}
+      {RiseMeter && <RiseMeter of={of} onRose={({ nativeEvent: { up, off, far, back, apart, rest, by, frames, keyboard } }) => heard({ up, off, far, back, apart, rest, by, frames, keyboard })} pointerEvents="none" style={styles.meter} />}
       <Text testID="rise-said" pointerEvents="none" numberOfLines={1} maxFontSizeMultiplier={1} style={[styles.said, { color: t.textFaint }]}>{JSON.stringify(said)}</Text>
     </>
   )

@@ -38,7 +38,7 @@ public enum Fault: String {
   case over
   /// Its message box stays one line tall (ov-2313), or does only for what is pasted, or has no limit, or stays tall once sent.
   case short, unpasted, endless, left
-  /// Its message box keeps its old height for a second after its words are deleted (ov-2321), which passes.
+  /// Its message box keeps its old height for a second after its words are deleted, which is too long (ov-2321, ov-2322).
   case tardy
   /// A list makes a row for every ticket.
   case many
@@ -50,6 +50,10 @@ public enum Fault: String {
   /// The message box starts after the keyboard, goes back on its way, jumps once it is there, or leaves the conversation; or no
   /// keyboard comes; or it goes with the keyboard all the way, and its place is 50 pt behind that, or 200 pt over it (ov-2314).
   case lags, wavers, leaps, parts, hardware, sunk, high
+  /// The message box takes a shorter way in the keyboard's own time, and is off it until both are there (ov-2322).
+  case early
+  /// With the keyboard up the conversation has gone up (ov-2314) without its words; or it stays a little up once that is gone.
+  case emptied, stranded
   /// The rows take no swipe.
   case still
   /// It turns on its side as its first upright picture is taken, as a turn the Simulator takes late does (ov-2234).
@@ -151,7 +155,7 @@ public enum Fault: String {
   /// What is measured, by its testID (`-fcRise`).
   var measured = ""
   func keys(_ up: Bool) {
-    guard up != risen, opened == "orchestrator" || opened.hasPrefix("ticket") else { return }
+    guard up != risen, opened == "tabs" || opened == "orchestrator" || opened.hasPrefix("ticket") else { return }
     risen = up
     rises += 1
   }
@@ -166,6 +170,8 @@ public enum Fault: String {
       func far(_ at: Int) -> CGFloat { let part = min(1, max(0, CGFloat(at) / 20)); return risen ? part : 1 - part }
       let top = keyboard - tall * far(step)
       var box = min(foot, keyboard - tall * far(fault == .lags ? step - 3 : step) - rest)
+      // Its foot is 26 pt over the screen's, so its way is as much shorter.
+      if fault == .early { box = foot - (tall - 26) * far(step) }
       if fault == .wavers, step == 10 { box += risen ? 25 : -25 }
       if fault == .leaps, risen, step == 30 { box -= 40 }
       return RiseLook(at: Double(step) / 60, top: top, foot: box, newest: box - 60 - (fault == .parts && step > 20 ? 12 : 0))
@@ -308,9 +314,10 @@ public enum Fault: String {
     looks += 1
     if let settles { offset = looks > 2 ? settles : CGFloat(looks) * 40 }
     if looks > 2 { settles = nil }
-    let box = box, top = top
+    let top = top, up: CGFloat = risen ? 294 : fault == .stranded && rises > 0 ? 40 : 0
+    let box = box.offsetBy(dx: 0, dy: -up)
     var texts: [XCUIElementSnapshot] = []
-    for row in laidOut().rows {
+    for row in fault == .emptied && risen ? [] : laidOut().rows {
       for piece in row {
         // A list draws the rows near its view and no more.
         let y = piece.top - top + (fault == .uneven && back && piece.top > top && !texts.contains { $0.frame.minY > box.minY } ? 1 : 0)

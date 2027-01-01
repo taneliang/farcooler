@@ -9,10 +9,11 @@
 /// - The text view is as tall as its words at once, in a window that grows to it (`Growing`): the box, and the thread over
 ///   it, move there together, and the words never scroll on the way.
 /// - Send comes with the first character. On iOS its room is there before it, so the words don't wrap anew.
+/// - Typing draws the box alone. Its page is told once all the keys that wait are in (`useTyped`, ov-2322).
 /// - The keyboard's Return is a new line, as in both. So it isn't drawn as Send, which it was. A Mac's Return sends, and
 ///   Shift-Return makes the line: there the key command takes Return alone (wiring/keys.tsx, ov-2262).
 
-import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import { Animated, Easing, LayoutAnimation, PixelRatio, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View, type StyleProp, type TextStyle } from 'react-native'
 
 import { Icon } from '../icons/Icon'
@@ -33,6 +34,57 @@ const MOVE_MS = 200
 export const moveNext = (still: boolean): void => {
   if (!still) LayoutAnimation.configureNext({ duration: MOVE_MS, update: { type: 'easeInEaseOut' } })
 }
+
+/// What is in the box: `value`, or what was typed since and not told yet. `tell` tells it now, and says whether there was any.
+///
+/// The page draws itself and its conversation again for a change of `value`. Keys that come faster than that wait in a line,
+/// each drawn in turn, and the box is as tall as the one being drawn: words that were long deleted. So each key draws the box,
+/// and the page is told of the last of those that wait, in a turn of its own after them.
+function useTyped(value: string, onChange: (value: string) => void): { text: string; type(next: string): void; tell(): boolean } {
+  const waits = useRef<{ text: string; to(value: string): void; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const [, draw] = useState(0)
+  const [tell] = useState(() => () => {
+    const last = waits.current
+    if (!last) return false
+    clearTimeout(last.timer)
+    waits.current = null
+    last.to(last.text)
+    return true
+  })
+  const type = (next: string): void => {
+    // The timer of the first: one that began again with each key would wait for the last one typed.
+    waits.current = { text: next, to: onChange, timer: waits.current?.timer ?? setTimeout(tell, 0) }
+    draw(n => n + 1)
+  }
+  // A page that closes keeps what was typed in it.
+  useEffect(() => () => { tell() }, [tell])
+  return { text: waits.current?.text ?? value, type, tell }
+}
+
+/// How many times an iPhone's text view is to be measured again, for `text`. `typed` is the last that came from its keyboard.
+///
+/// React Native measures it by the words in its state, and puts the ones it is given there only after
+/// (BaseTextInputShadowNode.h's `attributedStringBoxToMeasure` and `layout`, ov-2322). So a box that is emptied as it is sent
+/// was measured with the words that went, and nothing measured it again. Any of its props that changes does, and the state has
+/// the new words by then. What is typed is in the state first. But with keys waiting, what was drawn before is there again:
+/// those are measured once more when the typing rests.
+function useMeasured(text: string, typed: RefObject<string>): number {
+  const [again, setAgain] = useState(0)
+  const drawn = useRef(text)
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'ios' || drawn.current === text) return
+    drawn.current = text
+    const measure = (): void => setAgain(n => n + 1)
+    if (typed.current !== text) {
+      typed.current = text
+      return measure()
+    }
+    const timer = setTimeout(measure, RESTS_MS)
+    return () => clearTimeout(timer)
+  }, [text, typed])
+  return again
+}
+const RESTS_MS = 100
 
 export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur, ready, disabled, busy, editable, before, instead, inCard, box, testID }: {
   value: string
@@ -64,18 +116,28 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
   const { fontSize, lineHeight } = theme.type.body
   const pad = boxPad(theme.touch, lineHeight)
   const tallest = tallestBox(height - useKeyboard(), useContext(PageRoom), lineHeight * fontScale, pad)
-  // Beside the field, Send takes room from it as it comes. The next words laid out are the ones that brought it.
-  const change = (next: string): void => {
+  // Beside the field, Send takes room from it as it comes, which it does once the page has the words that bring it.
+  const { text, type, tell } = useTyped(value, next => {
     if (!sendInside && !!next.trim() !== !!value.trim()) moveNext(still)
     onChange(next)
+  })
+  const typed = useRef(text)
+  const measured = useMeasured(text, typed)
+  const change = (next: string): void => {
+    typed.current = next
+    type(next)
   }
+  // What is sent is the page's. One that is only now told of the last key sends it once it is drawn with that.
+  const sending = useRef(onSend)
+  sending.current = onSend
+  const go = (): void => { if (tell()) setTimeout(() => sending.current(), 0); else onSend() }
   const send = instead ?? (ready && (
-    <Appears still={still}><RoundButton of="send" label={sendLabel} onPress={onSend} testID={`${testID}-send`} disabled={disabled} busy={busy} /></Appears>
+    <Appears still={still}><RoundButton of="send" label={sendLabel} onPress={go} testID={`${testID}-send`} disabled={disabled} busy={busy} /></Appears>
   ))
   const { layer, touch } = useFieldTouch(theme.radius.box)
   // The keyboard's (ov-2262): ⌘J comes here, and on a Mac Return sends while this has the keys.
   const sends = useRef(() => {})
-  sends.current = () => { if (ready && !disabled && !busy) onSend() }
+  sends.current = () => { if ((ready || !!text.trim()) && !disabled && !busy) go() }
   const keys = useMemo(() => ({ testID, send: () => sends.current(), focus: () => box.current?.focus(), blur: () => box.current?.blur() }), [testID, box])
   useEffect(() => {
     keysHere.boxes.set(testID, keys)
@@ -92,7 +154,7 @@ export function MessageField({ value, onChange, label, sendLabel, onSend, onBlur
         {!sendInside && before}
         <Pressable accessible={false} focusable={false} onPress={() => box.current?.focus()} {...touch} style={[styles.words, { paddingVertical: pad }, !(before && !sendInside) && styles.alone]}>
           <Growing line={lineHeight} still={still}>{(onLayout, held) => (
-            <TextInput ref={box} testID={`${testID}-box`} value={value} onChangeText={change} onLayout={onLayout} onFocus={() => keysHere.focused(keys)} onBlur={() => { keysHere.blurred(keys); onBlur?.() }} {...touch}
+            <TextInput ref={box} testID={`${testID}-box`} nativeID={Platform.OS === 'ios' ? `${testID}-box-${measured}` : undefined} value={text} onChangeText={change} onLayout={onLayout} onFocus={() => keysHere.focused(keys)} onBlur={() => { keysHere.blurred(keys); tell(); onBlur?.() }} {...touch}
               style={[styles.text, WEB, WEB && { lineHeight }, { fontSize, maxHeight: tallest }, held]}
               placeholder={label} placeholderTextColor={theme.placeholder} accessibilityLabel={label} editable={editable} multiline submitBehavior="newline" />
           )}</Growing>

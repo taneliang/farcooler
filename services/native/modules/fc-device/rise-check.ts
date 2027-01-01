@@ -4,8 +4,8 @@ import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modu
 import type { ComponentType } from 'react'
 import { Platform, type ViewProps } from 'react-native'
 
-/// ios/RiseLook.swift's `riseOf`, in points.
-export interface Rose { up: boolean; off: number; far: number; back: number; apart: number; rest: number; by: number; frames: number }
+/// ios/RiseLook.swift's `riseOf`, in points, and the animations the keyboard was in.
+export interface Rose { up: boolean; off: number; far: number; back: number; apart: number; rest: number; by: number; frames: number; keyboard: string }
 
 /// `of` is the testID of the message box itself, such as `pane-field`. `pane-box` is the text in it, which ends higher.
 export const RiseMeter: ComponentType<ViewProps & { of: string; onRose(said: { nativeEvent: Rose }): void }> | null =

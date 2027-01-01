@@ -80,7 +80,7 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['none', [], /rows-native: \{/],
       ['switched', all.slice(0, 1), /error: back from tab 1: the conversation is gone, was row \d.*is at its newest line and shows [1-9]\d* of the \d+ texts in it.*: ".+" at \d+.*Two seconds later: still none.*The chat: made 1/],
       ['pixel', [], /back from tab 2: row/],
-      ['two', all.slice(0, 1), /back from tab 1, the thread moved: its lines moved by 2\.0 to 2\.0 pt, and a pixel is 1\.0/],
+      ['two', all.slice(0, 2), /back from tab 1, the thread moved: its lines moved by 2\.0 to 2\.0 pt, and a pixel is 1\.0/],
       ['uneven', all.slice(0, 1), /back from tab 1, the thread moved: its lines moved by 0\.0 to 1\.0 pt/],
       ['forgotten', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - back from tab 2/],
       ['untyped', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - the tabs turned to 3/],
@@ -97,10 +97,14 @@ test('the native parts: a tab bar and lists that keep to it pass, and ones that 
       ['unpasted', all.slice(4, 5), /error: .*pane, upright: the box with four lines pasted, and one line is 20\.3/],
       ['endless', all.slice(4, 5), /error: .*pane, upright: the box has no limit/],
       ['left', all.slice(4, 5), /error: .*pane, upright: the box with its words sent/],
-      // A box slow to shrink is waited for, and how long it took is said (ov-2321).
-      ['tardy', [], /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s/],
+      // A box slow to shrink is waited for, and how long it took is said (ov-2321). Half a second is the most (ov-2322).
+      ['tardy', all.slice(4, 5), /the box, pane, upright, deleted: 20\.3\d* tall after [1-4]\.\d s\n.*error: pane, upright, deleted: the box is 20\.3\d* tall, and wasn't yet after [01]\.\d s/],
+      // The keyboard takes the conversation up, past the chat's head, and lets it down again (ov-2314).
+      ['emptied', all.slice(1, 2), /error: .*with the keyboard up, the newest line is gone: .*shows 0 of the 0 texts/],
+      ['stranded', all.slice(1, 2), /error: .*(with the keyboard gone, the thread isn't in its place|the thread is at .*, not in the chat)/],
       // The message box goes with the keyboard (ov-2314): late, back, up once more at the end, or without the conversation.
       ['lags', all.slice(5), /error: .*the box and the keyboard part: chat, up by a tap: 50\.\d pt off at most, [^;]*, 0\.0 back.*chat, writing, up by a tap: .*ticket, down by a drag: /],
+      ['early', all.slice(5), /part: chat, up by a tap: 23\.4 pt off at most, 31\.4 from the keyboard, 0\.0 back, the conversation 0\.0 apart.*ticket, down by a drag: 23\.4 pt off/],
       ['wavers', all.slice(5), /part: chat, up by a tap: 25\.0 pt off at most, [^;]*, 8\.\d back/],
       ['leaps', all.slice(5), /part: chat, up by a tap: 40\.0 pt off at most, 48\.0 from the keyboard, 40\.0 back/],
       ['parts', all.slice(5), /part: chat, up by a tap: 0\.0 pt off at most, 8\.0 from the keyboard, 0\.0 back, the conversation 12\.0 apart/],

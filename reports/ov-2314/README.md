@@ -31,6 +31,7 @@ JavaScript scrolled by the rest of the box, with no animation.
 - **UIKit moves the box and the conversation, as one view.** The view keeps its foot on the window's keyboard layout guide
   (`KeyboardLine.swift`, `KeyboardFollow.swift`). UIKit moves that guide inside the keyboard's own animation, so the box is
   in the same one: coming, going, changing height, and under a finger.
+  (That let the two part on the way, which ov-2322 found and changed.)
 - **Nothing is laid out for the move.** The conversation stays as tall as it was, and its far end goes up out of sight.
 - **The page catches up once all is still.** React Native finds what a finger is on by its own layout, so with the move
   alone it could have let go of a press on Send. So the page is then laid out that much higher, and the view is moved that

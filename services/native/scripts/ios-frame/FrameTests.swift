@@ -176,20 +176,34 @@ final class FrameTests: XCTestCase {
     }
   }
 
-  /// And what is typed, there and through a turn and back, with the chat still the first one made.
-  func testTabsKeepWhatIsTyped() {
+  /// And what is typed, there and through a turn and back, with the chat still the first one made. While the keyboard is up
+  /// the conversation is as tall as it was and has gone up whole, past the chat's head, by all that the keyboard takes of it
+  /// (ov-2314): its newest line is still there, over the box. It is back in its place with the keyboard gone, and from the tab.
+  func testTabsKeepWhatIsTyped() throws {
     open("tabs")
+    let rest = try settled()
+    let newest = try XCTUnwrap(newest(rest), "no words in the thread: \(shown(rest.box, rest.pieces))")
     let box = found("pane-box")
     box.tap()
     box.typeText("half a thought")
     // The keyboard, when there is one on the screen, is over the bar: a tap on the thread's margin puts it away.
-    if app.keyboards.firstMatch.exists, let list = try? thread().box {
-      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: list.minX + 4, dy: list.midY)).tap()
-      Thread.sleep(forTimeInterval: 1)
+    if app.keyboards.firstMatch.exists {
+      let up = try settled(lifted: true), by = rest.box.maxY - up.box.maxY
+      print("the tabs, with the keyboard up: the thread is \(by) pt higher")
+      XCTAssertTrue(by > 100 && up.box.maxY > up.line, "with the keyboard up: the thread went \(by) pt up, to \(up.box)")
+      XCTAssertTrue(same(up.box, rest.box, higher: by), "with the keyboard up, the thread isn't as it was: \(up.box), was \(rest.box)")
+      XCTAssertTrue(holds(up.pieces, newest, higher: by), "with the keyboard up, the newest line is gone: \(newest) is to be \(by) pt higher. \(shown(up.box, up.pieces))")
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: up.box.minX + 4, dy: (up.line + up.box.maxY) / 2)).tap()
+      try isBack("with the keyboard gone")
     }
     choose(2)
     choose(0)
     XCTAssertEqual(box.value as? String, "half a thought", "back from tab 2")
+    try isBack("back from tab 2")
+    func isBack(_ when: String) throws {
+      let now = try settled()
+      XCTAssertTrue(same(now.box, rest.box) && holds(now.pieces, newest), "\(when), the thread isn't in its place: at \(now.box), was \(rest.box), and its newest line was \(newest). \(shown(now.box, now.pieces))")
+    }
     for side in [UIDeviceOrientation.landscapeLeft, .portrait] {
       turn(side)
       XCTAssertEqual(box.value as? String, "half a thought", "the tabs turned to \(side.rawValue)")
@@ -199,9 +213,21 @@ final class FrameTests: XCTestCase {
     }
   }
 
+  /// The lowest words in the thread's view.
+  private func newest(_ now: (box: CGRect, pieces: [Piece], line: CGFloat)) -> Piece? {
+    now.pieces.filter { !$0.text.isEmpty && $0.frame.height > 0 && $0.frame.minY >= now.line && $0.frame.maxY <= now.box.maxY }.max { $0.frame.maxY < $1.frame.maxY }
+  }
+  /// Whether it is where `was` was, or that much higher, to a point.
+  private func same(_ now: CGRect, _ was: CGRect, higher by: CGFloat = 0) -> Bool {
+    abs(now.minX - was.minX) <= 1 && abs(now.minY + by - was.minY) <= 1 && abs(now.width - was.width) <= 1 && abs(now.height - was.height) <= 1
+  }
+  private func holds(_ pieces: [Piece], _ was: Piece, higher by: CGFloat = 0) -> Bool {
+    pieces.contains { $0.text == was.text && same($0.frame, was.frame, higher: by) }
+  }
+
   /// The message box grows with its words (ov-2313), in the chat and on a ticket, each way up, and folded and open on
   /// iPhone Duo: a line at a time as they are typed, at once as they are pasted, to a limit of two lines or more, and back
-  /// to one line as they are deleted and as they are sent. A reply on Needs you is the same box, in test/message-field.test.mjs.
+  /// to one line as they are deleted and as they are sent, within half a second (ov-2322). A reply on Needs you is the same box, in test/message-field.test.mjs.
   func testTheBoxGrows() {
     UIPasteboard.general.string = "one\ntwo\nthree\nfour"
     for (screen, id) in [("orchestrator", "pane"), ("ticket/t-1951", "ticket")] {
@@ -230,13 +256,13 @@ final class FrameTests: XCTestCase {
         XCTAssertTrue(all[8] == all[9], "\(at): the box has no limit: \(all)")
         step("type backwards")
         box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count))
-        XCTAssertEqual(tall(box, becomes: one, "\(at), deleted"), one, accuracy: 1, "\(at): the box with its words deleted")
+        XCTAssertEqual(tall(box, becomes: one, within: 0.5, "\(at), deleted"), one, accuracy: 1, "\(at): the box with its words deleted")
         paste(in: box)
         XCTAssertEqual(box.value as? String, "one\ntwo\nthree\nfour", "\(at): what was pasted")
         XCTAssertEqual(tall(box, becomes: all[3], "\(at), pasted"), all[3], accuracy: 1, "\(at): the box with four lines pasted, and one line is \(one)")
         step("type Send")
         found("\(id)-send").tap()
-        XCTAssertEqual(tall(box, becomes: one, "\(at), sent"), one, accuracy: 1, "\(at): the box with its words sent")
+        XCTAssertEqual(tall(box, becomes: one, within: 0.5, "\(at), sent"), one, accuracy: 1, "\(at): the box with its words sent")
       }
     }
   }
@@ -253,14 +279,18 @@ final class FrameTests: XCTestCase {
 
   /// How tall the box is once it is `height`, give or take a point, or else after five seconds (ov-2321): it can stay as it
   /// was for longer than it takes to be read as the same twice. The time it took is printed, so that a slow one is seen.
-  private func tall(_ box: XCUIElement, becomes height: CGFloat, _ what: String) -> CGFloat {
+  /// One that isn't there `within` fails: by a look that began later than that, as a look itself can take a Mac so long.
+  private func tall(_ box: XCUIElement, becomes height: CGFloat, within: TimeInterval = 5, _ what: String) -> CGFloat {
     let start = Date()
-    var now = box.frame.height
-    while abs(now - height) > 1, Date().timeIntervalSince(start) < 5 {
+    var now = box.frame.height, looked: TimeInterval = 0, late: TimeInterval?
+    while abs(now - height) > 1, looked < 5 {
+      if looked > within { late = looked }
       Thread.sleep(forTimeInterval: 0.1)
+      looked = Date().timeIntervalSince(start)
       now = box.frame.height
     }
     print("the box, \(what): \(now) tall after \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+    if let late, abs(now - height) <= 1 { XCTFail("\(what): the box is \(now) tall, and wasn't yet after \(String(format: "%.1f", late)) s") }
     return now
   }
 
@@ -504,9 +534,11 @@ final class FrameTests: XCTestCase {
     let up: Bool
     let off, far, back, apart, rest, by: Double
     let frames: Int
+    /// The animations the keyboard was in, which the box goes by (KeyboardLine.swift, ov-2322).
+    let keyboard: String?
     var description: String {
       func said(_ points: Double) -> Double { (points * 10).rounded() / 10 }
-      return "\(said(off)) pt off at most, \(said(far)) from the keyboard, \(said(back)) back, the conversation \(said(apart)) apart; \(said(by)) pt in \(frames) frames, \(said(rest)) over the keyboard"
+      return "\(said(off)) pt off at most, \(said(far)) from the keyboard, \(said(back)) back, the conversation \(said(apart)) apart; \(said(by)) pt in \(frames) frames, \(said(rest)) over the keyboard\(keyboard.map { ", in \($0)" } ?? "")"
     }
   }
 
@@ -731,25 +763,27 @@ final class FrameTests: XCTestCase {
   /// `line` is the height that the list keeps its place by, over every turn: just under the chat's head, which it runs behind
   /// (ov-2255). The head is less tall on its side, so what is a fixed way down the list's own box is another line then:
   /// 12 pt down it, a list that had kept its place read as one row on (ov-2300).
-  private func thread() throws -> (box: CGRect, pieces: [Piece], line: CGFloat) {
+  /// `lifted`, the keyboard has it up: only its foot is to be in the chat then (ov-2314).
+  private func thread(lifted: Bool = false) throws -> (box: CGRect, pieces: [Piece], line: CGFloat) {
     func all(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [node] + node.children.flatMap(all) }
     let chat = try found("chat").snapshot(), named = found("pane-thread")
     let list = try XCTUnwrap(named.exists ? try named.snapshot() : nil, "no thread in the chat: \(inside(all(chat)))")
-    XCTAssertTrue(chat.frame.insetBy(dx: -1, dy: -1).contains(list.frame) && list.frame.height > 0, "the thread is at \(list.frame), not in the chat: \(inside(all(chat)))")
+    let seen = lifted ? list.frame.intersection(chat.frame) : list.frame
+    XCTAssertTrue(chat.frame.insetBy(dx: -1, dy: -1).contains(seen) && seen.height > 0, "the thread is at \(list.frame), not in the chat: \(inside(all(chat)))")
     let head = try XCTUnwrap(all(chat).first { $0.identifier == "chat-head" }, "no head in the chat: \(inside(all(chat)))")
     return (list.frame, all(list).map { Piece(text: $0.label, frame: $0.frame) }, head.frame.maxY + 8) // CLEAR, behind.tsx
   }
 
   /// The thread once it is still: the same in looks at it over longer than its list waits for rows (SETTLE_MS, kept-list.tsx),
   /// so a slow Mac's isn't read as its rows wrap. One that never is still is judged as it was last seen.
-  private func settled() throws -> (box: CGRect, pieces: [Piece], line: CGFloat) {
+  private func settled(lifted: Bool = false) throws -> (box: CGRect, pieces: [Piece], line: CGFloat) {
     step("read the thread")
-    var now = try thread()
+    var now = try thread(lifted: lifted)
     for _ in 1...10 {
       Thread.sleep(forTimeInterval: 0.8)
       step("read the thread")
       let was = now
-      now = try thread()
+      now = try thread(lifted: lifted)
       if now.box == was.box, now.line == was.line, now.pieces == was.pieces { break }
     }
     return now
