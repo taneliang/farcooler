@@ -720,16 +720,24 @@ async fn a_red_main_held_for_the_orchestrator_is_still_owed_after_a_restart() {
 /// down. One they were woken for is not told again.
 #[tokio::test]
 async fn a_stop_held_for_the_orchestrator_is_still_owed_after_a_restart() {
-    use farcooler_store::testing::{age_card_for_tests, seed_landing_groups, seed_landing_uncertain};
-    for (gone, landing) in [(true, false), (false, false), (true, true), (false, true)] {
-        let case = format!("gone: {gone}, landing: {landing}");
+    use farcooler_store::testing::{age_card_for_tests, seed_landing_groups, seed_landing_self_test_hold,
+        seed_landing_uncertain};
+    // A card's stop, an uncertain landing, and one held for its check's self-test.
+    let cases = [None, Some(false), Some(true)].into_iter().flat_map(|l| [(true, l), (false, l)]);
+    for (gone, held) in cases {
+        let landing = held.is_some();
+        let case = format!("gone: {gone}, landing, self-test held: {held:?}");
         let (_dir, svc, _, workspace, pane) = a_runner().await;
         let before = Watcher::new(svc.clone());
         before.web_wakes.started_at(now_millis() - 3 * 60 * 60 * 1000);
         if landing {
             seed_landing_groups(&svc.store, workspace, 1);
         }
-        let stop = |since| seed_landing_uncertain(&svc.store, workspace, "group-000", "The push was lost.", since);
+        let stop = |since| if held == Some(true) {
+            seed_landing_self_test_hold(&svc.store, workspace, "group-000", since);
+        } else {
+            seed_landing_uncertain(&svc.store, workspace, "group-000", "The push was lost.", since);
+        };
         let card = if landing {
             stop(now_millis());
             before.tell_orchestrator_of_landings();

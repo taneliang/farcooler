@@ -214,7 +214,7 @@ impl Watcher {
     /// Tell the orchestrator of each stopped landing it takes, on one of the landing's cards, once.
     pub(crate) fn tell_orchestrator_of_landings(&self) {
         let now = crate::watch::now_millis();
-        for (stuck, cards) in crate::engine_stuck::uncertain_landings(&self.service.store) {
+        for (stuck, cards) in crate::engine_stuck::stopped_landings(&self.service.store) {
             let Ok(workspace) = Uuid::parse_str(&stuck.workspace) else { continue };
             if !orchestrated(&self.service, workspace) { continue; }
             let acted = acted_without_card(&self.service, &stuck.workspace, &stuck.item, stuck.since_ms, &cards);
@@ -254,7 +254,7 @@ impl Watcher {
                 }
             }
         }
-        for (stuck, cards) in crate::engine_stuck::uncertain_landings(store) {
+        for (stuck, cards) in crate::engine_stuck::stopped_landings(store) {
             let item = format!("engine-stuck-{}-{}", stuck.workspace, stuck.item);
             there.insert(item.clone());
             let orchestrated = Uuid::parse_str(&stuck.workspace).is_ok_and(|w| orchestrated(&self.service, w));

@@ -178,6 +178,16 @@ pub fn seed_landing_uncertain(store: &crate::Store, workspace: Uuid, group: &str
     store.workflow_state_for_tests(&state).unwrap();
 }
 
+/// Fixture-only: hold `group` as a check that failed twice in only its own self-test leaves it, since `since_ms`.
+pub fn seed_landing_self_test_hold(store: &crate::Store, workspace: Uuid, group: &str, since_ms: i64) {
+    let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
+    let item = state.items.get_mut(group).unwrap();
+    let why = format!("{}: log /l. Once the cause is fixed, `workflow retry {group}` runs the check again.",
+        farcooler_workflow::SELF_TEST_WAIT);
+    (item.phase, item.failure, item.since_ms) = (farcooler_workflow::Phase::Blocked, Some(why), since_ms);
+    store.workflow_state_for_tests(&state).unwrap();
+}
+
 /// Fixture-only: make `task`'s notes and its column `by_ms` older, as though that long had passed.
 pub fn age_card_for_tests(store: &crate::Store, task: Uuid, by_ms: i64) {
     behind_fences(store, &["tasks"], |conn| {

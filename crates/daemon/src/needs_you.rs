@@ -315,7 +315,7 @@ async fn gather_with(
     inputs.engine_stuck = crate::engine_stuck::list();
     // An uncertain run is one stop, and its card says it: the orchestrator's, or in its words, never the raw block.
     inputs.engine_stuck.extend(crate::engine_stuck::persisted_blocks_but(&svc.store, &taken));
-    for (stuck, cards) in crate::engine_stuck::uncertain_landings(&svc.store) {
+    for (stuck, cards) in crate::engine_stuck::stopped_landings(&svc.store) {
         if Uuid::parse_str(&stuck.workspace).is_ok_and(|w| inputs.orchestrated.contains(&w)) {
             let acted = stops::acted_without_card(svc, &stuck.workspace, &stuck.item, stuck.since_ms, &cards);
             inputs.landings.insert((stuck.workspace, stuck.item), acted);

@@ -89,6 +89,38 @@ async fn a_stopped_landing_is_the_orchestrators_first() {
     assert_eq!(items.iter().map(|i| i.question.as_str()).collect::<Vec<_>>(), [LOST]);
 }
 
+/// A landing held for its check's own self-test is a stopped landing too: the orchestrator's to retry first.
+#[tokio::test]
+async fn a_landing_held_for_the_checks_self_test_is_the_orchestrators_first() {
+    use farcooler_store::testing::{seed_landing_groups, seed_landing_self_test_hold};
+    let (_dir, svc, workspace) = runner().await;
+    orchestrator(&svc, workspace).await;
+    let watcher = Watcher::new(svc.clone());
+    let members = seed_landing_groups(&svc.store, workspace, 1);
+    seed_landing_self_test_hold(&svc.store, workspace, "group-000", crate::watch::now_millis());
+    watcher.tell_landings_changed(workspace);
+    watcher.tell_landings_changed(workspace);
+
+    assert_eq!(listed(&svc, &watcher, SystemTime::now()).await, []);
+    assert_eq!(watcher.needs_you_count().await, Some(0));
+    let told: Vec<String> = svc.store.notes_for(members[0].id, None).unwrap().into_iter()
+        .filter(|n| n.extra["message"]["to"] == "the orchestrator").map(|n| n.body).collect();
+    assert_eq!(told.len(), 1);
+    assert!(told[0].contains("`workflow retry group-000`"), "{told:?}");
+
+    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
+    assert_eq!(items.len(), 1);
+    let lead = format!("{NOBODY_ACTED}{}", farcooler_workflow::SELF_TEST_WAIT);
+    assert!(items[0].question.starts_with(&lead), "{}", items[0].question);
+
+    let card = svc.store.create_task(workspace, "A landing is held", Actor::Manager).unwrap();
+    ask(&svc, &watcher, card.id, "The check for group-000 fails its own test. Skip the landing?").await;
+    let items = listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind(), NeedsYouKind::Decision);
+    assert!(items[0].question.starts_with("The check for group-000"), "{}", items[0].question);
+}
+
 /// A finding takes an overdue stop back from the owner, so the list is said to have moved at once.
 #[tokio::test]
 async fn an_orchestrators_note_on_a_waiting_card_is_announced() {
