@@ -736,8 +736,11 @@ pub fn note_from(svc: &Service, watcher: &Watcher, req: &pb::TaskNoteAppend, sea
     let task = svc.store.get_task(id)?;
     announce_parts(watcher, &task, actor, &[pb::TaskPart::Notes]);
     // A question or its answer on a task waiting on one moves the item
-    // though the status does not: an answer only appends a note.
-    if task.status == TaskStatus::NeedsDecision && matches!(kind, NoteKind::Question | NoteKind::Answer) {
+    // though the status does not: an answer only appends a note. So does any
+    // note of the orchestrator's or a person's, which takes an overdue engine
+    // stop back from the owner (`needs_you::stops`).
+    let moves = matches!(kind, NoteKind::Question | NoteKind::Answer) || actor == Actor::Manager || actor.is_person();
+    if task.status == TaskStatus::NeedsDecision && moves {
         watcher.announce_needs_you();
     }
     // Every client's answer arrives here, so this is where the agent waiting

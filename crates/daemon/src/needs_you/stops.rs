@@ -10,6 +10,10 @@
 //! A red main and a stopped landing have no card to ask on: the orchestrator passes one on by asking on a card of
 //! its own that names it (`acted_without_card`).
 //!
+//! A run that took other tickets with it asks its stop on every one of their cards (ov-970). That is one stop: one
+//! card shows it (the lead's, while it waits on it), a note by the orchestrator or a person on any of them is acting
+//! on it, and a question of theirs on any of them is what the owner has of it.
+//!
 //! What was held back from the owner is recorded as owed (`Store::owe_stops`) until a notice tells them, so a restart
 //! doesn't take it for old news.
 
@@ -39,6 +43,8 @@ pub(crate) enum Hold {
     Held,
     /// Nobody acted in time: the owner's since then.
     Overdue { since_ms: i64 },
+    /// Said on another card of its run, so nothing of its own.
+    Folded,
 }
 
 /// Whether `question` is an engine stop an orchestrator settles: one the engine asked that no person's gate is.
@@ -47,13 +53,58 @@ pub(crate) fn is_orchestrators(question: &TaskNote) -> bool {
         && !wait_line::offered(question).iter().any(|(_, o)| o == wait_line::APPROVE || o == wait_line::ACCEPT)
 }
 
-/// When somebody last acted on the stop `question` asks: when it was asked, or the orchestrator's or a person's
-/// latest note on the card since.
-pub(crate) fn acted_at(question: &TaskNote, notes: &[TaskNote]) -> i64 {
-    notes.iter()
-        .filter(|n| n.id != question.id && (n.actor == Actor::Manager || n.actor.is_person()))
-        .map(|n| n.at)
-        .fold(question.at, i64::max)
+/// Whether `note` is somebody acting: the orchestrator's or a person's, never the engine's or an agent's.
+fn acting(note: &TaskNote) -> bool {
+    note.actor == Actor::Manager || note.actor.is_person()
+}
+
+/// The cards of each run of `workspace` that took other tickets with it (ov-970), the lead's first.
+pub(crate) fn shared_runs(svc: &Service, workspace: Uuid) -> Vec<Vec<Uuid>> {
+    let name = workspace.to_string();
+    let Ok(Some(state)) = svc.store.workflow_state_shared(&name) else { return Vec::new() };
+    state.items.iter().filter(|(_, item)| !item.followers.is_empty()).map(|(lead, item)| {
+        let following = item.followers.iter()
+            .filter(|f| state.items.get(*f).is_some_and(|f| f.follows.as_ref() == Some(lead)));
+        std::iter::once(lead).chain(following)
+            .filter_map(|card| svc.store.workflow_item_task(&name, card).ok().flatten())
+            .collect()
+    }).collect()
+}
+
+/// An engine stop, judged over every card of its run.
+pub(crate) struct Judged {
+    /// When somebody last acted on it: when it was asked, or the latest note since by the orchestrator or a person
+    /// on any card of the run.
+    pub(crate) acted_ms: i64,
+    /// Whether this card is the one that says it. Not when another does, or when a question of the orchestrator's or
+    /// a person's on one of the cards is what there is to say.
+    pub(crate) shows: bool,
+}
+
+/// `Judged` for the stop `task` waits on, or `None` when it waits on none. `runs` is `shared_runs` of its workspace.
+pub(crate) fn judge(svc: &Service, runs: &[Vec<Uuid>], task: &Task) -> Option<Judged> {
+    let alone = [task.id];
+    let cards = runs.iter().find(|r| r.contains(&task.id)).map_or(&alone[..], Vec::as_slice);
+    let (mut first, mut mine, mut passed_on, mut acted_ms) = (None, false, false, i64::MIN);
+    for id in cards {
+        let Ok(card) = svc.store.get_task(*id) else { continue };
+        let notes = svc.store.notes_for(*id, None).unwrap_or_default();
+        acted_ms = notes.iter().filter(|n| acting(n)).map(|n| n.at).fold(acted_ms, i64::max);
+        if card.status != TaskStatus::NeedsDecision {
+            continue;
+        }
+        let asked = svc.store.questions_and_answers(*id).unwrap_or_default();
+        match waiting_question(card.status_since, &asked).flatten() {
+            Some(q) if is_orchestrators(q) => {
+                acted_ms = acted_ms.max(q.at);
+                first.get_or_insert(*id);
+                mine |= *id == task.id;
+            }
+            Some(q) if wait_line::stop_of(q).is_none() && acting(q) => passed_on = true,
+            _ => {}
+        }
+    }
+    mine.then(|| Judged { acted_ms, shows: !passed_on && first == Some(task.id) })
 }
 
 /// What becomes of a card's `question`, or `None` when it is the owner's as any other.
@@ -75,8 +126,14 @@ pub(crate) fn orchestrated(svc: &Service, workspace: Uuid) -> bool {
 pub(crate) fn of_task(svc: &Service, task: &Task, now_ms: i64) -> Option<Hold> {
     let asked = svc.store.questions_and_answers(task.id).ok()?;
     let question = waiting_question(task.status_since, &asked).flatten()?;
-    let notes = svc.store.notes_for(task.id, None).ok()?;
-    hold(question, acted_at(question, &notes), orchestrated(svc, task.workspace_id), now_ms)
+    if !is_orchestrators(question) {
+        return None;
+    }
+    let judged = judge(svc, &shared_runs(svc, task.workspace_id), task)?;
+    if !judged.shows {
+        return Some(Hold::Folded);
+    }
+    hold(question, judged.acted_ms, orchestrated(svc, task.workspace_id), now_ms)
 }
 
 /// The Needs You id of `task`'s stop.
@@ -102,7 +159,7 @@ pub(crate) fn acted_without_card(svc: &Service, workspace: &str, name: &str, sin
     let acted = asked.iter().chain(cards)
         .flat_map(|id| svc.store.notes_for(*id, None).unwrap_or_default())
         .filter(|n| !matches!(n.kind, NoteKind::Created | NoteKind::StatusChange))
-        .filter(|n| n.actor == Actor::Manager || n.actor.is_person())
+        .filter(acting)
         .map(|n| n.at)
         .fold(since_ms, i64::max);
     Some(acted)
@@ -175,7 +232,7 @@ impl Watcher {
     }
 
     /// Nothing moves when a held stop's hour runs out or its orchestrator ends, so this looks, and says the list
-    /// moved when a stop has newly become the owner's. Red main is looked at again for the same reason.
+    /// moved when which stops are the owner's has changed. Red main is looked at again for the same reason.
     pub(crate) fn release_held_stops(&self, now_ms: i64) {
         let store = &self.service.store;
         // The stops that are still there, those of them held back now, and those that are the owner's.
@@ -184,13 +241,14 @@ impl Watcher {
             let waiting = store.list_tasks(TaskScope::Workspace(workspace.id), Some(TaskStatus::NeedsDecision)).unwrap_or_default();
             if waiting.is_empty() { continue; }
             let orchestrated = orchestrated(&self.service, workspace.id);
+            let runs = shared_runs(&self.service, workspace.id);
             for task in waiting {
                 let Ok(asked) = store.questions_and_answers(task.id) else { continue };
                 let Some(question) = waiting_question(task.status_since, &asked).flatten().filter(|q| is_orchestrators(q)) else { continue };
-                let acted = acted_at(question, &store.notes_for(task.id, None).unwrap_or_default());
+                let Some(judged) = judge(&self.service, &runs, &task).filter(|j| j.shows) else { continue };
                 let item = card_item(task.id);
                 there.insert(item.clone());
-                match hold(question, acted, orchestrated, now_ms) {
+                match hold(question, judged.acted_ms, orchestrated, now_ms) {
                     Some(Hold::Held) => held.push(item),
                     _ => { owners.insert(item); }
                 }
@@ -215,13 +273,14 @@ impl Watcher {
         if !over.is_empty() && let Err(error) = store.paid_stops(&over) {
             tracing::warn!(%error, "couldn't forget the stops that are over");
         }
-        let newly = {
+        // Either way: one that went back to the orchestrator takes its count, badge and notice with it.
+        let moved = {
             let mut shown = self.owners_stops.lock().unwrap_or_else(|e| e.into_inner());
-            let newly = owners.iter().any(|item| !shown.contains(item));
+            let moved = *shown != owners;
             *shown = owners;
-            newly
+            moved
         };
-        if newly { self.announce_needs_you(); }
+        if moved { self.announce_needs_you(); }
         self.web_main();
     }
 }

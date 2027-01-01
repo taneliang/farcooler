@@ -171,8 +171,10 @@ pub struct Inputs {
     pub notes: HashMap<Uuid, Vec<models::TaskNote>>,
     /// The workspaces with an orchestrator running: their engine stops are its before the owner's (`stops`).
     pub orchestrated: std::collections::HashSet<Uuid>,
-    /// When somebody last acted on each such stop (`stops::acted_at`).
+    /// When somebody last acted on each engine stop, by the card that says it (`stops::judge`).
     pub acted: HashMap<Uuid, i64>,
+    /// The cards whose engine stop is said on another card of their run, so they say nothing of it.
+    pub folded: std::collections::HashSet<Uuid>,
     /// The stopped landings with no card that an orchestrator takes, by (workspace, item): when somebody last acted,
     /// or `None` while its question about one is the owner's (`stops::acted_without_card`).
     pub landings: HashMap<(String, String), Option<i64>>,
@@ -283,15 +285,20 @@ async fn gather_with(
     }
     // The cards whose engine stop an orchestrator takes, passed on or not.
     let mut taken = std::collections::HashSet::new();
+    let mut runs = HashMap::new();
     for task in tasks.values().filter(|t| t.status == TaskStatus::NeedsDecision) {
         let notes = svc.store.questions_and_answers(task.id)?;
-        if inputs.orchestrated.contains(&task.workspace_id)
-            && let Some(question) = waiting_question(task.status_since, &notes).flatten()
-            && notes.iter().any(stops::is_orchestrators)
-        {
-            taken.insert(task.id);
+        if let Some(question) = waiting_question(task.status_since, &notes).flatten() {
+            if inputs.orchestrated.contains(&task.workspace_id) && notes.iter().any(stops::is_orchestrators) {
+                taken.insert(task.id);
+            }
             if stops::is_orchestrators(question) {
-                inputs.acted.insert(task.id, stops::acted_at(question, &svc.store.notes_for(task.id, None)?));
+                let runs = runs.entry(task.workspace_id).or_insert_with(|| stops::shared_runs(svc, task.workspace_id));
+                match stops::judge(svc, runs, task) {
+                    Some(judged) if judged.shows => { inputs.acted.insert(task.id, judged.acted_ms); }
+                    Some(_) => { inputs.folded.insert(task.id); }
+                    None => {}
+                }
             }
         }
         inputs.notes.insert(task.id, notes);
@@ -519,13 +526,14 @@ fn task_signal(task: &models::Task, inputs: &Inputs, now_ms: i64) -> Option<Sign
             // The provider's one item speaks for a run at its limit, and so for the engine's own wait line on it.
             let engines = question.is_none_or(|q| farcooler_store::wait_line::stop_of(q).is_some());
             if engines && inputs.at_limit.contains(&task.id) { return None; }
+            if inputs.folded.contains(&task.id) && question.is_some_and(stops::is_orchestrators) { return None; }
             // The orchestrator's stop until it passes it on or an hour goes by (`stops`).
             let held = question.and_then(|q| {
                 let acted = inputs.acted.get(&task.id).copied().unwrap_or(q.at);
                 stops::hold(q, acted, inputs.orchestrated.contains(&task.workspace_id), now_ms)
             });
             let overdue = match held {
-                Some(stops::Hold::Held) => return None,
+                Some(stops::Hold::Held | stops::Hold::Folded) => return None,
                 Some(stops::Hold::Overdue { since_ms }) => Some(since_ms),
                 None => None,
             };

@@ -644,6 +644,31 @@ async fn main_red_is_the_orchestrators_for_an_hour() {
     assert!(sent.subtitle.ends_with("No one has acted on it for an hour."), "{}", sent.subtitle);
 }
 
+/// A fix marked to jump the queue is somebody acting on the red, as of when it was marked: it holds the owner's word
+/// of it for an hour and no longer, though the mark stays.
+#[tokio::test]
+async fn a_red_main_fix_mark_holds_the_red_for_an_hour_from_when_it_was_set() {
+    use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict, seed_red_main_fix_mark};
+    use farcooler_workflow::LandingCi;
+    let minutes = |m: i64| now_millis() - m * 60 * 1000;
+    for (marked, told) in [(20, false), (61, true)] {
+        let (_dir, svc, _, workspace, _) = a_runner().await;
+        seed_landing_groups(&svc.store, workspace, 1);
+        seed_red_main_fix_mark(&svc.store, workspace, "the-fix", minutes(marked));
+        let red = LandingCi::Red { observed_ms: minutes(120), origin: None, inherited: vec![] };
+        seed_landing_verdict(&svc.store, workspace, "group-000", &"0".repeat(40), red);
+        assert!(svc.store.workflow_red_main_fix().unwrap().is_some(), "still marked");
+
+        let watcher = Watcher::new(svc.clone());
+        watcher.web_wakes.started_at(minutes(180));
+        let mut taps = watcher.tap_notices();
+        watcher.web_main();
+        settled(&watcher).await;
+        let sent: Vec<_> = std::iter::from_fn(|| taps.try_recv().ok()).filter_map(|t| t.web).collect();
+        assert_eq!(sent.contains(&"main_red"), told, "marked {marked} minutes ago: {sent:?}");
+    }
+}
+
 /// A red held for the orchestrator was told to nobody, so a restart doesn't make it old: it reaches the owner once
 /// nobody has it, whether the orchestrator is gone or the hour ran out while the runner was down. One the owner was
 /// told of is not told again.

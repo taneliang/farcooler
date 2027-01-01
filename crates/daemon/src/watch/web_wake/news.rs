@@ -235,13 +235,11 @@ impl Watcher {
             // When each would be the owner's: at once, or an hour on where an orchestrator takes it first.
             let mut due = BTreeMap::new();
             main.waiting.clear();
-            // A fix marked to jump the queue is somebody acting on it.
-            let fixing = self.service.store.workflow_red_main_fix().ok().flatten().map(|(workspace, _)| workspace);
             for red in &reds {
                 let held = Uuid::parse_str(&red.workspace).is_ok_and(|w| stops::orchestrated(&self.service, w));
                 let at = if held { self.red_due(red) } else { Some(red.since) };
                 due.insert(red.resource.clone(), at.unwrap_or(i64::MAX));
-                if held && (at.is_none_or(|at| now < at) || fixing.as_deref() == Some(red.workspace.as_str())) {
+                if held && at.is_none_or(|at| now < at) {
                     main.waiting.insert(red.resource.clone());
                     if main.handed.insert(red.sha.clone()) {
                         self.tell_orchestrator_of_red(red);
@@ -325,10 +323,13 @@ impl Watcher {
     }
 
     /// When a red main an orchestrator takes is the owner's to hear of, or `None` while the orchestrator's question
-    /// about it is what they have.
+    /// about it is what they have. Marking a fix to jump the queue is somebody acting on it, as of when it was marked.
     fn red_due(&self, red: &RedMain) -> Option<i64> {
+        let store = &self.service.store;
+        let marked = store.workflow_red_main_fix().ok().flatten().filter(|(workspace, _)| *workspace == red.workspace)
+            .and_then(|(workspace, item)| store.workflow_red_main_fix_marked_ms(&workspace, &item).ok().flatten());
         stops::acted_without_card(&self.service, &red.workspace, short(&red.sha), red.since, &[])
-            .map(|acted| acted.saturating_add(stops::ACT_WITHIN_MS))
+            .map(|acted| acted.max(marked.unwrap_or(acted)).saturating_add(stops::ACT_WITHIN_MS))
     }
 
     /// Main went red where an orchestrator takes it first: told on one of the landing's cards (ov-2244).

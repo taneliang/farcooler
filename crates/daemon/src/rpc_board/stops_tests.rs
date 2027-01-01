@@ -88,3 +88,21 @@ async fn a_stopped_landing_is_the_orchestrators_first() {
     let items = listed(&svc, &watcher, SystemTime::now()).await;
     assert_eq!(items.iter().map(|i| i.question.as_str()).collect::<Vec<_>>(), [LOST]);
 }
+
+/// A finding takes an overdue stop back from the owner, so the list is said to have moved at once.
+#[tokio::test]
+async fn an_orchestrators_note_on_a_waiting_card_is_announced() {
+    let (_dir, svc, workspace) = runner().await;
+    orchestrator(&svc, workspace).await;
+    let watcher = Watcher::new(svc.clone());
+    let task = stopped(&svc, workspace);
+    // Past what stopping it announced.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let mut events = watcher.subscribe();
+    let note = pb::TaskNoteAppend { task_id: task.id.as_bytes().to_vec().into(), kind: pb::TaskNoteKind::Finding as i32,
+        body: "Looking at it".into(), actor: "manager".into(), ..Default::default() };
+    call(&svc, &watcher, "task.note", pb::request::Payload::TaskNoteAppend(note)).await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(std::iter::from_fn(|| events.try_recv().ok())
+        .any(|e| matches!(e.payload, Some(pb::event::Payload::NeedsYouChanged(_)))));
+}

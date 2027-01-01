@@ -381,8 +381,9 @@ impl Watcher {
         {
             let notes = store.questions_and_answers(task.id).ok()?;
             // Nor about a stop that is the orchestrator's: it asks in its own words if the owner is wanted (ov-2244).
-            let held = crate::needs_you::stops::of_task(&self.service, task, crate::watch::now_millis())
-                == Some(crate::needs_you::stops::Hold::Held);
+            // Nor about one another card of its run says.
+            use crate::needs_you::stops::{Hold, of_task};
+            let held = matches!(of_task(&self.service, task, crate::watch::now_millis()), Some(Hold::Held | Hold::Folded));
             if let Some(question) = crate::needs_you::waiting_question(task.status_since, &notes).filter(|_| !held) {
                 let asked = question.map(|q| q.body.trim()).filter(|b| !b.is_empty());
                 found.push(Composed {

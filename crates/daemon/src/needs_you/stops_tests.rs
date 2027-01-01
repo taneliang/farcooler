@@ -257,3 +257,112 @@ async fn a_tmux_that_cant_be_read_keeps_the_stop_with_the_orchestrator() {
     // The hour still hands it over.
     assert_eq!(listed(&svc, &watcher, later(ACT_WITHIN_MS + 60_000)).await.len(), 1);
 }
+
+/// A run that took another ticket with it, stopped: its lead's card and its follower's.
+fn stopped_together(svc: &Service, workspace: Uuid) -> (Task, Task) {
+    let follower = run(svc, workspace, "follower", Definition::ticket());
+    let lead = run(svc, workspace, "lead", Definition::ticket());
+    let start = Command::Start { never_land: false, start_load: None, item: lead.key.clone(), policy_pin: "policy-1".into(),
+        resource: "run-lead".into(), dependencies: Default::default(), initial_candidate: None, definition: Definition::coding(),
+        models: Default::default(), tree: None, with: vec![follower.key.clone()] };
+    apply(svc, workspace, "start-together", Grant::Controller, start);
+    fail(svc, workspace, &lead);
+    let card = |t: &Task| svc.store.get_task(t.id).unwrap();
+    let (lead, follower) = (card(&lead), card(&follower));
+    assert_eq!((lead.status, follower.status), (TaskStatus::NeedsDecision, TaskStatus::NeedsDecision));
+    (lead, follower)
+}
+
+/// The cards the items are about.
+fn about(items: &[NeedsYouItem]) -> Vec<String> {
+    items.iter().map(|i| i.task.as_ref().unwrap().key.clone()).collect()
+}
+
+#[tokio::test]
+async fn a_runs_stop_is_one_item_over_its_lead_and_followers() {
+    for orchestrate in [true, false] {
+        let (_dir, svc, workspace) = runner().await;
+        if orchestrate {
+            orchestrator(&svc, workspace).await;
+        }
+        let watcher = Watcher::new(svc.clone());
+        let (lead, follower) = stopped_together(&svc, workspace);
+        let at = later(ACT_WITHIN_MS + 60_000);
+        assert_eq!(about(&listed(&svc, &watcher, at).await), std::slice::from_ref(&lead.key), "orchestrated: {orchestrate}");
+        let told = [lead.id, follower.id].iter().flat_map(|id| svc.store.notes_for(*id, None).unwrap())
+            .filter(|n| n.extra["message"]["to"] == "the orchestrator").count();
+        assert_eq!(told, usize::from(orchestrate));
+    }
+}
+
+#[tokio::test]
+async fn a_note_on_a_followers_card_is_acting_on_the_runs_stop() {
+    let (_dir, svc, workspace) = runner().await;
+    orchestrator(&svc, workspace).await;
+    let watcher = Watcher::new(svc.clone());
+    let (lead, follower) = stopped_together(&svc, workspace);
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let note = svc.store.add_note(follower.id, NoteKind::Comment, Actor::Manager, "Looking at it", json!({})).unwrap();
+    let inputs = super::gather(&svc, &watcher).await.unwrap();
+    assert_eq!(inputs.acted[&lead.id], note.at);
+}
+
+#[tokio::test]
+async fn a_question_on_any_card_of_the_run_is_its_one_item() {
+    for on_lead in [true, false] {
+        let (_dir, svc, workspace) = runner().await;
+        orchestrator(&svc, workspace).await;
+        let watcher = Watcher::new(svc.clone());
+        let (lead, follower) = stopped_together(&svc, workspace);
+        let card = if on_lead { &lead } else { &follower };
+        pass_on(&svc, card.id);
+        for at in [SystemTime::now(), later(ACT_WITHIN_MS + 60_000)] {
+            let items = listed(&svc, &watcher, at).await;
+            assert_eq!(about(&items), std::slice::from_ref(&card.key), "on the lead: {on_lead}");
+            assert!(items[0].question.starts_with("Drop the drill-in"), "{}", items[0].question);
+        }
+    }
+}
+
+/// Whether the list was said to have moved within a second.
+async fn moved(events: &mut tokio::sync::broadcast::Receiver<pb::Event>) -> bool {
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    std::iter::from_fn(|| events.try_recv().ok()).any(|e| matches!(e.payload, Some(pb::event::Payload::NeedsYouChanged(_))))
+}
+
+#[tokio::test]
+async fn a_stop_that_goes_back_to_the_orchestrator_is_announced_and_its_count_goes() {
+    let (_dir, svc, workspace) = runner().await;
+    orchestrator(&svc, workspace).await;
+    let watcher = Watcher::new(svc.clone());
+    watcher.with_timing(|t| t.count_notice_every = std::time::Duration::from_millis(1));
+    let mut taps = watcher.tap_notices();
+    let task = stopped(&svc, workspace);
+    // As though its hour had gone by.
+    farcooler_store::testing::age_card_for_tests(&svc.store, task.id, ACT_WITHIN_MS + 60_000);
+    let now = || SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as i64;
+    watcher.release_held_stops(now());
+    let counts: Vec<u32> = quiet(&mut taps).await.into_iter().filter_map(|t| t.needs_you).collect();
+    assert_eq!(counts, [1]);
+
+    svc.store.add_note(task.id, NoteKind::Finding, Actor::Manager, "Looking at it", json!({})).unwrap();
+    let mut events = watcher.subscribe();
+    watcher.release_held_stops(now());
+    assert!(moved(&mut events).await);
+    let counts: Vec<u32> = quiet(&mut taps).await.into_iter().filter_map(|t| t.needs_you).collect();
+    assert_eq!(counts, [0], "the badge goes");
+    watcher.release_held_stops(now());
+    assert!(!moved(&mut events).await, "nothing has changed since");
+}
+
+#[tokio::test]
+async fn when_a_red_main_fix_was_marked_is_read_from_the_engines_events() {
+    let (_dir, svc, workspace) = runner().await;
+    let fix = run(&svc, workspace, "fix", Definition::ticket());
+    let marked = |svc: &Service| svc.store.workflow_red_main_fix_marked_ms(&workspace.to_string(), &fix.key).unwrap();
+    assert_eq!(marked(&svc), None);
+    // `apply` stamps a command 1000 ms past the revision it expects.
+    let revision = svc.store.workflow_state(&workspace.to_string()).unwrap().unwrap().revision;
+    apply(&svc, workspace, "mark", Grant::Controller, Command::SetRedMainFix { item: fix.key.clone(), enabled: true });
+    assert_eq!(marked(&svc), Some(1000 + revision as i64));
+}
