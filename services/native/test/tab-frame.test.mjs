@@ -173,6 +173,9 @@ const BESIDE_READ = [['needs', 'nav-Needs', 'Need', 5], ['landings', 'nav-Landin
   return { first: TABLET_TURNED, places: true, chosen: true, steps: [{ tap: tab }, ...rows.flatMap(row => [row, { read: 400 }]), { turn: PHONE }, { turn: TABLET_TURNED }, { ...rows[2] }, { read: 400 }, { turn: PHONE }, { turn: TABLET_TURNED }] }
 })
 
+/// With two columns, the tab on show pressed again: its list goes to its top, and the ticket beside it stays as it is read (ov-2335).
+const SAME_TAB = { first: TABLET_TURNED, places: true, steps: [{ tap: 'nav-Board' }, { ticket: WORKED }, { list: 'board', to: 900 }, { list: 'ticket', to: 300 }, { tap: 'nav-Board' }] }
+
 const chrome = (() => { try { execFileSync(CHROME, ['--version'], { stdio: 'ignore' }); return true } catch { return false } })()
 test('the chat over the tabs, turned and tapped, on each system\'s rules', { skip: !chrome && !process.env.CI && `no ${CHROME}` }, async t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-tab-frame-'))
@@ -195,7 +198,7 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
     seenOn('android', [...ANDROID, RENAMES.android, TERMINALS.android, READS.android, ASKS.android]), seenOn('ios', [...IOS, RENAMES.ios, TERMINALS.ios, READS.ios, ASKS.ios]),
     seenOn('android', [QUESTIONED.android, { first: TABLET, ...TABLET_PLACES }, BEGUN.android, BEGUN.tablet, BESIDE.android]), seenOn('ios', [QUESTIONED.ios, BEGUN.ios, BESIDE.ios]), seenOn('android', [slowly], 12),
     seenOn('ios', TURNED.ios), seenOn('android', TURNED.android), seenOn('ios', [STRAYED.ios]), seenOn('android', [STRAYED.android]), seenOn('ios', HELD), seenOn('android', NEWER),
-    seenOn('ios', LIST_TURNS.ios), seenOn('android', LIST_TURNS.android), seenOn('android', BESIDE_READ),
+    seenOn('ios', LIST_TURNS.ios), seenOn('android', LIST_TURNS.android), seenOn('android', [...BESIDE_READ, SAME_TAB]),
     seenOn('ios', [PLACED.ios, MOVED.ios, OPENED.ios]), seenOn('android', [PLACED.android, MOVED.android, OPENED.android]),
   ])
   const questioned = [['android', askedAndroid], ['ios', askedIos]].flatMap(([os, all]) => [[os, QUESTIONED[os].steps, all[0]], [`${os}, over two columns`, BESIDE[os].steps, all.at(-1)]])
@@ -219,6 +222,11 @@ test('the chat over the tabs, turned and tapped, on each system\'s rules', { ski
   for (const [os, all] of [['ios', turnedIos], ['android', turnedAndroid]]) all.forEach((run, i) => turns(t, `${os}, turned ${i}`, run, TURNED[os][i].steps))
   for (const [os, [run]] of [['ios', strayedIos], ['android', strayedAndroid]]) turns(t, `${os}, strayed`, run, STRAYED[os].steps)
   for (const [os, all] of [['ios', listsIos], ['android', listsAndroid]]) all.forEach((run, i) => listTurns(t, os, LISTS_TURNED[i], run, LIST_TURNS[os][i].steps))
+  const [read, pressed] = besideRead.pop().slice(-2)
+  t.diagnostic(`the same tab: ${JSON.stringify([read, pressed].map(({ died, lists }) => ({ died, lists })))}`)
+  assert.equal(pressed.died, null)
+  assert.notEqual(pressed.lists.board, read.lists.board, 'the same tab: its list is at its top')
+  assert.equal(pressed.lists.ticket, read.lists.ticket, 'the same tab: the ticket beside it is read on')
   for (const [i, run] of besideRead.entries()) startsAnew(t, BESIDE_READ[i].steps, run)
   for (const [i, run] of held.entries()) {
     t.diagnostic(`iOS, opened, then the chat, then the display: ${JSON.stringify(run.map(({ died, tab, over, header, lists }) => ({ died, tab, over, header, lists })))}`)

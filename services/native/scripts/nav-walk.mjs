@@ -442,11 +442,27 @@ const WALKS = {
       await app.page.waitForTimeout(700)
       const was = await app.reads(id)
       assert.ok(was, `${id} has a numbered line at its top`)
+      if (app.two) {
+        // The list goes to its top, and the ticket stays as it is read (ov-2335).
+        await app.tab('board')
+        assert.equal(await app.reads(id), was, `${id}: the same tab, and the ticket is read on`)
+      }
       // An iPad is turned too: it has two columns both ways, and the page is the same one at another width.
       const turned = { ipad: 'ipad-turned', 'ipad-turned': 'ipad' }[name]
       for (const size of [other, name, ...turned ? [turned, name] : []]) {
+        await app.page.evaluate(() => {
+          const look = window.starts = { on: true, seen: 0 }
+          const frame = () => {
+            const list = [...document.querySelectorAll('[data-testid="ticket-activity"]')].findLast(each => each.getClientRects().length)
+            if (list?.clientHeight && list.scrollTop < 100 && list.checkVisibility({ opacityProperty: true })) look.seen++
+            if (look.on) requestAnimationFrame(frame)
+          }
+          requestAnimationFrame(frame)
+        })
         await app.turn(size)
         await app.page.waitForTimeout(3200) // until the list is let go (kept-list.tsx)
+        const starts = await app.page.evaluate(() => { window.starts.on = false; return window.starts.seen })
+        if (!part) assert.equal(starts, 0, `${size}: the Activity made again is drawn at its start, in ${starts} frames, before it is where it was`)
         const is = await app.reads(id)
         // Between two lines, either may be the first with its number on show.
         assert.ok(is !== null && Math.abs(is - was) <= 1, `${id}, ${size}: read from line ${is}, and it was ${was}`)

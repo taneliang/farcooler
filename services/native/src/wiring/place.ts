@@ -180,7 +180,11 @@ export function usePlace({ source, glacier, workspace, columns, beside = false, 
   /// How often each list was asked back to its top: the system does it by itself on iOS (kept-list.tsx).
   const [tops, setTops] = useState<Readonly<Partial<Record<Place, number>>>>({})
   const tab = useCallback((place: Place): void => {
-    if (held.read().at !== null && held.read().spaces[held.read().at!].place === place) setTops(was => ({ ...was, [place]: (was[place] ?? 0) + 1 }))
+    if (held.read().at !== null && held.read().spaces[held.read().at!].place === place) {
+      // For the Mac's walk, which presses none: one it reads there is the system's own (scripts/mac-columns.mjs, ov-2335).
+      testSetup?.note('place: the same tab', { place })
+      setTops(was => ({ ...was, [place]: (was[place] ?? 0) + 1 }))
+    }
     act(s => tapTab(s, place))
   }, [held, act])
   /// A press on the system's bar, before the navigator has moved. iOS closes what is over the list by itself, and says so,

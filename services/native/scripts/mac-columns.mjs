@@ -2,13 +2,15 @@
 // them, by the mouse and the keys, each step a picture, columns-<n>-<step>.png. Run by mac-shoot.mjs.
 //
 // It fails where a person would be stuck: no way to the chat or back to a list that is hidden, a sidebar that doesn't come back, a ticket gone as the
-// window narrows or widens, or read from elsewhere, no way back to the list there, or an edge that can't be dragged.
+// window narrows or widens, or read from another note once the window, the sidebar or the list's edge has changed its width (ov-2335),
+// no way back to the list there, or an edge that can't be dragged.
 
 import { join } from 'node:path'
 
 import { ROW } from './split-mac.mjs'
 
 const S = 1 // the key's virtual code
+const FADED = 20 // what of the Activity's top is faded (src/screens/faded.tsx)
 const COLUMN = 'column-list', SHOW = 'Show the list', ASK = 'strip-ask', BACK = ['BackButton', 'Back']
 /// Each by one thing that only it has. A list under a page of one column may say it is there, so that is
 /// never asked: `back` is, which only one column has.
@@ -18,11 +20,12 @@ const PARTS = { list: [ROW, 'the list'], column: [COLUMN, 'the list\'s column'],
 const PAST = [0, 1, 2, 3, 4, 6, 8, -1, -2]
 
 export async function columns({ launch, ask, call, until, sleep, settle, fail, out }) {
-  let pid, shape, count = 0, edge = 0
+  let pid, shape, notes, count = 0, edge = 0, presses = 0
   const open = async (...more) => {
     const opened = await launch('board', ...more)
     if (!opened.start?.ok) throw new Error(`the core ${opened.start ? `said ${opened.start.text}` : 'never answered'}`)
-    pid = opened.pid
+    ;({ pid, notes } = opened)
+    presses = 0
     await until(20, () => where(ROW) !== null)
   }
   const size = (width, height) => { [shape] = ask('size', pid, width, height) }
@@ -38,17 +41,22 @@ export async function columns({ launch, ask, call, until, sleep, settle, fail, o
         if (is !== want) fail(`columns, ${name}: ${called} is ${is ? '' : 'not '}on show`)
       }
     } catch (error) { fail(`columns, ${name}: ${error.message}`) }
+    // No step here presses a tab, so each is the system's own. One takes an open ticket to its newest note (ov-2335).
+    const now = (await notes()).filter(({ what }) => what === 'place: the same tab').length
+    if (now > presses) console.log(`columns: ${name}, the system pressed the tab on show again: ${now - presses}`)
+    presses = now
   }
   const key = () => ask('key', pid, S, 'control', 'command')
   /// Which of a long ticket's numbered notes (src/fixture-ticket.ts) is the first on show in its Activity.
-  const note = () => ask('texts', pid, 'ticket-activity').map(({ text, top, height, of }) => ({ n: Number(/^Note (\d+):/.exec(text)?.[1]), top, end: top + height, of }))
-    .filter(({ n, top, end, of }) => n && end > 20 && top < of).sort((a, b) => a.top - b.top)[0]?.n ?? null
+  const first = () => ask('texts', pid, 'ticket-activity').map(({ text, top, height, of }) => ({ n: Number(/^Note (\d+):/.exec(text)?.[1]), top, end: top + height, of }))
+    .filter(({ n, top, end, of }) => n && end > FADED && top < of).sort((a, b) => a.top - b.top)[0] ?? null
+  const note = () => first()?.n ?? null
   let place = null
   const reads = when => {
     if (place === null) return
     const now = note()
     console.log(`columns: ${when}, the ticket is read from note ${now}, and was from ${place}`)
-    if (now === null || Math.abs(now - place) > 1) fail(`columns, ${when}: the ticket was read from note ${place}, and is now from ${now ?? 'none'}`)
+    if (now !== place) fail(`columns, ${when}: the ticket was read from note ${place}, and is now from ${now ?? 'none'}`)
   }
   const click = name => () => ask('click', pid, name)
 
@@ -108,10 +116,29 @@ export async function columns({ launch, ask, call, until, sleep, settle, fail, o
     const newest = note()
     ask('scroll', pid, 'ticket-activity', 900)
     await sleep(settle)
+    // One with only its last points in view may give way to the next as its words wrap anew. So it has a line or more there.
+    for (let i = 0; i < 3 && first()?.end < 2 * FADED; i++) {
+      ask('scroll', pid, 'ticket-activity', 20)
+      await sleep(settle)
+    }
     place = note()
     if (place === null || place === newest) { place = null; throw new Error(`its notes did not move from ${newest ?? 'none'}`) }
   }, { ticket: true })
+  await step('the sidebar hidden, over a ticket', key, { column: true, ticket: true })
+  reads('the sidebar hidden')
+  await step('the sidebar back, over a ticket', key, { column: true, ticket: true })
+  reads('the sidebar back')
+  for (const [way, by] of [['wider', 60], ['narrower', -60]]) {
+    await step(`the list ${way}, beside a ticket`, async () => {
+      const from = ends()
+      await dragged(from + edge, from + edge + by)
+      const to = ends()
+      if (to === null || Math.sign(Math.round(to - from)) !== Math.sign(by)) throw new Error(`the list ended at ${from}, and dragged by ${by} ends at ${to ?? 'nowhere'}`)
+    }, { ticket: true })
+    reads(`the list ${way}`)
+  }
   await step('760 wide', () => size(760, 760), { list: true, ticket: true, strip: true, back: false })
+  reads('760 wide')
   await step('700 wide', () => size(700, 760), { ticket: true, show: false, back: true })
   reads('700 wide')
   await step('1280 wide once more', () => size(1280, 832), { list: true, ticket: true, strip: true })

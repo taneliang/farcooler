@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-screens/experimental'
 import type { Columns } from '@farcooler/glacier-core/select/layout'
 import { BesideList, ColumnSides } from '../screens/column'
 import { showsList } from '../screens/header'
+import { ListTop } from '../screens/kept-list'
 import { KitButton } from '../screens/kit-button'
 import { SPLIT } from '../screens/split'
 import { Text } from '../shared/text'
@@ -95,7 +96,8 @@ function ColumnsNavigator({ id, initialRouteName, UNSTABLE_routeNamesChangeBehav
       {show && <KitButton id="show-list" variant="ghost" label={SHOW_LIST} onPress={bring} />}
     </View>
   )
-  const opened = open ? <NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} />
+  // Another press of the tab takes the list to its top, and what is beside it stays as it is read (docs/app-navigation.md).
+  const opened = open ? <ListTop.Provider value={0}><NativeStackView key="open" {...rest} state={open} navigation={forOpen} descriptors={beside} describe={describe} /></ListTop.Provider>
     : apart ? <SafeAreaView edges={BOTH} style={styles.fill}>{nothing}</SafeAreaView> : nothing
   const beneath = <View testID="column-open" style={[second, { backgroundColor: t.bgPanel }]} collapsable={false}><ColumnSides.Provider value={openSides}>{opened}{alone && foot}</ColumnSides.Provider></View>
   const box = (

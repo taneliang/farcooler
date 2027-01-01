@@ -31,7 +31,8 @@
 ///   the line at the new header's foot in the old shape, and Needs you came back a row off (ov-2300). So it is read once the
 ///   height has stood for as long as a turn may take, and a new size before that puts the list back by the place it had.
 /// - Taken down and made again in one go, as what is opened is when a display folds, it is held at its place from the first
-///   (left-at.ts, ov-2285).
+///   (left-at.ts, ov-2285). Its rows are made a few at a time, and it can go no further than those, so for about 100 ms it was
+///   drawn at its start and then jumped. It is out of sight until it is where it was left, or for SETTLE_MS (ov-2335).
 /// - A list at rest has no row to be put back by, and was left alone in a turn. On a Mac, made wider or taller, the Board and
 ///   Landings stayed scrolled by what the system had moved them as their headers were laid out again, and at a hundred
 ///   milliseconds between scrolls not all of those are heard. So rest under a header is held as a row is (ov-2305).
@@ -65,7 +66,7 @@ const IN_VIEW = { viewAreaCoveragePercentThreshold: 0, minimumViewTime: 100 }
 type Event = NativeSyntheticEvent<NativeScrollEvent>
 
 /// How often the list this is round was asked back to its top, by another press of its tab (wiring/place.ts). iOS's own bar
-/// does that by itself, but not for a list in a split view (split.ts).
+/// does that by itself, but not for a list in a split view (split.ts). It is the tab's own list that goes, and nothing opened beside it.
 export const ListTop = createContext(0)
 
 export interface KeptListHandle {
@@ -108,6 +109,8 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   const now = useRef({ rows: null as unknown as Rows, covered, over, inverted: false, offset: null as number | null, total: 0, height: 0, width: 0, hidden: false, away: !shown, moving: false, was: { lines, steady }, stuck: [] as readonly number[], place: null as Place | null, past: 0, wrap: null as number | null, holding: null as ReturnType<typeof setTimeout> | null, resting: true, owed: false, turned: false, checking: null as ReturnType<typeof setTimeout> | null, frame: null as number | null, reading: null as ReturnType<typeof setTimeout> | null, onRow })
   /// Every row from the start to the ones in view stays made, from a turn until the person scrolls (ov-2176).
   const [whole, setWhole] = useState(false)
+  /// Made again, and not yet at the place it was given.
+  const [coming, setComing] = useState(false)
   const at = now.current
   at.inverted = !!rest.inverted
   at.over = over
@@ -143,7 +146,13 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
     const offset = Math.min(last, Math.max(first, at.inverted ? edge + at.over - at.height : edge - at.covered))
     at.offset = offset
     list.current?.scrollToOffset({ offset, animated: false })
+    if (at.height && at.total - at.height >= offset - 1 && drawnTo(at.rows, at.place)) setComing(false)
   }, [at])
+  useEffect(() => {
+    if (!coming) return
+    const timer = setTimeout(() => setComing(false), SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [coming])
   const keepWhole = useCallback(() => {
     if (!tops && at.place && at.rows.lines.indexOf(at.place.line) < MOST_WHOLE) setWhole(true)
   }, [at, tops])
@@ -218,6 +227,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   // First of all, as a turn: what is measured is this list's own, and the place is the one before it's.
   useLeft<Place>(rest.testID, () => at.place, useCallback((place: Place) => {
     Object.assign(at, { place, resting: false, turned: true })
+    setComing(true)
     keepWhole()
     if (!at.away) hold()
   }, [at, keepWhole, hold]))
@@ -327,7 +337,7 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   const renderItem = useCallback(({ item, index }: { item: string; index: number }) => <NearRow.Provider value={{ near, line: item }}>{row(index)}</NearRow.Provider>, [row, near])
   const itemLayout = useCallback((_: unknown, index: number) => ({ index, offset: tops![index], length: (tops![index + 1] ?? tops![index]) - tops![index] }), [tops])
   return (
-    <FlatList scrollEventThrottle={16} {...rest} ref={list} data={lines} keyExtractor={keyOf} renderItem={renderItem} {...(tops ? { getItemLayout: itemLayout } : { CellRendererComponent: Cell })}
+    <FlatList scrollEventThrottle={16} {...rest} style={coming ? [rest.style, UNSEEN] : rest.style} ref={list} data={lines} keyExtractor={keyOf} renderItem={renderItem} {...(tops ? { getItemLayout: itemLayout } : { CellRendererComponent: Cell })}
       // iOS takes a place above the first row, where a list rests under the header, only with this.
       scrollToOverflowEnabled={!rest.inverted}
       disableVirtualization={whole}
@@ -342,4 +352,5 @@ export function KeptList({ ref, lines, row, before = 0, over = before, tops, ste
   )
 }
 
+const UNSEEN = { opacity: 0 }
 const keyOf = (line: string): string => line
