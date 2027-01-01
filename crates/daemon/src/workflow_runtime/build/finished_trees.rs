@@ -7,9 +7,10 @@
 //! folder's path, its inode and an id, and git's record of the worktree holds the same id. A path or a branch proves
 //! nothing, since a person can make another worktree there. With no record the folder is kept.
 //!
-//! It goes when every ticket that used it ended at least a day ago, everything in it is committed or can be made again,
-//! and nothing runs in it. Then it is deleted as a person's removal is (`crate::worktree_removal`), and the branch
-//! stays. Otherwise it is kept and the log says why, once per reason.
+//! It goes when every ticket that used it ended at least a day ago ([`KEPT_FOR_MS`] says why not at once), everything
+//! in it is committed or can be made again, and nothing runs in it. Then it is deleted as a person's removal is
+//! (`crate::worktree_removal`), and the branch stays. Otherwise it is kept, and both the log, once per reason, and the
+//! board's Plan ([`Exec::finished_tree_holds`]) say why.
 //!
 //! A removal can stop partway, and what it leaves looks like a tree with uncommitted deletions. So before the first
 //! delete the sweep records that this one passed every check ([`Begun`]). The next look puts the missing files back from
@@ -22,7 +23,10 @@ use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 use std::sync::{Arc, Mutex};
 use tokio::time::Instant;
 
-/// How long a ticket stays done before its worktree goes.
+/// How long a ticket stays done before its worktree goes. The engine itself reads nothing there once the card is closed:
+/// a landing takes the ticket's commits, and a red main is read from the remote. People do. The apps read a ticket's
+/// changes and files from its worktree, which is where someone looks at what has just landed, and a ticket sent back
+/// soon after finds its build output still there.
 const KEPT_FOR_MS: i64 = 24 * 60 * 60 * 1000;
 /// Looking at a tree can take seconds. A round stops starting on more after this, so build cleanup isn't held up.
 const ROUND: Duration = Duration::from_secs(60);
@@ -30,6 +34,7 @@ const ROUND: Duration = Duration::from_secs(60);
 const RESTORE_WAIT: Duration = Duration::from_secs(300);
 /// How long to wait for a worktree being made in the same repository.
 const REPOSITORY_WAIT: Duration = Duration::from_secs(30);
+const YOUNG: &str = "its ticket ended less than a day ago, and its changes and files can still be opened";
 
 /// Folders that tools make and make again, which git is told to ignore.
 const MADE_AGAIN: &[&str] = &["node_modules", "target", "dist", "build", ".build", "DerivedData", ".gradle", ".kotlin",
@@ -41,10 +46,19 @@ pub(in crate::workflow_runtime) struct FinishedTrees(Arc<Mutex<Looked>>);
 #[derive(Default)]
 struct Looked {
     next: Option<Instant>,
-    kept: BTreeMap<PathBuf, (String, Instant)>,
+    kept: BTreeMap<PathBuf, Hold>,
 }
 
-/// A worktree whose tickets all ended a day ago or more.
+/// Why a finished worktree is still there.
+struct Hold {
+    why: String,
+    /// When it was last looked at; `None` for one not due yet, so it is looked at as soon as it is.
+    looked: Option<Instant>,
+    workspace: String,
+    tickets: Vec<String>,
+}
+
+/// A worktree whose tickets have all ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Finished {
     path: PathBuf,
@@ -178,19 +192,40 @@ impl Exec {
             let at = self.clock.now();
             // One kept in an earlier round of this sweep. Half the interval, as rounds don't start on the dot.
             if self.finished_trees.0.lock().unwrap().kept.get(&tree.path)
-                .is_some_and(|(_, looked)| at < *looked + CLEANUP_MAINTENANCE_INTERVAL / 2) { continue; }
+                .and_then(|hold| hold.looked).is_some_and(|looked| at < looked + CLEANUP_MAINTENANCE_INTERVAL / 2) { continue; }
+            if tree.ended.saturating_add(KEPT_FOR_MS) > now_ms {
+                self.note_kept(&tree, YOUNG.into(), None);
+                continue;
+            }
             if at >= started + ROUND { return true; }
             let tickets = tree.items.iter().cloned().collect::<Vec<_>>().join(", ");
             match self.remove_finished_tree(&tree, now_ms).await {
-                Ok(bytes) => tracing::info!(path = %tree.path.display(), %tickets, bytes, "removed a finished ticket's worktree; its branch stays"),
+                Ok(bytes) => {
+                    self.finished_trees.0.lock().unwrap().kept.remove(&tree.path);
+                    tracing::info!(path = %tree.path.display(), %tickets, bytes, "removed a finished ticket's worktree; its branch stays");
+                }
                 Err(why) => {
-                    let said = self.finished_trees.0.lock().unwrap().kept
-                        .insert(tree.path.clone(), (why.clone(), self.clock.now())).is_some_and(|(before, _)| before == why);
+                    let said = self.note_kept(&tree, why.clone(), Some(self.clock.now()));
                     if !said { tracing::info!(path = %tree.path.display(), %tickets, %why, "kept a finished ticket's worktree"); }
                 }
             }
         }
         false
+    }
+
+    /// Note why `tree` is kept. Whether that reason was already noted.
+    fn note_kept(&self, tree: &Finished, why: String, looked: Option<Instant>) -> bool {
+        let hold = Hold { why: why.clone(), looked, workspace: tree.workspace.clone(), tickets: tree.items.iter().cloned().collect() };
+        self.finished_trees.0.lock().unwrap().kept.insert(tree.path.clone(), hold).is_some_and(|before| before.why == why)
+    }
+
+    /// The board's finished worktrees still on disk and why each is, as the last sweep found them. None before the
+    /// first sweep after a restart.
+    pub(in crate::workflow_runtime) fn finished_tree_holds(&self, workspace: &str) -> Vec<serde_json::Value> {
+        self.finished_trees.0.lock().unwrap().kept.iter()
+            .filter(|(path, hold)| hold.workspace == workspace && path.is_dir())
+            .map(|(path, hold)| serde_json::json!({"path": path, "tickets": hold.tickets, "why": hold.why}))
+            .collect()
     }
 
     /// The worktrees that every ticket whose run used them is done with, those still on disk.
@@ -205,7 +240,7 @@ impl Exec {
             }
             Ok(paths.into_iter().filter_map(|(path, runs)| {
                 let ended = runs.iter().all(|run| run.status.as_ref().is_some_and(|(status, since)|
-                    matches!(status.as_str(), "done" | "cancelled") && since.saturating_add(KEPT_FOR_MS) <= now_ms));
+                    matches!(status.as_str(), "done" | "cancelled") && *since <= now_ms));
                 let done = runs.iter().any(|run| run.status.as_ref().is_some_and(|(status, _)| status == "done"));
                 if !ended || !done || path.symlink_metadata().is_err() { return None; }
                 // One that can't be read is as good as none: the folder is kept.

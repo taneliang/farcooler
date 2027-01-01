@@ -197,6 +197,8 @@ impl Exec {
                 Some(serde_json::json!({"item": item, "path": tree.path, "bytes": tree.bytes, "reasons": result.skipped}))
             }).collect();
         if !holds.is_empty() { plan["landing_tree_holds"] = holds.into(); }
+        let finished = self.finished_tree_holds(workspace);
+        if !finished.is_empty() { plan["finished_tree_holds"] = finished.into(); }
         Ok(plan)
     }
 

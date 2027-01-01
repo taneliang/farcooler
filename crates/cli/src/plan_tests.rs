@@ -1437,3 +1437,14 @@ async fn setting_a_stage_by_hand_points_at_workflow_start() {
     assert_eq!(err, "`plan ticket set --stage` is gone: start a ticket with `farcooler workflow start`");
     assert!(link.sent.is_empty(), "{:?}", link.sent.iter().map(|r| &r.method).collect::<Vec<_>>());
 }
+
+#[test]
+fn kept_finished_worktrees_are_listed_under_why_each_is_kept() {
+    let holds = serde_json::json!([
+        {"path": "/w/ov-1", "tickets": ["ov-1"], "why": "a terminal is open in it"},
+        {"path": "/w/ov-2", "tickets": ["ov-2", "ov-3"], "why": "a terminal is open in it"},
+    ]);
+    assert_eq!(super::finished_trees_kept(&holds),
+        "\nKept 2 finished worktrees: a terminal is open in it\n  ov-1: /w/ov-1\n  ov-2, ov-3: /w/ov-2\n");
+    assert_eq!(super::finished_trees_kept(&serde_json::Value::Null), "");
+}

@@ -73,7 +73,7 @@ impl Done {
         assert!(!self.runtime.remove_finished_trees(trees, now_ms, self.runtime.clock.now()).await);
     }
     fn why(&self) -> String {
-        self.runtime.finished_trees.0.lock().unwrap().kept.get(&self.tree).map(|(why, _)| why.clone()).unwrap_or_default()
+        self.runtime.finished_trees.0.lock().unwrap().kept.get(&self.tree).map(|hold| hold.why.clone()).unwrap_or_default()
     }
     /// Sweep a day later, and find everything still there, with this reason.
     async fn is_kept(&self, reason: &str) {
@@ -96,10 +96,13 @@ async fn a_done_tickets_worktree_goes_after_a_day_and_its_branch_and_commits_sta
     let commit = done.commit().await;
     done.sweep(done.a_day_later(-1)).await;
     assert!(done.tree.join("web/node_modules/dep/index.js").exists(), "a millisecond under a day");
-    assert_eq!(done.why(), "", "it isn't due, so there is nothing to say");
+    assert!(done.why().contains("less than a day ago"), "{}", done.why());
+    let holds = done.runtime.read_plan_get(&done.workspace).unwrap()["finished_tree_holds"].clone();
+    assert_eq!(holds, serde_json::json!([{"path": done.tree, "tickets": [done.key], "why": done.why()}]));
     done.sweep(done.a_day_later(0)).await;
     assert!(!done.tree.exists(), "{}", done.why());
     assert!(!done.is_listed().await);
+    assert!(done.runtime.read_plan_get(&done.workspace).unwrap()["finished_tree_holds"].is_null());
     assert_eq!(std::fs::read_dir(done.tree.parent().unwrap()).unwrap().count(), 0, "nothing is left beside it");
     assert_eq!(adapters::git(&done.runtime.repository(), &["rev-parse", "refs/heads/work"]).await.unwrap(), commit);
 }
@@ -116,6 +119,9 @@ async fn one_with_changes_is_kept_whole_and_goes_once_they_are_gone() {
     let done = done().await;
     std::fs::write(done.tree.join("notes.txt"), "mine").unwrap();
     done.is_kept("changes that aren't committed").await;
+    let holds = done.runtime.read_plan_get(&done.workspace).unwrap()["finished_tree_holds"].clone();
+    assert!(holds[0]["why"].as_str().unwrap().contains("changes that aren't committed"), "{holds}");
+    assert!(done.runtime.read_plan_get("another").unwrap()["finished_tree_holds"].is_null());
     std::fs::remove_file(done.tree.join("notes.txt")).unwrap();
     done.runtime.finished_trees.0.lock().unwrap().kept.clear();
     done.sweep(done.a_day_later(0)).await;
@@ -357,6 +363,9 @@ async fn files_a_person_deleted_before_any_removal_keep_the_tree() {
     let file = tracked(&done).await;
     std::fs::remove_file(&file).unwrap();
     done.is_kept("changes that aren't committed").await;
+    let holds = done.runtime.read_plan_get(&done.workspace).unwrap()["finished_tree_holds"].clone();
+    assert!(holds[0]["why"].as_str().unwrap().contains("changes that aren't committed"), "{holds}");
+    assert!(done.runtime.read_plan_get("another").unwrap()["finished_tree_holds"].is_null());
     assert!(!file.exists());
 }
 

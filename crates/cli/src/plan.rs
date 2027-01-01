@@ -373,6 +373,7 @@ async fn run_on<L: DispatchLink>(
                         text.push_str(&format!("\nLanding tree held at {path} ({size}) — {reasons}\n"));
                     }
                 }
+                text.push_str(&finished_trees_kept(&value["finished_tree_holds"]));
             }
             Ok(text)
         }
@@ -390,6 +391,21 @@ async fn run_on<L: DispatchLink>(
         Some(PlanCmd::Ticket(cmd)) => ticket::ticket(link, board, ws, cmd, actor, json, now).await,
         Some(PlanCmd::Ruling(cmd)) => ruling::ruling(link, board, ws, cmd, actor, json, now).await,
     }
+}
+
+/// The finished tickets' worktrees still on disk, under the reason each is kept for.
+fn finished_trees_kept(holds: &serde_json::Value) -> String {
+    let mut kept = std::collections::BTreeMap::<&str, Vec<String>>::new();
+    for hold in holds.as_array().into_iter().flatten() {
+        let tickets = hold["tickets"].as_array().into_iter().flatten()
+            .filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(", ");
+        let path = hold["path"].as_str().unwrap_or_default();
+        kept.entry(hold["why"].as_str().unwrap_or_default()).or_default().push(format!("  {tickets}: {path}\n"));
+    }
+    kept.into_iter().map(|(why, trees)| {
+        let count = match trees.len() { 1 => "1 finished worktree".into(), n => format!("{n} finished worktrees") };
+        format!("\nKept {count}: {why}\n{}", trees.concat())
+    }).collect()
 }
 
 fn display_tree_size(bytes: u64) -> String {
