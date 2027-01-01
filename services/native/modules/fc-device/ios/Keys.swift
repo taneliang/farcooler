@@ -45,10 +45,12 @@ public final class FcKeys: NSObject {
       builder.insertSibling(UIMenu(title: "", options: .displayInline, children: [check]), afterMenu: .about)
     }
     // In place of the system's, which hides the sidebar for good (MacSidebar.swift).
-    builder.remove(menu: .sidebar)
-    let sidebar = UIKeyCommand(title: "Show Sidebar", action: FcKeys.action, input: "s", modifierFlags: [.control, .command],
-                               propertyList: MacSidebar.command)
-    builder.insertChild(UIMenu(title: "", options: .displayInline, children: [sidebar]), atStartOfMenu: .view)
+    if MacSidebar.works {
+      builder.remove(menu: .sidebar)
+      let sidebar = UIKeyCommand(title: "Show Sidebar", action: FcKeys.action, input: "s", modifierFlags: [.control, .command],
+                                 propertyList: MacSidebar.command)
+      builder.insertChild(UIMenu(title: "", options: .displayInline, children: [sidebar]), atStartOfMenu: .view)
+    }
     #endif
     var after = UIMenu.Identifier.view
     for (name, title) in [("go", "Go"), ("workspace", "Workspace"), ("message", "Message")] {

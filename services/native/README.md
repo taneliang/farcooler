@@ -590,6 +590,9 @@ To see failed screens without a phone, with the real core in `.fc-web`:
 crash down, on a Mac or with Linux's Swift. `Crashes.swift` itself needs Xcode. Offsets are read with the build's
 source map (JavaScript) or dSYM (native). An Android native crash isn't kept yet.
 
+`test/mac-swift.test.mjs`, with Linux's Swift, compiles the Mac's own Swift for the Mac the app asks for, and fails where a name of a newer
+macOS isn't asked for first (ov-2285). A name new to those files goes in its stand-ins, with its version from Apple's documentation.
+
 ## Over-the-air updates are signed (ov-2007)
 
 The app downloads only updates signed by the owner's key. `app.json` pins

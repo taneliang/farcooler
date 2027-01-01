@@ -10,9 +10,9 @@ seen with the fix: that takes a run on each, which agents can't start.**
 | Picture after | [Yes](#the-mac-with-the-fix) | **None** | **None. The run hung** |
 | Place kept on folding, turning and resizing | **Yes**, 1280, 760, 700 and 600 wide | Not known. Holds in Chrome | Not known. Holds in Chrome |
 
-**The Mac's run also found a fault: Control-Command-S hid the sidebar for good.** [It is fixed here](#the-sidebar-never-came-back), and no Mac has run that yet.
+**The Mac's run also found a fault: Control-Command-S hid the sidebar for good.** [It is changed here](#the-sidebar-never-came-back), and no Mac has built or run that yet. The pictures below are of d2efe9e27, before it.
 
-**Next:** the Duo's run 53053690202, then the Mac's and the iPad's again. See [The runs](#the-runs).
+**Next:** someone with a GitHub login starts the Mac's and the iPad's runs, and brings their artifacts and those of the Duo's run 53053690202 here. See [The runs](#the-runs).
 
 ## What the first run of this code showed
 
@@ -75,7 +75,7 @@ main's own run 53039056040 too, and the eighth ran out of time. ov-2311, merged 
 | What happens | Control-Command-S hides the sidebar. Pressed again, it does nothing. The app then opens without it each time, and has no button for it, so Needs you, Board, Landings and Home are gone from the window |
 | How sure | It is in the pictures of both runs: each pressed the key twice, and the sidebar is gone after the second |
 | Why | Not proven. The system asks whoever answers `toggleSidebar:`, starting from what has the keys, and a tab's split view is on that way. Whether main has the fault too isn't known, as no run of it pressed the key |
-| Now | The app has the key itself, as View, Show Sidebar or Hide Sidebar, and asks the tab bar (`MacSidebar.swift`) |
+| Now | The app has the key itself, as View, Show Sidebar or Hide Sidebar, and asks the tab bar (`MacSidebar.swift`). That takes macOS 15. The app opens from macOS 13.3, and before 15 the system's command stays, with this fault if it has it there |
 | Why the walk missed it | It measured where the list starts. The system lays the list's column under the sidebar, so that is 0 either way. It now measures where the list ends |
 
 ![Before the key, and after it was pressed twice](shots/mac-sidebar.png)
@@ -169,7 +169,7 @@ had also kept the strip's room free in the ticket. UIKit's safe area reaches onl
 | 53054066605, Mac | d2efe9e27 | Failed, on the sidebar, and on eight that main has. Its pictures are above |
 | 53034682917, iPad | 9b0987652 | Hung |
 | 53023001355, Duo | b4cc90583 | Failed to build: a scan of the packages had five seconds. Main fixed it (ov-2307), and that is merged in |
-| **53053690202, Duo** | efb9bee0e | **Waiting** behind main's for a Mac, at 01:43 UTC on Jan 1. The Duo's columns have not changed since that commit |
+| **53053690202, Duo** | efb9bee0e | **Waiting** behind main's for a Mac, still at 01:46 UTC on Jan 1. The Duo's columns have not changed since that commit |
 
 Agents have no GitHub login, so someone has to start the other two:
 
@@ -222,10 +222,13 @@ fails on Linux when either app's lock is of another Podfile, and does with the o
 
 ## Checks here
 
-- The native tests on the merged tree: 19 fail, in `sign.test.mjs` and `sign-proof.test.mjs`, where this machine refuses `bwrap`. All the others pass or are skipped.
+- The native tests on this commit, with a Swift compiler: 864 pass, 4 are skipped and 19 fail, in `sign.test.mjs` and `sign-proof.test.mjs`, where this machine refuses `bwrap`.
 - The tests that need a Swift compiler were run, with Swift 6.1 on Linux. They pass, and try the iPhone's and Duo's walk on a stand-in.
 - The Mac run's walk is tried on a stand-in for the app. On a good one every step passes. One where a person would be stuck fails by name for each, and a sidebar that stays hidden is one of them.
-- **No Apple compiler has built `MacSidebar.swift` or the change to `Keys.swift`.** Both typecheck in Swift 6.1 against hand-written stand-ins for UIKit, whose names I checked in Apple's documentation.
+- **No Apple compiler has built `MacSidebar.swift` or the change to `Keys.swift`.** As first committed (95f0026a0) they could not have been built: the tab bar's
+  `sidebar` came with Mac Catalyst 18, the app is built for 16.4, and nothing asked which it was on. The check here compiled as Linux, where Swift doesn't look at that.
+- `mac-swift.test.mjs` now compiles both as far as their types for Mac Catalyst 16.4, on Linux, against stand-ins that say which version each name came with.
+  It refuses 95f0026a0's, by both names, and passes these. The stand-ins are ours, so only the Mac's run shows that Apple's names and types are the same.
 - `nav-walk.mjs` on the merged tree, all 11 sizes: all 1173 actions on our columns, and all 1216 on the stand-in for the system's, are where the model says.
   With five of these walks at once, taps timed out on this machine. The numbers are of two at a time.
 - The guard on memory is tried on a stand-in: a process that says it has 3000 MB is ended and named, and the pictures before it are kept.
