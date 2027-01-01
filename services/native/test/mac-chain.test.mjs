@@ -43,6 +43,7 @@ test('the app\'s keys are none that the system has, and a file is taken anywhere
     'down and up of the tab bar': 'the system’s own the system’s own',
     back: 'back', 'escape, reading': 'close', 'down, reading': 'down',
     'copy, reading': 'the system’s own', 'down, writing': 'nothing',
+    sidebar: 'hidden, Show Sidebar then shown, Hide Sidebar', 'no sidebar': 'none, Show Sidebar',
     'file on a row': 'taken dropped.txt', 'file on read-only words': 'taken dropped.txt', 'file on between rows': 'taken dropped.txt',
     'file on the box': 'taken  dropped.txt', 'words on a row': 'refused', 'words on the box': 'the words',
     'a click on a row': 'true', 'a click on the box': 'true', 'asked with no event': 'true', 'file where none is taken': 'nothing took it',

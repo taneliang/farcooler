@@ -9,6 +9,7 @@ final class Bar: UIMenuBuilder {
   var commands: [UIKeyCommand] = []
   func remove(menu: UIMenu.Identifier) {}
   func insertSibling(_ menu: UIMenu, afterMenu: UIMenu.Identifier) { add(menu) }
+  func insertChild(_ menu: UIMenu, atStartOfMenu: UIMenu.Identifier) { add(menu) }
   func insertChild(_ menu: UIMenu, atEndOfMenu: UIMenu.Identifier) { add(menu) }
   private func add(_ menu: UIMenu) { commands += menu.children.compactMap { $0 as? UIKeyCommand } }
 }
@@ -53,6 +54,19 @@ print("escape, reading:", press(escape, [], on: reading))
 print("down, reading:", press(down, [], on: reading))
 print("copy, reading:", press("c", .command, on: reading))
 print("down, writing:", press(down, [], on: writing))
+
+/// What ⌃⌘S leaves the sidebar as, and what its menu then offers.
+func sidebar() -> String {
+  _ = press("s", both, on: writing)
+  let bar = Bar()
+  FcKeys.shared.build(bar)
+  let command = bar.commands.first { $0.input == "s" }!
+  FcKeys.shared.name(command)
+  return "\(MacSidebar.hidden.map { $0 ? "hidden" : "shown" } ?? "none"), \(command.title)"
+}
+print("sidebar:", sidebar(), "then", sidebar())
+MacSidebar.hidden = nil
+print("no sidebar:", sidebar())
 
 // The chat: a conversation with a row in it, and under it the message box.
 func let_go(at point: CGPoint, _ event: UIEvent, of chat: MacHand, _ provider: NSItemProvider) -> String {

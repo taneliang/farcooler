@@ -84,14 +84,15 @@ class NSTextContainer {}
 // Menus and key commands.
 class UIMenuElement: NSObject { struct Attributes: OptionSet { let rawValue: Int; static let disabled = Self(rawValue: 1) } }
 class UIMenu: UIMenuElement {
-  struct Identifier { let name: String; init(_ name: String) { self.name = name }; static let about = Self("about"), edit = Self("edit"), format = Self("format"), preferences = Self("preferences"), view = Self("view"), find = Self("find") }
+  struct Identifier { let name: String; init(_ name: String) { self.name = name }; static let about = Self("about"), edit = Self("edit"), format = Self("format"), preferences = Self("preferences"), view = Self("view"), find = Self("find"), sidebar = Self("sidebar") }
   struct Options: OptionSet { let rawValue: Int; static let displayInline = Self(rawValue: 1) }
   let children: [UIMenuElement]
   init(title: String = "", identifier: Identifier? = nil, options: Options = [], children: [UIMenuElement] = []) { self.children = children }
 }
 class UICommand: UIMenuElement {
+  var title: String
   let propertyList: Any?, attributes: Attributes
-  init(title: String, action: Selector, propertyList: Any? = nil, attributes: Attributes = []) { self.propertyList = propertyList; self.attributes = attributes }
+  init(title: String, action: Selector, propertyList: Any? = nil, attributes: Attributes = []) { self.title = title; self.propertyList = propertyList; self.attributes = attributes }
 }
 class UIKeyCommand: UICommand {
   static let inputUpArrow = "UIKeyInputUpArrow", inputDownArrow = "UIKeyInputDownArrow", inputEscape = "UIKeyInputEscape"
@@ -108,6 +109,7 @@ protocol UIMenuBuilder {
   var system: UIMenuSystem { get }
   func remove(menu: UIMenu.Identifier)
   func insertSibling(_ menu: UIMenu, afterMenu: UIMenu.Identifier)
+  func insertChild(_ menu: UIMenu, atStartOfMenu: UIMenu.Identifier)
   func insertChild(_ menu: UIMenu, atEndOfMenu: UIMenu.Identifier)
 }
 class UIAction: UIMenuElement { init(title: String, handler: @escaping (UIAction) -> Void) {} }
@@ -115,6 +117,9 @@ class UIContextMenuConfiguration { init(identifier: Int?, previewProvider: (() -
 protocol UIContextMenuInteractionDelegate: AnyObject {}
 class UIContextMenuInteraction: UIInteraction { init(delegate: UIContextMenuInteractionDelegate) {} }
 enum MacUpdates { static let on = false, command = "updates"; static func check() {} }
+/// MacSidebar.swift and HeldPress.swift have checks of their own (mac-swift and held-press).
+enum MacSidebar { static let works = true, command = "mac.sidebar"; static var hidden: Bool? = false; static func toggle() { hidden = hidden.map { !$0 } } }
+func takeBackPress(from view: UIView) {}
 enum MainActor { static func assumeIsolated<T>(_ run: () -> T) -> T { run() } }
 
 class UIApplication: UIResponder {
