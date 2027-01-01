@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for sudo in ios-frame.test.mjs: no test asks anything of this computer as root (ov-2349).
+exit 0

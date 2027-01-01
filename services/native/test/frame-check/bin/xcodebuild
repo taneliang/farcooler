@@ -36,6 +36,8 @@ done
 if [ ! -e "$products/check" ]; then
   IFS=: read -r what where nth <<< "${FC_HANG-}:::"
   hang() { [ "$what $where" != "$1 $FC_DEVICE" ] || [ "$2" -lt "${nth%%:*}" ] || sleep 600; }
+  # FC_WALK_HANGS: a file that is there until a walk of the split view has hung once (ov-2349).
+  if [ "${only[*]}" = testSplitView ] && [ -e "${FC_WALK_HANGS-}" ]; then rm "$FC_WALK_HANGS"; sleep 600; fi
   [ "${only[*]}" = testPictures ] || exit 0
   step() { echo "$1" >> "$FC_STEPS"; }
   asks=0 shots=0 at='' pose='' look='' hinge=180 held=portrait

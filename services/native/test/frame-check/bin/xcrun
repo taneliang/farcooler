@@ -40,7 +40,14 @@ if [ "$1 $2" = 'simctl bootstatus' ]; then sleep "${FC_BOOT_SECONDS-0}"; exit; f
 if [ "$1 $2 ${FC_HANG-}" = "simctl install install:${3-}" ]; then sleep 600; fi
 if [ "$1 $2" = 'simctl install' ] && [ -e "${FC_INSTALL_FAILS-}" ]; then rm "$FC_INSTALL_FAILS"; echo 'Failed to install'; exit 1; fi
 if [ "$1 $2 ${4-}" = 'simctl io screenshot' ]; then echo '1 1' > "$5"; exit; fi
-if [ "$1 $2 ${4-}" = 'simctl spawn launchctl' ]; then echo '- 0 dev.farcooler.spike.test'; exit; fi
+# FC_SERVICES: a file of labels that are loaded too (ov-2349). What is disabled or stopped is kept beside it in .asked,
+# and FC_REFUSES is one that won't be.
+if [ "$1 $2 ${4-} ${5-}" = 'simctl spawn launchctl disable' ] || [ "$1 $2 ${4-} ${5-}" = 'simctl spawn launchctl bootout' ]; then
+  echo "$5 $6" >> "$FC_SERVICES.asked"; [ "$6" != "system/${FC_REFUSES-}" ]; exit
+fi
+if [ "$1 $2 ${4-}" = 'simctl spawn launchctl' ]; then
+  echo '- 0 dev.farcooler.spike.test'; [ -z "${FC_SERVICES-}" ] || sed 's/^/- 0 /' "$FC_SERVICES"; exit
+fi
 # FC_UNLISTED=1: no iPhone Duo is listed until one is made, whose udid is then the same.
 if [ "$1 $2" = 'simctl create' ]; then
   [ "$3 / $4 / $5" = 'iPhone Duo / type.iPhone-Duo / com.apple.CoreSimulator.SimRuntime.iOS-27-1' ] || { echo "can't make $*"; exit 1; }

@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 
-import { biggest, CLOSING, DONE_BY, fileOf, LIMITS, PICTURES_SECONDS, processesOf, SCREENS, SET_SECONDS, shotsOf } from '../scripts/ios-shoot.mjs'
+import { biggest, busiest, CLOSING, DONE_BY, fileOf, LIMITS, PICTURES_SECONDS, processesOf, SCREENS, SET_SECONDS, shotsOf, UNNEEDED } from '../scripts/ios-shoot.mjs'
 import { needsList, orchestratorThread } from '../src/fixture.ts'
 import { blocks } from '../src/prose.ts'
 
@@ -326,6 +326,60 @@ test('an iPad that hangs leaves the last picture of its screen, and one that tak
   }
 })
 
+test('a CI Mac says what is busy and stops what no walk needs, and a walk stuck while it is over its load starts again (ov-2349)', async () => {
+  assert.equal(busiest('  %CPU COMM\n 40.5 /usr/libexec/mds_stores\n 30.0 /a/diagnosticd\n 30.0 /b/diagnosticd\n 0.0 /sbin/launchd\n 12 300000 /x/App\n'), 'diagnosticd 60%, mds_stores 41%')
+  for (const kept of ['apsd', 'assetsd', 'assistantd', 'gamed', 'liveactivitiesd', 'mobileassetd', 'sharingd']) assert.ok(!UNNEEDED.includes(`com.apple.${kept}`), kept)
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-hush-'))
+  try {
+    const tests = join(scratch, 'tests')
+    standIn(tests)
+    const walk = async (name, load, env) => {
+      const out = join(scratch, name), file = part => join(scratch, `${name}-${part}`)
+      writeFileSync(file('mac'), `${load} 4000\n`)
+      writeFileSync(file('hangs'), '')
+      writeFileSync(file('services'), 'com.apple.searchd\ncom.apple.chronod\ncom.apple.apsd\n')
+      const port = await freePort()
+      return new Promise(done => {
+        const child = spawn(join(app, 'scripts/ios-shell-shots.sh'), ['split', 'App.app', tests, out, 'duo'], {
+          env: { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_POSES: scratch, FC_BARS: 'app', FC_LOCAL_PORT: String(port), FC_MAC: file('mac'), FC_WALK_HANGS: file('hangs'), FC_SERVICES: file('services'), FC_LIMITS: 'start=2,settle=2', FC_SEEN: '', CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: '', ...env },
+          stdio: ['ignore', 'pipe', 'inherit'],
+        })
+        let said = ''
+        child.stdout.on('data', data => { said += data })
+        child.on('close', status => done({ status, said, out, asked: existsSync(file('services.asked')) ? readFileSync(file('services.asked'), 'utf8').trim().split('\n').sort() : [] }))
+      })
+    }
+    const [busy, idle, dev] = await Promise.all([
+      walk('busy', '600.00', { FC_REFUSES: 'com.apple.chronod' }),
+      walk('idle', '2.00', {}),
+      walk('dev', '2.00', { CI: '', GITHUB_ACTIONS: '', FC_WALK_HANGS: '' }),
+    ])
+
+    assert.deepEqual(busy.asked, ['bootout system/com.apple.chronod', 'bootout system/com.apple.searchd', 'disable system/com.apple.chronod', 'disable system/com.apple.searchd'])
+    assert.match(busy.said, /duo: 1 services stopped; refused: chronod; not there: searchtoold spotlightknowledged /)
+    assert.match(busy.said, /^::notice::duo: after the boot: load 600\.0 .*; busiest: /m)
+    assert.match(busy.said, /^::warning::duo: the Mac is STILL BUSY after .*; busiest: /m)
+
+    // On a busy Mac the stuck walk is not yet a failure: it waits and starts again, on the Simulator it booted.
+    assert.equal(busy.status, 0, busy.said)
+    assert.match(busy.said, /duo: the Mac is busy: 'start' passed its limit of 2 s; trying once more/)
+    assert.doesNotMatch(busy.said, /STUCK|::error::/)
+    assert.equal(busy.said.match(/duo: boot begins/g).length, 1)
+    assert.equal(busy.said.match(/duo: split-app|duo: start begins/g).length, 2, busy.said)
+    assert.ok(existsSync(join(busy.out, 'duo-split-app-busy.log')))
+
+    // On an idle one it is.
+    assert.equal(idle.status, 1, idle.said)
+    assert.match(idle.said, /^::error::duo: STUCK: 'start' passed its limit of 2 s/m)
+    assert.equal(idle.said.match(/duo: start begins/g).length, 1)
+
+    assert.equal(dev.status, 0, dev.said)
+    assert.deepEqual(dev.asked, [])
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
 test('a Simulator that has to be made is, inside its own limit, and leaves no file name that the upload refuses (ov-2137)', async () => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-made-'))
   try {
@@ -392,7 +446,7 @@ test('the app is installed when the Mac is usable, or when that wait has had its
     assert.deepEqual(steps(busy), once)
 
     assert.equal(hangs.status, 1, hangs.said)
-    assert.deepEqual(hangs.said.match(/duo: STUCK: 'install' passed its limit of 2 s.*/g), ["duo: STUCK: 'install' passed its limit of 2 s; trying once more", "duo: STUCK: 'install' passed its limit of 2 s"], hangs.said)
+    assert.deepEqual(hangs.said.match(/duo: (STUCK|the Mac is busy): 'install' passed its limit of 2 s.*/g), ["duo: the Mac is busy: 'install' passed its limit of 2 s; trying once more", "duo: STUCK: 'install' passed its limit of 2 s"], hangs.said)
     assert.equal(hangs.said.match(/duo: the Mac is STILL BUSY/g).length, 2, 'it waits again before the second')
     assert.match(readFileSync(join(hangs.out, 'stuck-duo-2.txt'), 'utf8'), /the Mac: load 9364\.2 .* 91 MB/)
     assert.deepEqual([hangs.taken('duo'), hangs.taken('phone')], [0, 20], hangs.said)

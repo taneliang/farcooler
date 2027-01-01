@@ -22,6 +22,10 @@
 // at load 364 didn't install the app in 60 s. So the app is installed once the Mac is usable,
 // or once that wait has had its time, and an install that fails is tried once more (ov-2139).
 //
+// On a CI Mac the services that no walk needs are stopped as soon as it has booted, the Mac's own indexing too, and what
+// was busy is said where anyone can read it. A walk with a step stuck while the Mac is over its load waits for it, and
+// starts again on the same Simulator if its time has room for that (ov-2349).
+//
 // FC_SET_STARTED (seconds since 1970): when the set began, if not now.
 // FC_LIMITS ("boot=1,turn=2"): other limits, for test/ios-frame.test.mjs.
 // FC_LOCAL_PORT: another port for the local log that `split` reads, for the same test.
@@ -47,6 +51,7 @@ import { lacks, splitTable } from './split-mac.mjs'
 export const LIMITS = {
   find: 30, // simctl's list, and making a device when there is none
   boot: 540, // a first boot took 157 to 519 s (reports/ov-1972)
+  hush: 60, // the services that no walk needs, stopped: what isn't by then runs on
   settle: 300, // the Mac, after a boot: less when the size's time is short
   install: 140, // over 60 s at load 364 on 3 cores
   quit: 30, // the app, by simctl
@@ -72,6 +77,30 @@ export const LIMITS = {
 /// A Mac is usable at this many waiting threads a core or fewer, in the last minute's average. That takes 163 s to
 /// fall from 364 on 3 cores, however idle the Mac is by then, so a lower number would mostly wait for the average.
 export const USABLE_LOAD = 8
+/// Seconds that a walk started again must have left. The Duo's walk with one bar took 202 s in run 53171735884, with no boot.
+export const WALK_SECONDS = 240
+/// A Simulator's services that no walk needs (ov-2349): Spotlight, widgets and wallpaper, Siri and what learns from its use, photo
+/// analysis, and the health, news, weather, maps and tips apps'. The names are MobAI-App/simslim's and bajutsu-e2e/bajutsu's
+/// lists of them, and none is proven against this runtime: the walk says which weren't there. Left running, since the app, XCTest
+/// or a share sheet may ask for them: apsd, assetsd, assistantd, gamed, liveactivitiesd, mobileassetd and sharingd.
+export const UNNEEDED = [
+  'searchd', 'searchtoold', 'spotlightknowledged', 'spotlightknowledged.updater', 'corespotlightservice', 'parsecd', 'parsec-fbf',
+  'chronod', 'PosterBoard',
+  'assistant_service', 'assistant_cdmd', 'siriactionsd', 'siriinferenced', 'siriknowledged', 'sirittsd', 'siri.context.service', 'corespeechd', 'voiced',
+  'intelligenceplatformd', 'intelligencecontextd', 'intelligenceflowd', 'intelligencetasksd', 'generativeexperiencesd', 'knowledgeconstructiond',
+  'modelcatalogd', 'modelmanagerd', 'mlhostd', 'mlruntimed', 'suggestd', 'proactiveeventtrackerd', 'triald',
+  'photoanalysisd', 'photosface', 'mediaanalysisd', 'mediaanalysisd.service',
+  'healthd', 'healthappd', 'healthcontentd', 'healtheventsd', 'healthrecordsd', 'newsd', 'weatherd', 'Maps.mapssyncd', 'Maps.mapspushd', 'navd', 'tipsd',
+].map(name => `com.apple.${name}`)
+/// Of what `ps -Ao pcpu,comm` says, the programs with the most CPU, those of one name added up.
+export function busiest(said, most = 6) {
+  const all = new Map()
+  for (const line of said.split('\n')) {
+    const [, cpu, command] = /^ *(\d+\.\d+) +(\D.*)$/.exec(line) ?? []
+    if (command) all.set(basename(command), (all.get(basename(command)) ?? 0) + Number(cpu))
+  }
+  return [...all].filter(([, cpu]) => cpu >= 1).sort((a, b) => b[1] - a[1]).slice(0, most).map(([name, cpu]) => `${name} ${Math.round(cpu)}%`).join(', ') || 'unknown'
+}
 /// And with this much memory free, or free for the asking: `available`, below.
 export const USABLE_MB = 500
 /// The most memory that the app or its UI test may take. GitHub's Mac has 7 GB: with that gone it answers nothing, its steps'
@@ -205,8 +234,12 @@ class Size {
   fail(words) {
     this.failed = true
     say(`${this.size}: ${words}`)
-    // The run's own too, which GitHub shows to anyone. A job's log is only for someone signed in.
-    if (process.env.GITHUB_ACTIONS) console.log(`::error::${`${this.size}: ${words}`.replaceAll('%', '%25').replaceAll('\n', '%0A')}`)
+    this.public('error', words)
+  }
+
+  /// The run's own too, which GitHub shows to anyone. A job's log is only for someone signed in.
+  public(level, words) {
+    if (process.env.GITHUB_ACTIONS) console.log(`::${level}::${`${this.size}: ${words}`.replaceAll('%', '%25').replaceAll('\n', '%0A')}`)
   }
 
   /// Whether only the closing's time is left.
@@ -243,9 +276,9 @@ class Size {
   }
 
   /// What went wrong, said; and when something was stopped, the Simulator's state. `again`: it is tried once more, so
-  /// the size hasn't failed yet.
-  async caught(error, again = false) {
-    const [words, name] = error instanceof Stuck ? ['STUCK: ', 'stuck'] : error instanceof OutOfTime ? ['OUT OF TIME: ', 'out-of-time'] : ['']
+  /// the size hasn't failed yet. `busy`: on a Mac over its load, which isn't yet called stuck.
+  async caught(error, again = false, busy = false) {
+    const [words, name] = error instanceof Stuck ? [busy ? 'the Mac is busy: ' : 'STUCK: ', 'stuck'] : error instanceof OutOfTime ? ['OUT OF TIME: ', 'out-of-time'] : ['']
     if (again) say(`${this.size}: ${words}${error.message}; trying once more`)
     else this.fail(words + error.message)
     if (name) await this.state(words + error.message, `${name}-${this.size}-${++this.stopped}`)
@@ -256,10 +289,11 @@ class Size {
   async mac() {
     const log = join(this.set.out, `${this.size}-mac.log`), began = now(), cores = cpus().length
     writeFileSync(log, '')
-    await run('sh', ['-c', 'sysctl -n vm.loadavg; vm_stat'], { log, over: () => now() - began >= this.set.limits.state && 'no answer' }).catch(() => {})
+    await run('sh', ['-c', 'sysctl -n vm.loadavg; vm_stat; ps -Ao pcpu,comm'], { log, over: () => now() - began >= this.set.limits.state && 'no answer' }).catch(() => {})
     const said = text(log), memory = available(said)
     const load = /^\{ ([\d.]+) ([\d.]+) ([\d.]+) \}/m.exec(said)?.slice(1).map(Number) ?? loadavg()
     return {
+      busiest: busiest(said),
       words: `load ${load.map(n => n.toFixed(1)).join(' ')} on ${cores} cores, ${memory ?? 'unknown'} MB of memory to be had`,
       busy: [
         ...load[0] > USABLE_LOAD * cores ? [`load at ${USABLE_LOAD * cores} or less`] : [],
@@ -271,25 +305,63 @@ class Size {
   /// Waits until the Mac is usable, or for as long as leaves time for `tries` installs at their limit and for the
   /// pictures. The app is installed after it either way: a busy Mac may still do it.
   async settle(tries) {
-    const began = now(), { settle, install, state } = this.set.limits
-    const most = Math.max(0, Math.min(settle, this.end - CLOSING - this.set.after - tries * install - (tries - 1) * (state + 5) - began))
+    const { settle, install, state } = this.set.limits
+    await this.usable(Math.min(settle, this.end - CLOSING - this.set.after - tries * install - (tries - 1) * (state + 5) - now()))
+  }
+
+  /// Waits until the Mac is usable, `most` seconds at most, and says what keeps it busy.
+  async usable(most) {
+    const began = now()
+    most = Math.max(0, most)
     for (let next = began; ;) {
-      const { words, busy } = await this.mac(), took = Math.round(now() - began)
+      const { words, busy, busiest } = await this.mac(), took = Math.round(now() - began)
       if (!busy.length) {
         say(`${this.size}: the Mac is usable after ${took} s: ${words}`)
         break
       }
       if (took >= most) {
-        say(`${this.size}: the Mac is STILL BUSY after ${took} s of ${Math.round(most)}, going on: ${words}, not ${busy.join(' and ')}`)
+        const still = `the Mac is STILL BUSY after ${took} s of ${Math.round(most)}, going on: ${words}, not ${busy.join(' and ')}; busiest: ${busiest}`
+        say(`${this.size}: ${still}`)
+        this.public('warning', still)
         break
       }
       if (now() >= next) {
-        say(`${this.size}: waiting up to ${Math.round(most - took)} s for ${busy.join(' and ')}: ${words}`)
+        say(`${this.size}: waiting up to ${Math.round(most - took)} s for ${busy.join(' and ')}: ${words}; busiest: ${busiest}`)
         next = now() + 30
       }
       await wait(Math.min(5, most - took) / speed)
     }
     this.took('settle', began)
+  }
+
+  /// On a CI Mac alone, since a Simulator remembers what was turned off: says what is busy after the boot, stops the
+  /// Mac's indexing and the Simulator's UNNEEDED services. Nothing here fails a run, and all of it has `hush`'s limit.
+  async hush() {
+    if (!process.env.CI) return
+    const { words, busiest } = await this.mac()
+    say(`${this.size}: after the boot: ${words}; busiest: ${busiest}`)
+    this.public('notice', `after the boot: ${words}; busiest: ${busiest}`)
+    const began = now(), log = join(this.set.out, `${this.size}-hush.log`)
+    this.begins('hush')
+    const ask = async (command, args, name = log) => await run(command, args, { log: name, over: () => now() - began >= this.limit('hush') && 'no time left' }).catch(error => error.message)
+    await ask('sudo', ['-n', 'mdutil', '-a', '-i', 'off'])
+    const launchctl = ['simctl', 'spawn', this.udid, 'launchctl']
+    const list = join(this.set.out, `${this.size}-services.log`)
+    writeFileSync(list, '')
+    await ask('xcrun', [...launchctl, 'list'], list)
+    const loaded = new Set(text(list).split('\n').map(line => line.split(/\s+/).at(-1)))
+    const found = UNNEEDED.filter(label => loaded.has(label)), left = [...found], refused = []
+    // Disabled first, so that nothing starts it again once it is stopped. A few at a time: each is a process of its own.
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      for (let label; (label = left.shift());) {
+        const disabled = await ask('xcrun', [...launchctl, 'disable', `system/${label}`])
+        const stopped = await ask('xcrun', [...launchctl, 'bootout', `system/${label}`])
+        if (disabled !== 0 || stopped !== 0) refused.push(label)
+      }
+    }))
+    const short = labels => labels.map(label => label.replace('com.apple.', '')).join(' ') || 'none'
+    say(`${this.size}: ${found.length - refused.length} services stopped; refused: ${short(refused)}; not there: ${short(UNNEEDED.filter(label => !loaded.has(label)))}`)
+    this.took('hush', began)
   }
 
   /// Looks at the Simulator's screen and at the Mac until the size is done (FC_SEEN). Nothing waits for a look: one that
@@ -390,6 +462,7 @@ class Size {
     }
     // -b boots one that isn't up, and says in the log what the boot is at.
     await this.step('boot', ['simctl', 'bootstatus', this.udid, '-b'])
+    await this.hush()
     for (const tries of [2, 1]) {
       await this.settle(tries)
       try {
@@ -398,7 +471,7 @@ class Size {
         return
       } catch (error) {
         if (tries === 1 || error instanceof OutOfTime) throw error
-        await this.caught(error, true)
+        await this.caught(error, true, (await this.mac()).busy.length > 0)
       }
     }
   }
@@ -421,8 +494,9 @@ class Size {
   }
 
   /// Runs tests of FrameTests.swift, each step they name inside its limit, and gives how they ended: `passed`, `failed`,
-  /// or `not begun`. Their log is `<size>-<part>.log`.
-  async tests(part, names, env, end = this.end) {
+  /// or `not begun`. Their log is `<size>-<part>.log`. With `retry`, a step stuck while the Mac is over its load ends them
+  /// as `again`, once the Mac is usable or the wait has had the time that another try leaves it.
+  async tests(part, names, env, end = this.end, retry = false) {
     const log = join(this.set.out, `${this.size}-${part}.log`), steps = join(this.set.out, `${this.size}-${part}.steps`)
     writeFileSync(log, '')
     writeFileSync(steps, '')
@@ -474,9 +548,16 @@ class Size {
       if (code !== 0) this.fail(`${part}: the UI test failed (${code})\n${text(log).split('\n').slice(-30).join('\n')}`)
     } catch (error) {
       if (!seen) how = 'not begun'
-      await this.caught(error)
+      const spare = () => this.end - CLOSING - WALK_SECONDS - now()
+      const busy = retry && error instanceof Stuck && !this.spent && spare() > 0 && (await this.mac()).busy.length > 0
+      await this.caught(error, busy, busy)
       // What is left of the test would go on turning the device.
       await Promise.all([RUNNER, APP].map(id => this.quietly(['simctl', 'terminate', this.udid, id], 5)))
+      if (busy) {
+        renameSync(log, join(this.set.out, `${this.size}-${part}-busy.log`))
+        await this.usable(Math.min(this.set.limits.settle, spare()))
+        return 'again'
+      }
     }
     if (most) say(`${this.size}: ${part}: ${most.who} had ${most.mb} MB of memory at most, in '${most.at}'`)
     for (const line of text(log).split('\n')) if (/^shot |^not taken|^kept |^not kept|^turned to |^the box grows|error: |Test Case .*(passed|failed)/.test(line)) console.log(line)
@@ -529,8 +610,11 @@ class Size {
       for (const bars of this.set.bars) {
         if (bars === 'boot') { await this.opened(); continue }
         if (this.late) return this.fail(`NOT WALKED: its time was up before '${bars}'`)
-        const walk = this.walk = { bars, from: (await notes())?.length ?? 0, steps: [] }
-        await this.tests(`split-${bars}`, ['testSplitView'], { FC_SPLIT: bars })
+        let walk
+        for (let retry = true; ; retry = false) {
+          walk = this.walk = { bars, from: (await notes())?.length ?? 0, steps: [] }
+          if (await this.tests(`split-${bars}`, ['testSplitView'], { FC_SPLIT: bars }, this.end, retry) !== 'again') break
+        }
         if (!SHIPPED.has(bars)) for (const why of lacks(walk.steps, SPLIT_SEEN)) this.fail(`split ${bars}: ${why}`)
         const typed = text(join(this.set.out, `${this.size}-split-${bars}.log`)).split('\n').filter(line => /^(typed|not taken)[ :]/.test(line))
         appendFileSync(join(this.set.out, 'split.md'), `## ${this.size}, ${{ app: 'the app', system: 'the app, on the system\'s columns', both: 'both bars' }[bars] ?? 'one bar'}\n\n${splitTable(walk.steps.filter(({ said }) => said))}\n\n${typed.map(line => `- ${line}\n`).join('')}\n`)
