@@ -240,3 +240,7 @@ mod refusal_tests {
         assert_eq!(svc.tmux.calls_total(), before, "no caller-seat lookup for an impossible write");
     }
 }
+
+#[cfg(test)]
+#[path = "rpc_board/stops_tests.rs"]
+mod stops_tests;
